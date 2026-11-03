@@ -1,4 +1,4 @@
-import { attachmentLine } from "./attachment-line.mjs";
+import { attachmentLine, attachmentName } from "./attachment-line.mjs";
 import { fileUriPath } from "./file-uri.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
 
@@ -27,12 +27,8 @@ export function linkedFileLine(part){
   return attachmentLine("file",shownAs,path,part?.[PROMPT_TEXT_PATH]);
 }
 
-// The name a person attached a file under: Trebell saves uploads and pastes as <time>-<id>-<name> (gui-server), and the composer
-// shows them without that prefix (App.jsx attachmentDisplayName).
-export function attachmentName(path){
-  const name=String(path||"").split(/[\\/]/).pop()||"attachment";
-  return name.replace(/^\d{10,}-[0-9a-f]{8}-(?=.)/i,"");
-}
+// The name a person attached a file under (attachment-line.mjs, where Trebell Native's prompt reads it too).
+export { attachmentName };
 
 // An attached file Trebell cannot read, said by its name with what to do, in plain words instead of Node's error or its code: a file
 // that is gone is no longer on this computer (missingPath names it, for the composer to take its chip off), one the system does not

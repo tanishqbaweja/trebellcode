@@ -17,6 +17,13 @@ function shownName(name){
   return shown;
 }
 
+// The name a person attached a file under: Trebell saves uploads and pastes as <time>-<id>-<name> (gui-server), and the composer
+// shows them without that prefix (App.jsx attachmentDisplayName).
+export function attachmentName(path){
+  const name=String(path||"").split(/[\\/]/).pop()||"attachment";
+  return name.replace(/^\d{10,}-[0-9a-f]{8}-(?=.)/i,"");
+}
+
 // What a line adds after a document's path when Trebell has the document's text in a file of its own, else nothing.
 export function readableTextNote(textFile){
   return textFile?TEXT_FILE_NOTE+String(textFile):"";
