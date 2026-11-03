@@ -34,14 +34,26 @@ function safeJson(value){
   try{return JSON.parse(String(value||"{}"))}catch{return{}}
 }
 
+// Tool results lead the user turn they are in: Anthropic refuses one whose text comes before them, so results that follow a note
+// sent in place (instructionInPlace) go in front of it.
 function pushMessage(messages,role,content){
   if(!content?.length)return;
   const previous=messages.at(-1);
   if(previous?.role===role&&Array.isArray(previous.content)){
-    previous.content.push(...content);
+    const at=content[0]?.type==="tool_result"?previous.content.findIndex(block=>block?.type!=="tool_result"):-1;
+    if(at>=0)previous.content.splice(at,0,...content);else previous.content.push(...content);
     return;
   }
   messages.push({role,content});
+}
+
+// The system and developer messages a conversation starts with are the request's system prompt. One that comes once the conversation
+// has started (a change of access level, a step of Trebell's own, the compaction instruction) is sent where it stands, as user text,
+// as the Responses input keeps a developer message in place: the system prompt, and the cache of everything after it, stay as they
+// were, and a request never ends on the assistant's reply, which current Claude models refuse as a prefill (HTTP 400).
+function instructionInPlace(system,messages,text){
+  if(!text)return;
+  if(messages.length)pushMessage(messages,"user",[{type:"text",text}]);else system.push(text);
 }
 
 function canonicalUserContent(content){
@@ -105,7 +117,7 @@ function stableCanonicalAnthropicMessage(message){
 function appendCanonicalAnthropicMessage(system,messages,message,{allowGeneratedToolIds=true}={}){
   if(!message||typeof message!=="object")return true;
   if(message.role==="system"||message.role==="developer"){
-    const text=canonicalAssistantText(message.content).trim();if(text)system.push(text);return true;
+    instructionInPlace(system,messages,canonicalAssistantText(message.content).trim());return true;
   }
   if(message.role==="tool"){
     pushMessage(messages,"user",[{type:"tool_result",tool_use_id:String(message.toolCallId||message.tool_call_id||""),content:canonicalToolResultContent(message.content)}]);return true;
@@ -129,10 +141,10 @@ export function createAnthropicMessageProjector(){
     if(disabled)return null;
     for(let index=processed;index<source.length;index++){
       const message=source[index];if(!stableCanonicalAnthropicMessage(message)){disabled=true;return null}
-      const previousLength=messages.length;
+      const previousLength=messages.length,systemLength=system.length;
       if(!appendCanonicalAnthropicMessage(system,messages,message,{allowGeneratedToolIds:false})){disabled=true;return null}
       if(messages.length>previousLength){const part=JSON.stringify(messages.at(-1));messageJsonParts.push(part);messageJsonInner+=messageJsonInner?","+part:part}
-      else if(messages.length&&message?.role!=="system"&&message?.role!=="developer"){messageJsonParts[messageJsonParts.length-1]=JSON.stringify(messages.at(-1));messageJsonInner=messageJsonParts.join(",")}
+      else if(messages.length&&system.length===systemLength){messageJsonParts[messageJsonParts.length-1]=JSON.stringify(messages.at(-1));messageJsonInner=messageJsonParts.join(",")}
       snapshots.push(canonicalMessageSnapshot(message));processed++;
     }
     return {messages,messagesJson:`[${messageJsonInner}]`,system:system.length?system.join("\n\n"):null};
@@ -165,8 +177,7 @@ export function chatToAnthropic(body={}){
   for(const message of Array.isArray(body.messages)?body.messages:[]){
     if(!message||typeof message!=="object")continue;
     if(message.role==="system"||message.role==="developer"){
-      const text=textContent(message.content).trim();
-      if(text)system.push(text);
+      instructionInPlace(system,messages,textContent(message.content).trim());
       continue;
     }
     if(message.role==="tool"){
