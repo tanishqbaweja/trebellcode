@@ -48,8 +48,10 @@ test("a Claude Code command Stop cut off reads stopped, and one whose card was s
     // Claude Code streams the call before it asks to run it.
     const id="toolu_"+(++calls);emit(slowCall(id));await new Promise(resolve=>setTimeout(resolve,100));
     const decision=await call.options.canUseTool("Bash",{command:"node slow.js"},{toolUseID:id,signal,suggestions:[]});
-    // Allowed, the command runs until the Stop; Claude Code sends nothing more for it once the turn is interrupted.
     assert.ok(["allow","deny"].includes(decision.behavior));
+    // Refused (the Stop answered its card), Claude Code reports the call rejected, in the words its transcript keeps (the tour's
+    // toolu_01KrkTEQ); allowed, the command runs until the Stop, and Claude Code sends nothing more for it once the turn is interrupted.
+    if(decision.behavior==="deny")emit({type:"user",uuid:"u-"+id,parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:id,is_error:true,content:"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."}]}});
     await aborted(signal);
   }});
   const run=await claudeRelay(t,sdk);
@@ -63,7 +65,12 @@ test("a Claude Code command Stop cut off reads stopped, and one whose card was s
   const notRun=activityRow((await run.waitFor(message=>message.method==="item/completed"&&message.params.item?.id==="toolu_1")).params.item);
   await ended;
   assert.deepEqual([notRun.title,notRun.status,notRun.output],["node slow.js","notRun","Stopped before this was approved, so it did not run."]);
+  // Claude Code's own report of the rejected call, which comes after, reads the same: not run, neither failed nor declined.
+  await new Promise(resolve=>setTimeout(resolve,300));
+  const ends=run.seen.filter(message=>message.method==="item/completed"&&message.params.item?.id==="toolu_1").map(message=>activityRow(message.params.item).status);
+  assert.ok(ends.length>=1);assert.deepEqual([...new Set(ends)],["notRun"],"every end of the call reads not run: "+ends.join(", "));
   assert.equal(storedRow(activityRow(storedCall(run,first.id,"toolu_1"),{turnId:first.id})).status,"notRun");
+  assert.equal(activityRow(storedCall(run,first.id,"toolu_1"),{turnId:first.id}).output,"Stopped before this was approved, so it did not run.");
   // 2. Allowed once, then Stop while it runs: it was cut off.
   const second=(await run.rpc("turn/start",{threadId:run.thread.id,input:[{type:"text",text:"Run it again"}]})).turn;
   const card=await run.waitFor(message=>message.method==="item/tool/requestApproval"&&message.params.toolCall?.toolCallId==="toolu_2");
