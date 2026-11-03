@@ -68,3 +68,20 @@ test("Anthropic's models are offered one family per model, each family's newest 
   // A date that does not parse dates nothing: that row keeps the provider's place.
   assert.deepEqual(newestModelsFirst(["b-1","a-1"],[{id:"a-1",created_at:"not a date"},{id:"b-1",created_at:"2026-01-01T00:00:00Z"}]),["b-1","a-1"]);
 });
+
+// Anthropic's first versions of a model carry only a date after the model's number (claude-opus-4-20250514 is Opus 4, May 2025), so
+// the date is no version number: Opus 4 comes after 4.1 and 4.5, Sonnet 4 after 4.5 and 4.6. Two ids of one version (claude-3-5-sonnet
+// of June and of October) go by their dates, the newest first, also where the provider dates neither.
+test("a date that ends a model's id is not read as a version: Sonnet 4 and Opus 4 come after their later versions",()=>{
+  const dated=[["claude-sonnet-5","2026-06-01T00:00:00Z"],["claude-sonnet-4-6","2026-02-17T00:00:00Z"],["claude-opus-4-5-20251101","2025-11-01T00:00:00Z"],["claude-sonnet-4-5-20250929","2025-09-29T00:00:00Z"],["claude-opus-4-1-20250805","2025-08-05T00:00:00Z"],["claude-opus-4-20250514","2025-05-14T00:00:00Z"],["claude-sonnet-4-20250514","2025-05-14T00:00:00Z"]];
+  const rows=dated.map(([id,created_at])=>({type:"model",id,display_name:id,created_at})),ids=rows.map(row=>row.id).sort();
+  assert.deepEqual(newestModelsFirst(ids,rows),[
+    "claude-sonnet-5","claude-sonnet-4-6","claude-sonnet-4-5-20250929","claude-sonnet-4-20250514",
+    "claude-opus-4-5-20251101","claude-opus-4-1-20250805","claude-opus-4-20250514",
+  ]);
+  assert.deepEqual(newestModelsFirst(ids,rows.map(({id})=>({id}))),[
+    "claude-sonnet-5","claude-sonnet-4-6","claude-sonnet-4-5-20250929","claude-sonnet-4-20250514",
+    "claude-opus-4-5-20251101","claude-opus-4-1-20250805","claude-opus-4-20250514",
+  ],"undated rows give the same order within each family");
+  assert.deepEqual(newestModelsFirst(["claude-3-5-sonnet-20240620","claude-3-5-sonnet-20241022","claude-3-7-sonnet-20250219"]),["claude-3-7-sonnet-20250219","claude-3-5-sonnet-20241022","claude-3-5-sonnet-20240620"]);
+});
