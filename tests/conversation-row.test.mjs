@@ -43,3 +43,11 @@ test("conversation row memoization rerenders when the turn heading or outcome pi
   assert.equal(sameConversationMessageRowProps(failed,props(base.message,{heading:"Codex",outcomeLabel:"failed",outcomeTone:"err",outcomeMessage:"Connection lost."})),false);
   assert.equal(sameConversationMessageRowProps(failed,props(base.message,{heading:"Codex",outcomeLabel:"failed",outcomeTone:"err",outcomeMessage:""})),true);
 });
+
+test("conversation row memoization rerenders a message that turns out not to have been sent",()=>{
+  // A message steered in that its harness never took before Stop: its row says so (the relay's item/notSent) without a reload.
+  const sent=props({id:"steer-1",role:"user",text:"After that, say ONE-DONE.",turnId:"turn-1"});
+  const notSent=props({...sent.message,notSent:"Not sent: Claude Code had not taken this message in when the turn was stopped."});
+  assert.equal(sameConversationMessageRowProps(sent,notSent),false);
+  assert.equal(sameConversationMessageRowProps(notSent,props({...notSent.message})),true);
+});

@@ -4,6 +4,7 @@ export function sameConversationMessageRowProps(previous,next){
     &&a.role===b.role
     &&a.text===b.text
     &&a.turnId===b.turnId
+    &&(a.notSent||"")===(b.notSent||"")
     &&previous.activeFind===next.activeFind
     &&previous.allowRevert===next.allowRevert
     &&previous.projectPath===next.projectPath
