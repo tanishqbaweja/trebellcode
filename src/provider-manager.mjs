@@ -990,7 +990,13 @@ export class ProviderManager {
     if (!key) throw new Error(`${provider.name} API key is not configured.`);
     if (provider.protocolCompatibility?.includes("anthropic-messages")) {
       const requestBody = anthropicBody||chatToAnthropic(chatBody);
-      if(provider.id==="anthropic"&&promptCaching===true)requestBody.cache_control={type:"ephemeral"};
+      // The automatic breakpoint caches the conversation as it grows. The system prompt ends in a breakpoint of its own: the tools and
+      // the system prompt, the prefix every new thread with the same tools and instructions shares, are then read from the cache by
+      // that thread's first request, whose message differs (a breakpoint only at the end wrote the whole prompt again each time).
+      if(provider.id==="anthropic"&&promptCaching===true){
+        requestBody.cache_control={type:"ephemeral"};
+        if(typeof requestBody.system==="string"&&requestBody.system)requestBody.system=[{type:"text",text:requestBody.system,cache_control:{type:"ephemeral"}}];
+      }
       // Fast mode (speed "fast", set by turn() for the Fast pick) goes to the beta Messages endpoint under its beta header.
       const fast=provider.id==="anthropic"&&requestBody.speed==="fast";
       const endpoint=provider.baseUrl + "/messages" + (fast?"?beta=true":""),body=this.reusePreSerializedToolJson?stringifyProviderBody(requestBody):JSON.stringify(requestBody);onWire?.({endpoint,wireApi:"anthropic-messages",requestBytes:Buffer.byteLength(body,"utf8")});
