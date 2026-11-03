@@ -1,5 +1,6 @@
+// Anthropic's model list gives a model's window as max_input_tokens.
 const CANDIDATE_PATHS=[
-  ["contextWindow"],["context_window"],["contextLength"],["context_length"],["maxContextTokens"],["max_context_tokens"],["maxModelLen"],["max_model_len"],
+  ["contextWindow"],["context_window"],["contextLength"],["context_length"],["maxContextTokens"],["max_context_tokens"],["maxModelLen"],["max_model_len"],["max_input_tokens"],
   ["limits","contextWindow"],["limits","context_window"],["limits","contextLength"],["limits","context_length"],
 ];
 

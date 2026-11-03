@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { configuredReasoningEffort, defaultReasoningEffort, modelReasoningEffortKey, normalizeReasoningEffort, normalizeRuntimeReasoningEffort, supportedReasoningEfforts } from "../src/model-reasoning-effort.mjs";
+import { configuredReasoningEffort, defaultReasoningEffort, modelReasoningEffortKey, normalizeReasoningEffort, normalizeRuntimeReasoningEffort, reasoningEffortPicker, supportedReasoningEfforts } from "../src/model-reasoning-effort.mjs";
 import * as efforts from "../src/model-reasoning-effort.mjs";
 
 // Native's default is the effort a model was measured with (src/native-configuration.mjs: Max for gpt-6-luna, which the benchmarks
@@ -21,8 +21,21 @@ test("reasoning effort helpers give the measured default and keep the provider d
 test("reasoning effort capability lists stay provider/model specific",()=>{
   assert.deepEqual(supportedReasoningEfforts("native","openai","gpt-6-luna",{}),["none","low","medium","high","xhigh","max"]);
   assert.deepEqual(supportedReasoningEfforts("native","gemini","gemini-3.8-flash",{}),["low","medium","high"]);
-  assert.deepEqual(supportedReasoningEfforts("native","anthropic","claude-opus-4-8",{}),["low","medium","high"]);
+  assert.deepEqual(supportedReasoningEfforts("native","anthropic","claude-opus-4-8",{}),["low","medium","high","xhigh","max"]);
   assert.deepEqual(supportedReasoningEfforts("native","vyceai","whatever",{}),[]);
+});
+
+// NAN-A1-10: on Native, claude-haiku-5-5 had no Thinking control and Opus, Sonnet and Fable stopped at High, where Claude Code on the
+// same key offered Default to Max. The levels are those Anthropic's model list gives each model (capabilities.effort).
+test("Native on Anthropic offers the effort levels each Claude model takes, and none to a model without adaptive thinking",()=>{
+  const five=["low","medium","high","xhigh","max"];
+  for(const model of ["claude-haiku-5-5","claude-opus-5-5","claude-opus-5","claude-opus-4-8","claude-opus-4-7","claude-sonnet-5-5","claude-sonnet-5","claude-fable-5-1","claude-fable-5","claude-mythos-5-1"])assert.deepEqual(supportedReasoningEfforts("native","anthropic",model,{}),five,model);
+  for(const model of ["claude-opus-4-6","claude-sonnet-4-6"])assert.deepEqual(supportedReasoningEfforts("native","anthropic",model,{}),["low","medium","high","max"],model);
+  for(const model of ["claude-haiku-4-5","claude-sonnet-4-5","claude-opus-4-5"])assert.deepEqual(supportedReasoningEfforts("native","anthropic",model,{}),[],model);
+  // A level the person saved is kept and sent, Max on Haiku 5.5 among them, and the picker offers Default (Anthropic's own level).
+  const settings={modelReasoningEfforts:{[modelReasoningEffortKey("native","anthropic","claude-haiku-5-5")]:"max"}};
+  assert.equal(configuredReasoningEffort(settings,"native","anthropic","claude-haiku-5-5"),"max");
+  assert.deepEqual(reasoningEffortPicker(settings,"native","anthropic","claude-haiku-5-5"),{value:"max",defaultOption:true,defaultLevel:null});
 });
 
 test("a Native provider offers no effort levels until a model is chosen",()=>{

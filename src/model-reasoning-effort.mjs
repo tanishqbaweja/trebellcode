@@ -56,7 +56,11 @@ export function supportedReasoningEfforts(runtime,provider,model,metadata={}){
     }
     // Gemini's thinking levels belong to a model: without one (no key, so no catalog) there is nothing to set them on.
     if(provider==="gemini")return id?["low","medium","high"]:[];
-    if(provider==="anthropic"&&/(?:claude-(?:opus|sonnet)-(?:4-[6-9]|5)|claude-(?:fable|mythos)-5)/.test(id))return ["low","medium","high"];
+    // Anthropic's levels (output_config.effort, sent with adaptive thinking), as its model list gives them (capabilities.effort): Low,
+    // Medium, High and Max on Opus and Sonnet 4.6, Extra high too from Opus 4.7 and Sonnet 5 on, on Haiku 5.5, Fable 5 and Mythos 5.
+    // Haiku 4.5 and the 4.5 models take no adaptive thinking, so none.
+    if(provider==="anthropic"&&/claude-(?:opus|sonnet)-4-6/.test(id))return ["low","medium","high","max"];
+    if(provider==="anthropic"&&/claude-(?:(?:opus|sonnet)-(?:4-[7-9]|5)|haiku-5|fable-5|mythos-5)/.test(id))return ["low","medium","high","xhigh","max"];
     // Meta's catalog lists no levels. Its Responses API takes Minimal to Extra High (Muse Spark refuses None), and Muse Wonder and
     // Muse Spark 1.3 also Max (dev.meta.ai/docs/models), its Contributor mode too: on 2026-11-02 Meta answered muse-spark-1.3-contributor
     // at effort max with HTTP 200, reasoning {effort: "max"} and 150 reasoning tokens for a one-word reply. xAI lists its own.
