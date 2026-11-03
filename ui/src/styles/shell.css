@@ -28,6 +28,13 @@ html[data-theme] .app-shell,.app-shell{background:var(--bg0)}
 
 /* ============ Sidebar ============ */
 .app-shell>.sidebar{background:var(--bg1);border-right:1px solid var(--line);color:var(--tx0);container:tbsidebar/inline-size}
+/* A window narrower than the sidebar beside a usable page (sidebar-layout.js: the sidebar starts collapsed there) gives an open
+   sidebar a column of no width, so it covers the page at its own width, over it, and a pick closes it (App). It took half of a
+   390px window, the header and the composer's pickers cut to a few letters beside it. */
+@media(max-width:819.98px){
+  .app-shell{grid-template-columns:0 minmax(0,1fr)}
+  .app-shell>.sidebar{width:min(300px,86vw);z-index:60;box-shadow:12px 0 32px rgba(0,0,0,.32)}
+}
 .sidebar .sidebar-titlebar{height:var(--top);padding:0 10px 0 10px;gap:6px}
 .sidebar .sidebar-brand{min-width:0;gap:9px;padding:4px;border-radius:var(--r-s);color:var(--tx0);background:transparent}
 .sidebar .sidebar-brand .brand-mark{width:26px;height:26px;flex:none;filter:drop-shadow(0 2px 8px var(--acglow))}
@@ -641,6 +648,10 @@ html[data-theme] .app-shell,.app-shell{background:var(--bg0)}
 .composer-wrap .model-picker-menu>button.selected svg,.composer-wrap .model-runtime-profiles>button.selected svg{color:var(--ac)}
 .composer-wrap :is(.model-picker-menu,.model-runtime-profiles) strong{font:500 11.5px var(--mono)}
 .composer-wrap :is(.model-picker-menu,.model-runtime-profiles) small{max-width:130px;color:var(--tx3);font-size:10.5px}
+/* A model with a description of its own (Claude Code's: what Default runs and each model's price per million tokens) shows it whole
+   on a line under its name. */
+.composer-wrap .model-picker-menu>button.described{flex-wrap:wrap;row-gap:2px}
+.composer-wrap .model-picker-menu>button.described>small{flex:1 0 100%;max-width:none;padding-left:17px;white-space:normal;line-height:1.35}
 .composer-wrap .model-picker-menu>p{margin:6px 8px 4px;color:var(--tx3);font-size:11px;line-height:1.45}
 .composer-wrap .model-runtime-profiles{border-bottom-color:var(--line)}
 .composer-wrap .model-runtime-profiles>p{color:var(--tx3);font-size:10.5px}
@@ -648,10 +659,6 @@ html[data-theme] .app-shell,.app-shell{background:var(--bg0)}
 .composer-wrap .model-picker-search{top:-6px;margin-top:-6px;background:var(--panel);border-bottom-color:var(--line)}
 .composer-wrap .model-picker-search input{color:var(--tx0);font-size:12px}
 
-/* A model with a description of its own (Claude Code's: what Default runs and each model's price per million tokens) shows it whole
-   on a line under its name. */
-.composer-wrap .model-picker-menu>button.described{flex-wrap:wrap;row-gap:2px}
-.composer-wrap .model-picker-menu>button.described>small{flex:1 0 100%;max-width:none;padding-left:17px;white-space:normal;line-height:1.35}
 /* ============ Narrow widths ============ */
 @media (max-width:900px){
   .sidebar .sidebar-brand em{display:none}
