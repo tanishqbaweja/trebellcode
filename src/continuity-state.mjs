@@ -17,7 +17,7 @@ function unique(values,limit=30){
 // report as a failed step. A record with nothing to say is left out rather than named by its event.
 const STEP_WORDS={fileChange:"a file change",commandExecution:"a command",webSearch:"a web search",imageView:"an image view"};
 function traceFailureText(item,declined,turnsSaid){
-  const data=item?.data||{},message=text(data.message||data.summary,1000);if(message)return message;
+  const data=item?.data||{},message=text(data.message||data.summary||(typeof data.error==="string"?data.error:""),1000);if(message)return message;
   const step=data.item&&typeof data.item==="object"?data.item:null;
   if(step){
     const tool=text(step.tool,120),command=Array.isArray(step.command)?text(step.command.join(" "),300):"";

@@ -92,15 +92,17 @@ test("failure evidence says what failed and that a card was declined, and no che
     item("toolu_write","fileChange"),
     {name:"permission.resolved",status:"decline",turnId:"t1",data:{toolCallId:"toolu_write",title:"Write",kind:"edit",decision:"decline"}},
     {name:"item/completed",status:"failed",turnId:"t3",data:{item:{id:"cmd",type:"commandExecution",status:"failed",command:["node","count-lines.js"],exitCode:1}}},
+    {name:"shared_tool.completed",status:"failed",turnId:"t4",data:{namespace:"trebell_workspace",name:"write_file",success:false,error:"The path is outside the workspace."}},
+    {name:"native.tool.failed",status:"failed",turnId:"t4",data:{namespace:"trebell_workspace"}},
   ];
   const snapshot=continuitySnapshot({
     threadId:"thread-d",thread:{id:"thread-d",cwd:"/repo",turns:[{id:"t1",status:"completed"}]},meta:{},traces,
     checkpoints:[{label:"Create a file data.txt in this project with the three lines alpha, beta and gamm",commit:"1983ae58e0ad58a6f6fbe939cfae3b16e2613e82",root:"/repo",turnId:"t1",createdAt:1}],
   });
-  assert.deepEqual(snapshot.recentFailures,["The Read call failed.","A turn failed.","Claude Code takes PNG, JPEG, GIF and WebP images, not 'image/bmp'.","The person declined a command.","The person declined a file change.","The command `node count-lines.js` failed with exit code 1."]);
+  assert.deepEqual(snapshot.recentFailures,["The Read call failed.","A turn failed.","Claude Code takes PNG, JPEG, GIF and WebP images, not 'image/bmp'.","The person declined a command.","The person declined a file change.","The command `node count-lines.js` failed with exit code 1.","The path is outside the workspace."],"a record with nothing to say of its failure is left out");
   assert.deepEqual(snapshot.artifactsCreated,[]);
   const value=continuityContextValue(snapshot);
-  assert.doesNotMatch(value,/item\/completed|turn\/completed|Artifacts created|data\.txt|1983ae58|commit/);
+  assert.doesNotMatch(value,/item\/completed|turn\/completed|native\.tool\.failed|Artifacts created|data\.txt|1983ae58|commit/);
   assert.match(value,/Recent failure evidence:\n- The Read call failed\./);
 });
 
