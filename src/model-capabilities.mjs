@@ -1,4 +1,5 @@
 import { modelContextWindowFromMetadata } from "./model-context-window.mjs";
+import { REASONING_EFFORTS } from "./model-reasoning-effort.mjs";
 
 function firstValue(source,paths=[]){
   for(const path of paths){
@@ -49,7 +50,19 @@ export function normalizeModelCapabilities(metadata={}){
   return {contextWindow,maxOutputTokens,vision,toolCalling,computerUse,reasoningControls,asyncTools,streaming,protocolCompatibility,caching,availability,pricing:pricing(source)};
 }
 
+// Anthropic's model list gives each model's Thinking levels (capabilities.effort, each level with its supported) and whether it takes
+// adaptive thinking (capabilities.thinking.types.adaptive). Native sends a level with adaptive thinking (anthropic-chat-adapter.mjs),
+// so a model that takes it offers the levels its row lists, as reasoningEfforts, which the Thinking picker reads before the levels
+// model-reasoning-effort.mjs knows by id; one that does not offers none. The normalized capabilities replace the row's own, which would
+// otherwise lose both.
+function catalogReasoningEfforts(source){
+  const capabilities=source.capabilities,effort=capabilities?.effort;
+  if(!effort||typeof effort!=="object"||typeof effort.supported!=="boolean")return null;
+  return effort.supported&&capabilities.thinking?.types?.adaptive?.supported===true?REASONING_EFFORTS.filter(level=>effort[level]?.supported===true):[];
+}
+
 export function withNormalizedModelCapabilities(metadata={}){
   const source=metadata&&typeof metadata==="object"&&!Array.isArray(metadata)?metadata:{};
-  return {...source,capabilities:normalizeModelCapabilities(source)};
+  const efforts=source.reasoningEfforts==null?catalogReasoningEfforts(source):null;
+  return {...source,...(efforts?{reasoningEfforts:efforts}:{}),capabilities:normalizeModelCapabilities(source)};
 }

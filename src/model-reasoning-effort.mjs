@@ -56,7 +56,8 @@ export function supportedReasoningEfforts(runtime,provider,model,metadata={}){
     }
     // Gemini's thinking levels belong to a model: without one (no key, so no catalog) there is nothing to set them on.
     if(provider==="gemini")return id?["low","medium","high"]:[];
-    // Anthropic's levels (output_config.effort, sent with adaptive thinking), as its model list gives them (capabilities.effort): Low,
+    // Anthropic's levels (output_config.effort, sent with adaptive thinking) come from its model list (capabilities.effort, read into
+    // reasoningEfforts by model-capabilities.mjs). Without a list (no key yet), these are the levels it gave on 2026-11-03: Low,
     // Medium, High and Max on Opus and Sonnet 4.6, Extra high too from Opus 4.7 and Sonnet 5 on, on Haiku 5.5, Fable 5 and Mythos 5.
     // Haiku 4.5 and the 4.5 models take no adaptive thinking, so none.
     if(provider==="anthropic"&&/claude-(?:opus|sonnet)-4-6/.test(id))return ["low","medium","high","max"];

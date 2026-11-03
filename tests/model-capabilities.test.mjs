@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeModelCapabilities, withNormalizedModelCapabilities } from "../src/model-capabilities.mjs";
+import { supportedReasoningEfforts } from "../src/model-reasoning-effort.mjs";
 
 test("model capabilities normalize explicit provider facts without inventing unknown support",()=>{
   const normalized=normalizeModelCapabilities({
@@ -20,4 +21,26 @@ test("model capabilities infer vision only from explicit input modalities and ke
 test("normalized model metadata preserves provider-specific fields",()=>{
   const row=withNormalizedModelCapabilities({id:"model-a",provider:"fixture",vendor_extra:{alpha:true},limits:{contextWindow:64000,maxOutputTokens:4096}});
   assert.equal(row.id,"model-a");assert.deepEqual(row.vendor_extra,{alpha:true});assert.equal(row.capabilities.contextWindow,64000);assert.equal(row.capabilities.maxOutputTokens,4096);
+});
+
+// Anthropic's GET /v1/models row (2026-11-03): each level under capabilities.effort with its supported, and adaptive thinking under
+// capabilities.thinking.types. A Claude model the id table does not know yet offers the levels its row lists.
+test("a Claude model offers the Thinking levels Anthropic's model list gives it, and none where it takes no adaptive thinking",()=>{
+  const row=(id,levels,adaptive)=>({type:"model",id,display_name:id,max_input_tokens:1000000,capabilities:{
+    effort:{supported:levels.length>0,...Object.fromEntries(["low","medium","high","xhigh","max"].map(level=>[level,{supported:levels.includes(level)}]))},
+    thinking:{supported:true,types:{adaptive:{supported:adaptive},enabled:{supported:true}}},
+  },provider:"anthropic"});
+  const later=withNormalizedModelCapabilities(row("claude-opus-6",["low","medium","high","xhigh","max"],true));
+  assert.deepEqual(later.reasoningEfforts,["low","medium","high","xhigh","max"]);
+  assert.deepEqual(supportedReasoningEfforts("native","anthropic","claude-opus-6",later),["low","medium","high","xhigh","max"]);
+  assert.equal(later.capabilities.contextWindow,1000000);
+  const sonnet=withNormalizedModelCapabilities(row("claude-sonnet-4-6",["low","medium","high","max"],true));
+  assert.deepEqual(supportedReasoningEfforts("native","anthropic","claude-sonnet-4-6",sonnet),["low","medium","high","max"]);
+  // Native sends a level with adaptive thinking, which Opus 4.5 does not take, so its levels are not offered.
+  const opus45=withNormalizedModelCapabilities(row("claude-opus-4-5-20251101",["low","medium","high"],false));
+  assert.deepEqual(opus45.reasoningEfforts,[]);
+  assert.deepEqual(supportedReasoningEfforts("native","anthropic","claude-opus-4-5-20251101",opus45),[]);
+  // A row that lists its own levels (xAI's, read by the provider list) or none in this shape (OpenAI's) keeps what it had.
+  assert.deepEqual(withNormalizedModelCapabilities({id:"grok-5",reasoningEfforts:["low","high"],capabilities:{reasoning_effort:["low","high"]}}).reasoningEfforts,["low","high"]);
+  assert.equal(Object.hasOwn(withNormalizedModelCapabilities({id:"gpt-6-luna",object:"model"}),"reasoningEfforts"),false);
 });
