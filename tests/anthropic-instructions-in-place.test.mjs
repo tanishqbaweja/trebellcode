@@ -61,3 +61,20 @@ test("Compact on a Native thread on Anthropic sends the instruction as the last 
     assert.ok(session.messages.some(message=>message.trebellCompaction&&/src\/parser\.js/.test(message.content)));
   }finally{rmSync(root,{recursive:true,force:true})}
 });
+
+test("the wire JSON the incremental projection keeps matches the request at every step, a note merged into a user turn included",async()=>{
+  const { ANTHROPIC_PRE_SERIALIZED_MESSAGES }=await import("../src/anthropic-chat-adapter.mjs");
+  const all=[
+    {role:"system",content:"Stable system"},{role:"developer",content:"Developer guidance"},
+    {role:"user",content:"Fix the parser"},{role:"assistant",content:"",toolCalls:[{id:"toolu_1",namespace:"trebell_workspace",name:"read_file",arguments:{path:"a.txt"}}]},
+    {role:"tool",toolCallId:"toolu_1",content:"alpha"},{role:"developer",content:"A note after the result."},
+    {role:"assistant",content:"Done."},{role:"developer",content:"Permission profile changed from supervised to full."},{role:"user",content:"Next"},
+    {role:"assistant",content:"Ok."},{role:"developer",content:"Deterministic Trebell continuity state to preserve:\n\nActive goal: parser"},{role:"developer",content:"Create a precise continuation brief."},
+  ];
+  const projector=createAnthropicMessageProjector(),messages=[];
+  for(const message of all){
+    messages.push(message);
+    const body=providerTurnToAnthropic({model:"claude-haiku-5-5",messages,tools:[]},{messageProjector:projector});
+    assert.equal(body[ANTHROPIC_PRE_SERIALIZED_MESSAGES],JSON.stringify(providerTurnToAnthropic({model:"claude-haiku-5-5",messages,tools:[]}).messages),"after "+messages.length+" messages");
+  }
+});
