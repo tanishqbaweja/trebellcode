@@ -1370,7 +1370,8 @@ for(const mode of ["dark","light"])test(`the header keeps a way to switch the th
   const at=async(width,sidebar,inspector)=>{
     if(width<=900)await setInspector(false);
     await page.setViewportSize({width,height:800});await setSidebar(sidebar);await setInspector(inspector);
-    const column=width-(sidebar?(width<=900?196:width<=1120?224:258):0)-(inspector?520:0);
+    // Below 820px an open sidebar covers the page instead of taking a column of it (shell.css), so the main column keeps the window.
+    const column=width-(sidebar&&width>=820?(width<=900?196:width<=1120?224:258):0)-(inspector?520:0);
     await expect.poll(()=>header.evaluate(node=>Math.round(node.getBoundingClientRect().width)),{message:`the main column at ${width}px`}).toBe(column);await settle(page);
     const state=await read();levels.add(state.fit);return state;
   };
