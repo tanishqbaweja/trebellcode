@@ -49,7 +49,7 @@ function threadCanFork(thread,runtimeCapabilities={}){
 
 // A Claude Code thread's model as its row names it: the model that ran, as its Claude Code said at its last start (claude-haiku-5-5
 // for its Haiku, as a Native thread's row names that model), else the name the thread's model picker gave its choice ("Haiku", and
-// "Default" for "Default (recommended)"), never Claude Code's own short name alone. Other threads keep their model as it is.
+// "Default" for "Default (recommended)"), else the model as stored. Other threads keep their model as it is.
 function threadModelName(thread){
   const meta=thread.runtime==="claude"?thread.providerMeta:null,ran=meta?.session_info_update?.model;
   if(!meta)return thread.model;
