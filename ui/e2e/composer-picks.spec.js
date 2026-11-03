@@ -394,9 +394,12 @@ test("a sidebar the person collapsed in a wide window stays collapsed after a mo
     await expect(page.getByTestId("composer")).toBeVisible();
     await expect(shell).not.toHaveClass(/sidebar-collapsed/);
     await page.keyboard.press("Control+b");await expect(shell).toHaveClass(/sidebar-collapsed/);
-    await page.setViewportSize({width:390,height:800});
+    await page.setViewportSize({width:390,height:800});await page.waitForTimeout(500);
+    // Two moves in the narrow window, with the sidebar closed: New task from the keyboard, then the project crumb's Projects page.
     await page.keyboard.press("Control+n");await page.waitForTimeout(400);
-    await page.setViewportSize({width:1280,height:800});await page.waitForTimeout(400);
+    await crumb(page).click();await expect(page.locator(".projects-page")).toBeVisible();
+    await page.setViewportSize({width:1280,height:800});await page.waitForTimeout(500);
     await expect(shell,"the person's collapse stays").toHaveClass(/sidebar-collapsed/);
+    await page.screenshot({animations:"disabled",path:join(shots,"nan-a1-23-collapse-kept-1280-dark.png")});
   }finally{await harness.close()}
 });
