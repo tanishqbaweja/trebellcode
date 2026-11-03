@@ -93,19 +93,23 @@ async function settled(check,{turns=200_000,message="condition was not met"}={})
   throw new Error(message);
 }
 
-test("a question the window leaves unanswered for five minutes leaves the window when the relay stops waiting for it",async t=>{
+test("a question the window leaves unanswered stays on the window past five minutes, and OpenCode is told nothing until it is answered",async t=>{
   const relay=await openCode1Relay(t,{onPrompt:async({sessionID,emit,answered})=>{
     emit({type:"question.asked",properties:{id:"que_wait",sessionID,questions:[{header:"Color",question:"Which color?",options:[{label:"Red",description:""}]}]}});
-    await answered("que_wait");return "Going on without it.";
+    await answered("que_wait");return "Going on with it.";
   }});
   t.mock.timers.enable({apis:["setTimeout"]});
   await relay.rpc("turn/start",{threadId:relay.threadId,input:[{type:"text",text:"Ask me"}]});
   const question=await settled(()=>relay.messages.find(message=>message.method==="item/tool/requestUserInput"),{message:"the window was not asked"});
-  t.mock.timers.tick(5*60_000);
-  // OpenCode is told the question went unanswered, and the card goes: it can no longer be answered.
-  await settled(()=>relay.fake.called("POST /question/que_wait/reject").length===1,{message:"OpenCode was not told"});
-  const resolved=await settled(()=>relay.messages.find(message=>message.method==="serverRequest/resolved"),{message:"the card was left on the window"});
-  assert.deepEqual(resolved.params,{requestId:question.id,threadId:relay.threadId});
+  t.mock.timers.tick(30*60_000);
+  // Half an hour on, the card is still there to answer: the relay neither took it off the window nor refused it to OpenCode.
+  for(let turn=0;turn<5000;turn++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(relay.fake.called("POST /question/que_wait/reject").length,0,"OpenCode was told the question went unanswered");
+  assert.equal(relay.messages.some(message=>message.method==="serverRequest/resolved"),false,"the card was taken off the window");
   t.mock.timers.reset();
+  // Answered when the person is back, OpenCode gets the answer and the turn goes on.
+  relay.ws.send(JSON.stringify({id:question.id,result:{answers:{[question.params.questions[0].id]:{answers:["Red"]}}}}));
+  await settled(()=>relay.fake.called("POST /question/que_wait/reply").length===1,{message:"OpenCode did not get the answer"});
+  assert.deepEqual(relay.fake.called("POST /question/que_wait/reply")[0].body,{answers:[["Red"]]});
   assert.equal((await relay.completed()).turn.status,"completed");
 });

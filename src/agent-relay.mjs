@@ -2723,11 +2723,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         serverRequest(method,params,owner=params?.threadId,signal=null,{runless=false}={}){
           const id=`agent-${nextServerId++}`,holder=openContext(context);
           return new Promise((resolve,reject)=>{
-            // A question or form left unanswered this long is refused to the harness and taken off the screen, where it could no longer be
-            // answered. The rejection says it is this time-out (USER_RESPONSE_TIMED_OUT), which a close's rejection of the waits it holds is
-            // not. An approval card waits until it is answered, its turn is stopped or its session closes: a person who steps away answers
-            // it when back (the tour's write card went after 5 minutes, and the model was told a method name).
-            const timer=method==="item/tool/requestApproval"?null:setTimeout(()=>{const pending=pendingServer.get(id);pendingServer.delete(id);reject(userResponseTimeout(method));if(isOpen(pending?.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:pending.threadId}}))},5*60_000);
+            // An approval card, a question or a form waits until it is answered, its turn is stopped or its session closes: a person who
+            // steps away answers it when back (the tour's write card went after 5 minutes, and the model was told a method name; a
+            // question or a form went the same way, with nothing said in the window). Only an app tool call the window runs (item/tool/call)
+            // is given up after this long, and the rejection says it is this time-out (USER_RESPONSE_TIMED_OUT), which a close's rejection
+            // of the waits it holds is not.
+            const timer=method!=="item/tool/call"?null:setTimeout(()=>{const pending=pendingServer.get(id);pendingServer.delete(id);reject(userResponseTimeout(method));if(isOpen(pending?.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:pending.threadId}}))},5*60_000);
             pendingServer.set(id,{resolve,reject,timer,method,params,threadId:owner?String(owner):null,holder,runless:Boolean(runless)});
             holder?.ws.send(JSON.stringify({id,method,params}));
             if(signal?.aborted)withdrawServerRequest(id);else signal?.addEventListener?.("abort",()=>withdrawServerRequest(id),{once:true});
