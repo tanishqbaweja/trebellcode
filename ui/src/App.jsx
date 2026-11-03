@@ -482,7 +482,7 @@ function attachmentDisplayName(path){
 // Replaces the activity row with the event's id, or adds the event.
 // Failures the worktree setup card already shows (the activity list does not repeat them).
 const WORKTREE_CARD_ERRORS=new WeakSet();
-// A send Stop ended before its turn existed (startTurn marks the error trebellSendStopped): its draft goes back with no note.
+// A send Stop ended before its turn existed (startTurn marks the error trebellSendStopped): its draft goes back, said not sent.
 const sendStoppedError=()=>Object.assign(new Error("Stopped before the turn started."),{trebellSendStopped:true});
 function upsertEvent(events,event){return events.some(item=>item.id===event.id)?events.map(item=>item.id===event.id?{...item,...event}:item):[...events,event]}
 // The row of a compaction the window waits for in a thread (requestThreadCompaction), until its end says how it went. It has no turn
@@ -4581,13 +4581,14 @@ export default function App(){
     }
     // A turn/start that fails has no turn to show it on: the error goes next to the composer that kept the draft, never onto the
     // last turn's card (a worktree that could not be set up says why in its own card).
-    // A send Stop ended before its turn existed puts the draft back with no note: nothing went wrong.
+    // A send Stop ended before its turn existed puts the draft back and says it was not sent because of the Stop: it came back with no
+    // word, as if the press had done nothing.
     // A send whose thread another thread or a new task replaced on screen, or is replacing (an open on its way), leaves that view
     // alone: its draft and note wait for its own thread (openThread). One that failed before it had a thread puts its draft back
     // beside the composer's. The files and context of one that goes through left the composer with its hold when another view was
     // shown (openThread), so what the composer shown holds was added there and stays, the same workspace file too.
     await startTurn(draft.text,draft.attachments,draft.model,null,null,repositoryFocusPaths(draft.attachments,draft.contextChips),{pressed,sentChips:draft.contextChips,checked:true,held:draft}).catch(e=>{
-      const alert=!e?.trebellSendStopped&&!(e&&typeof e==="object"&&WORKTREE_CARD_ERRORS.has(e))?{kind:"send",text:e?.rpcTimedOut?agentRuntimeLabel+" has not answered the send, so it may still start. Your draft is kept; check the conversation before sending it again.":"Not sent: "+sentenceText(e?.message||String(e)||"the harness refused the turn")+" Your draft is kept."}:null;
+      const alert=!(e&&typeof e==="object"&&WORKTREE_CARD_ERRORS.has(e))?{kind:"send",text:e?.trebellSendStopped?"Not sent: Stop was pressed before it started. Your draft is kept.":e?.rpcTimedOut?agentRuntimeLabel+" has not answered the send, so it may still start. Your draft is kept; check the conversation before sending it again.":"Not sent: "+sentenceText(e?.message||String(e)||"the harness refused the turn")+" Your draft is kept."}:null;
       if(e?.trebellSendThreadId&&String(openingThreadRef.current||activeThreadRef.current?.id||"")!==e.trebellSendThreadId){turnNotesRef.current.failSend(e.trebellSendThreadId,{draft,alert});return}
       restoreSentDraft(draft);if(submittingRef.current!==sendView)return;setRunning(false);setEvents(prev=>turnlessCompactionRows(prev,activeThreadRef.current?.id));if(alert)setComposerAlert(alert);
     });

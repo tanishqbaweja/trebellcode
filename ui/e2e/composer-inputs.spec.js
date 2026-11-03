@@ -4325,10 +4325,11 @@ test("a screenshot pasted or a file attached while the composer says Sending… 
   }finally{hold?.open();await harness.close()}
 });
 
-// A send Stop ends while what the person typed on waits in the composer gives its draft back before that text, as a draft of its own:
-// nothing failed and nothing ran in the background. It came back under a "recovered failed background draft" line, which went into
-// the next message unless the person deleted it.
-test("a send stopped while text typed on waits in the composer gives its draft back before that text, with no note",async({page})=>{
+// A send Stop ends while what the person typed on waits in the composer gives its draft back before that text, as a draft of its own,
+// and the line under the composer says it was not sent because Stop was pressed before it started: it came back with no word, as if
+// the press had done nothing (the tour, on Claude Code and Trebell Native). Nothing ran in the background, and nothing goes into the
+// draft: it came back under a "recovered failed background draft" line, which went into the next message unless the person deleted it.
+test("a send stopped while text typed on waits in the composer gives its draft back before that text, and says it was not sent",async({page})=>{
   test.setTimeout(90_000);
   const harness=await openComposerApp(page,{replies:[{text:"Reply number one."}]});
   let hold=null;await page.route(/\/api\/context\/packet$/,async route=>{await hold?.promise;await route.fallback()});
@@ -4341,7 +4342,8 @@ test("a send stopped while text typed on waits in the composer gives its draft b
       await expect(composer).toHaveAttribute("placeholder",/^Sending/);await expect(composer).toHaveValue("and the signup page");
       await stopButton.click();hold.open();
       await expect(composer,"the draft back before what was typed on").toHaveValue("Fix the login bug\n\nand the signup page");
-      await expect(composer).not.toHaveAttribute("placeholder",/^Sending/);await expect(page.getByTestId("composer-alert")).toHaveCount(0);
+      await expect(composer).not.toHaveAttribute("placeholder",/^Sending/);
+      await expect(page.getByTestId("composer-alert")).toHaveText("Not sent: Stop was pressed before it started. Your draft is kept.");
       await shootHere(page,"stopped-send-draft-before-typed");
       await composer.click();await page.keyboard.press("Control+A");await page.keyboard.press("Backspace");await expect(composer).toHaveValue("");
     }
