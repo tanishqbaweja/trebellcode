@@ -55,7 +55,7 @@ import { isRetiredModelProvider, isRetiredProviderModel, migrateLegacyNativeThre
 import { NativeToolOutputStore } from "./native-tool-output-store.mjs";
 // APPROVAL_CUT_OFF: what a call waiting on its approval is answered when the relay closes (Trebell stops or restarts): it never ran,
 // and its row says so.
-import { APPROVAL_CUT_OFF, APPROVAL_STOPPED, cutOffCall, cutOffTurn, notRunCall, threadTitleFromText, turnWithCutOffCallsStopped } from "./agent-thread-store.mjs";
+import { APPROVAL_CUT_OFF, APPROVAL_SESSION_CLOSED, APPROVAL_STOPPED, approvalHarnessEnded, cutOffCall, cutOffTurn, notRunCall, threadTitleFromText, turnWithCutOffCallsStopped } from "./agent-thread-store.mjs";
 import { compareSectionOrder, sectionMovePlacement, sectionRanks, threadSectionId, withSectionPlace } from "./thread-section-order.mjs";
 import { trebellHome } from "./paths.mjs";
 import { userResponseTimeout } from "./user-response-timeout.mjs";
@@ -342,6 +342,9 @@ export function nativeRuleRefusal(update={},rules=()=>[]){
 export function refusalCallIds(toolCall={}){
   return [...new Set([toolCall?.toolCallId,toolCall?.itemId].filter(Boolean).map(String))];
 }
+// The name an ACP harness goes by in what Trebell says of it, or "" for a runtime that is none of them.
+const ACP_HARNESS_NAMES={opencode:"OpenCode",cursor:"Cursor",grok:"Grok Build",antigravity:"Antigravity",muse:"Muse Code"};
+const acpHarnessName=runtime=>Object.prototype.hasOwnProperty.call(ACP_HARNESS_NAMES,runtime)?ACP_HARNESS_NAMES[runtime]:"";
 // Why Trebell's policy refused an ACP harness's request, in the person's words: a rule of theirs by its own reason, else the access
 // level's (notAllowedWords).
 export function policyRefusalWords(policy={}){
@@ -913,14 +916,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // delegation tools, which the app runs), so none is asked again of a window that opens later (a session's pending
   // approvals and user input end with its turn when it is interrupted or the process exits).
   // stop: a Stop, which leaves a request no turn owns (runless: a Muse Code workflow child's approval) waiting for the person.
-  function cancelThreadRequests(threadId,{stop=false}={}){
+  // closed: why a close answered a card, in the words the call's row then says (APPROVAL_SESSION_CLOSED, approvalHarnessEnded).
+  function cancelThreadRequests(threadId,{stop=false,closed=APPROVAL_SESSION_CLOSED}={}){
     const owner=String(threadId||""),cancelled={"item/tool/requestApproval":{decision:"cancel"},"item/tool/requestUserInput":{answers:{}},"mcpServer/elicitation/request":{action:"cancel"}};
     if(!owner)return;
     for(const [id,pending] of [...pendingServer]){
       const answer=Object.prototype.hasOwnProperty.call(cancelled,pending.method)?cancelled[pending.method]:null;
       if(pending.threadId!==owner||(!answer&&pending.method!=="item/tool/call")||(stop&&pending.runless))continue;
-      // A call whose card a Stop answered never ran (finishTurn, stoppedUpdate).
-      if(stop&&pending.method==="item/tool/requestApproval")for(const callId of refusalCallIds(pending.params?.toolCall))keepBounded(stoppedCards,owner+":"+callId);
+      // A call whose card a Stop or a close answered never ran, and nobody declined it (finishTurn, stoppedUpdate, Native's confirm).
+      if(pending.method==="item/tool/requestApproval")for(const callId of refusalCallIds(pending.params?.toolCall))keepBounded(stop?stoppedCards:closedCards,owner+":"+callId,stop||closed);
       pendingServer.delete(id);clearTimeout(pending.timer);
       if(answer)pending.resolve(answer);else pending.reject(new Error("The turn ended before the app answered this tool call."));
       if(isOpen(pending.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:owner}}));
@@ -942,12 +946,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   const declinedToolCalls=new Map();
   // The calls whose approval card a Stop answered, per thread and call (cancelThreadRequests): they never ran. The oldest go past 500.
   const stoppedCards=new Map(),keepBounded=(map,key,value=true)=>{map.set(key,value);if(map.size>500)map.delete(map.keys().next().value)};
+  // The calls whose approval card a close of their session answered, with the words their rows say (cancelThreadRequests's closed).
+  const closedCards=new Map();
   const declineToolCall=(threadId,toolCallId,notAllowed="")=>{if(!toolCallId)return;keepBounded(declinedToolCalls,threadId+":"+String(toolCallId),notAllowed||"")};
   const declineCallIds=(threadId,toolCall,notAllowed="")=>{for(const id of refusalCallIds(toolCall))declineToolCall(threadId,id,notAllowed)};
   const refusedUpdate=(key,update)=>{const notAllowed=declinedToolCalls.get(key);return notAllowed===undefined?nativeRuleRefusal(update,()=>state?.settings?.()?.policyRules):notAllowed?{...update,notAllowed}:{...update,declined:true}};
   // A call of a turn the person stopped that its harness then reports failed was cut off by the Stop: it reads stopped, or not run when
   // the Stop answered its card (Native ends both as failed: "This operation was aborted", "Tool execution was not approved.").
+  // One whose card a close answered, which its harness then reports failed or rejected, did not run either (closedCards).
   const stoppedUpdate=(threadId,turnId,item,session)=>{
+    const closed=item.status==="failed"?closedCards.get(threadId+":"+String(item.id)):undefined;if(closed)return notRunCall(item,closed);
     if(item.status!=="failed"||!turnId||stoppedTurns.get(session)!==turnId)return item;
     return stoppedCards.has(threadId+":"+String(item.id))?notRunCall(item,APPROVAL_STOPPED):{...item,status:"stopped",refusal:undefined};
   };
@@ -1073,7 +1081,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       flushToolWrites(threadId);
       const cut=(peekThread(threadId)?.turns?.find(turn=>turn.id===turnId)?.items||[]).filter(cutOffCall);
       for(const item of cut){
-        const ended=stoppedCards.has(threadId+":"+String(item.id))?notRunCall(item,APPROVAL_STOPPED):item.awaitingApproval===true?notRunCall(item,"The turn ended before this was approved, so it did not run."):{...item,status:"stopped"};
+        const key=threadId+":"+String(item.id);
+        const ended=stoppedCards.has(key)?notRunCall(item,APPROVAL_STOPPED):closedCards.has(key)?notRunCall(item,closedCards.get(key)):item.awaitingApproval===true?notRunCall(item,"The turn ended before this was approved, so it did not run."):{...item,status:"stopped"};
         const stopped=threadStore.addItem(threadId,turnId,ended);if(stopped)emit("item/completed",{threadId,turnId,item:stopped,completedAtMs:Date.now()});
       }
     }
@@ -1465,8 +1474,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           const card=nativeApprovalCard(call,authorization);
           // The call's row says its card waits until the card is answered, so a restart after Trebell was killed with it waiting,
           // when no close answered it, still shows it did not run (the thread store's reconcileRestart).
-          const waiting=call.id?String(call.id):"";markAwaitingApproval(thread.id,waiting,true);
-          const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card.reason,trebellTitle:card.title,...(card.command?{command:card.command}:{}),trebellNotice:card.notice,toolCall:{toolCallId:call.id||randomUUID(),title:`${call.namespace}/${call.name}`,kind:authorization.action?.kind||"other",rawInput:call.arguments,policy:{riskLevel:authorization.action?.riskLevel,reversibility:authorization.action?.reversibility,externalSideEffect:authorization.action?.externalSideEffect}}}).catch(unansweredApproval).finally(()=>markAwaitingApproval(thread.id,waiting,false));
+          const waiting=call.id?String(call.id):"",cardId=call.id||randomUUID();markAwaitingApproval(thread.id,waiting,true);
+          const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card.reason,trebellTitle:card.title,...(card.command?{command:card.command}:{}),trebellNotice:card.notice,toolCall:{toolCallId:cardId,title:`${call.namespace}/${call.name}`,kind:authorization.action?.kind||"other",rawInput:call.arguments,policy:{riskLevel:authorization.action?.riskLevel,reversibility:authorization.action?.reversibility,externalSideEffect:authorization.action?.externalSideEffect}}}).catch(unansweredApproval).finally(()=>markAwaitingApproval(thread.id,waiting,false));
+          // A card a close of the session answered was declined by nobody: the call did not run, which the gateway then reports (notRun).
+          const closed=closedCards.get(thread.id+":"+String(cardId));if(closed)throw new Error(closed);
           const decision=result?.decision||"decline";
           // A declined call of any tool (an app's too) reads as declined on its row (agentToolRefusal).
           if(/^(?:decline|cancel)/.test(String(decision)))declineToolCall(thread.id,call.id);
@@ -1972,7 +1983,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A dead ACP process leaves the thread: the next turn starts the harness again and resumes the conversation, and its open
       // approval or question cards are withdrawn.
       const runtimeSession=sessions.get(threadId);
-      if(runtimeSession instanceof AcpAgentSession&&runtimeSession.dead){sessions.delete(threadId);releaseSession(runtimeSession);cancelThreadRequests(threadId)}
+      if(runtimeSession instanceof AcpAgentSession&&runtimeSession.dead){sessions.delete(threadId);releaseSession(runtimeSession);cancelThreadRequests(threadId,{closed:approvalHarnessEnded(acpHarnessName(peekThread(threadId)?.runtime))})}
       // A harness retrying its turn's request itself (OpenCode's provider retries) goes on: the window shows the turn's retry row. One
       // lost between turns (turnless, a Muse Code host's) failed no turn: it names none, so the window shows it after the last reply.
       emit("error",{threadId,turnId:update.turnless===true?null:turnId,message:update.message||"Agent runtime stopped",...(update.willRetry===true?{willRetry:true}:{})});
@@ -2757,7 +2768,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card?.reason||agentApprovalReason(params),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
               ...(card?.title?{trebellTitle:card.title}:{}),...(card?.command?{command:card.command}:{}),...(card?.notice?{trebellNotice:card.notice}:{})},thread.id,signal,{runless}),decision=result?.decision||"decline";
             journal?.record?.({...traceBase,name:"permission.resolved",status:decision,data:{...traceData,decision,policyDecision:POLICY_CONFIRM}});
-            if(/^(?:decline|cancel|reject)/i.test(String(decision)))declineCallIds(thread.id,params.toolCall);return decision;
+            // A card a close of the session answered was declined by nobody: its call reads not run (stoppedUpdate, finishTurn).
+            if(/^(?:decline|cancel|reject)/i.test(String(decision))&&!refusalCallIds(params.toolCall).some(id=>closedCards.has(thread.id+":"+id)))declineCallIds(thread.id,params.toolCall);return decision;
           }catch(error){
             journal?.record?.({...traceBase,name:"permission.resolved",status:"error",data:{...traceData,message:error?.message||String(error)}});throw error;
           }finally{for(const id of waiting)markAwaitingApproval(thread.id,id,false)}
@@ -2785,7 +2797,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           return context.serverRequest("mcpServer/elicitation/request",{
             ...params,
             mode,
-            serverName:thread.runtime==="opencode"?"OpenCode":thread.runtime==="cursor"?"Cursor":thread.runtime==="grok"?"Grok Build":thread.runtime==="antigravity"?"Antigravity":thread.runtime==="muse"?"Muse Code":"ACP agent",
+            serverName:acpHarnessName(thread.runtime)||"ACP agent",
             _meta:{...(params?._meta||{}),trebell_source:"acp",trebell_runtime:thread.runtime},
           },thread.id);
         },

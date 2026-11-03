@@ -38,6 +38,10 @@ export const cutOffCall=item=>item?.runsPastTurn!==true&&(item?.status==="pendin
 // Code's "The user doesn't want to proceed with this tool use...") is not its output, so its row says why in these words instead.
 export const APPROVAL_CUT_OFF="Trebell closed before this was approved, so it did not run.";
 export const APPROVAL_STOPPED="Stopped before this was approved, so it did not run.";
+// One whose card waited as Trebell closed its session (an archive, a delete, a profile or sign-in change), or as its harness's process
+// ended, never ran either: nobody declined it.
+export const APPROVAL_SESSION_CLOSED="Trebell closed this task's session before this was approved, so it did not run.";
+export const approvalHarnessEnded=name=>`${name||"The harness"} stopped running before this was approved, so it did not run.`;
 export const notRunCall=(item,words=APPROVAL_CUT_OFF)=>({...item,status:"notRun",success:false,awaitingApproval:false,rawOutput:words,contentItems:[{type:"inputText",text:words}],refusal:{status:"notRun",text:words},...(item?.type==="commandExecution"?{aggregatedOutput:null,output:null}:{})});
 const CUT_OFF_TURN_STATUSES=new Set(["cancelled","failed","interrupted"]);
 export const cutOffTurn=turn=>CUT_OFF_TURN_STATUSES.has(turn?.status);

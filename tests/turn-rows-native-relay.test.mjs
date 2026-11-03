@@ -131,3 +131,18 @@ test("the Trebell context a message went with is a row of its turn, stored with 
   const second=(await run.send("Second",{additionalContext:evidence})).turn;await completed;
   assert.deepEqual(run.threadStore.get(run.thread.id).turns.find(turn=>turn.id===second.id).items.filter(item=>item.type==="context"),[]);
 });
+
+test("a command whose card waited as its task was archived reads not run, in Trebell's words, and was declined by nobody",{timeout:60000},async t=>{
+  const run=await nativeRelay(t,[{toolCalls:[runCall("closed","console.log('ran')")]}]);
+  const turn=(await run.send("Run it")).turn;
+  await run.waitFor(message=>message.method==="item/tool/requestApproval"&&message.params.toolCall?.toolCallId==="closed");
+  // Archiving the task closes its session, which answers the card.
+  await run.rpc("thread/archive",{threadId:run.thread.id});
+  await run.waitFor(message=>message.method==="serverRequest/resolved");
+  let kept=null;
+  for(let wait=0;wait<100&&!kept;wait++){const item=storedItem(run,turn.id,"closed");if(item&&!["pending","inProgress"].includes(item.status))kept=item;else await new Promise(resolve=>setTimeout(resolve,50))}
+  assert.ok(kept,"the call was left running");
+  const row=storedRow(activityRow(kept,{turnId:turn.id}));
+  assert.deepEqual([row.status,row.output],["notRun","Trebell closed this task's session before this was approved, so it did not run."],"not declined: nobody declined it");
+  for(const message of run.seen.filter(message=>message.method==="item/completed"&&message.params.item?.id==="closed"))assert.equal(rowOf(message).status,"notRun");
+});

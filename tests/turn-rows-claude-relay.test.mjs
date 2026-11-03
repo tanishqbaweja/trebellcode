@@ -112,3 +112,27 @@ test("what Claude Code says of its session between turns leaves the thread's tim
   assert.equal(run.threadStore.getMetadata(run.thread.id).updatedAt,before,"no activity: the thread keeps its time and its place in the list");
   assert.ok(run.threadStore.get(run.thread.id).providerMeta.session_info_update,"what it said is still kept");
 });
+
+test("a Claude Code command whose card waited as its task was archived reads not run, in Trebell's words: nobody declined it, and it never ran",{timeout:60000},async t=>{
+  const {sdk}=scriptedClaudeSdk({turn:async({emit,signal,call})=>{
+    emit(slowCall("toolu_closed"));await new Promise(resolve=>setTimeout(resolve,100));
+    const decision=await call.options.canUseTool("Bash",{command:"node slow.js"},{toolUseID:"toolu_closed",signal,suggestions:[]});
+    // Refused, Claude Code reports the call rejected in its own words, as the tour saw.
+    if(decision.behavior==="deny")emit({type:"user",uuid:"u-closed",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_closed",is_error:true,content:"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."}]}});
+    await aborted(signal);
+  }});
+  const run=await claudeRelay(t,sdk);
+  const turn=(await run.rpc("turn/start",{threadId:run.thread.id,input:[{type:"text",text:"Run node slow.js"}]})).turn;
+  await run.waitFor(message=>message.method==="item/tool/requestApproval");
+  // Archiving the task closes its session, which answers the card.
+  await run.rpc("thread/archive",{threadId:run.thread.id});
+  await run.waitFor(message=>message.method==="serverRequest/resolved");
+  let kept=null;
+  for(let wait=0;wait<100&&!kept;wait++){const item=storedCall(run,turn.id,"toolu_closed");if(item&&!["pending","inProgress"].includes(item.status))kept=item;else await new Promise(resolve=>setTimeout(resolve,50))}
+  assert.ok(kept,"the call was left running");
+  const row=activityRow(kept,{turnId:turn.id});
+  assert.deepEqual([row.status,row.output],["notRun","Trebell closed this task's session before this was approved, so it did not run."],"neither declined nor stopped");
+  assert.equal(storedRow(row).status,"notRun","the same after a reload");
+  const ends=run.seen.filter(message=>message.method==="item/completed"&&message.params.item?.id==="toolu_closed").map(message=>activityRow(message.params.item).status);
+  assert.deepEqual([...new Set(ends)],["notRun"],"every end the window was sent reads not run: "+ends.join(", "));
+});
