@@ -197,7 +197,7 @@ test("a refused key check keeps the previous key and reads as the provider's own
     assert.deepEqual((await manager.checkKey("vyceai",saved)).models,["vyce-fixture-model"]);
     assert.equal(manager.status("vyceai").keyCheck,null,"a key that passes clears the refusal");
     answer=()=>new Response(refusal,{status:402});
-    await assert.rejects(manager.checkKey("vyceai",typed),error=>error.message==="HTTP 402: Insufficient balance. Please top up your account. The key was not saved. The earlier key stays in use.");
+    await assert.rejects(manager.checkKey("vyceai",typed),error=>error.message==="VyceAi refused the key you typed (HTTP 402: Insufficient balance. Please top up your account). It was not saved, and the earlier key stays in use."&&error.keptKey===true);
     assert.equal(manager.key("vyceai"),saved,"a refused key leaves the saved key in place");
     assert.equal(manager.status("vyceai").keyCheck,null,"with the saved key still in use, Settings reads its state, not the refusal");
     manager.setKey("vyceai","");

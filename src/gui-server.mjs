@@ -2250,6 +2250,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
               try{
                 validatedCatalog=await providers.checkKey(provider,body.apiKey);
               }catch(error){
+                // A refused key typed over one in use leaves that one in use, and its words say so (keptKey) instead of a failed check.
+                if(error?.keptKey===true)throw new Error(error.message);
                 throw new Error(`${apiKeyLabel(providers.get(provider).name)} check failed: ${error instanceof Error?error.message:String(error)}`);
               }
             }else providers.setKey(provider,body.apiKey);

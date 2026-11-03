@@ -907,9 +907,13 @@ export class ProviderManager {
     }catch(error){
       const status=Number(error?.status)||null,kept=this.hasKey(provider.id);
       const reason=status?`HTTP ${status}${error.providerMessage?": "+error.providerMessage:""}`:providerErrorExcerpt(error?.message||String(error),{environment:this.env,secret:key,maxChars:300});
-      const keyCheck={status,message:sentence(reason)+" The key was not saved."+(kept?" The earlier key stays in use.":""),at:new Date(this.nowFn()).toISOString()};
+      // With a key in use, the words say what happened to the typed key and that the one in use goes on (keptKey), not that a check failed.
+      const message=!kept?sentence(reason)+" The key was not saved."
+        :status?`${provider.name} refused the key you typed (${reason.replace(/[.!?]$/,"")}). It was not saved, and the earlier key stays in use.`
+        :`The key you typed could not be checked: ${sentence(reason)} It was not saved, and the earlier key stays in use.`;
+      const keyCheck={status,message,at:new Date(this.nowFn()).toISOString()};
       if(kept)this.keyChecks.delete(provider.id);else this.keyChecks.set(provider.id,keyCheck);
-      throw Object.assign(new Error(keyCheck.message),{keyCheck});
+      throw Object.assign(new Error(keyCheck.message),{keyCheck,keptKey:kept});
     }
     this.setKey(provider.id,key);
     return raw==null?await this.models(provider.id):this.#catalog(provider,raw);
