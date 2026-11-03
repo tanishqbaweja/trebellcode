@@ -36,7 +36,8 @@ export function scriptedClaudeSdk({turn=({message,emit})=>emit(claudeResult(mess
       next:()=>items.length?Promise.resolve({value:items.shift(),done:false}):done?(failure?Promise.reject(failure):Promise.resolve({value:undefined,done:true})):new Promise((resolve,reject)=>waiters.push({resolve,reject})),
       return:()=>{call.closed=true;end();return Promise.resolve(control.return?.(call)).then(()=>({value:undefined,done:true}))},
       [Symbol.asyncIterator](){return this},
-      async interrupt(){},close(){call.closed=true;end()},
+      // control.interrupt(call) answers as a Claude Code with the interrupt receipt does ({still_queued}); without it, nothing.
+      async interrupt(){return control.interrupt?control.interrupt(call):undefined},close(){call.closed=true;end()},
       async setPermissionMode(mode){return answer("setPermissionMode",[mode],undefined)},
       async setMcpServers(servers){return answer("setMcpServers",[servers],{added:Object.keys(servers),removed:[],errors:{}})},
       async backgroundTasks(toolUseId){return answer("backgroundTasks",[toolUseId],true)},

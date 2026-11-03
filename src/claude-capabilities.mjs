@@ -118,6 +118,7 @@ const isObject=value=>value!==null&&typeof value==="object";
 function capabilityAnswer(hello,env,usagePart){
   const answer={};
   for(const name of ANSWER_LISTS)answer[name]=Array.isArray(hello?.[name])?hello[name]:[];
+  answer.commands=claudeSlashCommands(answer.commands);
   answer.account=isObject(hello?.account)?hello.account:null;
   answer.signedOut=claudeAnsweredSignedOut(answer.account,env);
   return Object.assign(answer,usagePart,{checkedAt:new Date().toISOString()});
@@ -222,6 +223,29 @@ export function createClaudeCapabilitiesCache({probe=readClaudeCodeCapabilities,
 }
 
 export const claudeCapabilities=createClaudeCapabilitiesCache();
+
+// Claude Code's commands as the composer's / menu offers them (the initialize answer's SlashCommand rows, or the names an init or a
+// commands_changed lists). Left out: what only Claude Code's own server-launched sessions run, which a Trebell session never is: a
+// name that starts with an underscore (Claude Code's internal ones), or a description that ends saying which sessions only it is
+// for ("(server-launched sessions only)"). Each row keeps the first sentence of its description, cut at a word to
+// COMMAND_SUMMARY_CHARS, as Muse Code's are: a skill's whole description ran to 1,500 characters in a menu row.
+const COMMAND_SUMMARY_CHARS=96;
+const INTERNAL_NAME=/^\/?_/,SOME_SESSIONS_ONLY=/\([^()]*\bsessions only\)\s*$/i;
+function commandSummary(description){
+  const said=String(description??"").replace(/\s+/g," ").trim(),sentence=said.match(/^.*?[.!?](?=\s|$)/)?.[0]||said;
+  return sentence.length>COMMAND_SUMMARY_CHARS?sentence.slice(0,COMMAND_SUMMARY_CHARS).replace(/\s+\S*$/,"").replace(/[\s,;:]+$/,"")+"…":sentence;
+}
+export function claudeSlashCommands(list){
+  const rows=[];
+  for(const command of Array.isArray(list)?list:[]){
+    const name=typeof command==="string"?command:String(command?.name??"");
+    if(!name.trim()||INTERNAL_NAME.test(name.trim()))continue;
+    if(typeof command==="string"){rows.push(command);continue}
+    if(!command||typeof command!=="object"||SOME_SESSIONS_ONLY.test(String(command.description??"")))continue;
+    rows.push(typeof command.description==="string"?{...command,description:commandSummary(command.description)}:command);
+  }
+  return rows;
+}
 
 const CLAUDE_EFFORTS=new Set(["low","medium","high","xhigh","max"]);
 // Model rows as the Claude Code initialize answer lists them; "default" is Claude Code's own default model.

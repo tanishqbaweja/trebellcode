@@ -3,16 +3,20 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { claudeCapabilities, claudeModelCatalog } from "./claude-capabilities.mjs";
-import { linkedFileLine } from "./prompt-attachments.mjs";
+import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
+import { claudeCapabilities, claudeModelCatalog, claudeSlashCommands } from "./claude-capabilities.mjs";
+import { fileUriPath } from "./file-uri.mjs";
+import { NativeAttachedFiles } from "./native-attached-files.mjs";
+import { attachmentName, linkedFileLine, PROMPT_AUDIO_PATH, PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
 import { resolveWindowsCommandShim } from "./windows-command-shim.mjs";
+import { listWindowsProcesses, processTree, treeLeft } from "./windows-process-tree.mjs";
 
 // The Claude Agent SDK loads with the first session that starts, not with the server (budget B25).
 let claudeAgentSdk=null;
@@ -300,7 +304,7 @@ function spawnLocalClaudeCode({command,args,cwd,env,signal},{spawnChild=spawn,on
   child.once("exit",(exitCode,exitSignal)=>{exited=true;code=exitCode;signalCode=exitSignal;if(drained)deliver();else{grace=setTimeout(deliver,200);grace.unref?.()}});
   const target=event=>event==="exit"?exits:child;
   return {
-    stdin:child.stdin,stdout:child.stdout,get killed(){return child.killed},get exitCode(){return child.exitCode},get signalCode(){return child.signalCode},
+    stdin:child.stdin,stdout:child.stdout,get pid(){return child.pid},get killed(){return child.killed},get exitCode(){return child.exitCode},get signalCode(){return child.signalCode},
     kill:signal=>child.kill(signal),on:(event,listener)=>{target(event).on(event,listener)},once:(event,listener)=>{target(event).once(event,listener)},off:(event,listener)=>{target(event).off(event,listener)},
   };
 }
@@ -324,15 +328,19 @@ class MessageQueue{
   }
 }
 
-// SDK user message content: images (png, jpeg, gif and webp only) first, then the text blocks. Claude Code
-// expands a slash command or skill only from the last text block, so the user's own text stays last. A linked file gets Trebell's
-// attachment line (linkedFileLine): its path, and for a document the file its text was extracted to as well.
+// SDK user message content: images first, then the text blocks. Claude Code expands a slash command or skill only from the last text
+// block, so the user's own text stays last. Each image Trebell saved comes after its attachment line, which names it, so Claude can
+// tell which picture is which file. An image of a kind Claude Code does not take as a picture (PNG, JPEG, GIF and WebP only: a BMP,
+// say) goes as that line alone, the saved file for Claude to open, so the message and its other files still go. A linked file gets
+// Trebell's attachment line (linkedFileLine): its path, and for a document the file its text was extracted to as well.
 export function claudeUserContent(parts=[]){
   const images=[],texts=[],links=[];
   for(const part of Array.isArray(parts)?parts:[]){
     if(part?.type==="image"){
-      const mimeType=String(part.mimeType||part.mime_type||"").trim().toLowerCase();
-      if(!CLAUDE_IMAGE_TYPES.has(mimeType))throw new Error(`Claude Code takes PNG, JPEG, GIF and WebP images, not '${mimeType||"unknown"}'.`);
+      const mimeType=String(part.mimeType||part.mime_type||"").trim().toLowerCase(),saved=part[PROMPT_IMAGE_PATH];
+      const line=saved?{type:"text",text:attachmentLine("image",attachmentName(saved),saved)}:null;
+      if(!CLAUDE_IMAGE_TYPES.has(mimeType)){links.push(line||{type:"text",text:unsentImageLine()});continue}
+      if(line)images.push(line);
       images.push({type:"image",source:{type:"base64",media_type:mimeType,data:String(part.data||"")}});
     }else if(part?.type==="resource_link")links.push({type:"text",text:linkedFileLine(part)});
     else if(part?.type==="text"){const text=String(part.text||"");if(text)texts.push({type:"text",text})}
@@ -603,10 +611,15 @@ const INVENTORY_MACHINE=1,INVENTORY_WORKSPACE=2,INVENTORY_LIVE=3;
 export class ClaudeAgentSession{
   // Each rewind's pending fork, mapped to the conversation it left (restored when Claude Code rejects the fork).
   #rewindOrigins;
-  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn}={}){
+  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses}={}){
     this.command=command;this.cwd=cwd;this.env=env;this.permissionMode=normalizePermissionMode(mode);this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;this.version=version;this.spawnProcess=spawnProcess;
-    // How a Claude Code on this machine is started (node's spawn; tests pass their own).
-    this.spawnChild=spawnChild;
+    // How a Claude Code on this machine is started (node's spawn; tests pass their own), and how Stop lists the processes it started
+    // on Windows (#commandTree).
+    this.spawnChild=spawnChild;this.platform=platform;this.listProcesses=listProcesses;
+    // The files this thread's messages carried and the text Trebell extracted from its documents (native-attached-files.mjs), each
+    // with the name its read's row gives it: Claude Code reads them where they are at every access level (#canUseTool), since the
+    // person gave them to the thread, and nothing else outside the project.
+    this.attachedFiles=new NativeAttachedFiles({platform,root:cwd});this.attachedNames=new Map();
     // Remote environments share one executable name and Claude home, so their capability probes are kept apart by environment.
     this.capabilityScope=spawnProcess?String(capabilityScope||""):"";
     this.autoCompactWindow=Number.isInteger(Number(autoCompactWindow))&&Number(autoCompactWindow)>=100_000&&Number(autoCompactWindow)<=1_000_000?Number(autoCompactWindow):null;
@@ -685,7 +698,7 @@ export class ClaudeAgentSession{
     if(this.closed)throw new SessionRefusalError("Claude session is closed");
     // A prompt still opening its query counts as running, so two prompts never share one turn.
     if(this.opening||(this.turn&&!this.turn.settled))throw new SessionRefusalError("Claude Code is still running a turn. Stop it or wait for it to finish first.");
-    const content=claudeUserContent(parts);
+    const content=claudeUserContent(parts);this.#noteAttachments(parts);
     // Stop or close while the prompt opens its process (registering the MCP servers, closing a process that stalled there or one whose
     // launch policy changed) can find no process and no turn: it marks the opening, and the prompt never reaches Claude Code.
     const opening={stopped:false};this.opening=opening;
@@ -718,20 +731,34 @@ export class ClaudeAgentSession{
     turn.onDelivered=null;try{notify()}catch{}
   }
 
-  // Mid-turn input: a "now" priority user message the running turn takes up at once.
-  async steer(parts){
+  // Mid-turn input: a "now" priority user message the running turn takes up at once. messageId: the uuid the message goes under, which
+  // a stopped turn's notTaken names it by (a fresh one when it has no UUID's form).
+  async steer(parts,{messageId=null}={}){
     const turn=this.turn&&!this.turn.settled?this.turn:null,live=turn?.live;
     if(!turn||!live||live.closed)throw new Error("Claude Code has no running turn to steer.");
-    const content=claudeUserContent(parts);
+    const content=claudeUserContent(parts);this.#noteAttachments(parts);
     // A "now" message cancels the root turn's running tool calls, a subagent it runs in the foreground among them: each moves to the
     // background first, for at most 8 s from the steer, and its result comes in later, in a turn of its own.
     await this.#parkForegroundSubagents(live);
     // A turn that ended meanwhile takes no steer: the message would start a turn nobody sent.
     if(turn.settled||live.closed)throw new Error("Claude Code has no running turn to steer.");
-    const uuid=randomUUID();
-    turn.uuids.add(uuid);turn.steered=true;turn.steers.push(parts);
+    const uuid=hasUuidForm(messageId||"")?String(messageId):randomUUID();
+    turn.uuids.add(uuid);turn.steered=true;turn.steers.push(parts);turn.steerIds.set(uuid,parts);
     live.input.push({type:"user",message:{role:"user",content},parent_tool_use_id:null,priority:"now",uuid});
     return {accepted:true,pending:0};
+  }
+  // A message's files, as the relay built its parts (agent-relay acpPrompt), join the thread's attached files, each named for its read's
+  // row: a document by the name it was attached under and its extracted text as that document's text, an image or audio file by its own.
+  #noteAttachments(parts){
+    this.attachedFiles.addPromptParts(parts);
+    const name=(path,shown)=>{const file=this.attachedFiles.find(path);if(file&&shown)this.attachedNames.set(file,shown)};
+    for(const part of Array.isArray(parts)?parts:[]){
+      if(part?.type==="resource_link"){
+        const path=fileUriPath(part.uri),own=typeof part.name==="string"&&part.name.trim()?part.name.trim():attachmentName(path);
+        name(path,own);name(part[PROMPT_TEXT_PATH],`the text of ${own}`);
+      }
+      for(const key of [PROMPT_IMAGE_PATH,PROMPT_AUDIO_PATH])if(part?.[key])name(part[key],attachmentName(part[key]));
+    }
   }
   // Settles once every foreground subagent of the root turn has moved to the background, or STEER_HOLD_MS after it is called. Claude
   // Code refuses a move while background tasks are turned off (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS), and the steer goes all the same.
@@ -764,15 +791,42 @@ export class ClaudeAgentSession{
   setServiceTier(tier){this.serviceTier=String(tier||"").trim().toLowerCase()==="fast"?"fast":null;return this.serviceTier}
   setCollaborationMode(mode){this.collaborationMode=mode==="plan"?"plan":"default";return this.collaborationMode}
 
-  // Stop: interrupt the running turn, then end the process (and with it any background work).
+  // Stop: interrupt the running turn, then end the process (and with it any background work), and on Windows the programs its
+  // commands started too (#commandTree). A message steered in that Claude Code had not taken yet is named on the turn's end
+  // (notTaken): the closed process never runs it.
   async cancel(){
     const turn=this.turn&&!this.turn.settled?this.turn:null,live=this.live;
     if(this.opening)this.opening.stopped=true;
     if(turn)turn.cancelRequested=true;
     if(live)live.stopped=true;
-    if(turn&&live&&!live.closed)await withTimeout(live.query.interrupt(),CLAUDE_INTERRUPT_TIMEOUT_MS).catch(()=>{});
+    const commands=live&&!live.closed?await this.#commandTree(live):null;
+    if(turn&&live&&!live.closed){
+      const receipt=await withTimeout(live.query.interrupt(),CLAUDE_INTERRUPT_TIMEOUT_MS).catch(()=>undefined);
+      turn.stillQueued=Array.isArray(receipt?.still_queued)?new Set(receipt.still_queued.map(String)):null;
+    }
     await this.#closeLive(live);
     if(turn&&!turn.settled)this.#finishTurn(turn);
+    if(commands)await this.#endCommandTree(commands);
+  }
+  // The processes of the commands a Claude Code on this machine runs (a turn's command, or its background shells and agents), listed
+  // with their creation times while Claude Code still links them: on Windows a process outlives the one that started it, so the
+  // program a command started (node slow.js under its shell) kept running once Stop ended Claude Code and the shell. Listed only while
+  // there is such work, so a Stop while the model writes waits for no listing; null when there is none, or elsewhere.
+  async #commandTree(live){
+    const pid=Number(live.proc?.child?.pid);
+    if(this.spawnProcess||this.platform!=="win32"||!Number.isInteger(pid)||pid<=0)return null;
+    const runs=live.backgroundTasks.size>0||Array.from(this.tools.values()).some(tool=>tool.kind==="execute");
+    if(!runs)return null;
+    const rows=await Promise.resolve().then(()=>this.listProcesses({timeoutMs:3000})).catch(()=>null);
+    const tree=rows?processTree(rows,{pid,from:live.proc.startedAt-1000,to:live.proc.spawnedAt+1000}):[];
+    return tree.length?{tree}:null;
+  }
+  // Ends what of a listed tree still runs once Claude Code has closed (a later listing tells it, and what its processes started since,
+  // from a process that later got one of their ids, which is never ended).
+  async #endCommandTree({tree}){
+    const rows=await Promise.resolve().then(()=>this.listProcesses({timeoutMs:3000})).catch(()=>null);
+    if(!rows)return;
+    for(const row of treeLeft(tree,rows))try{process.kill(row.pid)}catch{}
   }
   // Rejects, with Claude Code's reason, when the compaction failed (#finishTurn), so the relay never reports it compacted.
   async compact(){return this.prompt([{type:"text",text:"/compact"}],{compact:true})}
@@ -828,7 +882,8 @@ export class ClaudeAgentSession{
   // The latest commands, agents, models and session facts, sent whole so the stored inventory is never replaced by a part.
   #publishInventory(patch={},extra={}){
     const next={...this.inventory};
-    for(const [key,value] of Object.entries(patch))if(value!==undefined&&value!==null)next[key]=value;
+    // The / menu's commands as claudeSlashCommands gives them, whichever list brought them.
+    for(const [key,value] of Object.entries(patch))if(value!==undefined&&value!==null)next[key]=key==="commands"?claudeSlashCommands(value):value;
     this.inventory=next;
     this.#emit({sessionUpdate:"session_info_update",...next,...extra});
   }
@@ -933,8 +988,10 @@ export class ClaudeAgentSession{
     const keepStderrTail=chunk=>{proc.stderrTail=(proc.stderrTail+chunk).slice(-CLAUDE_STDERR_TAIL)};
     const start=options=>this.spawnProcess?this.spawnProcess(options):spawnLocalClaudeCode(options,{spawnChild:this.spawnChild,onStderr:keepStderrTail});
     return options=>{
+      // When it started, around which Stop finds it among the processes running (#commandTree).
+      proc.startedAt=Date.now();
       const child=start(options);
-      proc.child=child;
+      proc.child=child;proc.spawnedAt=Date.now();
       proc.exit=new Promise(resolve=>{
         const done=()=>{proc.exited=true;resolve()};
         if(child.exitCode!=null||child.signalCode!=null)done();else child.once("exit",done);
@@ -1010,6 +1067,10 @@ export class ClaudeAgentSession{
       // notices: the texts of Claude Code's notices the turn showed; compact: compact() asked for it; compactFailure: its compaction's
       // latest status, once one failed ({message}).
       notices:new Set(),compact:false,compactFailure:null,
+      // steerIds: each steered message's parts by its uuid; taken: the uuids Claude Code's frames say the turn took in; stillQueued: the
+      // uuids Stop's interrupt said Claude Code still held in its queue (null: it did not say). planShown: the turn showed Claude's plan
+      // (ExitPlanMode), which ends it.
+      steerIds:new Map(),taken:new Set(),stillQueued:null,planShown:false,
     };
   }
   // Output Claude produces on its own while no prompt runs (a background task or agent finished): a turn of its own.
@@ -1039,7 +1100,13 @@ export class ClaudeAgentSession{
       else{this.startedOnce=false;this.pendingFork=null}
       return turn.reject(Object.assign(new Error(reason),{code:"CLAUDE_REWIND_REJECTED",claudeFork:{...fork}}));
     }
-    if(turn.cancelRequested||isAbortResult(result)||endedByStop(result))return turn.resolve({stopReason:"cancelled",...ids,raw});
+    // The turn that showed Claude's plan ends there (ExitPlanMode is denied with an interrupt, so Claude writes no second reply that
+    // repeats the plan): it is a finished turn, unless the person stopped it.
+    if(turn.planShown&&!turn.cancelRequested&&(isAbortResult(result)||endedByStop(result)))return turn.resolve({stopReason:"end_turn",...ids,raw});
+    if(turn.cancelRequested||isAbortResult(result)||endedByStop(result)){
+      const notTaken=this.#untakenSteers(turn);
+      return turn.resolve({stopReason:"cancelled",...ids,raw,...(notTaken.length?{notTaken}:{})});
+    }
     // Claude Code that has no transcript for the session it was asked to resume says so and exits before it starts the session
     // or answers: a lost session, which the relay continues once in a fresh one (startFresh) with the earlier messages handed over.
     // What was steered into the turn meanwhile went to this query, which ran none of it, so the error carries it on (steered).
@@ -1070,6 +1137,18 @@ export class ClaudeAgentSession{
     return turn.resolve({stopReason:"end_turn",...ids,raw});
   }
 
+  // The messages steered into a stopped turn that Claude Code never took, each as {messageId, parts}: those its interrupt said it still
+  // held in its queue, or, from a Claude Code whose interrupt does not say (an older one), those no frame of the turn said it took in.
+  // The process Stop closes never runs them, so they are the person's to send again, never delivered.
+  #untakenSteers(turn){
+    const untaken=[];
+    for(const [messageId,parts] of turn.steerIds){
+      const held=turn.stillQueued?turn.stillQueued.has(messageId):!turn.taken.has(messageId);
+      if(held)untaken.push({messageId,parts});
+    }
+    return untaken;
+  }
+
   // What a finished turn's own evidence says failed it: a sign-in failure, else a usage limit its result agrees with, worded with the
   // wait of the windows it ran into: those Claude Code refused, then the one a blocked reply repeated when its type is not among them.
   #turnEvidence(turn,result){
@@ -1090,7 +1169,7 @@ export class ClaudeAgentSession{
   // live: the process whose root turn made the call; a subagent's own calls come without it.
   #toolUse(block,live=null){
     if(!block?.id)return;
-    const tool={title:toolTitle(block),kind:toolKind(block.name),rawInput:block.input};
+    const tool={title:this.#toolTitle(block),kind:toolKind(block.name),rawInput:block.input};
     this.tools.set(block.id,tool);
     if(live&&CLAUDE_SUBAGENT_TOOLS.has(String(block.name))&&block.input?.run_in_background!==true)live.foregroundSubagents.add(block.id);
     if(CLAUDE_TASK_TOOLS.has(String(block.name)))this.taskCalls.set(block.id,{name:String(block.name),input:block.input});
@@ -1098,6 +1177,22 @@ export class ClaudeAgentSession{
     // file and is no step of the turn unless it failed (#toolResult), as with Muse Code's to-do list.
     if(block.name==="TodoWrite"){this.todoCalls.add(block.id);if(live)this.#emit({sessionUpdate:"plan",entries:claudeTodoEntries(block.input)});return}
     this.#emit({sessionUpdate:"tool_call",toolCallId:block.id,...tool,status:"in_progress"});
+  }
+  // A call's row title: a command's line, a read's file ("Read <file>", and for a long file read in parts the line its part starts
+  // from), else the tool's name.
+  #toolTitle(block){
+    const file=String(block?.name)==="Read"?filled(block.input,"file_path"):undefined;
+    if(!file)return toolTitle(block);
+    const from=Number(block.input?.offset),part=Number.isInteger(from)&&from>1?` from line ${from.toLocaleString("en-US")}`:"";
+    return `Read ${this.#shownFile(file)}${part}`;
+  }
+  // A file as a row names it: one attached to the thread by the name it was attached under (a document's extracted text as that
+  // document's text), a file in the project by its path there, anything else by its path.
+  #shownFile(path){
+    const attached=this.attachedFiles.find(path);
+    if(attached&&this.attachedNames.has(attached))return this.attachedNames.get(attached);
+    const inside=relative(resolve(this.cwd),resolve(this.cwd,path));
+    return inside&&inside!==".."&&!inside.startsWith(".."+sep)&&!isAbsolute(inside)?inside:path;
   }
   // structured: the tool's structured result (tool_use_result); meta: Claude Code's notes on the message's results (tool_result_meta).
   #toolResult(block,live=null,{structured,meta}={}){
@@ -1194,6 +1289,8 @@ export class ClaudeAgentSession{
         else if(type==="result"){this.#usage(live,null,message);return}
       }else if(type==="result"&&live.echoes&&message.origin&&message.origin.kind!=="human"){this.#usage(live,null,message);return}
     }
+    // The messages the turn took in so far, as its frames list them (a steered one among them once Claude Code folds it in).
+    if(root)for(const uuid of echoedUuids(message))turn.taken.add(uuid);
     if(type==="stream_event"){if(root)this.#streamEvent(live,turn,message.event||{});return}
     if(type==="assistant"){
       const blocks=Array.isArray(message.message?.content)?message.message.content:[];
@@ -1383,6 +1480,12 @@ export class ClaudeAgentSession{
     this.#emit({sessionUpdate:"tool_call",toolCallId:["usage-limit",turn.id,said].join(":"),title:claudeUsagePauseNotice(info),kind:"other",status:"completed",rawInput:{},rawOutput:info});
   }
 
+  // Whether a call only reads one of the thread's attached files: Read of that file, or a Grep kept to it (its path names that file;
+  // a folder of them is no attached file).
+  #readsAttachedFile(toolName,input){
+    const path=toolName==="Read"?filled(input,"file_path"):toolName==="Grep"?filled(input,"path"):undefined;
+    return Boolean(path&&this.attachedFiles.find(path));
+  }
   async #canUseTool(toolName,input,options={}){
     const toolUseID=options?.toolUseID;
     if(toolName==="AskUserQuestion"){
@@ -1397,14 +1500,23 @@ export class ClaudeAgentSession{
     }
     if(toolName==="ExitPlanMode"){
       const plan=typeof input?.plan==="string"&&input.plan.trim()?input.plan.trim():null;
+      const turn=this.turn&&!this.turn.settled?this.turn:null;
       if(plan){
         this.#emit({sessionUpdate:"plan_update",plan:{type:"markdown",content:plan}});
-        const turn=this.turn&&!this.turn.settled?this.turn:null;
         if(turn){turn.separator=turn.emittedText;this.#emitText(turn,plan,toolUseID)}
       }
+      // The plan shown ends the turn (interrupt): Claude's answer to the refusal would be a second paid request that repeats the plan
+      // in the same reply. A call with no plan to show is refused as before, and Claude goes on.
+      if(plan&&turn){turn.planShown=true;return {behavior:"deny",message:CLAUDE_PLAN_CAPTURED,interrupt:true,toolUseID}}
       return {behavior:"deny",message:CLAUDE_PLAN_CAPTURED,toolUseID};
     }
-    const policyKind=editTool(toolName)?"edit":readOnlyTool(toolName)?"read":toolKind(toolName),disposition=permissionDisposition(this.permissionMode,policyKind,{action:toolName,rawInput:input,workspace:this.cwd});
+    // A read of a file attached to this thread, or of the text Trebell extracted from one, goes through at every access level without
+    // asking (Claude Code asks for it, as it is outside the project folder), since the person gave the thread that file; one an ask
+    // rule of theirs matches is theirs to decide on its card. Every other read outside the project is refused as before.
+    const rule=options?.matchedAskRule&&typeof options.matchedAskRule==="object"?options.matchedAskRule:null;
+    const attached=this.#readsAttachedFile(toolName,input);
+    if(attached&&!rule)return {behavior:"allow",updatedInput:input,toolUseID};
+    const policyKind=editTool(toolName)?"edit":readOnlyTool(toolName)?"read":toolKind(toolName),disposition=attached?"allow":permissionDisposition(this.permissionMode,policyKind,{action:toolName,rawInput:input,workspace:this.cwd});
     if(disposition==="deny"){
       // Claude is told why the access level did not allow the call, in the words its row then says (notAllowed on its result).
       const words=permissionRefusalWords(this.permissionMode,policyKind,{action:toolName,rawInput:input,workspace:this.cwd})||"this access level does not allow it.";
@@ -1414,7 +1526,7 @@ export class ClaudeAgentSession{
     // What Claude Code forwards in Full access, in Plan mode (whatever plan mode does not allow) or for an ask rule in any mode (the
     // SDK's matchedAskRule: the person's own wish to be asked) is the person's to decide: askUser
     // keeps the relay from accepting it for Trebell's policy.
-    const fullAccess=this.permissionMode==="full",rule=options?.matchedAskRule&&typeof options.matchedAskRule==="object"?options.matchedAskRule:null;
+    const fullAccess=this.permissionMode==="full";
     const askUser=fullAccess||this.collaborationMode==="plan"||Boolean(rule);
     if(disposition==="allow"&&!askUser)return {behavior:"allow",updatedInput:input,toolUseID};
     const once=options?.suppressAlwaysAllowRule===true||options?.defaultToNo===true;

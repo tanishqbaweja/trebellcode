@@ -162,7 +162,9 @@ test("Claude user content sends images as base64 blocks and keeps the user's tex
     {type:"text",text:"[File attachment \"a.js\" at C:\\my repo\\a.js]"},
     {type:"text",text:"/review what is in the picture?"},
   ]);
-  assert.throws(()=>claudeUserContent([{type:"image",mimeType:"image/bmp",data:"Qk0="}]),/Claude Code takes PNG, JPEG, GIF and WebP images, not 'image\/bmp'\./);
+  // Re-pinned: an image kind Claude Code does not take as a picture no longer throws away the whole message; with no saved file to name
+  // it says so in its place (claude-attached-files.test.mjs sends a saved BMP as its file's line).
+  assert.deepEqual(claudeUserContent([{type:"image",mimeType:"image/bmp",data:"Qk0="}]),[{type:"text",text:"[Image attachment not sent: Trebell Code has no saved copy of it]"}]);
 });
 
 test("Claude model, effort, speed and plan mode reach the query, and a changed policy reopens it",async()=>{
@@ -420,7 +422,8 @@ test("Claude plan mode captures ExitPlanMode as a proposed plan and keeps Claude
   claude.setCollaborationMode("plan");
   await claude.prompt([{type:"text",text:"plan it"}]);
   assert.equal(calls[0].options.permissionMode,"plan");
-  assert.deepEqual(calls[0].planDecision,{behavior:"deny",message:CLAUDE_PLAN_CAPTURED,toolUseID:"plan-1"});
+  // Re-pinned: the plan shown ends the turn (interrupt), so Claude writes no second reply repeating it (claude-stop-steer-plan.test.mjs).
+  assert.deepEqual(calls[0].planDecision,{behavior:"deny",message:CLAUDE_PLAN_CAPTURED,interrupt:true,toolUseID:"plan-1"});
   assert.deepEqual(claude.updates.find(update=>update.sessionUpdate==="plan_update").plan,{type:"markdown",content:"1. Inspect\n2. Fix"});
   assert.equal(text(claude.updates),"1. Inspect\n2. Fix\n\nWaiting for your go-ahead.","the plan is shown in the reply");
   claude.setCollaborationMode("default");
