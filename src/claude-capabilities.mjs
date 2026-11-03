@@ -228,8 +228,9 @@ export const claudeCapabilities=createClaudeCapabilitiesCache();
 // commands_changed lists). Left out: what only Claude Code's own server-launched sessions run, which a Trebell session never is: a
 // name that starts with an underscore (Claude Code's internal ones), or a description that ends saying which sessions only it is
 // for ("(server-launched sessions only)"). Each row keeps the first sentence of its description, cut at a word to
-// COMMAND_SUMMARY_CHARS, as Muse Code's are: a skill's whole description ran to 1,500 characters in a menu row.
-const COMMAND_SUMMARY_CHARS=96;
+// COMMAND_SUMMARY_CHARS: a skill's whole description ran to 1,500 characters in a menu row. The menu's description column is 218 px
+// of 11.5 px text whatever the window's width (shell.css), which holds about 36 characters, so a summary takes one line.
+const COMMAND_SUMMARY_CHARS=36;
 const INTERNAL_NAME=/^\/?_/,SOME_SESSIONS_ONLY=/\([^()]*\bsessions only\)\s*$/i;
 function commandSummary(description){
   const said=String(description??"").replace(/\s+/g," ").trim(),sentence=said.match(/^.*?[.!?](?=\s|$)/)?.[0]||said;

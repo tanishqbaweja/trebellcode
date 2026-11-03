@@ -139,9 +139,10 @@ test("the / menu leaves out Claude Code's internal commands and gives each a one
   ];
   const shown=claudeSlashCommands(listed);
   assert.deepEqual(shown.map(row=>row.name),["dataviz","compact"]);
-  assert.equal(shown[0].description,"Use this skill whenever you are about to create ANY chart, graph, plot, dashboard, or data…");
-  assert.ok(shown[0].description.length<=97);
-  assert.deepEqual(shown[1],{name:"compact",description:"Clear conversation history but keep a summary in context.",argumentHint:"<instructions>"});
+  // One line of the menu's description column: the first sentence, cut at a word to 36 characters.
+  assert.equal(shown[0].description,"Use this skill whenever you are…");
+  assert.deepEqual(shown[1],{name:"compact",description:"Clear conversation history but keep…",argumentHint:"<instructions>"});
+  assert.equal(claudeSlashCommands([{name:"context",description:"Show current context usage"}])[0].description,"Show current context usage");
   assert.deepEqual(claudeSlashCommands(["compact","__remote-workflow","review"]),["compact","review"]);
   // A new task's menu: the capability read's answer, which the model list hands the composer.
   const query=()=>({initializationResult:async()=>({commands:listed,agents:[],models:[]}),close(){}});
