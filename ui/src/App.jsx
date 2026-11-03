@@ -1793,8 +1793,9 @@ export default function App(){
     else if(sidebarAutoCollapsedRef.current){sidebarAutoCollapsedRef.current=false;setSidebarOpen(true)}
   },[narrowWindow]);
   // Opened there, it covers the page (shell.css), so what is picked in it (a thread, New task, a page) closes it, to come back when
-  // the window widens: it stayed open beside the page picked.
-  useEffect(()=>{if(narrowWindow){sidebarAutoCollapsedRef.current=true;setSidebarOpen(false)}},[activeThread?.id,section,newTaskView]);
+  // the window widens: it stayed open beside the page picked. One already closed stays as it is, so one the person collapsed in a wide
+  // window stays collapsed when it widens again.
+  useEffect(()=>{if(narrowWindow&&sidebarOpen){sidebarAutoCollapsedRef.current=true;setSidebarOpen(false)}},[activeThread?.id,section,newTaskView]);
   // The docked inspector (wider than 900px) never pushes the main column under 400px or past the window edge: it takes the stored
   // width when the window has room and shrinks toward its 340px minimum when it does not. The stored preference stays for wider
   // windows. The sidebar column follows the shell's own breakpoints (workspace-overlay.css: 196px up to 900px wide, where the inspector
