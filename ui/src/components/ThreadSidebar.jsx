@@ -47,6 +47,16 @@ function threadCanFork(thread,runtimeCapabilities={}){
   return thread?.providerMeta?.initialize?.agentCapabilities?.sessionCapabilities?.fork!=null;
 }
 
+// A Claude Code thread's model as its row names it: the model that ran, as its Claude Code said at its last start (claude-haiku-5-5
+// for its Haiku, as a Native thread's row names that model), else the name the thread's model picker gave its choice ("Haiku", and
+// "Default" for "Default (recommended)"), never Claude Code's own short name alone. Other threads keep their model as it is.
+function threadModelName(thread){
+  const meta=thread.runtime==="claude"?thread.providerMeta:null,ran=meta?.session_info_update?.model;
+  if(!meta)return thread.model;
+  if(typeof ran==="string"&&ran.trim())return ran.trim();
+  const listed=meta.setup?.models?.availableModels?.find?.(row=>row?.modelId===thread.model)?.name;
+  return typeof listed==="string"&&listed.trim()?listed.replace(/\s*\([^)]*\)$/,"").trim()||listed:thread.model;
+}
 const ThreadRow=memo(function ThreadRow({thread,meta,active,selected,bulk,running=false,onOpen,onSelect,onAction,onMove,canMoveUp=false,canMoveDown=false,runAction,agentRuntime="codex",runtimeCapabilities={}}){
   const menuRef=useRef(null),rowRef=useRef(null);
   const [menuOpen,setMenuOpen]=useState(false);
@@ -104,7 +114,7 @@ const ThreadRow=memo(function ThreadRow({thread,meta,active,selected,bulk,runnin
       <span className={"thread-status-dot "+(section==="Pinned"?"pinned":section==="Snoozed"?"snoozed":section==="Settled"?"settled":"")}/>
       <div>
         <strong className="thread-title-line">{running&&<i className="tb-dot thread-running-dot" role="img" aria-label="Running" title="Running"/>}<span className="thread-title-text">{titleOf(thread)}</span>{foreignRuntime&&<em className="thread-runtime-chip" title={"Owned by "+rowRuntimeLabel}>{rowRuntimeLabel}</em>}{reviewLabel&&<em className={linked.length?"thread-pr-chip linked":"thread-pr-chip detected"} title={linked.length?"Linked pull request":"Detected from saved branch"}><GitPullRequest size={9}/>{reviewLabel}</em>}</strong>
-        <span title={section==="Snoozed"&&meta?.snoozedUntil?undefined:fullDateTime(thread.updatedAt)||undefined}>{section==="Snoozed"&&meta?.snoozedUntil?"Wakes "+formatSnoozeUntil(meta.snoozedUntil):meta?.projectless?"No project · "+relativeTime(thread.updatedAt):(thread.model||rowRuntimeLabel)+" · "+relativeTime(thread.updatedAt)}</span>
+        <span title={section==="Snoozed"&&meta?.snoozedUntil?undefined:fullDateTime(thread.updatedAt)||undefined}>{section==="Snoozed"&&meta?.snoozedUntil?"Wakes "+formatSnoozeUntil(meta.snoozedUntil):meta?.projectless?"No project · "+relativeTime(thread.updatedAt):(threadModelName(thread)||rowRuntimeLabel)+" · "+relativeTime(thread.updatedAt)}</span>
       </div>
     </button>
     <details ref={menuRef} className="thread-menu" onToggle={event=>{const open=event.currentTarget.open;showRowMenu(event.currentTarget,open);setMenuOpen(open)}}>
