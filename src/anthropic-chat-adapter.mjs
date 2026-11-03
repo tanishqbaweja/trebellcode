@@ -270,6 +270,15 @@ function mapStopReason(reason){
   return reason?"stop":null;
 }
 
+// Anthropic's usage in OpenAI chat terms: the prompt counts the input read from and written to the cache too, and the thinking the
+// model reports (output_tokens_details.thinking_tokens, which its output tokens include) is its reasoning. usage.speed, which fast
+// mode's responses carry ("fast", or "standard" for a request that ran at standard speed), stays with it.
+function chatUsage({input=0,cacheRead=0,cacheWrite=0,output=0,thinking=null,speed=null}={}){
+  const prompt=input+cacheRead+cacheWrite;
+  return {prompt_tokens:prompt,completion_tokens:output,total_tokens:prompt+output,prompt_tokens_details:{cached_tokens:cacheRead,cache_write_tokens:cacheWrite},...(thinking==null?{}:{completion_tokens_details:{reasoning_tokens:thinking}}),...(speed?{speed}:{})};
+}
+const tokenCount=value=>value==null||value===""||!Number.isFinite(Number(value))?null:Math.max(0,Math.trunc(Number(value)));
+
 // An error event inside a 200 stream retries as the same error does as an HTTP status: overloaded (529) and api (500) errors are
 // transient and a rate limit (429) is back-pressure. Its type becomes the error code; no status is set.
 function anthropicStreamError(providerError={}){
@@ -288,12 +297,14 @@ export function anthropicSseToChatStream(source,{model=""}={}){
   let cancelled=false;
   let buffer="";
   let finishReason=null;
-  let inputTokens=0;
-  let cacheReadTokens=0;
-  let cacheWriteTokens=0;
-  let outputTokens=0;
-  // usage.speed, which fast mode's responses carry: "fast", or "standard" for a request that ran at standard speed.
-  let speed=null;
+  // message_start gives the input counts and message_delta the output's, each count in a message_delta the whole so far (the input's
+  // too, when one carries them), so the last one read is the final count. usage.speed (fast mode's) is kept from whichever names it.
+  const usage={input:0,cacheRead:0,cacheWrite:0,output:0,thinking:null,speed:null};
+  const readUsage=value=>{
+    for(const [field,name] of [["input","input_tokens"],["cacheRead","cache_read_input_tokens"],["cacheWrite","cache_creation_input_tokens"],["output","output_tokens"]]){const count=tokenCount(value?.[name]);if(count!=null)usage[field]=count}
+    const thinking=tokenCount(value?.output_tokens_details?.thinking_tokens);if(thinking!=null)usage.thinking=thinking;
+    usage.speed=usageSpeed(value)||usage.speed;
+  };
   const toolIndexes=new Map();
   let nextToolIndex=0;
 
@@ -315,10 +326,7 @@ export function anthropicSseToChatStream(source,{model=""}={}){
             let event;try{event=JSON.parse(raw)}catch{continue}
             if(event.type==="error")throw anthropicStreamError(event.error);
             if(event.type==="message_start"){
-              inputTokens=Number(event.message?.usage?.input_tokens||0)||0;
-              cacheReadTokens=Number(event.message?.usage?.cache_read_input_tokens||0)||0;
-              cacheWriteTokens=Number(event.message?.usage?.cache_creation_input_tokens||0)||0;
-              speed=usageSpeed(event.message?.usage)||speed;
+              readUsage(event.message?.usage);
               if(event.message?.model)model=event.message.model;
             }else if(event.type==="content_block_start"){
               const blockValue=event.content_block||{};
@@ -344,22 +352,12 @@ export function anthropicSseToChatStream(source,{model=""}={}){
               }
             }else if(event.type==="message_delta"){
               finishReason=mapStopReason(event.delta?.stop_reason)||finishReason;
-              outputTokens=Number(event.usage?.output_tokens||outputTokens)||outputTokens;
-              speed=usageSpeed(event.usage)||speed;
+              readUsage(event.usage);
             }
           }
         }
         if(cancelled)return;
-        controller.enqueue(line(openAiChunk({
-          id,model,delta:{},finish_reason:finishReason||"stop",
-          usage:{
-            prompt_tokens:inputTokens+cacheReadTokens+cacheWriteTokens,
-            completion_tokens:outputTokens,
-            total_tokens:inputTokens+cacheReadTokens+cacheWriteTokens+outputTokens,
-            prompt_tokens_details:{cached_tokens:cacheReadTokens,cache_write_tokens:cacheWriteTokens},
-            ...(speed?{speed}:{}),
-          },
-        })));
+        controller.enqueue(line(openAiChunk({id,model,delta:{},finish_reason:finishReason||"stop",usage:chatUsage(usage)})));
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
       }catch(error){if(!cancelled)controller.error(error)}
@@ -382,9 +380,7 @@ export function anthropicMessageToChatCompletion(message={},fallbackModel=""){
       });
     }
   }
-  const fresh=Number(message.usage?.input_tokens||0)||0,cacheRead=Number(message.usage?.cache_read_input_tokens||0)||0,cacheWrite=Number(message.usage?.cache_creation_input_tokens||0)||0;
-  const prompt=fresh+cacheRead+cacheWrite;
-  const completion=Number(message.usage?.output_tokens||0)||0,speed=usageSpeed(message.usage);
+  const used=message.usage,usage=chatUsage({input:tokenCount(used?.input_tokens)??0,cacheRead:tokenCount(used?.cache_read_input_tokens)??0,cacheWrite:tokenCount(used?.cache_creation_input_tokens)??0,output:tokenCount(used?.output_tokens)??0,thinking:tokenCount(used?.output_tokens_details?.thinking_tokens),speed:usageSpeed(used)});
   return {
     id:message.id||`chatcmpl_${randomUUID()}`,
     object:"chat.completion",
@@ -395,7 +391,7 @@ export function anthropicMessageToChatCompletion(message={},fallbackModel=""){
       message:{role:"assistant",content:content.join(""),...(tool_calls.length?{tool_calls}:{})},
       finish_reason:mapStopReason(message.stop_reason)||"stop",
     }],
-    usage:{prompt_tokens:prompt,completion_tokens:completion,total_tokens:prompt+completion,prompt_tokens_details:{cached_tokens:cacheRead,cache_write_tokens:cacheWrite},...(speed?{speed}:{})},
+    usage,
   };
 }
 
