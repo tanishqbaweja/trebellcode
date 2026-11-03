@@ -648,6 +648,10 @@ html[data-theme] .app-shell,.app-shell{background:var(--bg0)}
 .composer-wrap .model-picker-search{top:-6px;margin-top:-6px;background:var(--panel);border-bottom-color:var(--line)}
 .composer-wrap .model-picker-search input{color:var(--tx0);font-size:12px}
 
+/* A model with a description of its own (Claude Code's: what Default runs and each model's price per million tokens) shows it whole
+   on a line under its name. */
+.composer-wrap .model-picker-menu>button.described{flex-wrap:wrap;row-gap:2px}
+.composer-wrap .model-picker-menu>button.described>small{flex:1 0 100%;max-width:none;padding-left:17px;white-space:normal;line-height:1.35}
 /* ============ Narrow widths ============ */
 @media (max-width:900px){
   .sidebar .sidebar-brand em{display:none}
