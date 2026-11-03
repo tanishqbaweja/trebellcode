@@ -838,11 +838,13 @@ export class ClaudeAgentSession{
       const receipt=await withTimeout(live.query.interrupt(),CLAUDE_INTERRUPT_TIMEOUT_MS).catch(()=>undefined);
       turn.stillQueued=Array.isArray(receipt?.still_queued)?new Set(receipt.still_queued.map(String)):null;
     }
-    // That listing ends before Claude Code does, which links what it lists.
+    // That listing ends before Claude Code does, which links what it lists. What the work started ends once Claude Code has taken the
+    // interrupt, beside its close: Claude Code took seconds more to exit, and the program ran on all that time.
     if(listing)await listing;
+    const ending=live?this.#endWork(live):null;
     await this.#closeLive(live);
     if(turn&&!turn.settled)this.#finishTurn(turn);
-    if(live)await this.#endWork(live);
+    if(ending)await ending;
   }
   // The processes of the work a Claude Code on this machine runs (a turn's command, or its background shells and agents), listed with
   // their creation times while Claude Code still links them: on Windows a process outlives the one that started it, so the program a
@@ -875,17 +877,15 @@ export class ClaudeAgentSession{
     live.treeListing=listing;
     return listing;
   }
-  // Ends what of the work's listings still runs once Claude Code has closed (a later listing tells it, and what its processes started
-  // since, from a process that later got one of their ids, which is never ended).
+  // Ends what of the work's listings still runs (a later listing tells it, and what its processes started since, from a process that
+  // later got one of their ids, which is never ended), but for Claude Code's own process, which its close ends.
   async #endWork(live){
     if(live.treeListing)await live.treeListing;
     if(!live.workTree.size)return;
-    await withTimeout(live.proc.exit??Promise.resolve(),CLAUDE_CLOSE_TIMEOUT_MS).catch(()=>{});
-    if(!live.workTree.size)return;
-    const tree=[...live.workTree.values()];live.workTree.clear();
+    const tree=[...live.workTree.values()],own=Number(live.proc.child?.pid);live.workTree.clear();
     const rows=await Promise.resolve().then(()=>this.listProcesses({timeoutMs:3000})).catch(()=>null);
     if(!rows)return;
-    for(const row of treeLeft(tree,rows))try{this.endProcess(row.pid)}catch{}
+    for(const row of treeLeft(tree,rows))if(row.pid!==own)try{this.endProcess(row.pid)}catch{}
   }
   // Rejects, with Claude Code's reason, when the compaction failed (#finishTurn), so the relay never reports it compacted.
   async compact(){return this.prompt([{type:"text",text:"/compact"}],{compact:true})}

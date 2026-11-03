@@ -79,10 +79,10 @@ test("a BMP goes to Claude Code as a PNG picture after its name, and a picture i
 // A Claude Code process (pid 4242) whose command runs a shell (5001) and its program (5002), as Windows lists them; once Claude Code
 // has closed, the shell and the program still run. Each listing takes listMs, and the events say when one starts and ends.
 const FILETIME_1970=116444736000000000n,created=ms=>BigInt(ms)*10000n+FILETIME_1970;
-function commandHost({listMs=200,treeDelayMs=20}={}){
+function commandHost({listMs=200,treeDelayMs=20,exits={}}={}){
   const events=[],ended=[],at=Date.now();let closed=false;
   const rows=()=>[...(closed?[]:[{pid:4242,ppid:1,created:created(at)}]),{pid:5001,ppid:4242,created:created(at+50)},{pid:5002,ppid:5001,created:created(at+60)}];
-  const {spawnChild:fake}=fakeClaudeChildren();
+  const {spawnChild:fake,children}=fakeClaudeChildren(exits);
   const {sdk,calls}=scriptedClaudeSdk({spawn:true,control:{interrupt:()=>{events.push("interrupt")}},turn:async({message,emit,signal,options})=>{
     if(message.priority==="now")return;
     emit({type:"assistant",parent_tool_use_id:null,uuid:"a-1",message:{id:"m-1",content:[{type:"tool_use",id:"bash-1",name:"Bash",input:{command:"node slow.js"}}]}});
@@ -91,7 +91,7 @@ function commandHost({listMs=200,treeDelayMs=20}={}){
   }});
   const options={platform:"win32",treeDelayMs,spawnChild:(...args)=>{const child=Object.assign(fake(...args),{pid:4242});child.once("exit",()=>{closed=true});return child},endProcess:pid=>ended.push(pid),
     listProcesses:async()=>{const listed=rows();events.push("list");await wait(listMs);events.push("listed");return listed}};
-  return {events,ended,sdk,calls,options};
+  return {events,ended,sdk,calls,options,children};
 }
 function session(sdk,extra={}){
   const updates=[],requests=[];
@@ -124,6 +124,21 @@ test("Stop interrupts at once, before any process listing ends, and still ends w
     assert.deepEqual(host.ended,[5001,5002]);
     await claude.close();
   }
+});
+
+test("Stop ends what the command started once Claude Code took the interrupt, without waiting for it to exit, and leaves Claude Code itself to its close",async()=>{
+  // A Claude Code that takes its time to exit once closed (live, about 5 s on Windows, while the program it started ran on).
+  const host=commandHost({exits:{exitsOnStdinEnd:false,exitsOnKill:false}});
+  const claude=session(host.sdk,host.options);await claude.start();
+  const turn=claude.prompt([{type:"text",text:"Run it"}]);
+  await until(()=>host.events.includes("listed"));
+  const stopping=claude.cancel();
+  assert.ok(await until(()=>host.ended.length>=2,2_000),`the shell and its program end while Claude Code still runs: ${host.ended.join(", ")}`);
+  assert.deepEqual(host.ended,[5001,5002],"Claude Code's own process is left to its close");
+  for(const child of host.children)child.exit();
+  await stopping;
+  assert.equal((await turn).stopReason,"cancelled");
+  await claude.close();
 });
 
 test("a call Claude Code asks for once Stop was pressed is refused and ends the turn there, in every access level",async()=>{
