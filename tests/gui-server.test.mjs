@@ -648,6 +648,37 @@ test("a worktree's setup action runs as written, in a terminal named for it",{ti
   }
 });
 
+// A worktree Trebell makes for a task (the composer's New worktree and multi-model sends ask with task) is marked as one in its
+// project, and one the person adds in Source Control is not: New task pressed on the first goes back to the project it was made
+// from, and on the second stays (App's newTask). The mark stays through the project's later saves.
+test("a worktree made for a task is marked as one in its project, and one added in Source Control is not",{timeout:60_000},async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-worktree-task-"));
+  const repo=join(home,"kilo-app");await mkdir(repo,{recursive:true});
+  await git(repo,["init"]);await git(repo,["config","user.email","task@example.test"]);await git(repo,["config","user.name","Task"]);
+  await writeFile(join(repo,"README.md"),"# kilo\n");await git(repo,["add","README.md"]);await git(repo,["commit","-m","init"]);
+  await writeFile(join(home,"ui-state.json"),JSON.stringify({settings:{agentRuntime:"native",agentRuntimeInstanceId:"native-default",onboardingComplete:true}}));
+  const env={...process.env,TREBELL_HOME:home,TREBELL_HISTORY_DISABLE_CLAUDE:"1",OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",GEMINI_API_KEY:"",GOOGLE_API_KEY:""};
+  const [port,appPort]=await Promise.all([freePort(),freePort()]);
+  let gui=null;
+  try{
+    gui=await createGuiServer({port,appPort,mock:false,env});
+    const post=(path,body)=>fetch(gui.url+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}).then(r=>r.json());
+    await post("/api/projects",{path:repo});
+    const task=await post("/api/git/action",{action:"worktree-create",cwd:repo,branch:"trebell/model-a-1",path:join(home,"kilo-app-trebell-model-a-1"),task:true});
+    const own=await post("/api/git/action",{action:"worktree-create",cwd:repo,branch:"feature-x",path:join(home,"kilo-feature-x")});
+    assert.equal(task.ok,true,task.error);assert.equal(own.ok,true,own.error);
+    await post("/api/projects",{path:task.result.worktree,environmentId:null});
+    const projects=(await fetch(gui.url+"/api/projects").then(r=>r.json())).projects;
+    const made=branch=>projects.find(project=>project.managedWorktree?.branch===branch)?.managedWorktree;
+    assert.equal(made("trebell/model-a-1")?.task,true,"the task's worktree is marked, also after its project is opened again");
+    assert.ok(made("feature-x"),"the person's worktree is a managed worktree too");
+    assert.equal("task" in made("feature-x"),false,"the person's worktree is not a task's");
+  }finally{
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
 // The same stand-in answering the Codex protocol on its socket (initialize names the process), and saying why when it cannot listen,
 // as codex does. Like Codex, it knows only the threads resumed on its own process: a turn for any other is refused "thread not found".
 const FAKE_CODEX_WS_APP_SERVER=String.raw`

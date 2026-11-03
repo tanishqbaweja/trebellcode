@@ -1465,7 +1465,8 @@ export default function App(){
   // opening is named by its project's record before that project opens.
   const [projectRecords,setProjectRecords]=useState([]);
   // Counts the project choices applied (a project opened, a General chat started), so the start-up knows one came before it landed.
-  const projectChoiceSeqRef=useRef(0);
+  // openedProjectRef: the id of the project the person last opened themselves (Projects, the palette, Source Control's worktree).
+  const projectChoiceSeqRef=useRef(0),openedProjectRef=useRef(null);
   // The settings each save changed (in Settings, or the header's theme button), numbered in the order the saves answered, and the
   // composer's modes the person picked. A read of the settings sent before a save answered (the start-up, the refresh after a scoped
   // change, an environment switch) may hold the state before it, so whenever it lands it leaves what the save set (settingsRead).
@@ -3837,9 +3838,16 @@ export default function App(){
   // A new task is asked for after any thread still opening, so it replaces that open (and a harness switch's reopen of it).
   async function newChat(){openSeqRef.current++;openingThreadRef.current=null;pendingRuntimeThreadRef.current=null;setOpening(null);showNewTask();releaseThreadNotifications(heldNotificationsRef.current?.token)}
   // A new task the person asks for has the keyboard in its composer (focusNewTask).
-  // New task pressed in a thread of a worktree Trebell made for a task (a fan-out's, a New worktree send's) starts on the project the
-  // worktree was made from: it started in that worktree, saying only Current workspace, so an unrelated task ran in the other's copy.
-  async function newTask(){const made=activeThreadRef.current&&currentProject?.managedWorktree;await newChat();if(made?.root&&!made.cleanedAt)touchProject(made.root,currentProject.environmentId||null).catch(error=>showActionError(error,"Could not open the project"));focusNewTask()}
+  // New task pressed on a worktree Trebell made for a task (a New worktree send's, a multi-model send's: managedWorktree.task) starts on
+  // the project the worktree was made from, its folder at once, so a task sent before that project answers goes there too: it started
+  // in that worktree, saying only Current workspace, so an unrelated task ran in the other's copy. A worktree the person made (Source
+  // Control's Add worktree) or opened as their project stays. The answer lands only while nothing was opened since (a thread, a new
+  // task, another project), as a thread's open does; the thread of a task sent meanwhile is in that project's folder, so it lands there.
+  async function newTask(){
+    const made=currentProject?.managedWorktree,leave=made?.task&&!made.cleanedAt&&currentProject.id!==openedProjectRef.current;await newChat();
+    if(leave){const seq=openSeqRef.current,choice=projectChoiceSeqRef.current;setProjectPath(made.root);touchProject(made.root,currentProject.environmentId||null,{owns:()=>openSeqRef.current===seq&&projectChoiceSeqRef.current===choice}).catch(error=>showActionError(error,"Could not open the project"))}
+    focusNewTask();
+  }
   // After the thread shown is archived or deleted: a new task, as newChat; under another thread still opening, only the view under
   // that open becomes the new task, and the open goes on (one that fails then comes back to the new task, not to a thread gone).
   async function leaveRemovedThread(threadId){
@@ -5025,7 +5033,7 @@ export default function App(){
         reloadModels(nextBootstrap);
         await refreshEnvironmentThemes();
       }
-      const project=await touchProject(path,targetEnvironmentId,{since});projectDefaultModel=project?.effectiveSettings?.defaultModel||null;
+      const project=await touchProject(path,targetEnvironmentId,{since});openedProjectRef.current=project?.id;projectDefaultModel=project?.effectiveSettings?.defaultModel||null;
       if(shouldStartFresh)await newChat();
       setSection("chat");
       if(targetEnvironmentId===currentEnvironmentId&&rpcStatus==="connected")loadSkills(rpc,path);

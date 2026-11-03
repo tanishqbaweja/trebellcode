@@ -373,7 +373,7 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
   const {branch,path}=worktreeNames(info.root,modelId,Date.now().toString(36));
   card({phase:"creating",branch,path,scriptName:null,sessionId:null,detail:"Creating an isolated Git worktree"});
   try{
-    const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch}});
+    const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch,task:true}});
     const worktree=response.result?.worktree||path;
     // The worktree is this send's own workspace: what the person picked in the composer for it (since any time) stays when its
     // project opens, which put its project's default access level back after the send, for the turns after it.
@@ -420,7 +420,7 @@ export async function prepareDetachedWorktree({showActionError},basePath,modelId
   const infoParams=new URLSearchParams({path:String(basePath)});if(environmentId)infoParams.set("environmentId",environmentId);
   const info=await api("/api/git/info?"+infoParams);if(!info.isGit)throw new Error("Background worktree mode requires a Git project.");if(!info.branch)throw new Error("Background worktrees require a checked-out base branch; detached HEAD is not supported.");
   const {branch,path}=worktreeNames(info.root,modelId,Date.now().toString(36)+Math.random().toString(36).slice(2,5));
-  const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch,environmentId:environmentId||null}});const worktree=response.result?.worktree||path;
+  const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch,environmentId:environmentId||null,task:true}});const worktree=response.result?.worktree||path;
   try{await api("/api/projects",{method:"POST",body:{path:worktree,environmentId:environmentId||null}})}
   catch(error){showActionError(error,"Could not register background worktree")}
   const setup=response.result?.setup||null;

@@ -412,6 +412,9 @@ export class TrebellStateStore {
       project.managedWorktree=raw&&typeof raw==="object"?{
         root:String(raw.root||""),branch:String(raw.branch||""),baseBranch:String(raw.baseBranch||""),submodules:["recursive","top-level","none"].includes(raw.submodules)?raw.submodules:"recursive",
         createdAt:Number(raw.createdAt)||Date.now(),cleanedAt:raw.cleanedAt==null?null:Number(raw.cleanedAt)||null,cleanupReason:raw.cleanupReason?String(raw.cleanupReason):null,
+        // task: Trebell made it for a task (a New worktree send's, a multi-model send's, a delegated agent's), not the person in Source
+        // Control: New task pressed in one of its threads goes back to the project it was made from (App's newTask).
+        ...(raw.task===true?{task:true}:{}),
       }:null;
     }
     if("pullRequestViewedFiles" in patch)project.pullRequestViewedFiles=normalizePullRequestViewedFiles(patch.pullRequestViewedFiles);
