@@ -889,32 +889,40 @@ export class ProviderManager {
     };
   }
 
-  // A typed key is kept only once the provider's model list answers to it, and the catalog is returned. A refused key leaves
-  // the stored key as it was, and the refusal is kept (status().keyCheck) so Settings can still say why after it is left.
+  // A typed key is kept only once the provider's model list answers to it, and the catalog is returned. The list is asked for with
+  // the typed key alone and nothing is saved before it answers, so the key in use stays saved and in use throughout: a request made
+  // meanwhile goes out with it, and a stop mid-check leaves it saved. A refused key changes nothing. Its refusal is kept
+  // (status().keyCheck) only when no key is in use, so Settings can still say why after it is left; with a key in use, the refusal
+  // says that key stays, and Settings reads that key's state.
   // A provider with a fixed model list (a relay) is asked for its list too, only to check the key: Trebell offers its fixed models.
   // A relay that serves no list there (HTTP 404 or 405) cannot check a key that way, so its key is kept as before, and the first
   // turn says whether the relay takes it.
   async checkKey(providerId,value){
-    const provider=this.get(providerId),hadStoredKey=Object.hasOwn(this.secrets,provider.id),storedKey=this.secrets[provider.id];
-    this.setKey(provider.id,value);
-    try{if(provider.staticModels)await this.#modelList(provider).catch(error=>{if(error?.status!==404&&error?.status!==405)throw error});return await this.models(provider.id)}
-    catch(error){
-      this.setKey(provider.id,hadStoredKey?storedKey:"");
-      const status=Number(error?.status)||null;
-      const reason=status?`HTTP ${status}${error.providerMessage?": "+error.providerMessage:""}`:providerErrorExcerpt(error?.message||String(error),{environment:this.env,secret:normalizeProviderKey(value),maxChars:300});
-      const keyCheck={status,message:sentence(reason)+" The key was not saved.",at:new Date(this.nowFn()).toISOString()};
-      this.keyChecks.set(provider.id,keyCheck);
+    const provider=this.get(providerId),key=normalizeProviderKey(value);
+    if(!key){this.setKey(provider.id,"");return await this.models(provider.id)}
+    let raw=null;
+    try{
+      if(provider.staticModels)await this.#modelList(provider,key).catch(error=>{if(error?.status!==404&&error?.status!==405)throw error});
+      else raw=await this.#modelList(provider,key);
+    }catch(error){
+      const status=Number(error?.status)||null,kept=this.hasKey(provider.id);
+      const reason=status?`HTTP ${status}${error.providerMessage?": "+error.providerMessage:""}`:providerErrorExcerpt(error?.message||String(error),{environment:this.env,secret:key,maxChars:300});
+      const keyCheck={status,message:sentence(reason)+" The key was not saved."+(kept?" The earlier key stays in use.":""),at:new Date(this.nowFn()).toISOString()};
+      if(kept)this.keyChecks.delete(provider.id);else this.keyChecks.set(provider.id,keyCheck);
       throw Object.assign(new Error(keyCheck.message),{keyCheck});
     }
+    this.setKey(provider.id,key);
+    return raw==null?await this.models(provider.id):this.#catalog(provider,raw);
   }
 
   // Without a key the catalog asks for one, or says why the last key typed for the provider was refused (checkKey).
   #missingKeyError(providerId){const check=this.keyChecks.get(providerId);return check?"API key check failed: "+check.message:"API key required"}
 
-  // The body of the provider's model list for the key in use, or the provider's refusal ({status, providerMessage} on the error).
-  // A relay whose turns go as Anthropic Messages (JustWorker.icu, with an x-api-key) is asked with that header and a Bearer one.
-  async #modelList(provider){
-    const key = this.key(provider.id),anthropicRelay=!provider.authStyle&&provider.protocolCompatibility?.includes("anthropic-messages");
+  // The body of the provider's model list for the key in use (or the key a check asks about), or the provider's refusal ({status,
+  // providerMessage} on the error). A relay whose turns go as Anthropic Messages (JustWorker.icu, with an x-api-key) is asked with
+  // that header and a Bearer one.
+  async #modelList(provider,key=this.key(provider.id)){
+    const anthropicRelay=!provider.authStyle&&provider.protocolCompatibility?.includes("anthropic-messages");
     let response, raw;
     try {
       response = await this.fetchFn(provider.baseUrl + (provider.modelsPath || "/models"), {
