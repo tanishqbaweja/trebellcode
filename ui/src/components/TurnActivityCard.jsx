@@ -81,7 +81,7 @@ function eventPill(event){
   // A wait for the provider to answer (raw.waiting, agent-relay providerWaits) is no retry: it waits, then the provider answered.
   const waited=event.raw?.waiting===true;
   if(event.kind==="retry")return event.status==="running"?(waited?"waiting":"retrying"):event.status==="done"?(waited?"answered":"recovered"):event.status;
-  return event.status==="notRun"?"not run":event.status==="notAllowed"?"not allowed":event.status;
+  return event.status==="notRun"?"not run":event.status==="notAllowed"?"not allowed":event.status==="awaitingApproval"?"waiting for approval":event.status;
 }
 const ActivityEventRow=React.memo(function ActivityEventRow({event,onInspectChanges}){
   const [expanded,setExpanded]=useState(false);

@@ -368,9 +368,10 @@ async function monitorWorktreeSetup({setWorktreeSetup},sessionId){
 // pressed: the presses counted at the send's press, as of which the setup terminal asks for the keyboard as it opens the drawer, once
 // the worktree is made, so a menu opened or a key pressed meanwhile keeps the keyboard where it went (terminal-keyboard.js).
 // worktreeCardErrors: the failures the worktree setup card already shows (the activity list does not repeat them).
-// A new worktree's branch and folder, named by the model it is for and a stamp: trebell/<model>-<stamp>, beside the repository.
-function worktreeNames(root,modelId,stamp){
-  const slug=String(modelId||"model").replace(/[^a-zA-Z0-9]+/g,"-").replace(/^-|-$/g,"").slice(-24)||"agent";
+// A new worktree's branch and folder, named by the model it is for and a stamp: trebell/<model>-<stamp>, beside the repository. The
+// model is its whole id (its last part for an id with a path), cut from the end only past 48 characters, so it reads as the model.
+export function worktreeNames(root,modelId,stamp){
+  const slug=String(modelId||"model").split("/").filter(Boolean).pop()?.replace(/[^a-zA-Z0-9]+/g,"-").slice(0,48).replace(/^-+|-+$/g,"")||"agent";
   return {branch:"trebell/"+slug+"-"+stamp,path:root+"-trebell-"+slug+"-"+stamp};
 }
 export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}={}){
@@ -466,7 +467,8 @@ export async function prepareTurnContext(deps,thread,cwd,text,paths,{background=
     try{await updateThreadMeta(thread.id,{trebellContext:stored,trebellContextError:null,trebellContextPressure:null},{strict:true})}
     catch(error){showActionError(error,"Repository context was injected but its inspector state could not be saved")}
     contextTaskRef.current.set(thread.id,continuityTask);
-    if(!background)setEvents(prev=>[...prev,{id:"context-"+deliveredPacket.id,kind:"context",title:`Trebell context · ${deliveredPacket.items?.length||0} file${(deliveredPacket.items?.length||0)===1?"":"s"} · ~${deliveredPacket.tokenEstimate||0} tokens`,status:"done",raw:{contextId:deliveredPacket.id,items:deliveredPacket.items?.length||0,tokenEstimate:deliveredPacket.tokenEstimate||0}}]);
+    // Its row says what it added, and there is none when it added nothing; the relay keeps the same row with the turn.
+    if(!background&&(deliveredPacket.items?.length||deliveredPacket.tokenEstimate))setEvents(prev=>[...prev,{id:"context-"+deliveredPacket.id,kind:"context",title:`Trebell context · ${deliveredPacket.items?.length||0} file${(deliveredPacket.items?.length||0)===1?"":"s"} · ~${deliveredPacket.tokenEstimate||0} tokens`,status:"done",raw:{contextId:deliveredPacket.id,items:deliveredPacket.items?.length||0,tokenEstimate:deliveredPacket.tokenEstimate||0}}]);
     return deliveredPacket;
   }catch(error){
     return contextUnavailable(thread,error,{background});

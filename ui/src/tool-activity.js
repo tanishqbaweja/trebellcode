@@ -114,12 +114,12 @@ export function searchToolLabel(args,tool){
   return folder===undefined?subject:`${subject} in ${folder}`;
 }
 
-// An edit or write is named by its file. One that failed or was declined did not happen, so its row names what was attempted
-// ("Write notes.txt"), never a change.
+// An edit or write is named by its file. Only one that went through (completed, or from a harness that sends no status) names a
+// change; one that waits on its approval, runs, failed, was declined, stopped or did not run names what is attempted ("Write notes.txt").
 function fileChangeLabel(args,status,{done,attempted}){
   const file=firstText(args,READ_ORDER.file);
   if(file===undefined)return undefined;
-  return `${status==="failed"||status==="declined"?attempted:done} ${file}`;
+  return `${status==null||status==="completed"?done:attempted} ${file}`;
 }
 
 const LABEL_OF_ACTION={

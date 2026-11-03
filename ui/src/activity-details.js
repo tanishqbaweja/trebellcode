@@ -35,11 +35,14 @@ export function exitCodeOf(raw){
 
 // The timeline status of a harness item: running while Codex or the relay marks it "inProgress", done once "completed". A
 // command that exited non-zero failed, whatever its harness called it: Codex already reports it failed, while a relay harness
-// reports every finished tool call completed, which would put "done" over a red exit code.
-// A call that did not run because it was not allowed (the relay's refusal: declined, or notAllowed by its access level) reads so.
+// reports every finished tool call completed, which would put "done" over a red exit code, and Trebell Native's command
+// (trebell_terminal/run) gives its exit code in its output.
+// A call that did not run because it was not allowed (the relay's refusal: declined, or notAllowed by its access level) reads so, and
+// one whose approval card waits (awaitingApproval) reads that it waits.
 export function activityItemStatus(item){
   const status=item?.status;
-  if(status==="completed")return item.type==="commandExecution"&&(exitCodeOf(item)??0)!==0?"failed":"done";
+  if(item?.awaitingApproval===true&&(status==="inProgress"||status==="pending"))return "awaitingApproval";
+  if(status==="completed")return (exitCodeOf(item.type==="commandExecution"?item:item.namespace==="trebell_terminal"&&item.tool==="run"?item.rawOutput:null)??0)!==0?"failed":"done";
   if(status==="inProgress")return "running";
   return status==="failed"&&item.refusal?.status||status||"running";
 }

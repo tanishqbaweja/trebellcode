@@ -18,9 +18,14 @@ test("an edit or write that failed or was declined names what it attempted, not 
   const edit={namespace:"trebell_workspace",tool:"replace_text",arguments:{path:"src/slug.js",old_text:"a",new_text:"b"}};
   assert.equal(dynamicToolLabel({...write,status:"failed"}),"Write tour-readonly.txt");
   assert.equal(dynamicToolLabel({...edit,status:"declined"}),"Edit src/slug.js");
-  for(const status of ["completed","inProgress",undefined]){
+  for(const status of ["completed",undefined]){
     assert.equal(dynamicToolLabel({...write,status}),"Wrote tour-readonly.txt");
     assert.equal(dynamicToolLabel({...edit,status}),"Edited src/slug.js");
+  }
+  // One still waiting on its card or running has not changed the file yet (tour NAN-A1-18: "Wrote w3.txt" over the card asking for it).
+  for(const status of ["inProgress","pending","stopped","notRun"]){
+    assert.equal(dynamicToolLabel({...write,status}),"Write tour-readonly.txt");
+    assert.equal(dynamicToolLabel({...edit,status}),"Edit src/slug.js");
   }
   // Reads, searches and commands do not claim an outcome, so a failed one keeps its name.
   assert.equal(dynamicToolLabel({namespace:"trebell_repo",tool:"read_source",arguments:{path:"greet.py"},status:"failed"}),"Read greet.py");
