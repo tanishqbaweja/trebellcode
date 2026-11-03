@@ -3,7 +3,7 @@ import { existsSync,mkdirSync,readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { routeRelayApp,startRelayHarness,writeFileCall } from "./relay-history-harness.js";
+import { routeRelayApp,runCall,startRelayHarness,writeFileCall } from "./relay-history-harness.js";
 import { routeClaudeApp,startClaudeRelay } from "./claude-relay-harness.js";
 
 // The composer does what the person picked (the person tour's composer findings): an access level, model and workspace mode
@@ -203,6 +203,31 @@ test("Trebell Native lists Anthropic's models newest first, one family per model
       "claude-opus-5-5","claude-opus-5","claude-opus-4-8","claude-opus-4-7","claude-opus-4-6","claude-opus-4-5-20251101","claude-fable-5-1","claude-fable-5",
     ]);
     await shoot(page,"nan-a1-3-anthropic-models-newest-first",{show:async()=>{if(!await page.locator(".model-picker-menu").isVisible())await page.getByTestId("model-picker").click();await expect(page.locator(".model-picker-menu")).toBeVisible()}});
+  }finally{await harness.close()}
+});
+
+// The person tour's Send now: a follow-up queued while a command of the turn runs, then steered into the turn. The command started
+// before the follow-up, so its card reads above the follow-up, which reads where it was sent; the card moved below the follow-up.
+test("a message steered into a running Native turn reads below the turn's card, after the command that ran before it",async({page})=>{
+  test.setTimeout(120_000);
+  const harness=await startRelayHarness({replies:[{toolCalls:[runCall("call-slow","setTimeout(()=>console.log('slow done'),5000)")]},{text:"Counted the files too."}]});
+  try{
+    await relayApp(page,harness);
+    await page.setViewportSize({width:1280,height:800});await page.goto("/");
+    await nav(page,"New task").click();
+    await access(page).selectOption("full");
+    const composer=page.getByTestId("composer"),card=page.getByTestId("activity-card").last();
+    await composer.click();await composer.fill("Run the slow script");await page.keyboard.press("Enter");
+    await expect(card.locator(".tool-event").filter({hasNotText:"Trebell context"}).first(),"the command runs").toBeVisible({timeout:20_000});
+    await composer.click();await composer.fill("Also count the files");await page.keyboard.press("Enter");
+    await page.getByRole("button",{name:"Send now",exact:true}).first().click();
+    await expect(page.getByText("Counted the files too.",{exact:true})).toBeVisible({timeout:40_000});
+    const top=async locator=>(await locator.boundingBox()).y;
+    const request=page.locator(".user-bubble").filter({hasText:"Run the slow script"}),steer=page.locator(".user-bubble").filter({hasText:"Also count the files"});
+    await expect(steer).toHaveCount(1);
+    expect(await top(request),"the request reads first").toBeLessThan(await top(card));
+    expect(await top(card),"the card with the command that ran before the steer reads above the steered message").toBeLessThan(await top(steer));
+    await shoot(page,"cl-a1-f-6-steer-below-the-card");
   }finally{await harness.close()}
 });
 
