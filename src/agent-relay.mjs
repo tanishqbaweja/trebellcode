@@ -30,7 +30,7 @@ import { nativeSystemPrompt } from "./native-system-prompt.mjs";
 import { attachNativePromptProvenance } from "./native-request-metrics.mjs";
 import { NATIVE_COMPACTION, continuityCheckpoints, nativeModelSettings, nativePolicyContext, nativePromptBudgets, nativeSessionSettings, nativeToolNamespaceOptions } from "./native-configuration.mjs";
 import { configuredReasoningEffort } from "./model-reasoning-effort.mjs";
-import { plainProviderFailure, providerWaitNotice } from "./provider-failure-words.mjs";
+import { plainProviderFailure, providerWaitNotice, providerWaitWords } from "./provider-failure-words.mjs";
 import { configuredModelServiceTier } from "./model-service-tier.mjs";
 import { discoverRepositoryCapabilities, exposedToolNamed, platformDynamicToolNamespaces } from "./platform-tool-catalog.mjs";
 import { acpMcpServersForSession, claudeMcpServersForSession, nativeMcpServersForSession } from "./mcp-registry.mjs";
@@ -833,10 +833,11 @@ export function nativeNetworkWaitMessage(data={}){
   const seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000)),detail=String(data?.detail||data?.message||"").replace(/\s+/g," ").trim();
   return `Waiting for the network${detail?` (${detail})`:""}. Trying again in ${seconds} s.`;
 }
-// The retry row of a request an overloaded or failing provider answered, while the loop waits it out (its waitingForProvider retry).
+// The retry row of a request an overloaded or failing provider answered, while the loop waits it out (its waitingForProvider retry),
+// in the words the turn ends with if the waits run out (providerWaitWords, plainProviderFailure).
 export function nativeProviderBusyWaitMessage(providerName,data={}){
-  const seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000)),status=Number(data?.status)||null,overloaded=status===529||/overload/i.test(String(data?.code||""));
-  return `${providerName||"The model provider"} ${overloaded?"is overloaded":"answered with a server error"}${status?` (HTTP ${status})`:""}. Trying again in ${seconds} s.`;
+  const seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000)),status=Number(data?.status)||null;
+  return `${providerName||"The model provider"} ${providerWaitWords(status,{code:data?.code})}${status?` (HTTP ${status})`:""}. Trying again in ${seconds} s.`;
 }
 
 // claudeSdk: the Claude Agent SDK the relay's Claude Code sessions drive, when not the installed one (tests pass a scripted one).
@@ -1665,8 +1666,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // (cursor-transport-failure.mjs), so a turn that wrote nothing before it keeps no reply and ends with that error alone.
       const said=String(session.__assistant||""),dump=error?.code==="CURSOR_TRANSPORT_FAILURE"?String(error.dump||""):null;session.__assistant="";
       keepReply(dump==null?said:dump&&said.endsWith(dump)?said.slice(0,said.length-dump.length):"");
-      // A provider that refused a Native turn is said in plain words with its reason, never its raw body (plainProviderFailure).
-      const fail=said=>{const message=plainProviderFailure(said),completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message}});emit("error",{threadId:thread.id,turnId:turn.id,message});emit("turn/completed",{threadId:thread.id,turn:completed})};
+      // A provider that refused a Native turn is said in plain words with its reason, never its raw body (plainProviderFailure). One it
+      // reported inside its stream has no HTTP status, so its type (code) says what happened, and the thread's provider is named.
+      const streamed=session instanceof NativeAgentSession&&error&&!Number(error.status)?{provider:MODEL_PROVIDERS[threadMetadata(thread.id)?.providerMeta?.modelProvider||state?.settings?.().modelProvider]?.name||null,code:error.code,serverFailure:error.serverFailure}:null;
+      const fail=said=>{const message=plainProviderFailure(said,said===error?.message?streamed:null),completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message}});emit("error",{threadId:thread.id,turnId:turn.id,message});emit("turn/completed",{threadId:thread.id,turn:completed})};
       // A turn its harness failed asks the harness again before it ends (harnessFailureMessage); one the person stopped did not fail.
       const harness=sessionHarnesses.get(session);
       if(stoppedTurns.get(session)===turn.id||!failedWhereItRuns(harness,error,generation,session))return fail(error.message);
