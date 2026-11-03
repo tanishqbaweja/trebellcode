@@ -71,7 +71,7 @@ test("a relay's key check with a fixed model list asks with the typed key and sa
 // provider status (GET /api/providers) keeps reading the working key, with no refusal kept.
 async function freePort(){const server=createServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port}
 test("Settings says a wrong key typed over the working one was refused and the earlier key stays in use, and reads that key as ready",async()=>{
-  const root=mkdtempSync(join(tmpdir(),"trebell-key-over-working-gui-")),working="sk-ant-working-fixture-123456",wrong="sk-ant-wrong-fixture-654321",probe=AgentRuntimeManager.prototype.probe;
+  const root=mkdtempSync(join(tmpdir(),"trebell-key-over-working-gui-")),working="sk-ant-working-fixture-123456",wrong="sk-ant-wrong-fixture-654321",busy="sk-ant-busy-fixture-529529",probe=AgentRuntimeManager.prototype.probe;
   const env={...Object.fromEntries(Object.entries(process.env).filter(([name])=>!/API_KEY$/.test(name))),TREBELL_HOME:root,TREBELL_HISTORY_DISABLE_CLAUDE:"1",CODEX_HOME:join(root,"codex-home"),CLAUDE_CONFIG_DIR:join(root,"claude-config")};
   const state=new TrebellStateStore(env);state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"anthropic",onboardingComplete:true});state.close?.();
   AgentRuntimeManager.prototype.probe=async function(instanceOrKind,options){
@@ -81,6 +81,7 @@ test("Settings says a wrong key typed over the working one was refused and the e
   };
   const fetchFn=async(input,init={})=>{
     const url=String(input instanceof URL?input.href:input?.url||input),key=init.headers?.["x-api-key"];
+    if(url.endsWith("/v1/models")&&key===busy)return new Response(JSON.stringify({type:"error",error:{type:"overloaded_error",message:"Overloaded"}}),{status:529});
     if(url.endsWith("/v1/models"))return key===working?Response.json({data:[{type:"model",id:"claude-haiku-5-5",max_tokens:128000}]}):new Response(JSON.stringify({type:"error",error:{type:"authentication_error",message:"invalid x-api-key"}}),{status:401});
     throw new Error("Unexpected external request: "+url);
   };
@@ -95,10 +96,43 @@ test("Settings says a wrong key typed over the working one was refused and the e
     const providers=await fetch(gui.url+"/api/providers").then(response=>response.json());
     assert.equal(providers.status.hasKey,true);assert.equal(providers.status.ready,true);assert.equal(providers.status.keyCheck,null);
     assert.doesNotMatch(JSON.stringify(providers),/sk-ant-wrong|sk-ant-working/);
+    // One Anthropic could not check because it was overloaded is not said to be refused.
+    const unchecked=await post({provider:"anthropic",apiKey:busy});
+    assert.equal(unchecked.status,400);
+    assert.equal((await unchecked.json()).error,"Anthropic API could not check the key you typed right now (HTTP 529: Overloaded). It was not saved, and the earlier key stays in use. Try again in a few minutes.");
+    const after=await fetch(gui.url+"/api/providers").then(response=>response.json());
+    assert.equal(after.status.ready,true);assert.equal(after.status.keyCheck,null);
     // With no key in use, the refusal stays the card's state, as before.
     await post({provider:"anthropic",apiKey:""});
     const alone=await post({provider:"anthropic",apiKey:wrong});
     assert.equal((await alone.json()).error,"Anthropic API key check failed: HTTP 401: invalid x-api-key. The key was not saved.");
     assert.equal((await fetch(gui.url+"/api/providers").then(response=>response.json())).status.keyCheck.status,401);
   }finally{try{await gui.close()}finally{AgentRuntimeManager.prototype.probe=probe;rmSync(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}}
+});
+
+// A provider that was busy or failing when the typed key was checked (a rate limit, an overload, a server error) did not check it:
+// the words say so and when to try again, never that the provider refused the key.
+test("a key typed over the working one that the provider could not check right now is not said to be refused",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"trebell-key-check-busy-")),working="sk-ant-working-fixture-123456";
+  const answers={
+    [working]:()=>Response.json({data:[{type:"model",id:"claude-haiku-5-5",max_tokens:128000}]}),
+    "sk-ant-typed-fixture-529":()=>new Response(JSON.stringify({type:"error",error:{type:"overloaded_error",message:"Overloaded"}}),{status:529}),
+    "sk-ant-typed-fixture-429":()=>new Response(JSON.stringify({type:"error",error:{type:"rate_limit_error",message:"Number of requests has exceeded your rate limit"}}),{status:429}),
+    "sk-ant-typed-fixture-500":()=>new Response(JSON.stringify({type:"error",error:{type:"api_error",message:"Internal server error"}}),{status:500}),
+    "sk-ant-typed-fixture-403":()=>new Response(JSON.stringify({type:"error",error:{type:"permission_error",message:"Your API key does not have permission to use the specified resource."}}),{status:403}),
+  };
+  try{
+    const manager=new ProviderManager({env:{TREBELL_HOME:root},fetchFn:async(url,init={})=>answers[init.headers?.["x-api-key"]]()});
+    await manager.checkKey("anthropic",working);
+    for(const [typed,words] of [
+      ["sk-ant-typed-fixture-529","Anthropic API could not check the key you typed right now (HTTP 529: Overloaded). It was not saved, and the earlier key stays in use. Try again in a few minutes."],
+      ["sk-ant-typed-fixture-429","Anthropic API could not check the key you typed right now (HTTP 429: Number of requests has exceeded your rate limit). It was not saved, and the earlier key stays in use. Try again in a minute."],
+      ["sk-ant-typed-fixture-500","Anthropic API could not check the key you typed right now (HTTP 500: Internal server error). It was not saved, and the earlier key stays in use. Try again in a few minutes."],
+      // A refusal is still one.
+      ["sk-ant-typed-fixture-403","Anthropic API refused the key you typed (HTTP 403: Your API key does not have permission to use the specified resource). It was not saved, and the earlier key stays in use."],
+    ]){
+      await assert.rejects(manager.checkKey("anthropic",typed),error=>{assert.equal(error.message,words);assert.equal(error.keptKey,true);return true});
+      assert.equal(manager.key("anthropic"),working);assert.equal(manager.status("anthropic").keyCheck,null);
+    }
+  }finally{rmSync(root,{recursive:true,force:true})}
 });

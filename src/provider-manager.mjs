@@ -911,7 +911,10 @@ export class ProviderManager {
       const status=Number(error?.status)||null,kept=this.hasKey(provider.id);
       const reason=status?`HTTP ${status}${error.providerMessage?": "+error.providerMessage:""}`:providerErrorExcerpt(error?.message||String(error),{environment:this.env,secret:key,maxChars:300});
       // With a key in use, the words say what happened to the typed key and that the one in use goes on (keptKey), not that a check failed.
+      // A provider that was busy or failing (a timeout, a rate limit, a 5xx) did not check the typed key, so it is not said to refuse it.
+      const busy=status===408||status===429||status>=500;
       const message=!kept?sentence(reason)+" The key was not saved."
+        :busy?`${provider.name} could not check the key you typed right now (${reason.replace(/[.!?]$/,"")}). It was not saved, and the earlier key stays in use. Try again in ${status===429?"a minute":"a few minutes"}.`
         :status?`${provider.name} refused the key you typed (${reason.replace(/[.!?]$/,"")}). It was not saved, and the earlier key stays in use.`
         :`The key you typed could not be checked: ${sentence(reason)} It was not saved, and the earlier key stays in use.`;
       const keyCheck={status,message,at:new Date(this.nowFn()).toISOString()};
