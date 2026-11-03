@@ -4607,12 +4607,14 @@ export default function App(){
     // word, as if the press had done nothing.
     // A send whose thread another thread or a new task replaced on screen, or is replacing (an open on its way), leaves that view
     // alone: its draft and note wait for its own thread (openThread). One that failed before it had a thread puts its draft back
-    // beside the composer's. The files and context of one that goes through left the composer with its hold when another view was
-    // shown (openThread), so what the composer shown holds was added there and stays, the same workspace file too.
+    // beside the composer's, saying there that it was not sent and why, its worktree's failure too (that view showed no worktree
+    // card): it came back with no word, its text joined above the next task's draft as if it were part of it. The files and context
+    // of one that goes through left the composer with its hold when another view was shown (openThread), so what the composer shown
+    // holds was added there and stays, the same workspace file too.
     await startTurn(draft.text,draft.attachments,draft.model,null,null,repositoryFocusPaths(draft.attachments,draft.contextChips),{pressed,sentChips:draft.contextChips,checked:true,held:draft}).catch(e=>{
-      const alert=!(e&&typeof e==="object"&&WORKTREE_CARD_ERRORS.has(e))?{kind:"send",text:e?.trebellSendStopped?"Not sent: Stop was pressed before it started. Your draft is kept.":e?.rpcTimedOut?agentRuntimeLabel+" has not answered the send, so it may still start. Your draft is kept; check the conversation before sending it again.":"Not sent: "+sentenceText(e?.message||String(e)||"the harness refused the turn")+" Your draft is kept."}:null;
+      const released=submittingRef.current!==sendView,alert=released||!(e&&typeof e==="object"&&WORKTREE_CARD_ERRORS.has(e))?{kind:"send",text:e?.trebellSendStopped?"Not sent: Stop was pressed before it started. Your draft is kept.":e?.rpcTimedOut?agentRuntimeLabel+" has not answered the send, so it may still start. Your draft is kept; check the conversation before sending it again.":"Not sent: "+sentenceText(e?.message||String(e)||"the harness refused the turn")+" Your draft is kept."}:null;
       if(e?.trebellSendThreadId&&String(openingThreadRef.current||activeThreadRef.current?.id||"")!==e.trebellSendThreadId){turnNotesRef.current.failSend(e.trebellSendThreadId,{draft,alert});return}
-      restoreSentDraft(draft);if(submittingRef.current!==sendView)return;setRunning(false);setEvents(prev=>turnlessCompactionRows(prev,activeThreadRef.current?.id));if(alert)setComposerAlert(alert);
+      restoreSentDraft(draft);if(alert)setComposerAlert(alert);if(released)return;setRunning(false);setEvents(prev=>turnlessCompactionRows(prev,activeThreadRef.current?.id));
     });
   }
   // A send belongs to the thread it was made in: a new task opened from there while it is on its way releases the composer
