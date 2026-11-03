@@ -448,11 +448,12 @@ test("Trebell Code renders the harness and scopes Trebell Native models to the s
     return providerState.selected;
   }).toBe("agentrouter");
   await page.getByRole("button",{name:"Threads"}).click();
+  // claude-opus-5 and claude-opus-4-8 are one model's versions, the newest first (model-choice.js); they read as two families.
   await expectModelCatalog(page,[
     "gpt-5.6-sol",
     "gpt-6-astra",
-    "claude-opus-4-8",
     "claude-opus-5",
+    "claude-opus-4-8",
     "deepseek-v4-flash",
   ]);
 
