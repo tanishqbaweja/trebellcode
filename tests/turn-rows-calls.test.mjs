@@ -1,7 +1,8 @@
-// The rows of a turn tell the truth (tour NAN-A1-18, D214-4, CL-A1-6, NAN-A1-F-6, NAN-A1-F-3): a write waiting on its card names what
-// it will do, and "Wrote" only once it is done; a Trebell Native command that exited non-zero reads failed; a call that did not run
-// keeps that, and a stopped turn ends its running calls; and a call that never ran is told to the model in plain words, safe to try
-// again. Every function here was already there on bd39f4d0, so each test fails there on what it checks.
+// The rows of a turn tell the truth (tour NAN-A1-18, D214-4, CL-A1-6, NAN-A1-F-6, NAN-A1-F-3, NAN-A1-19): a write waiting on its card
+// names what it will do, and "Wrote" only once it is done; a Trebell Native command that exited non-zero reads failed; a call that did
+// not run keeps that, and a stopped turn ends its running calls; a call that never ran is told to the model in plain words, safe to try
+// again; and a wait that ran out names no method. Every function here was already there on bd39f4d0, so each test fails there on what
+// it checks.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { activityRow, settledRow } from "../ui/src/activity-item.js";
@@ -10,6 +11,7 @@ import { completedItemStatus } from "../ui/src/tool-event-status.js";
 import { createNativeToolExecutor } from "../src/native-tool-executor.mjs";
 import { nativePolicyContext } from "../src/native-configuration.mjs";
 import { cutOffCall, turnWithCutOffCallsStopped } from "../src/agent-thread-store.mjs";
+import { isUserResponseTimeout, userResponseTimeout } from "../src/user-response-timeout.mjs";
 
 const nativeWrite=(status,extra={})=>({type:"dynamicToolCall",id:"w3",namespace:"trebell_workspace",tool:"write_file",arguments:{path:"w3.txt",content:"three\n"},status,...extra});
 
@@ -84,4 +86,14 @@ test("a call to an MCP server that is not connected is told to the model as not 
   const mcpBroker={toolDefinition:()=>definition,invocationDefinition:()=>null,call:async()=>{throw new Error("search index missing")}};
   const failed=await appExecutor({mcpBroker,confirm:async()=>"accept"})({id:"m2",namespace:"mcp_docs",name:"search",arguments:{}});
   assert.equal(failed.error,"search index missing");assert.equal(failed.retrySafe,true,"an idempotent read is still safe to retry");
+});
+
+// A wait that ran out names no method for the model to repeat (the tour's write card: "item/tool/requestApproval user response timed
+// out"); a call the window runs may still be running then, so its words claim nothing of what it did.
+test("a wait that ran out says so in plain words, and claims nothing of a call that may still be running",()=>{
+  for(const method of ["item/tool/requestUserInput","mcpServer/elicitation/request"]){
+    const error=userResponseTimeout(method);
+    assert.deepEqual([error.message,error.method,isUserResponseTimeout(error)],["Not answered within 5 minutes, so nothing was done.",method,true]);
+  }
+  assert.equal(userResponseTimeout("item/tool/call").message,"No result came within 5 minutes, so Trebell stopped waiting for it. It may still be running: check before trying it again.");
 });
