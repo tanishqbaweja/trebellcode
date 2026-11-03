@@ -154,9 +154,10 @@ for(const mode of ["dark","light"])test(`the composer shows a Native Meta turn's
     await expect(page.getByText("Parsed four keys.",{exact:true})).toBeVisible({timeout:15_000});
     const context=page.locator(".composer-context");
     // The context in use is the request's input; the turn's whole total is in the title, and its cost. The cost is estimated from the
-    // saved prices (Native reports none of its own), so it is marked ≈ as on the Usage page, and the title says how it is estimated.
+    // saved prices (Native reports none of its own), so it is marked ≈ as on the Usage page, and the title says how it is estimated
+    // and what the figure is: the last turn's cost, as Trebell Native reports each turn's usage.
     await expect(context).toContainText("42,232 tokens · ≈$0.0011",{timeout:10_000});
-    await expect(context).toHaveAttribute("title","Context 42,232 input · 43,402 total · ≈$0.0011. A cost marked ≈ is estimated at the prices saved in Settings, with one rate for every prompt length.");
+    await expect(context).toHaveAttribute("title","Context 42,232 input · 43,402 total · ≈$0.0011 for the last turn. A cost marked ≈ is estimated at the prices saved in Settings, with one rate for every prompt length.");
     await page.screenshot({animations:"disabled",path:auditDir+`native-model-prices-composer-${mode}-1280.png`});
     await expect.poll(()=>state.usage({days:30,limit:5000}).records.length).toBe(1);
     expect(state.usage({days:30,limit:5000}).records[0]).toMatchObject({runtime:"native",provider:"meta",model,usage:{inputTokens:42232,cachedInputTokens:33845,outputTokens:1170}});

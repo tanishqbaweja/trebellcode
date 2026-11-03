@@ -515,14 +515,20 @@ function pullRequestIdentity(pr){
   }catch{return JSON.stringify([String(pr?.provider||"").toLowerCase(),String(pr?.url||""),Number(pr?.number)||0])}
 }
 // runtime: the harness whose usage it is, which says what its input tokens hold (usage-pricing.js prices it as the Usage page does).
-// A cost the harness did not report itself is estimated from the prices saved in Settings, and marked ≈ as on the Usage page.
+// The cost is the one the harness reported with its latest usage, else the custom model's prices of it: the last turn's on every
+// harness on the agent relay (the reading the thread keeps after a Stop and a restart), Codex's whole thread so far. A cost the
+// harness did not report itself is estimated from the prices saved in Settings, and marked ≈ as on the Usage page.
+function usageCost(tokenUsage,price,runtime){
+  const actual=Number(tokenUsage?.cost?.amount),cost=Number.isFinite(actual)?actual:priceUsage(tokenUsage?.total,runtime,price);
+  return cost!=null?(Number.isFinite(actual)?"":"≈")+"$"+(cost<0.01?cost.toFixed(4):cost.toFixed(2)):"";
+}
+// The title says which the cost is, so the figure beside the meter keeps one meaning: it read as the thread's cost and then went
+// with a stopped turn (which reports none) or came back after a restart as only the last turn's.
 function tokenLabel(tokenUsage,price=null,runtime=""){
   const total=tokenUsage?.total?.totalTokens;
   const contextTokens=tokenUsage?.last?.inputTokens;
   const windowSize=tokenUsage?.modelContextWindow;
-  const actual=Number(tokenUsage?.cost?.amount);
-  const cost=Number.isFinite(actual)?actual:priceUsage(tokenUsage?.total,runtime,price);
-  const suffix=cost!=null?` · ${Number.isFinite(actual)?"":"≈"}$${cost<0.01?cost.toFixed(4):cost.toFixed(2)}`:"";
+  const cost=usageCost(tokenUsage,price,runtime),suffix=cost?" · "+cost+" for "+(runtime==="codex"?"this thread":"the last turn"):"";
   if(!(Number(total)>0))return "Context —";
   if(contextTokens>0)return "Context "+(windowSize?Math.round(contextTokens/windowSize*100)+"% · ":"")+contextTokens.toLocaleString()+" input · "+total.toLocaleString()+" total"+suffix;
   return "Tokens "+total.toLocaleString()+suffix;
@@ -532,9 +538,8 @@ function tokenLabel(tokenUsage,price=null,runtime=""){
 // use, not the turn's requests summed), else the thread's token total. A cost joins when the harness reports one (or a custom
 // model's prices give one).
 function contextValueLabel(tokenUsage,price=null,runtime=""){
-  const label=tokenLabel(tokenUsage,price,runtime);
   const total=tokenUsage?.total?.totalTokens,contextTokens=tokenUsage?.last?.inputTokens,windowSize=Number(tokenUsage?.modelContextWindow);
-  const cost=/ · (≈?\$[\d.]+)$/.exec(label)?.[1]||"";
+  const cost=usageCost(tokenUsage,price,runtime);
   // A turn always sends some context, so a zero total means the provider reported no usage, not an empty window.
   if(!(Number(total)>0))return "—";
   if(windowSize&&contextTokens>0)return Math.round(contextTokens/windowSize*100)+"% · "+contextTokens.toLocaleString()+"/"+windowSize.toLocaleString()+(cost?" · "+cost:"");
