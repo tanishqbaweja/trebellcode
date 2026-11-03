@@ -611,11 +611,11 @@ const INVENTORY_MACHINE=1,INVENTORY_WORKSPACE=2,INVENTORY_LIVE=3;
 export class ClaudeAgentSession{
   // Each rewind's pending fork, mapped to the conversation it left (restored when Claude Code rejects the fork).
   #rewindOrigins;
-  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses}={}){
+  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid)}={}){
     this.command=command;this.cwd=cwd;this.env=env;this.permissionMode=normalizePermissionMode(mode);this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;this.version=version;this.spawnProcess=spawnProcess;
     // How a Claude Code on this machine is started (node's spawn; tests pass their own), and how Stop lists the processes it started
     // on Windows (#commandTree).
-    this.spawnChild=spawnChild;this.platform=platform;this.listProcesses=listProcesses;
+    this.spawnChild=spawnChild;this.platform=platform;this.listProcesses=listProcesses;this.endProcess=endProcess;
     // The files this thread's messages carried and the text Trebell extracted from its documents (native-attached-files.mjs), each
     // with the name its read's row gives it: Claude Code reads them where they are at every access level (#canUseTool), since the
     // person gave them to the thread, and nothing else outside the project.
@@ -812,21 +812,36 @@ export class ClaudeAgentSession{
   // with their creation times while Claude Code still links them: on Windows a process outlives the one that started it, so the
   // program a command started (node slow.js under its shell) kept running once Stop ended Claude Code and the shell. Listed only while
   // there is such work, so a Stop while the model writes waits for no listing; null when there is none, or elsewhere.
+  // A command Claude Code reports progress for has its tree listed then, in the background (#snapshotCommand), so a Stop during it
+  // interrupts at once; work with no such listing is listed first.
   async #commandTree(live){
-    const pid=Number(live.proc?.child?.pid);
-    if(this.spawnProcess||this.platform!=="win32"||!Number.isInteger(pid)||pid<=0)return null;
-    const runs=live.backgroundTasks.size>0||Array.from(this.tools.values()).some(tool=>tool.kind==="execute");
-    if(!runs)return null;
+    if(!this.#listsTrees(live))return null;
+    const open=Array.from(this.tools).filter(([,tool])=>tool.kind==="execute").map(([id])=>id);
+    if(!live.backgroundTasks.size&&!open.length)return null;
+    const listed=live.backgroundTasks.size?[]:await Promise.all(open.map(id=>live.commandTrees?.get(id)??null));
+    if(listed.length&&listed.every(Boolean))return {tree:[...new Map(listed.flat().map(row=>[`${row.pid}:${row.created}`,row])).values()]};
+    const tree=await this.#listTree(live);
+    return tree?{tree}:null;
+  }
+  #listsTrees(live){const pid=Number(live?.proc?.child?.pid);return !this.spawnProcess&&this.platform==="win32"&&Number.isInteger(pid)&&pid>0}
+  // The tree of this machine's Claude Code process as listed now, or null.
+  async #listTree(live){
     const rows=await Promise.resolve().then(()=>this.listProcesses({timeoutMs:3000})).catch(()=>null);
-    const tree=rows?processTree(rows,{pid,from:live.proc.startedAt-1000,to:live.proc.spawnedAt+1000}):[];
-    return tree.length?{tree}:null;
+    const tree=rows?processTree(rows,{pid:Number(live.proc.child.pid),from:live.proc.startedAt-1000,to:live.proc.spawnedAt+1000}):[];
+    return tree.length?tree:null;
+  }
+  // Once per running command, at its first progress report: its shell runs by then, and what it starts later is found by its parent.
+  #snapshotCommand(live,id){
+    if(!this.#listsTrees(live)||live.closed||live.stopped)return;
+    live.commandTrees??=new Map();
+    if(!live.commandTrees.has(id))live.commandTrees.set(id,this.#listTree(live));
   }
   // Ends what of a listed tree still runs once Claude Code has closed (a later listing tells it, and what its processes started since,
   // from a process that later got one of their ids, which is never ended).
   async #endCommandTree({tree}){
     const rows=await Promise.resolve().then(()=>this.listProcesses({timeoutMs:3000})).catch(()=>null);
     if(!rows)return;
-    for(const row of treeLeft(tree,rows))try{process.kill(row.pid)}catch{}
+    for(const row of treeLeft(tree,rows))try{this.endProcess(row.pid)}catch{}
   }
   // Rejects, with Claude Code's reason, when the compaction failed (#finishTurn), so the relay never reports it compacted.
   async compact(){return this.prompt([{type:"text",text:"/compact"}],{compact:true})}
@@ -1197,7 +1212,7 @@ export class ClaudeAgentSession{
   // structured: the tool's structured result (tool_use_result); meta: Claude Code's notes on the message's results (tool_result_meta).
   #toolResult(block,live=null,{structured,meta}={}){
     if(!block?.tool_use_id)return;
-    live?.foregroundSubagents.delete(block.tool_use_id);
+    live?.foregroundSubagents.delete(block.tool_use_id);live?.commandTrees?.delete(block.tool_use_id);
     const tool=this.tools.get(block.tool_use_id)||{title:"Tool",kind:"other",rawInput:{}};this.tools.delete(block.tool_use_id);
     const notAllowed=this.refusedCalls.get(block.tool_use_id);this.refusedCalls.delete(block.tool_use_id);
     // A TodoWrite that failed shows, as the call it is, once it ends.
@@ -1271,6 +1286,7 @@ export class ClaudeAgentSession{
     if(type==="rate_limit_event"){this.#windowEvent(message);return}
     if(type==="tool_progress"){
       const id=message.tool_use_id||message.toolUseID||message.uuid,tool=this.tools.get(id);
+      if(tool?.kind==="execute")this.#snapshotCommand(live,id);
       this.#emit({sessionUpdate:"tool_call_update",toolCallId:id,title:tool?.title||message.tool_name||"Tool",kind:tool?.kind||toolKind(message.tool_name),status:"in_progress",rawOutput:message});
       return;
     }

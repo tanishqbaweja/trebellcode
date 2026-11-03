@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ClaudeAgentSession, CLAUDE_PLAN_CAPTURED } from "../src/claude-agent-session.mjs";
 import { claudeSlashCommands, readClaudeCodeCapabilities } from "../src/claude-capabilities.mjs";
-import { claudeResult, scriptedClaudeSdk } from "./fixtures/scripted-claude-sdk.mjs";
+import { claudeResult, fakeClaudeChildren, scriptedClaudeSdk } from "./fixtures/scripted-claude-sdk.mjs";
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const running=pid=>{try{process.kill(pid,0);return true}catch(error){return error.code==="EPERM"}};
@@ -58,6 +58,39 @@ test("Stop ends the program a command started, with the shell it runs under, onc
   }finally{
     for(const pid of pids)try{process.kill(pid)}catch{}
     await rm(folder,{recursive:true,force:true}).catch(()=>{});
+  }
+});
+
+// A Claude Code process (pid 4242) whose command runs a shell (5001) and its program (5002), as Windows lists them, with creation
+// times around now; after Stop's close Claude Code is gone and the shell and program still run.
+const FILETIME_1970=116444736000000000n,created=ms=>BigInt(ms)*10000n+FILETIME_1970;
+function commandHost(){
+  const events=[],ended=[],at=Date.now();let closed=false;
+  const rows=()=>[...(closed?[]:[{pid:4242,ppid:1,created:created(at)}]),{pid:5001,ppid:4242,created:created(at+50)},{pid:5002,ppid:5001,created:created(at+60)}];
+  const {spawnChild:fake}=fakeClaudeChildren();
+  return {events,ended,
+    options:{platform:"win32",spawnChild:(...args)=>Object.assign(fake(...args),{pid:4242}),listProcesses:async()=>{events.push("list");return rows()},endProcess:pid=>ended.push(pid)},
+    sdk:scriptedClaudeSdk({spawn:true,control:{interrupt:()=>{events.push("interrupt");closed=true}},turn:({message,emit,signal})=>{
+      if(message.priority==="now")return;
+      emit({type:"assistant",parent_tool_use_id:null,uuid:"a-1",message:{id:"m-1",content:[{type:"tool_use",id:"bash-1",name:"Bash",input:{command:"node slow.js"}}]}});
+      if(message.message.content.at(-1).text.includes("progress"))emit({type:"tool_progress",tool_use_id:"bash-1",tool_name:"Bash",parent_tool_use_id:null,elapsed_time_seconds:3,uuid:"p-1",session_id:"s"});
+      return new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
+    }}).sdk,
+  };
+}
+
+test("a Stop during a command Claude Code reported progress for interrupts at once, using the tree listed then, and ends what is left of it",async()=>{
+  for(const [text,order] of [["Run it, with progress",["list","stop","interrupt","list"]],["Run it",["stop","list","interrupt","list"]]]){
+    const host=commandHost();
+    const claude=session(host.sdk,host.options);await claude.start();
+    const turn=claude.prompt([{type:"text",text}]);
+    await until(async()=>claude.updates.some(update=>update.toolCallId==="bash-1"));
+    if(order[0]==="list")await until(async()=>host.events.length>0);
+    host.events.push("stop");await claude.cancel();
+    assert.equal((await turn).stopReason,"cancelled");
+    assert.deepEqual(host.events,order,text);
+    assert.deepEqual(host.ended,[5001,5002],"the shell and its program end once Claude Code has closed");
+    await claude.close();
   }
 });
 
