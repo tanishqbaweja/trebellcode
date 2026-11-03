@@ -76,6 +76,34 @@ test("Trebell Native multi-model fan-out launches real isolated worktrees and pr
   }finally{await fanout.close()}
 });
 
+// CL-A1-F-8 and NAN-A1-8: the card said only "Started 2/2 models in isolated worktrees", with no model names, no way to open the two
+// threads, and nothing saying that the picker, still on 2 models, sends the next message to both.
+test("a multi-model send's row names the models it started, opens each thread from it, and says the picker stays on them",async({page})=>{
+  test.setTimeout(75_000);
+  const fanout=await startNativeFanout(page,{models:["model-a","model-b"]}),{threadStore,worktrees}=fanout;
+  try{
+    await page.setViewportSize({width:1280,height:800});
+    await page.goto("/");await expect(page.locator(".branch-control")).toContainText(fanout.baseBranch,{timeout:10_000});
+    const picker=page.getByTestId("model-picker");await picker.click();await page.locator(".model-picker-menu").getByRole("button",{name:/Model B/}).click({modifiers:["Shift"]});await expect(picker).toContainText("2 models");
+    await page.getByTestId("composer").fill("Run this task with both Native models");await page.getByTestId("send").click();
+    await expect.poll(()=>worktrees.length,WORKTREES_MADE).toBe(2);
+    const row=page.locator(".tool-event",{hasText:"Started Model A and Model B, each in its own worktree"});
+    await expect(row).toBeVisible({timeout:15_000});await expect(row.locator("summary em")).toHaveText("done");
+    await row.locator("summary").click();
+    const body=row.locator(".tool-event-body");
+    for(const [name,path] of [["Model A",worktrees.find(item=>/model-a/.test(item))],["Model B",worktrees.find(item=>/model-b/.test(item))]])await expect(body.locator("pre")).toContainText(`${name} runs in its own thread in the worktree ${path}.`);
+    await expect(body.locator("pre")).toContainText("The model picker stays on these 2 models, so a message you send from New task goes to each of them again.");
+    await expect(picker).toContainText("2 models");
+    await expect(body.getByRole("button",{name:"Open Model A"})).toBeVisible();
+    await shootModes(page,"started-row");
+    // Its Open button opens that model's own thread, in its worktree.
+    expect(threadStore.list("native").filter(thread=>/model-b/.test(thread.cwd))).toHaveLength(1);
+    await body.getByRole("button",{name:"Open Model B"}).click();
+    await expect(page.locator(".thread-row.active")).toHaveCount(1);
+    await expect(page.getByText("Completed model-b.",{exact:true})).toBeVisible({timeout:10_000});await expect(page.getByText("Completed model-a.",{exact:true})).toHaveCount(0);
+  }finally{await fanout.close()}
+});
+
 const heldGate=()=>{let open=()=>{};const promise=new Promise(resolve=>{open=resolve});return {promise,open}};
 // Model A, the catalog's default, with Model B picked by Shift-click for a new task's fan-out; the composer it is sent from.
 async function pickBothModels(page){

@@ -107,7 +107,10 @@ test("a Supervised Native check waits for approval outside its time limit, ends 
     // 3. The check's end ends the running state: Stop goes, the card reads done, the check that ran is kept (the plan reads verified),
     // and no second check turn starts for the same step.
     await expect(card.locator("summary em")).toHaveText("done",{timeout:10_000});await expect(stop).toHaveCount(0);
-    const verified=page.locator(".tool-event.kind-verification").filter({hasText:"Verified · low risk · 1 required check passed"});await expect(verified).toHaveCount(1,{timeout:10_000});await expect(verified.locator("summary em")).toHaveText("done");
+    const verified=page.locator(".tool-event.kind-verification").filter({has:page.getByText("Verified · low risk · 1 required check passed",{exact:true})});await expect(verified).toHaveCount(1,{timeout:10_000});await expect(verified.locator("summary em")).toHaveText("done");
+    // The turn the check followed no longer shows its plan waiting on it: its row reads verified too, and that the check came after it.
+    const settled=page.locator(".tool-event.kind-verification").filter({hasText:"Verified · low risk · 1 required check passed · checked after this turn"});await expect(settled).toHaveCount(1);await expect(settled.locator("summary em")).toHaveText("done");
+    await expect(page.getByText("next: trying the changed behavior")).toHaveCount(0);
     await expect.poll(()=>readings.filter(item=>item.check).length,{timeout:10_000}).toBe(1);await page.waitForTimeout(1500);
     expect(checkCalls).toHaveLength(1);await expect(stop).toHaveCount(0);
     await expect(page.locator(".tool-event.kind-verification summary em",{hasText:/^(pending|running)$/})).toHaveCount(0);
@@ -124,9 +127,10 @@ test("a Supervised Native check waits for approval outside its time limit, ends 
     await expect(page.locator(".tool-event.kind-verification summary em",{hasText:/^(pending|running)$/})).toHaveCount(0);
     // Its card says the check was not allowed, as a warning, and its plan says checking stopped instead of naming a next check.
     const denied=page.locator(".tool-event.kind-verification").filter({hasText:"Automatic check · trying the changed behavior · not allowed"});await expect(denied).toHaveCount(1,{timeout:10_000});await expect(denied.locator("summary em")).toHaveText("warning");
-    const stoppedPlan=page.locator(".tool-event.kind-verification").filter({hasText:"Verification planned · low risk · 1 required check · checking stopped"});await expect(stoppedPlan).toHaveCount(1);await expect(stoppedPlan.locator("summary em")).toHaveText("incomplete");
-    await expect(stoppedPlan).not.toContainText("next:");
-    await stoppedPlan.scrollIntoViewIfNeeded();await shot("denied");
+    // The plan of the turn the check followed says so too, instead of naming the check that was not allowed as next.
+    const stoppedPlan=page.locator(".tool-event.kind-verification").filter({hasText:"Verification planned · low risk · 1 required check · checking stopped"});await expect(stoppedPlan).toHaveCount(2);for(const pill of await stoppedPlan.locator("summary em").allTextContents())expect(pill).toBe("incomplete");
+    for(const plan of await stoppedPlan.all())await expect(plan).not.toContainText("next:");
+    await stoppedPlan.last().scrollIntoViewIfNeeded();await shot("denied");
     // The server refuses an automatic check after the denied one, whoever asks.
     const ws=new WebSocket(`ws://127.0.0.1:${relayPort}/api/agent/ws`);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
     const refused=await new Promise(resolve=>{ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.id==="check-again")resolve(message)});ws.send(JSON.stringify({id:"check-again",method:"thread/verification/continue",params:{threadId:thread.id,auto:true}}))});ws.close();

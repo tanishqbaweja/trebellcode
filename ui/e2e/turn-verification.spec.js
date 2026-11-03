@@ -14,7 +14,7 @@ async function freePort(){
 }
 
 async function startHarness(thread){
-  let socket=null;
+  let socket=null;const continued=[];
   const upstreamHttp=createServer(),wss=new WebSocketServer({noServer:true});
   upstreamHttp.on("upgrade",(req,raw,head)=>wss.handleUpgrade(req,raw,head,ws=>wss.emit("connection",ws,req)));
   wss.on("connection",ws=>{
@@ -32,6 +32,7 @@ async function startHarness(thread){
       else if(message.method==="thread/runtimeInstances/list")result={supported:false,currentInstanceId:null,items:[]};
       else if(message.method==="thread/unsubscribe")result={status:"unsubscribed"};
       else if(message.method==="thread/verification/repair")result={turn:{id:"turn-repair",status:"inProgress",items:[]}};
+      else if(message.method==="thread/verification/continue"){continued.push(message.params);result={turn:{id:"turn-check",status:"inProgress",items:[]}}}
       ws.send(JSON.stringify({id:message.id,result}));
     });
   });
@@ -40,6 +41,7 @@ async function startHarness(thread){
   const relayPort=await freePort();await new Promise((resolve,reject)=>relayHttp.listen(relayPort,"127.0.0.1",resolve).once("error",reject));
   return {
     wsUrl:"ws://127.0.0.1:"+relayPort+"/api/codex/ws",
+    continued,
     emit(message){if(!socket)throw new Error("Fixture is not connected.");socket.send(JSON.stringify(message))},
     async close(){relay.close();try{socket?.terminate()}catch{}wss.close();await Promise.all([new Promise(resolve=>relayHttp.close(resolve)),new Promise(resolve=>upstreamHttp.close(resolve))])},
   };
@@ -78,9 +80,9 @@ test("completed turns automatically plan verification while failed turns do not"
     harness.emit({method:"turn/completed",params:{threadId:thread.id,turn:{id:"turn-verified",status:"completed",completedAt:Date.now()/1000}}});
     await expect.poll(()=>requests.length).toBe(1);
     expect(requests[0]).toEqual({threadId:thread.id,turnId:"turn-verified"});
-    await expect(page.getByText("Verification planned · medium risk · 3 required checks · next: one more check",{exact:true})).toBeVisible();
+    await expect(page.getByText("Verification planned · medium risk · 3 required checks · left to you: checking the changed files for errors",{exact:true})).toBeVisible();
     await page.setViewportSize({width:1280,height:800});
-    await page.getByText("Verification planned · medium risk · 3 required checks · next: one more check",{exact:true}).scrollIntoViewIfNeeded();
+    await page.getByText("Verification planned · medium risk · 3 required checks · left to you: checking the changed files for errors",{exact:true}).scrollIntoViewIfNeeded();
     await page.screenshot({animations:"disabled",path:auditDir+"turn-verification-planned-dark-1280x800.png",fullPage:true});
     harness.emit({method:"turn/completed",params:{threadId:thread.id,turn:{id:"turn-failed",status:"failed",completedAt:Date.now()/1000}}});
     await page.waitForTimeout(250);expect(requests.length).toBe(1);
@@ -125,5 +127,56 @@ test("a turn whose checks already ran shows their outcome: failed checks start a
     await expect(page.locator(".tool-event.kind-verification summary em",{hasText:/^(pending|running)$/})).toHaveCount(0);
     await verified.scrollIntoViewIfNeeded();
     await page.screenshot({animations:"disabled",path:auditDir+"turn-verification-outcome-dark-1280x800.png",fullPage:true});
+  }finally{await harness.close()}
+});
+
+// D214-5: the main card kept a grey "Verification planned · ... · next: trying the changed behavior" after its check passed, with
+// Verified only on the check's own card. NAN-A1-20 and D214-6: a turn whose remaining check no check turn takes (a review of the
+// changes) ended with "next: one more check" that never came.
+test("a turn's plan row reads verified once the check after it passes, and a check no check turn takes is named as left to the person",async({page})=>{
+  test.setTimeout(45_000);
+  const thread={id:"turn-settle-thread",name:"Turn settle fixture",preview:"Verification settle",cwd:process.cwd(),status:{type:"idle"},model:"test/coding-fast",createdAt:Date.now()/1000-20,updatedAt:Date.now()/1000,turns:[]};
+  const harness=await startHarness(thread);
+  const readings={
+    "turn-work":{record:{id:"verification:turn-work",status:"incomplete",risk:"low",assessment:{status:"incomplete",risk:"low",summary:{required:2,passed:1,failed:0,blocked:0,missing:1}}},nextAction:{action:"verify",nextStep:{id:"focused_behavior",kind:"behavioral"}}},
+    "turn-check":{continuation:true,sourceRecordId:"verification:turn-work",rootRecordId:"verification:turn-work",record:{id:"verification:turn-check",status:"verified",risk:"low",assessment:{status:"verified",risk:"low",summary:{required:2,passed:2,failed:0,blocked:0,missing:0}}},nextAction:{action:"complete"}},
+    "turn-review":{record:{id:"verification:turn-review",status:"incomplete",risk:"low",assessment:{status:"incomplete",risk:"low",summary:{required:1,passed:0,failed:0,blocked:0,missing:1}}},nextAction:{action:"verify",nextStep:{id:"diff_review",kind:"review"}}},
+  };
+  const turn=(id,command,reply)=>{
+    const step={id:id+"-run",type:"commandExecution",command,cwd:process.cwd(),status:"inProgress",aggregatedOutput:"",exitCode:null};
+    harness.emit({method:"turn/started",params:{threadId:thread.id,turn:{id,status:"inProgress",startedAt:Date.now()/1000}}});
+    harness.emit({method:"item/started",params:{threadId:thread.id,turnId:id,item:step}});
+    harness.emit({method:"item/completed",params:{threadId:thread.id,turnId:id,item:{...step,status:"completed",aggregatedOutput:"5\n",exitCode:0}}});
+    harness.emit({method:"item/completed",params:{threadId:thread.id,turnId:id,item:{id:id+"-reply",type:"agentMessage",text:reply}}});
+    harness.emit({method:"turn/completed",params:{threadId:thread.id,turn:{id,status:"completed",completedAt:Date.now()/1000}}});
+  };
+  try{
+    await routeApp(page,harness,thread);
+    await page.route("**/api/verification/plan-turn",async route=>{const body=route.request().postDataJSON();await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({supported:true,threadId:body.threadId,turnId:body.turnId,changedPaths:["count-keys.js"],...readings[body.turnId]})})});
+    await page.setViewportSize({width:1280,height:800});
+    await page.goto("/");
+    const row=page.locator(".thread-row").filter({has:page.locator('.thread-main[title="Turn settle fixture"]')});
+    await row.locator(".thread-main").click();await expect(row).toHaveClass(/active/);await expect(page.getByTestId("composer")).not.toHaveAttribute("placeholder","Opening thread…");
+    turn("turn-work","node count-keys.js sample.env","The script counts 5 keys.");
+    const planned=page.locator(".tool-event",{hasText:"Verification planned · low risk · 2 required checks · 1 passed · next: trying the changed behavior"});
+    await expect(planned).toHaveClass(/status-incomplete/);
+    await expect.poll(()=>harness.continued.length).toBe(1);
+    // The check turn runs on a card of its own and passes.
+    turn("turn-check","node count-keys.js sample.env","Checked: the script counts 5 keys (exit 0).");
+    const settled=page.locator(".tool-event",{hasText:"Verified · low risk · 2 required checks passed · checked after this turn"});
+    await expect(settled).toHaveClass(/status-done/);await expect(settled.locator("summary em")).toHaveText("done");
+    await expect(page.getByText("Verified · low risk · 2 required checks passed",{exact:true})).toHaveCount(1);
+    await expect(page.getByText("next: trying the changed behavior")).toHaveCount(0);
+    await expect(page.locator(".tool-event.kind-verification.status-incomplete")).toHaveCount(0);
+    await settled.scrollIntoViewIfNeeded();
+    const html=page.locator("html");
+    for(const mode of ["dark","light"]){if(await html.getAttribute("data-mode")!==mode){await page.locator("[data-testid=appearance-toggle]:visible").first().click();await expect(html).toHaveAttribute("data-mode",mode)}await page.screenshot({animations:"disabled",path:auditDir+`turn-verification-settled-${mode}-1280x800.png`})}
+    // A review of the changes, which no check turn takes, is named and left to the person, and no check turn starts for it.
+    turn("turn-review","git diff --stat","Updated the notes.");
+    const left=page.locator(".tool-event",{hasText:"Verification planned · low risk · 1 required check · left to you: reviewing the changes"});
+    await expect(left).toBeVisible();await expect(page.getByText("one more check")).toHaveCount(0);
+    await page.waitForTimeout(300);expect(harness.continued.length).toBe(1);
+    await left.scrollIntoViewIfNeeded();
+    for(const mode of ["light","dark"]){if(await html.getAttribute("data-mode")!==mode){await page.locator("[data-testid=appearance-toggle]:visible").first().click();await expect(html).toHaveAttribute("data-mode",mode)}await page.screenshot({animations:"disabled",path:auditDir+`turn-verification-left-to-you-${mode}-1280x800.png`})}
   }finally{await harness.close()}
 });
