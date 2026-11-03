@@ -17,6 +17,7 @@ const LANES={
   "openai-ws":{provider:"openai",models:["gpt-5.6","gpt-5.6-terra","gpt-5.6-luna"],env:{TREBELL_OPENAI_RESPONSES_WEBSOCKET:"1"}},
   "openai-sse":{provider:"openai",models:["gpt-5.6","gpt-5.6-terra","gpt-5.6-luna"],env:{TREBELL_OPENAI_RESPONSES_WEBSOCKET:"0"}},
   justworker:{provider:"justworker",models:["claude-opus-4-8"]},
+  anthropic:{provider:"anthropic",models:["claude-haiku-5-5"]},
   hcnsec:{provider:"hcnsec",models:["glm-5.3"]},
 };
 const CALLS_PER_LANE=6,TURN_TIMEOUT_MS=240_000;
@@ -39,8 +40,19 @@ async function runLane(name){
   const phases=new Set();
   const notePhase=event=>{if(event?.type==="response.output_item.added"&&event.item?.type==="message")phases.add(event.item.phase??"(none)")};
   class TappedSocket extends WebSocket{constructor(...args){super(...args);this.on("message",data=>{try{notePhase(JSON.parse(String(data)))}catch{}})}}
+  // Anthropic's own usage counts of each reply, streamed or JSON, to hold the converted usage to: the input with the cache read and
+  // written, the output, and the thinking it reports (output_tokens_details.thinking_tokens).
+  const anthropicUsage=[];
+  const tallyAnthropic=(usage,into)=>{for(const [field,name] of [["input","input_tokens"],["cacheRead","cache_read_input_tokens"],["cacheWrite","cache_creation_input_tokens"],["output","output_tokens"]])if(Number.isFinite(Number(usage?.[name])))into[field]=Number(usage[name]);if(Number.isFinite(Number(usage?.output_tokens_details?.thinking_tokens)))into.thinking=Number(usage.output_tokens_details.thinking_tokens)};
   const fetchFn=async(input,init)=>{
     const response=await fetch(input,init);
+    if(provider==="anthropic"&&String(input).endsWith("/messages")&&response.ok){
+      const raw={};anthropicUsage.push(raw);
+      if(!String(response.headers.get("content-type")||"").includes("event-stream")){void response.clone().json().then(body=>{tallyAnthropic(body?.usage,raw);raw.done=true}).catch(()=>{});return response}
+      const [forward,tap]=response.body.tee();
+      void (async()=>{const reader=tap.getReader(),decoder=new TextDecoder();let buffer="";try{for(;;){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let index;while((index=buffer.indexOf("\n\n"))>=0){const block=buffer.slice(0,index);buffer=buffer.slice(index+2);for(const line of block.split("\n"))if(line.startsWith("data:"))try{const event=JSON.parse(line.slice(5));if(event.type==="message_start")tallyAnthropic(event.message?.usage,raw);if(event.type==="message_delta")tallyAnthropic(event.usage,raw)}catch{}}}}catch{}raw.done=true})();
+      return new Response(forward,{status:response.status,statusText:response.statusText,headers:response.headers});
+    }
     if(provider!=="openai"||!response.body||!String(response.headers.get("content-type")||"").includes("event-stream"))return response;
     const [forward,tap]=response.body.tee();
     void (async()=>{const reader=tap.getReader(),decoder=new TextDecoder();let buffer="";try{for(;;){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let index;while((index=buffer.indexOf("\n\n"))>=0){const block=buffer.slice(0,index);buffer=buffer.slice(index+2);for(const line of block.split("\n"))if(line.startsWith("data:"))try{notePhase(JSON.parse(line.slice(5)))}catch{}}}}catch{}})();
@@ -67,6 +79,13 @@ async function runLane(name){
     report.checks.text={pass:Boolean(live.text)&&textOf(events)===live.text,chars:live.text.length,textEvents:texts.length,plainChars:String(whole.text||"").length};
     const a=usageOf(live),b=usageOf(whole);
     report.checks.usage={pass:a.input>0&&a.output>0&&b.input>0&&b.output>0&&Math.abs(a.input-b.input)<=0.02*Math.max(a.input,b.input),streamed:a,plain:b};
+    if(provider==="anthropic"){
+      // Each reply's usage as Trebell counts it is exactly what Anthropic reported for it, streamed and JSON alike.
+      const carried=(result,raw)=>({counted:{input:result.usage.inputTokens,cached:result.usage.cachedInputTokens,cacheWrite:result.usage.cacheWriteInputTokens,output:result.usage.outputTokens,reasoning:result.usage.reasoningOutputTokens},reported:{input:(raw?.input||0)+(raw?.cacheRead||0)+(raw?.cacheWrite||0),cached:raw?.cacheRead||0,cacheWrite:raw?.cacheWrite||0,output:raw?.output||0,reasoning:raw?.thinking??0}});
+      await new Promise(resolve=>setTimeout(resolve,100));
+      const pair=[carried(live,anthropicUsage[0]),carried(whole,anthropicUsage[1])];
+      report.checks.usage.carried=pair;report.checks.usage.pass=report.checks.usage.pass&&anthropicUsage.length===2&&pair.every(item=>JSON.stringify(item.counted)===JSON.stringify(item.reported));
+    }
     const firstMs=texts[0]?.at??null,lastMs=texts.at(-1)?.at??null;
     report.checks.buffering={pass:firstMs!=null&&firstMs<totalMs/2&&texts.length>=20,firstTextMs:Math.round(firstMs??-1),lastTextMs:Math.round(lastMs??-1),totalMs:Math.round(totalMs),textSpreadMs:firstMs==null?null:Math.round(lastMs-firstMs)};
 
