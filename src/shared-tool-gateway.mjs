@@ -246,9 +246,10 @@ export function createSharedToolGateway({execute,validate=null,confirm=null,envi
         // Whoever times the call (call[TOOL_APPROVAL_WAIT], Native's command time limit) stops its clock while the person is asked and starts
         // it afresh once they have answered: the wait for an answer is no part of the call's run.
         approvalWait(call,true);
+        // A wait for the answer that ended without one (the relay closed) did not run the call: it is safe to try again (notRun).
         try{confirmed=confirmationAllowed(await confirm({call,context:resolvedContext,authorization}))}catch(error){
           event(onEvent,{name:"shared_tool.confirmation_resolved",status:"error",data:{...trace,error:error?.message||String(error)}});
-          return {success:false,decision:POLICY_CONFIRM,error:error?.message||String(error),authorization};
+          return {success:false,decision:POLICY_CONFIRM,error:error?.message||String(error),authorization,notRun:true,retrySafe:true};
         }finally{approvalWait(call,false)}
         event(onEvent,{name:"shared_tool.confirmation_resolved",status:confirmed?"accepted":"declined",data:trace});
         if(!confirmed)return {success:false,decision:POLICY_CONFIRM,confirmationRequired:true,error:"Tool execution was not approved.",authorization};
@@ -264,6 +265,11 @@ export function createSharedToolGateway({execute,validate=null,confirm=null,envi
         return {success,decision:authorization.decision,authorization,result,...(!success?{error:String(result?.error||result?.message||"Tool execution failed."),uncertain,retrySafe:!uncertain&&authorization.action?.idempotent===true}:{})};
       }catch(error){
         const message=String(error?.message||error),safeMessage=redactSecretValue(message,{environment});
+        // An executor that knows its call never reached where it runs (an MCP server that is not connected) says so (notRun).
+        if(error?.notRun===true){
+          event(onEvent,{name:"shared_tool.completed",status:"failed",data:{...trace,durationMs:Number((performance.now()-started).toFixed(3)),success:false,uncertain:false,error:safeMessage}});
+          return {success:false,decision:authorization.decision,authorization,error:safeMessage,uncertain:false,notRun:true,retrySafe:true};
+        }
         const uncertain=uncertainExternalOutcome(authorization,error),errorMessage=uncertain?`Outcome uncertain: ${safeMessage} Inspect the real-world state before repeating this action.`:safeMessage;
         event(onEvent,{name:"shared_tool.completed",status:uncertain?"uncertain":"failed",data:{...trace,durationMs:Number((performance.now()-started).toFixed(3)),success:false,uncertain,error:safeMessage}});
         return {success:false,decision:authorization.decision,authorization,error:errorMessage,uncertain,retrySafe:!uncertain&&authorization.action?.idempotent===true};

@@ -9,6 +9,16 @@ function baseContext(value,call){
   return value&&typeof value==="object"?value:{};
 }
 
+const NOT_RUN="Not run: nothing was done, so it is safe to try again.";
+// A call to an MCP server whose connection is gone never reached it (the MCP client, Trebell's broker and its stdio transport each
+// refuse before anything is sent), so it did not run: the error says so in words, and the gateway reports it not run (notRun).
+const NOT_CONNECTED=/^(?:Not connected|Native MCP server is not connected\.|MCP stdio transport is not connected\.)$/;
+function notConnectedMcpCall(error,call){
+  if(!NOT_CONNECTED.test(String(error?.message||"")))return null;
+  const raw=call.definition?.rawDefinition,server=String(raw?.serverName||raw?.target?.rawDefinition?.serverName||"").trim();
+  return Object.assign(new Error(`Not run: the MCP server ${server?`"${server}" `:""}is not connected, so the call never reached it. Nothing was done, and it is safe to try again once the server is connected.`,{cause:error}),{notRun:true});
+}
+
 function repositoryArguments(root,value={}){
   const args=value&&typeof value==="object"&&!Array.isArray(value)?{...value}:{};
   if(typeof args.path==="string")args.path=normalizeRepositoryWorkspacePath(root,args.path);
@@ -73,14 +83,18 @@ export function createNativeToolExecutor({
       }
       if(["mcp","mcp-discovery","mcp-invoke"].includes(call.definition?.source)){
         if(!mcpBroker)throw new Error("Native MCP broker is unavailable.");
-        return await mcpBroker.call({namespace:call.namespace,name:call.name,arguments:call.arguments||{},signal:call.signal||null});
+        try{return await mcpBroker.call({namespace:call.namespace,name:call.name,arguments:call.arguments||{},signal:call.signal||null})}
+        catch(error){throw notConnectedMcpCall(error,call)||error}
       }
       if(typeof executeShared!=="function")throw new Error(`No Native executor is connected for ${call.namespace}/${call.name}.`);
       return await executeShared(call);
     },
   });
+  // A call that did not run (notRun) is told so in words alone, which say it is safe to try again: the model repeats a result's field
+  // names to the person.
   const executor=async(call,context={})=>{
     const detailed=await gateway.invoke(call,context);
+    if(!detailed.success&&detailed.notRun===true)return {success:false,error:detailed.error||NOT_RUN};
     return detailed.success?detailed.result:{success:false,error:detailed.error||"Tool execution failed.",decision:detailed.decision,confirmationRequired:Boolean(detailed.confirmationRequired),uncertain:Boolean(detailed.uncertain),retrySafe:Boolean(detailed.retrySafe)};
   };
   executor.invokeDetailed=(call,context={})=>gateway.invoke(call,context);
