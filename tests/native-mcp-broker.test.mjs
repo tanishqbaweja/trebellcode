@@ -157,3 +157,22 @@ test("Native MCP remote transport uses Trebell environment spawning with bounded
     assert.equal(calls.length,1);assert.equal(calls[0].id,environmentId);assert.deepEqual(calls[0].options.environmentNames,["PATH","HOME","SAFE_REMOTE"]);assert.deepEqual(calls[0].options.environment,{FIXTURE_VISIBLE:"hello"});assert.equal(calls[0].options.command,process.execPath);
   }finally{await broker.close()}
 });
+
+// NAN-A1-16: after the stdio server's process died, the next call came back "Not connected" and nothing started the server again.
+test("Native MCP starts a stdio server whose process ended again before the next call to it, and says so when it cannot",async()=>{
+  const events=[];
+  const broker=new NativeMcpBroker({servers:servers(),cwd:root,localEnvironment:{PATH:process.env.PATH,PATHEXT:process.env.PATHEXT,SystemRoot:process.env.SystemRoot,WINDIR:process.env.WINDIR,HOME:process.env.HOME,USERPROFILE:process.env.USERPROFILE},version:"test",onEvent:event=>events.push(event)});
+  const gone=async()=>{const entry=broker.entries[0],pid=entry.transport.pid;assert.ok(pid);process.kill(pid);for(let wait=0;wait<100&&entry.client.transport;wait++)await new Promise(resolve=>setTimeout(resolve,50));assert.equal(entry.client.transport,undefined,"the client saw its connection close")};
+  try{
+    const [namespace]=await broker.connect();
+    assert.match((await broker.call({namespace:namespace.name,name:"echo-read",arguments:{text:"one"}})).contentItems[0].text,/echo:one/);
+    await gone();
+    const again=await broker.call({namespace:namespace.name,name:"echo-read",arguments:{text:"two"}});
+    assert.equal(again.success,true);assert.match(again.contentItems[0].text,/echo:two/);
+    assert.deepEqual(events.filter(event=>event.name==="native.mcp.reconnected").map(event=>event.data.serverName),["Native Fixture"]);
+    // Through trebell_mcp/call too, and a server that cannot start again says so in words, with the call not run.
+    await gone();broker.entries[0].server={...broker.entries[0].server,command:resolve(root,"tests/fixtures/no-such-mcp-server.exe")};
+    await assert.rejects(broker.call({namespace:"trebell_mcp",name:"call",arguments:{namespace:namespace.name,name:"echo-read",arguments:{text:"three"}}}),error=>/^The MCP server "Native Fixture" stopped, and Trebell could not start it again, so the call did not run: .+\. Check its command in Settings, MCP servers\.$/.test(error.message)&&!/Not connected/.test(error.message));
+    assert.equal(events.filter(event=>event.name==="native.mcp.reconnect_failed").length,1);
+  }finally{await broker.close()}
+});

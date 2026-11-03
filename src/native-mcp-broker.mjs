@@ -170,31 +170,52 @@ export class NativeMcpBroker{
     this.servers=(Array.isArray(servers)?servers:[]).slice(0,50);this.cwd=cwd;this.environments=environments;this.environmentId=environmentId;this.localEnvironment={...localEnvironment};this.remoteEnvironmentNames=[...remoteEnvironmentNames];this.version=version;this.onElicitation=onElicitation;this.onEvent=onEvent;this.onToolsDiscovered=onToolsDiscovered;this.entries=[];this.definitions=new Map();this.started=false;
   }
   event(name,status,data={}){try{this.onEvent?.({name,status,data,at:Date.now()})}catch{}}
+  // The entry's server connected: an HTTP server's endpoint (local sessions only), or a stdio server's process, started in the
+  // session's environment or on this machine.
+  async #open(entry){
+    const {Client,StdioClientTransport,StreamableHTTPClientTransport,ElicitRequestSchema}=await loadMcpClient(),server=entry.server;
+    const explicit=environmentObject(server.env),profile=this.environmentId&&this.environments?this.environments.get(this.environmentId):null;
+    let transport;
+    if(server.type==="http"){
+      if(this.environmentId)throw new Error("HTTP MCP servers are available only in local Trebell Native sessions.");
+      const headers={};if(server.bearerTokenEnv){const token=String(this.localEnvironment?.[server.bearerTokenEnv]||"").trim();if(!token)throw new Error(`MCP bearer-token environment variable ${server.bearerTokenEnv} is unavailable to this Native runtime.`);headers.Authorization=`Bearer ${token}`}
+      transport=new StreamableHTTPClientTransport(new URL(server.url),{requestInit:Object.keys(headers).length?{headers}:undefined});
+    }else transport=profile&&profile.type!=="local"
+      ?new EnvironmentStdioClientTransport({environments:this.environments,environmentId:this.environmentId,command:server.command,args:server.args||[],cwd:this.cwd,environmentNames:this.remoteEnvironmentNames,environment:explicit})
+      :new StdioClientTransport({command:server.command,args:server.args||[],cwd:this.cwd||undefined,env:{...this.localEnvironment,...explicit},stderr:"pipe"});
+    const client=new Client({name:"trebell-native",version:this.version},{capabilities:{elicitation:{form:{},url:{}}}});entry.transport=transport;entry.client=client;
+    client.setRequestHandler(ElicitRequestSchema,async request=>{
+      if(typeof this.onElicitation!=="function")return {action:"cancel"};
+      const response=await this.onElicitation({server:{id:server.id,name:server.name},params:request.params});
+      const action=["accept","decline","cancel"].includes(String(response?.action))?String(response.action):"cancel";
+      return {action,...(action==="accept"&&response?.content&&typeof response.content==="object"?{content:response.content}:{})};
+    });
+    transport.onstderr=text=>this.event("native.mcp.stderr","info",{serverId:server.id,message:boundedText(text,2000)});
+    await client.connect(transport);
+  }
+  // A server whose connection has closed since (a stdio server whose process ended) is started again before anything is sent to it,
+  // and keeps the tools it listed. Only a call that found no connection goes after the restart, so none that may have reached the
+  // server is sent twice. One that cannot start again says so, and that the call did not run.
+  async #connected(entry){
+    if(entry.client?.transport)return entry;
+    entry.reopening??=(async()=>{
+      try{await entry.client?.close()}catch{}
+      try{await this.#open(entry);entry.error=null;this.event("native.mcp.reconnected","completed",{serverId:entry.server.id,serverName:entry.server.name})}
+      catch(error){
+        entry.error=error?.message||String(error);this.event("native.mcp.reconnect_failed","error",{serverId:entry.server.id,serverName:entry.server.name,message:boundedText(entry.error,1000)});
+        try{await entry.client?.close()}catch{}
+        throw new Error(`The MCP server "${entry.server.name||entry.server.id}" stopped, and Trebell could not start it again, so the call did not run: ${boundedText(entry.error,500).replace(/[.\s]+$/,"")}. Check its command in Settings, MCP servers.`);
+      }
+    })().finally(()=>{entry.reopening=null});
+    await entry.reopening;return entry;
+  }
   async connect(){
     if(this.started)return this.namespaces();this.started=true;const namespaceNames=new Set();let remaining=MAX_TOTAL_TOOLS;
-    const {Client,StdioClientTransport,StreamableHTTPClientTransport,ElicitRequestSchema}=this.servers.length?await loadMcpClient():{};
     for(const server of this.servers){
-      const namespace=uniqueName(safeName("mcp_"+(server.id||server.name),{prefix:"mcp",max:60}),namespaceNames,60),entry={server,namespace,client:null,transport:null,tools:[],resources:[],resourceTemplates:[],resourceError:null,error:null};this.entries.push(entry);
+      const namespace=uniqueName(safeName("mcp_"+(server.id||server.name),{prefix:"mcp",max:60}),namespaceNames,60),entry={server,namespace,client:null,transport:null,tools:[],resources:[],resourceTemplates:[],resourceError:null,error:null,reopening:null};this.entries.push(entry);
       try{
-        const explicit=environmentObject(server.env),profile=this.environmentId&&this.environments?this.environments.get(this.environmentId):null;
-        let transport;
-        if(server.type==="http"){
-          if(this.environmentId)throw new Error("HTTP MCP servers are available only in local Trebell Native sessions.");
-          const headers={};if(server.bearerTokenEnv){const token=String(this.localEnvironment?.[server.bearerTokenEnv]||"").trim();if(!token)throw new Error(`MCP bearer-token environment variable ${server.bearerTokenEnv} is unavailable to this Native runtime.`);headers.Authorization=`Bearer ${token}`}
-          transport=new StreamableHTTPClientTransport(new URL(server.url),{requestInit:Object.keys(headers).length?{headers}:undefined});
-        }else transport=profile&&profile.type!=="local"
-          ?new EnvironmentStdioClientTransport({environments:this.environments,environmentId:this.environmentId,command:server.command,args:server.args||[],cwd:this.cwd,environmentNames:this.remoteEnvironmentNames,environment:explicit})
-          :new StdioClientTransport({command:server.command,args:server.args||[],cwd:this.cwd||undefined,env:{...this.localEnvironment,...explicit},stderr:"pipe"});
-        const client=new Client({name:"trebell-native",version:this.version},{capabilities:{elicitation:{form:{},url:{}}}});entry.transport=transport;entry.client=client;
-        client.setRequestHandler(ElicitRequestSchema,async request=>{
-          if(typeof this.onElicitation!=="function")return {action:"cancel"};
-          const response=await this.onElicitation({server:{id:server.id,name:server.name},params:request.params});
-          const action=["accept","decline","cancel"].includes(String(response?.action))?String(response.action):"cancel";
-          return {action,...(action==="accept"&&response?.content&&typeof response.content==="object"?{content:response.content}:{})};
-        });
-        transport.onstderr=text=>this.event("native.mcp.stderr","info",{serverId:server.id,message:boundedText(text,2000)});
-        await client.connect(transport);this.event("native.mcp.connected","completed",{serverId:server.id,serverName:server.name});
-        const capabilities=client.getServerCapabilities()||{};
+        await this.#open(entry);this.event("native.mcp.connected","completed",{serverId:server.id,serverName:server.name});
+        const client=entry.client,capabilities=client.getServerCapabilities()||{};
         if(capabilities.tools){
           const usedToolNames=new Set();let cursor=null,count=0;
           do{
@@ -240,7 +261,7 @@ export class NativeMcpBroker{
   }
   async discoverResources({query="",limit=8}={}){
     const max=Math.max(1,Math.min(20,Math.trunc(Number(limit)||8))),matches=[];let remaining=MAX_TOTAL_RESOURCES;
-    for(const entry of this.entries){if(!entry.client||!entry.client.getServerCapabilities()?.resources||remaining<=0)continue;try{await this.refreshResources(entry)}catch(error){entry.resourceError=error?.message||String(error);continue}
+    for(const entry of this.entries){if(!entry.client||!entry.client.getServerCapabilities()?.resources||remaining<=0)continue;try{await this.#connected(entry);await this.refreshResources(entry)}catch(error){entry.resourceError=error?.message||String(error);continue}
       for(const resource of entry.resources){if(remaining--<=0)break;const score=resourceSearchScore({resource,serverName:entry.server.name},query);if(score>0)matches.push({score,entry,resource,template:false})}
       for(const resource of entry.resourceTemplates){if(remaining--<=0)break;const score=resourceSearchScore({resource,serverName:entry.server.name},query);if(score>0)matches.push({score,entry,resource,template:true})}
     }
@@ -294,10 +315,12 @@ export class NativeMcpBroker{
     }
     if(String(namespace||"")===DISCOVERY_NAMESPACE&&String(name||"")===READ_RESOURCE_TOOL){
       const targetNamespace=String(args?.namespace||""),uri=String(args?.uri||"").trim(),entry=this.entries.find(item=>item.namespace===targetNamespace&&item.client&&item.client.getServerCapabilities()?.resources);if(!entry)throw new Error("Unknown MCP resource namespace: "+targetNamespace);if(!uri)throw new Error("MCP resource URI is required.");
+      await this.#connected(entry);
       this.event("native.mcp.resource_started","running",{serverId:entry.server.id,namespace:entry.namespace,uriPresent:true});const result=await entry.client.readResource({uri},signal?{signal}:undefined),normalized=resourceResultContent(result);this.event("native.mcp.resource_completed","completed",{serverId:entry.server.id,namespace:entry.namespace,uriPresent:true,contentItems:normalized.contentItems.length});return normalized;
     }
     const definition=this.toolDefinition(namespace,name);if(!definition)throw new Error(`Unknown Native MCP tool: ${namespace}/${name}`);
     const entry=this.entries.find(item=>item.server.id===definition.rawDefinition.serverId&&item.namespace===namespace);if(!entry?.client)throw new Error("Native MCP server is not connected.");
+    await this.#connected(entry);
     this.event("native.mcp.tool_started","running",{serverId:entry.server.id,namespace,name,toolName:definition.rawDefinition.toolName});
     const result=await entry.client.callTool({name:definition.rawDefinition.toolName,arguments:args},undefined,signal?{signal}:undefined),normalized=mcpResultContent(result);
     this.event("native.mcp.tool_completed",normalized.success?"completed":"failed",{serverId:entry.server.id,namespace,name,toolName:definition.rawDefinition.toolName,success:normalized.success});return normalized;
