@@ -1,3 +1,5 @@
+import { verificationStepWords } from "./verification-step-words.mjs";
+
 const NOTE_FIELDS=["completedWork","unresolvedFailures","importantDecisions","artifactsCreated","pendingNextActions"];
 
 function text(value,max=1600){return String(value??"").trim().slice(0,max)}
@@ -10,8 +12,20 @@ function unique(values,limit=30){
   for(const value of values||[]){const item=text(value);if(!item||seen.has(item))continue;seen.add(item);out.push(item);if(out.length>=limit)break}
   return out;
 }
-function queuedText(item){
-  return (item?.input||[]).filter(part=>part?.type==="text").map(part=>text(part.text,800)).filter(Boolean).join("\n").slice(0,800);
+// A failure the journal kept, in words: its own message, else what failed (a step, by its kind and tool or command, or a turn that
+// failed with nothing else said of it). A step whose approval card the person declined is said to be declined, which a harness may
+// report as a failed step. A record with nothing to say is left out rather than named by its event.
+const STEP_WORDS={fileChange:"a file change",commandExecution:"a command",webSearch:"a web search",imageView:"an image view"};
+function traceFailureText(item,declined,turnsSaid){
+  const data=item?.data||{},message=text(data.message||data.summary,1000);if(message)return message;
+  const step=data.item&&typeof data.item==="object"?data.item:null;
+  if(step){
+    const tool=text(step.tool,120),command=Array.isArray(step.command)?text(step.command.join(" "),300):"";
+    const what=command?"the command `"+command+"`":tool?"the "+tool+" call":STEP_WORDS[step.type]||"a step";
+    if(declined.has(String(step.id||"")))return "The person declined "+what+".";
+    return what[0].toUpperCase()+what.slice(1)+" failed"+(Number.isInteger(step.exitCode)&&step.exitCode!==0?" with exit code "+step.exitCode:"")+".";
+  }
+  return data.turn&&!turnsSaid.has(String(item.turnId||""))?"A turn failed.":"";
 }
 function verificationSummary(value){
   if(value==null)return "";
@@ -24,11 +38,13 @@ function verificationSummary(value){
   if(missing)parts.push(`${missing} missing`);
   return parts.join(" · ");
 }
-function verificationIssues(value){
+// A check still to run, failed or blocked, by what it checks (its plan step's kind) and why, not by the step's id, which the model
+// would repeat to the person.
+function verificationIssues(value,steps=[]){
   return (Array.isArray(value)?value:[]).map(item=>{
     if(typeof item==="string")return text(item,1000);
-    const id=text(item?.id,200),reason=text(item?.reason,800);
-    return [id,reason].filter(Boolean).join(" · ");
+    const step=steps.find(entry=>entry?.id!=null&&String(entry.id)===String(item?.id)),reason=text(item?.reason,800);
+    return [step&&verificationStepWords(step),reason].filter(Boolean).join(" · ");
   }).filter(Boolean).slice(0,20);
 }
 function recoveryToolLabel(item={}){
@@ -42,24 +58,24 @@ export function normalizeContinuityNotes(previous=null,patch={},now=Date.now()){
   return next;
 }
 
+// What the model is told is what happened: a follow-up the person queued stays theirs (they can still edit or remove it) until it is
+// sent as its own message, so its text is not here, and a checkpoint is a restore point Trebell made before a turn, not something the
+// work created, so none is listed as an artifact.
 export function continuitySnapshot({
-  threadId,thread=null,meta={},goal=null,verificationRecords=[],checkpoints=[],traces=[],
+  threadId,thread=null,meta={},goal=null,verificationRecords=[],traces=[],
 }={}){
   const rawNotes=meta?.continuityNotes&&typeof meta.continuityNotes==="object"?meta.continuityNotes:null;
   const notes=rawNotes
     ?normalizeContinuityNotes(rawNotes,{},Number(rawNotes.updatedAt)||0)
     :{completedWork:[],unresolvedFailures:[],importantDecisions:[],artifactsCreated:[],pendingNextActions:[],updatedAt:0};
-  const latestVerification=(verificationRecords||[])[0]||null;
-  const queued=(meta?.queuedSubmissions||meta?.trebellQueue||[]).map(queuedText).filter(Boolean).slice(0,10);
+  const latestVerification=(verificationRecords||[])[0]||null,planSteps=Array.isArray(latestVerification?.plan?.steps)?latestVerification.plan.steps:Array.isArray(latestVerification?.assessment?.results)?latestVerification.assessment.results:[];
   const failedTrace=(traces||[]).filter(item=>{
     const status=String(item?.status||"").toLowerCase(),name=String(item?.name||"").toLowerCase();
     return ["failed","error"].includes(status)||name==="error"||name.endsWith(".failed");
   }).slice(0,10);
-  const traceFailures=failedTrace.map(item=>text(item?.data?.message||item?.data?.summary||item?.name,1000));
-  const checkpointArtifacts=(checkpoints||[]).slice(0,10).map(item=>{
-    const label=text(item?.label,300),commit=text(item?.commit,120),root=text(item?.root,500);
-    return [label,commit&&("commit "+commit),root&&("at "+root)].filter(Boolean).join(" · ");
-  }).filter(Boolean);
+  const declined=new Set((traces||[]).filter(item=>item?.name==="permission.resolved"&&/^(?:decline|cancel|reject|deny)/i.test(String(item.status||""))).map(item=>String(item.data?.toolCallId||"")).filter(Boolean));
+  const turnsSaid=new Set(failedTrace.filter(item=>!item?.data?.turn&&String(item?.turnId||"")).map(item=>String(item.turnId)));
+  const traceFailures=failedTrace.map(item=>traceFailureText(item,declined,turnsSaid));
   const completedTurns=(thread?.turns||[]).filter(turn=>turn?.status==="completed").slice(-10).map(turn=>String(turn.id));
   const rawRecovery=thread?.recovery&&typeof thread.recovery==="object"?thread.recovery:null;
   const recovery=rawRecovery?{
@@ -81,20 +97,20 @@ export function continuitySnapshot({
     verification:latestVerification?{
       status:text(latestVerification.status,120)||null,risk:text(latestVerification.risk,120)||null,
       verified:Boolean(latestVerification.assessment?.verified),summary:verificationSummary(latestVerification.assessment?.summary)||null,
-      missing:verificationIssues(latestVerification.assessment?.missing),
-      failures:verificationIssues(latestVerification.assessment?.failures),
-      blocked:verificationIssues(latestVerification.assessment?.blocked),
+      missing:verificationIssues(latestVerification.assessment?.missing,planSteps),
+      failures:verificationIssues(latestVerification.assessment?.failures,planSteps),
+      blocked:verificationIssues(latestVerification.assessment?.blocked,planSteps),
       updatedAt:Number(latestVerification.updatedAt)||null,
     }:null,
     recovery,
     completedTurnIds:completedTurns,
     unresolvedFailures:unique([...notes.unresolvedFailures,...(recovery?.blocked&&recovery.message?[recovery.message]:[])],20),
     recentFailures:unique(traceFailures,20),
-    artifactsCreated:unique([...notes.artifactsCreated,...checkpointArtifacts],20),
-    pendingNextActions:unique([...notes.pendingNextActions,...queued,...(recovery?.blocked?["Inspect the uncertain restart-time tool/action state before repeating any side effect."]:[])],20),
+    artifactsCreated:unique(notes.artifactsCreated,20),
+    pendingNextActions:unique([...notes.pendingNextActions,...(recovery?.blocked?["Inspect the uncertain restart-time tool/action state before repeating any side effect."]:[])],20),
     completedWork:unique(notes.completedWork,30),
     importantDecisions:unique(notes.importantDecisions,30),
-    updatedAt:Math.max(Number(notes.updatedAt)||0,Number(latestVerification?.updatedAt)||0,...failedTrace.map(item=>Number(item.at)||0),...((checkpoints||[]).map(item=>Number(item.createdAt)||0))),
+    updatedAt:Math.max(Number(notes.updatedAt)||0,Number(latestVerification?.updatedAt)||0,...failedTrace.map(item=>Number(item.at)||0)),
   };
   snapshot.meaningful=Boolean(
     snapshot.objective||snapshot.completedWork.length||snapshot.unresolvedFailures.length||snapshot.recentFailures.length||snapshot.importantDecisions.length||
@@ -112,7 +128,7 @@ export function continuityContextValue(snapshot){
   if(!snapshot?.meaningful)return "";
   const sections=[
     "Persistent Trebell continuity state",
-    "This is durable working state reconstructed from Trebell metadata, explicit notes, verification, checkpoints, queue state, and bounded failure traces. The user's current message has priority over stale continuity.",
+    "This is durable working state reconstructed from Trebell metadata, explicit notes, verification, and bounded failure traces. The user's current message has priority over stale continuity.",
     snapshot.objective&&("Active goal: "+snapshot.objective),
     snapshot.workspace?.cwd&&("Workspace: "+snapshot.workspace.cwd+(snapshot.workspace.branch?" · branch "+snapshot.workspace.branch:"")),
     snapshot.verification&&("Latest verification: "+[snapshot.verification.status,snapshot.verification.risk,snapshot.verification.summary].filter(Boolean).join(" · ")),

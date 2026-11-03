@@ -108,10 +108,12 @@ test("an app Native thread on gpt-6-luna has its measured window and server comp
   assert.doesNotMatch(userText(requests[0]),/trebell\.continuity/,"the pre-turn checkpoint is not restated as an artifact");
   const usage=notifications.find(message=>message.method==="thread/tokenUsage/updated"&&message.params?.turnId===first.id);
   assert.equal(usage.params.tokenUsage.modelContextWindow,272_000);
-  // Linked to its turn, the checkpoint is part of the next message's continuity.
+  // Linked to its turn, the checkpoint is still a restore point, not something the work created: the next message's continuity
+  // (it names the completed turn) lists no artifact.
   state.updateCheckpoint("pre-turn-1",{turnId:first.id});
   await send("Now summarize it in one line");
-  assert.match(userText(requests.at(-1)),/trebell\.continuity[\s\S]*Artifacts created[\s\S]*Explain src\/a\.mjs/);
+  assert.match(userText(requests.at(-1)),/trebell\.continuity[\s\S]*Recent completed turn ids/);
+  assert.doesNotMatch(userText(requests.at(-1)),/Artifacts created|0123456789abcdef|Explain src\/a\.mjs ·/);
   assert.deepEqual(requests.at(-1).contextManagement,[{type:"compaction",compactThreshold:245_000}],"stays armed");
 });
 

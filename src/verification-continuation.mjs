@@ -1,5 +1,6 @@
 import { collectVerificationEvidence } from "./verification-evidence-collector.mjs";
 import { nextVerificationAction } from "./verification-loop.mjs";
+import { verificationStepWords } from "./verification-step-words.mjs";
 
 export const MAX_AUTOMATIC_VERIFICATION_CONTINUATIONS=5;
 
@@ -7,8 +8,9 @@ function array(value){return Array.isArray(value)?value:[]}
 function text(value,max=1200){return String(value??"").trim().slice(0,max)}
 function scalar(value){return value==null?null:(typeof value==="string"?text(value,800):typeof value==="number"||typeof value==="boolean"?value:null)}
 
-function evidenceSummary(entry={}){
-  const summary={stepId:text(entry.stepId||entry.id,200)||null};
+// A check is named by what it checks (verificationStepWords), never by its step's id, which the model would repeat to the person.
+function evidenceSummary(entry={},steps=[]){
+  const id=String(entry.stepId||entry.id||""),summary={check:verificationStepWords(steps.find(step=>String(step?.id||"")===id))};
   for(const key of ["status","exitCode","errorCount","errors","reason","passed","screenshots","viewports"]){const value=scalar(entry[key]);if(value!=null)summary[key]=value}
   return summary;
 }
@@ -21,11 +23,11 @@ export function verificationContinuationState(records=[],recordId=null){
 
 export function verificationContinuationContext({record,nextAction}={}){
   if(!record||nextAction?.action!=="verify"||!nextAction.nextStep)return "";
-  const step=nextAction.nextStep,payload={
-    recordId:String(record.id||""),risk:record.assessment?.risk||record.plan?.risk||"unknown",
-    nextStep:{id:text(step.id,200),kind:text(step.kind,120),scope:text(step.scope,300),cost:text(step.cost,80),required:step.required!==false,reason:text(step.reason,1000),command:text(step.command,1800)||null,targets:array(step.targets).map(item=>text(item,500)).filter(Boolean).slice(0,40),evidence:array(step.evidence).map(item=>text(item,300)).filter(Boolean).slice(0,20)},
-    remainingSteps:array(nextAction.remainingSteps).map(item=>text(item,200)).filter(Boolean).slice(0,50),
-    existingEvidence:array(record.evidence).map(evidenceSummary).slice(0,80),
+  const step=nextAction.nextStep,steps=array(record.plan?.steps),payload={
+    risk:record.assessment?.risk||record.plan?.risk||"unknown",
+    nextCheck:{check:verificationStepWords(step),scope:text(step.scope,300),cost:text(step.cost,80),required:step.required!==false,reason:text(step.reason,1000),command:text(step.command,1800)||null,targets:array(step.targets).map(item=>text(item,500)).filter(Boolean).slice(0,40),evidence:array(step.evidence).map(item=>text(item,300)).filter(Boolean).slice(0,20)},
+    laterChecks:array(nextAction.remainingSteps).filter(id=>String(id)!==String(step.id)).map(id=>verificationStepWords(steps.find(item=>String(item?.id||"")===String(id)))).slice(0,50),
+    existingEvidence:array(record.evidence).map(entry=>evidenceSummary(entry,steps)).slice(0,80),
   };
   return [
     "Trebell verification continuation",

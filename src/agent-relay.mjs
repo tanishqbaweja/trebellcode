@@ -28,7 +28,7 @@ import { NativeMcpBroker } from "./native-mcp-broker.mjs";
 import { createNativeToolExecutor } from "./native-tool-executor.mjs";
 import { nativeSystemPrompt } from "./native-system-prompt.mjs";
 import { attachNativePromptProvenance } from "./native-request-metrics.mjs";
-import { NATIVE_COMPACTION, continuityCheckpoints, nativeModelSettings, nativePolicyContext, nativePromptBudgets, nativeSessionSettings, nativeToolNamespaceOptions } from "./native-configuration.mjs";
+import { NATIVE_COMPACTION, nativeModelSettings, nativePolicyContext, nativePromptBudgets, nativeSessionSettings, nativeToolNamespaceOptions } from "./native-configuration.mjs";
 import { configuredReasoningEffort } from "./model-reasoning-effort.mjs";
 import { plainProviderFailure, providerWaitNotice, providerWaitWords } from "./provider-failure-words.mjs";
 import { configuredModelServiceTier } from "./model-service-tier.mjs";
@@ -1057,8 +1057,6 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     return continuitySnapshot({
       threadId,thread,meta,goal:durableGoal(threadId),
       verificationRecords:state?.verificationRecords?.({threadId,limit:10})||[],
-      // Only checkpoints linked to a turn: the one the window makes before a message is not something the work created.
-      checkpoints:continuityCheckpoints(state?.checkpoints?.(threadId)||[]),
       traces:journal?.list?.({threadId,limit:80})||[],
     });
   }

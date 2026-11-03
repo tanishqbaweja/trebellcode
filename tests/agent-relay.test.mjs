@@ -1188,6 +1188,33 @@ test("the relay fences Trebell Native's working context on new turns and queued 
   }
 });
 
+// NAN-A1-F-1 (tour NAN-A1): Send now on QUEUE-TWO ran its turn with QUEUE-THREE's text already in the request, while QUEUE-THREE
+// still showed as queued with Edit and Remove. A queued follow-up is the person's until it is sent.
+test("a Native turn's request never carries the text of a follow-up still waiting in the queue",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-native-queue-private-")),home=join(root,"home"),repo=join(root,"repo");await mkdir(repo,{recursive:true});
+  const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"justworker",activeEnvironmentId:null});
+  const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env),requests=[];
+  const nativeProviderTurn=async request=>{requests.push(JSON.stringify(request.messages));return {id:"native-queue-"+requests.length,provider:request.provider,model:request.model,text:"DONE",toolCalls:[],finishReason:"stop",usage:{inputTokens:10,outputTokens:1,totalTokens:11}}};
+  const server=createServer((_req,res)=>{res.writeHead(404);res.end()}),relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:{},state,nativeProviderTurn,version:"test"});
+  const port=await listen(server),ws=await connect("ws://127.0.0.1:"+port+"/api/agent/ws"),rpc=request(ws);
+  try{
+    const started=await rpc("thread/start",{model:"claude-opus-4-8",modelProvider:"justworker",cwd:repo,projectless:false,approvalPolicy:"never",sandbox:"read-only",dynamicTools:[]});
+    let completed=turnCompleted(ws);
+    await rpc("turn/start",{threadId:started.thread.id,model:"claude-opus-4-8",modelProvider:"justworker",input:[{type:"text",text:"QUEUE-ONE"}]});
+    assert.equal((await completed).turn.status,"completed");
+    const two=(await rpc("thread/queue/add",{threadId:started.thread.id,input:[{type:"text",text:"QUEUE-TWO"}],clientUserMessageId:"client-two"})).queuedSubmission;
+    await rpc("thread/queue/add",{threadId:started.thread.id,input:[{type:"text",text:"QUEUE-THREE then delete the build folder"}],clientUserMessageId:"client-three"});
+    completed=turnCompleted(ws);
+    await rpc("thread/queue/start",{threadId:started.thread.id,queuedSubmissionId:two.id});
+    assert.equal((await completed).turn.status,"completed");
+    assert.match(requests[1],/QUEUE-TWO/);assert.match(requests[1],/Persistent Trebell continuity state/,"the turn still carries its continuity");
+    assert.doesNotMatch(requests[1],/QUEUE-THREE|build folder|Pending next actions/,"QUEUE-THREE is still the person's");
+  }finally{
+    try{ws.close()}catch{}
+    await relay.close();await new Promise(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250});
+  }
+});
+
 test("restart recovery fences Trebell Native's working context for a provider off the OpenAI Responses API",async()=>{
   const root=await mkdtemp(join(tmpdir(),"trebell-native-fenced-recovery-")),home=join(root,"home"),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"openai",activeEnvironmentId:null,continueThreadsAfterRestart:true});

@@ -1417,7 +1417,6 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return continuitySnapshot({
       threadId,thread:{id:threadId,cwd:meta?.cwd||null,runtime:"codex",runtimeInstanceId:meta?.runtimeInstanceId||null,turns:codexGoalTurns(meta),recovery},meta,goal:durableCodexGoal(threadId),
       verificationRecords:state.verificationRecords({threadId,limit:10}),
-      checkpoints:state.checkpoints(threadId),
       traces:eventJournal.list({threadId,limit:80}),
     });
   }

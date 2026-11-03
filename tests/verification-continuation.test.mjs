@@ -80,3 +80,14 @@ test("a check turn's reading keeps its behavioral check, and reads nothing of it
   const tests=verificationCheckTurnReading({plan,evidence:[{stepId:"diagnostics",status:"passed",errorCount:0}],traces:[{name:"item/completed",data:{item:{id:"t",command:"npm test",exitCode:1}}}]});
   assert.deepEqual(tests,{stopped:null,observed:[{stepId:"tests",status:"failed",exitCode:1,source:"runtime-trace",toolCallId:"t"}]});
 });
+
+// D214-3: the 2.1.4 demo's check turn replied "Verification step focused_behavior passed", repeating the step id its context gave.
+test("a check turn's context names each check by what it checks, never by a step or record id",()=>{
+  const steps=[{id:"diagnostics",kind:"diagnostics",scope:"changed",cost:"low",required:true,reason:"Catch syntax issues close to the edit."},{id:"focused_behavior",kind:"behavioral",scope:"changed-behavior",cost:"medium",required:true,reason:"Exercise the changed behavior.",evidence:["stated-acceptance-behavior"]},{id:"targeted_tests",kind:"tests",scope:"targeted",cost:"high",required:true,command:"npm test",reason:"Run related tests."}];
+  const record={id:"verification-record-7f3a",turnId:"user-turn",plan:{risk:"low",steps},evidence:[{stepId:"diagnostics",status:"passed",errorCount:0}],assessment:{risk:"low"}};
+  const context=verificationContinuationContext(verificationContinuationState([record]));
+  assert.doesNotMatch(context,/focused_behavior|targeted_tests|"diagnostics"|verification-record-7f3a|stepId|recordId/);
+  const payload=JSON.parse(context.slice(context.indexOf("{")));
+  assert.equal(payload.nextCheck.check,"trying the changed behavior");assert.deepEqual(payload.laterChecks,["running the tests"]);
+  assert.deepEqual(payload.existingEvidence,[{check:"checking the changed files for errors",status:"passed",errorCount:0}]);
+});
