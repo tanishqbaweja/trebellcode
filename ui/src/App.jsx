@@ -3252,7 +3252,7 @@ export default function App(){
   }
   function planCompletedTurnEvidence(threadId,turnId){
     if(!threadId||!turnId)return;
-    loadTurnSupport().then(support=>support.planCompletedTurnEvidence({activeThreadRef,rpcRef,setEvents,setContinuity,setRunning,setActiveTurnId,automaticVerificationRepairSeenRef,automaticVerificationContinuationSeenRef,verificationPlanFailed},threadId,turnId),error=>verificationPlanFailed(threadId,turnId,error));
+    loadTurnSupport().then(support=>support.planCompletedTurnEvidence({activeThreadRef,rpcRef,setEvents,setTurnActivity,setContinuity,setRunning,setActiveTurnId,automaticVerificationRepairSeenRef,automaticVerificationContinuationSeenRef,verificationPlanFailed},threadId,turnId),error=>verificationPlanFailed(threadId,turnId,error));
   }
   // receivedAt: when the notification arrived. A notification held while its thread opens is handled later, and a turn it
   // starts or ends is still timed from when it really came.

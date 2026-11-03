@@ -12,7 +12,7 @@ import { repositoryFocusPaths } from "./context-focus.js";
 import { contextTaskAnchor, contextTaskText } from "./context-task.js";
 import { repositoryContextDeliveryPacket, repositoryContextEntries } from "./context-provenance.js";
 import { desktopBridgeToolAvailability } from "./desktop-tool-availability.js";
-import { requestTurnVerificationPlan, verificationPlanEvent, verificationStepWords, wait } from "./turn-verification.js";
+import { requestTurnVerificationPlan, settledPlanRows, verificationPlanEvent, verificationStepWords, wait } from "./turn-verification.js";
 import { maybeStartAutomaticVerificationContinuation, maybeStartAutomaticVerificationRepair } from "./auto-verification-continuation.js";
 import { askTerminalKeyboard } from "./terminal-keyboard.js";
 import { autoCompactionDecision } from "./auto-compaction.js";
@@ -115,13 +115,21 @@ function adoptAutomaticTurn({activeThreadRef,setRunning,setActiveTurnId},threadI
 // verificationPlanFailed: App's own note of a plan that could not be made, also when this module could not load. The plan's row, and
 // the row of a repair or check that could not start, are notices of the turn after its steps, on its card with them.
 export async function planCompletedTurnEvidence(deps,threadId,turnId){
-  const {activeThreadRef,rpcRef,setEvents,setContinuity,automaticVerificationRepairSeenRef,automaticVerificationContinuationSeenRef,verificationPlanFailed}=deps;
+  const {activeThreadRef,rpcRef,setEvents,setTurnActivity,setContinuity,automaticVerificationRepairSeenRef,automaticVerificationContinuationSeenRef,verificationPlanFailed}=deps;
   if(!threadId||!turnId)return;
   try{
     const result=await requestTurnVerificationPlan({request:api,threadId,turnId});
-    // A check turn whose check was not allowed (stopped) turns its own card from done to a warning that says so.
+    // A check turn whose check was not allowed (stopped) turns its own card from done to a warning that says so. Its reading settles
+    // the plan rows of the turns before it that still wait on it, live or on their own cards (settledPlanRows).
     const event=verificationPlanEvent(result,turnId);
-    if(event&&activeThreadRef.current?.id===threadId)setEvents(previous=>[...previous.filter(item=>item.id!==event.id).map(item=>result.stopped&&item.raw?.turnId==turnId&&item.status!="warning"&&item.kind=="verification"?{...item,status:"warning",title:item.title+" · not allowed"}:item),event]);
+    if(event&&activeThreadRef.current?.id===threadId){
+      setEvents(previous=>settledPlanRows([...previous.filter(item=>item.id!==event.id).map(item=>result.stopped&&item.raw?.turnId==turnId&&item.status!="warning"&&item.kind=="verification"?{...item,status:"warning",title:item.title+" · not allowed"}:item),event],event));
+      if(event.raw.rootRecordId)setTurnActivity?.(previous=>{
+        if(previous.threadId!==threadId)return previous;let turns=null;
+        for(const [id,turn] of Object.entries(previous.turns)){const rows=settledPlanRows(turn.rows,event);if(rows!==turn.rows)(turns??={...previous.turns})[id]={...turn,rows}}
+        return turns?{...previous,turns}:previous;
+      });
+    }
     if(result?.record&&rpcRef.current){
       const refreshed=await rpcRef.current.request("thread/continuity/get",{threadId}).catch(()=>null);
       if(refreshed&&activeThreadRef.current?.id===threadId)setContinuity(refreshed.continuity||null);
