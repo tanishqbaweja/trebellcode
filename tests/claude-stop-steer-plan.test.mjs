@@ -162,6 +162,22 @@ test("a Plan turn shows the plan once and ends as a finished turn, without a sec
   await claude.close();
 });
 
+test("a Plan turn that took a steered message in still ends at its plan",async()=>{
+  let steered;const steeredIn=new Promise(resolve=>{steered=resolve});
+  const {sdk}=scriptedClaudeSdk({turn:async({message,emit,options})=>{
+    if(message.priority==="now"){steered();return}
+    await steeredIn;
+    const decision=await options.canUseTool("ExitPlanMode",{plan:"1. Read data.txt"},{toolUseID:"plan-2"});
+    if(decision.interrupt)emit({type:"result",subtype:"error_during_execution",is_error:true,terminal_reason:"aborted_tools",errors:["[Request interrupted by user for tool use]"],user_message_uuids:[message.uuid],total_cost_usd:0,usage:{input_tokens:3,output_tokens:1}});
+  }});
+  const claude=session(sdk);await claude.start();claude.setCollaborationMode("plan");
+  const turn=claude.prompt([{type:"text",text:"Plan the change."}]);await tick();
+  await claude.steer([{type:"text",text:"Keep it short."}]);
+  const outcome=await Promise.race([turn,new Promise(resolve=>setTimeout(()=>resolve({stopReason:"still running"}),3000))]);
+  assert.equal(outcome.stopReason,"end_turn");
+  await claude.close();
+});
+
 test("the / menu leaves out Claude Code's internal commands and gives each a one-line summary, in a new task and in a thread",async()=>{
   const long="Use this skill whenever you are about to create ANY chart, graph, plot, dashboard, or data visualization, in ANY output medium. Read it first.";
   const listed=[

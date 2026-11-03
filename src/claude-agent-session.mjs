@@ -1331,8 +1331,9 @@ export class ClaudeAgentSession{
       for(const block of results)this.#toolResult(block,live,{structured:results.length===1?message.tool_use_result:undefined,meta:message.tool_result_meta});
       return;
     }
-    // A steered turn's aborted leg is followed by the result of the turn that takes the steering message up.
-    if(turn.steered&&!turn.cancelRequested&&isAbortResult(message))return;
+    // A steered turn's aborted leg is followed by the result of the turn that takes the steering message up; the leg a shown plan
+    // ended is the turn's end (a steer Claude Code still holds runs as a turn of its own).
+    if(turn.steered&&!turn.cancelRequested&&!turn.planShown&&isAbortResult(message))return;
     this.#usage(live,turn,message);
     turn.result=message;
     this.#finishTurn(turn);
