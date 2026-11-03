@@ -27,20 +27,22 @@ function recoveryToolSummary(item={}){
   };
 }
 
-// A call still pending as its turn was stopped, failed or ended by a Trebell restart may have run (a harness may run a call it calls
-// pending: Antigravity's commands and Cursor's edits go from pending to completed with nothing between), so it ends stopped, not as one
-// its completed turn never started (which the window reads not run, activity-item.js settledRow). Work that runs on past its turn
-// (runsPastTurn) is left to its own updates.
-export const cutOffCall=item=>item?.status==="pending"&&item.runsPastTurn!==true;
+// A call still pending or running as its turn was stopped, failed or ended by a Trebell restart was cut off (a harness may run a call it
+// calls pending: Antigravity's commands and Cursor's edits go from pending to completed with nothing between), so it ends stopped, not
+// as one its completed turn never started (which the window reads not run, activity-item.js settledRow), nor as done. Work that runs on
+// past its turn (runsPastTurn) is left to its own updates.
+export const cutOffCall=item=>item?.runsPastTurn!==true&&(item?.status==="pending"||(item?.status==="inProgress"&&isToolCallItem(item)));
 // What a call whose approval card waited when Trebell stopped reads: it never ran (the relay's close answers the card with it, and a
-// restart after Trebell was killed gives it to a call whose row still says its card waits, awaitingApproval).
+// restart after Trebell was killed gives it to a call whose row still says its card waits, awaitingApproval). One whose card a Stop
+// answered (APPROVAL_STOPPED) never ran either.
 export const APPROVAL_CUT_OFF="Trebell closed before this was approved, so it did not run.";
-const notRunCall=item=>({...item,status:"notRun",success:false,awaitingApproval:false,rawOutput:APPROVAL_CUT_OFF,contentItems:[{type:"inputText",text:APPROVAL_CUT_OFF}]});
+export const APPROVAL_STOPPED="Stopped before this was approved, so it did not run.";
+export const notRunCall=(item,words=APPROVAL_CUT_OFF)=>({...item,status:"notRun",success:false,awaitingApproval:false,rawOutput:words,contentItems:[{type:"inputText",text:words}],refusal:{status:"notRun",text:words}});
 const CUT_OFF_TURN_STATUSES=new Set(["cancelled","failed","interrupted"]);
 export const cutOffTurn=turn=>CUT_OFF_TURN_STATUSES.has(turn?.status);
-// A turn as a read of its thread gives it: one that was stopped, failed or ended by a restart has the calls it still had pending
-// stopped, as the relay's finishTurn and reconcileRestart end them now and a build before them stored them pending. The same turn when
-// it has none.
+// A turn as a read of its thread gives it: one that was stopped, failed or ended by a restart has the calls it still had pending or
+// running stopped, as the relay's finishTurn and reconcileRestart end them now and a build before them stored them so. The same turn
+// when it has none.
 export function turnWithCutOffCallsStopped(turn){
   if(!cutOffTurn(turn)||!Array.isArray(turn.items)||!turn.items.some(cutOffCall))return turn;
   return {...turn,items:turn.items.map(item=>cutOffCall(item)?{...item,status:"stopped"}:item)};

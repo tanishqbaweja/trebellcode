@@ -55,7 +55,7 @@ import { isRetiredModelProvider, isRetiredProviderModel, migrateLegacyNativeThre
 import { NativeToolOutputStore } from "./native-tool-output-store.mjs";
 // APPROVAL_CUT_OFF: what a call waiting on its approval is answered when the relay closes (Trebell stops or restarts): it never ran,
 // and its row says so.
-import { APPROVAL_CUT_OFF, cutOffCall, cutOffTurn, threadTitleFromText, turnWithCutOffCallsStopped } from "./agent-thread-store.mjs";
+import { APPROVAL_CUT_OFF, APPROVAL_STOPPED, cutOffCall, cutOffTurn, notRunCall, threadTitleFromText, turnWithCutOffCallsStopped } from "./agent-thread-store.mjs";
 import { compareSectionOrder, sectionMovePlacement, sectionRanks, threadSectionId, withSectionPlace } from "./thread-section-order.mjs";
 import { trebellHome } from "./paths.mjs";
 import { userResponseTimeout } from "./user-response-timeout.mjs";
@@ -420,6 +420,34 @@ function usageFromPromptResult(result,fallback=null){
     return {usage:{totalTokens:input+output+cached+cacheWrite,inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:0},cost:result.raw?.total_cost_usd!=null?{amount:Number(result.raw.total_cost_usd),currency:"USD"}:null,at:Date.now()};
   }
   return fallback;
+}
+
+// The step a turn's repository context makes (the window's "Trebell context" row, by the same id and words): only when the message
+// went with it (its additionalContext holds the repository's evidence or instructions) and it added something. packet: the one the
+// window put on the thread for the message (thread meta trebellContext).
+export function trebellContextItem(additionalContext,packet){
+  const sent=additionalContext&&typeof additionalContext==="object"&&(additionalContext["trebell.repo_evidence"]||additionalContext["trebell.repo_instructions"]);
+  if(!sent||!packet?.id)return null;
+  const files=Array.isArray(packet.items)?packet.items.length:0,tokens=Math.max(0,Number(packet.tokenEstimate)||0);
+  if(!files&&!tokens)return null;
+  return {type:"context",id:"context-"+packet.id,status:"completed",title:`Trebell context · ${files} file${files===1?"":"s"} · ~${tokens} tokens`,files,tokens};
+}
+
+// The model a turn ran on, from a result's per-model totals (Claude Code's modelUsage), which count from the start of the harness's
+// process: the model whose cost, else tokens, grew most since the session's last result (session.__modelUsage). A process that started
+// over (a total went down, or a model is gone) counts from zero. Null when the result has none, or nothing grew.
+export function turnModelFromUsage(session,modelUsage){
+  if(!session||!modelUsage||typeof modelUsage!=="object"||Array.isArray(modelUsage))return null;
+  const before=session.__modelUsage||{},now={};
+  for(const [model,entry] of Object.entries(modelUsage))now[model]={cost:Number(entry?.costUSD)||0,tokens:["inputTokens","outputTokens","cacheReadInputTokens","cacheCreationInputTokens"].reduce((sum,key)=>sum+(Number(entry?.[key])||0),0)};
+  const restarted=Object.keys(before).some(model=>!now[model]||now[model].cost<before[model].cost||now[model].tokens<before[model].tokens);
+  session.__modelUsage=now;
+  let best=null;
+  for(const [model,{cost,tokens}] of Object.entries(now)){
+    const was=restarted?{cost:0,tokens:0}:before[model]||{cost:0,tokens:0},grew={model,cost:cost-was.cost,tokens:tokens-was.tokens};
+    if((grew.cost>0||grew.tokens>0)&&(!best||grew.cost>best.cost||(grew.cost===best.cost&&grew.tokens>best.tokens)))best=grew;
+  }
+  return best?.model||null;
 }
 
 function threadItemEntries(thread,turnId=null){
@@ -839,6 +867,11 @@ export function nativeProviderBusyWaitMessage(providerName,data={}){
   const seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000)),status=Number(data?.status)||null;
   return `${providerName||"The model provider"} ${providerWaitWords(status,{code:data?.code})}${status?` (HTTP ${status})`:""}. Trying again in ${seconds} s.`;
 }
+// The same row while a provider limits requests (a 429): who Trebell waits on, and when it asks again.
+export function nativeRateLimitWaitMessage(data={},providerId=null){
+  const id=String(providerId||""),seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000));
+  return `Waiting on ${Object.hasOwn(MODEL_PROVIDERS,id)?MODEL_PROVIDERS[id].name:"the model provider"}, which is limiting requests right now. Trying again in ${seconds} s.`;
+}
 
 // claudeSdk: the Claude Agent SDK the relay's Claude Code sessions drive, when not the installed one (tests pass a scripted one).
 export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000}={}){
@@ -886,6 +919,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     for(const [id,pending] of [...pendingServer]){
       const answer=Object.prototype.hasOwnProperty.call(cancelled,pending.method)?cancelled[pending.method]:null;
       if(pending.threadId!==owner||(!answer&&pending.method!=="item/tool/call")||(stop&&pending.runless))continue;
+      // A call whose card a Stop answered never ran (finishTurn, stoppedUpdate).
+      if(stop&&pending.method==="item/tool/requestApproval")for(const callId of refusalCallIds(pending.params?.toolCall))keepBounded(stoppedCards,owner+":"+callId);
       pendingServer.delete(id);clearTimeout(pending.timer);
       if(answer)pending.resolve(answer);else pending.reject(new Error("The turn ended before the app answered this tool call."));
       if(isOpen(pending.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:owner}}));
@@ -905,9 +940,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // and call, with why the access level refused one unasked (notAllowedWords), else "": a harness's call among them that then failed
   // did not run, and its row says it was declined or not allowed (agentToolRefusal). The oldest go past 500.
   const declinedToolCalls=new Map();
-  const declineToolCall=(threadId,toolCallId,notAllowed="")=>{if(!toolCallId)return;declinedToolCalls.set(threadId+":"+String(toolCallId),notAllowed||"");if(declinedToolCalls.size>500)declinedToolCalls.delete(declinedToolCalls.keys().next().value)};
+  // The calls whose approval card a Stop answered, per thread and call (cancelThreadRequests): they never ran. The oldest go past 500.
+  const stoppedCards=new Map(),keepBounded=(map,key,value=true)=>{map.set(key,value);if(map.size>500)map.delete(map.keys().next().value)};
+  const declineToolCall=(threadId,toolCallId,notAllowed="")=>{if(!toolCallId)return;keepBounded(declinedToolCalls,threadId+":"+String(toolCallId),notAllowed||"")};
   const declineCallIds=(threadId,toolCall,notAllowed="")=>{for(const id of refusalCallIds(toolCall))declineToolCall(threadId,id,notAllowed)};
   const refusedUpdate=(key,update)=>{const notAllowed=declinedToolCalls.get(key);return notAllowed===undefined?nativeRuleRefusal(update,()=>state?.settings?.()?.policyRules):notAllowed?{...update,notAllowed}:{...update,declined:true}};
+  // A call of a turn the person stopped that its harness then reports failed was cut off by the Stop: it reads stopped, or not run when
+  // the Stop answered its card (Native ends both as failed: "This operation was aborted", "Tool execution was not approved.").
+  const stoppedUpdate=(threadId,turnId,item,session)=>{
+    if(item.status!=="failed"||!turnId||stoppedTurns.get(session)!==turnId)return item;
+    return stoppedCards.has(threadId+":"+String(item.id))?notRunCall(item,APPROVAL_STOPPED):{...item,status:"stopped",refusal:undefined};
+  };
   // A running tool's latest item waiting to be stored, per thread and tool call: {turnId,at,item,timer}.
   const toolWrites=new Map();
   // The reasoning segment each thread's harness is thinking in: {id,turnId,messageId,text}.
@@ -972,13 +1015,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     return turnId;
   }
-  // Keeps on a stored call whether its approval card waits (awaitingApproval), in the turn that holds it.
+  // Keeps on a stored call whether its approval card waits (awaitingApproval), in the turn that holds it, and tells the open window, whose
+  // row then says the call waits for approval (activity-item.js), not that it runs or ran.
   function markAwaitingApproval(threadId,toolCallId,waiting){
     if(!toolCallId)return;
+    flushToolItem(threadId,toolCallId);
     const turns=peekThread(threadId)?.turns||[];
     for(let index=turns.length-1;index>=0;index--){
       const item=(turns[index].items||[]).find(entry=>entry?.id===toolCallId);if(!item)continue;
-      if(Boolean(item.awaitingApproval)!==waiting)threadStore.addItem(threadId,turns[index].id,{id:toolCallId,awaitingApproval:waiting});
+      if(Boolean(item.awaitingApproval)===waiting)return;
+      const marked=threadStore.addItem(threadId,turns[index].id,{id:toolCallId,awaitingApproval:waiting});
+      if(marked&&!SETTLED_ITEM_STATUSES.has(marked.status))emit("item/tool/progress",{threadId,turnId:turns[index].id,item:marked});
       return;
     }
   }
@@ -1011,19 +1058,24 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // The last context reading of each thread whose turn runs, kept on the thread when the turn ends (finishTurn).
   const tokenReadings=new Map();
-  // A turn that was stopped or failed ends the calls it still had pending as stopped, in the thread and in the open window before its
-  // turn/completed: a harness may run a call it calls pending (Antigravity's commands and Cursor's edits go from pending to completed with
-  // nothing between), so one cut off with its turn may have run, and the ACP client marks a turn's unfinished calls cancelled. A call still
-  // pending once its turn completed did not run, which the window says (activity-item.js settledRow). Work that runs on past its turn
-  // (runsPastTurn) is left to its own updates (cutOffCall). A turn a Trebell restart ends gets the same (reconcileRestart), and a read of a
-  // thread a build before them stored gives such calls stopped too (withCutOffCalls).
+  // A turn that was stopped or failed ends the calls it still had pending or running as stopped, in the thread and in the open window
+  // before its turn/completed: a harness may run a call it calls pending (Antigravity's commands and Cursor's edits go from pending to
+  // completed with nothing between), so one cut off with its turn may have run, and the ACP client marks a turn's unfinished calls
+  // cancelled; a command the Stop cut off did not finish (Claude Code sends nothing more for it). One whose approval card the Stop answered,
+  // or that still waited on its card, never ran: it reads not run, saying why (APPROVAL_STOPPED). A call still pending once its turn
+  // completed did not run, which the window says (activity-item.js settledRow). Work that runs on past its turn (runsPastTurn) is left to
+  // its own updates (cutOffCall). A turn a Trebell restart ends gets the same (reconcileRestart), and a read of a thread a build before
+  // them stored gives such calls stopped too (withCutOffCalls).
   function finishTurn(threadId,turnId,{status="completed",error=null}={}){
     // The thread keeps its context reading as its turn ended, which the composer shows when the thread is opened again.
     const reading=tokenReadings.get(threadId);if(reading){tokenReadings.delete(threadId);threadStore.update(threadId,{tokenUsage:reading},{touch:false})}
     if(status!=="completed"){
       flushToolWrites(threadId);
       const cut=(peekThread(threadId)?.turns?.find(turn=>turn.id===turnId)?.items||[]).filter(cutOffCall);
-      for(const item of cut){const stopped=threadStore.addItem(threadId,turnId,{...item,status:"stopped"});if(stopped)emit("item/completed",{threadId,turnId,item:stopped,completedAtMs:Date.now()})}
+      for(const item of cut){
+        const ended=stoppedCards.has(threadId+":"+String(item.id))?notRunCall(item,APPROVAL_STOPPED):item.awaitingApproval===true?notRunCall(item,"The turn ended before this was approved, so it did not run."):{...item,status:"stopped"};
+        const stopped=threadStore.addItem(threadId,turnId,ended);if(stopped)emit("item/completed",{threadId,turnId,item:stopped,completedAtMs:Date.now()});
+      }
     }
     return threadStore.finishTurn(threadId,turnId,{status,error});
   }
@@ -1238,6 +1290,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The relay closes a thread's session whose turn may still run (an archive, a delete, a profile switch): whatever error the harness
   // ends that prompt with, the relay caused it. What that session still asked of the person goes with it (closeSession).
   function closeThreadSession(session,threadId){closedSessions.add(session);return closeSession(session,threadId)}
+  // What Native's model is told of a call whose approval wait ended with no answer: the relay's close says it in its own words
+  // (APPROVAL_CUT_OFF, which its row reads too), and any other end of the wait says the call did not run and may be tried again, with no
+  // method name for the model to repeat.
+  function unansweredApproval(error){
+    if(error?.message===APPROVAL_CUT_OFF)throw error;
+    throw new Error("Not run: the approval card was not answered, so nothing was done. It is safe to try again.",{cause:error});
+  }
   // A session the relay closes takes its thread's waiting approvals, questions and forms with it: they are answered as cancelled and
   // leave every window, so the next window to open is not asked them. They go
   // once the close has begun, so the harness already knows its turn is ending when their answers reach it.
@@ -1407,7 +1466,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           // The call's row says its card waits until the card is answered, so a restart after Trebell was killed with it waiting,
           // when no close answered it, still shows it did not run (the thread store's reconcileRestart).
           const waiting=call.id?String(call.id):"";markAwaitingApproval(thread.id,waiting,true);
-          const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card.reason,trebellTitle:card.title,...(card.command?{command:card.command}:{}),trebellNotice:card.notice,toolCall:{toolCallId:call.id||randomUUID(),title:`${call.namespace}/${call.name}`,kind:authorization.action?.kind||"other",rawInput:call.arguments,policy:{riskLevel:authorization.action?.riskLevel,reversibility:authorization.action?.reversibility,externalSideEffect:authorization.action?.externalSideEffect}}}).finally(()=>markAwaitingApproval(thread.id,waiting,false));
+          const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card.reason,trebellTitle:card.title,...(card.command?{command:card.command}:{}),trebellNotice:card.notice,toolCall:{toolCallId:call.id||randomUUID(),title:`${call.namespace}/${call.name}`,kind:authorization.action?.kind||"other",rawInput:call.arguments,policy:{riskLevel:authorization.action?.riskLevel,reversibility:authorization.action?.reversibility,externalSideEffect:authorization.action?.externalSideEffect}}}).catch(unansweredApproval).finally(()=>markAwaitingApproval(thread.id,waiting,false));
           const decision=result?.decision||"decline";
           // A declined call of any tool (an app's too) reads as declined on its row (agentToolRefusal).
           if(/^(?:decline|cancel)/.test(String(decision)))declineToolCall(thread.id,call.id);
@@ -1448,7 +1507,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           // The turn goes on while the request waits for the network, and its retry row says so, as Codex's does.
           if(event?.name==="native.model.retrying"&&event.data?.waitingForNetwork===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeNetworkWaitMessage(event.data)}});
           // So does a wait for an overloaded or failing provider.
-          if(event?.name==="native.model.retrying"&&event.data?.waitingForProvider===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeProviderBusyWaitMessage(MODEL_PROVIDERS[providerId]?.name,event.data)}});
+          else if(event?.name==="native.model.retrying"&&event.data?.waitingForProvider===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeProviderBusyWaitMessage(MODEL_PROVIDERS[providerId]?.name,event.data)}});
+          // So does a wait for a provider that limits requests: up to 6 waits of up to a minute each were silent.
+          else if(event?.name==="native.model.retrying"&&event.data?.rateLimited===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeRateLimitWaitMessage(event.data,providerId)}});
           journal?.record?.({runtime:"native",provider:providerId,environmentId:current?.providerMeta?.environmentId??null,threadId:thread.id,turnId:activeTurnId,category,name:event.name,status:event.status,data:event.data||{}});
         },
       });
@@ -1636,9 +1697,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // resend: what sends the turn once more when the harness turned out not to have the conversation (claudeLostSessionResend);
   // that second send settles without one. generation: the relay's sessions the turn began in (a close or reset ends them).
   function settlePrompt({thread,turn,session,promptPromise,model=null,context=null,resend=null,generation=sessionGeneration}){
+    // A turn is filed under the model that ran it where its result says (Claude Code's modelUsage: Plan mode with Haiku picked runs
+    // Sonnet), else under the model the thread asked for.
     const persistUsage=result=>{
       const usage=usageFromPromptResult(result,session.__usage);if(!usage)return;const current=threadMetadata(thread.id)||thread;
-      state?.recordUsage?.({runtime:current.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),model:current.model||model||null,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:turn.id,usage:usage.usage,cost:usage.cost,at:usage.at||Date.now()});
+      const ran=turnModelFromUsage(session,result?.raw?.modelUsage);
+      state?.recordUsage?.({runtime:current.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),model:ran||current.model||model||null,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:turn.id,usage:usage.usage,cost:usage.cost,at:usage.at||Date.now()});
     };
     const persistModelTurns=value=>{
       if(thread.runtime!=="native")return;const count=Number(value);if(!Number.isFinite(count)||count<0)return;
@@ -1841,6 +1905,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A Native call that failed only because the close cut off its approval did not run: its row reads not run and says why.
       if(item.type==="dynamicToolCall"&&item.status==="failed"&&item.rawOutput?.error===APPROVAL_CUT_OFF){item.status="notRun";item.rawOutput=APPROVAL_CUT_OFF}
       const callTurnId=turnId&&toolUpdateTurn(threadId,String(update.toolCallId||""),turnId);if(turnId&&!callTurnId)return;
+      Object.assign(item,stoppedUpdate(threadId,callTurnId,item,source||sessions.get(threadId)));
       if(callTurnId){if(lifecycle.terminal)writeToolItem(threadId,String(update.toolCallId||""),callTurnId,item,{done:true});else deferToolItem(threadId,String(update.toolCallId||""),callTurnId,item)}
       if(lifecycle.outputDelta)emit("item/commandExecution/outputDelta",{threadId,turnId:callTurnId,itemId:item.id,delta:lifecycle.outputDelta});
       if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId:callTurnId,item,completedAtMs:Date.now()})}
@@ -1891,8 +1956,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }else if(type==="elicitation_complete"){
       emit("thread/elicitation/completed",{threadId,turnId,elicitationId:update.elicitationId||null});
     }else if(type==="available_commands_update"||type==="config_option_update"||type==="current_mode_update"||type==="session_info_update"){
+      // What a harness says of its session (its commands, options, mode and info, which Claude Code sends as its session opens with the
+      // thread) is no activity: the thread keeps its time and its place in the list.
       const current=threadMetadata(threadId)?.providerMeta||{};
-      threadStore.update(threadId,{providerMeta:{...current,[type]:update}});
+      threadStore.update(threadId,{providerMeta:{...current,[type]:update}},{touch:false});
       emit("thread/providerMetadata/updated",{threadId,type,update});
       // A changed model option carries the account's current model list.
       if(type==="config_option_update"){const live=sessions.get(threadId);if(live)sessionModelReports.get(live)?.()}
@@ -2471,6 +2538,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A follow-up the queue starts tells its message as Codex does, under the client id it was queued with, so the window shows it
       // above its answer as it shows one it sent itself.
       const asked=params.clientUserMessageId?turn.items?.find(item=>item?.type==="userMessage"):null;if(asked)emit("item/completed",{threadId:thread.id,turnId:turn.id,item:{...asked,clientId:String(params.clientUserMessageId)},completedAtMs:Date.now()});
+      // The repository context the message went with is a step of its turn (trebellContextItem), stored with it: its card shows it live,
+      // after the next turn starts and after a reload. The window put the packet on the thread before it sent the message.
+      const contextItem=trebellContextItem(params.additionalContext,state?.threadMeta?.(thread.id)?.trebellContext);
+      if(contextItem&&threadStore.addItem(thread.id,turn.id,contextItem))emit("item/completed",{threadId:thread.id,turnId:turn.id,item:contextItem,completedAtMs:Date.now()});
       // A fresh session that took over a lost conversation is handed the thread's earlier messages (the turn's own goes as the request).
       const input=params.input||[],durable=await withDurableContext(thread.id,params.additionalContext||{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,{excludeTurnId:turn.id});
       const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{parts:messageParts});
@@ -2544,7 +2615,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const retainTurnCount=Math.min(2,Math.max(0,turns.length-1)),throughIndex=turns.length-retainTurnCount-1,throughTurn=turns[throughIndex];
         const retainedTurns=retainTurnCount?turns.slice(throughIndex+1):[],recentMessages=retainTurnCount?nativeMessagesFromThread(thread,{afterTurnId:throughTurn.id}):[];
         const deterministicContext=continuityContextValue(durableContinuity(thread.id));
-        const result=await session.compact({maxOutputTokens:params.maxOutputTokens||NATIVE_COMPACTION.maxOutputTokens,recentMessages,deterministicContext});
+        // A provider's refusal is said in plain words (plainProviderFailure), not its raw body.
+        const result=await session.compact({maxOutputTokens:params.maxOutputTokens||NATIVE_COMPACTION.maxOutputTokens,recentMessages,deterministicContext}).catch(error=>{throw withMessage(error,plainProviderFailure(error?.message||String(error)))});
         const compaction={id:`native-compact-${randomUUID()}`,summary:result.summary,throughTurnId:throughTurn.id,retainedTurnIds:retainedTurns.map(item=>item.id),createdAt:Date.now(),model:result.model||thread.model||null,provider:result.provider||thread.providerMeta?.modelProvider||null,sourceMessageCount:result.sourceMessageCount||0,retainedRecentMessageCount:result.retainedRecentMessageCount||0,continuityChars:result.continuityChars||0};
         const current=threadMetadata(thread.id)||thread;threadStore.update(thread.id,{providerMeta:{...(current.providerMeta||{}),nativeCompaction:compaction}});
         if(result.usage)state?.recordUsage?.({id:`native:${thread.id}:compaction:${compaction.id}`,runtime:"native",provider:compaction.provider,model:compaction.model,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:`compaction:${compaction.id}`,usage:result.usage,at:compaction.createdAt});
@@ -2639,9 +2711,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         serverRequest(method,params,owner=params?.threadId,signal=null,{runless=false}={}){
           const id=`agent-${nextServerId++}`,holder=openContext(context);
           return new Promise((resolve,reject)=>{
-            // One left unanswered this long is refused to the harness and taken off the screen, where it could no longer be answered. The
-            // rejection says it is this time-out (USER_RESPONSE_TIMED_OUT), which a close's rejection of the waits it holds is not.
-            const timer=setTimeout(()=>{const pending=pendingServer.get(id);pendingServer.delete(id);reject(userResponseTimeout(method));if(isOpen(pending?.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:pending.threadId}}))},5*60_000);
+            // A question or form left unanswered this long is refused to the harness and taken off the screen, where it could no longer be
+            // answered. The rejection says it is this time-out (USER_RESPONSE_TIMED_OUT), which a close's rejection of the waits it holds is
+            // not. An approval card waits until it is answered, its turn is stopped or its session closes: a person who steps away answers
+            // it when back (the tour's write card went after 5 minutes, and the model was told a method name).
+            const timer=method==="item/tool/requestApproval"?null:setTimeout(()=>{const pending=pendingServer.get(id);pendingServer.delete(id);reject(userResponseTimeout(method));if(isOpen(pending?.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:pending.threadId}}))},5*60_000);
             pendingServer.set(id,{resolve,reject,timer,method,params,threadId:owner?String(owner):null,holder,runless:Boolean(runless)});
             holder?.ws.send(JSON.stringify({id,method,params}));
             if(signal?.aborted)withdrawServerRequest(id);else signal?.addEventListener?.("abort",()=>withdrawServerRequest(id),{once:true});
@@ -2675,6 +2749,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             // declined it.
             declineCallIds(thread.id,params.toolCall,policyRefusalWords(policy));return "decline";
           }
+          // The call's row says its card waits while it does (markAwaitingApproval), for every harness as for Native.
+          const waiting=refusalCallIds(params.toolCall);for(const id of waiting)markAwaitingApproval(thread.id,id,true);
           try{
             // An ACP harness's own choices (approvalOptions) are shown as the card's buttons; each answers with its decision.
             const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card?.reason||agentApprovalReason(params),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
@@ -2683,7 +2759,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             if(/^(?:decline|cancel|reject)/i.test(String(decision)))declineCallIds(thread.id,params.toolCall);return decision;
           }catch(error){
             journal?.record?.({...traceBase,name:"permission.resolved",status:"error",data:{...traceData,message:error?.message||String(error)}});throw error;
-          }
+          }finally{for(const id of waiting)markAwaitingApproval(thread.id,id,false)}
         },
         async userQuestion(thread,{input,signal=null}){
           const questions=(input?.questions||[]).map((question,index)=>({
