@@ -154,7 +154,7 @@ function untilMovedOn(){
 // key from Trebell's one key per provider, added, replaced or removed here in the Model provider card's store (for Trebell Native
 // too, which reads the same store), whichever harness is active. Cursor has no API key.
 function HarnessSignIn({def,profile,busy,onMethod,onKey}){
-  const info=profile?.signIn,[key,setKey]=useState(""),[provider,setProvider]=useState(""),[pending,setPending]=useState(null);
+  const info=profile?.signIn,[key,setKey]=useState(""),[provider,setProvider]=useState(""),[pending,setPending]=useState(null),[keyNote,setKeyNote]=useState(null);
   // API key chosen from the keyboard (an arrow key or Space in the radio group, which Tab reaches on its checked radio) opens the key
   // fields under the radios, and the row is then brought whole into view with them, as Tab brings it (the stage's onFocus), and again
   // as the server's answer redraws it (its status line can take another line), until the person moves on: the radio's own focus came
@@ -170,6 +170,9 @@ function HarnessSignIn({def,profile,busy,onMethod,onKey}){
   // The choice shows at once, as the server saves it.
   const choose=value=>{keyed.current?.stop();keyed.current=keyboardLast?untilMovedOn():null;setPending(value);Promise.resolve(onMethod(profile,value)).finally(()=>setPending(null))};
   const chosen=info.keys.find(item=>item.provider===provider)||info.keys[0],group="harness-auth-"+profile.id;
+  // A key on its way is said on its own button (Saving…, Removing…), and how it went under the key field, in the row the person
+  // is looking at: the card's status line is below every harness row.
+  const press=async value=>{setKeyNote({busy:value?"save":"remove"});const answer=await onKey(def,chosen.provider,value);if(answer===true&&value)setKey("");setKeyNote(answer===true?{text:value?"Key saved.":"Key removed."}:{text:answer,error:true})};
   // A key from the environment is none saved in Trebell Code: one saved here takes its place, for Trebell Native too. A saved one is
   // said to be shared with Trebell Native, as its Remove key removes it there too.
   const env=item=>item.source==="environment",kept=chosen.saved&&!env(chosen);
@@ -181,11 +184,32 @@ function HarnessSignIn({def,profile,busy,onMethod,onKey}){
     </div>
     {onKeyMethod&&<div className="harness-auth-key"><small>{uses}</small>
       {info.keys.length>1&&<select aria-label={"Key for "+def.name} value={chosen.provider} onChange={e=>setProvider(e.target.value)}>{info.keys.map(item=><option key={item.provider} value={item.provider}>{item.name}</option>)}</select>}
-      <input type="password" autoComplete="off" aria-label={keyLabel(chosen.name)+" for "+def.name} value={key} onChange={e=>setKey(e.target.value)} placeholder={kept?"Saved key ••••••••":"Paste "+keyLabel(chosen.name)}/>
-      <button disabled={busy||!key.trim()} onClick={async()=>{if(await onKey(def,chosen.provider,key))setKey("")}}>{kept?"Replace key":"Save key"}</button>
-      {kept&&<button disabled={busy} onClick={()=>onKey(def,chosen.provider,"")}>Remove key</button>}
+      <input type="password" autoComplete="off" aria-label={keyLabel(chosen.name)+" for "+def.name} value={key} onChange={e=>{setKey(e.target.value);if(keyNote?.text)setKeyNote(null)}} placeholder={kept?"Saved key ••••••••":"Paste "+keyLabel(chosen.name)}/>
+      <button disabled={busy||!key.trim()} aria-busy={keyNote?.busy==="save"||undefined} onClick={()=>press(key)}>{keyNote?.busy==="save"?"Saving…":kept?"Replace key":"Save key"}</button>
+      {kept&&<button disabled={busy} aria-busy={keyNote?.busy==="remove"||undefined} onClick={()=>press("")}>{keyNote?.busy==="remove"?"Removing…":"Remove key"}</button>}
+      {keyNote?.text&&<small className={keyNote.error?"provider-status-error":undefined} role={keyNote.error?"alert":"status"}>{keyNote.text}</small>}
     </div>}
   </div>;
+}
+// A profile's row in Profiles: its version, how it signs in (its own sign-in, the key it runs on, or the service its harness is set
+// up for, such as Amazon Bedrock) and that it is ready, or why it is not: each profile's, not only the active one's.
+const API_SERVICES={bedrock:"Amazon Bedrock",vertex:"Google Vertex AI"};
+function profileSaid(instance,status){
+  const keys=instance.signIn?.keys||[],service=status?.account?.apiProvider;
+  const method=instance.signIn?.method==="api-key"?(keys.length===1?keyLabel(keys[0].name):"API keys"):service&&service!=="firstParty"?API_SERVICES[service]||service:status?.account?.label||"Sign in";
+  return status?.available?[status.version,method,"ready"].filter(Boolean).join(" · "):method+" · not ready: "+(status?.message||"unavailable");
+}
+// The prices a custom model saves, in USD per million tokens, as its form and its row name them.
+const PRICE_FIELDS=[["inputPrice","Input"],["outputPrice","Output"],["cacheReadPrice","Cache read"],["cacheWritePrice","Cache write"]];
+const EMPTY_MODEL_DRAFT={id:"",name:"",effort:"",serviceTier:"",...Object.fromEntries(PRICE_FIELDS.map(([field])=>[field,""])),editing:null};
+const customModelKey=item=>item.runtime+":"+(item.provider||"")+":"+item.id;
+// The harnesses that report a turn's cost themselves, which saved prices do not replace (usage-pricing.js estimateUsageCost).
+const OWN_COST=new Set(["claude","opencode"]);
+// A saved model's prices on its row ("Input $0.10 · Output $0.50 · Cache read $0.01 · Cache write $0.125 per 1M tokens"), or none.
+function savedPrices(item){
+  const set=PRICE_FIELDS.filter(([field])=>item[field]!=null&&Number.isFinite(Number(item[field])));
+  const usd=value=>"$"+value.toFixed(Math.max(2,(String(value).split(".")[1]||"").length));
+  return set.length?set.map(([field,label])=>label+" "+usd(Number(item[field]))).join(" · ")+" per 1M tokens":"No prices";
 }
 const AGENT_RUNTIME_SKELETON_ROWS=["Trebell Native","Codex","Claude Code","Cursor","Grok Build","OpenCode","Antigravity","Muse Code"];
 // What a harness's status says of a sign-in: nothing when its version check did not answer and no sign-in was read after it (a
@@ -264,6 +288,8 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
   // The provider whose typed key the server is checking: its status says so, not an earlier refusal the check may answer.
   const [checkingKey,setCheckingKey]=useState(null);
   const [agentInfo,setAgentInfoState]=useState(()=>lastAgentRuntimeInfo);
+  // A harness of the list by its id (its name, whether it installs, signs in or takes profiles).
+  const definitionOf=id=>(agentInfo?.definitions||[]).find(item=>item.id===id);
   const [agentInfoRefreshing,setAgentInfoRefreshing]=useState(false);
   const [agentInfoError,setAgentInfoError]=useState("");
   const agentInfoSeqRef=useRef(0);
@@ -319,7 +345,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
   const [instanceRefusal,setInstanceRefusal]=useState("");
   const instanceRefusalRef=useRef(null);
   useEffect(()=>{if(instanceRefusal)instanceRefusalRef.current?.scrollIntoView({block:"nearest"})},[instanceRefusal]);
-  const [modelDraft,setModelDraft]=useState({id:"",name:"",effort:"",serviceTier:"",inputPrice:"",outputPrice:"",cacheReadPrice:"",cacheWritePrice:""});
+  const [modelDraft,setModelDraft]=useState(EMPTY_MODEL_DRAFT);
   const [customModelEditorOpen,setCustomModelEditorOpen]=useState(false);
   // What the custom model form has to say (a draft it refuses, or that the model was saved), said in its own card under the form and
   // scrolled into view there: the harness card's status line, higher up the page, was out of view of it.
@@ -468,7 +494,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
   }
   // A harness row's Switch, or a profile's Use (profile: another profile of the harness that runs).
   async function selectAgentRuntime(kind,instanceId=null){
-    const name=id=>(agentInfo?.definitions||[]).find(item=>item.id===id)?.name||id,profile=kind===selectedAgent;
+    const name=id=>definitionOf(id)?.name||id,profile=kind===selectedAgent;
     const target=profile?(agentInfo?.instances||[]).find(item=>item.id===instanceId)?.displayName||instanceId:name(kind);
     // A turn of another harness on the agent relay runs on through a switch, and its row in the sidebar goes on saying how it stands
     // (the relay tells every window), but Codex is restarted on a switch to it or to another of its profiles, which ends its turns,
@@ -501,7 +527,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
   function editInstance(instance=null){
     setEnvironmentKeysText(null);setInstanceRefusal("");setAgentMessage("");
     setInstanceDraft(instance?{...instance}:{
-      id:`${selectedAgent}-${crypto.randomUUID()}`,kind:selectedAgent,displayName:`${(agentInfo?.definitions||[]).find(item=>item.id===selectedAgent)?.name||selectedAgent} profile`,binaryPath:"",homePath:"",serverUrl:"",autoCompactWindow:"",
+      id:`${selectedAgent}-${crypto.randomUUID()}`,kind:selectedAgent,displayName:`${definitionOf(selectedAgent)?.name||selectedAgent} profile`,binaryPath:"",homePath:"",serverUrl:"",autoCompactWindow:"",
     });
   }
   async function saveInstance(){
@@ -524,7 +550,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
     if(!instance||instance.id===`${instance.kind}-default`)return;
     // A profile holds its paths, its server and the variables it passes on, and a removal cannot be undone: it asks first, in the
     // app's dialog, and Cancel keeps it. Removing the active one also says which profile its harness goes back to.
-    const harness=(agentInfo?.definitions||[]).find(item=>item.id===instance.kind)?.name||instance.kind||"The harness";
+    const harness=definitionOf(instance.kind)?.name||instance.kind||"The harness";
     const activeNote=activeInstanceId===instance.id?` ${harness} goes back to its default profile.`:"";
     if(!await askConfirm(`Remove the runtime profile “${instance.displayName||instance.id}”? This cannot be undone: its paths and settings are lost.${activeNote}`,{confirm:"Remove profile"}))return;
     setAgentMessageTarget(instance.kind||selectedAgent);
@@ -541,7 +567,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
   // verb: what the button said, Install or Update, which the question's button says again. status: the row's, whose update names the
   // newer release and the command that installs it, for the profile it is about.
   async function installAgentRuntime(kind,verb="Install",status=null){
-    const definition=(agentInfo?.definitions||[]).find(item=>item.id===kind),update=status?.update;if(!definition?.installable&&!update)return;
+    const definition=definitionOf(kind),update=status?.update;if(!definition?.installable&&!update)return;
     const label=definition.name||kind;const packageName=definition.packageName||"the official package";
     // The command as code that reads as one (askChoice's {command}), and after it what the server says of it in brackets ("(with
     // CODEX_HOME set to …)", "(OpenCode 1.x)").
@@ -604,7 +630,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
   // The sign-in terminal the answer opens asks for the keyboard as of this press (pressed, terminal-keyboard.js), so a press made
   // while the harness's sign in starts keeps it.
   async function authenticateAgentRuntime(kind,instanceId){
-    const definition=(agentInfo?.definitions||[]).find(item=>item.id===kind),pressed=terminalPresses();if(!definition?.canAuthenticate)return;
+    const definition=definitionOf(kind),pressed=terminalPresses();if(!definition?.canAuthenticate)return;
     const name=definition.name||kind;let answer=null;
     setAgentMessageTarget(kind);
     keepAgentSignIn(instanceId||kind);showAgentMessage("Opening "+name+" sign in…");
@@ -625,7 +651,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
   }
   // A harness profile's sign-in method, and a key for the provider it runs on, from its row.
   async function setHarnessMethod(profile,method){
-    const name=(agentInfo?.definitions||[]).find(item=>item.id===profile.kind)?.name||profile.kind;
+    const name=definitionOf(profile.kind)?.name||profile.kind;
     setAgentMessageTarget(profile.kind);setHarnessAuthBusy(true);showAgentMessage("Saving…");
     try{
       const result=await api("/api/agent-runtime-auth",{method:"POST",body:{action:"method",instanceId:profile.id,method}});
@@ -643,7 +669,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
       // Model provider card's (which only Native's Settings draw); on another harness, switching to Native reads them again.
       if(selectedAgent==="native"&&provider===result.selected)await onProviderUpdated?.({provider,catalog:result,refreshBootstrap:false});
       return true;
-    }catch(error){showAgentMessage(error.message,true);return false}
+    }catch(error){showAgentMessage(error.message,true);return error.message}
     finally{setHarnessAuthBusy(false)}
   }
   // alert:false leaves a failure to the caller, which says it by its own control (the theme note), so it is not said twice.
@@ -813,16 +839,20 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
     const entry={
       id,name:modelDraft.name.trim()||id,runtime:selectedAgent,provider,
       effort:modelDraft.effort||null,serviceTier:modelDraft.serviceTier||null,
-      inputPrice:modelDraft.inputPrice===""?null:Number(modelDraft.inputPrice),
-      outputPrice:modelDraft.outputPrice===""?null:Number(modelDraft.outputPrice),
-      cacheReadPrice:modelDraft.cacheReadPrice===""?null:Number(modelDraft.cacheReadPrice),
-      cacheWritePrice:modelDraft.cacheWritePrice===""?null:Number(modelDraft.cacheWritePrice),
+      ...Object.fromEntries(PRICE_FIELDS.map(([field])=>[field,modelDraft[field]===""?null:Number(modelDraft[field])])),
     };
-    for(const key of ["inputPrice","outputPrice","cacheReadPrice","cacheWritePrice"])if(entry[key]!=null&&(!Number.isFinite(entry[key])||entry[key]<0)){showCustomModelMessage("Custom model prices must be numbers of 0 or more.",true);return}
-    const current=Array.isArray(settings.customModels)?settings.customModels:[];
-    const next=[...current.filter(item=>!(item.id===id&&item.runtime===selectedAgent&&(!selectedManagedInference||item.provider===selected))),entry];
+    for(const [key] of PRICE_FIELDS)if(entry[key]!=null&&(!Number.isFinite(entry[key])||entry[key]<0)){showCustomModelMessage("Custom model prices must be numbers of 0 or more.",true);return}
+    const current=Array.isArray(settings.customModels)?settings.customModels:[],same=item=>item.id===id&&item.runtime===selectedAgent&&(!selectedManagedInference||item.provider===selected);
+    // An edited model takes its own place in the list (its ID may have changed); a new one replaces one saved under its ID.
+    const edited=current.some(item=>customModelKey(item)===modelDraft.editing);
+    const next=edited?current.map(item=>customModelKey(item)===modelDraft.editing?entry:item).filter(item=>item===entry||!same(item)):[...current.filter(item=>!same(item)),entry];
     if(!await saveSetting({customModels:next}))return;
-    setModelDraft({id:"",name:"",effort:"",serviceTier:"",inputPrice:"",outputPrice:"",cacheReadPrice:"",cacheWritePrice:""});setCustomModelEditorOpen(false);showCustomModelMessage("Custom model saved.");
+    setModelDraft(EMPTY_MODEL_DRAFT);setCustomModelEditorOpen(false);showCustomModelMessage("Custom model saved.");
+  }
+  // Edit on a saved model opens the form in its row, filled with what it saved.
+  function editCustomModel(item,key){
+    setModelDraft({id:item.id,name:item.name&&item.name!==item.id?item.name:"",effort:item.effort||"",serviceTier:item.serviceTier||"",...Object.fromEntries(PRICE_FIELDS.map(([field])=>[field,item[field]==null?"":String(item[field])])),editing:key});
+    showCustomModelEditor(true);
   }
   async function removeCustomModel(item){
     const current=Array.isArray(settings.customModels)?settings.customModels:[];
@@ -1066,8 +1096,8 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
   const runtimeChip=harness.state,selectedAgentName=selectedAgentStatus?.name||agentName(selectedAgent);
   const providerChip=diagnostics?.runtime?(diagnostics.runtime.providerReady?"ok":"warn"):diagnostics?.error?"unknown":"pending";
   const providerChipTitle=providerChip==="pending"?"Checking the provider":providerChip==="unknown"?"Could not check the provider: "+diagnostics.error:undefined;
-  const selectedAgentDefinition=(agentInfo?.definitions||[]).find(item=>item.id===selectedAgent)||null;
-  const agentMessageHarness=agentMessageTarget&&agentMessageTarget!==selectedAgent?((agentInfo?.definitions||[]).find(item=>item.id===agentMessageTarget)?.name||agentMessageTarget):"";
+  const selectedAgentDefinition=definitionOf(selectedAgent)||null;
+  const agentMessageHarness=agentMessageTarget&&agentMessageTarget!==selectedAgent?(definitionOf(agentMessageTarget)?.name||agentMessageTarget):"";
   const agentMessageText=agentMessageHarness&&!agentMessage.includes(agentMessageHarness)?agentMessageHarness+": "+agentMessage:agentMessage;
   const selectedAgentCapabilities=Object.keys(runtimeCapabilities||{}).length?runtimeCapabilities:(selectedAgentDefinition?.capabilities||(agentInfo?.selectedRuntime===selectedAgent?agentInfo?.capabilities:null)||{});
   const desktopTools=desktopBridgeToolAvailability(window.trebellDesktop);
@@ -1122,6 +1152,19 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
   const workspaceProjects=workspaceScopeCatalog.projects.filter(project=>(project.environmentId||null)===(workspaceEnvironmentValue||null));
   const workspaceEnvironment=workspaceScope.environmentId==="local"?null:(workspaceScopeCatalog.environmentData.profiles||[]).find(profile=>profile.id===workspaceScope.environmentId);
   const workspaceProject=workspaceProjects.find(project=>project.id===workspaceScope.projectId)||null;
+  // The custom model form: under the list for a new model, and in place of a saved model's row for its Edit, filled with what it saved.
+  // A new model whose ID is saved already says that Save replaces it.
+  function customModelEditor(){
+    const id=modelDraft.id.trim(),replaces=!modelDraft.editing&&id&&customModels.some(item=>item.id===id);
+    return <div className="custom-model-editor">
+      <label>Model ID<input list="custom-model-ids" value={modelDraft.id} onChange={e=>setModelDraft({...modelDraft,id:e.target.value})} placeholder={selectedAgent==="opencode"?"provider/model-id":"model-id"}/><datalist id="custom-model-ids">{models.map(id=><option key={id} value={id}/>)}</datalist></label>
+      <label>Display name<input value={modelDraft.name} onChange={e=>setModelDraft({...modelDraft,name:e.target.value})} placeholder="Optional friendly name"/></label>
+      {selectedAgent==="codex"&&<div className="environment-two"><label>Reasoning effort<select value={modelDraft.effort} onChange={e=>setModelDraft({...modelDraft,effort:e.target.value})}><option value="">Provider default</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label><label>Service tier<input value={modelDraft.serviceTier} onChange={e=>setModelDraft({...modelDraft,serviceTier:e.target.value})} placeholder="default / priority / flex"/></label></div>}
+      <div className="custom-price-grid">{PRICE_FIELDS.map(([field,label])=><label key={field}>{label} / 1M<input type="number" step="0.001" min="0" value={modelDraft[field]} onChange={e=>setModelDraft({...modelDraft,[field]:e.target.value})}/></label>)}</div>
+      {replaces&&<p className="provider-note">{id} is saved already: saving replaces its prices.</p>}
+      <div className="provider-key-actions"><button className="setting-action" onClick={addCustomModel} disabled={!id}>{modelDraft.editing?"Save changes":"Save custom model"}</button><button onClick={()=>showCustomModelEditor(false)}>Cancel</button></div>
+    </div>;
+  }
   function targetProps(id){return {"data-setting-target":id}}
   // focus names a field inside the target (its data-testid) that takes the keyboard once the target shows.
   function revealSettingTarget(id,title="",{focus=""}={}){
@@ -1196,7 +1239,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
           // whether the provider takes the key); one on Sign in offers its own sign-in.
           const profile=(agentInfo?.instances||[]).find(item=>item.id===(status?.id||def.id+"-default")),onKey=profile?.signIn?.method==="api-key";
           const keySaved=(onKey||def.id==="antigravity"||def.id==="muse")&&Boolean(status?.available)&&status.message;
-          const statusText=incompatible?(compatibility.message||"Incompatible runtime version"):noSignIn||unverified?status.message:status?.available?[status?.version,keySaved].filter(Boolean).join(" · ")||status?.message||"Ready":status?.message||"Unavailable";
+          const statusText=incompatible?(compatibility.message||"Incompatible runtime version"):noSignIn||unverified?status.message:status?.available?[status?.version,keySaved].filter(Boolean).join(" · ")||status?.message||"Ready":status?.keyMissingHere||status?.message||"Unavailable";
           const actionText=active?(incompatible||unverified?"Needs setup":"Active"):status?.available?(incompatible||unverified?"Needs setup":"Switch"):status?.installed?"Not ready":"Not installed";
           const installing=installs.running.includes(def.id),installNote=installs.note?.kind===def.id?installs.note:null;
           // Install for a harness that is not there. Update only for a newer release that Trebell installs itself (the status's update
@@ -1213,8 +1256,8 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
             // Its answer reads as the harness rows' do: one that says nothing of a sign-in shows what was found, with no Sign in.
             const noSignIn=saysNothingOfSignIn(status,instance.kind);
             return <div className="runtime-profile-row" key={instance.id}>
-              <button className={active?"active":""} disabled={(switchingAgent&&!active)||(!active&&!status?.available)} onClick={()=>!active&&!switchingAgent&&status?.available&&selectAgentRuntime(instance.kind,instance.id)}><span><strong>{instance.displayName||instance.id}</strong><small>{withCommands(noSignIn?status.message:status?.available?status.version||"Ready":status?.message||"Unavailable")}</small></span><em>{active?"Active":"Use"}</em></button>
-              {(agentInfo?.definitions||[]).find(item=>item.id===instance.kind)?.canAuthenticate&&instance.signIn?.method!=="api-key"&&status?.installed&&status?.authenticated!==true&&!noSignIn&&<button onClick={()=>authenticateAgentRuntime(instance.kind,instance.id)} disabled={!!authenticatingAgent}>{authenticatingAgent===instance.id?"Opening…":"Sign in"}</button>}
+              <button className={active?"active":""} disabled={(switchingAgent&&!active)||(!active&&!status?.available)} onClick={()=>!active&&!switchingAgent&&status?.available&&selectAgentRuntime(instance.kind,instance.id)}><span><strong>{instance.displayName||instance.id}</strong><small>{withCommands(noSignIn?status.message:profileSaid(instance,status))}</small></span><em>{active?"Active":"Use"}</em></button>
+              {definitionOf(instance.kind)?.canAuthenticate&&instance.signIn?.method!=="api-key"&&status?.installed&&status?.authenticated!==true&&!noSignIn&&<button onClick={()=>authenticateAgentRuntime(instance.kind,instance.id)} disabled={!!authenticatingAgent}>{authenticatingAgent===instance.id?"Opening…":"Sign in"}</button>}
               {selectedAgentDefinition?.multipleInstances!==false&&<button onClick={()=>editInstance(instance)}>Edit</button>}
               {instance.id!==`${instance.kind}-default`&&<button onClick={()=>removeInstance(instance)}>Remove</button>}
               {switchRefusal?.profile&&switchRefusal.instanceId===instance.id&&!active&&<p className="agent-runtime-option-error" role="alert">{withCommands(switchRefusal.text)}</p>}
@@ -1227,10 +1270,10 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
           {(instanceDraft.kind==="codex"||instanceDraft.kind==="claude")&&<label>{instanceDraft.kind==="codex"?"CODEX_HOME":"Claude config directory"}<input value={instanceDraft.homePath||""} onChange={e=>setInstanceDraft({...instanceDraft,homePath:e.target.value})} placeholder={instanceDraft.kind==="codex"?"Leave blank to use your normal ~/.codex profile":"Leave blank for the default Claude profile"}/></label>}
           {instanceDraft.kind==="codex"&&<><label>Sign-in home for this account<input value={instanceDraft.shadowHomePath||""} onChange={e=>setInstanceDraft({...instanceDraft,shadowHomePath:e.target.value})} placeholder="Optional, for example ~/.codex-work"/></label><p>Optional. This account keeps its own <code>auth.json</code> in this folder, while its sessions, config, skills, plugins and worktrees come from the CODEX_HOME above. Accounts that should share those use the same CODEX_HOME.</p></>}
           {instanceDraft.kind==="claude"&&<><label>Compaction threshold<input type="number" min="100000" max="1000000" step="1000" value={instanceDraft.autoCompactWindow??""} onChange={e=>setInstanceDraft({...instanceDraft,autoCompactWindow:e.target.value})} placeholder="Left to Claude Code"/></label><p>Optional, 100,000 to 1,000,000 tokens. Claude Code compacts the conversation once it holds this many; left blank, Claude Code keeps its own threshold.</p></>}
-          {(agentInfo?.definitions||[]).find(item=>item.id===instanceDraft.kind)?.apiKey&&<label>Signs in with<select value={instanceDraft.auth||"sign-in"} onChange={e=>setInstanceDraft({...instanceDraft,auth:e.target.value})}><option value="sign-in">Its own sign-in</option><option value="api-key">Its provider's API key</option></select></label>}
+          {definitionOf(instanceDraft.kind)?.apiKey&&<label>Signs in with<select value={instanceDraft.auth||"sign-in"} onChange={e=>setInstanceDraft({...instanceDraft,auth:e.target.value})}><option value="sign-in">Its own sign-in</option><option value="api-key">Its provider's API key</option></select></label>}
           {instanceDraft.kind==="opencode"&&<label>Existing OpenCode server URL<input value={instanceDraft.serverUrl||""} onChange={e=>setInstanceDraft({...instanceDraft,serverUrl:e.target.value})} placeholder="Optional, e.g. http://127.0.0.1:4096"/></label>}
           <label>Approved inherited environment variables<textarea value={environmentKeysText??(instanceDraft.approvedEnvironmentKeys||[]).join("\n")} onChange={e=>{setEnvironmentKeysText(e.target.value);setInstanceDraft({...instanceDraft,approvedEnvironmentKeys:e.target.value.split(/\r?\n|,/).map(value=>value.trim()).filter(Boolean)})}} onBlur={e=>{if(document.activeElement!==e.target)setEnvironmentKeysText(null)}} placeholder={"One variable name per line\nExample: HTTPS_PROXY"}/></label>
-          <p>Trebell passes only a safe OS baseline, this runtime's own settings (its home, config and endpoint) and the names listed here, and to a harness on this computer (not on an SSH or WSL environment) also your proxy and toolchain variables (HTTPS_PROXY, JAVA_HOME and the like). A proxy or toolchain value that holds a password or token passes only when its name is listed, as does mise's __MISE_DIFF, which can hold mise's secrets and which a CLI started through a mise x wrapper needs. No API key or sign-in token passes, listed or not: a harness signs in with its own login or, set to API key, its provider's key. Values are read from the parent process at launch time and are not stored in the profile.</p>
+          <p>Trebell Code passes the harness only the basic variables your system needs, this profile's own settings (its home, config and endpoint) and the variables listed here. On this computer (not over SSH or WSL) it also passes your proxy and tool variables, such as HTTPS_PROXY and JAVA_HOME. One of those that holds a password or token passes only when it is listed here, and so does the record of the variables mise sets (list __MISE_DIFF for a harness you start through mise), which can hold your secrets. No API key or sign-in token passes, listed or not: the harness signs in with its own sign-in or, set to API key, with its provider's key. The values are read when the harness starts and are not saved in the profile.</p>
           <div className="provider-key-actions"><button className="setting-action" onClick={saveInstance} disabled={savingInstance} aria-busy={savingInstance?"true":undefined}>{savingInstance&&<RefreshCw size={12} className="spin" aria-hidden="true"/>}Save profile</button><button onClick={()=>setInstanceDraft(null)}>Cancel</button></div>
           {instanceRefusal&&<p ref={instanceRefusalRef} className="provider-status-error" role="alert">{instanceRefusal}</p>}
         </div>}
@@ -1256,15 +1299,9 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
       </div>}
       {settingsSection==="agents"&&settingDrawn["agents-models"]&&<div className="settings-card custom-model-settings" {...targetProps("agents-models")}>
         <h3><Boxes size={14} aria-hidden="true"/> Custom models</h3>
-        <p>{selectedAgent==="native"?`Prices for ${modelProviderLabel(selected)} models, in USD per million tokens, give Trebell Native's turns on them an estimated cost on the Usage page and in the composer. Pick a model from the provider's list, or add one it leaves out.`:"For a model this harness or provider runs that its model list leaves out. Prices are optional estimates, in USD per million tokens."}</p>
-        <div className="custom-model-list">{customModels.map(item=><div key={`${item.runtime}:${item.provider||""}:${item.id}`}><span><strong>{item.name||item.id}</strong><small>{item.id}{item.effort?` · ${item.effort}`:""}{item.serviceTier?` · ${item.serviceTier}`:""}</small></span><button onClick={()=>removeCustomModel(item)}>Remove</button></div>)}</div>
-        {!customModelEditorOpen?<button className="setting-action" onClick={()=>showCustomModelEditor(true)}>Add a model by ID</button>:<div className="custom-model-editor">
-          <label>Model ID<input list="custom-model-ids" value={modelDraft.id} onChange={e=>setModelDraft({...modelDraft,id:e.target.value})} placeholder={selectedAgent==="opencode"?"provider/model-id":"model-id"}/><datalist id="custom-model-ids">{models.map(id=><option key={id} value={id}/>)}</datalist></label>
-          <label>Display name<input value={modelDraft.name} onChange={e=>setModelDraft({...modelDraft,name:e.target.value})} placeholder="Optional friendly name"/></label>
-          {selectedAgent==="codex"&&<div className="environment-two"><label>Reasoning effort<select value={modelDraft.effort} onChange={e=>setModelDraft({...modelDraft,effort:e.target.value})}><option value="">Provider default</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label><label>Service tier<input value={modelDraft.serviceTier} onChange={e=>setModelDraft({...modelDraft,serviceTier:e.target.value})} placeholder="default / priority / flex"/></label></div>}
-          <div className="custom-price-grid"><label>Input / 1M<input type="number" step="0.001" min="0" value={modelDraft.inputPrice} onChange={e=>setModelDraft({...modelDraft,inputPrice:e.target.value})}/></label><label>Output / 1M<input type="number" step="0.001" min="0" value={modelDraft.outputPrice} onChange={e=>setModelDraft({...modelDraft,outputPrice:e.target.value})}/></label><label>Cache read / 1M<input type="number" step="0.001" min="0" value={modelDraft.cacheReadPrice} onChange={e=>setModelDraft({...modelDraft,cacheReadPrice:e.target.value})}/></label><label>Cache write / 1M<input type="number" step="0.001" min="0" value={modelDraft.cacheWritePrice} onChange={e=>setModelDraft({...modelDraft,cacheWritePrice:e.target.value})}/></label></div>
-          <div className="provider-key-actions"><button className="setting-action" onClick={addCustomModel} disabled={!modelDraft.id.trim()}>Save custom model</button><button onClick={()=>showCustomModelEditor(false)}>Cancel</button></div>
-        </div>}
+        <p>{`Prices for ${selectedAgent==="native"?modelProviderLabel(selected)+" models":selectedAgentName+"'s models"}, in USD per million tokens, give ${selectedAgent==="native"?"Trebell Native's":"its"} turns on them an estimated cost on the Usage page and in the composer${OWN_COST.has(selectedAgent)?`, where ${selectedAgentName} reports no cost of its own`:""}. The estimate uses one rate for every prompt length: a provider that charges more for long prompts costs more than shown on those turns. Pick a model from ${selectedAgent==="native"?"the provider's":"its"} list, or add one it leaves out.`}</p>
+        <div className="custom-model-list">{customModels.map(item=>{const key=customModelKey(item);return modelDraft.editing===key&&customModelEditorOpen?<section key={key} aria-label={"Edit "+(item.name||item.id)}>{customModelEditor()}</section>:<div key={key}><span><strong>{item.name||item.id}</strong><small>{item.id}{item.effort?` · ${item.effort}`:""}{item.serviceTier?` · ${item.serviceTier}`:""} · {savedPrices(item)}</small></span><button aria-label={"Edit "+(item.name||item.id)} onClick={()=>editCustomModel(item,key)}>Edit</button><button onClick={()=>removeCustomModel(item)}>Remove</button></div>})}</div>
+        {!customModelEditorOpen?<button className="setting-action" onClick={()=>{setModelDraft(EMPTY_MODEL_DRAFT);showCustomModelEditor(true)}}>Add a model by ID</button>:!modelDraft.editing&&customModelEditor()}
         {customModelMessage.text&&<p ref={customModelMessageRef} className={customModelMessage.error?"provider-status-error":"provider-note"} role={customModelMessage.error?"alert":"status"}>{customModelMessage.text}</p>}
       </div>}
       {settingsSection==="agents"&&settingDrawn["agents-mcp"]&&<div className="settings-card custom-model-settings" {...targetProps("agents-mcp")}>
@@ -1344,7 +1381,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
       <div className="settings-card" hidden={settingsSection!=="diagnostics"}><h3><Stethoscope size={14} aria-hidden="true"/> Diagnostics</h3><p>Runtime and project diagnostics are local to this machine.</p><div className="diag-badges" aria-busy={runtimeChip==="pending"||(selectedManagedInference&&providerChip==="pending")}><span className={runtimeChip} title={harnessStateTitle(harness)}><Activity size={12}/> {selectedAgentName}</span>{selectedManagedInference&&<span className={providerChip} title={providerChipTitle}><ShieldCheck size={12}/> {MODEL_PROVIDER_LABELS[diagnostics?.runtime?.provider||selected]||"Provider"}</span>}</div></div>
     </div>
     {/* The log refresh leaves out the GitHub release check: its failures (such as a rate limit) are shown in General and are not diagnostics failures. */}
-    <div className="diagnostics-log" hidden={settingsSection!=="diagnostics"}><div><strong>Runtime log</strong><button aria-label="Refresh diagnostics" onClick={()=>refresh({reportErrors:true,includeUpdate:false})} disabled={loading}><RefreshCw size={12}/></button></div>{settingsSection==="diagnostics"&&diagnostics?.logs?.length?<pre>{diagnostics.logs.map(x=>"["+new Date(x.at).toLocaleTimeString()+"] "+x.stream+": "+x.text).join("")}</pre>:!diagnostics?<div className="diagnostics-empty" aria-busy="true"><Activity size={22}/><strong>Loading runtime log…</strong><span>Reading provider and harness diagnostics from this machine.</span></div>:diagnostics.error&&!diagnostics.runtime?<div className="diagnostics-empty"><Activity size={22}/><strong>Runtime log unavailable</strong><span>{diagnostics.error}</span></div>:<div className="diagnostics-empty"><Activity size={22}/><strong>No runtime activity yet</strong><span>Provider and harness diagnostics will appear here when Trebell has something useful to report.</span></div>}</div>
+    <div className="diagnostics-log" hidden={settingsSection!=="diagnostics"}><div><strong>Runtime log</strong><button aria-label="Refresh diagnostics" onClick={()=>refresh({reportErrors:true,includeUpdate:false})} disabled={loading}><RefreshCw size={12}/></button></div>{settingsSection==="diagnostics"&&diagnostics?.logNote&&diagnostics.logs?.length>0&&<p className="provider-note">{diagnostics.logNote}</p>}{settingsSection==="diagnostics"&&diagnostics?.logs?.length?<pre>{diagnostics.logs.map(x=>"["+new Date(x.at).toLocaleTimeString()+"] "+x.stream+": "+x.text).join("")}</pre>:!diagnostics?<div className="diagnostics-empty" aria-busy="true"><Activity size={22}/><strong>Loading runtime log…</strong><span>Reading provider and harness diagnostics from this machine.</span></div>:diagnostics.error&&!diagnostics.runtime?<div className="diagnostics-empty"><Activity size={22}/><strong>Runtime log unavailable</strong><span>{diagnostics.error}</span></div>:<div className="diagnostics-empty"><Activity size={22}/><strong>No runtime activity yet</strong><span>{diagnostics.logNote||"Provider and harness diagnostics will appear here when Trebell has something useful to report."}</span></div>}</div>
     </section>
   </div>;
 }

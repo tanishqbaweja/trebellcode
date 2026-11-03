@@ -21,7 +21,8 @@ const missing=command=>({ok:false,code:null,error:`spawn ${command} ENOENT`,stdo
 const offline=async url=>{throw new Error("offline e2e: no request to "+url)};
 const KEY="AIzaSyE2eFixtureKeyForTrebell0123456789";
 const NOT_SIGNED_IN="Antigravity is not signed in. Press Sign in to sign in with Antigravity's own sign-in, or set it to run on a Google Gemini API key.";
-const KEY_MISSING="Antigravity is set to run on the Google Gemini API key, and Trebell Code has none. Add it under Antigravity in Settings → Agents & models, or set Antigravity to Sign in.";
+// Said on its own row, whose key field is below it.
+const KEY_MISSING="Antigravity is set to run on the Google Gemini API key, and Trebell Code has none. Paste it below, or choose Sign in.";
 async function switchMode(page,mode){
   if(await page.locator("html").getAttribute("data-mode")!==mode)await page.locator("[data-testid=appearance-toggle]:visible").first().click();
   await expect(page.locator("html")).toHaveAttribute("data-mode",mode);

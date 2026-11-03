@@ -323,16 +323,17 @@ test("an installed harness on its API key with no key says so on its row and is 
   const json=(route,value)=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)}).catch(()=>{});
   expect((await request.post("/api/settings",{data:{onboardingComplete:true,appearance:"dark",appearanceMode:"dark",panelAnimationMs:0,agentRuntime:"native",modelProvider:"openai"}})).status()).toBe(200);
   await page.route(/\/api\/agent-runtimes$/,async route=>route.request().method()==="GET"?json(route,await manager.snapshot()):route.continue());
-  // The row's Save key goes to the real server (its store, as the Model provider card's), and the test's own store takes it too.
+  // The row's Save key goes to the real server (its store, as the Model provider card's), and the test's own store takes it too. It
+  // answers after 700 ms, so what the row says while the key is on its way can be read.
   const posted=[];
   await page.route(/\/api\/providers$/,async route=>{
-    if(route.request().method()==="POST"){const body=route.request().postDataJSON()||{};posted.push(body);if("apiKey" in body)providers.setKey(body.provider,body.apiKey)}
+    if(route.request().method()==="POST"){const body=route.request().postDataJSON()||{};posted.push(body);if("apiKey" in body)providers.setKey(body.provider,body.apiKey);await new Promise(resolve=>setTimeout(resolve,700))}
     return route.continue();
   });
   try{
     await openAgents(page);
     const claude=harnessRow(page,"Claude Code"),said=claude.locator("button").first().locator("small"),chip=claude.locator("button").first().locator("em");
-    const MISSING="Claude Code is set to run on the Anthropic API key, and Trebell Code has none. Add it under Claude Code in Settings → Agents & models, or set Claude Code to Sign in.";
+    const MISSING="Claude Code is set to run on the Anthropic API key, and Trebell Code has none. Paste it below, or choose Sign in.";
     await expect(said).toHaveText(MISSING);
     await expect(chip).toHaveText("Not ready");
     await expect(claude.locator("button").first()).toBeDisabled();
@@ -348,6 +349,10 @@ test("an installed harness on its API key with no key says so on its row and is 
     await switchMode(page,"dark");
     await panel.getByLabel("Anthropic API key for Claude Code").click();await page.keyboard.type(KEY,{delay:2});
     await panel.getByRole("button",{name:"Save key"}).click();
+    // The save is said in the row, on its button while it is on its way and under the key field once it is done.
+    await expect(panel.getByRole("button",{name:"Saving…",exact:true})).toHaveAttribute("aria-busy","true");
+    await page.screenshot({animations:"disabled",path:shots+"claude-key-saving-dark-1280.png"});
+    await expect(panel.getByRole("status")).toHaveText("Key saved.");
     await expect(page.getByTestId("agent-runtime-message")).toContainText("API key saved.");
     // The list read again: ready on the key, with what it runs on beside its version.
     await expect(said).toHaveText("2.1.311 (Claude Code) · Runs on the Anthropic API key.");
@@ -599,7 +604,7 @@ test("Antigravity's sign-in that goes through once Settings was left and opened 
 // key removed on its row while the read the saved key started still waits for Claude Code's model list (its capability probe can take
 // seconds). The app reads them again for the removed key, so the older read, which lands after that, does not leave the composer taking
 // messages with no key (round 13's repair of GR13-23).
-const MISSING_KEY="Claude Code is set to run on the Anthropic API key, and Trebell Code has none. Add it under Claude Code in Settings → Agents & models, or set Claude Code to Sign in.";
+const MISSING_KEY="Claude Code is set to run on the Anthropic API key, and Trebell Code has none. Paste it below, or choose Sign in.";
 const drawn=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve)))));
 test("a key removed on Claude Code's row while the app still reads its models for the key saved just before leaves it taking no message, with no reload",async({page})=>{
   test.setTimeout(120_000);
@@ -656,7 +661,7 @@ test("Claude Code made ready in Settings, by its sign-in finished in its termina
     await toAgentsHere(page);
     await claude.getByRole("radiogroup",{name:"Claude Code signs in with"}).getByRole("radio",{name:"API key"}).check();
     await expect(message).toContainText("Claude Code runs on its API key.");
-    await expect(rowSaid(claude)).toHaveText("Claude Code is set to run on the Anthropic API key, and Trebell Code has none. Add it under Claude Code in Settings → Agents & models, or set Claude Code to Sign in.");
+    await expect(rowSaid(claude)).toHaveText("Claude Code is set to run on the Anthropic API key, and Trebell Code has none. Paste it below, or choose Sign in.");
     await toNewTask(page);
     await expectReady(page,"claude",false);
     // A key saved on its row makes it ready, and removed there, not ready again.

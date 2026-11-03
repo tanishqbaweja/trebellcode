@@ -521,8 +521,8 @@ for(const [mode,width] of [["dark",1600],["dark",1280],["light",1280],["dark",90
       const name=row.locator(".agent-open>div>strong"),meta=row.locator(".agent-open>div>small").first();
       await expect(name).toHaveAttribute("title",LONG_AGENT);
       expect(await name.evaluate(el=>{const s=getComputedStyle(el);return Math.round(el.getBoundingClientRect().height/(parseFloat(s.lineHeight)||parseFloat(s.fontSize)*1.21))}),"the long name wraps onto a second line").toBe(2);
-      // The meta line ends with the parent thread, which used to be cut away.
-      await expect(meta).toContainText("parent fleet-pa");
+      // The meta line shows whole, and names no thread by its id: the thread the task came from is named only when it is listed.
+      await expect(meta).not.toContainText("fleet-pa");
       expect(await meta.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1),"the meta line shows whole").toBe(true);
     }finally{await fixture.close()}
   });

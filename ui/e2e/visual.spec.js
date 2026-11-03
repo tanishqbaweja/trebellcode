@@ -2655,9 +2655,9 @@ test("model delegation tool starts a bounded child and surfaces it in Agents",as
     await expect(agents).toContainText("Audit the parser edge cases");
     await expect(agents).toContainText("shared");
     await expect(agents).toContainText("Owns · src/parser.js, tests/parser.test.js");
-    await expect(agents).toContainText("The model can also invoke Trebell delegation");
+    await expect(agents).toContainText("The agent can also start helper tasks itself when work can run in parallel.");
     await agents.getByRole("button",{name:"Delegate",exact:true}).click();
-    await expect(agents.getByLabel("Delegated task")).toBeVisible();
+    await expect(agents.getByLabel("Helper task",{exact:true})).toBeVisible();
     await expect(agents.getByLabel("Delegation permissions")).toHaveValue("supervised");
     await expect(agents.getByLabel("Delegation isolation")).toHaveValue("inherit");
     const metrics=await agents.evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth}));expect(metrics.scroll).toBeLessThanOrEqual(metrics.client+1);
@@ -2667,10 +2667,10 @@ test("model delegation tool starts a bounded child and surfaces it in Agents",as
     await expect.poll(()=>agents.locator(".delegate-card").evaluate(node=>getComputedStyle(node).backgroundColor)).toBe("rgb(255, 255, 255)");
     await page.screenshot({animations:"disabled",path:auditDir+"delegation-child-agent-light-1280x800.png",fullPage:true});
     await page.evaluate(()=>{document.documentElement.dataset.mode="dark"});
-    await agents.getByLabel("Delegated task").fill("Run the manual smoke audit");
+    await agents.getByLabel("Helper task",{exact:true}).fill("Run the manual smoke audit");
     await agents.getByLabel("Delegation permissions").selectOption("workspace-write");
     await agents.getByLabel("Delegation isolation").selectOption("inherit");
-    await agents.getByRole("button",{name:"Start child task",exact:true}).click();
+    await agents.getByRole("button",{name:"Start helper task",exact:true}).click();
     await expect.poll(()=>delegationRequests.length).toBe(2);
     expect(delegationRequests[1].task).toBe("Run the manual smoke audit");expect(delegationRequests[1].permissions).toBe("workspace-write");expect(delegationRequests[1].isolation).toBe("inherit");
     await expect(agents.getByRole("button",{name:"Delegate",exact:true})).toBeVisible();

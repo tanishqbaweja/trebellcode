@@ -375,7 +375,7 @@ desktopSnapshot=await mainPage.evaluate(()=>window.trebellDesktop.captureScreen(
     const agentsControl=mainPage.getByRole("button",{name:"Agents",exact:true});
     if(await agentsControl.count())await openUtility("Agents","11-agents",async()=>{
       const panel=mainPage.getByTestId("right-panel");
-      await panel.getByText("Delegated agents",{exact:true}).waitFor({state:"visible",timeout:15000});
+      await panel.getByText("Helper tasks",{exact:true}).waitFor({state:"visible",timeout:15000});
       await panel.getByText("Loading panel…",{exact:true}).waitFor({state:"hidden",timeout:15000});
     });
     const toolsControl=mainPage.getByRole("button",{name:"Tools",exact:true});
