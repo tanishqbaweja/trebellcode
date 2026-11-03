@@ -1469,8 +1469,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const repoIo=remoteIo?createRemoteContextIo({environments,environmentId,root:runtimeCwd}):null;
       claudeMcpServers.trebell_repository=await createClaudeRepositoryMcp({contextEngine,root:runtimeCwd,io:repoIo,knowledgeService:repositoryKnowledge,environmentId,version});
     }
+    // A Claude Code thread on this machine reads the files its earlier messages carried, and their extracted text, at every access level
+    // as it reads a new message's (ClaudeAgentSession.addThread), also in a session that starts after a restart, a reopen or a fork. A
+    // thread in a remote environment keeps its attachments on that host, inside its workspace.
+    const claudeSession=()=>{
+      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
+      if(!remoteIo)session.addThread(threadStore.get(thread.id)||thread,{home:documentHome});
+      return session;
+    };
     const create=()=>instance.kind==="claude"
-      ?new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})})
+      ?claudeSession()
       :instance.kind==="opencode"
       ?(remoteIo
         ?new AcpAgentSession({...common,runtime:"opencode",command:runtimeManager.executable(instance),args:["acp"],spawnProcess,remoteIo,version,onElicitation:request=>context.elicitation(thread,request),mcpServers:acpMcpServers})
@@ -1615,6 +1623,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }finally{nativeQueueStarting.delete(id)}
   }
 
+  // The messages steered into a stopped turn that its harness never took in (a Claude Code turn's notTaken: Stop came while they waited
+  // in its queue behind a command): each one's item says so, kept and after a reload, and the window is told (item/notSent), which
+  // gives the message back to send again.
+  function markNotTaken(thread,turn,notTaken){
+    const label=runtimeHarnessLabel(thread.runtime),stored=threadStore.get(thread.id)?.turns?.find(entry=>entry.id===turn.id);
+    for(const {messageId} of Array.isArray(notTaken)?notTaken:[]){
+      const itemId=`steer-${messageId}`,item=stored?.items?.find(entry=>entry.id===itemId);if(!item)continue;
+      const notSent=`Not sent: ${label} had not taken this message in when the turn was stopped.`;
+      threadStore.addItem(thread.id,turn.id,{...item,notSent});
+      emit("item/notSent",{threadId:thread.id,turnId:turn.id,itemId,notSent});
+    }
+  }
   // resend: what sends the turn once more when the harness turned out not to have the conversation (claudeLostSessionResend);
   // that second send settles without one. generation: the relay's sessions the turn began in (a close or reset ends them).
   function settlePrompt({thread,turn,session,promptPromise,model=null,context=null,resend=null,generation=sessionGeneration}){
@@ -1635,6 +1655,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const providerUserMessageId=result?.userMessageId||null;
       if(providerMessageId||providerUserMessageId)threadStore.updateTurn(thread.id,turn.id,{...(providerMessageId?{providerMessageId}:{}),...(providerUserMessageId?{providerUserMessageId}:{})});
       keepReply(session.__assistant);
+      if(result?.stopReason==="cancelled")markNotTaken(thread,turn,result.notTaken);
       const status=result?.stopReason==="cancelled"?"cancelled":result?.stopReason==="refusal"?"failed":"completed";const completed=finishTurn(thread.id,turn.id,{status,error:status==="failed"?{message:"Agent refused the turn"}:null});
       emit("turn/completed",{threadId:thread.id,turn:completed});emit("thread/status/changed",{threadId:thread.id,status:threadMetadata(thread.id)?.status||{type:"idle"}});
       if(status==="completed"&&thread.runtime==="native")queueMicrotask(()=>void autoStartNextNativeQueue(thread.id,context));
@@ -2498,10 +2519,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // starts with one of Muse's own commands, which runs only as a message of its own (MuseAgentSession.commandSteerRefusal).
         const profile=agentPermissionProfilePatch(params).permissionProfile,museRefusal=session instanceof MuseAgentSession?session.modeRefusal(profile)||session.commandSteerRefusal(params.input):null;
         if(museRefusal)throw Object.assign(new Error(museRefusal),{code:MESSAGE_NOT_SENT,rpcData:{queued:session.modeRefusal(profile,{queued:true})||session.commandSteerRefusal(params.input,{queued:true})}});
-        const text=textOfInput(params.input||[]),result=await session.steer(await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}));
-        const item={type:"userMessage",id:`steer-${randomUUID()}`,clientId:null,content:[{type:"text",text:redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env})},...fileInputs(params.input)]};
+        // The message goes under the id its item keeps, which a stopped Claude Code turn names it by when Claude Code never took it in.
+        const messageId=randomUUID(),text=textOfInput(params.input||[]),result=await session.steer(await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}),{messageId});
+        const item={type:"userMessage",id:`steer-${messageId}`,clientId:null,content:[{type:"text",text:redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env})},...fileInputs(params.input)]};
         threadStore.addItem(thread.id,activeTurn.id,item);emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:Date.now()});
-        return {turnId:activeTurn.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
+        return {turnId:activeTurn.id,itemId:item.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
       }
       if(thread.runtime!=="native")throw Object.assign(new Error(`${thread.runtime||runtime} does not expose in-flight steering through ACP`),{code:-32601});
       const activeTurn=[...(thread.turns||[])].reverse().find(turn=>["inProgress","running","starting"].includes(turn?.status));if(!activeTurn)throw new Error("Trebell Native has no active turn to steer.");

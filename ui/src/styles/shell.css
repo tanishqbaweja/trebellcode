@@ -289,6 +289,7 @@ html[data-theme] .app-shell,.app-shell{background:var(--bg0)}
 .conversation-column .user-bubble .user-attachments>span{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:24px;margin:0;padding:0 8px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--bg2);color:var(--tx1);font-size:11px;text-align:left}
 .conversation-column .user-bubble .user-attachments svg{flex:none;color:var(--tx3)}
 .conversation-column .user-bubble .user-attachments bdi{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.conversation-column .user-bubble .user-not-sent{display:block;margin-top:6px;color:var(--tx2);font-size:11.5px}
 .conversation-column .user-bubble .message-action{display:block;margin:6px 0 0 auto;padding:0;border:0;background:none;color:var(--tx3);font-size:11px}
 .conversation-column .user-bubble .message-action:hover{color:var(--ac);text-decoration:none}
 
@@ -635,7 +636,7 @@ html[data-theme] .app-shell,.app-shell{background:var(--bg0)}
 .composer-wrap .slash-menu button:hover{background:var(--bg3)}
 .composer-wrap .slash-menu button.active{background:var(--acsoft);color:var(--tx0)}
 .composer-wrap .slash-menu strong{color:var(--ac);font:500 11.5px var(--mono)}
-.composer-wrap .slash-menu span{color:var(--tx2);font-size:11.5px}
+.composer-wrap .slash-menu span{overflow:hidden;color:var(--tx2);font-size:11.5px;white-space:nowrap;text-overflow:ellipsis}
 .composer-wrap .file-mention-menu{padding:6px}
 .composer-wrap .file-mention-menu button{border-radius:8px;background:transparent;color:var(--tx1)}
 .composer-wrap .file-mention-menu button:is(:hover,.active){background:var(--acsoft);color:var(--tx0)}

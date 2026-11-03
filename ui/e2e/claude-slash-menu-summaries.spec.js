@@ -47,8 +47,11 @@ test("Claude Code's / menu leaves out its internal commands and shows each comma
     await composer.click();await page.keyboard.type("/");
     const row=name=>menu.locator("button").filter({has:page.locator("strong",{hasText:new RegExp(`^/${name}$`)})});
     await expect(row("dataviz")).toBeVisible({timeout:15_000});
-    await expect(row("dataviz").locator("span")).toHaveText("Use this skill whenever you are…");
-    await expect(row("security-review").locator("span")).toHaveText("Complete a security review of the…");
+    // Re-pinned: the whole description, clamped to the one line its row holds, and whole where the pointer rests (its title).
+    await expect(row("dataviz").locator("span")).toHaveText(DATAVIZ);
+    await expect(row("dataviz").locator("span")).toHaveAttribute("title",DATAVIZ);
+    await expect(row("security-review").locator("span")).toHaveAttribute("title","Complete a security review of the pending changes on the current branch");
+    expect(await row("dataviz").locator("span").evaluate(node=>node.scrollWidth>node.clientWidth&&getComputedStyle(node).textOverflow==="ellipsis"),"cut with an ellipsis").toBe(true);
     await expect(row("__remote-workflow"),"Claude Code's internal command is not offered").toHaveCount(0);
     await expect(row("workflow-launch-exec"),"a command for server-launched sessions only is not offered").toHaveCount(0);
     // The summary takes one line: /dataviz's row is as tall as Trebell's own one-line "/new Start a new thread" (a long command name

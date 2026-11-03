@@ -612,7 +612,7 @@ const ConversationMessageRow=memo(function ConversationMessageRow({message,activ
   if(message.role==="reasoning")return <ReasoningRow id={message.id} messageId={message.id} text={message.text}/>;
   if(message.role==="handoff")return <SessionHandoffRow message={message}/>;
   // A message sent with files names them under its text, as the composer's chips did.
-  if(message.role==="user")return <div className={"user-row"+(activeFind?" find-active":"")} data-message-id={message.id}><div className="user-bubble"><p>{message.text}</p>{message.attachments?.length>0&&<div className="user-attachments">{message.attachments.map(path=><span key={path} title={attachmentDisplayName(path)}><Paperclip size={11}/><bdi>{attachmentDisplayName(path)}</bdi></span>)}</div>}{allowRevert&&message.turnId&&<button className="message-action" onClick={()=>onEditFromHere(message)}>Edit from here</button>}</div></div>;
+  if(message.role==="user")return <div className={"user-row"+(activeFind?" find-active":"")} data-message-id={message.id}><div className="user-bubble"><p>{message.text}</p>{message.attachments?.length>0&&<div className="user-attachments">{message.attachments.map(path=><span key={path} title={attachmentDisplayName(path)}><Paperclip size={11}/><bdi>{attachmentDisplayName(path)}</bdi></span>)}</div>}{message.notSent&&<small className="user-not-sent">{message.notSent}</small>}{allowRevert&&message.turnId&&<button className="message-action" onClick={()=>onEditFromHere(message)}>Edit from here</button>}</div></div>;
   return <div className={"history-assistant"+(activeFind?" find-active":"")} data-message-id={message.id}><div className="agent-star small"><Sparkles size={12}/></div><div className="history-assistant-body">{heading&&<div className="assistant-heading" data-testid="assistant-heading">{heading}</div>}{parsed?.text&&<div className="assistant-message-text chat-markdown" data-cite-reply={message.id}><ChatMarkdown text={parsed.text}/></div>}{(parsed?.visualizations||[]).map((visualization,index)=><InlineVisualization key={(visualization.path||visualization.file)+":"+index} visualization={visualization} src={visualizationUrl(visualization,{projectPath,environmentId,threadId})}/>)}{outcomeLabel&&<TurnOutcomePill label={outcomeLabel} tone={outcomeTone}/>}{outcomeMessage&&<p className={"turn-outcome-message tone-"+outcomeTone}>{outcomeMessage}</p>}</div></div>;
 },sameConversationMessageRowProps);
 // How a turn that failed, was stopped or completed before any reply ended (turn-outcome.js turnTrailers), where its reply would
@@ -1238,7 +1238,7 @@ const Composer=memo(function Composer({prompt,setPrompt,onPromptEdit,alert=null,
         either menu or an entry of it a stop of Tab's (Chrome makes a menu that scrolls one once its entries are not): the draft drives
         the menus (the arrow keys, Enter, Tab), and Shift+Tab from it went through the entries, where Enter and Space did nothing,
         before it left the composer. */}
-    {slashMenuOpen&&<div className="slash-menu" ref={slashMenuRef} tabIndex={-1} onMouseDown={e=>e.preventDefault()}>{slashItems.map(([cmd,desc],index)=><button key={cmd} type="button" tabIndex={-1} className={index===slashActive?"active":undefined} onMouseDown={e=>{e.preventDefault();ignorePressRest(!e.detail);chooseSlash(cmd)}}><strong>{cmd}</strong><span>{desc}</span></button>)}</div>}
+    {slashMenuOpen&&<div className="slash-menu" ref={slashMenuRef} tabIndex={-1} onMouseDown={e=>e.preventDefault()}>{slashItems.map(([cmd,desc],index)=><button key={cmd} type="button" tabIndex={-1} className={index===slashActive?"active":undefined} onMouseDown={e=>{e.preventDefault();ignorePressRest(!e.detail);chooseSlash(cmd)}}><strong>{cmd}</strong><span title={desc||undefined}>{desc}</span></button>)}</div>}
     {/* A file in the @ menu takes only a press of its own, and its buttons only say they are off while the file picked imports
         (aria-disabled), so the keyboard stays in the composer: the second click of a double click, on a button turned off or on what
         is under the menu once the file is in, took the keyboard out of it, and what was typed on went nowhere. */}
@@ -3458,6 +3458,9 @@ export default function App(){
         if(full.length>(commandOutputRef.current.get(commandId)||"").length){commandOutputRef.current.set(commandId,full);activityTimelineRef.current?.setCommandOutput(commandId,full)}
       }
     }
+    // A message steered in that its harness had not taken in when Stop came (the relay's item/notSent): its row says it was not sent,
+    // and it is back in the composer with its files, to send again.
+    else if(message.method==="item/notSent"){if(isCurrent){const sent=messages.find(m=>m.id===p.itemId);setMessages(prev=>prev.map(m=>m.id===p.itemId?{...m,notSent:p.notSent}:m));if(sent)restoreSentDraft(sent)}}
     else if(message.method==="item/completed"&&p.item){
       let streamedCommandOutput="";
       if(isCurrent&&(p.item.type==="commandExecution"||p.item.type==="reasoning")){
@@ -4563,7 +4566,7 @@ export default function App(){
     // for it (-31000: Muse Code writes its report on a host of another mode) says beside the composer that it was not sent.
     if(running&&activeThread?.id){
       const draft={text,attachments:[...attachments],contextChips:[...contextChips],model};setPromptHistoryIndex(-1);setAttachments([]);setContextChips([]);
-      if(runtimeCapabilities.steering&&settings.followUpMode==="steer"&&rpc&&activeThread&&activeTurnId){try{await validateAttachmentPaths(draft.attachments);await rpc.request("turn/steer",{threadId:activeThread.id,expectedTurnId:activeTurnId,input:inputsFor(draft.text,draft.attachments),...harnessThreadOptions(agentRuntime,{permissionMode})});followConversationEnd();setMessages(prev=>[...prev,{id:"steer-"+Date.now(),role:"user",text:draft.text,attachments:draft.attachments,turnId:activeTurnId}])}catch(error){restoreSentDraft(draft);if(dropGoneAttachments(error))return;if(error?.rpcCode===-31000)setComposerAlert({kind:"send",text:"Not sent: "+sentenceText(error.message)+" Your draft is kept."});else errorRow("steer-error","Could not steer the agent: "+(error.message||String(error)))}return}
+      if(runtimeCapabilities.steering&&settings.followUpMode==="steer"&&rpc&&activeThread&&activeTurnId){try{await validateAttachmentPaths(draft.attachments);const sent=await rpc.request("turn/steer",{threadId:activeThread.id,expectedTurnId:activeTurnId,input:inputsFor(draft.text,draft.attachments),...harnessThreadOptions(agentRuntime,{permissionMode})});followConversationEnd();setMessages(prev=>[...prev,{id:sent?.itemId||"steer-"+Date.now(),role:"user",text:draft.text,attachments:draft.attachments,turnId:activeTurnId}])}catch(error){restoreSentDraft(draft);if(dropGoneAttachments(error))return;if(error?.rpcCode===-31000)setComposerAlert({kind:"send",text:"Not sent: "+sentenceText(error.message)+" Your draft is kept."});else errorRow("steer-error","Could not steer the agent: "+(error.message||String(error)))}return}
       if(runtimeCapabilities.nativeQueue&&rpc&&activeThread&&queueMode!=="local"){
         try{
           if(await saveNativeQueuedFollowup(draft.text,draft.attachments,draft.contextChips))return;

@@ -19,7 +19,8 @@ function userHistoryMessage(item,turnId,checkpointByTurn,goalObjective){
   const {text,paths}=splitCodexAttachmentText(messageText(item).trim());
   for(const entry of Array.isArray(item.content)?item.content:[])if(FILE_INPUTS.has(entry?.type)&&entry.path&&!String(entry.path).includes("://"))paths.push(String(entry.path));
   const attachments=[...new Set(paths)],shown=codexMessageAsTyped(text.trim(),[checkpointByTurn?.[turnId]?.label,goalObjective]);
-  return shown||attachments.length?{id:item.id,role:"user",text:shown,turnId,checkpointId:checkpointByTurn[turnId]?.id||null,...(attachments.length?{attachments}:{})}:null;
+  // notSent: why a message steered in never reached the harness (the relay's words), which its row says.
+  return shown||attachments.length?{id:item.id,role:"user",text:shown,turnId,checkpointId:checkpointByTurn[turnId]?.id||null,...(attachments.length?{attachments}:{}),...(item.notSent?{notSent:String(item.notSent)}:{})}:null;
 }
 
 // The row a turn keeps when a fresh session took over a conversation its harness had lost (the relay's sessionHandoff item):
