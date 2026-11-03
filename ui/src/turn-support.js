@@ -375,7 +375,9 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
   try{
     const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch}});
     const worktree=response.result?.worktree||path;
-    await touchProject(worktree,undefined,{owns});
+    // The worktree is this send's own workspace: what the person picked in the composer for it (since any time) stays when its
+    // project opens, which put its project's default access level back after the send, for the turns after it.
+    await touchProject(worktree,undefined,{owns,since:-Infinity});
     const setup=response.result?.setup||null;
     if(setup?.session?.id){
       card({
