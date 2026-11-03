@@ -135,6 +135,36 @@ test("New task pressed again while an earlier new task's thread is still being m
   }finally{await harness.close()}
 });
 
+// The earlier new task's thread/start refused once New task was pressed again: its text comes back into the composer shown, before
+// what was typed there, saying it was not sent and why (it came back with no word, as if part of the next task).
+test("an earlier new task refused after New task was pressed again comes back in the composer saying it was not sent",async({page})=>{
+  test.setTimeout(90_000);
+  const harness=await startRelayHarness();
+  try{
+    await relayApp(page,harness);
+    const held=gate();let starts=0;
+    await page.routeWebSocket(harness.wsUrl,ws=>{
+      const server=ws.connectToServer();
+      ws.onMessage(async message=>{
+        let parsed=null;try{parsed=JSON.parse(String(message))}catch{}
+        if(parsed?.method==="thread/start"&&++starts===1){await held.promise;ws.send(JSON.stringify({jsonrpc:"2.0",id:parsed.id,error:{code:-32000,message:"The harness could not make the thread"}}));return}
+        server.send(message);
+      });
+    });
+    await page.setViewportSize({width:1280,height:800});await page.goto("/");
+    await nav(page,"New task").click();
+    const composer=page.getByTestId("composer");
+    await composer.click();await composer.fill("First task: list the files");await page.keyboard.press("Enter");
+    await expect.poll(()=>starts).toBe(1);
+    await nav(page,"New task").click();
+    await composer.click();await composer.fill("Second task: count the files");
+    held.open();
+    await expect(page.getByTestId("composer-alert")).toHaveText("Not sent: The harness could not make the thread. Your draft is kept.",{timeout:15_000});
+    await expect(composer).toHaveValue("First task: list the files\n\nSecond task: count the files");
+    await shoot(page,"nan-a1-f-2-earlier-task-refused");
+  }finally{await harness.close()}
+});
+
 // Claude Code's model list as its initialize answer gives it on an API key (the tour's words): each model with its own description.
 const DESCRIBED=[
   {id:"default",name:"Default (recommended)",description:"Use the default model (currently Opus 5.5) · $4/$20 per Mtok"},
@@ -265,31 +295,108 @@ test("at phone width the sidebar covers the page while it is open and closes aft
   }finally{await harness.close()}
 });
 
-test("New task from a thread in a worktree Trebell made for a task starts on the project the worktree was made from",async({page})=>{
+// A relay window whose sidebar has a thread in each folder given (trees: {thread, name, path, managedWorktree}), each folder's project
+// answering for it; the project the worktrees were made from (the harness's repo) answers after delay.root ms when that is set.
+async function worktreeWindow(page,harness,trees){
+  const base={id:"relay-history-project",name:"Relay History Project",path:harness.repo,environmentId:null,effectiveSettings:{}},records=[base],cwds={},delay={root:0};
+  for(const [index,tree] of trees.entries()){
+    await mkdir(tree.path,{recursive:true});
+    const thread=harness.threadStore.create({runtime:"native",cwd:tree.path,providerSessionId:"tree-"+index,model:"gpt-5.6",name:tree.thread,preview:tree.thread,providerMeta:{runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:"auto",projectless:false,environmentId:null}});
+    const turn=harness.threadStore.addTurn(thread.id,{inputText:"Work here",items:[{type:"agentMessage",id:"tree-reply-"+index,text:tree.thread+" replied."}]});harness.threadStore.finishTurn(thread.id,turn.id,{status:"completed"});
+    harness.threads.push(thread);cwds[thread.id]=tree.path;
+    records.push({id:"tree-project-"+index,name:tree.name,path:tree.path,environmentId:null,effectiveSettings:{},...(tree.managedWorktree?{managedWorktree:tree.managedWorktree}:{})});
+  }
+  await relayApp(page,harness);
+  await page.route(/\/api\/projects(?:\?.*)?$/,async route=>{
+    if(route.request().method()!=="POST")return json(route,{projects:records});
+    const body=route.request().postDataJSON()||{},record=records.find(item=>item.path===String(body.path))||base;
+    if(record===base&&delay.root)await new Promise(resolve=>setTimeout(resolve,delay.root));
+    return json(route,{project:record});
+  });
+  await page.route(/\/api\/thread-meta(?:\?.*)?$/,route=>{
+    const id=new URL(route.request().url()).searchParams.get("threadId");
+    return json(route,{projectless:false,environmentId:null,cwd:cwds[id]||harness.repo,runtime:"native",runtimeInstanceId:"native-default"});
+  });
+  await page.setViewportSize({width:1280,height:800});await page.goto("/");
+  return delay;
+}
+const taskTree=harness=>({thread:"Fan-out child",name:"repo-trebell-claude-haiku-5-5-mvzkia1",path:harness.repo+"-trebell-claude-haiku-5-5-mvzkia1",managedWorktree:{root:harness.repo,branch:"trebell/claude-haiku-5-5-mvzkia1",baseBranch:"main",createdAt:Date.now(),cleanedAt:null,task:true}});
+const openTreeThread=async(page,name)=>{await page.locator(".thread-row .thread-main").filter({hasText:name}).click();await expect(page.getByText(name+" replied.",{exact:true})).toBeVisible()};
+
+test("New task from a thread in a worktree Trebell made for a task starts on the project the worktree was made from, its folder at once",async({page})=>{
+  test.setTimeout(90_000);
+  const harness=await startRelayHarness({replies:[{text:"Counted in the project."}]});
+  try{
+    const tree=taskTree(harness),starts=[];
+    await page.routeWebSocket(harness.wsUrl,ws=>{const server=ws.connectToServer();ws.onMessage(message=>{try{const parsed=JSON.parse(String(message));if(parsed?.method==="thread/start")starts.push(parsed.params||{})}catch{}server.send(message)})});
+    const delay=await worktreeWindow(page,harness,[tree]);
+    await openTreeThread(page,"Fan-out child");
+    await expect(crumb(page)).toContainText(tree.name);
+    // The project answers 3 s after New task asks for it; a task sent before that runs in the project's folder.
+    delay.root=3000;
+    await nav(page,"New task").click();
+    await expect(crumb(page),"New task names the project's folder at once").not.toContainText("trebell",{timeout:1500});
+    const composer=page.getByTestId("composer");await composer.click();await composer.fill("Count the files");await page.keyboard.press("Enter");
+    await expect.poll(()=>starts.length,{timeout:15_000}).toBe(1);
+    expect(starts[0].cwd,"the task sent before the project answered runs in the project, not in the worktree").toBe(harness.repo);
+    await expect(page.getByText("Counted in the project.",{exact:true})).toBeVisible({timeout:30_000});
+    await expect(crumb(page),"its thread is on the project once the project answers").toContainText("Relay History Project",{timeout:10_000});
+    await nav(page,"New task").click();
+    await expect(crumb(page)).toContainText("Relay History Project");
+    await shoot(page,"nan-a1-f-4-new-task-on-the-project");
+  }finally{await harness.close()}
+});
+
+test("the project New task asks for, answering late, leaves alone a thread opened meanwhile",async({page})=>{
   test.setTimeout(90_000);
   const harness=await startRelayHarness();
   try{
-    const worktree=harness.repo+"-trebell-claude-haiku-5-5-mvzkia1";await mkdir(worktree,{recursive:true});
-    const thread=harness.threadStore.create({runtime:"native",cwd:worktree,providerSessionId:"fanout-child",model:"gpt-5.6",name:"Fan-out child",preview:"Fan-out child",providerMeta:{runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:"auto",projectless:false,environmentId:null}});
-    const turn=harness.threadStore.addTurn(thread.id,{inputText:"Fix the parser",items:[{type:"agentMessage",id:"fanout-reply",text:"Fixed in the worktree."}]});harness.threadStore.finishTurn(thread.id,turn.id,{status:"completed"});
-    harness.threads.push(thread);
-    await relayApp(page,harness);
-    const base={id:"relay-history-project",name:"Relay History Project",path:harness.repo,environmentId:null,effectiveSettings:{}};
-    const made={id:"fanout-worktree",name:"repo-trebell-claude-haiku-5-5-mvzkia1",path:worktree,environmentId:null,effectiveSettings:{},managedWorktree:{root:harness.repo,branch:"trebell/claude-haiku-5-5-mvzkia1",baseBranch:"main",createdAt:Date.now(),cleanedAt:null}};
-    await page.route(/\/api\/projects(?:\?.*)?$/,route=>{
-      if(route.request().method()!=="POST")return json(route,{projects:[base,made]});
-      const body=route.request().postDataJSON()||{};return json(route,{project:String(body.path)===worktree?made:base});
-    });
-    await page.route(/\/api\/thread-meta(?:\?.*)?$/,route=>{
-      const id=new URL(route.request().url()).searchParams.get("threadId");
-      return json(route,{projectless:false,environmentId:null,cwd:id===thread.id?worktree:harness.repo,runtime:"native",runtimeInstanceId:"native-default"});
-    });
-    await page.setViewportSize({width:1280,height:800});await page.goto("/");
-    await page.locator(".thread-row .thread-main").filter({hasText:"Fan-out child"}).click();
-    await expect(page.getByText("Fixed in the worktree.",{exact:true})).toBeVisible();
-    await expect(crumb(page)).toContainText("repo-trebell-claude-haiku-5-5-mvzkia1");
+    const other={thread:"Other project thread",name:"Other Project",path:harness.repo+"-other"};
+    const delay=await worktreeWindow(page,harness,[taskTree(harness),other]);
+    await openTreeThread(page,"Fan-out child");
+    delay.root=2500;
     await nav(page,"New task").click();
-    await expect(crumb(page),"New task starts on the project").toContainText("Relay History Project");
-    await shoot(page,"nan-a1-f-4-new-task-on-the-project");
+    await openTreeThread(page,"Other project thread");
+    await expect(crumb(page)).toContainText("Other Project");
+    await page.waitForTimeout(3500);
+    await expect(crumb(page),"the late answer does not replace the thread's project").toContainText("Other Project");
+  }finally{await harness.close()}
+});
+
+test("New task from a thread in a worktree the person made in Source Control, or opened from Projects, stays in that worktree",async({page})=>{
+  test.setTimeout(90_000);
+  const harness=await startRelayHarness();
+  try{
+    const tree=taskTree(harness),own={thread:"Feature thread",name:"repo-feature-x",path:harness.repo+"-feature-x",managedWorktree:{root:harness.repo,branch:"feature-x",baseBranch:"main",createdAt:Date.now(),cleanedAt:null}};
+    await worktreeWindow(page,harness,[tree,own]);
+    // Made with Source Control's Add worktree (no task's mark): New task stays in it.
+    await openTreeThread(page,"Feature thread");
+    await expect(crumb(page)).toContainText("repo-feature-x");
+    await nav(page,"New task").click();await page.waitForTimeout(800);
+    await expect(crumb(page),"New task stays in the worktree the person made").toContainText("repo-feature-x");
+    await shoot(page,"nan-a1-f-4-new-task-stays-in-the-persons-worktree");
+    // A task's worktree the person opened from Projects as their project: New task from its thread stays in it too.
+    await nav(page,"Projects").click();
+    await page.locator(".project-open").filter({hasText:tree.name}).first().click();
+    await openTreeThread(page,"Fan-out child");
+    await nav(page,"New task").click();await page.waitForTimeout(800);
+    await expect(crumb(page),"New task stays in the worktree opened as the project").toContainText(tree.name);
+  }finally{await harness.close()}
+});
+
+test("a sidebar the person collapsed in a wide window stays collapsed after a move in a phone-width window and widening again",async({page})=>{
+  test.setTimeout(90_000);
+  const harness=await startRelayHarness();
+  try{
+    await relayApp(page,harness);
+    await page.setViewportSize({width:1280,height:800});await page.goto("/");
+    const shell=page.locator(".app-shell");
+    await expect(page.getByTestId("composer")).toBeVisible();
+    await expect(shell).not.toHaveClass(/sidebar-collapsed/);
+    await page.keyboard.press("Control+b");await expect(shell).toHaveClass(/sidebar-collapsed/);
+    await page.setViewportSize({width:390,height:800});
+    await page.keyboard.press("Control+n");await page.waitForTimeout(400);
+    await page.setViewportSize({width:1280,height:800});await page.waitForTimeout(400);
+    await expect(shell,"the person's collapse stays").toHaveClass(/sidebar-collapsed/);
   }finally{await harness.close()}
 });
