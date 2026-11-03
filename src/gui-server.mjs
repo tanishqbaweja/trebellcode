@@ -27,7 +27,7 @@ import { interactiveTerminalCommand } from "./terminal-command.mjs";
 import { startRemoteAppServer } from "./environment-app-server.mjs";
 import { DEFAULT_MODEL_PROVIDER, MODEL_PROVIDERS, ProviderManager, normalizeProviderId } from "./provider-manager.mjs";
 import { isRetiredProviderModel, removeRetiredProviderData } from "./legacy-provider-migration.mjs";
-import { modelContextWindowFromMetadata, modelContextWindowKey } from "./model-context-window.mjs";
+import { nativeContextWindows } from "./native-context-windows.mjs";
 import { withNormalizedModelCapabilities } from "./model-capabilities.mjs";
 import { withCustomModels } from "./custom-model-catalog.mjs";
 import { AgentRuntimeManager, normalizeAgentRuntime } from "./agent-runtime-manager.mjs";
@@ -671,20 +671,26 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   if(state.settings().agentRuntime!==selectedAgentRuntime) state.updateSettings({agentRuntime:selectedAgentRuntime,agentRuntimeInstanceId:`${selectedAgentRuntime}-default`});
   let selectedProvider=normalizeProviderId(state.settings().modelProvider);
   if(state.settings().modelProvider!==selectedProvider) state.updateSettings({modelProvider:selectedProvider});
-  const nativeModelContextWindows=new Map();
-  function rememberNativeModelContextWindows(catalog,{fallbackProvider=selectedProvider}={}){
-    for(const row of catalog?.metadata?.models||[]){
-      const size=modelContextWindowFromMetadata(row);if(!size)continue;
-      nativeModelContextWindows.set(modelContextWindowKey(row.provider||fallbackProvider,row.id),size);
-    }
-  }
-  async function resolveNativeModelContextWindow({provider,model}={}){
-    const providerId=normalizeProviderId(provider||selectedProvider),key=modelContextWindowKey(providerId,model);if(nativeModelContextWindows.has(key))return nativeModelContextWindows.get(key);
-    if(mock||!model)return null;
-    const result=await providers.models(providerId);rememberNativeModelContextWindows({metadata:{models:result.metadata||[]}}, {fallbackProvider:providerId});
-    return nativeModelContextWindows.get(key)||null;
-  }
+  // A model whose list names no window is not asked again before each of its turns (native-context-windows.mjs).
+  const nativeWindows=nativeContextWindows({models:provider=>mock?{metadata:[]}:providers.models(provider)});
+  function rememberNativeModelContextWindows(catalog,{fallbackProvider=selectedProvider}={}){nativeWindows.remember(catalog?.metadata?.models,fallbackProvider)}
+  function resolveNativeModelContextWindow({provider,model}={}){return nativeWindows.resolve({provider:normalizeProviderId(provider||selectedProvider),model})}
   const safeLogText=value=>boundDiagnosticText(redactSecretText(value,{environment:env}));
+  // What the harness relay says of the harnesses it runs (Claude Code, Trebell Native and the others), kept apart from the Codex
+  // app-server's output, which goes with its process.
+  const relayLog=[];
+  // Settings' runtime log for a harness other than Codex: what the relay said, and each failure its turns reported (the error words
+  // the conversation showed), by the harness's name, with a note of what the log holds and where the harness keeps its own record.
+  function runtimeLogFor(instance){
+    const kind=instance?.kind||"codex";if(kind==="codex")return {logs:[],note:null};
+    const name=agentRuntimes.definitions().find(item=>item.id===kind)?.name||kind;
+    const failures=eventJournal.list({runtime:kind,category:"runtime",limit:200}).filter(entry=>entry.name==="error"&&entry.data?.message)
+      .map(entry=>({at:entry.at,stream:name,text:safeLogText(String(entry.data.message).trim()+"\n")}));
+    const claudeHome=kind==="claude"?String(instance.homePath||env.CLAUDE_CONFIG_DIR||"").trim()||join(homedir(),".claude"):null;
+    const note=kind==="native"?"Trebell Native runs inside Trebell Code: its provider errors and failed turns show here, with Trebell Code's own messages."
+      :`${name}'s failed turns and Trebell Code's messages about it show here.${claudeHome?` Claude Code keeps its own record of each session in ${join(claudeHome,"projects")}.`:""}`;
+    return {logs:[...relayLog,...failures],note};
+  }
   function codexRuntimeProvider(threadId=null,meta=threadId?state.threadMeta(threadId):null){
     if(meta?.runtimeInstanceId)return meta.runtimeInstanceId;
     if(agentRuntimes.activeRuntime()==="codex")return agentRuntimes.activeInstance().id;
@@ -3436,14 +3442,15 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       catch(error){return json(res,404,{error:error.message});}
     }
     if(url.pathname==="/api/diagnostics"){
-      const cwd=url.searchParams.get("path")||process.cwd();
+      const cwd=url.searchParams.get("path")||process.cwd(),harnessLog=runtimeLogFor(agentRuntimes.activeInstance());
       return json(res,200,{
         version:TREBELL_VERSION,
         runtime:{provider:selectedProvider,providerReady:providerReady(),appServerReady:mock||await appServerReady(appServer,appPort),appServerExitCode:appServer?.child?.exitCode??null},
         state:{projects:state.projects(),settings:state.settings(),threadMeta:state.listThreadMeta()},
         git:await gitInfo(cwd).catch(error=>({error:error.message})),
         terminalSessions:mock?[]:terminals.list(),
-        logs:[...(appServer?.logs||[])].sort((a,b)=>a.at-b.at).slice(-100),
+        logs:[...(appServer?.logs||[]),...harnessLog.logs].sort((a,b)=>a.at-b.at).slice(-100),
+        logNote:harnessLog.note,
       });
     }
     if(url.pathname==="/api/stats") return json(res,200,statsSnapshot());
@@ -3735,7 +3742,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     nativeProviderTurn,
     nativeModelContextWindow:resolveNativeModelContextWindow,
     version:TREBELL_VERSION,
-      log:(message)=>appServer?.logs?.push({at:Date.now(),stream:"agent-relay",text:safeLogText(String(message)+"\n")}),
+      log:(message)=>{relayLog.push({at:Date.now(),stream:"Trebell Code",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},
     onThreadDeleted:thread=>thread?.cwd?worktreeCleanup.sweep({reason:"thread-delete",path:thread.cwd}):null,
     journal:eventJournal,
     checkpoints,
