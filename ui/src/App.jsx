@@ -4200,6 +4200,9 @@ export default function App(){
     const threadId=activeThreadRef.current?.id,seq=openSeqRef.current,wait=key+"@"+seq+"@"+threadId;
     return pressWaits[wait]||=(module?Promise.resolve(module):load()).then(loaded=>openSeqRef.current===seq&&activeThreadRef.current?.id===threadId?run(loaded):"left").finally(()=>delete pressWaits[wait]);
   }
+  // A row's Open button (TurnActivityCard: the threads a multi-model send started) opens its thread, by this render's openThread.
+  const openThreadRef=useRef(openThread);openThreadRef.current=openThread;
+  useEffect(()=>{const open=event=>runUserAction(()=>openThreadRef.current(event.detail),"Could not open thread");addEventListener("trebell:open-thread",open);return()=>removeEventListener("trebell:open-thread",open)},[]);
   function openLinkedThread(reference){return whenLoaded("link"+reference?.threadId,threadActions,loadThreadActions,actions=>actions.openLinkedThread({openThread,rpc,rpcStatus,setThreads,threads,updateThreadMeta},reference))}
   async function reloadActiveThread(){if(activeThread)await openThread(activeThread)}
   // A send's new worktree, and a background send's, are made by turn-support.js: a send's in New worktree mode only, a background

@@ -99,7 +99,8 @@ function PathTail({as:Tag="code",path,title=path,className=""}){
 // An expanded row shows what the step did, once each: a command's line (the one it ran, when the harness titled it with a
 // description) with its exit code, folder and duration, then its output; the file or folder a read whose output is its text read
 // (an OpenCode read, whose title, cut at its end in a narrow window, holds the path), then what it read; a change's files with what
-// happened to each and its diff, which a General chat or a folder without Git has no other place to show. The raw event is shown only
+// happened to each and its diff, which a General chat or a folder without Git has no other place to show; a thread a step started (a
+// multi-model send's) with a button that opens it (App's trebell:open-thread). The raw event is shown only
 // for a step that has none of those (an MCP call, for example), not as a third copy of the command under its output.
 function ActivityEventBody({event,onInspectChanges}){
   const raw=event.raw&&typeof event.raw==="object"?event.raw:null;
@@ -117,6 +118,7 @@ function ActivityEventBody({event,onInspectChanges}){
     {facts.length>0&&<div className="tool-event-facts" data-testid="tool-event-facts">{facts.map((fact,index)=><React.Fragment key={fact.key}>{index>0&&<i className="fact-sep" aria-hidden="true">·</i>}{fact.key==="cwd"?<PathTail as="span" className="fact-cwd" path={fact.label} title={fact.title}/>:<span className={"fact-"+fact.key+(fact.tone?" tone-"+fact.tone:"")} title={fact.title}>{fact.label}</span>}</React.Fragment>)}</div>}
     {readPath&&<div className="tool-event-change-head" data-testid="tool-event-path"><PathTail path={readPath}/></div>}
     {event.output&&<pre>{event.output}</pre>}
+    {raw?.openThreads?.map(item=><button key={item.thread.id} onClick={()=>dispatchEvent(new CustomEvent("trebell:open-thread",{detail:item.thread}))}>Open {item.label}</button>)}
     {changes?.length>0&&<div className="tool-event-changes" data-testid="tool-event-changes">{changes.map((change,index)=><div className="tool-event-change" key={change.path+":"+index}><div className="tool-event-change-head"><FileDiff size={12} aria-hidden="true"/><PathTail path={change.path||"Unnamed file"}/>{change.kind&&<em className={"change-kind kind-"+change.kind}>{change.kind}</em>}{change.movePath&&<><span className="change-move-to">to</span><PathTail path={change.movePath}/></>}</div>{change.lines.length>0&&<DiffBlock lines={change.lines}/>}</div>)}</div>}
     {turnDiff.length>0&&<DiffBlock lines={turnDiff}/>}
     {(changes||turnDiff.length>0)&&onInspectChanges&&<button onClick={onInspectChanges}><FileDiff size={12}/> Inspect changes</button>}

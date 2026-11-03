@@ -604,7 +604,7 @@ export async function sendModelFanout(deps,text){
   const launches=fanout.map(modelId=>startDetachedTurn(deps,draft.text,draft.attachments,modelId,{forceWorktree:true,basePath:draft.projectPath,focusPaths:repositoryFocusPaths(draft.attachments,draft.contextChips),checked:true}).then(result=>({ok:true,modelId,result})).catch(error=>({ok:false,modelId,error})));
   // What came of each launch is told once all have answered, by background-send-outcome.js, which loads then: should it not load,
   // the draft of a launch that failed goes back to the composer.
-  Promise.all(launches).then(results=>import("./background-send-outcome.js").then(({settleModelFanout})=>settleModelFanout({results,fanout,draft,saveFailureStash,restoreFailedDraft,desktopNotify,addEvents:added=>setEvents(prev=>[...prev,...added])}),error=>{if(results.some(item=>!item.ok))restoreFailedDraft(draft);showActionError(error,"Could not show how the multi-model run went")}));
+  Promise.all(launches).then(results=>import("./background-send-outcome.js").then(({settleModelFanout})=>settleModelFanout({results,fanout,draft,modelName:id=>deps.modelMeta?.[id]?.name||id,saveFailureStash,restoreFailedDraft,desktopNotify,addEvents:added=>setEvents(prev=>[...prev,...added])}),error=>{if(results.some(item=>!item.ok))restoreFailedDraft(draft);showActionError(error,"Could not show how the multi-model run went")}));
   return true;
 }
 // A send in the background (Ctrl+Enter from New task): true once it has launched, "kept" when one of its checks keeps the task, which
