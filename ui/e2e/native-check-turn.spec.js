@@ -108,7 +108,9 @@ test("a Supervised Native check waits for approval outside its time limit, ends 
     // and no second check turn starts for the same step.
     await expect(card.locator("summary em")).toHaveText("done",{timeout:10_000});await expect(stop).toHaveCount(0);
     const verified=page.locator(".tool-event.kind-verification").filter({has:page.getByText("Verified · low risk · 1 required check passed",{exact:true})});await expect(verified).toHaveCount(1,{timeout:10_000});await expect(verified.locator("summary em")).toHaveText("done");
-    // The turn the check followed no longer shows its plan waiting on it: its row reads verified too, and that the check came after it.
+    // The turn the check followed no longer shows its plan waiting on it: its row reads verified too, and that the check came after it
+    // (its card, closed once the check's card came, opened as a person opens it).
+    {const closed=page.locator('.activity-card-head[aria-expanded="false"]');for(let tries=0;tries<10&&await closed.count();tries++)await closed.first().click()}
     const settled=page.locator(".tool-event.kind-verification").filter({hasText:"Verified · low risk · 1 required check passed · checked after this turn"});await expect(settled).toHaveCount(1);await expect(settled.locator("summary em")).toHaveText("done");
     await expect(page.getByText("next: trying the changed behavior")).toHaveCount(0);
     await expect.poll(()=>readings.filter(item=>item.check).length,{timeout:10_000}).toBe(1);await page.waitForTimeout(1500);
@@ -128,6 +130,7 @@ test("a Supervised Native check waits for approval outside its time limit, ends 
     // Its card says the check was not allowed, as a warning, and its plan says checking stopped instead of naming a next check.
     const denied=page.locator(".tool-event.kind-verification").filter({hasText:"Automatic check · trying the changed behavior · not allowed"});await expect(denied).toHaveCount(1,{timeout:10_000});await expect(denied.locator("summary em")).toHaveText("warning");
     // The plan of the turn the check followed says so too, instead of naming the check that was not allowed as next.
+    {const closed=page.locator('.activity-card-head[aria-expanded="false"]');for(let tries=0;tries<10&&await closed.count();tries++)await closed.first().click()}
     const stoppedPlan=page.locator(".tool-event.kind-verification").filter({hasText:"Verification planned · low risk · 1 required check · checking stopped"});await expect(stoppedPlan).toHaveCount(2);for(const pill of await stoppedPlan.locator("summary em").allTextContents())expect(pill).toBe("incomplete");
     for(const plan of await stoppedPlan.all())await expect(plan).not.toContainText("next:");
     await stoppedPlan.last().scrollIntoViewIfNeeded();await shot("denied");

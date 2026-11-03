@@ -163,20 +163,24 @@ test("a turn's plan row reads verified once the check after it passes, and a che
     await expect.poll(()=>harness.continued.length).toBe(1);
     // The check turn runs on a card of its own and passes.
     turn("turn-check","node count-keys.js sample.env","Checked: the script counts 5 keys (exit 0).");
+    await expect(page.getByText("Verified · low risk · 2 required checks passed",{exact:true})).toBeVisible();
+    // The first turn's card, closed once the check's card came, is opened as a person opens it.
+    await page.locator('.activity-card-head[aria-expanded="false"]').first().click();
     const settled=page.locator(".tool-event",{hasText:"Verified · low risk · 2 required checks passed · checked after this turn"});
     await expect(settled).toHaveClass(/status-done/);await expect(settled.locator("summary em")).toHaveText("done");
     await expect(page.getByText("Verified · low risk · 2 required checks passed",{exact:true})).toHaveCount(1);
     await expect(page.getByText("next: trying the changed behavior")).toHaveCount(0);
     await expect(page.locator(".tool-event.kind-verification.status-incomplete")).toHaveCount(0);
     await settled.scrollIntoViewIfNeeded();
-    const html=page.locator("html");
-    for(const mode of ["dark","light"]){if(await html.getAttribute("data-mode")!==mode){await page.locator("[data-testid=appearance-toggle]:visible").first().click();await expect(html).toHaveAttribute("data-mode",mode)}await page.screenshot({animations:"disabled",path:auditDir+`turn-verification-settled-${mode}-1280x800.png`})}
+    // Both themes, by the page's mode alone (this fixture keeps no settings a theme button could save).
+    const shoot=async name=>{for(const mode of ["dark","light"]){await page.evaluate(value=>{document.documentElement.dataset.mode=value},mode);await page.screenshot({animations:"disabled",path:auditDir+`turn-verification-${name}-${mode}-1280x800.png`})}await page.evaluate(()=>{document.documentElement.dataset.mode="dark"})};
+    await shoot("settled");
     // A review of the changes, which no check turn takes, is named and left to the person, and no check turn starts for it.
     turn("turn-review","git diff --stat","Updated the notes.");
     const left=page.locator(".tool-event",{hasText:"Verification planned · low risk · 1 required check · left to you: reviewing the changes"});
     await expect(left).toBeVisible();await expect(page.getByText("one more check")).toHaveCount(0);
     await page.waitForTimeout(300);expect(harness.continued.length).toBe(1);
     await left.scrollIntoViewIfNeeded();
-    for(const mode of ["light","dark"]){if(await html.getAttribute("data-mode")!==mode){await page.locator("[data-testid=appearance-toggle]:visible").first().click();await expect(html).toHaveAttribute("data-mode",mode)}await page.screenshot({animations:"disabled",path:auditDir+`turn-verification-left-to-you-${mode}-1280x800.png`})}
+    await shoot("left-to-you");
   }finally{await harness.close()}
 });

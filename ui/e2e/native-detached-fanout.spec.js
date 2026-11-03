@@ -305,7 +305,7 @@ test("a multi-model run with a model that cannot start opens its rows to what fa
     const picker=page.getByTestId("model-picker");await picker.click();const menu=page.locator(".model-picker-menu");await expect(menu).toContainText("Shift-click to select multiple models");await menu.getByRole("button",{name:/Model B/}).click({modifiers:["Shift"]});await expect(picker).toContainText("2 models");
     const draft="Run this task with both Native models";
     await page.getByTestId("composer").fill(draft);await page.getByTestId("send").click();
-    const failedRow=page.locator(".tool-event").filter({hasText:"1/2 model runs failed"}),startedRow=page.locator(".tool-event").filter({hasText:"Started 1/2 model"});
+    const failedRow=page.locator(".tool-event").filter({hasText:"1/2 model runs failed"}),startedRow=page.locator(".tool-event").filter({hasText:"Started Model A in its own worktree"});
     await expect(failedRow.locator("summary")).toContainText("1/2 model runs failed · 1 failed draft was stashed for retry",{timeout:WORKTREES_MADE.timeout+5_000});
     expect(stashes.map(stash=>stash.text)).toEqual(["[model-b] "+draft]);
     // The error row opens to what failed for model B and where its draft went, by a click and from the keyboard.
@@ -314,10 +314,12 @@ test("a multi-model run with a model that cannot start opens its rows to what fa
     await expect(failedBody.locator("pre")).toHaveCount(1);expect(await failedBody.locator("pre").textContent()).toBe(detail);await expect(failedBody.locator(".tool-json")).toHaveCount(0);
     await failedRow.locator("summary").click();await expect(failedBody).toHaveCount(0);
     await failedRow.locator("summary").focus();await page.keyboard.press("Enter");await expect.poll(()=>failedBody.locator("pre").textContent()).toBe(detail);
-    // The started row names the model that runs and its thread.
+    // The started row names the model that runs, the worktree it runs in and that the picker stays on both models, with its thread's
+    // Open button, and no internal id.
     await startedRow.locator("summary").click();
     const thread=threadStore.list("native")[0];expect(thread?.id).toBeTruthy();
-    await expect(startedRow.locator(".tool-event-body pre")).toHaveText("Model: model-a · thread "+thread.id);await expect(startedRow.locator(".tool-json")).toHaveCount(0);
+    await expect(startedRow.locator(".tool-event-body pre")).toHaveText(`Model A runs in its own thread in the worktree ${worktrees[0]}.\nThe model picker stays on these 2 models, so a message you send from New task goes to each of them again.`);await expect(startedRow.locator(".tool-json")).toHaveCount(0);
+    await expect(startedRow.getByRole("button",{name:"Open Model A",exact:true})).toBeVisible();await expect(startedRow).not.toContainText(thread.id);
     for(const [mode,width] of [["dark",1280],["light",900]]){
       await page.evaluate(value=>{document.documentElement.dataset.mode=value},mode);await page.setViewportSize({width,height:800});
       const metrics=await page.locator(".chat-workspace").evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth}));expect(metrics.scroll).toBeLessThanOrEqual(metrics.client+1);
