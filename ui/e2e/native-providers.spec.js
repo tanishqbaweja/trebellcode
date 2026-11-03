@@ -17,6 +17,8 @@ const json=(route,value,status=200)=>route.fulfill({status,contentType:"applicat
 const PROVIDER_NAMES={openai:"OpenAI API",anthropic:"Anthropic API",gemini:"Google Gemini API",meta:"Meta Model API",justworker:"JustWorker.icu",hcnsec:"HCNSec.cn",vyceai:"VyceAi"};
 const MODES=["dark","light"];
 const REFUSAL="HTTP 402: Insufficient balance. Please top up your account. The key was not saved.";
+// A key refused while another key is in use: the server keeps no refusal and says the earlier key stays in use (ProviderManager.checkKey).
+const KEPT_REFUSAL=provider=>`${PROVIDER_NAMES[provider]} refused the key you typed (HTTP 402: Insufficient balance. Please top up your account). It was not saved, and the earlier key stays in use.`;
 
 async function freePort(){const server=createServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port}
 
@@ -104,8 +106,9 @@ async function startNativeHarness(page,{provider,mode="dark",hasKey=false,models
     if(keyCheckMs)await new Promise(resolve=>setTimeout(resolve,keyCheckMs));
     const refusal=key&&checkKey?await checkKey(key).then(()=>null,error=>error):null;
     check.answeredAt=Date.now();
+    if(refusal?.keptKey)return json(route,{error:refusal.message},400);
     if(refusal){server.keyCheck=refusal.keyCheck;return json(route,{error:PROVIDER_NAMES[server.provider]+" API key check failed: "+refusal.message},400)}
-    if(typeof server.refuseKey==="function"?server.refuseKey(key):server.refuseKey){server.keyCheck={status:402,message:REFUSAL,at:new Date().toISOString()};return json(route,{error:PROVIDER_NAMES[server.provider]+" API key check failed: "+REFUSAL},400)}
+    if(typeof server.refuseKey==="function"?server.refuseKey(key):server.refuseKey){if(server.hasKey)return json(route,{error:KEPT_REFUSAL(server.provider)},400);server.keyCheck={status:402,message:REFUSAL,at:new Date().toISOString()};return json(route,{error:PROVIDER_NAMES[server.provider]+" API key check failed: "+REFUSAL},400)}
     server.hasKey=Boolean(String(body.apiKey||"").trim());server.keyCheck=null;
     return json(route,{...providers(),agentRuntime:"native",...catalog()});
   });
@@ -264,15 +267,15 @@ for(const mode of MODES)test(`Enter held in the API key field or on Save API key
     // A refused key stays in the field, where the rest of a held press or of a double click must not send it again.
     server.refuseKey=true;
     await keyField.click();await page.keyboard.type("sk-fixture-refused",{delay:15});await holdEnter();
-    await expect(providerStatus).toHaveText("OpenAI API · key check failed · "+REFUSAL);await expect(keyField).toHaveValue("sk-fixture-refused");
+    await expect(providerStatus).toHaveText("OpenAI API · ready · "+KEPT_REFUSAL("openai"));await expect(keyField).toHaveValue("sk-fixture-refused");
     expect.soft(sentSince(),"keys sent for Enter held in the field on a key the provider refuses").toBe(1);
     await page.keyboard.press("Tab");await expect(save).toBeFocused();
-    await holdEnter();await expect(providerStatus).toHaveText("OpenAI API · key check failed · "+REFUSAL);await expect(save).toBeFocused();
+    await holdEnter();await expect(providerStatus).toHaveText("OpenAI API · ready · "+KEPT_REFUSAL("openai"));await expect(save).toBeFocused();
     expect.soft(sentSince(),"keys sent for Enter held on Save API key").toBe(1);
     // A refusal can come back before the second click of a double click, which then lands on the button again.
     await save.click();await answered();
     await save.dispatchEvent("click",{detail:2});
-    await expect(providerStatus).toHaveText("OpenAI API · key check failed · "+REFUSAL);await expect(keyField).toHaveValue("sk-fixture-refused");
+    await expect(providerStatus).toHaveText("OpenAI API · ready · "+KEPT_REFUSAL("openai"));await expect(keyField).toHaveValue("sk-fixture-refused");
     await providerStatus.scrollIntoViewIfNeeded();await settle(page);await page.screenshot({animations:"disabled",path:auditDir+`native-provider-key-refused-once-${mode}.png`});
     // A press of its own sends the key again. Its answer comes after that of anything the second click sent.
     server.refuseKey=false;
@@ -335,7 +338,7 @@ for(const mode of MODES)test(`a press right after a refused key sends it at once
     await expect(providerStatus).toHaveText("OpenAI API · ready");
     // A saved key, and a new one the provider refuses; each catalog read after a refusal takes 8 s.
     server.refuseKey=true;server.modelsMs=8000;
-    const refused="OpenAI API · key check failed · "+REFUSAL;
+    const refused="OpenAI API · ready · "+KEPT_REFUSAL("openai");
     await keyField.fill("sk-fixture-refused");await keyField.press("Enter");
     await expect(providerStatus).toContainText("checking the key…");await expect(providerStatus).toHaveText(refused,{timeout:10_000});
     expect(server.posts).toHaveLength(1);
