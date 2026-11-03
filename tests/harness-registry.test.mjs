@@ -73,7 +73,7 @@ test("every harness kind is in the kind lists it belongs to: custom models, sign
   assert.deepEqual(sorted(strings("ui/src/components/SettingsPage.jsx","\"agents-models\":")),sorted(ids),"the custom models card");
   assert.deepEqual(sorted(strings("src/agent-relay.mjs","const LAZY_SESSION_RUNTIMES=new Set(")),sorted(["cursor","grok","antigravity","opencode","muse"]),"reopening their threads starts no harness");
   const relay=ids.filter(relayHarness);
-  assert.deepEqual(sorted(relay),sorted(ids.filter(id=>!["native","codex"].includes(id))),"every harness on the agent relay gets the thread's access level");
+  assert.deepEqual(sorted(relay),sorted(ids.filter(id=>id!=="codex")),"every harness on the agent relay, Trebell Native too, gets the thread's access level");
   const effort=ids.filter(id=>Object.hasOwn(harnessTurnOptions(id,{reasoningEffort:"high"}),"reasoningEffort"));
   assert.deepEqual(sorted(effort),sorted(["claude","opencode","cursor","grok","muse"]),"the harnesses whose turns take the Thinking level");
   for(const {id} of KINDS)assert.ok(searchSettings(id).some(item=>item.id==="agents-harness"),id+" finds Agent harness in the Settings search");

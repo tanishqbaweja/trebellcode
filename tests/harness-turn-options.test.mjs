@@ -4,7 +4,7 @@ import {harnessInventory,harnessThreadOptions,harnessTurnOptions,relayHarness,re
 import {agentPermissionModeFromStart,agentPermissionProfilePatch} from "../src/agent-relay.mjs";
 
 test("every relay harness starts its thread in the composer's access level, Auto-accept edits included",()=>{
-  for(const runtime of ["claude","opencode","cursor","grok","antigravity","muse"]){
+  for(const runtime of ["native","claude","opencode","cursor","grok","antigravity","muse"]){
     assert.equal(relayHarness(runtime),true,runtime);
     const options=harnessThreadOptions(runtime,{permissionMode:"edits"});
     assert.deepEqual(options,{permissionProfile:"edits"},runtime);
@@ -12,10 +12,24 @@ test("every relay harness starts its thread in the composer's access level, Auto
     assert.equal(agentPermissionModeFromStart(options),"edits",runtime);
   }
   assert.deepEqual(harnessThreadOptions("cursor"),{permissionProfile:"supervised"},"no choice starts supervised");
-  for(const runtime of ["codex","native","",null,undefined]){
+  for(const runtime of ["codex","",null,undefined]){
     assert.equal(relayHarness(runtime),false,String(runtime));
-    assert.deepEqual(harnessThreadOptions(runtime,{permissionMode:"full"}),{},"Codex and Native take the sandbox and approval policy instead");
+    assert.deepEqual(harnessThreadOptions(runtime,{permissionMode:"full"}),{},"Codex takes the sandbox and approval policy instead");
   }
+});
+
+// Trebell Native's thread/start and turn/start carry the Codex-style sandbox and approval policy too (presetFor), which read as
+// Supervised for Auto-accept edits: with the level beside them, the relay runs the session in the level the person picked, so an
+// edit goes without a card, and every other level is read as before.
+test("a Native thread and turn go in the composer's access level, Auto-accept edits included, not Supervised",()=>{
+  const preset={edits:{sandbox:"workspace-write",approvalPolicy:"on-request"},supervised:{sandbox:"workspace-write",approvalPolicy:"on-request"},auto:{sandbox:"workspace-write",approvalPolicy:"untrusted"},full:{sandbox:"danger-full-access",approvalPolicy:"never"},"read-only":{sandbox:"read-only",approvalPolicy:"on-request"}};
+  for(const [mode,policy] of Object.entries(preset)){
+    assert.equal(agentPermissionModeFromStart({...policy,...harnessThreadOptions("native",{permissionMode:mode})}),mode,"thread/start in "+mode);
+    const turn={approvalPolicy:policy.approvalPolicy,sandboxPolicy:{type:policy.sandbox==="danger-full-access"?"dangerFullAccess":policy.sandbox==="read-only"?"readOnly":"workspaceWrite"},...harnessTurnOptions("native",{permissionMode:mode,reasoningEffort:"high",serviceTier:"fast"})};
+    assert.deepEqual(agentPermissionProfilePatch(turn),{permissionProfile:mode},"turn/start in "+mode);
+  }
+  // Native's effort and speed go in their own fields of its turn/start (modelProvider, reasoningEffort, serviceTier), as before.
+  assert.deepEqual(harnessTurnOptions("native",{permissionMode:"edits",reasoningEffort:"high",serviceTier:"fast",modelOptions:{context:"1m"}}),{permissionProfile:"edits"});
 });
 
 test("a reopened relay thread keeps its saved model when the catalog lands",()=>{
@@ -42,7 +56,7 @@ test("each harness's turn carries the access level and only the composer choices
   assert.deepEqual(harnessTurnOptions("muse",{...choices,reasoningEffort:"ultra"}),{permissionProfile:"edits",reasoningEffort:"ultra"},"Muse Code takes the access level and the Thinking level");
   assert.deepEqual(harnessTurnOptions("muse"),{permissionProfile:"supervised",reasoningEffort:null},"no choice: Muse Code's own level");
   assert.deepEqual(harnessTurnOptions("codex",choices),{});
-  assert.deepEqual(harnessTurnOptions("native",choices),{});
+  assert.deepEqual(harnessTurnOptions("native",choices),{permissionProfile:"edits"},"Trebell Native takes the access level here and its effort and speed in its own fields");
   // Every turn carries the access level, so a mode changed between turns reaches the relay's turn/start permission patch.
   assert.deepEqual(agentPermissionProfilePatch(harnessTurnOptions("antigravity",{permissionMode:"full"})),{permissionProfile:"full"});
 });
