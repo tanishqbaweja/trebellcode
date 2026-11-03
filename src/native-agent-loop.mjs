@@ -1222,12 +1222,14 @@ const NETWORK_WAIT_MS=60_000;
 // An overloaded or failing provider answers, with a 5xx status (Anthropic's 529 overloaded_error, a 500 api_error, a 503) or with its
 // error event inside a stream, and usually recovers within seconds to a minute. Once the quick retries are spent, such a request is
 // sent again after these waits too (about 50 s in all), and the retry event says it waits for the provider (waitingForProvider), before
-// the turn fails. On 2026-11-02 the three quick tries of a lasting 529 all went within one second.
+// the turn fails. On 2026-11-02 the three quick tries of a lasting 529 all went within one second. A stream's error event is such a
+// failure when the provider's stream marks it so (serverFailure: Anthropic's overloaded_error and api_error, Meta's server_error and
+// server_shutting_down), or else by its code.
 const SERVER_RETRY_DELAYS_MS=NETWORK_RETRY_DELAYS_MS;
 const SERVER_FAILURE_CODES=new Set(["overloaded_error","api_error","server_error","service_unavailable"]);
 export function nativeProviderServerFailure(error){
   const status=Number(error?.status||error?.statusCode||error?.webSocketEvent?.status||0);
-  return status>=500&&status<=599||(!status&&SERVER_FAILURE_CODES.has(String(error?.code||"").toLowerCase()));
+  return status>=500&&status<=599||(!status&&(error?.serverFailure===true||SERVER_FAILURE_CODES.has(String(error?.code||"").toLowerCase())));
 }
 // A wait for the network is announced (the retry event's waitingForNetwork) from the third wait on, 15 s with the defaults:
 // a blip the first two waits ride out stays quiet, as it did before.

@@ -280,12 +280,13 @@ function chatUsage({input=0,cacheRead=0,cacheWrite=0,output=0,thinking=null,spee
 const tokenCount=value=>value==null||value===""||!Number.isFinite(Number(value))?null:Math.max(0,Math.trunc(Number(value)));
 
 // An error event inside a 200 stream retries as the same error does as an HTTP status: overloaded (529) and api (500) errors are
-// transient and a rate limit (429) is back-pressure. Its type becomes the error code; no status is set.
+// transient, failures of Anthropic's own servers (serverFailure, which a Native turn waits out), and a rate limit (429) is
+// back-pressure. Its type becomes the error code; no status is set.
 function anthropicStreamError(providerError={}){
   const error=new Error(providerError?.message||"Anthropic provider stream error"),type=String(providerError?.type||"").trim();
   if(type)error.code=type;
   if(type==="rate_limit_error"){error.retryable=true;error.rateLimited=true}
-  else if(type==="overloaded_error"||type==="api_error")error.retryable=true;
+  else if(type==="overloaded_error"||type==="api_error"){error.retryable=true;error.serverFailure=true}
   return error;
 }
 

@@ -509,8 +509,8 @@ async function readOpenAiResponsesStream(source,{requestStartedAt=performance.no
 // An error event inside Meta's stream comes after a 200: response.failed with the response's error, or type "error" with a top-level
 // code (dev.meta.ai/docs/error-handling). Meta's transient codes retry as the same failure does when it comes as an HTTP status: a rate
 // limit (rate_limit_exceeded, a 429) as back-pressure, a server error, a shutdown, an overload or an unavailable backend (a 500 or 503)
-// as transient, the whole request sent again ("Retry the whole request"); any other (a content policy refusal, a bad request) ends the
-// turn with its error.
+// as transient, the whole request sent again ("Retry the whole request"), a server error or a shutdown as a failure of Meta's own servers
+// (serverFailure, which a Native turn waits out); any other (a content policy refusal, a bad request) ends the turn with its error.
 // Coming after a 200, an error event names the wait it asks for only in its message: Meta's docs give "Rate limit exceeded. Please retry
 // after 15 seconds." (dev.meta.ai/docs/error-handling); "try again in 2.5s" is read too. When the message names none, a rate limit waits
 // 15 s and an overload or an unavailable backend 60 s, the waits those docs give, on the loop's rate-limit retries (the team's 150 requests
@@ -527,7 +527,8 @@ function metaStreamErrorRetry(providerError={}){
   const code=String(providerError?.code??"").trim().toLowerCase(),type=String(providerError?.type??"").trim().toLowerCase();
   const rateLimit=code==="rate_limit_exceeded"||type==="rate_limit_error",backoff=rateLimit?META_STREAM_BACKOFF_MS.rate_limit_exceeded:META_STREAM_BACKOFF_MS[code]??null;
   if(backoff!=null)return {retryable:true,rateLimited:true,retryAfterMs:metaStreamRetryAfterMs(providerError?.message)??backoff};
-  return {retryable:META_TRANSIENT_STREAM_ERRORS.has(code)||(!code&&type==="server_error")};
+  const transient=META_TRANSIENT_STREAM_ERRORS.has(code)||(!code&&type==="server_error");
+  return {retryable:transient,...(transient?{serverFailure:true}:{})};
 }
 // The stateless providers whose Responses stream a turn reads when it asks to stream (streamResponses, Native's Meta lane in
 // src/native-configuration.mjs), each once a live check showed its events, usage and errors: Meta, 2026-10-30. Meta ends a stream with
@@ -536,12 +537,14 @@ function metaStreamErrorRetry(providerError={}){
 const STREAMED_STATELESS_RESPONSES=Object.freeze({meta:Object.freeze({codePrefix:"meta_stream",classifyError:metaStreamErrorRetry,finalGraceMs:5_000})});
 
 // An error that arrives inside a stream comes after a 200, so it names its class instead of carrying a status. It retries as the same
-// error does when it comes back as an HTTP status: a rate limit (429) as back-pressure, a server error, overload or timeout as transient.
-// No status is set, so the error still reads as one from the stream.
+// error does when it comes back as an HTTP status: a rate limit (429) as back-pressure, a server error, overload or timeout as transient,
+// a server error or an overload as a failure of the provider's own servers too (serverFailure, which a Native turn waits out). No status
+// is set, so the error still reads as one from the stream.
 function streamedChatErrorRetry(providerError={}){
   const labels=[providerError?.code,providerError?.type,providerError?.status].filter(value=>value!=null&&value!=="").map(value=>String(value).trim().toLowerCase());
   if(labels.some(label=>label==="429"||label.startsWith("rate_limit"))){const retryAfterMs=openAiRetryAfterMs({message:providerError?.message});return {retryable:true,rateLimited:true,...(retryAfterMs!=null?{retryAfterMs}:{})}}
-  if(labels.some(label=>/^5\d\d$/.test(label)||label==="server_error"||label.startsWith("overloaded")||label.includes("timeout")))return {retryable:true};
+  if(labels.some(label=>/^5\d\d$/.test(label)||label==="server_error"||label.startsWith("overloaded")))return {retryable:true,serverFailure:true};
+  if(labels.some(label=>label.includes("timeout")))return {retryable:true};
   return {};
 }
 
