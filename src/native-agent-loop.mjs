@@ -1219,6 +1219,16 @@ function networkFailureDetail(error){
 // tasks waited 26 and 18 minutes and then resolved both.
 const NETWORK_RETRY_DELAYS_MS=[2_000,5_000,15_000,30_000];
 const NETWORK_WAIT_MS=60_000;
+// An overloaded or failing provider answers, with a 5xx status (Anthropic's 529 overloaded_error, a 500 api_error, a 503) or with its
+// error event inside a stream, and usually recovers within seconds to a minute. Once the quick retries are spent, such a request is
+// sent again after these waits too (about 50 s in all), and the retry event says it waits for the provider (waitingForProvider), before
+// the turn fails. On 2026-11-02 the three quick tries of a lasting 529 all went within one second.
+const SERVER_RETRY_DELAYS_MS=NETWORK_RETRY_DELAYS_MS;
+const SERVER_FAILURE_CODES=new Set(["overloaded_error","api_error","server_error","service_unavailable"]);
+export function nativeProviderServerFailure(error){
+  const status=Number(error?.status||error?.statusCode||error?.webSocketEvent?.status||0);
+  return status>=500&&status<=599||(!status&&SERVER_FAILURE_CODES.has(String(error?.code||"").toLowerCase()));
+}
 // A wait for the network is announced (the retry event's waitingForNetwork) from the third wait on, 15 s with the defaults:
 // a blip the first two waits ride out stays quiet, as it did before.
 const NETWORK_NOTICE_FROM_RETRY=3;
@@ -1336,7 +1346,7 @@ export async function runNativeAgentTurn({
   maxCompletionRecoveryEpochs=1,
   // True when the session's permission profile refuses every change (Read only); see the request flags below.
   changesRefused=false,
-  maxProviderAttempts=3,maxRateLimitRetries=6,maxNetworkRetries=NETWORK_RETRY_DELAYS_MS.length,networkRetryDelaysMs=NETWORK_RETRY_DELAYS_MS,waitForNetwork=true,networkWaitIntervalMs=NETWORK_WAIT_MS,retryBaseDelayMs=250,consumeSteering=null,isToolParallelSafe=null,maxParallelToolCalls=8,toolAllowlist=null,coolReadToolHistory=null,preserveToolSchemasOnFinalization=false,signal=null,onEvent=null,metadata=null,
+  maxProviderAttempts=3,maxRateLimitRetries=6,maxNetworkRetries=NETWORK_RETRY_DELAYS_MS.length,networkRetryDelaysMs=NETWORK_RETRY_DELAYS_MS,waitForNetwork=true,networkWaitIntervalMs=NETWORK_WAIT_MS,maxServerRetries=SERVER_RETRY_DELAYS_MS.length,serverRetryDelaysMs=SERVER_RETRY_DELAYS_MS,retryBaseDelayMs=250,consumeSteering=null,isToolParallelSafe=null,maxParallelToolCalls=8,toolAllowlist=null,coolReadToolHistory=null,preserveToolSchemasOnFinalization=false,signal=null,onEvent=null,metadata=null,
   autoRerunVerification=false,semanticCompletionGate=false,abstractionRepairVerification=false,midTaskProgressCheckpoints=false,priorTerminalRuns=[],synthesizeTerminalReports=false,coolSyntheticTerminalReportOutput=true,directTerminalStatusCommands=false,directExactReplacementStatus=false,directExactWriteStatus=false,directExactReadStatus=false,directExactListStatus=false,directGitStatus=false,directProcessRunningStatus=false,directBrowserRuntimeStatus=false,directBrowserScreenshot=false,prepareProviderMessages=null,
 }={}){
   if(typeof providerTurn!=="function")throw new Error("Native agent loop requires a providerTurn function.");
@@ -2182,11 +2192,12 @@ export async function runNativeAgentTurn({
     const inferenceId=(metadata?.sessionId?String(metadata.sessionId):"native")+":inference:"+modelTurns;
     if(Number(providerView?.count||0)>0)emit(onEvent,{name:"native.context.provider_view_compacted",status:"completed",model:String(model),provider:provider||null,data:{modelTurn:modelTurns,count:Number(providerView.count||0),savedChars:Number(providerView.savedChars||0)}});
     emit(onEvent,{name:"native.model.requested",status:"running",model:String(model),provider:provider||null,data:{inferenceId,modelTurn:modelTurns,messageCount:providerMessages.length,toolCount:Array.isArray(requestTools)?requestTools.length:0,sessionId:metadata?.sessionId||null,compaction:Boolean(metadata?.compaction),completionGate:completionGateMode,batchEvidencePrecommitGate:completionGateCandidate?.phase==="precommit",batchEvidencePostcommitGate:completionGateCandidate?.phase==="postcommit",abstractionRepairVerificationGate:abstractionRepairVerificationGateMode,requestMetrics}});
-    const providerAttempts=boundedInteger(maxProviderAttempts,3,{min:1,max:8}),rateLimitRetryLimit=boundedInteger(maxRateLimitRetries,6,{min:0,max:16}),networkRetryLimit=boundedInteger(maxNetworkRetries,NETWORK_RETRY_DELAYS_MS.length,{min:0,max:8});let response=null,rateLimitRetries=0,networkRetries=0,imageRecoveryScope=null;
+    const providerAttempts=boundedInteger(maxProviderAttempts,3,{min:1,max:8}),rateLimitRetryLimit=boundedInteger(maxRateLimitRetries,6,{min:0,max:16}),networkRetryLimit=boundedInteger(maxNetworkRetries,NETWORK_RETRY_DELAYS_MS.length,{min:0,max:8}),serverRetryLimit=boundedInteger(maxServerRetries,SERVER_RETRY_DELAYS_MS.length,{min:0,max:8});let response=null,rateLimitRetries=0,networkRetries=0,serverRetries=0,imageRecoveryScope=null;
     // Rate limits are account back-pressure with a server-suggested wait, so they get their own
     // bounded budget instead of consuming the attempts reserved for transient failures. A request that never got an answer
-    // gets a budget of its own too, with longer waits, once the quick retries are spent.
-    for(let attempt=1;attempt<=providerAttempts+rateLimitRetries+networkRetries;attempt++){
+    // gets a budget of its own too, with longer waits, once the quick retries are spent, and so does one an overloaded or failing
+    // provider answered (SERVER_RETRY_DELAYS_MS).
+    for(let attempt=1;attempt<=providerAttempts+rateLimitRetries+networkRetries+serverRetries;attempt++){
       try{
         response=await providerTurn({model,provider,messages:providerMessages,tools:requestTools,toolChoice:requestToolChoice,maxOutputTokens:requestMaxOutputTokens,temperature,reasoningEffort:requestReasoningEffort,parallelToolCalls,responseJsonSchema:officialOpenAiControlGate&&batchEvidenceGateSchemaRequired?{name:completionGateCandidate.phase==="precommit"?"trebell_batch_evidence_precommit_gate":"trebell_batch_evidence_postcommit_gate",strict:true,schema:completionGateCandidate.phase==="precommit"?BATCH_EVIDENCE_PRECOMMIT_RESPONSE_SCHEMA:COMPLETION_GATE_RESPONSE_SCHEMA}:null,signal:turnSignal,metadata:controlGateMode?{...(metadata&&typeof metadata==="object"?metadata:{}),completionGate:true,batchEvidencePrecommitGate:completionGateCandidate?.phase==="precommit",batchEvidencePostcommitGate:completionGateCandidate?.phase==="postcommit",abstractionRepairVerificationGate:abstractionRepairVerificationGateMode,controlGateRetry}:metadata,[NATIVE_TOOL_SCHEMA_FINGERPRINT]:requestMetrics[NATIVE_TOOL_SCHEMA_FINGERPRINT]||null,[NATIVE_OPENAI_CONTINUATION_IDENTITY]:openAiContinuationIdentity,[NATIVE_CHAT_MESSAGE_CACHE_IDENTITY]:openAiContinuationIdentity});break;
       }catch(error){
@@ -2212,8 +2223,9 @@ export async function runNativeAgentTurn({
         }
         const retryable=nativeProviderRetryable(error),rateLimited=retryable&&error?.rateLimited===true;
         if(rateLimited&&rateLimitRetries<rateLimitRetryLimit)rateLimitRetries++;
-        let networkRetry=false,networkWaitMs=0,waitingForNetwork=false;
-        if(retryable&&!rateLimited&&attempt>=providerAttempts+rateLimitRetries+networkRetries&&nativeProviderNetworkFailure(error)){
+        let networkRetry=false,networkWaitMs=0,waitingForNetwork=false,serverRetry=false,serverWaitMs=0;
+        const lastAttempt=()=>attempt>=providerAttempts+rateLimitRetries+networkRetries+serverRetries;
+        if(retryable&&!rateLimited&&lastAttempt()&&nativeProviderNetworkFailure(error)){
           const waits=Array.isArray(networkRetryDelaysMs)&&networkRetryDelaysMs.length?networkRetryDelaysMs:NETWORK_RETRY_DELAYS_MS;
           // Past the bounded waits, only a connection that could not be made at all is waited out, every minute.
           const away=waitForNetwork!==false&&nativeProviderConnectFailure(error);
@@ -2221,11 +2233,14 @@ export async function runNativeAgentTurn({
           // At least 1 ms: a wait of 0 does not yield, and an unbounded run of instant failures would never let a stop through.
           else if(away){networkWaitMs=Math.max(1,Math.min(60_000,Math.trunc(Number(networkWaitIntervalMs)||0)));networkRetry=true}
           if(networkRetry){networkRetries++;waitingForNetwork=away&&networkRetries>=NETWORK_NOTICE_FROM_RETRY}
+        }else if(retryable&&!rateLimited&&lastAttempt()&&serverRetries<serverRetryLimit&&nativeProviderServerFailure(error)){
+          const waits=Array.isArray(serverRetryDelaysMs)&&serverRetryDelaysMs.length?serverRetryDelaysMs:SERVER_RETRY_DELAYS_MS;
+          serverWaitMs=Math.max(0,Math.min(60_000,Math.trunc(Number(waits[Math.min(serverRetries,waits.length-1)])||0)));serverRetries++;serverRetry=true;
         }
-        if(!retryable||attempt>=providerAttempts+rateLimitRetries+networkRetries)throw error;
+        if(!retryable||lastAttempt())throw error;
         const retryAfterMs=rateLimited&&Number.isFinite(Number(error.retryAfterMs))?Math.max(0,Math.ceil(Number(error.retryAfterMs))):null;
-        const delay=networkRetry?networkWaitMs:Math.max(Math.min(60_000,retryAfterMs||0),Math.max(0,Math.min(10_000,Math.trunc(Number(retryBaseDelayMs)||0)*2**(attempt-1))));
-        emit(onEvent,{name:"native.model.retrying",status:"retrying",model:String(model),provider:provider||null,data:{modelTurn:modelTurns,attempt,nextAttempt:attempt+1,maxAttempts:providerAttempts+rateLimitRetries+networkRetries,delayMs:delay,rateLimited,retryAfterMs,status:Number(error.status||error.statusCode||0)||null,code:error.code||null,message:String(error.message||error).slice(0,500),providerTelemetry:error?.telemetry||null,...(networkRetry?{networkRetry:networkRetries,waitingForNetwork,detail:networkFailureDetail(error)}:{})}});
+        const delay=networkRetry?networkWaitMs:serverRetry?serverWaitMs:Math.max(Math.min(60_000,retryAfterMs||0),Math.max(0,Math.min(10_000,Math.trunc(Number(retryBaseDelayMs)||0)*2**(attempt-1))));
+        emit(onEvent,{name:"native.model.retrying",status:"retrying",model:String(model),provider:provider||null,data:{modelTurn:modelTurns,attempt,nextAttempt:attempt+1,maxAttempts:providerAttempts+rateLimitRetries+networkRetries+serverRetries,delayMs:delay,rateLimited,retryAfterMs,status:Number(error.status||error.statusCode||0)||null,code:error.code||null,message:String(error.message||error).slice(0,500),providerTelemetry:error?.telemetry||null,...(networkRetry?{networkRetry:networkRetries,waitingForNetwork,detail:networkFailureDetail(error)}:{}),...(serverRetry?{serverRetry:serverRetries,waitingForProvider:true}:{})}});
         await retryDelay(delay,turnSignal);
       }
     }

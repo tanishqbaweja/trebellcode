@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { batchEvidencePrecommitRecordAuditCoverage, compactBatchEvidencePrecommitProviderMessages, compactCompletionGateProviderMessages, explicitPersistentArtifactTargets, nativeAgentBudget, nativeProviderConnectFailure, nativeProviderNetworkFailure,nativeProviderRejectedImage, nativeProviderRetryable, nativeTerminalAuditMetadata, readOnlyInspectionRun, requestsTaskMutation, requestsWorkspaceMutation, runNativeAgentTurn as runNativeAgentTurnImpl } from "../src/native-agent-loop.mjs";
+import * as nativeLoop from "../src/native-agent-loop.mjs";
 import { attachNativePromptProvenance, NATIVE_TOOL_SCHEMA_FINGERPRINT } from "../src/native-request-metrics.mjs";
 import { NATIVE_OPENAI_CONTINUATION_IDENTITY } from "../src/openai-response-continuation.mjs";
 import { TOOL_APPROVAL_WAIT } from "../src/shared-tool-gateway.mjs";
@@ -6751,9 +6752,10 @@ test("native agent sends a request that never got an answer again after longer w
     providerTurn:async()=>{spent++;throw dropped()},executeTool:async()=>"",
   }),/fetch failed/);
   assert.equal(spent,7);
-  // Answers that came back, timeouts, and a budget of zero keep the three attempts they had.
+  // Timeouts, and a budget of zero, keep the three attempts they had; so does a 5xx answer with no server waits allowed (it has waits
+  // of its own, tested below).
   for(const [failure,options] of [
-    [()=>Object.assign(new Error("temporarily unavailable"),{status:503}),{}],
+    [()=>Object.assign(new Error("temporarily unavailable"),{status:503}),{maxServerRetries:0}],
     [()=>new DOMException("The operation was aborted due to timeout","TimeoutError"),{}],
     [dropped,{maxNetworkRetries:0}],
   ]){
@@ -6777,6 +6779,54 @@ test("native agent sends a request that never got an answer again after longer w
   assert.equal(nativeProviderNetworkFailure(new DOMException("The operation was aborted due to timeout","TimeoutError")),false);
   assert.equal(nativeProviderNetworkFailure(new DOMException("cancelled by caller","AbortError")),false);
   assert.equal(nativeProviderNetworkFailure(Object.assign(new Error("Rate limit reached"),{rateLimited:true,retryable:true})),false);
+});
+
+test("native agent waits out an overloaded or failing provider over growing waits, and says it waits, before the turn fails",async()=>{
+  // Anthropic's 529 as the provider manager throws it, and its overloaded_error event inside a stream (no status).
+  const overloaded=()=>Object.assign(new Error('Anthropic API HTTP 529: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'),{status:529,retryable:true});
+  const streamed=()=>Object.assign(new Error("Overloaded"),{code:"overloaded_error",retryable:true});
+  for(const failure of [overloaded,streamed,()=>Object.assign(new Error("Internal server error"),{status:500,retryable:true})]){
+    const events=[];let attempts=0;
+    const result=await runNativeAgentTurn({
+      model:"claude-haiku-5-5",provider:"anthropic",messages:[{role:"user",content:"through the overload"}],retryBaseDelayMs:0,serverRetryDelaysMs:[1,2,3,4],onEvent:event=>events.push(event),
+      providerTurn:async()=>{attempts++;if(attempts<=6)throw failure();return {text:"back",toolCalls:[],usage:{inputTokens:2,outputTokens:1,totalTokens:3}}},executeTool:async()=>"",
+    });
+    assert.equal(result.text,"back");assert.equal(attempts,7);
+    const retries=events.filter(event=>event.name==="native.model.retrying").map(event=>event.data);
+    assert.deepEqual(retries.map(data=>data.delayMs),[0,0,1,2,3,4]);
+    assert.deepEqual(retries.map(data=>data.maxAttempts),[3,3,4,5,6,7]);
+    assert.deepEqual(retries.map(data=>data.serverRetry??null),[null,null,1,2,3,4]);
+    assert.deepEqual(retries.map(data=>data.waitingForProvider===true),[false,false,true,true,true,true]);
+    assert.ok(retries.every(data=>data.rateLimited===false&&data.networkRetry==null));
+  }
+  // A lasting overload: the quick attempts and four longer waits, then the failure is the turn's.
+  let spent=0;
+  await assert.rejects(()=>runNativeAgentTurn({model:"claude-haiku-5-5",messages:[],retryBaseDelayMs:0,serverRetryDelaysMs:[1],providerTurn:async()=>{spent++;throw overloaded()},executeTool:async()=>""}),/HTTP 529/);
+  assert.equal(spent,7);
+  // The waits by default are 2, 5, 15 and 30 s: the first one is announced before it starts, and a stop during it ends the turn at once.
+  const controller=new AbortController(),started=Date.now(),waits=[];
+  await assert.rejects(()=>runNativeAgentTurn({
+    model:"claude-haiku-5-5",messages:[],signal:controller.signal,retryBaseDelayMs:0,
+    onEvent:event=>{if(event.name==="native.model.retrying"&&event.data?.waitingForProvider){waits.push(event.data.delayMs);setTimeout(()=>controller.abort(),20)}},
+    providerTurn:async()=>{throw overloaded()},executeTool:async()=>"",
+  }),error=>error?.name==="AbortError");
+  assert.deepEqual(waits,[2000]);assert.ok(Date.now()-started<10_000);
+  // Nothing else gets the waits: a refusal is not sent again, a rate limit keeps its own budget, and a timeout its three attempts.
+  for(const [failure,expected] of [
+    [()=>Object.assign(new Error("Anthropic API HTTP 400: max_tokens too large"),{status:400,retryable:false}),1],
+    [()=>new DOMException("The operation was aborted due to timeout","TimeoutError"),3],
+    [()=>Object.assign(new Error("Anthropic API HTTP 429"),{status:429,retryable:true,rateLimited:true,retryAfterMs:0}),9],
+  ]){
+    let tries=0;const events=[];
+    await assert.rejects(()=>runNativeAgentTurn({model:"claude-haiku-5-5",messages:[],retryBaseDelayMs:0,serverRetryDelaysMs:[1],onEvent:event=>events.push(event),providerTurn:async()=>{tries++;throw failure()},executeTool:async()=>""}));
+    assert.equal(tries,expected);assert.ok(events.every(event=>event.data?.waitingForProvider!==true));
+  }
+  assert.equal(nativeLoop.nativeProviderServerFailure(overloaded()),true);
+  assert.equal(nativeLoop.nativeProviderServerFailure(streamed()),true);
+  assert.equal(nativeLoop.nativeProviderServerFailure(Object.assign(new Error("Service unavailable"),{status:503})),true);
+  assert.equal(nativeLoop.nativeProviderServerFailure(Object.assign(new Error("bad request"),{status:400,code:"overloaded_error"})),false);
+  assert.equal(nativeLoop.nativeProviderServerFailure(Object.assign(new Error("Rate limit"),{status:429})),false);
+  assert.equal(nativeLoop.nativeProviderServerFailure(new TypeError("fetch failed")),false);
 });
 
 test("native agent waits out a network that is away, every minute until the request gets through, as Codex does",async()=>{

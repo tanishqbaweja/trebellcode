@@ -10,6 +10,8 @@ function happened(name,status){
   if(status===401)return [`${name} refused the API key`,"Check the key in Settings, Agents & models."];
   if(status===402)return [`${name} refused the request because of the account's balance or plan`,""];
   if(status===429)return [`${name} is limiting requests right now`,"Try again in a minute."];
+  // Anthropic's 529: it answered, overloaded (Native waits it out first, SERVER_RETRY_DELAYS_MS in native-agent-loop.mjs).
+  if(status===529)return [`${name} is overloaded right now`,"Try again in a few minutes."];
   if(status===408||status>=500)return [`${name} cannot be reached right now`,"Try again in a few minutes."];
   return [`${name} refused the request`,""];
 }

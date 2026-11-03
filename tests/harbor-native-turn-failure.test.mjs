@@ -28,7 +28,8 @@ test("the runner ends a turn whose provider retries ran out with its error, as t
     const manager=new ProviderManager({env:{TREBELL_HOME:join(logs,"home"),OPENAI_API_KEY:"test-key",TREBELL_OPENAI_RESPONSES_WEBSOCKET:"0"},fetchFn:async()=>{calls++;return Response.json({error:{message:"The server had an error while processing your request.",type:"server_error",code:"server_error"}},{status:500})}});
     const run=await createHarborNativeRun({root:repo,instruction:"Fix the typo in README.md.",manager,env:{...gitEnv,TREBELL_HOME:join(logs,"home"),TREBELL_METRICS_PATH:join(logs,"metrics.json"),TREBELL_EVENTS_PATH:join(logs,"events.jsonl"),TREBELL_TOOL_CALLS_PATH:join(logs,"tool-calls.jsonl"),TREBELL_FINAL_DIFF_PATH:join(logs,"final.diff"),TREBELL_TOOL_OUTPUT_DIR:join(logs,"tool-output")}});
     const metrics=await run.run();
-    assert.equal(calls,3,"the loop's three attempts");
+    // A 5xx answer: the loop's three quick attempts, then its four waits for a failing provider (2, 5, 15 and 30 s), as in the app.
+    assert.equal(calls,7,"the loop's three quick attempts and four waits");
     assert.equal(metrics.turnStatus,"failed");assert.match(metrics.error,/OpenAI API HTTP 500/);
     const written=JSON.parse(readFileSync(join(logs,"metrics.json"),"utf8"));
     assert.equal(written.turnStatus,"failed");assert.match(written.error,/OpenAI API HTTP 500/);assert.equal(written.modelTurns,1);

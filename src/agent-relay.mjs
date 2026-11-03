@@ -50,7 +50,7 @@ import { normalizePermissionMode, notAllowedWords } from "./permission-policy.mj
 import { evaluatePolicy, normalizePolicyProfile, POLICY_ALLOW, POLICY_CONFIRM, POLICY_REJECT } from "./policy-engine.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { providerFeatureEnabled } from "./provider-capabilities.mjs";
-import { normalizeProviderId } from "./provider-manager.mjs";
+import { MODEL_PROVIDERS, normalizeProviderId } from "./provider-manager.mjs";
 import { isRetiredModelProvider, isRetiredProviderModel, migrateLegacyNativeThread } from "./legacy-provider-migration.mjs";
 import { NativeToolOutputStore } from "./native-tool-output-store.mjs";
 // APPROVAL_CUT_OFF: what a call waiting on its approval is answered when the relay closes (Trebell stops or restarts): it never ran,
@@ -833,6 +833,11 @@ export function nativeNetworkWaitMessage(data={}){
   const seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000)),detail=String(data?.detail||data?.message||"").replace(/\s+/g," ").trim();
   return `Waiting for the network${detail?` (${detail})`:""}. Trying again in ${seconds} s.`;
 }
+// The retry row of a request an overloaded or failing provider answered, while the loop waits it out (its waitingForProvider retry).
+export function nativeProviderBusyWaitMessage(providerName,data={}){
+  const seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000)),status=Number(data?.status)||null,overloaded=status===529||/overload/i.test(String(data?.code||""));
+  return `${providerName||"The model provider"} ${overloaded?"is overloaded":"answered with a server error"}${status?` (HTTP ${status})`:""}. Trying again in ${seconds} s.`;
+}
 
 // claudeSdk: the Claude Agent SDK the relay's Claude Code sessions drive, when not the installed one (tests pass a scripted one).
 export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000}={}){
@@ -1443,6 +1448,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           }
           // The turn goes on while the request waits for the network, and its retry row says so, as Codex's does.
           if(event?.name==="native.model.retrying"&&event.data?.waitingForNetwork===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeNetworkWaitMessage(event.data)}});
+          // So does a wait for an overloaded or failing provider.
+          if(event?.name==="native.model.retrying"&&event.data?.waitingForProvider===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeProviderBusyWaitMessage(MODEL_PROVIDERS[providerId]?.name,event.data)}});
           journal?.record?.({runtime:"native",provider:providerId,environmentId:current?.providerMeta?.environmentId??null,threadId:thread.id,turnId:activeTurnId,category,name:event.name,status:event.status,data:event.data||{}});
         },
       });
