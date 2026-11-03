@@ -69,6 +69,9 @@ test("a Claude Code command Stop cut off reads stopped, and one whose card was s
   await new Promise(resolve=>setTimeout(resolve,300));
   const ends=run.seen.filter(message=>message.method==="item/completed"&&message.params.item?.id==="toolu_1").map(message=>activityRow(message.params.item).status);
   assert.ok(ends.length>=1);assert.deepEqual([...new Set(ends)],["notRun"],"every end of the call reads not run: "+ends.join(", "));
+  // Its row says why in Trebell's words: Claude Code's own words for the refusal reach the window neither as the command's output nor live.
+  for(const message of run.seen.filter(message=>message.method==="item/completed"&&message.params.item?.id==="toolu_1"))assert.equal(activityRow(message.params.item).output,"Stopped before this was approved, so it did not run.");
+  assert.equal(run.seen.some(message=>message.method==="item/commandExecution/outputDelta"&&message.params.itemId==="toolu_1"),false,"no output streamed for a command that never ran");
   assert.equal(storedRow(activityRow(storedCall(run,first.id,"toolu_1"),{turnId:first.id})).status,"notRun");
   assert.equal(activityRow(storedCall(run,first.id,"toolu_1"),{turnId:first.id}).output,"Stopped before this was approved, so it did not run.");
   // 2. Allowed once, then Stop while it runs: it was cut off.

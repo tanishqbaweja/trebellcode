@@ -1907,7 +1907,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const callTurnId=turnId&&toolUpdateTurn(threadId,String(update.toolCallId||""),turnId);if(turnId&&!callTurnId)return;
       Object.assign(item,stoppedUpdate(threadId,callTurnId,item,source||sessions.get(threadId)));
       if(callTurnId){if(lifecycle.terminal)writeToolItem(threadId,String(update.toolCallId||""),callTurnId,item,{done:true});else deferToolItem(threadId,String(update.toolCallId||""),callTurnId,item)}
-      if(lifecycle.outputDelta)emit("item/commandExecution/outputDelta",{threadId,turnId:callTurnId,itemId:item.id,delta:lifecycle.outputDelta});
+      // A call that did not run printed nothing: its harness's words for the refusal are no output of it (notRunCall).
+      if(lifecycle.outputDelta&&item.status!=="notRun")emit("item/commandExecution/outputDelta",{threadId,turnId:callTurnId,itemId:item.id,delta:lifecycle.outputDelta});
       if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId:callTurnId,item,completedAtMs:Date.now()})}
       else{if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);emit("item/tool/progress",{threadId,turnId:callTurnId,item})}
     }else if(type==="plan"||type==="plan_update"||type==="plan_removed"){

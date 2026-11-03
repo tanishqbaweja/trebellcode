@@ -34,10 +34,11 @@ function recoveryToolSummary(item={}){
 export const cutOffCall=item=>item?.runsPastTurn!==true&&(item?.status==="pending"||(item?.status==="inProgress"&&isToolCallItem(item)));
 // What a call whose approval card waited when Trebell stopped reads: it never ran (the relay's close answers the card with it, and a
 // restart after Trebell was killed gives it to a call whose row still says its card waits, awaitingApproval). One whose card a Stop
-// answered (APPROVAL_STOPPED) never ran either.
+// answered (APPROVAL_STOPPED) never ran either. A command that never ran printed nothing: what its harness said of the refusal (Claude
+// Code's "The user doesn't want to proceed with this tool use...") is not its output, so its row says why in these words instead.
 export const APPROVAL_CUT_OFF="Trebell closed before this was approved, so it did not run.";
 export const APPROVAL_STOPPED="Stopped before this was approved, so it did not run.";
-export const notRunCall=(item,words=APPROVAL_CUT_OFF)=>({...item,status:"notRun",success:false,awaitingApproval:false,rawOutput:words,contentItems:[{type:"inputText",text:words}],refusal:{status:"notRun",text:words}});
+export const notRunCall=(item,words=APPROVAL_CUT_OFF)=>({...item,status:"notRun",success:false,awaitingApproval:false,rawOutput:words,contentItems:[{type:"inputText",text:words}],refusal:{status:"notRun",text:words},...(item?.type==="commandExecution"?{aggregatedOutput:null,output:null}:{})});
 const CUT_OFF_TURN_STATUSES=new Set(["cancelled","failed","interrupted"]);
 export const cutOffTurn=turn=>CUT_OFF_TURN_STATUSES.has(turn?.status);
 // A turn as a read of its thread gives it: one that was stopped, failed or ended by a restart has the calls it still had pending or
