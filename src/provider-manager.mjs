@@ -657,6 +657,8 @@ export class ProviderManager {
     this.keyChecks=new Map();
     // "<provider>\0<model>" of a stateless provider that refused include for that model, for this server run.
     this.statelessIncludeRefusals=new Set();
+    // "<provider>\0<model>" -> the model's own output limit, from the provider's model list (Anthropic's max_tokens), for this server run.
+    this.modelOutputLimits=new Map();
     this.openAiResponseContinuations=new OpenAiResponseContinuationTracker();
     this.openAiWebSocketResponseOrigins=new Map();
     this.openAiResponsesWebSocketFactory=typeof openAiResponsesWebSocketFactory==="function"?openAiResponsesWebSocketFactory:options=>new OpenAiResponsesWebSocket(options);
@@ -957,8 +959,12 @@ export class ProviderManager {
     if (!this.hasKey(provider.id)) {
       return { models: [], defaultModel: null, source: "none", error: this.#missingKeyError(provider.id) };
     }
+    return this.#catalog(provider, await this.#modelList(provider));
+  }
 
-    const raw = await this.#modelList(provider);
+  // The catalog a provider's model list body gives. Anthropic gives each model's own output limit (max_tokens), which caps the
+  // max_tokens its turns ask for (turn): a model refuses a request for more (HTTP 400).
+  #catalog(provider, raw) {
     let parsed;
     try {
       parsed = JSON.parse(raw);
@@ -969,6 +975,10 @@ export class ProviderManager {
     const now = Number(this.nowFn());
     const rows = provider.id === "openai" || provider.id === "meta" ? listed.filter((item) => agentModelRow(provider.id, item, now)) : listed;
     const models = [...new Set(rows.map((item) => typeof item === "string" ? item : item?.id).filter(Boolean).map(String))].sort();
+    if (provider.authStyle === "anthropic") for (const item of rows) {
+      const limit = Math.trunc(Number(item?.max_tokens));
+      if (item?.id && Number.isFinite(limit) && limit > 0) this.modelOutputLimits.set(provider.id + "\0" + String(item.id), limit);
+    }
     return {
       models,
       defaultModel: provider.id === "openai" ? openAiDefaultModel(rows) : null,
@@ -1082,6 +1092,12 @@ export class ProviderManager {
   async turn(providerId, request={}, { signal, promptCaching=false, streamResponses=false, streamChat=false, onStream=null, streamIdleTimeoutMs=null } = {}) {
     const provider=this.get(providerId),model=String(request.model||"").trim();
     if(provider.autoToolChoiceOnly===true)request=autoToolChoiceRequest(request);
+    // An Anthropic model is asked for at most its own output limit (its model list's max_tokens; 8192 when the turn names none):
+    // it refuses a request for more whole (HTTP 400, "max_tokens: 65536 > 64000, which is the maximum allowed").
+    if(provider.id==="anthropic"){
+      const limit=this.modelOutputLimits.get(provider.id+"\0"+model),asked=request.maxOutputTokens!=null&&Number.isFinite(Number(request.maxOutputTokens))?Math.trunc(Number(request.maxOutputTokens)):8192;
+      if(limit&&asked>limit)request={...request,maxOutputTokens:limit};
+    }
     const statelessStream=streamResponses===true&&provider.statelessResponses===true&&Object.hasOwn(STREAMED_STATELESS_RESPONSES,provider.id)?STREAMED_STATELESS_RESPONSES[provider.id]:null;
     const sink=typeof onStream==="function"?createStreamSink(onStream):null;
     if(!model)throw new Error("Provider turn requires a model.");
