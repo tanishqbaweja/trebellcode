@@ -56,7 +56,8 @@ export async function startRelayHarness({replies=[]}={}){
   const relay=attachAgentRelay(relayServer,{runtimeManager,threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,version:"relay-history-fixture"});
   const relayPort=await freePort();await new Promise((resolve,reject)=>relayServer.listen(relayPort,"127.0.0.1",resolve).once("error",reject));
   return {
-    repo,threadStore,threads,seedThread,wsUrl:`ws://127.0.0.1:${relayPort}/api/agent/ws`,providerCalls:()=>calls,
+    // state: the relay's own state store, which a page can keep its thread meta in (routeRelayApp's metaStore), as the GUI server does.
+    repo,state,threadStore,threads,seedThread,wsUrl:`ws://127.0.0.1:${relayPort}/api/agent/ws`,providerCalls:()=>calls,
     // The thread's turns as the relay stores them.
     turns:thread=>threadStore.get(thread.id)?.turns||[],
     async close(){await relay.close();await new Promise(resolve=>relayServer.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})},
