@@ -779,6 +779,8 @@ const SLASH_COMMANDS=[
   ["/ps","Show agent background processes"],
   ["/stop","Stop agent background processes"],
   ["/plan","Create a plan, then execute it"],
+  // Trebell Native's models come from the provider it calls, chosen in Settings; a harness's own, from the composer's model picker,
+  // which /model opens on a harness (turn-support.js). It opened Settings there too, at the provider card only Native has.
   ["/model","Open model provider settings"],
   ["/terminal","Open persistent terminal"],
   ["/diff","Open workspace changes"],
@@ -1058,7 +1060,7 @@ const Composer=memo(function Composer({prompt,setPrompt,onPromptEdit,alert=null,
   }).filter(Boolean);
   const recipeByCommand=new Map((recipes||[]).map(recipe=>[String(recipe?.name||""),recipe]).filter(([name])=>name.startsWith("/")));
   const recipeSlash=[...recipeByCommand].map(([cmd,recipe])=>[cmd,recipe.description||recipe.title||"Project recipe"]);
-  const allSlash=[...SLASH_COMMANDS.map(([cmd,desc])=>[cmd,(agentRuntime==="codex"&&CODEX_SLASH_ROWS.get(cmd))||desc]),...recipeSlash,...nativeSlash].filter(([cmd],index,array)=>array.findIndex(([candidate])=>candidate===cmd)===index);
+  const allSlash=[...SLASH_COMMANDS.map(([cmd,desc])=>[cmd,(agentRuntime==="codex"&&CODEX_SLASH_ROWS.get(cmd))||(cmd==="/model"&&!runtimeCapabilities.managedInference?"Choose the model":desc)]),...recipeSlash,...nativeSlash].filter(([cmd],index,array)=>array.findIndex(([candidate])=>candidate===cmd)===index);
   const slashAvailable=cmd=>{
     const recipe=recipeByCommand.get(cmd);
     if(recipe)return !projectless&&(!recipe.runtime||recipe.runtime===agentRuntime)&&(!recipe.model||(models||[]).includes(recipe.model));

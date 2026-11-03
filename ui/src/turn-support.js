@@ -287,7 +287,9 @@ export async function runSlashCommand(deps,text){
     catch(error){note("background-stop-error","Could not stop background processes: "+(error.message||String(error)))}
     return true
   }
-  if(command==="/model"){openProviderSettings();return true}
+  // /model: Trebell Native's provider in Settings, where its models come from; on a harness, the composer's model picker, with the
+  // keyboard on its first model (Settings has no card there for a harness's models).
+  if(command==="/model"){if(runtimeCapabilities.managedInference)openProviderSettings();else window.dispatchEvent(new CustomEvent("trebell:model-picker",{detail:{action:"open",focus:"first"}}));return true}
   if(command==="/terminal"){setPanel("terminal");return true}
   if(command==="/diff"){openRightPanel("diff");return true}
   if(command==="/git"){openRightPanel("source");return true}
