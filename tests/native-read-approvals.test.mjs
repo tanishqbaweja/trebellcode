@@ -209,3 +209,16 @@ test("Read only: reads run and writes are refused, as before",{timeout:180_000},
   assert.equal(row(result.rows,"trebell_workspace","read_file",1).success,false);
   assertNothingOutsideRead(result);
 });
+
+// A model may list the project folder with an empty path (the live Auto-accept edits check on Meta, fix round 2: its first call was
+// trebell_workspace/list with path ""). The tool lists the project folder for it (args.path||"."), so the read rule reads it so too:
+// the listing asked, its card saying "List the project folder", in Supervised and Auto-accept edits alike.
+test("a listing with an empty path lists the project folder without asking, in Supervised and Auto-accept edits",{timeout:180_000},async t=>{
+  for(const permissionProfile of ["supervised","edits"]){
+    const fixture=await readApprovalFixture(t,{permissionProfile});
+    const result=await fixture.turn([call("trebell_workspace","list",{path:""}),call("trebell_workspace","list",{path:"   "})]);
+    assert.deepEqual(result.asked.map(text=>text.split(" ")[0]),["trebell_workspace/list"],permissionProfile+": only the path of spaces, which is no path, asks");
+    assert.equal(row(result.rows,"trebell_workspace","list").success,true,permissionProfile+": the empty path lists the project folder");
+    assertNothingOutsideRead(result);
+  }
+});

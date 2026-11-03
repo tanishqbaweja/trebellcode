@@ -32,7 +32,9 @@ export async function nativeProjectReadNeedsNoApproval(call={},authorization={},
   if(!read||authorization.definition?.source!==read.source||authorization.action?.kind!=="read"||authorization.action?.pathInsideWorkspace===false)return false;
   if(!read.path)return true;
   const args=authorization.arguments&&typeof authorization.arguments==="object"&&!Array.isArray(authorization.arguments)?authorization.arguments:{};
-  const value=args[read.path]??read.defaultPath;
+  // An empty path is the tool's default too, as the tool reads it (list: args.path||"."): a listing with path "" lists the project
+  // folder, and its card said so ("List the project folder") while asking for it, in Supervised and Auto-accept edits alike.
+  const value=args[read.path]||read.defaultPath;
   if(typeof value!=="string"||!value.trim()||typeof inside!=="function")return false;
   try{return (await inside(value))===true}catch{return false}
 }
