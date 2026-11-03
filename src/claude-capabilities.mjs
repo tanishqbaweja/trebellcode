@@ -227,15 +227,10 @@ export const claudeCapabilities=createClaudeCapabilitiesCache();
 // Claude Code's commands as the composer's / menu offers them (the initialize answer's SlashCommand rows, or the names an init or a
 // commands_changed lists). Left out: what only Claude Code's own server-launched sessions run, which a Trebell session never is: a
 // name that starts with an underscore (Claude Code's internal ones), or a description that ends saying which sessions only it is
-// for ("(server-launched sessions only)"). Each row keeps the first sentence of its description, cut at a word to
-// COMMAND_SUMMARY_CHARS: a skill's whole description ran to 1,500 characters in a menu row. The menu's description column is 218 px
-// of 11.5 px text whatever the window's width (shell.css), which holds about 36 characters, so a summary takes one line.
-const COMMAND_SUMMARY_CHARS=36;
+// for ("(server-launched sessions only)"). Each row keeps its whole description, its line breaks and runs of spaces as one space: a
+// menu row shows as much of it as one line holds, and all of it where the pointer rests (shell.css, the row's title).
 const INTERNAL_NAME=/^\/?_/,SOME_SESSIONS_ONLY=/\([^()]*\bsessions only\)\s*$/i;
-function commandSummary(description){
-  const said=String(description??"").replace(/\s+/g," ").trim(),sentence=said.match(/^.*?[.!?](?=\s|$)/)?.[0]||said;
-  return sentence.length>COMMAND_SUMMARY_CHARS?sentence.slice(0,COMMAND_SUMMARY_CHARS).replace(/\s+\S*$/,"").replace(/[\s,;:]+$/,"")+"…":sentence;
-}
+function commandSummary(description){return String(description??"").replace(/\s+/g," ").trim()}
 export function claudeSlashCommands(list){
   const rows=[];
   for(const command of Array.isArray(list)?list:[]){

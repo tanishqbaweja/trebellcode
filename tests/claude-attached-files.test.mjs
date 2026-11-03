@@ -99,6 +99,8 @@ test("each read's row names the file it reads: an attachment by its name, its ex
   await session.close();
 });
 
+// Re-pinned: a BMP that has a PNG goes as that picture (claude-bmp-stop-reopen.test.mjs); this one (two bytes) has none, so its line
+// goes with a note that Claude Code cannot view it.
 test("every image goes with its name, and a BMP goes as its saved file, so the message and its other images still reach Claude Code",async()=>{
   const png=withPromptImagePath({type:"image",mimeType:"image/png",data:"iVBORw0KGgo="},NUMBER);
   const bmp=withPromptImagePath({type:"image",mimeType:"image/bmp",data:"Qk0="},SQUARE);
@@ -107,6 +109,7 @@ test("every image goes with its name, and a BMP goes as its saved file, so the m
     {type:"text",text:`[Image attachment "number-png.png" at ${NUMBER}]`},
     {type:"image",source:{type:"base64",media_type:"image/png",data:"iVBORw0KGgo="}},
     {type:"text",text:`[Image attachment "square.bmp" at ${SQUARE}]`},
+    {type:"text",text:"[The picture \"square.bmp\" is of a kind Claude Code cannot view, so it was not shown to you.]"},
     {type:"text",text:"Which number is in each picture?"},
   ]);
   // Sent: the question and the PNG reach Claude Code, and the BMP's saved file is one it may open where it is.

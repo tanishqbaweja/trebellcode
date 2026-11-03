@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
+import { bmpToPng } from "./bmp-image.mjs";
 import { claudeCapabilities, claudeModelCatalog, claudeSlashCommands } from "./claude-capabilities.mjs";
+import { documentTextPath, isDocumentTextPath } from "./document-text.mjs";
 import { fileUriPath } from "./file-uri.mjs";
 import { NativeAttachedFiles } from "./native-attached-files.mjs";
 import { attachmentName, linkedFileLine, PROMPT_AUDIO_PATH, PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
@@ -67,6 +69,14 @@ export const CLAUDE_COMPACT_FAILED="Claude Code could not compact its context.";
 const CLAUDE_TASK_STOPPED="Claude Code stopped before this finished.";
 const CLAUDE_EFFORTS=new Set(["low","medium","high","xhigh","max"]);
 const CLAUDE_IMAGE_TYPES=new Set(["image/gif","image/jpeg","image/png","image/webp"]);
+const BMP_TYPES=new Set(["image/bmp","image/x-bmp","image/x-ms-bmp"]);
+// What the model reads beside a picture Claude Code cannot show it.
+const unviewedImageNote=name=>`[${name?`The picture "${String(name).replace(/["\r\n]/g," ")}"`:"This picture"} is of a kind Claude Code cannot view, so it was not shown to you.]`;
+// What the model reads as the outcome of a tool call it asked for once the person had pressed Stop.
+const CLAUDE_CALL_AFTER_STOP="The user pressed Stop in Trebell Code, so this tool call did not run.";
+// How long after a command starts, or a background task, Trebell lists the processes of Claude Code (#watchWork), and how often at
+// most a command's progress reports list them again.
+const CLAUDE_TREE_DELAY_MS=1_000,CLAUDE_TREE_REFRESH_MS=5_000;
 const CLAUDE_INTERRUPT_TIMEOUT_MS=10_000;
 const CLAUDE_CLOSE_TIMEOUT_MS=5_000;
 // How long a killed Claude Code has to exit before a stalled resumed conversation is not opened again: a killed process ends at
@@ -330,18 +340,24 @@ class MessageQueue{
 
 // SDK user message content: images first, then the text blocks. Claude Code expands a slash command or skill only from the last text
 // block, so the user's own text stays last. Each image Trebell saved comes after its attachment line, which names it, so Claude can
-// tell which picture is which file. An image of a kind Claude Code does not take as a picture (PNG, JPEG, GIF and WebP only: a BMP,
-// say) goes as that line alone, the saved file for Claude to open, so the message and its other files still go. A linked file gets
-// Trebell's attachment line (linkedFileLine): its path, and for a document the file its text was extracted to as well.
+// tell which picture is which file. Claude Code shows the model PNG, JPEG, GIF and WebP pictures only, and its Read refuses a BMP as a
+// binary file, so a BMP goes as the PNG of it (bmp-image.mjs). A picture of another kind, or a BMP that has no PNG (a compressed one),
+// goes as its line and a note that Claude Code cannot view it, so the reply can say so and the message and its other files still go.
+// A linked file gets Trebell's attachment line (linkedFileLine): its path, and for a document the file its text was extracted to.
 export function claudeUserContent(parts=[]){
   const images=[],texts=[],links=[];
   for(const part of Array.isArray(parts)?parts:[]){
     if(part?.type==="image"){
-      const mimeType=String(part.mimeType||part.mime_type||"").trim().toLowerCase(),saved=part[PROMPT_IMAGE_PATH];
-      const line=saved?{type:"text",text:attachmentLine("image",attachmentName(saved),saved)}:null;
-      if(!CLAUDE_IMAGE_TYPES.has(mimeType)){links.push(line||{type:"text",text:unsentImageLine()});continue}
+      let mimeType=String(part.mimeType||part.mime_type||"").trim().toLowerCase(),data=String(part.data||"");
+      const saved=part[PROMPT_IMAGE_PATH],name=saved?attachmentName(saved):"";
+      const line=saved?{type:"text",text:attachmentLine("image",name,saved)}:null;
+      if(!CLAUDE_IMAGE_TYPES.has(mimeType)){
+        const png=BMP_TYPES.has(mimeType)?bmpToPng(Buffer.from(data,"base64")):null;
+        if(!png){links.push(...line?[line,{type:"text",text:unviewedImageNote(name)}]:[{type:"text",text:unsentImageLine()}]);continue}
+        mimeType="image/png";data=png.toString("base64");
+      }
       if(line)images.push(line);
-      images.push({type:"image",source:{type:"base64",media_type:mimeType,data:String(part.data||"")}});
+      images.push({type:"image",source:{type:"base64",media_type:mimeType,data}});
     }else if(part?.type==="resource_link")links.push({type:"text",text:linkedFileLine(part)});
     else if(part?.type==="text"){const text=String(part.text||"");if(text)texts.push({type:"text",text})}
     else if(part)texts.push({type:"text",text:JSON.stringify(part)});
@@ -611,11 +627,11 @@ const INVENTORY_MACHINE=1,INVENTORY_WORKSPACE=2,INVENTORY_LIVE=3;
 export class ClaudeAgentSession{
   // Each rewind's pending fork, mapped to the conversation it left (restored when Claude Code rejects the fork).
   #rewindOrigins;
-  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid)}={}){
+  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid),treeDelayMs=CLAUDE_TREE_DELAY_MS}={}){
     this.command=command;this.cwd=cwd;this.env=env;this.permissionMode=normalizePermissionMode(mode);this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;this.version=version;this.spawnProcess=spawnProcess;
     // How a Claude Code on this machine is started (node's spawn; tests pass their own), and how Stop lists the processes it started
     // on Windows (#commandTree).
-    this.spawnChild=spawnChild;this.platform=platform;this.listProcesses=listProcesses;this.endProcess=endProcess;
+    this.spawnChild=spawnChild;this.platform=platform;this.listProcesses=listProcesses;this.endProcess=endProcess;this.treeDelayMs=treeDelayMs;
     // The files this thread's messages carried and the text Trebell extracted from its documents (native-attached-files.mjs), each
     // with the name its read's row gives it: Claude Code reads them where they are at every access level (#canUseTool), since the
     // person gave them to the thread, and nothing else outside the project.
@@ -760,6 +776,22 @@ export class ClaudeAgentSession{
       for(const key of [PROMPT_IMAGE_PATH,PROMPT_AUDIO_PATH])if(part?.[key])name(part[key],attachmentName(part[key]));
     }
   }
+  // The files the thread's earlier messages carried as the relay stored them (agent-relay fileInputs), and the text Trebell extracted
+  // from each document (home: Trebell's folder, where that text is kept), for a session that starts on a thread with earlier messages:
+  // after a restart, a reopen or a fork. Each is named for its read's row as a new message's are (#noteAttachments).
+  addThread(thread,{home=null}={}){
+    this.attachedFiles.addThread(thread,{home});
+    const name=(path,shown)=>{const file=this.attachedFiles.find(path);if(file&&shown)this.attachedNames.set(file,shown)};
+    for(const turn of Array.isArray(thread?.turns)?thread.turns:[])for(const item of Array.isArray(turn?.items)?turn.items:[]){
+      if(item?.type!=="userMessage"||!Array.isArray(item.content))continue;
+      for(const part of item.content){
+        if(!["mention","localImage","localAudio"].includes(part?.type)||typeof part.path!=="string")continue;
+        const own=typeof part.name==="string"&&part.name.trim()?part.name.trim():attachmentName(part.path);
+        name(part.path,own);
+        if(home&&isDocumentTextPath(part.path))try{name(documentTextPath(part.path,{home,info:statSync(part.path)}),`the text of ${own}`)}catch{}
+      }
+    }
+  }
   // Settles once every foreground subagent of the root turn has moved to the background, or STEER_HOLD_MS after it is called. Claude
   // Code refuses a move while background tasks are turned off (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS), and the steer goes all the same.
   #parkForegroundSubagents(live){
@@ -791,54 +823,66 @@ export class ClaudeAgentSession{
   setServiceTier(tier){this.serviceTier=String(tier||"").trim().toLowerCase()==="fast"?"fast":null;return this.serviceTier}
   setCollaborationMode(mode){this.collaborationMode=mode==="plan"?"plan":"default";return this.collaborationMode}
 
-  // Stop: interrupt the running turn, then end the process (and with it any background work), and on Windows the programs its
-  // commands started too (#commandTree). A message steered in that Claude Code had not taken yet is named on the turn's end
+  // Stop: interrupt the running turn at once, then end the process (and with it any background work), and on Windows the programs
+  // its commands started too (#watchWork). A message steered in that Claude Code had not taken yet is named on the turn's end
   // (notTaken): the closed process never runs it.
   async cancel(){
     const turn=this.turn&&!this.turn.settled?this.turn:null,live=this.live;
     if(this.opening)this.opening.stopped=true;
     if(turn)turn.cancelRequested=true;
-    if(live)live.stopped=true;
-    const commands=live&&!live.closed?await this.#commandTree(live):null;
+    // Work started too recently to have been listed (#watchWork's wait still runs) is listed now, beside the interrupt, which never
+    // waits for a listing.
+    const listing=live&&!live.closed&&(live.treeTimer||(this.#runsWork(live)&&!live.workTree.size))?this.#listWork(live):null;
+    if(live){live.stopped=true;clearTimeout(live.treeTimer);live.treeTimer=null}
     if(turn&&live&&!live.closed){
       const receipt=await withTimeout(live.query.interrupt(),CLAUDE_INTERRUPT_TIMEOUT_MS).catch(()=>undefined);
       turn.stillQueued=Array.isArray(receipt?.still_queued)?new Set(receipt.still_queued.map(String)):null;
     }
+    // That listing ends before Claude Code does, which links what it lists.
+    if(listing)await listing;
     await this.#closeLive(live);
     if(turn&&!turn.settled)this.#finishTurn(turn);
-    if(commands)await this.#endCommandTree(commands);
+    if(live)await this.#endWork(live);
   }
-  // The processes of the commands a Claude Code on this machine runs (a turn's command, or its background shells and agents), listed
-  // with their creation times while Claude Code still links them: on Windows a process outlives the one that started it, so the
-  // program a command started (node slow.js under its shell) kept running once Stop ended Claude Code and the shell. Listed only while
-  // there is such work, so a Stop while the model writes waits for no listing; null when there is none, or elsewhere.
-  // A command Claude Code reports progress for has its tree listed then, in the background (#snapshotCommand), so a Stop during it
-  // interrupts at once; work with no such listing is listed first.
-  async #commandTree(live){
-    if(!this.#listsTrees(live))return null;
-    const open=Array.from(this.tools).filter(([,tool])=>tool.kind==="execute").map(([id])=>id);
-    if(!live.backgroundTasks.size&&!open.length)return null;
-    const listed=live.backgroundTasks.size?[]:await Promise.all(open.map(id=>live.commandTrees?.get(id)??null));
-    if(listed.length&&listed.every(Boolean))return {tree:[...new Map(listed.flat().map(row=>[`${row.pid}:${row.created}`,row])).values()]};
-    const tree=await this.#listTree(live);
-    return tree?{tree}:null;
+  // The processes of the work a Claude Code on this machine runs (a turn's command, or its background shells and agents), listed with
+  // their creation times while Claude Code still links them: on Windows a process outlives the one that started it, so the program a
+  // command started (node slow.js under its shell) kept running once Stop ended Claude Code and the shell. Each command is listed in
+  // the background a second after it starts (it is allowed, or comes with nothing to ask: its shell runs by then, and what that starts
+  // later is found by its parent), and again at its progress reports, at most every 5 s; so is each background task. Nothing is listed
+  // while no such work runs, and the listings of work that has ended are let go.
+  #watchWork(live){
+    if(!this.#listsTrees(live)||live.closed||live.stopped)return;
+    clearTimeout(live.treeTimer);
+    live.treeTimer=setTimeout(()=>{live.treeTimer=null;if(!live.closed&&!live.stopped)this.#listWork(live)},this.treeDelayMs);live.treeTimer.unref?.();
+  }
+  #runsWork(live){return live.backgroundTasks.size>0||Array.from(this.tools.values()).some(tool=>tool.kind==="execute")}
+  // After a command's result, or a change of the background tasks: with no work left, its listings go.
+  #workEnded(live){
+    if(!live||this.#runsWork(live))return;
+    clearTimeout(live.treeTimer);live.treeTimer=null;live.workTree.clear();
   }
   #listsTrees(live){const pid=Number(live?.proc?.child?.pid);return !this.spawnProcess&&this.platform==="win32"&&Number.isInteger(pid)&&pid>0}
-  // The tree of this machine's Claude Code process as listed now, or null.
-  async #listTree(live){
-    const rows=await Promise.resolve().then(()=>this.listProcesses({timeoutMs:3000})).catch(()=>null);
-    const tree=rows?processTree(rows,{pid:Number(live.proc.child.pid),from:live.proc.startedAt-1000,to:live.proc.spawnedAt+1000}):[];
-    return tree.length?tree:null;
+  // One listing of this machine's Claude Code process tree, added to the work's (live.workTree); one at a time.
+  #listWork(live){
+    if(!this.#listsTrees(live))return null;
+    if(live.treeListing)return live.treeListing;
+    live.treeListedAt=Date.now();
+    let rows;try{rows=Promise.resolve(this.listProcesses({timeoutMs:3000}))}catch{rows=Promise.resolve(null)}
+    const listing=rows.catch(()=>null).then(rows=>{
+      const tree=rows?processTree(rows,{pid:Number(live.proc.child.pid),from:live.proc.startedAt-1000,to:live.proc.spawnedAt+1000}):[];
+      for(const row of tree)live.workTree.set(`${row.pid}:${row.created}`,row);
+    }).finally(()=>{if(live.treeListing===listing)live.treeListing=null});
+    live.treeListing=listing;
+    return listing;
   }
-  // Once per running command, at its first progress report: its shell runs by then, and what it starts later is found by its parent.
-  #snapshotCommand(live,id){
-    if(!this.#listsTrees(live)||live.closed||live.stopped)return;
-    live.commandTrees??=new Map();
-    if(!live.commandTrees.has(id))live.commandTrees.set(id,this.#listTree(live));
-  }
-  // Ends what of a listed tree still runs once Claude Code has closed (a later listing tells it, and what its processes started since,
-  // from a process that later got one of their ids, which is never ended).
-  async #endCommandTree({tree}){
+  // Ends what of the work's listings still runs once Claude Code has closed (a later listing tells it, and what its processes started
+  // since, from a process that later got one of their ids, which is never ended).
+  async #endWork(live){
+    if(live.treeListing)await live.treeListing;
+    if(!live.workTree.size)return;
+    await withTimeout(live.proc.exit??Promise.resolve(),CLAUDE_CLOSE_TIMEOUT_MS).catch(()=>{});
+    if(!live.workTree.size)return;
+    const tree=[...live.workTree.values()];live.workTree.clear();
     const rows=await Promise.resolve().then(()=>this.listProcesses({timeoutMs:3000})).catch(()=>null);
     if(!rows)return;
     for(const row of treeLeft(tree,rows))try{this.endProcess(row.pid)}catch{}
@@ -937,7 +981,7 @@ export class ClaudeAgentSession{
     if(opening?.stopped||this.closed)return null;
     // The process this query starts, as Trebell sees it: whether it exited, and the end of its stderr.
     const proc={child:null,exit:null,exited:false,stderrTail:""};
-    const input=new MessageQueue(),policy=claudeQueryPolicy(this.permissionMode,this.collaborationMode),fork=this.pendingFork;
+    const input=new MessageQueue(),policy=claudeQueryPolicy(this.permissionMode,this.collaborationMode),fork=this.pendingFork,holder={live:null};
     const allowRules=[...this.sessionAllowRules],directories=[...this.additionalDirectories];
     const settings={
       showThinkingSummaries:true,
@@ -952,7 +996,7 @@ export class ClaudeAgentSession{
       pathToClaudeCodeExecutable:this.spawnProcess?this.command:resolveWindowsCommandShim(this.command,{allowScripts:true}),
       env:{...this.env,CLAUDE_AGENT_SDK_CLIENT_APP:`trebell-code/${this.version}`},
       ...policy,
-      canUseTool:(toolName,toolInput,toolOptions)=>this.#canUseTool(toolName,toolInput,toolOptions),
+      canUseTool:(toolName,toolInput,toolOptions)=>this.#canUseTool(toolName,toolInput,toolOptions,holder.live),
       enableFileCheckpointing:true,
       settingSources:["user","project","local"],
       systemPrompt:{type:"preset",preset:"claude_code",append:runtimeInstructions({harness:"Claude Code"})},
@@ -975,8 +1019,8 @@ export class ClaudeAgentSession{
     // failure: what ended the process's messages; stopped: Stop or close ended it. foregroundSubagents: the root turn's subagent calls
     // that wait on their subagent (no result yet); subagentMoves: the moves to the background steers asked for, by call. id: what the
     // turn keys of its background tasks' rows start with (#taskRow).
-    const live={id:randomUUID(),query:runtime,input,key,fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,echoes:false,costBase:0,backgroundTasks:new Map(),foregroundSubagents:new Set(),subagentMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null};
-    this.live=live;
+    const live={id:randomUUID(),query:runtime,input,key,fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,echoes:false,costBase:0,backgroundTasks:new Map(),foregroundSubagents:new Set(),subagentMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
+    holder.live=live;this.live=live;
     live.pump=this.#pump(live);
     Promise.resolve(runtime.initializationResult?.()).then(init=>{
       if(init&&this.live===live)this.#publishProbe(init,INVENTORY_LIVE);
@@ -1053,7 +1097,7 @@ export class ClaudeAgentSession{
     live.closed=true;live.failure=failure;live.input.end();
     // Its background tasks end with it, each row in the turn it started in.
     for(const [id,task] of live.backgroundTasks)this.#taskRow(live,id,task,"failed");
-    live.backgroundTasks=new Map();
+    live.backgroundTasks=new Map();clearTimeout(live.treeTimer);live.treeTimer=null;
     if(this.live===live)this.live=null;
     const turn=this.turn;
     if(turn&&turn.live===live&&!turn.settled){turn.queryError=failure;this.#finishTurn(turn)}
@@ -1186,6 +1230,7 @@ export class ClaudeAgentSession{
     if(!block?.id)return;
     const tool={title:this.#toolTitle(block),kind:toolKind(block.name),rawInput:block.input};
     this.tools.set(block.id,tool);
+    if(tool.kind==="execute")this.#watchWork(live||this.live);
     if(live&&CLAUDE_SUBAGENT_TOOLS.has(String(block.name))&&block.input?.run_in_background!==true)live.foregroundSubagents.add(block.id);
     if(CLAUDE_TASK_TOOLS.has(String(block.name)))this.taskCalls.set(block.id,{name:String(block.name),input:block.input});
     // The root's TodoWrite list is the thread's plan; a subagent's is its own. Either edits no
@@ -1212,8 +1257,9 @@ export class ClaudeAgentSession{
   // structured: the tool's structured result (tool_use_result); meta: Claude Code's notes on the message's results (tool_result_meta).
   #toolResult(block,live=null,{structured,meta}={}){
     if(!block?.tool_use_id)return;
-    live?.foregroundSubagents.delete(block.tool_use_id);live?.commandTrees?.delete(block.tool_use_id);
+    live?.foregroundSubagents.delete(block.tool_use_id);
     const tool=this.tools.get(block.tool_use_id)||{title:"Tool",kind:"other",rawInput:{}};this.tools.delete(block.tool_use_id);
+    if(tool.kind==="execute")this.#workEnded(live||this.live);
     const notAllowed=this.refusedCalls.get(block.tool_use_id);this.refusedCalls.delete(block.tool_use_id);
     // A TodoWrite that failed shows, as the call it is, once it ends.
     const todo=this.todoCalls.delete(block.tool_use_id);
@@ -1286,7 +1332,7 @@ export class ClaudeAgentSession{
     if(type==="rate_limit_event"){this.#windowEvent(message);return}
     if(type==="tool_progress"){
       const id=message.tool_use_id||message.toolUseID||message.uuid,tool=this.tools.get(id);
-      if(tool?.kind==="execute")this.#snapshotCommand(live,id);
+      if(tool?.kind==="execute"&&!live.closed&&!live.stopped&&Date.now()-live.treeListedAt>=CLAUDE_TREE_REFRESH_MS)this.#listWork(live);
       this.#emit({sessionUpdate:"tool_call_update",toolCallId:id,title:tool?.title||message.tool_name||"Tool",kind:tool?.kind||toolKind(message.tool_name),status:"in_progress",rawOutput:message});
       return;
     }
@@ -1459,8 +1505,10 @@ export class ClaudeAgentSession{
     const next=new Map();
     for(const task of Array.isArray(message.tasks)?message.tasks:[])if(task?.task_id&&!task.ambient)next.set(task.task_id,task);
     for(const [id,task] of live.backgroundTasks)if(!next.has(id))this.#taskRow(live,id,task,"completed");
-    for(const [id,task] of next)if(!live.backgroundTasks.has(id))this.#taskRow(live,id,task,"in_progress");
+    let started=false;
+    for(const [id,task] of next)if(!live.backgroundTasks.has(id)){started=true;this.#taskRow(live,id,task,"in_progress")}
     live.backgroundTasks=next;
+    if(started)this.#watchWork(live);else this.#workEnded(live);
   }
   #taskRow(live,id,task,status){
     const title=task.description||task.task_type||"Background task";
@@ -1503,7 +1551,17 @@ export class ClaudeAgentSession{
     const path=toolName==="Read"?filled(input,"file_path"):toolName==="Grep"?filled(input,"path"):undefined;
     return Boolean(path&&this.attachedFiles.find(path));
   }
-  async #canUseTool(toolName,input,options={}){
+  // live: the process whose query asks. Once Stop was pressed every call it asks for is refused and ends the turn there: Claude Code goes
+  // on until its interrupt lands, and a call it asks for meanwhile (an edit Auto-accept allows, a command, a card) is no longer the
+  // person's wish. A command allowed is listed a second later (#watchWork).
+  async #canUseTool(toolName,input,options={},live=null){
+    const turn=this.turn&&!this.turn.settled?this.turn:null;
+    if(live?.stopped||(turn?.cancelRequested&&(!live||turn.live===live)))return {behavior:"deny",message:CLAUDE_CALL_AFTER_STOP,interrupt:true,toolUseID:options?.toolUseID};
+    const decision=await this.#decideTool(toolName,input,options);
+    if(decision?.behavior==="allow"&&toolKind(toolName)==="execute"&&live)this.#watchWork(live);
+    return decision;
+  }
+  async #decideTool(toolName,input,options={}){
     const toolUseID=options?.toolUseID;
     if(toolName==="AskUserQuestion"){
       const questions=Array.isArray(input?.questions)?input.questions:[];

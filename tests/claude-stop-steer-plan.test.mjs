@@ -79,8 +79,11 @@ function commandHost(){
   };
 }
 
+// Re-pinned: a command is listed a second after it starts and at its progress reports, in the background; a Stop sends the interrupt
+// without waiting for any listing (one it starts for a command too new to be listed runs beside the interrupt), and the listing after
+// the close ends what is left (claude-bmp-stop-reopen.test.mjs times the listings).
 test("a Stop during a command Claude Code reported progress for interrupts at once, using the tree listed then, and ends what is left of it",async()=>{
-  for(const [text,order] of [["Run it, with progress",["list","stop","interrupt","list"]],["Run it",["stop","list","interrupt","list"]]]){
+  for(const [text,order] of [["Run it, with progress",["list","stop","list","interrupt","list"]],["Run it",["stop","list","interrupt","list"]]]){
     const host=commandHost();
     const claude=session(host.sdk,host.options);await claude.start();
     const turn=claude.prompt([{type:"text",text}]);
@@ -188,9 +191,10 @@ test("the / menu leaves out Claude Code's internal commands and gives each a one
   ];
   const shown=claudeSlashCommands(listed);
   assert.deepEqual(shown.map(row=>row.name),["dataviz","compact"]);
-  // One line of the menu's description column: the first sentence, cut at a word to 36 characters.
-  assert.equal(shown[0].description,"Use this skill whenever you are…");
-  assert.deepEqual(shown[1],{name:"compact",description:"Clear conversation history but keep…",argumentHint:"<instructions>"});
+  // Re-pinned: each keeps its whole description, which the menu row clamps to one line and shows whole where the pointer rests.
+  assert.equal(shown[0].description,long);
+  assert.deepEqual(shown[1],{name:"compact",description:"Clear conversation history but keep a summary in context. Optional: pass instructions.",argumentHint:"<instructions>"});
+  assert.equal(claudeSlashCommands([{name:"review",description:"Review\n  the   branch"}])[0].description,"Review the branch");
   assert.equal(claudeSlashCommands([{name:"context",description:"Show current context usage"}])[0].description,"Show current context usage");
   assert.deepEqual(claudeSlashCommands(["compact","__remote-workflow","review"]),["compact","review"]);
   // A new task's menu: the capability read's answer, which the model list hands the composer.
