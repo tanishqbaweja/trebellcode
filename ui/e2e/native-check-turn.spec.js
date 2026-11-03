@@ -133,7 +133,8 @@ test("a Supervised Native check waits for approval outside its time limit, ends 
     {const closed=page.locator('.activity-card-head[aria-expanded="false"]');for(let tries=0;tries<10&&await closed.count();tries++)await closed.first().click()}
     const stoppedPlan=page.locator(".tool-event.kind-verification").filter({hasText:"Verification planned · low risk · 1 required check · checking stopped"});await expect(stoppedPlan).toHaveCount(2);for(const pill of await stoppedPlan.locator("summary em").allTextContents())expect(pill).toBe("incomplete");
     for(const plan of await stoppedPlan.all())await expect(plan).not.toContainText("next:");
-    await stoppedPlan.last().scrollIntoViewIfNeeded();await shot("denied");
+    // The cards just opened draw their rows on the next frames.
+    await stoppedPlan.last().scrollIntoViewIfNeeded();await page.waitForTimeout(300);await shot("denied");
     // The server refuses an automatic check after the denied one, whoever asks.
     const ws=new WebSocket(`ws://127.0.0.1:${relayPort}/api/agent/ws`);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
     const refused=await new Promise(resolve=>{ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.id==="check-again")resolve(message)});ws.send(JSON.stringify({id:"check-again",method:"thread/verification/continue",params:{threadId:thread.id,auto:true}}))});ws.close();
