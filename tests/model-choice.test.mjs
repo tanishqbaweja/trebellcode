@@ -33,8 +33,9 @@ test("a provider's models are offered newest first: a model's versions highest f
   // The provider's own order of families stands when it dates none of them, whatever order the catalog sorted the ids in.
   const listedOrder=["muse-wonder-1.0","muse-spark-1.2","muse-spark-1.3","muse-spark-1.3-contributor"].map(id=>({id}));
   assert.deepEqual(newestModelsFirst([...listedOrder.map(row=>row.id)].sort(),listedOrder),["muse-wonder-1.0","muse-spark-1.3","muse-spark-1.2","muse-spark-1.3-contributor"]);
-  // Numbers compare as numbers (1.10 is after 1.9), and only ids that differ in nothing but their numbers are one family.
-  assert.deepEqual(newestModelsFirst(["muse-spark-1.9","muse-spark-1.10","muse-spark-2"]),["muse-spark-1.10","muse-spark-1.9","muse-spark-2"]);
+  // Numbers compare as numbers (1.10 is after 1.9, and 2 after both), and only ids that differ in nothing but their version are one
+  // family, however many numbers the version has.
+  assert.deepEqual(newestModelsFirst(["muse-spark-1.9","muse-spark-1.10","muse-spark-2"]),["muse-spark-2","muse-spark-1.10","muse-spark-1.9"]);
   assert.deepEqual(newestModelsFirst(["model-a","model-b"]),["model-a","model-b"],"names without numbers keep the provider's order");
 });
 
@@ -48,4 +49,22 @@ test("families the provider dates go newest first, and every model listed is off
   assert.deepEqual(newestModelsFirst(undefined),[]);
   const many=["m-1","m-3","m-2","n","o-1.0","o-1.1"];
   assert.deepEqual([...newestModelsFirst(many)].sort(),[...many].sort());
+});
+
+// Anthropic's /v1/models as Trebell Native lists it for a key (the tour's list): its rows date each model with created_at, an ISO
+// date, not a created number, and a model's versions are written with one number (claude-opus-5), two (claude-opus-5-5) or a date
+// after them (claude-opus-4-5-20251101). Each model is one family, its newest version first, and the families go newest first.
+test("Anthropic's models are offered one family per model, each family's newest version first, the newest family first",()=>{
+  const dated=[["claude-haiku-5-5","2026-10-01T00:00:00Z"],["claude-sonnet-5-5","2026-09-20T00:00:00Z"],["claude-opus-5-5","2026-09-10T00:00:00Z"],["claude-fable-5-1","2026-08-01T00:00:00Z"],["claude-opus-5","2026-06-01T00:00:00Z"],["claude-sonnet-5","2026-06-01T00:00:00Z"],["claude-fable-5","2026-05-01T00:00:00Z"],["claude-opus-4-8","2026-03-01T00:00:00Z"],["claude-opus-4-7","2026-01-01T00:00:00Z"],["claude-sonnet-4-6","2025-12-01T00:00:00Z"],["claude-opus-4-6","2025-12-01T00:00:00Z"],["claude-opus-4-5-20251101","2025-11-01T00:00:00Z"],["claude-haiku-4-5-20251001","2025-10-01T00:00:00Z"]];
+  const rows=dated.map(([id,created_at])=>({type:"model",id,display_name:id,created_at})),ids=rows.map(row=>row.id).sort();
+  assert.deepEqual(newestModelsFirst(ids,rows),[
+    "claude-haiku-5-5","claude-haiku-4-5-20251001",
+    "claude-sonnet-5-5","claude-sonnet-5","claude-sonnet-4-6",
+    "claude-opus-5-5","claude-opus-5","claude-opus-4-8","claude-opus-4-7","claude-opus-4-6","claude-opus-4-5-20251101",
+    "claude-fable-5-1","claude-fable-5",
+  ]);
+  // Undated, the families keep Anthropic's own order (newest first as it lists them) and each family's versions still go highest first.
+  assert.deepEqual(newestModelsFirst(ids,rows.map(({id})=>({id}))).slice(0,3),["claude-haiku-5-5","claude-haiku-4-5-20251001","claude-sonnet-5-5"]);
+  // A date that does not parse dates nothing: that row keeps the provider's place.
+  assert.deepEqual(newestModelsFirst(["b-1","a-1"],[{id:"a-1",created_at:"not a date"},{id:"b-1",created_at:"2026-01-01T00:00:00Z"}]),["b-1","a-1"]);
 });
