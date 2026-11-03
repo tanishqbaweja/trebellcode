@@ -3832,7 +3832,9 @@ export default function App(){
   // A new task is asked for after any thread still opening, so it replaces that open (and a harness switch's reopen of it).
   async function newChat(){openSeqRef.current++;openingThreadRef.current=null;pendingRuntimeThreadRef.current=null;setOpening(null);showNewTask();releaseThreadNotifications(heldNotificationsRef.current?.token)}
   // A new task the person asks for has the keyboard in its composer (focusNewTask).
-  async function newTask(){await newChat();focusNewTask()}
+  // New task pressed in a thread of a worktree Trebell made for a task (a fan-out's, a New worktree send's) starts on the project the
+  // worktree was made from: it started in that worktree, saying only Current workspace, so an unrelated task ran in the other's copy.
+  async function newTask(){const made=activeThreadRef.current&&currentProject?.managedWorktree;await newChat();if(made?.root&&!made.cleanedAt)touchProject(made.root,currentProject.environmentId||null).catch(error=>showActionError(error,"Could not open the project"));focusNewTask()}
   // After the thread shown is archived or deleted: a new task, as newChat; under another thread still opening, only the view under
   // that open becomes the new task, and the open goes on (one that fails then comes back to the new task, not to a thread gone).
   async function leaveRemovedThread(threadId){
@@ -3849,7 +3851,7 @@ export default function App(){
   async function newGeneralChat(){
     const environmentId=workspaceEnvironmentId;
     const scratch=await api("/api/general-workspace",{method:"POST",body:{environmentId}});
-    await newTask();
+    await newChat();focusNewTask();
     projectChoiceSeqRef.current++;setProjectlessMode(true);setGeneralEnvironmentId(scratch.environmentId||null);setCurrentProject(null);setProjectPath(scratch.path);setGitInfo(null);setWorkspaceMode("current");
     if(["files","diff","source"].includes(rightPanelTab)){setRightPanelTab("runtime");setRightPanelOpen(false);setRightPanelMaximized(false)}
     return scratch;
