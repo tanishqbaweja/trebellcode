@@ -57,6 +57,9 @@ function remoteRuntimeSetup(instance){return instance?.kind==="codex"?remoteCode
 // and an install ask with fresh. An answer that the harness cannot run is asked again each time, as Codex's account read is, so a
 // sign-in made outside Trebell lets the next chat start; a sign-out shows at the latest a minute later.
 const PROBE_REUSE_MS=60_000;
+// How long a harness found missing here is kept as missing while its command is still not found (#versionCheck): Trebell's own ten
+// minutes, for an install the lookup does not see.
+const MISSING_REUSE_MS=10*60_000;
 // So is an answer that found no sign-in where the harness still runs (authenticated null) and the person signs in with the
 // harness's own CLI: OpenCode with no provider connected, a Cursor, Grok or Claude Code sign-in Trebell could not read (Claude
 // Code's `auth status` did not answer). Such a sign-in then shows at the next poll. Codex's null means its model provider needs no
@@ -107,6 +110,14 @@ const npmPackageFor=(kind,version)=>kind==="opencode"&&parsedSemver(version)?.ma
 const releaseOrder=(kind,a,b)=>kind==="muse"?museVersionOrder(a,b):compareSemver(parsedSemver(a),parsedSemver(b));
 // Muse Code runs where Trebell runs; a WSL or SSH environment has no Muse Code of Trebell's.
 const MUSE_LOCAL_ONLY="Muse Code runs only on this machine in Trebell Code. Switch to the local environment to use it.";
+// What a harness's usage card says on its API key: which key it runs on, and that a key has no plan limits (its provider bills each
+// request to it). OpenCode runs on each key saved for a provider it supports.
+function apiKeyNoPlanLimits(name,kind){
+  const providers=Object.keys(HARNESS_KEY_VARIABLES[kind]||{}).map(id=>MODEL_PROVIDERS[id]?.name||id);
+  if(providers.length!==1)return `${name} runs on your API keys here. An API key has no plan limits: each provider bills the requests made with its key.`;
+  const label=/API$/.test(providers[0])?providers[0]+" key":providers[0]+" API key",vendor=providers[0].replace(/\s+(?:Model\s+)?API$/,"");
+  return `${name} runs on the ${label} here. An API key has no plan limits: ${vendor} bills each request made with it.`;
+}
 // A model list reads OpenCode's provider list again once the last read is this old. A status check (every thread start and the
 // window's poll make one) reuses the last read of the same binary, version and environment that was complete (openCodeCatalogComplete),
 // and one that was not for OPENCODE_INCOMPLETE_REUSE_MS: each read starts an `opencode serve`. Settings' Refresh (its Refresh
@@ -499,7 +510,8 @@ export class AgentRuntimeManager{
     if(!harnessTakesApiKey(instance?.kind)||harnessAuthMethod(instance)!==HARNESS_API_KEY)return null;
     const refused=this.remoteKeyRefusal(instance,environmentId)||harnessApiKeyProfileRefusal(instance);if(refused)return {message:refused,keyMissing:false};
     if(this.harnessKeys(instance).ready)return null;
-    return {message:harnessKeyMissingMessage(RUNTIMES[instance.kind].name,Object.keys(HARNESS_KEY_VARIABLES[instance.kind]).map(id=>MODEL_PROVIDERS[id]?.name||id)),keyMissing:true};
+    const name=RUNTIMES[instance.kind].name,providers=Object.keys(HARNESS_KEY_VARIABLES[instance.kind]).map(id=>MODEL_PROVIDERS[id]?.name||id);
+    return {message:harnessKeyMissingMessage(name,providers),keyMissing:true,here:harnessKeyMissingMessage(name,providers,{here:true})};
   }
   // What a reading kept for a profile depends on in how it signs in: its method, and on an API key a fingerprint of the keys it runs on
   // (never a key), so a switch, or a key saved or removed, reads the harness again (its OpenCode catalog, its ACP model list).
@@ -600,7 +612,7 @@ export class AgentRuntimeManager{
       if(raw==null||String(raw).trim()==="")item.autoCompactWindow=null;
       else{
         const value=Number(raw);
-        if(!Number.isInteger(value)||value<100_000||value>1_000_000)throw new Error("Claude auto-compact threshold must be an integer between 100000 and 1000000 tokens");
+        if(!Number.isInteger(value)||value<100_000||value>1_000_000)throw new Error("Compaction threshold must be a whole number from 100,000 to 1,000,000 tokens, or left blank.");
         item.autoCompactWindow=value;
       }
     }else delete item.autoCompactWindow;
@@ -903,12 +915,12 @@ export class AgentRuntimeManager{
       const instance=this.instances().find(item=>item.kind==="antigravity"&&item.id==="antigravity-default")||defaultInstance("antigravity");
       // The new runtime's start check launches it with the profile's own environment, as its sessions are (its home and key aside).
       const installed=await installAntigravityRuntime({env:this.env,fetchImpl:this.fetchImpl,platform:this.platform,arch:this.arch,launchEnv:this.childEnv(instance,{key:false})});
-      const status=await this.probe(instance,{environmentId:null,fresh:true});
+      const status=await this.probe(instance,{environmentId:null,fresh:true,refresh:true});
       return {ok:true,runtime:"antigravity",managed:"acp-registry",targetVersion:installed.version,status};
     }
     const plan=await this.installPlan(target.runtime,{environmentId,instanceId}),def=RUNTIMES[target.runtime];
     const result={runtime:target.runtime,packageName:plan.packageName,method:plan.method,targetVersion:plan.targetVersion,...(plan.compatibility?{compatibility:plan.compatibility}:{})};
-    if(plan.installedVersion&&plan.targetVersion&&releaseOrder(target.runtime,plan.installedVersion,plan.targetVersion)>=0)return {ok:true,...result,status:await this.probe(plan.instance,{environmentId,fresh:true}),output:`${def.name} ${plan.installedVersion} is already the newest ${target.runtime==="opencode"?`OpenCode ${parsedSemver(plan.installedVersion).major}.x`:def.name} release.`};
+    if(plan.installedVersion&&plan.targetVersion&&releaseOrder(target.runtime,plan.installedVersion,plan.targetVersion)>=0)return {ok:true,...result,status:await this.probe(plan.instance,{environmentId,fresh:true,refresh:true}),output:`${def.name} ${plan.installedVersion} is already the newest ${target.runtime==="opencode"?`OpenCode ${parsedSemver(plan.installedVersion).major}.x`:def.name} release.`};
     // An updater can download a few hundred MB (Claude Code's native binary): 300 MB at 5 Mbit/s takes 8 minutes, so it gets 10.
     // Meta's launcher downloads the whole muse-bin before it answers, bounding each request of its own, so it gets half an hour.
     const minutes=target.runtime==="muse"?30:10,ran=await this.#runCommand(plan.command,plan.args,{timeoutMs:minutes*60_000,environmentId,env:plan.env||null});
@@ -919,7 +931,7 @@ export class AgentRuntimeManager{
     }
     // The binary this profile runs must start and report what was installed, a pinned version or, after the harness's own updater,
     // another version than before: an update that left it where it was is said, not shown as ready.
-    const status=await this.probe(plan.instance,{environmentId,fresh:true}),running=target.runtime==="muse"?parseMuseVersion(status.version):parsedSemver(status.version)?.raw||null;
+    const status=await this.probe(plan.instance,{environmentId,fresh:true,refresh:true}),running=target.runtime==="muse"?parseMuseVersion(status.version):parsedSemver(status.version)?.raw||null;
     const where=status.binary||plan.binary||def.command,named=plan.targetVersion&&plan.pinned?`${def.name} ${plan.targetVersion}`:def.name;
     if(!status.installed||!running){const said=String(status.message||"no answer").trim();throw new Error(`${named} was installed, but the ${def.name} this profile runs (${where}) did not start: ${/[.!?…]$/.test(said)?said:said+"."}`)}
     if(plan.pinned&&plan.targetVersion&&running!==plan.targetVersion)throw new Error(`${named} was installed, but the ${def.name} this profile runs (${where}) still reports ${running}.`);
@@ -1196,7 +1208,7 @@ export class AgentRuntimeManager{
   // start refuses on it, and the person may just have signed in outside Trebell, or its check timed out under load. fresh starts a
   // new one, which the next callers share. Each caller gets its own copy. starting: a session's start (agent-relay), which reads again
   // a Muse Code model list whose read failed, kept a minute for the polls (#museCatalog): the person may have mended Muse Code since.
-  async probe(instanceOrKind,{environmentId=undefined,fresh=false,refresh=false,keepCatalog=false,starting=false}={}){
+  async probe(instanceOrKind,{environmentId=undefined,fresh=false,refresh=false,keepCatalog=false,starting=false,recheck=false}={}){
     const instance=typeof instanceOrKind==="string"?(this.instances().find(item=>item.kind===normalizeAgentRuntime(instanceOrKind))||defaultInstance(normalizeAgentRuntime(instanceOrKind))):instanceOrKind;
     if(instance.kind==="native")return this.#probeNow(instance,{environmentId});
     if(starting&&instance.kind==="muse")this.#museCatalogDue(instance,{failed:true});
@@ -1209,7 +1221,7 @@ export class AgentRuntimeManager{
     // A local binary replaced since (npm i -g, the harness's own updater) makes its version check due, so its answer is not kept
     // past that either. Read before the probe runs, so a binary replaced while it runs makes the next caller ask again.
     const binary=this.#binaryPaths(instance,environmentId),signature=binarySignature(binary);
-    const pending=this.#probeNow(instance,{environmentId,fresh,refresh,keepCatalog});this.#probes.set(key,{pending,owner});
+    const pending=this.#probeNow(instance,{environmentId,fresh,refresh,keepCatalog,recheck});this.#probes.set(key,{pending,owner});
     try{
       const value=await pending;
       if(this.#probes.get(key)?.pending===pending){if(value?.available&&(value.versionCheckFailed||value.account?.type===CLAUDE_OWN_ENDPOINT.type||keptProbeAnswer(value))||versionCheckOnly(value))this.#probes.set(key,{at:this.now(),value,binary,signature,owner});else this.#probes.delete(key)}
@@ -1240,7 +1252,8 @@ export class AgentRuntimeManager{
     if(owner)for(const [other,entry] of this.#probes)if(other!==key&&entry.owner===owner&&!entry.pending)this.#probes.delete(other);
     // Muse Code's model list is read again with it: a failed turn may be a sign-out.
     if(instance.kind==="muse")this.#museCatalogDue(instance);
-    const pending=this.probe(instance,{environmentId,fresh:true,keepCatalog:true}),settled=()=>{if(this.#rechecks.get(key)===pending)this.#rechecks.delete(key)};
+    // A failure asks the harness its version again too, as its binary may be what failed.
+    const pending=this.probe(instance,{environmentId,fresh:true,keepCatalog:true,recheck:true}),settled=()=>{if(this.#rechecks.get(key)===pending)this.#rechecks.delete(key)};
     // A Claude Code found signed out forgets its kept capability probe, whose account and plan usage the Usage card would show for up
     // to five minutes more: the next Refresh asks Claude Code again.
     if(instance.kind==="claude")pending.then(value=>{if(value?.authenticated===false)this.dropClaudeCapabilities(instance,{environmentId})},()=>{});
@@ -1263,12 +1276,19 @@ export class AgentRuntimeManager{
     if(found&&instance?.kind==="muse")for(const path of [dirname(found),join(dirname(found),".muse-version")])if(!paths.includes(path))paths.push(path);
     return paths;
   }
-  async #versionCheck(instance,{environmentId=undefined,fresh=false}={}){
-    const signature=binarySignature(this.#binaryPaths(instance,environmentId));
-    const cached=signature?this.#versions.get(instance.id):null;
-    if(!fresh&&cached?.signature===signature)return cached.result;
+  // A harness on this machine whose command is not found where Trebell looks for it (its folders and PATH, #binaryPaths) and whose
+  // --version said so is kept as missing while it is still not found there, for MISSING_REUSE_MS: each check of it started a
+  // `cmd /c <harness> --version` that only said it again, every harness at each Settings open, switch and key save. Its install
+  // (the file appears) and Settings' Refresh (refresh) check it again at once. A binary found here answers its --version once
+  // until the file changes or Refresh asks again; a check that failed otherwise is asked again each time.
+  async #versionCheck(instance,{environmentId=undefined,refresh=false}={}){
+    const profile=this.activeEnvironment(environmentId),local=!(profile&&profile.type!=="local"&&this.environments);
+    const paths=this.#binaryPaths(instance,environmentId),signature=binarySignature(paths),cached=this.#versions.get(instance.id);
+    const lookup=local&&!paths.length?JSON.stringify(["missing",this.executable(instance),Object.entries(this.childEnv(instance)).find(([name])=>name.toUpperCase()==="PATH")?.[1]??""]):null;
+    if(!refresh&&cached&&(signature?cached.signature===signature:Boolean(lookup)&&cached.signature===lookup&&this.now()-cached.at<MISSING_REUSE_MS))return cached.result;
     const result=await this.#run(instance,["--version"],{timeoutMs:versionCheckTimeoutMs(instance.kind),environmentId});
     if(signature&&result.ok)this.#versions.set(instance.id,{signature,result});
+    else if(lookup&&!result.ok&&versionCheckFailure(result)==="missing")this.#versions.set(instance.id,{signature:lookup,result,at:this.now()});
     this.#unfinishedInstalls.set(instance.id,unfinishedInstall(instance.kind,result));
     return result;
   }
@@ -1285,7 +1305,8 @@ export class AgentRuntimeManager{
   #keyGate(instance,value,environmentId=undefined){
     if(!value?.installed||harnessAuthMethod(instance)!==HARNESS_API_KEY)return value;
     const refusal=this.keyRefusal(instance,environmentId);if(!refusal)return value;
-    return {...value,available:false,authenticated:false,account:null,...(refusal.keyMissing?{keyMissing:true}:{}),message:refusal.message};
+    // keyMissingHere: what the harness's own row says, whose key field is below it.
+    return {...value,available:false,authenticated:false,account:null,...(refusal.keyMissing?{keyMissing:true,keyMissingHere:refusal.here}:{}),message:refusal.message};
   }
   // The status of an installed profile on an API key that cannot start now (keyRefusal), answered once its version check has: no
   // sign-in check, account read or model-list host of the harness starts for it, as each would run on the person's own login
@@ -1306,11 +1327,13 @@ export class AgentRuntimeManager{
     }
     this.#codexAccounts.clear();
   }
-  async #probeHarness(instance,{environmentId=undefined,fresh=false,refresh=false,keepCatalog=false}={}){
+  async #probeHarness(instance,{environmentId=undefined,fresh=false,refresh=false,keepCatalog=false,recheck=false}={}){
+    // Settings' Refresh and a failure's recheck ask a harness its version again (#versionCheck); any other check reuses it.
+    const versionAgain=refresh||recheck;
     const def=RUNTIMES[instance.kind];
     if(instance.kind==="native")return {id:instance.id,kind:"native",name:def.name,available:true,installed:true,authenticated:null,protocol:"native",managed:true,version:null,binary:null,message:"Built into Trebell Code"};
     if(instance.kind==="codex"){
-      const checked=await this.#versionCheck(instance,{environmentId,fresh}),failure=checked.ok?null:versionCheckFailure(checked),host=Boolean(failure&&this.processSpawner(instance,environmentId));
+      const checked=await this.#versionCheck(instance,{environmentId,refresh:versionAgain}),failure=checked.ok?null:versionCheckFailure(checked),host=Boolean(failure&&this.processSpawner(instance,environmentId));
       // Here a --version that ran out of time leaves the answer to Codex's account read, which has CODEX_ACCOUNT_PROBE_TIMEOUT_MS
       // (25 s) of its own and names the version. On a host (SSH, WSL) a failed check is unavailable as before (see below).
       if(failure&&(host||failure!=="timeout")){
@@ -1325,7 +1348,7 @@ export class AgentRuntimeManager{
       const status=codexAccountStatus(probed.result.account);
       return {id:instance.id,kind:"codex",name:def.name,available:status.ready,installed:true,authenticated:status.authenticated,protocol:"codex",version:version??probed.result.version??null,binary:this.executable(instance,{environmentId}),message:status.message,account:{type:status.authType,label:status.label},...(failure?{versionCheckFailed:true}:{})};
     }
-    if(instance.kind==="muse")return this.#museStatus(instance,{environmentId,fresh});
+    if(instance.kind==="muse")return this.#museStatus(instance,{environmentId,refresh:versionAgain});
     const command=this.executable(instance);
     if(instance.kind==="antigravity"&&!this.activeEnvironment(environmentId)){
       try{await access(command)}catch{
@@ -1347,7 +1370,7 @@ export class AgentRuntimeManager{
         return {...base,available:own.signedIn,authenticated:own.signedIn?null:false,account:own.signedIn?{authMethod:own.method,label:"Antigravity sign-in"}:null,message:own.signedIn?ANTIGRAVITY_SIGNED_IN:ANTIGRAVITY_SIGN_IN_NEEDED};
       }
     }
-    const versionResult=await this.#versionCheck(instance,{environmentId,fresh}),failure=versionResult.ok?null:versionCheckFailure(versionResult),host=Boolean(failure&&this.processSpawner(instance,environmentId));
+    const versionResult=await this.#versionCheck(instance,{environmentId,refresh:versionAgain}),failure=versionResult.ok?null:versionCheckFailure(versionResult),host=Boolean(failure&&this.processSpawner(instance,environmentId));
     // Here a --version that ran out of time (a cold start, a scan) or exited with an error says nothing of whether the harness
     // runs: it stays installed and may start, and its own error says why if it then fails
     // (withProbeAdvice). Its sign-in is not read, and the answer is kept for a minute (probe). On a host (SSH, WSL) a
@@ -1438,11 +1461,11 @@ export class AgentRuntimeManager{
   // with the sign-in unknown (a turn checks it), and an empty one is not. Signed out, Muse still lists the catalog it saved in its
   // home while a key or login worked (source "providerCatalog", as a live one; 1.4.13, 2026-11-02), so the row says the sign-in is
   // not known until a turn runs, whatever was there before. A failed version check starts no host.
-  async #museStatus(instance,{environmentId=undefined,fresh=false}={}){
+  async #museStatus(instance,{environmentId=undefined,refresh=false}={}){
     const def=RUNTIMES.muse,binary=this.executable(instance,{environmentId});
     const answer=fields=>({id:instance.id,kind:"muse",name:def.name,protocol:def.protocol,managed:false,binary,authenticated:null,account:null,...fields});
     if(this.processSpawner(instance,environmentId))return answer({available:false,installed:false,version:null,message:MUSE_LOCAL_ONLY});
-    const checked=await this.#versionCheck(instance,{environmentId,fresh}),said=(checked.stdout||"")+"\n"+(checked.stderr||"");
+    const checked=await this.#versionCheck(instance,{environmentId,refresh}),said=(checked.stdout||"")+"\n"+(checked.stderr||"");
     if(!checked.ok){
       if(/ENOENT|not recognized as an internal or external command|command not found/i.test(String(checked.error||checked.stderr||"")))return answer({available:false,installed:false,version:null,message:museNotFound(museInstallCommand(this.platform))});
       // What Muse printed stays out of the answer, which Settings shows.
@@ -1646,6 +1669,9 @@ export class AgentRuntimeManager{
     // A profile on an API key that cannot start now reads no usage: Claude Code's probe would read the person's own plan instead.
     const refusal=this.keyRefusal(instance,environmentId);
     if(refusal)return {checkedAt:new Date(this.now()).toISOString(),windows:[],unavailable:{reason:"unsupported",message:refusal.message}};
+    // A profile on its API key has no plan whose limits a card could show: the provider bills each request to the key. Its card says
+    // so, instead of reading the person's own plan (Claude Code's probe) or saying the harness does not expose one.
+    if(harnessAuthMethod(instance)===HARNESS_API_KEY)return {checkedAt:new Date(this.now()).toISOString(),windows:[],unavailable:{reason:"apiKey",message:apiKeyNoPlanLimits(RUNTIMES[instance.kind]?.name||instance.kind,instance.kind)}};
     // A profile with a Claude config directory of its own (its homePath, the CLAUDE_CONFIG_DIR its probe runs with) is signed in there:
     // a signed-out card names it, as a failed turn does. The default profile's is the one Trebell Code itself has, named by none.
     if(instance.kind==="claude"){
@@ -1659,7 +1685,7 @@ export class AgentRuntimeManager{
     if(instance.kind==="muse"){
       const checkedAt=new Date(this.now()).toISOString();
       if(this.processSpawner(instance,environmentId))return {checkedAt,windows:[],unavailable:{reason:"unsupported",message:MUSE_LOCAL_ONLY}};
-      return harnessAuthMethod(instance)===HARNESS_API_KEY?{checkedAt,windows:[],unavailable:{reason:"unsupported"}}:museUsageLimits(this.museUsageReport({museHome:this.#museCatalogs.get(instance.id)?.value?.museHome??null}),{now:this.now()});
+      return museUsageLimits(this.museUsageReport({museHome:this.#museCatalogs.get(instance.id)?.value?.museHome??null}),{now:this.now()});
     }
     // Cursor's, Grok Build's and OpenCode Go's usage would take the sign-in each keeps for itself (its stored login or a token in
     // the environment), which Trebell never reads: their meters say so, until a harness reports its usage over its own protocol.

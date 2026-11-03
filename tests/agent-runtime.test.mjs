@@ -275,7 +275,7 @@ test("Claude runtime profiles validate and persist auto-compact thresholds",asyn
     const saved=manager.upsertInstance({id:"claude-compact",kind:"claude",displayName:"Claude Compact",autoCompactWindow:"300000"});
     assert.equal(saved.autoCompactWindow,300000);
     assert.equal(manager.instances().find(item=>item.id==="claude-compact")?.autoCompactWindow,300000);
-    assert.throws(()=>manager.upsertInstance({id:"claude-bad",kind:"claude",autoCompactWindow:"99999"}),/between 100000 and 1000000/);
+    assert.throws(()=>manager.upsertInstance({id:"claude-bad",kind:"claude",autoCompactWindow:"99999"}),{message:"Compaction threshold must be a whole number from 100,000 to 1,000,000 tokens, or left blank."});
     const cleared=manager.upsertInstance({...saved,autoCompactWindow:""});
     assert.equal(cleared.autoCompactWindow,null);
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
@@ -626,8 +626,9 @@ test("a local OpenCode's status counts the providers its own server connects, on
     // This fixture implements the 1.x HTTP surface only. OpenCode 2.x protocol coverage is exercised by its dedicated adapter and live tour.
     assert.equal(harnessReleaseSupport("opencode","opencode v2.0.24").status,"supported");
     // A server that cannot start makes OpenCode unavailable, with its reason.
+    // Settings' Refresh asks OpenCode again (a fresh check reuses the version of a binary that did not change).
     await fixture.update({version:"1.18.31",serveFails:true});
-    const broken=await manager.probe("opencode",{fresh:true});
+    const broken=await manager.probe("opencode",{fresh:true,refresh:true});
     assert.equal(broken.available,false);assert.match(broken.message,/^OpenCode could not list its providers: OpenCode server exited with code 2\. config is broken/);
   }finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200})}
 });
@@ -733,7 +734,7 @@ test("Grok Build's sign-in reads its wording as written, through colours, with t
   ])assert.equal(parseGrokModelsAuth(said),signedIn,JSON.stringify(said));
 });
 
-test("a local harness's version check is kept until its binary changes, and a fresh probe checks it again",async()=>{
+test("a local harness's version check is kept until its binary changes, and Settings' Refresh checks it again",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-probe-version-")),binary=join(home,"grok");
   try{
     await writeFile(binary,"build 1");
@@ -745,8 +746,11 @@ test("a local harness's version check is kept until its binary changes, and a fr
     clock+=61_000;await manager.probe("grok");
     assert.deepEqual(calls,["--version","models","models"],"a minute later only the sign-in check runs again");
     await writeFile(binary,"build 2, a newer one");clock+=61_000;await manager.probe("grok");
+    // A switch or a key save asks fresh: the sign-in is read again, the unchanged binary's version is not; Refresh reads both.
     await manager.probe("grok",{fresh:true});
-    assert.deepEqual(calls,["--version","models","models","--version","models","--version","models"]);
+    assert.deepEqual(calls,["--version","models","models","--version","models","models"]);
+    await manager.probe("grok",{fresh:true,refresh:true});
+    assert.deepEqual(calls,["--version","models","models","--version","models","models","--version","models"]);
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 // npm i -g or the harness's own updater replaces the binary; Settings polls /api/runtime every 5 s, which probes without fresh.

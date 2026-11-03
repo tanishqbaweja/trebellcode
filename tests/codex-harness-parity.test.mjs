@@ -85,7 +85,9 @@ test("a Codex profile is ready when signed in or when its model provider needs n
     await status("chatgpt");
     assert.equal((await readFile(log,"utf8")).trim().split("\n").length,before,"a probe answer is reused for a minute: nothing runs again");
     await manager.probe(manager.instances().find(item=>item.id==="codex-chatgpt"),{fresh:true});
-    assert.equal((await readFile(log,"utf8")).trim().split("\n").length,before+1,"Settings' re-check runs --version again and reuses the ready account answer");
+    assert.equal((await readFile(log,"utf8")).trim().split("\n").length,before,"a fresh check (a switch, a key save) reuses the unchanged binary's version and the ready account answer");
+    await manager.probe(manager.instances().find(item=>item.id==="codex-chatgpt"),{fresh:true,refresh:true});
+    assert.equal((await readFile(log,"utf8")).trim().split("\n").length,before+1,"Settings' Refresh runs --version again and reuses the ready account answer");
   }finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
 });
 

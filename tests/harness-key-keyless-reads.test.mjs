@@ -92,10 +92,11 @@ test("Claude Code on its API key with no Anthropic key runs no sign-in check, an
   const usage=await runtimes.usageLimits(claude);
   assert.deepEqual(probes,[],"no capability probe ran");assert.deepEqual(usage.windows,[]);
   assert.equal(usage.unavailable?.reason,"unsupported");assert.match(usage.unavailable?.message||"",MISSING("Claude Code"));
-  // With the key saved, both read on the key.
+  // With the key saved, its status reads on the key, and its Usage card says a key has no plan limits, reading no plan at all.
   providers.setKey("anthropic","sk-ant-fixture");
   assert.equal((await runtimes.probe(claude,{fresh:true})).available,true);
   assert.deepEqual(asked.at(-1),["auth status","sk-ant-fixture"]);
-  await runtimes.usageLimits(claude);
-  assert.deepEqual(probes,["sk-ant-fixture"]);
+  const onKey=await runtimes.usageLimits(claude);
+  assert.deepEqual(probes,[]);
+  assert.deepEqual(onKey.unavailable,{reason:"apiKey",message:"Claude Code runs on the Anthropic API key here. An API key has no plan limits: Anthropic bills each request made with it."});
 });

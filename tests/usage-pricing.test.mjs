@@ -115,7 +115,7 @@ test("Muse Code on an API key has no subscription windows, as Claude Code on one
   manager.museUsageReport=()=>report;
   const profile=id=>manager.instances().find(item=>item.id===id);
   const onKey=await manager.usageLimits(profile("muse-default"));
-  assert.deepEqual([onKey.windows,onKey.unavailable],[[],{reason:"unsupported"}]);
+  assert.deepEqual([onKey.windows,onKey.unavailable],[[],{reason:"apiKey",message:"Muse Code runs on the Meta Model API key here. An API key has no plan limits: Meta bills each request made with it."}]);
   // Signed in, the same report shows as its windows.
   assert.deepEqual((await manager.usageLimits(profile("muse-work"))).windows.map(row=>row.id),["window","weekly"]);
   assert.deepEqual(ran,[]);

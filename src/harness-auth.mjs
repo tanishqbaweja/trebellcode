@@ -73,8 +73,10 @@ export function harnessRemoteKeyMessage(name,kind){
   return `${name} runs on an API key only on this machine: Trebell Code never sends a saved key to a WSL or SSH environment. In this environment, set ${name} to Sign in and sign in there${command?" with "+command:""}.`;
 }
 // What a harness on API key without its key says, in Settings and in its status: plainly that the key is missing and where to add it.
-// providerNames: the providers it can run on (OpenCode's several, any one enough).
-export function harnessKeyMissingMessage(name,providerNames){
+// providerNames: the providers it can run on (OpenCode's several, any one enough). here: said on the harness's own row in Agents &
+// models, whose key field is below it, so it names no place to go.
+export function harnessKeyMissingMessage(name,providerNames,{here=false}={}){
   const names=providerNames.map(String),list=names.length>1?names.slice(0,-1).join(", ")+" or "+names[names.length-1]+" key":providerKeyLabel(names[0]);
-  return `${name} is set to run on ${names.length>1?"an "+list:"the "+list}, and Trebell Code has none. Add it under ${name} in Settings → Agents & models, or set ${name} to Sign in.`;
+  const missing=`${name} is set to run on ${names.length>1?"an "+list:"the "+list}, and Trebell Code has none.`;
+  return here?`${missing} Paste ${names.length>1?"one":"it"} below, or choose Sign in.`:`${missing} Add it under ${name} in Settings → Agents & models, or set ${name} to Sign in.`;
 }
