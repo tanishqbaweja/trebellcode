@@ -206,12 +206,6 @@ export function nativeTurnContextOptions(taskText){
   return {seedOnly:true,currentTask:String(taskText||"")};
 }
 
-// The checkpoints the continuity block lists: only those linked to a turn. The checkpoint the window makes before a message is
-// linked once its turn exists, so a first message carries no block restating it as an artifact the work created.
-export function continuityCheckpoints(rows=[]){
-  return (Array.isArray(rows)?rows:[]).filter(row=>row&&typeof row==="object"&&String(row.turnId||"").trim());
-}
-
 // The executor's policy context.
 export function nativePolicyContext({permissionProfile="supervised",workspace=null,projectAvailable=true,desktopAvailable=false,delegationAvailable=false,environmentType="local"}={}){
   return {permissionProfile,runtime:"native",workspace,projectAvailable:Boolean(projectAvailable),desktopAvailable:Boolean(desktopAvailable),delegationAvailable:Boolean(delegationAvailable),environmentType:environmentType||"local",environmentIsolated:false,provenance:"model"};
