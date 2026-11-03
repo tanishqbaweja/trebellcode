@@ -269,15 +269,17 @@ export default function ProjectsPage({currentPath,currentEnvironmentId=null,isPr
     page.partialSuccess("Project settings were saved",issues);
     return result.project||project;
   }
+  // Each open says when the person asked for the project (asked, the press), so what they pick in the composer while it opens stays
+  // (App's touchProject) and only what they left takes the project's defaults.
   async function openProject(project){
-    setCardError(null);
+    const asked=Date.now();setCardError(null);
     if(project.managedWorktree?.cleanedAt){
       setBusy(true);setError("");
       try{await api("/api/worktree/ensure",{method:"POST",body:{path:project.path}});await refresh()}
       catch(err){failInCard(project,"open","Could not restore managed worktree: "+(err.message||String(err)));return}
       finally{setBusy(false)}
     }
-    try{await Promise.resolve(onOpen(project.path,project.environmentId||null))}
+    try{await Promise.resolve(onOpen(project.path,project.environmentId||null,asked))}
     catch(err){failInCard(project,"open","Could not open project: "+(err.message||String(err)))}
   }
   async function startGeneralChat(){
@@ -350,7 +352,7 @@ export default function ProjectsPage({currentPath,currentEnvironmentId=null,isPr
   }
 
   async function addLocal(){
-    setBusy(true);setError("");
+    const asked=Date.now();setBusy(true);setError("");
     try{
       let path=null;
       try{
@@ -359,7 +361,7 @@ export default function ProjectsPage({currentPath,currentEnvironmentId=null,isPr
         await api("/api/projects",{method:"POST",body:{path,environmentId:null,activate:true}});
       }catch(err){setError("Could not add local project: "+(err.message||String(err)));return}
       const issues=[];const refreshed=await freshRefresh({reportErrors:true});if(!refreshed)issues.push("the project list could not refresh. The last valid project data is still shown.");
-      try{await Promise.resolve(onOpen(path,null))}catch(err){issues.push("the project could not be opened: "+(err.message||String(err))+".")}
+      try{await Promise.resolve(onOpen(path,null,asked))}catch(err){issues.push("the project could not be opened: "+(err.message||String(err))+".")}
       partialSuccess("Project was added",issues);
     }finally{setBusy(false)}
   }
@@ -374,7 +376,7 @@ export default function ProjectsPage({currentPath,currentEnvironmentId=null,isPr
       cloneParentRef.current?.focus();
       return;
     }
-    setBusy("clone");setError("");
+    const asked=Date.now();setBusy("clone");setError("");
     try{
       let result=null,destination="";
       try{
@@ -387,7 +389,7 @@ export default function ProjectsPage({currentPath,currentEnvironmentId=null,isPr
         result=await api("/api/clone-jobs",{method:"POST",body:{action:"start",url:cloneUrl.trim(),destination,environmentId}});
       }catch(err){setError(err.message||String(err));return}
       const issues=[];const refreshed=await freshRefresh({reportErrors:true});if(!refreshed)issues.push("the project list could not refresh. The last valid project data is still shown.");
-      try{await Promise.resolve(onOpen(result.project?.path||destination,environmentId))}catch(err){issues.push("the cloned project could not be opened: "+(err.message||String(err))+".")}
+      try{await Promise.resolve(onOpen(result.project?.path||destination,environmentId,asked))}catch(err){issues.push("the cloned project could not be opened: "+(err.message||String(err))+".")}
       setCloneUrl("");partialSuccess("Clone was started",issues);
     }finally{setBusy(false)}
   }
