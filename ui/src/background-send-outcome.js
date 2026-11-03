@@ -12,7 +12,7 @@ export async function settleModelFanout({results,fanout,draft,modelName=id=>id,s
   const summary=[],names=started.map(item=>modelName(item.modelId));
   if(started.length)summary.push({id:"fanout-started-"+Date.now(),kind:"tool",title:"Started "+(names.length>1?names.slice(0,-1).join(", ")+" and "+names.at(-1)+", each in its own worktree":names[0]+" in its own worktree"),status:"done",
     output:[...started.map((item,index)=>names[index]+" runs in its own thread"+(item.result?.cwd?" in the worktree "+item.result.cwd:"")+"."),`The model picker stays on these ${fanout.length} models, so a message you send from New task goes to each of them again.`].join("\n"),
-    raw:{models:started.map(item=>item.modelId),openThreads:started.filter(item=>item.result?.thread?.id).map(item=>({thread:item.result.thread,label:modelName(item.modelId)}))}});
+    raw:{openThreads:started.filter(item=>item.result?.thread?.id).map(item=>({thread:item.result.thread,label:modelName(item.modelId)}))}});
   let stashSaved=0;const stashErrors=[],blocks=[];
   for(const item of failed){
     const guard=item.error?.trebellUncertain;const prefix=guard?`[CHECK EXISTING THREAD BEFORE RETRY · ${item.modelId}] `:`[${item.modelId}] `;
