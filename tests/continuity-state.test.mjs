@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { continuityAdditionalContext, continuityContextValue, continuitySnapshot, normalizeContinuityNotes } from "../src/continuity-state.mjs";
+import { EventJournal } from "../src/event-journal.mjs";
+import { agentToolLifecycle } from "../src/agent-relay.mjs";
 
 test("continuity notes normalize bounded explicit state",()=>{
   const notes=normalizeContinuityNotes(null,{completedWork:"Built auth\nAdded tests",importantDecisions:["Keep JWT compatibility"],unknown:"ignored"},1000);
@@ -88,9 +93,9 @@ test("failure evidence says what failed and that a card was declined, and no che
     {name:"turn/completed",status:"failed",turnId:"t2",data:{turn:{id:"t2",status:"failed",durationMs:1000}}},
     {name:"error",status:null,turnId:"t2",data:{message:"Claude Code takes PNG, JPEG, GIF and WebP images, not 'image/bmp'."}},
     item("toolu_bash","commandExecution"),
-    {name:"permission.resolved",status:"decline",turnId:"t1",data:{toolCallId:"toolu_bash",title:"Bash",kind:"execute",decision:"decline"}},
+    {name:"permission.resolved",status:"decline",turnId:"t1",data:{toolCallId:"toolu_bash",title:"Bash",kind:"execute",decision:"decline",policyDecision:"CONFIRM"}},
     item("toolu_write","fileChange"),
-    {name:"permission.resolved",status:"decline",turnId:"t1",data:{toolCallId:"toolu_write",title:"Write",kind:"edit",decision:"decline"}},
+    {name:"permission.resolved",status:"decline",turnId:"t1",data:{toolCallId:"toolu_write",title:"Write",kind:"edit",decision:"decline",policyDecision:"CONFIRM"}},
     {name:"item/completed",status:"failed",turnId:"t3",data:{item:{id:"cmd",type:"commandExecution",status:"failed",command:["node","count-lines.js"],exitCode:1}}},
     {name:"shared_tool.completed",status:"failed",turnId:"t4",data:{namespace:"trebell_workspace",name:"write_file",success:false,error:"The path is outside the workspace."}},
     {name:"native.tool.failed",status:"failed",turnId:"t4",data:{namespace:"trebell_workspace"}},
@@ -113,4 +118,55 @@ test("the verification a continuity block carries names each check in words, nev
   const snapshot=continuitySnapshot({threadId:"thread-v",verificationRecords:[{status:"incomplete",risk:"low",updatedAt:9,plan,assessment:{verified:false,summary:{required:3,passed:1,missing:2},missing:[{id:"focused_behavior",reason:"No evidence was recorded for this required step."},{id:"diff_review",reason:"No evidence was recorded for this required step."}]}}]});
   assert.deepEqual(snapshot.verification.missing,["trying the changed behavior · No evidence was recorded for this required step.","reviewing the changes · No evidence was recorded for this required step."]);
   assert.doesNotMatch(continuityContextValue(snapshot),/focused_behavior|diff_review|diagnostics/);
+});
+
+// The records as the app journals them: the relay's permission records (agent-relay.mjs permission()) and its emits, which
+// event-journal.mjs keeps, with each call's item built by agentToolLifecycle as the relay builds it.
+async function journaled(write){
+  const home=await mkdtemp(join(tmpdir(),"trebell-continuity-"));
+  const journal=new EventJournal({TREBELL_HOME:home,HOME:home},{maxRecords:100,maxBytes:256*1024});
+  try{write(journal);await journal.flush();return journal.list({threadId:"thread-j",limit:80})}
+  finally{await journal.close();await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+}
+const emitted=(journal,runtime,method,params)=>journal.recordProtocol({runtime,direction:"runtime",method,params:{threadId:"thread-j",...params}});
+const resolved=(journal,turnId,toolCallId,policyDecision)=>journal.record({runtime:"claude",threadId:"thread-j",turnId,category:"policy",name:"permission.resolved",status:"decline",data:{toolCallId,title:"Write",kind:"edit",optionKinds:["allow_once","reject_once"],decision:"decline",policyDecision}});
+const completed=(journal,runtime,turnId,update)=>emitted(journal,runtime,"item/completed",{turnId,item:agentToolLifecycle({sessionUpdate:"tool_call_update",...update}).item,completedAtMs:1});
+
+test("a refused call is said as declined only when the person was asked, and as not allowed when its access level or a rule refused it",async()=>{
+  const traces=await journaled(journal=>{
+    // Claude Code in Read-only: the relay refuses its write unasked (REJECT), and its row says why.
+    resolved(journal,"t1","toolu_w","REJECT");
+    completed(journal,"claude","t1",{toolCallId:"toolu_w",kind:"edit",title:"Write",status:"failed",locations:[{path:"/repo/a.txt"}],notAllowed:"Read-only does not allow changing files."});
+    // Claude Code in Supervised: the person declined its card (CONFIRM).
+    resolved(journal,"t2","toolu_x","CONFIRM");
+    completed(journal,"claude","t2",{toolCallId:"toolu_x",kind:"edit",title:"Write",status:"failed",locations:[{path:"/repo/b.txt"}],declined:true});
+    // Native: the person declined its card. Its approval journals no permission record; the call's item says it was declined.
+    completed(journal,"native","t3",{toolCallId:"call_1",namespace:"trebell_workspace",tool:"write_file",status:"failed",rawOutput:{success:false,error:"The call was not approved."},declined:true});
+    // A call whose item does not say (a record kept before items did) goes by its permission record.
+    resolved(journal,"t4","toolu_y","REJECT");
+    emitted(journal,"claude","item/completed",{turnId:"t4",item:{id:"toolu_y",type:"commandExecution",status:"failed",command:"Command"}});
+  });
+  const snapshot=continuitySnapshot({threadId:"thread-j",traces});
+  assert.deepEqual([...snapshot.recentFailures].sort(),[
+    "A command was not allowed by this thread's access level or a rule.",
+    "A file change was not allowed by this thread's access level or a rule.",
+    "The person declined a file change.",
+    "The person declined the write_file call.",
+  ]);
+});
+
+test("a failed turn is said in its own words, else as a failed turn, and a wait or a retry is not a failure",async()=>{
+  const traces=await journaled(journal=>{
+    // Codex: a retry notice, then its failure in its own words (error.message, willRetry false), then the failed turn.
+    emitted(journal,"codex","error",{turnId:"t9",error:{message:"Reconnecting... 1/5"},willRetry:true});
+    emitted(journal,"codex","error",{turnId:"t9",error:{message:"stream disconnected before completion"},willRetry:false});
+    emitted(journal,"codex","turn/completed",{turn:{id:"t9",status:"failed",durationMs:500}});
+    // Native: the relay's notice that the provider has not answered yet, then a turn that failed with nothing else said of it.
+    emitted(journal,"native","error",{turnId:"t5",willRetry:true,waiting:true,error:{message:"OpenAI has not answered yet."}});
+    emitted(journal,"native","turn/completed",{turn:{id:"t5",status:"failed",durationMs:500}});
+  });
+  assert.deepEqual([...continuitySnapshot({threadId:"thread-j",traces}).recentFailures].sort(),["A turn failed.","stream disconnected before completion"]);
+  // An error record with nothing to say does not hide its turn's failure.
+  const quiet=continuitySnapshot({threadId:"thread-q",traces:[{name:"error",status:null,turnId:"t7",data:{}},{name:"turn/completed",status:"failed",turnId:"t7",data:{turn:{id:"t7",status:"failed",durationMs:500}}}]});
+  assert.deepEqual(quiet.recentFailures,["A turn failed."]);
 });

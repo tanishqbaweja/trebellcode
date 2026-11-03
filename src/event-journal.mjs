@@ -29,10 +29,16 @@ function compactProtocolData(method,params={}){
     command:Array.isArray(item.command)?item.command.slice(0,20).map((part,index,array)=>/^(?:--api-key|--token|--password|--secret)$/i.test(String(array[index-1]||""))?"[redacted]":part):undefined,
     tool:item.tool||item.name||undefined,server:item.server||undefined,
     exitCode:item.exitCode??null,durationMs:item.durationMs??null,success:item.success??null,
+    // A call that did not run because it was refused says so (agent-relay.mjs agentToolRefusal): declined by the person, or not
+    // allowed by its access level or a rule.
+    refusal:typeof item.refusal?.status==="string"?item.refusal.status:undefined,
   };
   if(params.status&&!data.status)data.status=params.status?.type||params.status;
   if(params.reason)data.reason=String(params.reason).slice(0,1000);
-  if(params.message)data.message=String(params.message).slice(0,2000);
+  // An error notification's own words, which Codex and the relay's waits give under error, and whether its request goes again.
+  const message=params.message||(params.error&&typeof params.error==="object"?params.error.message:null);
+  if(message)data.message=String(message).slice(0,2000);
+  if(params.willRetry===true)data.willRetry=true;
   if(params.checkpointId)data.checkpointId=String(params.checkpointId).slice(0,200);
   if(/requestApproval|Approval$/i.test(method))data.approvalKind=method;
   return data;

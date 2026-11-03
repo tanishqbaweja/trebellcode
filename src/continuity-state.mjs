@@ -13,17 +13,21 @@ function unique(values,limit=30){
   return out;
 }
 // A failure the journal kept, in words: its own message, else what failed (a step, by its kind and tool or command, or a turn that
-// failed with nothing else said of it). A step whose approval card the person declined is said to be declined, which a harness may
-// report as a failed step. A record with nothing to say is left out rather than named by its event.
+// failed with nothing else said of it). A step that did not run because it was refused, which a harness may report as a failed step,
+// says who refused it: the person, who declined its card, or the thread's access level or a rule of the person's, which refused it
+// without asking (refusals: the step's own refusal, else its permission record's). A record with nothing to say is left out rather
+// than named by its event.
 const STEP_WORDS={fileChange:"a file change",commandExecution:"a command",webSearch:"a web search",imageView:"an image view"};
-function traceFailureText(item,declined,turnsSaid){
+function traceFailureText(item,refusals,turnsSaid=new Set()){
   const data=item?.data||{},message=text(data.message||data.summary||(typeof data.error==="string"?data.error:""),1000);if(message)return message;
   const step=data.item&&typeof data.item==="object"?data.item:null;
   if(step){
     const tool=text(step.tool,120),command=Array.isArray(step.command)?text(step.command.join(" "),300):"";
-    const what=command?"the command `"+command+"`":tool?"the "+tool+" call":STEP_WORDS[step.type]||"a step";
-    if(declined.has(String(step.id||"")))return "The person declined "+what+".";
-    return what[0].toUpperCase()+what.slice(1)+" failed"+(Number.isInteger(step.exitCode)&&step.exitCode!==0?" with exit code "+step.exitCode:"")+".";
+    const what=command?"the command `"+command+"`":tool?"the "+tool+" call":STEP_WORDS[step.type]||"a step",said=what[0].toUpperCase()+what.slice(1);
+    const refused=String(step.refusal||"")||refusals.get(String(step.id||""));
+    if(refused==="declined")return "The person declined "+what+".";
+    if(refused==="notAllowed")return said+" was not allowed by this thread's access level or a rule.";
+    return said+" failed"+(Number.isInteger(step.exitCode)&&step.exitCode!==0?" with exit code "+step.exitCode:"")+".";
   }
   return data.turn&&!turnsSaid.has(String(item.turnId||""))?"A turn failed.":"";
 }
@@ -69,13 +73,18 @@ export function continuitySnapshot({
     ?normalizeContinuityNotes(rawNotes,{},Number(rawNotes.updatedAt)||0)
     :{completedWork:[],unresolvedFailures:[],importantDecisions:[],artifactsCreated:[],pendingNextActions:[],updatedAt:0};
   const latestVerification=(verificationRecords||[])[0]||null,planSteps=Array.isArray(latestVerification?.plan?.steps)?latestVerification.plan.steps:Array.isArray(latestVerification?.assessment?.results)?latestVerification.assessment.results:[];
+  // A notice that a request waits or goes again (willRetry: a provider that has not answered yet, a retry) is not a failure.
   const failedTrace=(traces||[]).filter(item=>{
     const status=String(item?.status||"").toLowerCase(),name=String(item?.name||"").toLowerCase();
-    return ["failed","error"].includes(status)||name==="error"||name.endsWith(".failed");
+    return item?.data?.willRetry!==true&&(["failed","error"].includes(status)||name==="error"||name.endsWith(".failed"));
   }).slice(0,10);
-  const declined=new Set((traces||[]).filter(item=>item?.name==="permission.resolved"&&/^(?:decline|cancel|reject|deny)/i.test(String(item.status||""))).map(item=>String(item.data?.toolCallId||"")).filter(Boolean));
-  const turnsSaid=new Set(failedTrace.filter(item=>!item?.data?.turn&&String(item?.turnId||"")).map(item=>String(item.turnId)));
-  const traceFailures=failedTrace.map(item=>traceFailureText(item,declined,turnsSaid));
+  // A refused call's permission record: the person was asked and declined (CONFIRM), or its access level or a rule refused it unasked
+  // (REJECT).
+  const refusals=new Map((traces||[]).filter(item=>item?.name==="permission.resolved"&&item.data?.toolCallId&&/^(?:decline|cancel|reject|deny)/i.test(String(item.status||""))).map(item=>[String(item.data.toolCallId),item.data.policyDecision==="REJECT"?"notAllowed":"declined"]));
+  // "A turn failed." only for a turn of which no other record said anything.
+  const said=failedTrace.map(item=>item?.data?.turn?null:traceFailureText(item,refusals));
+  const turnsSaid=new Set(failedTrace.filter((item,index)=>said[index]&&item?.turnId).map(item=>String(item.turnId)));
+  const traceFailures=failedTrace.map((item,index)=>said[index]??traceFailureText(item,refusals,turnsSaid));
   const completedTurns=(thread?.turns||[]).filter(turn=>turn?.status==="completed").slice(-10).map(turn=>String(turn.id));
   const rawRecovery=thread?.recovery&&typeof thread.recovery==="object"?thread.recovery:null;
   const recovery=rawRecovery?{
