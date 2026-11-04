@@ -1,17 +1,19 @@
 // The person tour's Settings, Usage and Diagnostics findings (round 2, lane settings-usage), on the server's side:
 // - a harness that is not installed is looked for again only when something changed, not at every Settings open, switch or key
-//   save, and a harness found here answers its --version once until its file changes or Settings' Refresh asks (CL-A1-F-5, NAN-A1-25);
+//   save, and a harness found here answers its --version once until its file changes or Settings' Refresh asks (CL-A1-F-5, NAN-A1-25),
+//   a harness row's key save or removal answered with the harness list, as the app sends it;
 // - a profile on its API key has a usage card that says an API key has no plan limits, read without Claude Code's probe (CL-A1-11);
 // - a refused compaction threshold names the field as Settings does, with grouped numbers (CL-A1-F-13);
 // - a harness row on its API key with no key says to paste it below, not to go to the page the person is on (CL-A1-F-12);
 // - a Native turn on a model whose list names no window does not read the whole list again before it starts (NAN-A1-17);
-// - Diagnostics shows a relay harness's failed turns and says what its log holds and where Claude Code keeps its own (CL-A1-10).
+// - Diagnostics shows a relay harness's failed turns, also after many later protocol messages, and says what its log holds and where
+//   Claude Code keeps its own, in the WSL or SSH environment it runs in too (CL-A1-10).
 // Fakes only: stubbed CLI answers, empty files standing in for a binary, fixture keys, fresh folders.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { ProviderManager } from "../src/provider-manager.mjs";
@@ -135,8 +137,10 @@ test("Diagnostics shows a relay harness's failed turns and says what its log hol
   const env={...process.env,TREBELL_HOME:home,CODEX_HOME:join(root,"codex"),CLAUDE_CONFIG_DIR:claudeHome,OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",HARBOR_TELEMETRY:"0"};
   const settings=new TrebellStateStore(env);settings.updateSettings({agentRuntime:"claude",agentRuntimeInstanceId:"claude-default",onboardingComplete:true});settings.close?.();
   // What the relay recorded of a failed Claude Code turn, and of another harness's, as the journal keeps the relay's error events.
-  const at=Date.now()-5_000,line=(runtime,message,offset)=>JSON.stringify({id:"fixture-"+runtime+offset,at:at+offset,runtime,provider:null,environmentId:null,threadId:"thread-"+runtime,turnId:"turn-"+runtime,category:"runtime",name:"error",status:null,data:{message}});
-  await writeFile(join(home,"events.jsonl"),[line("claude","Claude Code process exited with code 1",0),line("native","Anthropic API answered 400: the conversation must end with a user message.",1)].join("\n")+"\n");
+  // 250 protocol messages of Claude Code's later turns come after its failure, as a session's do (each is a runtime event too).
+  const at=Date.now()-5_000,line=(runtime,message,offset,name="error")=>JSON.stringify({id:"fixture-"+runtime+offset,at:at+offset,runtime,provider:null,environmentId:null,threadId:"thread-"+runtime,turnId:"turn-"+runtime,category:"runtime",name,status:null,data:name==="error"?{message}:{}});
+  const later=Array.from({length:250},(_,index)=>line("claude",null,10+index,index%2?"item/completed":"item/started"));
+  await writeFile(join(home,"events.jsonl"),[line("claude","Claude Code process exited with code 1",0),line("native","Anthropic API answered 400: the conversation must end with a user message.",1),...later].join("\n")+"\n");
   const [port,appPort]=await Promise.all([freePort(),freePort()]);
   gui=await createGuiServer({port,appPort,mock:true,env});
   const read=async()=>(await fetch(gui.url+"/api/diagnostics")).json();
@@ -147,4 +151,51 @@ test("Diagnostics shows a relay harness's failed turns and says what its log hol
   const native=await read();
   assert.deepEqual(native.logs.map(entry=>entry.stream+": "+entry.text),["Trebell Native: Anthropic API answered 400: the conversation must end with a user message.\n"]);
   assert.equal(native.logNote,"Trebell Native runs inside Trebell Code: its provider errors and failed turns show here, with Trebell Code's own messages.");
+});
+
+test("Claude Code's own record of its sessions is named where it runs: here, or in the WSL or SSH environment it runs in",async()=>{
+  const { claudeSessionsPlace }=await import("../src/gui-server.mjs");
+  const here=join(tmpdir(),"claude-config");
+  assert.equal(claudeSessionsPlace({configDir:here}),join(here,"projects"));
+  assert.equal(claudeSessionsPlace({}),join(homedir(),".claude","projects"));
+  // In an environment the local config folder is not where it runs: its own home there, or the profile's folder as written for it.
+  assert.equal(claudeSessionsPlace({configDir:here,environment:{type:"wsl",name:"Ubuntu-24.04"}}),"~/.claude/projects in Ubuntu-24.04");
+  assert.equal(claudeSessionsPlace({homePath:"/home/person/.claude-work/",configDir:here,environment:{type:"ssh",name:"build box"}}),"/home/person/.claude-work/projects in build box");
+  assert.equal(claudeSessionsPlace({configDir:here,environment:{type:"local",name:"Local machine"}}),join(here,"projects"));
+});
+
+// The app's own sequence for a harness row's key (SettingsPage saveHarnessKey): POST /api/providers with select:false, whose answer
+// brings the harness list. Settings' open lists with x-trebell-catalogs: kept; its Refresh (no header) asks every harness again.
+test("a key saved or removed on a harness row lists the harnesses without looking again for one that is not installed",{skip:process.platform!=="win32"&&"the lookup is Windows' (PATHEXT, cmd's not-found words)"},async t=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-key-save-probes-")),home=join(root,"home"),bin=join(root,"bin");let gui=null;
+  t.after(async()=>{await gui?.close();await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})});
+  await mkdir(join(home,".local","bin"),{recursive:true});await mkdir(bin,{recursive:true});await writeFile(join(home,".local","bin","claude.exe"),"");
+  // TREBELL_E2E_OFFLINE: no host discovery and, where harnessRun is not taken, no harness program starts.
+  const env={PATH:bin,PATHEXT:".COM;.EXE;.BAT;.CMD",SystemRoot:process.env.SystemRoot,USERPROFILE:home,HOME:home,LOCALAPPDATA:join(root,"local"),APPDATA:join(root,"roaming"),TEMP:root,TMP:root,TREBELL_HOME:join(root,"trebell"),CODEX_HOME:join(root,"codex"),CLAUDE_CONFIG_DIR:join(root,"claude"),ANTHROPIC_API_KEY:"",OPENAI_API_KEY:"",HARBOR_TELEMETRY:"0",TREBELL_E2E_OFFLINE:"1"};
+  const settings=new TrebellStateStore(env);
+  settings.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",onboardingComplete:true,agentRuntimeInstances:[{id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true,auth:"api-key"}]});settings.close?.();
+  const runs=[];
+  const harnessRun=async(command,args)=>{
+    const name=basename(String(command));runs.push(name+" "+args.join(" "));
+    if(name==="claude.exe")return args[0]==="--version"?said("2.1.316 (Claude Code)\n"):said(JSON.stringify({loggedIn:true,authMethod:"api_key",apiProvider:"firstParty"}));
+    return {ok:false,code:1,error:null,stdout:"",stderr:`'${name}' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n`};
+  };
+  const [port,appPort]=await Promise.all([freePort(),freePort()]);
+  gui=await createGuiServer({port,appPort,mock:true,env,harnessRun});
+  const call=async(path,init={})=>{const res=await fetch(gui.url+path,{...init,headers:{"content-type":"application/json",...init.headers}});assert.equal(res.status,200,path);return res.json()};
+  const count=line=>runs.filter(item=>item===line).length,MISSING=["codex","cursor-agent","grok","opencode","muse"];
+  const opened=await call("/api/agent-runtimes",{headers:{"x-trebell-catalogs":"kept"}});
+  for(const name of MISSING)assert.equal(count(name+" --version"),1,name+" is looked for at Settings' open");
+  assert.equal(opened.statuses.find(item=>item.kind==="claude").keyMissing,true);
+  // Save key, then Remove key, on Claude Code's row: each answer lists the harnesses, Claude Code read again with its key or without.
+  const saved=await call("/api/providers",{method:"POST",body:JSON.stringify({provider:"anthropic",apiKey:"sk-ant-fixture-row-key",select:false})});
+  assert.ok(saved.agentSnapshot?.statuses?.length,"the answer brings the harness list");
+  assert.notEqual(saved.agentSnapshot.statuses.find(item=>item.kind==="claude").keyMissing,true,"Claude Code is read again with the key saved");
+  const removed=await call("/api/providers",{method:"POST",body:JSON.stringify({provider:"anthropic",apiKey:"",select:false})});
+  assert.equal(removed.agentSnapshot.statuses.find(item=>item.kind==="claude").keyMissing,true,"and again with it removed");
+  for(const name of MISSING)assert.equal(count(name+" --version"),1,name+" is not looked for again by a key's save or removal");
+  assert.equal(count("claude.exe --version"),1,"Claude Code's version is not read again while its file stays as it was");
+  // Settings' Refresh does ask every harness again (the listing the row made after a key before).
+  await call("/api/agent-runtimes");
+  for(const name of MISSING)assert.equal(count(name+" --version"),2,name+" after Refresh");
 });

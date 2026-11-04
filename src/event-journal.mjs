@@ -110,8 +110,9 @@ export class EventJournal{
     return this.record({runtime,provider,environmentId,threadId,turnId,category:direction,name:method,status,data:compactProtocolData(method,params)});
   }
 
-  list({threadId=null,turnId=null,runtime=null,category=null,limit=200,before=null,after=null}={}){
-    if(this.sqlite)try{return clone(this.sqlite.list({threadId,turnId,runtime,category,limit,before,after}))}catch(error){this.lastError={at:Date.now(),message:String(error?.message||error||"SQLite event query failed").slice(0,2000)}}
+  // name: events of that name only (Settings' runtime log asks for a harness's "error" events, among all its protocol messages).
+  list({threadId=null,turnId=null,runtime=null,category=null,name=null,limit=200,before=null,after=null}={}){
+    if(this.sqlite)try{return clone(this.sqlite.list({threadId,turnId,runtime,category,name,limit,before,after}))}catch(error){this.lastError={at:Date.now(),message:String(error?.message||error||"SQLite event query failed").slice(0,2000)}}
     const max=Math.max(1,Math.min(1000,Math.trunc(Number(limit)||200)));
     const beforeValue=before==null?Infinity:Number(before),afterValue=after==null?-Infinity:Number(after);
     const beforeCutoff=Number.isFinite(beforeValue)?beforeValue:Infinity,afterCutoff=Number.isFinite(afterValue)?afterValue:-Infinity;
@@ -122,6 +123,7 @@ export class EventJournal{
       if(turnId&&item.turnId!==String(turnId))continue;
       if(runtime&&item.runtime!==String(runtime))continue;
       if(category&&item.category!==String(category))continue;
+      if(name&&item.name!==String(name))continue;
       items.push(item);
     }
     return clone(items);

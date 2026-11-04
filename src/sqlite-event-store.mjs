@@ -78,7 +78,7 @@ export class SqliteEventStore{
     try{for(const record of records)this.insert(record);this.db.exec("COMMIT")}
     catch(error){try{this.db.exec("ROLLBACK")}catch{}throw error}
   }
-  list({threadId=null,turnId=null,runtime=null,category=null,limit=200,before=null,after=null}={}){
+  list({threadId=null,turnId=null,runtime=null,category=null,name=null,limit=200,before=null,after=null}={}){
     const max=Math.max(1,Math.min(1000,Math.trunc(Number(limit)||200))),where=[],args=[];
     const beforeValue=before==null?null:Number(before),afterValue=after==null?null:Number(after);
     if(Number.isFinite(beforeValue)){where.push("at < ?");args.push(beforeValue)}
@@ -87,6 +87,7 @@ export class SqliteEventStore{
     if(turnId){where.push("turn_id = ?");args.push(String(turnId))}
     if(runtime){where.push("runtime = ?");args.push(String(runtime))}
     if(category){where.push("category = ?");args.push(String(category))}
+    if(name){where.push("name = ?");args.push(String(name))}
     const sql=`SELECT id,at,runtime,provider,environment_id,thread_id,turn_id,category,name,status,data_json FROM events ${where.length?"WHERE "+where.join(" AND "):""} ORDER BY at DESC, seq DESC LIMIT ?`;
     return this.db.prepare(sql).all(...args,max).map(rowRecord);
   }

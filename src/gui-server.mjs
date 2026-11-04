@@ -605,7 +605,14 @@ async function projectActionSuggestions(projectPath){
 
 // appPort: the catalog Codex app-server's port, when one is configured (TREBELL_APP_SERVER_PORT or --app-port). By default every start
 // takes a free port, so a program on a fixed one (another Trebell, an app-server a crash left behind) never keeps Codex from starting.
-export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness}={}){
+// Where Claude Code keeps its own record of each session, as Settings' runtime log names it: where it runs, so here in its config
+// folder, and in a WSL or SSH environment in that environment's own home (or the profile's folder, as written for it there).
+export function claudeSessionsPlace({homePath=null,configDir=null,environment=null}={}){
+  const remote=environment&&environment.type!=="local"?environment:null,home=String(homePath||(remote?"":configDir)||"").trim();
+  return remote?`${home?home.replace(/[\\/]+$/,"")+"/projects":"~/.claude/projects"} in ${remote.name}`:join(home||join(homedir(),".claude"),"projects");
+}
+// harnessRun: the process runner of the harness checks (AgentRuntimeManager's runFn), which a test gives to count what they start.
+export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
   const fetchImpl=offlineE2E?offlineE2eFetch(fetchFn):fetchFn;
@@ -655,7 +662,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       enabled:profile?.enabled!==false,
     }:{id:null,name:"Local machine",type:"local"},effectiveSettings:state.projectSettings(project.path,project.environmentId).effective};
   }
-  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{})});
+  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{})});
   // Settings' Antigravity sign-in that runs, whichever window asked: one at a time (/api/agent-runtime-auth).
   let antigravitySignIn=null;
   const codexThreadModels=new Map();
@@ -684,11 +691,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   function runtimeLogFor(instance){
     const kind=instance?.kind||"codex";if(kind==="codex")return {logs:[],note:null};
     const name=agentRuntimes.definitions().find(item=>item.id===kind)?.name||kind;
-    const failures=eventJournal.list({runtime:kind,category:"runtime",limit:200}).filter(entry=>entry.name==="error"&&entry.data?.message)
+    // The failures are asked for by name: every protocol message a harness sends is a runtime event too, so the newest 200 runtime
+    // events can hold none of them.
+    const failures=eventJournal.list({runtime:kind,category:"runtime",name:"error",limit:200}).filter(entry=>entry.data?.message)
       .map(entry=>({at:entry.at,stream:name,text:safeLogText(String(entry.data.message).trim()+"\n")}));
-    const claudeHome=kind==="claude"?String(instance.homePath||env.CLAUDE_CONFIG_DIR||"").trim()||join(homedir(),".claude"):null;
+    const sessions=kind==="claude"?claudeSessionsPlace({homePath:instance.homePath,configDir:env.CLAUDE_CONFIG_DIR,environment:agentRuntimes.activeEnvironment()}):null;
     const note=kind==="native"?"Trebell Native runs inside Trebell Code: its provider errors and failed turns show here, with Trebell Code's own messages."
-      :`${name}'s failed turns and Trebell Code's messages about it show here.${claudeHome?` Claude Code keeps its own record of each session in ${join(claudeHome,"projects")}.`:""}`;
+      :`${name}'s failed turns and Trebell Code's messages about it show here.${sessions?` Claude Code keeps its own record of each session in ${sessions}.`:""}`;
     return {logs:[...relayLog,...failures],note};
   }
   function codexRuntimeProvider(threadId=null,meta=threadId?state.threadMeta(threadId):null){
@@ -2299,6 +2308,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             metadata:catalog.metadata||null,
             error:catalog.error||null,
             ...(stoppedChats?{stoppedChats}:{}),
+            // A harness row's key (select:false): the harness list as a method change answers it. Its listing asks no harness that is
+            // not installed again (a key installs none), and the profiles on the key are asked again, their kept statuses gone above.
+            ...(body.select===false?{agentSnapshot:await agentRuntimes.snapshot()}:{}),
           });
         }catch(error){return json(res,400,{error:error.message});}
       }
