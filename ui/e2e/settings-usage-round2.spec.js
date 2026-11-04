@@ -43,7 +43,9 @@ async function claudeWindow(page,{turn=async()=>{}}={}){
     {id:"claude-bedrock",kind:"claude",displayName:"Claude Code Bedrock",enabled:true,binaryPath:process.execPath,homePath:bedrock,environment:{}},
   ]};
   // `claude --version`, and `claude auth status` as Claude Code answers it: on the key, signed in, or set up for Bedrock in its home.
-  const runFn=async(_command,args,options={})=>{
+  // Every other harness is not installed here, so no program of theirs starts (Codex's account read among them).
+  const runFn=async(command,args,options={})=>{
+    if(command!==process.execPath)return {ok:false,code:null,error:`spawn ${command} ENOENT`,stdout:"",stderr:""};
     if(args[0]==="--version")return said("2.1.316 (Claude Code)\n");
     if(options.env?.ANTHROPIC_API_KEY)return said(JSON.stringify({loggedIn:true,authMethod:"api_key",apiProvider:"firstParty",apiKeySource:"ANTHROPIC_API_KEY"}));
     if(options.env?.CLAUDE_CONFIG_DIR===bedrock)return said(JSON.stringify({loggedIn:true,authMethod:"third_party",apiProvider:"bedrock"}));
