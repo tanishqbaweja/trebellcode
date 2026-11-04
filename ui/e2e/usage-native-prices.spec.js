@@ -169,8 +169,8 @@ for(const mode of ["dark","light"])test(`the composer shows a Native Meta turn's
   }finally{await relay.close();await new Promise(resolve=>relayServer.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})}
 });
 
-// Muse Code on the Meta key it shares with Native: its Usage card says the account has no subscription limits to show, as Claude
-// Code's says on an API key, where it said Muse Code had not reported its windows yet. The page's subscription limits read is
+// Muse Code on the Meta key it shares with Native: its Usage card says an API key has no plan limits, as Claude Code's says on an
+// API key, where it said Muse Code had not reported its windows yet. The page's subscription limits read is
 // answered as gui-server.mjs answers /api/agent-runtime-usage, by a runtime manager of the test's own whose Muse Code profile runs
 // on the Meta key, with a report a signed-in turn left in the store Muse Code's sessions keep (which it would show signed in).
 for(const mode of ["dark","light"])test(`Usage says Muse Code on an API key has no subscription limits to show (${mode})`,async({page})=>{
@@ -198,10 +198,11 @@ for(const mode of ["dark","light"])test(`Usage says Muse Code on an API key has 
   await page.getByRole("button",{name:"Usage",exact:true}).click();
   const card=page.getByTestId("runtime-account-usage");
   await expect(card.locator(".capability-card-head strong")).toHaveText("Muse Code subscription limits");
-  await expect(card).toContainText("This runtime/account does not expose subscription limits to Trebell.");
+  await expect(card).toContainText("Muse Code runs on the Meta Model API key here. An API key has no plan limits: Meta bills each request made with it.");
   await expect(card).not.toContainText("has not reported its subscription windows");
+  await expect(card).not.toContainText("does not expose subscription limits");
   await expect(card.locator(".codex-limit-card")).toHaveCount(0);
-  expect(reads.length).toBeGreaterThan(0);for(const read of reads)expect(read).toMatchObject({windows:[],unavailable:{reason:"unsupported"}});
+  expect(reads.length).toBeGreaterThan(0);for(const read of reads)expect(read).toMatchObject({windows:[],unavailable:{reason:"apiKey"}});
   await page.screenshot({animations:"disabled",path:auditDir+`usage-muse-api-key-${mode}-1280.png`});
   // Signed in, the same report shows as its 5-hour and Weekly windows.
   settings.agentRuntimeInstances=[{...settings.agentRuntimeInstances[0],auth:"sign-in"}];
