@@ -57,8 +57,10 @@ test("Antigravity signs in with its own sign-in from its row, and set to its API
     await page.route(/\/api\/models$/,route=>json(route,{provider:"openai",agentRuntime:"native",ready:true,models:["gpt-fixture"],metadata:{provider:"openai",models:[{id:"gpt-fixture",name:"GPT Fixture",provider:"openai"}]}}));
     const keyPosts=[];
     await page.route(/\/api\/providers$/,async route=>{
-      if(route.request().method()==="POST"){const body=route.request().postDataJSON()||{};keyPosts.push(body);if("apiKey" in body)providers.setKey(body.provider,body.apiKey)}
-      return json(route,{selected:"openai",agentRuntime:"native",providers:providers.definitions(),status:providers.status("openai"),ready:true,models:["gpt-fixture"],defaultModel:"gpt-fixture",metadata:null,error:null});
+      const body=route.request().method()==="POST"?route.request().postDataJSON()||{}:{};
+      if(route.request().method()==="POST"){keyPosts.push(body);if("apiKey" in body)providers.setKey(body.provider,body.apiKey)}
+      // A harness row's key (select:false) is answered with the harness list, as the server answers it.
+      return json(route,{selected:"openai",agentRuntime:"native",providers:providers.definitions(),status:providers.status("openai"),ready:true,models:["gpt-fixture"],defaultModel:"gpt-fixture",metadata:null,error:null,...(body.select===false?{agentSnapshot:await manager.snapshot()}:{})});
     });
     await page.route(/\/api\/projects$/,route=>json(route,{projects:[]}));
     await page.route(/\/api\/environment\/themes$/,route=>json(route,{environmentKey:"local",environmentName:"Local machine",directory:"",themes:[]}));

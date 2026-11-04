@@ -13,12 +13,14 @@ import { claudeReply,routeClaudeApp,startClaudeRelay } from "./claude-relay-harn
 // store of the test's own (Claude Code's CLI checks stubbed: three profiles, one on the Anthropic API key, one on its own sign-in and
 // one whose Claude home is set up for Amazon Bedrock).
 // - Custom models: a saved model's prices show on its row and are edited in place; the card says for every harness that its prices
-//   give the harness's turns an estimated cost, with one rate for every prompt length (D214-8, NAN-A1-F-5, D214-9, NAN-A1-6).
-// - Profiles: each row says how that profile signs in and whether it is ready (CL-A1-F-14).
+//   give the harness's turns an estimated cost, with one rate for every prompt length (D214-8, NAN-A1-F-5, D214-9, NAN-A1-6); an
+//   ID that another saved model has says Save replaces it, for a new model and for an edited one alike.
+// - Profiles: each row says how that profile signs in and whether it is ready, a service by its name or in words (CL-A1-F-14).
 // - Usage: a profile on its API key says an API key has no plan limits, not that the harness exposes none (CL-A1-11).
-// - The composer draws the command of a sign-in sentence as code, with no backtick (CL-A1-11).
+// - The composer draws the command of a sign-in sentence as code, with no backtick, and a backtick that pairs with none as typed
+//   (CL-A1-11).
 // - Diagnostics says what a relay harness's log holds and where Claude Code keeps its own (CL-A1-10).
-// - The Agents page speaks plainly, and names no thread by its id (CL-A1-F-15).
+// - The Agents page speaks plainly, Delegate's choices included, and names no thread by its id (CL-A1-F-15).
 const shots=fileURLToPath(new URL("../../visual-audit/polish/settings-usage-round2/",import.meta.url));mkdirSync(shots,{recursive:true});
 const json=(route,value)=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)}).catch(()=>{});
 const said=stdout=>({ok:true,code:0,error:null,stdout,stderr:""});
@@ -33,14 +35,16 @@ async function shoot(page,name,locator=null){
 
 async function claudeWindow(page,{turn=async()=>{}}={}){
   const relay=await startClaudeRelay({turn});
-  const root=await mkdtemp(join(tmpdir(),"trebell-e2e-settings-usage-")),bedrock=join(root,"claude-bedrock"),second=join(root,"claude-second");
-  await mkdir(bedrock,{recursive:true});await mkdir(second,{recursive:true});
+  const root=await mkdtemp(join(tmpdir(),"trebell-e2e-settings-usage-")),bedrock=join(root,"claude-bedrock"),second=join(root,"claude-second"),foundry=join(root,"claude-foundry"),gateway=join(root,"claude-gateway");
+  for(const folder of [bedrock,second,foundry,gateway])await mkdir(folder,{recursive:true});
   const env={PATH:process.env.PATH,PATHEXT:process.env.PATHEXT,SystemRoot:process.env.SystemRoot,HOME:root,USERPROFILE:root,TEMP:root,TMP:root,TREBELL_HOME:join(root,"trebell"),CODEX_HOME:join(root,"codex"),ANTHROPIC_API_KEY:""};
   const providers=new ProviderManager({env});providers.setKey("anthropic","sk-ant-e2e-fixture-key");
   const settings={agentRuntime:"claude",agentRuntimeInstanceId:"claude-default",agentRuntimeInstances:[
     {id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true,binaryPath:process.execPath,environment:{},auth:"api-key"},
     {id:"claude-second",kind:"claude",displayName:"Claude Code second",enabled:true,binaryPath:process.execPath,homePath:second,environment:{}},
     {id:"claude-bedrock",kind:"claude",displayName:"Claude Code Bedrock",enabled:true,binaryPath:process.execPath,homePath:bedrock,environment:{}},
+    {id:"claude-foundry",kind:"claude",displayName:"Claude Code Foundry",enabled:true,binaryPath:process.execPath,homePath:foundry,environment:{}},
+    {id:"claude-gateway",kind:"claude",displayName:"Claude Code Gateway",enabled:true,binaryPath:process.execPath,homePath:gateway,environment:{}},
   ]};
   // `claude --version`, and `claude auth status` as Claude Code answers it: on the key, signed in, or set up for Bedrock in its home.
   // Every other harness is not installed here, so no program of theirs starts (Codex's account read among them).
@@ -49,6 +53,9 @@ async function claudeWindow(page,{turn=async()=>{}}={}){
     if(args[0]==="--version")return said("2.1.316 (Claude Code)\n");
     if(options.env?.ANTHROPIC_API_KEY)return said(JSON.stringify({loggedIn:true,authMethod:"api_key",apiProvider:"firstParty",apiKeySource:"ANTHROPIC_API_KEY"}));
     if(options.env?.CLAUDE_CONFIG_DIR===bedrock)return said(JSON.stringify({loggedIn:true,authMethod:"third_party",apiProvider:"bedrock"}));
+    // Microsoft Foundry, and a service this test names that Trebell Code has no name for.
+    if(options.env?.CLAUDE_CONFIG_DIR===foundry)return said(JSON.stringify({loggedIn:true,authMethod:"third_party",apiProvider:"foundry"}));
+    if(options.env?.CLAUDE_CONFIG_DIR===gateway)return said(JSON.stringify({loggedIn:true,authMethod:"third_party",apiProvider:"fixture-gateway"}));
     return said(JSON.stringify({loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty",email:"person@example.test"}));
   };
   const manager=new AgentRuntimeManager({state:{settings:()=>settings,updateSettings:patch=>Object.assign(settings,patch)},env,runFn,providers,fetchImpl:async url=>{throw new Error("offline e2e: no request to "+url)}});
@@ -104,6 +111,16 @@ test("a saved model's prices show on its row and are edited in place, and the ca
     await card.getByRole("button",{name:"Add a model by ID"}).click();
     await card.locator(".custom-model-editor").getByLabel("Model ID").fill("claude-haiku-5-5");
     await expect(card.locator(".custom-model-editor")).toContainText("claude-haiku-5-5 is saved already: saving replaces its prices.");
+    // A second model; its Edit with its ID changed to the first one's says the same before Save changes replaces that model.
+    await card.locator(".custom-model-editor").getByLabel("Model ID").fill("claude-sonnet-5-5");
+    await card.locator(".custom-model-editor").getByRole("button",{name:"Save custom model"}).click();
+    await expect(card.locator(".custom-model-list>div")).toHaveCount(2);
+    await card.getByRole("button",{name:"Edit claude-sonnet-5-5"}).click();
+    const editing=card.locator(".custom-model-list .custom-model-editor");
+    await expect(editing).not.toContainText("is saved already");
+    await editing.getByLabel("Model ID").fill("claude-haiku-5-5");
+    await expect(editing).toContainText("claude-haiku-5-5 is saved already: saving replaces its prices.");
+    await shoot(page,"custom-model-edit-replaces",card);
   }finally{await window.close()}
 });
 
@@ -117,6 +134,9 @@ test("each profile's row says how it signs in and whether it is ready",async({pa
     await expect(row("Claude Code").locator("small")).toHaveText("2.1.316 (Claude Code) · Anthropic API key · ready");
     await expect(row("Claude Code second").locator("small")).toHaveText("2.1.316 (Claude Code) · Sign in · ready");
     await expect(row("Claude Code Bedrock").locator("small")).toHaveText("2.1.316 (Claude Code) · Amazon Bedrock · ready");
+    await expect(row("Claude Code Foundry").locator("small")).toHaveText("2.1.316 (Claude Code) · Microsoft Foundry · ready");
+    // A service with no name of Trebell's is said in words, not by the id Claude Code reports.
+    await expect(row("Claude Code Gateway").locator("small")).toHaveText("2.1.316 (Claude Code) · Another API service · ready");
     await shoot(page,"profiles-method-readiness",profiles);
   }finally{await window.close()}
 });
@@ -141,6 +161,12 @@ test("Usage on an API key says it has no plan limits, and the composer draws a s
     await expect(status.locator("code")).toHaveText("claude auth login");
     await expect(status).not.toContainText("`");
     await shoot(page,"composer-sign-in-command",page.locator(".composer-wrap"));
+    // One backtick that pairs with none (a shell's words) is shown as typed, and draws no code.
+    await page.route(/\/api\/models(?:\?.*)?$/,route=>json(route,{agentRuntime:"claude",ready:false,models:[],metadata:{models:[]},error:"Claude Code could not start: bash: syntax error near unexpected token `('"}));
+    await page.goto("/");
+    await expect(status).toContainText("syntax error near unexpected token `('");
+    await expect(status.locator("code")).toHaveCount(0);
+    await shoot(page,"composer-unpaired-backtick",page.locator(".composer-wrap"));
   }finally{await window.close()}
 });
 
@@ -164,6 +190,16 @@ test("Diagnostics says what a relay harness's log holds, and the Agents page spe
     await expect(agents.locator(".collaboration-card")).toContainText("Pick how the agent works with you (for example Plan) when it offers modes.");
     for(const word of ["runtime","delegation tool","provider-native","Trebell-managed","merge drama"])await expect(agents).not.toContainText(word);
     await shoot(page,"agents-page-words");
+    // With a thread open, Delegate's choices are named as the page's note names them.
+    window.relay.seedThread("Plain words");
+    await page.goto("/");
+    const thread=page.locator(".thread-row").filter({has:page.locator('.thread-main[title="Plain words"]')});
+    await expect(thread).toBeVisible({timeout:15_000});await thread.locator(".thread-main").click();
+    await page.locator('.sidebar .sidebar-utility[aria-label="Agents"]').click();
+    await agents.getByRole("button",{name:"Delegate",exact:true}).click();
+    await expect(agents.getByLabel("Delegation isolation").locator("option")).toHaveText(["Its own worktree","The thread's folder"]);
+    await expect(agents.getByLabel("Delegation permissions").locator("option")).toHaveText(["Supervised","Read only","Edit files in its folder","Full access"]);
+    await shoot(page,"agents-delegate-choices",agents.locator(".delegate-card"));
   }finally{await window.close()}
 });
 

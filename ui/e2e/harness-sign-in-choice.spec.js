@@ -324,12 +324,17 @@ test("an installed harness on its API key with no key says so on its row and is 
   expect((await request.post("/api/settings",{data:{onboardingComplete:true,appearance:"dark",appearanceMode:"dark",panelAnimationMs:0,agentRuntime:"native",modelProvider:"openai"}})).status()).toBe(200);
   await page.route(/\/api\/agent-runtimes$/,async route=>route.request().method()==="GET"?json(route,await manager.snapshot()):route.continue());
   // The row's Save key goes to the real server (its store, as the Model provider card's), and the test's own store takes it too. It
-  // answers after 700 ms, so what the row says while the key is on its way can be read.
+  // answers after 700 ms, so what the row says while the key is on its way can be read, with the harness list the server's answer
+  // brings (agentSnapshot) read from the test's own runtime manager, as the GET above is.
   const posted=[];
   await page.route(/\/api\/providers$/,async route=>{
-    if(route.request().method()==="POST"){const body=route.request().postDataJSON()||{};posted.push(body);if("apiKey" in body)providers.setKey(body.provider,body.apiKey);await new Promise(resolve=>setTimeout(resolve,700))}
-    return route.continue();
+    if(route.request().method()!=="POST")return route.continue();
+    const body=route.request().postDataJSON()||{};posted.push(body);if("apiKey" in body)providers.setKey(body.provider,body.apiKey);await new Promise(resolve=>setTimeout(resolve,700));
+    const response=await route.fetch(),answer=await response.json();
+    return route.fulfill({response,json:answer.agentSnapshot?{...answer,agentSnapshot:await manager.snapshot()}:answer});
   });
+  // Settings' harness listings (GET /api/agent-runtimes): the row's key save asks none of its own, as each starts every harness's checks.
+  const listings=[];page.on("request",request=>{if(request.method()==="GET"&&new URL(request.url()).pathname==="/api/agent-runtimes")listings.push(request.headers()["x-trebell-catalogs"]||"refresh")});
   try{
     await openAgents(page);
     const claude=harnessRow(page,"Claude Code"),said=claude.locator("button").first().locator("small"),chip=claude.locator("button").first().locator("em");
@@ -348,6 +353,7 @@ test("an installed harness on its API key with no key says so on its row and is 
     }
     await switchMode(page,"dark");
     await panel.getByLabel("Anthropic API key for Claude Code").click();await page.keyboard.type(KEY,{delay:2});
+    const listedBefore=listings.length;
     await panel.getByRole("button",{name:"Save key"}).click();
     // The save is said in the row, on its button while it is on its way and under the key field once it is done.
     await expect(panel.getByRole("button",{name:"Saving…",exact:true})).toHaveAttribute("aria-busy","true");
@@ -362,6 +368,7 @@ test("an installed harness on its API key with no key says so on its row and is 
     await expect(claude.getByRole("button",{name:"Sign in",exact:true})).toHaveCount(0);
     expect(launches.at(-1),"its check now runs with the key saved on its row").toBe(KEY);
     expect(posted).toEqual([{provider:"anthropic",apiKey:KEY,select:false}]);
+    expect(listings.slice(listedBefore),"the row's save brought the harness list in its answer, with no listing of its own").toEqual([]);
     expect(await page.evaluate(key=>document.body.innerText.includes(key)||[...document.querySelectorAll("input")].some(input=>input.value.includes(key)),KEY),"the key is nowhere on the page").toBe(false);
     for(const mode of ["dark","light"]){
       await switchMode(page,mode);await claude.scrollIntoViewIfNeeded();
@@ -430,7 +437,8 @@ async function readyMachine(page,{runtime,keys={}}){
   await page.route(/\/api\/providers$/,async route=>{
     const body=route.request().method()==="POST"?route.request().postDataJSON()||{}:{};
     if("apiKey" in body){providers.setKey(body.provider,body.apiKey);manager.forgetProbes(manager.instances().map(item=>item.id))}
-    return json(route,{selected:"openai",providers:providers.definitions(),status:providers.status("openai"),...catalog(await active()),ready:providers.hasKey("openai")});
+    // A harness row's key (select:false) is answered with the harness list, as the server answers it.
+    return json(route,{selected:"openai",providers:providers.definitions(),status:providers.status("openai"),...catalog(await active()),ready:providers.hasKey("openai"),...(body.select===false?{agentSnapshot:await manager.snapshot()}:{})});
   });
   // The method a row sets, and a row's Sign in: Antigravity's own, as the agent leaves it (its method in its home's settings, and its
   // token file there); another harness's opens in a terminal, where the person finishes it (the test's signedIn).
