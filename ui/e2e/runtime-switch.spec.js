@@ -209,12 +209,15 @@ async function switchMode(page,mode){
   await page.locator("[data-testid=appearance-toggle]:visible").first().click();await expect(html).toHaveAttribute("data-mode",mode);
 }
 // Scrolls Settings with the mouse wheel in small steps until the target is wholly in view, and no further, as a person stops once
-// what they scroll to shows: scrolled down to, it ends near the bottom of the window.
+// what they scroll to shows: scrolled down to, it ends near the bottom of the window. The pointer rests on the page, not on a field,
+// as a person's does to scroll it: the wheel over a focused number field (the Compaction threshold just typed in) steps the field
+// instead of scrolling the page.
 async function wheelIntoView(page,target){
-  await page.mouse.move(Math.round(page.viewportSize().width*.65),400);
+  const x=Math.round(page.viewportSize().width*.65);
   await expect.poll(async()=>{
     const box=await target.boundingBox(),height=page.viewportSize().height;
     if(box&&box.y>=60&&box.y+box.height<=height-4)return true;
+    await page.mouse.move(x,await page.evaluate(x=>[400,300,500,200,600].find(y=>!document.elementFromPoint(x,y)?.closest("input,textarea,select"))??400,x));
     await page.mouse.wheel(0,box&&box.y<60?-40:40);return false;
   },{timeout:20_000,intervals:[120]}).toBe(true);
 }
