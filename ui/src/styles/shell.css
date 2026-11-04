@@ -856,8 +856,8 @@ html[data-theme] .app-shell,.app-shell{background:var(--bg0)}
 /* Why the last send or open did not go through (the composer's alert): a long harness error scrolls within four lines, so the
    draft, Send and the conversation above stay in view. */
 .composer-wrap .composer-status .composer-alert{display:block;max-height:64px;overflow-y:auto;overscroll-behavior:contain}
-/* A command the line names (withCode) reads as code, as Settings draws it. */
-.composer-wrap .composer-status code{padding:0 4px;border:1px solid var(--line);border-radius:4px;color:var(--tx1)}
+/* A command the line names (withCode) reads as code, as Settings draws it, and stays whole on one line. */
+.composer-wrap .composer-status code{padding:0 4px;border:1px solid var(--line);border-radius:4px;color:var(--tx1);white-space:nowrap}
 /* Each select fits its current value (Chromium/Electron), so the control row is not padded with empty pill space. */
 @supports (field-sizing:content){
   .composer-wrap .composer-left>select{field-sizing:content}
