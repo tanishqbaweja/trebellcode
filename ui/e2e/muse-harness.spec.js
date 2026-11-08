@@ -242,10 +242,11 @@ test("the composer lists Muse Code's models and the Thinking levels each offers,
     await expect(picker).toContainText("Muse Spark 1.2","a new chat starts on Muse's own default model");
     await picker.click();
     const menu=page.locator(".model-picker-menu");
-    // Muse's own list, by the names it gives (its label, else a bare muse-* id title-cased), each row naming Muse Code; the local
-    // provider's row and the second muse-spark-1.3 row are left out.
+    // Muse's own list, by the names it gives (its label, else a bare muse-* id title-cased), each row with the description Muse's
+    // list gives the model (Muse Code's name where it gives none); the local provider's row and the second muse-spark-1.3 row are
+    // left out.
     await expect(menu.locator("button strong")).toHaveText(["Wonder 1.0 Preview","Muse Spark 1.3","Muse Spark 1.2","Muse Spark 1.3 Contributor"]);
-    await expect(menu.locator("button").first()).toContainText("Muse Code");
+    await expect(menu.locator("button").first()).toContainText("Preview release of Muse Wonder.");
     await expect(menu).not.toContainText("Local coder");
     for(const mode of ["dark","light"]){await switchMode(page,mode);if(!await menu.isVisible())await picker.click();await page.screenshot({animations:"disabled",path:auditDir+`composer-muse-models-${mode}-1280x800.png`})}
     await switchMode(page,"dark");
