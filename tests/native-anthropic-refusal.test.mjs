@@ -12,6 +12,16 @@ import { nativeProviderLoopOptions } from "../src/native-configuration.mjs";
 import { TREBELL_NOTE_LEAD } from "../src/anthropic-chat-adapter.mjs";
 import { plainProviderFailure } from "../src/provider-failure-words.mjs";
 import { turnFailureText } from "../ui/src/turn-outcome.js";
+import { createServer } from "node:http";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WebSocket } from "ws";
+import { attachAgentRelay } from "../src/agent-relay.mjs";
+import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
+import { AgentThreadStore } from "../src/agent-thread-store.mjs";
+import { ContextEngine } from "../src/context-engine.mjs";
+import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { anthropicManager, assertEndsWithUser, message, noteText, runCall, SYSTEM, sse, systemText, TOOLS, usage, withRoot } from "./fixtures/anthropic-recorded-turns.mjs";
 
 const LANE=nativeProviderLoopOptions("anthropic");
@@ -175,3 +185,33 @@ test("without the lane setting, the loop reads a stopped response as 2.1.6 did",
   assert.deepEqual(nativeProviderLoopOptions("meta"),{providerRefusalRecovery:false});
   assert.deepEqual(nativeProviderLoopOptions("anthropic"),{providerRefusalRecovery:true});
 }));
+
+// Where the window shows a turn's error: a Native thread on Anthropic whose responses the provider stopped twice in a row ends failed
+// with the plain words, as other turn errors show; the same replies on an OpenAI thread end as 2.1.6 ended them (the stopped
+// response's text is the answer).
+test("the window shows a turn the provider stopped twice in plain words on Anthropic only",async()=>{
+  const runTurn=async provider=>{
+    const root=await mkdtemp(join(tmpdir(),"trebell-native-refusal-relay-")),home=join(root,"home"),repo=join(root,"repo");await mkdir(repo,{recursive:true});
+    const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:provider,activeEnvironmentId:null});
+    const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env);let requests=0;
+    const nativeProviderTurn=async request=>{requests++;return {id:"stopped-"+requests,provider:request.provider,model:request.model,text:"Here is how",toolCalls:[],finishReason:"refusal",usage:{inputTokens:5,outputTokens:2,totalTokens:7}}};
+    const server=createServer((_req,res)=>{res.writeHead(404);res.end()}),relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,version:"test"});
+    await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
+    const ws=new WebSocket(`ws://127.0.0.1:${server.address().port}/api/agent/ws`);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
+    let id=0;const pending=new Map(),notifications=[];
+    ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.id!=null&&pending.has(message.id)){const target=pending.get(message.id);pending.delete(message.id);message.error?target.reject(new Error(message.error.message)):target.resolve(message.result);return}if(message.method)notifications.push(message)});
+    const request=(method,params)=>new Promise((resolve,reject)=>{const requestId=++id;pending.set(requestId,{resolve,reject});ws.send(JSON.stringify({id:requestId,method,params}))});
+    try{
+      const thread=(await request("thread/start",{model:"model-a",modelProvider:provider,cwd:repo,projectless:false,permissionProfile:"read-only",dynamicTools:[]})).thread;
+      const turn=(await request("turn/start",{threadId:thread.id,model:"model-a",modelProvider:provider,permissionProfile:"read-only",input:[{type:"text",text:"Explain the exploit."}]})).turn;
+      for(let waited=0;!notifications.some(message=>message.method==="turn/completed"&&message.params?.turn?.id===turn.id);waited+=20){if(waited>60_000)throw new Error("the turn never ended");await new Promise(resolve=>setTimeout(resolve,20))}
+      return {turn:notifications.find(message=>message.method==="turn/completed"&&message.params?.turn?.id===turn.id).params.turn,requests};
+    }finally{try{ws.close()}catch{}await relay.close();await new Promise(resolve=>server.close(()=>resolve()));state.close?.();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})}
+  };
+  const anthropic=await runTurn("anthropic");
+  assert.equal(anthropic.turn.status,"failed");assert.equal(anthropic.requests,2);
+  const words="The model provider declined to answer: it stopped the model's response before it ended twice in a row, so Trebell ended the turn. Rewording the request, or choosing another model, may help.";
+  assert.equal(anthropic.turn.error?.message,words);assert.equal(turnFailureText(anthropic.turn),words);
+  const openai=await runTurn("openai");
+  assert.equal(openai.turn.status,"completed");assert.equal(openai.requests,1);assert.equal(turnFailureText(openai.turn),"");
+});
