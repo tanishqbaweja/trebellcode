@@ -34,27 +34,48 @@ function safeJson(value){
   try{return JSON.parse(String(value||"{}"))}catch{return{}}
 }
 
-// Tool results lead the user turn they are in: Anthropic refuses one whose text comes before them, so results that follow a note
-// sent in place (instructionInPlace) go in front of it.
 function pushMessage(messages,role,content){
   if(!content?.length)return;
   const previous=messages.at(-1);
   if(previous?.role===role&&Array.isArray(previous.content)){
-    const at=content[0]?.type==="tool_result"?previous.content.findIndex(block=>block?.type!=="tool_result"):-1;
-    if(at>=0)previous.content.splice(at,0,...content);else previous.content.push(...content);
+    previous.content.push(...content);
     return;
   }
   messages.push({role,content});
 }
 
-// The system and developer messages a conversation starts with are the request's system prompt. One that comes once the conversation
-// has started (a change of access level, a step of Trebell's own, the compaction instruction) is sent where it stands, as user text,
-// as the Responses input keeps a developer message in place: the system prompt, and the cache of everything after it, stay as they
-// were, and a request never ends on the assistant's reply, which current Claude models refuse as a prefill (HTTP 400).
-function instructionInPlace(system,messages,text){
-  if(!text)return;
-  if(messages.length)pushMessage(messages,"user",[{type:"text",text}]);else system.push(text);
+// Trebell's system and developer messages that come before the conversation's first user, assistant or tool message are the
+// request's system text. One that Trebell adds later in the conversation (a recovery, a checkpoint, a changed permission profile, a
+// compaction prompt) goes where it is, as user text: moved into the system text it would change the start of every request after
+// it, so the prompt cache wrote the whole conversation again, and after the model's reply it left the request ending on an
+// assistant message, which the models without prefill (Claude Opus 5.5 and others) refuse with HTTP 400. Its first line says it
+// comes from Trebell, not from the person.
+export const TREBELL_NOTE_LEAD="Note from Trebell, the app running this session (not a message from the person):";
+const TREBELL_NOTE_BLOCKS=new WeakSet();
+
+function trebellNoteBlock(text){
+  const block={type:"text",text:TREBELL_NOTE_LEAD+"\n\n"+text};TREBELL_NOTE_BLOCKS.add(block);return block;
 }
+
+// A user message's tool results come before its other blocks (Anthropic refuses text before a tool result), so a tool result that
+// comes after a Trebell note in the same user message goes in before the note. Without a note this is pushMessage.
+function pushToolResult(messages,block){
+  const previous=messages.at(-1);
+  if(previous?.role==="user"&&Array.isArray(previous.content)){
+    let at=previous.content.length;while(at>0&&TREBELL_NOTE_BLOCKS.has(previous.content[at-1]))at--;
+    if(at<previous.content.length&&(at===0||previous.content[at-1]?.type==="tool_result")){previous.content.splice(at,0,block);return}
+  }
+  pushMessage(messages,"user",[block]);
+}
+
+// An instruction message's place: the system text while the conversation has not started, else a note in the conversation.
+function appendInstruction(state,text){
+  if(!text)return;
+  if(state.open){state.system.push(text);return}
+  pushMessage(state.messages,"user",[trebellNoteBlock(text)]);
+}
+
+function anthropicBuildState(){return {system:[],messages:[],open:true}}
 
 function canonicalUserContent(content){
   if(typeof content==="string")return content?[{type:"text",text:content}]:[];
@@ -114,37 +135,44 @@ function stableCanonicalAnthropicMessage(message){
   return true;
 }
 
-function appendCanonicalAnthropicMessage(system,messages,message,{allowGeneratedToolIds=true}={}){
+function appendCanonicalAnthropicMessage(state,message,{allowGeneratedToolIds=true}={}){
   if(!message||typeof message!=="object")return true;
+  const {messages}=state;
   if(message.role==="system"||message.role==="developer"){
-    instructionInPlace(system,messages,canonicalAssistantText(message.content).trim());return true;
+    appendInstruction(state,canonicalAssistantText(message.content).trim());return true;
   }
   if(message.role==="tool"){
-    pushMessage(messages,"user",[{type:"tool_result",tool_use_id:String(message.toolCallId||message.tool_call_id||""),content:canonicalToolResultContent(message.content)}]);return true;
+    state.open=false;
+    pushToolResult(messages,{type:"tool_result",tool_use_id:String(message.toolCallId||message.tool_call_id||""),content:canonicalToolResultContent(message.content)});return true;
   }
   if(message.role==="assistant"){
+    state.open=false;
     const blocks=[],text=canonicalAssistantText(message.content);if(text)blocks.push({type:"text",text});
     for(const call of message.toolCalls||message.tool_calls||[]){const source=call?.function||call,id=String(call?.id||call?.call_id||"");if(!id&&!allowGeneratedToolIds)return false;blocks.push({type:"tool_use",id:id||`toolu_${randomUUID()}`,name:canonicalToolName(call),input:safeJson(source?.arguments??call?.arguments)})}
     pushMessage(messages,"assistant",blocks);return true;
   }
-  if(message.role==="user")pushMessage(messages,"user",canonicalUserContent(message.content));
+  if(message.role==="user"){state.open=false;pushMessage(messages,"user",canonicalUserContent(message.content))}
   return true;
 }
 
+// The projector keeps one build per conversation and serializes each message once; only the last message, the one a later message
+// can still join (a tool result, a user message, a Trebell note), is serialized again. Instructions in the conversation's leading
+// block are system text and add nothing to the messages, so a conversation with no later instruction sends what it sent before.
 export function createAnthropicMessageProjector(){
-  let sourceRef=null,processed=0,snapshots=[],system=[],messages=[],messageJsonParts=[],messageJsonInner="",disabled=false;
-  const reset=source=>{sourceRef=source;processed=0;snapshots=[];system=[];messages=[];messageJsonParts=[];messageJsonInner="";disabled=false};
+  let sourceRef=null,processed=0,snapshots=[],state=anthropicBuildState(),messageJsonParts=[],messageJsonInner="",disabled=false;
+  const reset=source=>{sourceRef=source;processed=0;snapshots=[];state=anthropicBuildState();messageJsonParts=[];messageJsonInner="";disabled=false};
   return input=>{
     const source=Array.isArray(input)?input:[];
     if(source!==sourceRef||source.length<processed)reset(source);
     if(!disabled&&processed){for(let index=0;index<processed;index++)if(!sameCanonicalMessageSnapshot(snapshots[index],source[index])){reset(source);break}}
     if(disabled)return null;
+    const {system,messages}=state;
     for(let index=processed;index<source.length;index++){
       const message=source[index];if(!stableCanonicalAnthropicMessage(message)){disabled=true;return null}
-      const previousLength=messages.length,systemLength=system.length;
-      if(!appendCanonicalAnthropicMessage(system,messages,message,{allowGeneratedToolIds:false})){disabled=true;return null}
+      const previousLength=messages.length;
+      if(!appendCanonicalAnthropicMessage(state,message,{allowGeneratedToolIds:false})){disabled=true;return null}
       if(messages.length>previousLength){const part=JSON.stringify(messages.at(-1));messageJsonParts.push(part);messageJsonInner+=messageJsonInner?","+part:part}
-      else if(messages.length&&system.length===systemLength){messageJsonParts[messageJsonParts.length-1]=JSON.stringify(messages.at(-1));messageJsonInner=messageJsonParts.join(",")}
+      else if(messages.length){messageJsonParts[messageJsonParts.length-1]=JSON.stringify(messages.at(-1));messageJsonInner=messageJsonParts.join(",")}
       snapshots.push(canonicalMessageSnapshot(message));processed++;
     }
     return {messages,messagesJson:`[${messageJsonInner}]`,system:system.length?system.join("\n\n"):null};
@@ -152,8 +180,8 @@ export function createAnthropicMessageProjector(){
 }
 
 export function providerTurnToAnthropic(request={},{stream=false,scaffold=null,messageProjector=null}={}){
-  const resolvedScaffold=scaffold&&typeof scaffold==="object"?scaffold:chatToAnthropic(providerTurnToChat({...request,messages:[]})),projected=typeof messageProjector==="function"?messageProjector(request.messages):null,system=[],messages=[];
-  if(!projected)for(const message of Array.isArray(request.messages)?request.messages:[])appendCanonicalAnthropicMessage(system,messages,message);
+  const resolvedScaffold=scaffold&&typeof scaffold==="object"?scaffold:chatToAnthropic(providerTurnToChat({...request,messages:[]})),projected=typeof messageProjector==="function"?messageProjector(request.messages):null,state=anthropicBuildState(),{system,messages}=state;
+  if(!projected)for(const message of Array.isArray(request.messages)?request.messages:[])appendCanonicalAnthropicMessage(state,message);
   const out={model:resolvedScaffold.model,max_tokens:resolvedScaffold.max_tokens,messages:projected?.messages||messages,stream:Boolean(stream)};
   if(projected?.messagesJson)try{Object.defineProperty(out,ANTHROPIC_PRE_SERIALIZED_MESSAGES,{value:projected.messagesJson,enumerable:false,configurable:true})}catch{}
   const systemText=projected?.system??(system.length?system.join("\n\n"):null);if(systemText)out.system=systemText;
@@ -172,20 +200,20 @@ export function providerTurnAnthropicScaffold(request={}){
 }
 
 export function chatToAnthropic(body={}){
-  const system=[];
-  const messages=[];
+  const state=anthropicBuildState(),{system,messages}=state;
   for(const message of Array.isArray(body.messages)?body.messages:[]){
     if(!message||typeof message!=="object")continue;
     if(message.role==="system"||message.role==="developer"){
-      instructionInPlace(system,messages,textContent(message.content).trim());
+      appendInstruction(state,textContent(message.content).trim());
       continue;
     }
+    state.open=false;
     if(message.role==="tool"){
-      pushMessage(messages,"user",[{
+      pushToolResult(messages,{
         type:"tool_result",
         tool_use_id:String(message.tool_call_id||""),
         content:anthropicToolResultContent(message.content),
-      }]);
+      });
       continue;
     }
     if(message.role==="assistant"){

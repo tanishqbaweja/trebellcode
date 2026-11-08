@@ -2,12 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  ANTHROPIC_PRE_SERIALIZED_MESSAGES,
   adaptAnthropicResponse,
   anthropicMessageToChatCompletion,
   chatToAnthropic,
   createAnthropicMessageProjector,
   providerTurnAnthropicScaffold,
   providerTurnToAnthropic,
+  TREBELL_NOTE_LEAD,
 } from "../src/anthropic-chat-adapter.mjs";
 import { providerTurnToChat } from "../src/provider-turn.mjs";
 const IMAGE_DATA_URL="data:image/png;base64,iVBORw0KGgo=";
@@ -158,4 +160,79 @@ test("an Anthropic stream error retries as its HTTP status would and keeps its t
   const limited=await failWith({type:"rate_limit_error",message:"Rate limited"});assert.equal(limited.retryable,true);assert.equal(limited.rateLimited,true);assert.equal(limited.status,undefined);
   const invalid=await failWith({type:"invalid_request_error",message:"Bad request"});assert.equal(invalid.code,"invalid_request_error");assert.equal(invalid.retryable,undefined);
   const bare=await failWith({});assert.equal(bare.message,"Anthropic provider stream error");assert.equal(bare.code,undefined);
+});
+
+// A Native conversation as the loop builds it (recorded shape: system prompt, developer text, the person's prompt, tool calls and
+// their results, the model's final text, then a follow-up), with no instruction after the conversation started.
+const NATIVE_HISTORY=()=>[
+  {role:"system",content:"You are Trebell Native."},
+  {role:"developer",content:"Work in the repository at /app."},
+  {role:"user",content:[{type:"text",text:"Fix the failing test."},{type:"input_image",image_url:IMAGE_DATA_URL}]},
+  {role:"assistant",content:"",toolCalls:[{id:"toolu_01",namespace:"trebell_terminal",name:"run",arguments:'{"command":"pytest","args":["-q"]}'},{id:"toolu_02",namespace:"trebell_workspace",name:"read_file",arguments:{path:"src/a.py"}}]},
+  {role:"tool",toolCallId:"toolu_01",content:"1 failed"},
+  {role:"tool",toolCallId:"toolu_02",content:[{type:"text",text:"def a(): pass"},{type:"image_url",image_url:{url:IMAGE_DATA_URL}}]},
+  {role:"assistant",content:[{type:"output_text",text:"Fixed it."}],toolCalls:[{id:"toolu_03",namespace:"trebell_workspace",name:"replace_text",arguments:'{"path":"src/a.py","old_text":"pass","new_text":"return 1"}'}]},
+  {role:"tool",toolCallId:"toolu_03",content:"replaced"},
+  {role:"assistant",content:"The test passes now."},
+  {role:"user",content:"Thanks. Also run the linter."},
+];
+// What 2.1.6 (d335628d) sent for NATIVE_HISTORY, recorded from it.
+const NATIVE_HISTORY_216_BODY='{"model":"claude-opus-5-5","max_tokens":8192,"messages":[{"role":"user","content":[{"type":"text","text":"Fix the failing test."},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_01","name":"trebell_terminal__run","input":{"command":"pytest","args":["-q"]}},{"type":"tool_use","id":"toolu_02","name":"trebell_workspace__read_file","input":{"path":"src/a.py"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01","content":"1 failed"},{"type":"tool_result","tool_use_id":"toolu_02","content":[{"type":"text","text":"def a(): pass"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}]},{"role":"assistant","content":[{"type":"text","text":"Fixed it."},{"type":"tool_use","id":"toolu_03","name":"trebell_workspace__replace_text","input":{"path":"src/a.py","old_text":"pass","new_text":"return 1"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_03","content":"replaced"}]},{"role":"assistant","content":[{"type":"text","text":"The test passes now."}]},{"role":"user","content":[{"type":"text","text":"Thanks. Also run the linter."}]}],"stream":false,"system":"You are Trebell Native.\\n\\nWork in the repository at /app."}';
+const trebellNote=text=>({type:"text",text:TREBELL_NOTE_LEAD+"\n\n"+text});
+const preSerialized=body=>body[ANTHROPIC_PRE_SERIALIZED_MESSAGES];
+
+test("a conversation with no instruction after it started sends the bytes 2.1.6 sent, built at once or message by message",()=>{
+  const messages=NATIVE_HISTORY(),request={model:"claude-opus-5-5",messages,tools:[]};
+  assert.equal(JSON.stringify(providerTurnToAnthropic(request)),NATIVE_HISTORY_216_BODY);
+  const projector=createAnthropicMessageProjector(),grown=[];let last=null;
+  for(const message of messages){
+    grown.push(message);last=providerTurnToAnthropic({...request,messages:grown},{messageProjector:projector});
+    assert.deepEqual(last,providerTurnToAnthropic({...request,messages:grown}));
+    assert.equal(preSerialized(last),JSON.stringify(last.messages),"the projector's serialized messages are the messages");
+  }
+  assert.equal(JSON.stringify(last),NATIVE_HISTORY_216_BODY);
+  assert.equal(JSON.stringify(chatToAnthropic(providerTurnToChat(request))),NATIVE_HISTORY_216_BODY);
+});
+
+// The astropy-14182 run (2026-11-08): the model's final text, then the loop's self-admitted-gap recovery as a developer message. The
+// request moved it into the system text and ended on the assistant message, and Claude Opus 5.5 refused it with HTTP 400.
+test("an instruction after the model's final text goes at its place as user text, so the request ends with a user message",()=>{
+  const messages=[...NATIVE_HISTORY().slice(0,9),{role:"developer",content:"Your previous draft says part of the edited task remains unverified."}];
+  for(const body of [providerTurnToAnthropic({model:"claude-opus-5-5",messages,tools:[]}),chatToAnthropic(providerTurnToChat({model:"claude-opus-5-5",messages}))]){
+    assert.equal(body.system,"You are Trebell Native.\n\nWork in the repository at /app.");
+    const lastMessage=body.messages.at(-1);
+    assert.equal(lastMessage.role,"user");
+    assert.deepEqual(lastMessage.content,[trebellNote("Your previous draft says part of the edited task remains unverified.")]);
+    assert.equal(body.messages.at(-2).role,"assistant");assert.deepEqual(body.messages.at(-2).content,[{type:"text",text:"The test passes now."}]);
+    assert.match(lastMessage.content[0].text,/^Note from Trebell, the app running this session \(not a message from the person\):\n\n/);
+  }
+});
+
+test("an instruction after tool results joins their user message after the results, and a later result still goes before it",()=>{
+  const history=NATIVE_HISTORY(),messages=[...history.slice(0,5),{role:"developer",content:"Batch your next probes."},history[5],{role:"developer",content:"The previous response contained no tool calls."}];
+  for(const body of [providerTurnToAnthropic({model:"claude-opus-5-5",messages,tools:[]}),chatToAnthropic(providerTurnToChat({model:"claude-opus-5-5",messages}))]){
+    assert.equal(body.messages.length,3);
+    assert.deepEqual(body.messages[2].content.map(block=>block.type==="tool_result"?block.tool_use_id:block.text.split("\n\n")[1]),["toolu_01","toolu_02","Batch your next probes.","The previous response contained no tool calls."]);
+  }
+  // A note right after the tool calls, before any result: the results still come first, as Anthropic requires.
+  const early=[...history.slice(0,4),{role:"developer",content:"Steady."},...history.slice(4,6)];
+  assert.deepEqual(providerTurnToAnthropic({model:"claude-opus-5-5",messages:early,tools:[]}).messages[2].content.map(block=>block.type),["tool_result","tool_result","text"]);
+});
+
+test("the system text stays the same across a session's requests when a recovery is added, and earlier messages stay byte for byte",()=>{
+  const messages=NATIVE_HISTORY().slice(0,8),request={model:"claude-opus-5-5",messages,tools:[]},projector=createAnthropicMessageProjector(),bodies=[];
+  const send=()=>{const body=providerTurnToAnthropic(request,{messageProjector:projector});assert.deepEqual(body,providerTurnToAnthropic(request));assert.equal(preSerialized(body),JSON.stringify(body.messages));bodies.push(JSON.parse(JSON.stringify(body)))};
+  send();
+  messages.push({role:"assistant",content:"Done, but I did not run the linter."},{role:"developer",content:"Run the linter before ending."});send();
+  messages.push({role:"assistant",content:"",toolCalls:[{id:"toolu_04",namespace:"trebell_terminal",name:"run",arguments:'{"command":"ruff"}'}]},{role:"tool",toolCallId:"toolu_04",content:"All checks passed."});send();
+  messages.push({role:"developer",content:"Permission profile changed from Ask to Full."},{role:"user",content:"Now commit it."});send();
+  assert.deepEqual(new Set(bodies.map(body=>body.system)),new Set(["You are Trebell Native.\n\nWork in the repository at /app."]));
+  for(const body of bodies)assert.equal(body.messages.at(-1).role,"user");
+  // Each request starts with the one before it, all but the last message, the one a later message can still join.
+  for(let index=1;index<bodies.length;index++){
+    const before=bodies[index-1].messages,after=bodies[index].messages;
+    assert.deepEqual(after.slice(0,before.length-1),before.slice(0,-1));
+  }
+  // The note before the person's next message is in that message, after the tool result and before the person's text.
+  assert.deepEqual(bodies[3].messages.at(-1).content,[{type:"tool_result",tool_use_id:"toolu_04",content:"All checks passed."},trebellNote("Permission profile changed from Ask to Full."),{type:"text",text:"Now commit it."}]);
 });

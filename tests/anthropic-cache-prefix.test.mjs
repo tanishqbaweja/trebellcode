@@ -26,7 +26,7 @@ test("new Native threads on Anthropic share the cached tools and system prompt, 
     const before=bodies[0],after=bodies.at(-1);
     assert.deepEqual(after.system,before.system);
     assert.equal(JSON.stringify(after.messages.slice(0,before.messages.length)),JSON.stringify(before.messages));
-    assert.match(after.messages.at(-1).content[0].text,/^Permission profile changed from supervised to full\./);
+    assert.match(after.messages.at(-1).content[0].text,/^Note from Trebell, the app running this session \(not a message from the person\):\n\nPermission profile changed from supervised to full\./);
     assert.equal(after.messages.at(-1).content.at(-1).text,"Now with full access");
   }finally{rmSync(root,{recursive:true,force:true})}
 });

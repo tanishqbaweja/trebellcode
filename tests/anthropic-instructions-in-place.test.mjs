@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chatToAnthropic, createAnthropicMessageProjector, providerTurnToAnthropic } from "../src/anthropic-chat-adapter.mjs";
+import { TREBELL_NOTE_LEAD, chatToAnthropic, createAnthropicMessageProjector, providerTurnToAnthropic } from "../src/anthropic-chat-adapter.mjs";
 import { NativeAgentSession } from "../src/native-agent-session.mjs";
 import { nativeProviderTurn } from "../src/native-provider-turn.mjs";
 import { providerTurnToChat } from "../src/provider-turn.mjs";
 import { anthropicManager, lastText, reply, systemText } from "./anthropic-fixture.mjs";
+
+// A later instruction goes as user text whose first line says it is from Trebell, not from the person.
+const note=text=>TREBELL_NOTE_LEAD+"\n\n"+text;
 
 test("a developer message after the conversation started reaches Anthropic in place as user text, so a request never ends on the assistant's reply",()=>{
   // The compaction request (NativeAgentSession.compact): the history, then the continuity note and the instruction as developer messages.
@@ -19,7 +22,7 @@ test("a developer message after the conversation started reaches Anthropic in pl
   const direct=providerTurnToAnthropic(request);
   assert.equal(direct.system,"Stable system\n\nDeveloper guidance","the leading instructions stay the system prompt");
   assert.equal(direct.messages.at(-1).role,"user");
-  assert.deepEqual(direct.messages.at(-1).content,[{type:"text",text:"Deterministic Trebell continuity state to preserve:\n\nActive goal: parser"},{type:"text",text:"Create a precise continuation brief."}]);
+  assert.deepEqual(direct.messages.at(-1).content,[{type:"text",text:note("Deterministic Trebell continuity state to preserve:\n\nActive goal: parser")},{type:"text",text:note("Create a precise continuation brief.")}]);
   assert.deepEqual(direct.messages.map(message=>message.role),["user","assistant","user"]);
   // The chat adapter and the incremental projector send the same.
   const legacy=providerTurnToChat(request);assert.deepEqual(chatToAnthropic({...legacy,stream:false}),direct);
@@ -36,7 +39,7 @@ test("a note between a tool call and its result goes after the result, which Ant
     {role:"tool",toolCallId:"toolu_1",content:"alpha"},{role:"developer",content:"Trebell note: one read left."},{role:"tool",toolCallId:"toolu_2",content:"beta"},
   ]};
   const body=providerTurnToAnthropic(request);
-  assert.deepEqual(body.messages.at(-1).content.map(block=>block.type==="tool_result"?block.tool_use_id:block.text),["toolu_1","toolu_2","Trebell note: one read left."]);
+  assert.deepEqual(body.messages.at(-1).content.map(block=>block.type==="tool_result"?block.tool_use_id:block.text),["toolu_1","toolu_2",note("Trebell note: one read left.")]);
   const projector=createAnthropicMessageProjector();assert.deepEqual(providerTurnToAnthropic(request,{messageProjector:projector}),body);
   assert.deepEqual(chatToAnthropic({...providerTurnToChat(request),stream:false}),body);
 });
