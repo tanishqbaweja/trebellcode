@@ -292,9 +292,12 @@ function usageSpeed(usage){
   return speed||null;
 }
 
+// "refusal" stays its own finish reason: the provider stopped the response (its safety check, or the model declining), so what it
+// holds may be cut off anywhere, a tool call's arguments too, and Native never runs a call from it (native-agent-loop.mjs).
 function mapStopReason(reason){
   if(reason==="tool_use")return"tool_calls";
   if(reason==="max_tokens")return"length";
+  if(reason==="refusal")return"refusal";
   return reason?"stop":null;
 }
 

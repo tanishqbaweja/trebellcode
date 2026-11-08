@@ -236,3 +236,24 @@ test("the system text stays the same across a session's requests when a recovery
   // The note before the person's next message is in that message, after the tool result and before the person's text.
   assert.deepEqual(bodies[3].messages.at(-1).content,[{type:"tool_result",tool_use_id:"toolu_04",content:"All checks passed."},trebellNote("Permission profile changed from Ask to Full."),{type:"text",text:"Now commit it."}]);
 });
+
+test("Anthropic's refusal stop reason stays its own finish reason, streamed and not",async()=>{
+  const encoder=new TextEncoder(),event=data=>`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
+  // Recorded shape: the safety classifier stopped the response while a tool call's arguments were streaming.
+  const source=new ReadableStream({start(controller){
+    for(const data of [
+      {type:"message_start",message:{id:"msg_r",model:"claude-opus-5-5",usage:{input_tokens:10,cache_read_input_tokens:9689,cache_creation_input_tokens:519,output_tokens:1}}},
+      {type:"content_block_start",index:0,content_block:{type:"tool_use",id:"toolu_r",name:"trebell_terminal__run",input:{}}},
+      {type:"content_block_delta",index:0,delta:{type:"input_json_delta",partial_json:'{"command":"bash"'}},
+      {type:"message_delta",delta:{stop_reason:"refusal",stop_details:{type:"refusal",category:"cyber"}},usage:{output_tokens:71}},
+      {type:"message_stop"},
+    ])controller.enqueue(encoder.encode(event(data)));
+    controller.close();
+  }});
+  const text=await (await adaptAnthropicResponse(new Response(source,{status:200,headers:{"content-type":"text/event-stream"}}),{stream:true,model:"claude-opus-5-5"})).text();
+  assert.match(text,/"finish_reason":"refusal"/);assert.doesNotMatch(text,/"finish_reason":"stop"/);
+  const refused={id:"msg_j",model:"claude-opus-5-5",stop_reason:"refusal",stop_details:{type:"refusal",category:"cyber"},content:[],usage:{input_tokens:3,output_tokens:0}};
+  assert.equal(anthropicMessageToChatCompletion(refused).choices[0].finish_reason,"refusal");
+  assert.match(await (await adaptAnthropicResponse(Response.json(refused),{stream:true,model:"claude-opus-5-5"})).text(),/"finish_reason":"refusal"/);
+  assert.equal(anthropicMessageToChatCompletion({stop_reason:"end_turn",content:[{type:"text",text:"ok"}],usage:{}}).choices[0].finish_reason,"stop");
+});
