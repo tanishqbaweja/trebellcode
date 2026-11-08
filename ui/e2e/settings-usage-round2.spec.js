@@ -203,18 +203,23 @@ test("Diagnostics says what a relay harness's log holds, and the Agents page spe
   }finally{await window.close()}
 });
 
-// NAN-A1-24, reproduced: a switch asked while the open thread's turn runs waits on its question; the turn ends while the question
-// is open, and Switch is pressed after. The switch is asked of the server and goes through, or its row says why it did not.
-test("a harness switch confirmed after the running turn has ended switches, or says why not",async({page})=>{
+// NAN-A1-24, in the tour's order: a switch asked while the open thread's turn runs waits on its question; the turn ends while the
+// question is open, a follow-up queued behind it starts on its own and ends too, and Switch is pressed after. The switch is asked of
+// the server and goes through, or, refused, the row that was clicked says why. The status line under the list is empty then, which
+// is all the tour read: its own late switch was asked of the server (Claude Code's version check started at the press) and answered
+// 400, the last error of its browser console.
+for(const outcome of ["switches","refused"])test(`a harness switch confirmed after the running turn and its queued follow-up have ended ${outcome==="switches"?"switches":"says on its row why it did not"}`,async({page})=>{
   test.setTimeout(120_000);
   await page.setViewportSize({width:1280,height:900});
-  let release=()=>{};const held=new Promise(resolve=>{release=resolve});
-  const window=await claudeWindow(page,{turn:async({message,emit})=>{await held;for(const frame of claudeReply(message,"The slow command finished."))emit(frame)}});
-  const selects=[];
+  let release=()=>{};const held=new Promise(resolve=>{release=resolve});const ran=[];
+  const window=await claudeWindow(page,{turn:async({message,index,emit})=>{ran.push(index);if(!index)await held;for(const frame of claudeReply(message,index?"QUEUEX-DONE":"The slow command finished."))emit(frame)}});
+  const selects=[],refusal="Trebell Native could not start: its provider has no key here.";
   await page.route(/\/api\/agent-runtimes(?:\?.*)?$/,async route=>{
     if(route.request().method()!=="POST")return json(route,await window.manager.snapshot({refresh:true,keepOpenCode:true}));
     const body=route.request().postDataJSON()||{};if(body.action!=="select")return route.continue();
-    selects.push(body);Object.assign(window.settings,{agentRuntime:body.runtime,agentRuntimeInstanceId:body.instanceId||body.runtime+"-default"});
+    selects.push(body);
+    if(outcome==="refused")return route.fulfill({status:400,contentType:"application/json",body:JSON.stringify({error:refusal})});
+    Object.assign(window.settings,{agentRuntime:body.runtime,agentRuntimeInstanceId:body.instanceId||body.runtime+"-default"});
     const snapshot=await window.manager.snapshot();
     return json(route,{...snapshot,selected:{runtime:body.runtime,instance:{id:snapshot.selectedInstanceId},status:snapshot.statuses.find(item=>item.kind===body.runtime)}});
   });
@@ -223,8 +228,12 @@ test("a harness switch confirmed after the running turn has ended switches, or s
     await page.goto("/");
     const row=page.locator(".thread-row").filter({has:page.locator('.thread-main[title="Run the slow command"]')});
     await expect(row).toBeVisible({timeout:15_000});await row.locator(".thread-main").click();
-    await page.getByTestId("composer").click();await page.keyboard.type("Run node slow10.js",{delay:5});await page.getByTestId("send").click();
+    const composer=page.getByTestId("composer");
+    await composer.click();await page.keyboard.type("Run node slow10.js",{delay:5});await page.getByTestId("send").click();
     await expect(page.getByRole("button",{name:"Stop",exact:true})).toBeVisible({timeout:15_000});
+    // A follow-up queued behind the running turn, as the tour queued QUEUE-X.
+    await composer.fill("QUEUE-X: after that, reply with the single word QUEUEX-DONE.");await page.getByTestId("send").click();
+    await expect(page.locator(".queued-message")).toContainText("QUEUE-X");
     await page.getByRole("button",{name:"Settings",exact:true}).click();
     await page.getByRole("navigation",{name:"Settings categories"}).getByRole("button",{name:/Agents & models/}).click();
     await expect(page.getByTestId("agent-runtime-skeleton")).toHaveCount(0,{timeout:30_000});
@@ -232,14 +241,24 @@ test("a harness switch confirmed after the running turn has ended switches, or s
     await native.locator("button").first().click();
     const dialog=page.locator("dialog[open]");
     await expect(dialog).toContainText("Switch to Trebell Native while Claude Code is running “Run the slow command”?");
-    // The turn ends while the question is open.
+    // The turn ends while the question is open, and the queued follow-up runs and ends after it.
     release();
-    await expect(page.locator(".thread-row").filter({has:page.locator('.thread-main[title="Run the slow command"]')}).locator(".thread-status-dot.running,.thread-running")).toHaveCount(0,{timeout:15_000});
+    await expect.poll(()=>ran.length,{message:"the queued follow-up starts on its own",timeout:15_000}).toBe(2);
+    await expect(row.locator(".thread-status-dot.running,.thread-running")).toHaveCount(0,{timeout:15_000});
     await page.waitForTimeout(1500);
+    await expect(dialog).toBeVisible();
     await dialog.getByRole("button",{name:"Switch to Trebell Native",exact:true}).click();
     await expect.poll(()=>selects.length,{message:"the confirmed switch is asked of the server"}).toBe(1);
     expect(selects[0]).toMatchObject({action:"select",runtime:"native"});
-    await expect(page.getByTestId("agent-runtime-message")).toContainText("Trebell Native selected.",{timeout:15_000});
-    await shoot(page,"switch-confirmed-after-turn");
+    if(outcome==="switches"){
+      await expect(page.getByTestId("agent-runtime-message")).toContainText("Trebell Native selected.",{timeout:15_000});
+      await shoot(page,"switch-confirmed-after-turn");
+    }else{
+      const said=native.getByRole("alert");
+      await expect(said).toHaveText("Could not switch to Trebell Native: "+refusal,{timeout:15_000});
+      await expect(said).toBeInViewport();
+      await expect(page.getByTestId("agent-runtime-message")).toHaveCount(0);
+      await shoot(page,"switch-refused-after-turn",native);
+    }
   }finally{await window.close()}
 });
