@@ -51,19 +51,20 @@ function pushMessage(messages,role,content){
 // assistant message, which the models without prefill (Claude Opus 5.5 and others) refuse with HTTP 400. Its first line says it
 // comes from Trebell, not from the person.
 export const TREBELL_NOTE_LEAD="Note from Trebell, the app running this session (not a message from the person):";
-const TREBELL_NOTE_BLOCKS=new WeakSet();
 
 function trebellNoteBlock(text){
-  const block={type:"text",text:TREBELL_NOTE_LEAD+"\n\n"+text};TREBELL_NOTE_BLOCKS.add(block);return block;
+  return {type:"text",text:TREBELL_NOTE_LEAD+"\n\n"+text};
 }
 
-// A user message's tool results come before its other blocks (Anthropic refuses text before a tool result), so a tool result that
-// comes after a Trebell note in the same user message goes in before the note. Without a note this is pushMessage.
+// Anthropic's rule for the user message after an assistant message with tool calls: its tool results come first, before any other
+// block (text before a tool result is refused with HTTP 400). So a tool result that answers a call of the assistant message just
+// before goes after that user message's leading tool results, ahead of a Trebell note or any text that joined it earlier. When the
+// results come before everything else, as they do without a note, this appends, as pushMessage does.
 function pushToolResult(messages,block){
-  const previous=messages.at(-1);
-  if(previous?.role==="user"&&Array.isArray(previous.content)){
-    let at=previous.content.length;while(at>0&&TREBELL_NOTE_BLOCKS.has(previous.content[at-1]))at--;
-    if(at<previous.content.length&&(at===0||previous.content[at-1]?.type==="tool_result")){previous.content.splice(at,0,block);return}
+  const previous=messages.at(-1),assistant=messages.at(-2);
+  if(previous?.role==="user"&&Array.isArray(previous.content)&&assistant?.role==="assistant"&&Array.isArray(assistant.content)&&assistant.content.some(item=>item?.type==="tool_use"&&item.id===block.tool_use_id)){
+    let at=0;while(at<previous.content.length&&previous.content[at]?.type==="tool_result")at++;
+    previous.content.splice(at,0,block);return;
   }
   pushMessage(messages,"user",[block]);
 }
@@ -293,7 +294,8 @@ function usageSpeed(usage){
 }
 
 // "refusal" stays its own finish reason: the provider stopped the response (its safety check, or the model declining), so what it
-// holds may be cut off anywhere, a tool call's arguments too, and Native never runs a call from it (native-agent-loop.mjs).
+// holds may be cut off anywhere, a tool call's arguments too. The Anthropic lane's loop drops such a response and runs none of its
+// calls (providerRefusalRecovery, src/native-configuration.mjs nativeProviderLoopOptions); a lane without it reads it as an end.
 function mapStopReason(reason){
   if(reason==="tool_use")return"tool_calls";
   if(reason==="max_tokens")return"length";

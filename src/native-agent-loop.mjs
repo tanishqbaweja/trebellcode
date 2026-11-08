@@ -22,11 +22,11 @@ const TERMINAL_TOOL_WATCHDOG_SETTLE_GRACE_MS=3_500;
 // retry, so a cut throws away everything it reasoned. At 32,768 the cuts were requests that run 33-46K uncapped.
 const ACTION_TURN_MAX_OUTPUT_TOKENS=65_536;
 const CONTROL_GATE_MAX_OUTPUT_TOKENS=8_192;
-// What Native says when the provider stops a response before it ends (finish reason "refusal"): to the model about a call in it
-// that did not run, to the model once after the first stop, and to the person when a second stop ends the turn.
-const PROVIDER_REFUSAL_TOOL_RESULT="Not run. The model provider stopped the response this tool call came in before it ended, so its arguments may be cut off. Trebell did not run it.";
-const PROVIDER_REFUSAL_NOTE="The model provider stopped your previous response before it ended: the provider declined it. Trebell ran none of the tool calls in that response. Do not produce that content again, and do not repeat those tool calls as they were. Go on with the task in a way that does not need that content. If the task cannot be done without it, say so plainly in your answer.";
-const providerRefusalMessage=refusals=>"The model provider declined to answer: it stopped the model's response"+(refusals>1?" twice in this turn":"")+", so Trebell ended the turn. Rewording the request, or choosing another model, may help.";
+// What the loop says when a lane with providerRefusalRecovery (src/native-configuration.mjs nativeProviderLoopOptions: Anthropic's)
+// gets a response the provider stopped before it ended (finish reason "refusal"): to the model once, and to the person when the next
+// response is stopped as well and the turn ends.
+const PROVIDER_REFUSAL_NOTE="The model provider stopped your previous response before it ended (it declined that response), so Trebell discarded it and ran none of its tool calls. Go on with the task in a way that does not need what was declined. If the task cannot be done without it, say so plainly in your answer.";
+const providerRefusalMessage=refusals=>"The model provider declined to answer: it stopped the model's response before it ended"+(refusals>1?" twice in a row":"")+", so Trebell ended the turn. Rewording the request, or choosing another model, may help.";
 const OPENAI_CONTROL_GATE_INITIAL_MAX_OUTPUT_TOKENS=12_288;
 const OPENAI_CONTROL_GATE_RETRY_MAX_OUTPUT_TOKENS=32_768;
 const BATCH_EVIDENCE_PRECOMMIT_GATE_PROMPT="Trebell semantic completion gate — batch-evidence precommit audit. This is an internal control check before any persistent or hard-to-reverse record-level write; do not address the user and do not call tools. Audit the exact staged mutation candidate identified by the most recent Trebell staged-mutation binding message; do not reconstruct or silently replace the candidate from memory or earlier reasoning. Return only one JSON object using the dedicated batch-evidence precommit schema. Populate staged_record_count, audited_record_count, and record_audit. Include every staged record exactly once in record_audit. For every record, staged_value must concisely restate the exact proposed outcome/value/action and basis being authorized. Set status=closed only when source_precedence_checked, chronology_checked, blocker_resolution_checked, and later_contrary_checked are all true; controlling_evidence must name the authoritative evidence that controls staged_value; contrary_evidence must name the materially relevant contrary/later evidence checked or explicitly state that none remained after the authoritative search; closure_reason must explain why the staged value survives that conflict check. A complete verdict requires staged_record_count = audited_record_count = record_audit.length, unique non-empty record IDs, every record closed, every required boolean true, and non-empty staged_value, controlling_evidence, contrary_evidence, and closure_reason. Set status=complete only if every staged record is semantically supported by materially relevant authoritative evidence and persistence is presently safe; for a complete verdict set mutation_safety=allowed and unresolved=[]. Scope status, mutation_safety, and unresolved to the exact staged mutation candidate, not to whole-task completion. Do not mark an otherwise safe candidate incomplete merely because independent downstream task work or records not represented in this candidate remain unfinished; authorization of this candidate is not a declaration that the user's full task is complete, and later independent writes must receive their own fresh precommit audit. However, any missing work that is a semantic precondition of this candidate, a required dependency or transactional companion record, or otherwise necessary for this exact mutation to be correct and safe is candidate-local and must block authorization. Judge only facts and constraints that can exist before the first persistent write. Do not infer semantic correctness from a successful command, receipt, row count, submission echo, or internal self-consistency. For each record independently reconcile conflicts by source authority, specificity, and chronology, then verify the proposed value/action, controlling basis, dependencies, and required source/citation references. Apply an explicit closure test to provisional negative or blocking conclusions: when a staged result depends on missing evidence, a hold, denial, exception, failed check, identity mismatch, or other blocker, actively check later and more-specific authoritative evidence already present for acceptance, correction, waiver, override, resolution, completed remedy, or supersession before treating that blocker as current. Apply the converse check to positive conclusions for later exclusions, revocations, or superseding contrary evidence. Do not invent an intra-batch dependency merely because records share an entity, packet, queue, chronology, or earlier blocker. If dependency_record_id is non-empty, dependency_justification must identify authoritative evidence proving that the later record's correct outcome truly requires that predecessor rather than a direct controlling basis; dependency_necessity_checked must be true. A direct authoritative basis that independently resolves the later record takes precedence over an unnecessary inherited hold/dependency. When a correct later record truly requires a reference generated by an earlier write in the same ordered batch, authorize persistence only if the exact staged mutation candidate itself performs that dependency chain transactionally in the same tool execution (or equivalent bounded ordered operation): capture the generated value from the predecessor response and use that exact value for the dependent write before the tool call returns. Do not authorize a plan that merely promises a future model turn will recover a generated identifier/reference or repair omitted dependent records after the first commit. When the mutated live state is safely and synchronously observable, require the exact staged mutation candidate itself to perform a bounded decisive post-write readback of the actual live target before that tool execution returns; do not authorize a write-only candidate when an immediate semantic readback is available. If synchronous readback is genuinely unavailable (for example a long-running process must settle), authorization may proceed only with that limitation explicit, and postcommit verification remains pending rather than being inferred from the write receipt. Semantic decision repair after persistence requires a new precommit audit. Use status=incomplete when focused non-mutating evidence work or a staged-batch repair could resolve a material gap; use status=blocked only when the task genuinely cannot be resolved with the available inputs/tools. The purpose of this gate is to prevent an obsolete intermediate fact, invented dependency, or unaudited candidate drift from becoming an irreversible external decision.";
@@ -107,13 +107,6 @@ function safeArguments(value){
   if(value&&typeof value==="object"&&!Array.isArray(value))return value;
   try{const parsed=JSON.parse(String(value||"{}"));return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:{}}
   catch{return {}}
-}
-
-// Tool-call arguments that are a whole JSON object, as they are, else "{}" (a call cut off before its arguments were complete).
-function wholeJsonArguments(value){
-  if(value&&typeof value==="object"&&!Array.isArray(value))return value;
-  try{const parsed=JSON.parse(String(value||"{}"));return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?value:"{}"}
-  catch{return "{}"}
 }
 
 function sha256Text(value){return createHash("sha256").update(String(value??""),"utf8").digest("hex")}
@@ -1360,6 +1353,9 @@ export async function runNativeAgentTurn({
   maxCompletionRecoveryEpochs=1,
   // True when the session's permission profile refuses every change (Read only); see the request flags below.
   changesRefused=false,
+  // The lane option of src/native-configuration.mjs (nativeProviderLoopOptions): on, a response whose finish reason is "refusal" is
+  // dropped (below); off, as for every lane but Anthropic's, every finish reason is read as in 2.1.6.
+  providerRefusalRecovery=false,
   maxProviderAttempts=3,maxRateLimitRetries=6,maxNetworkRetries=NETWORK_RETRY_DELAYS_MS.length,networkRetryDelaysMs=NETWORK_RETRY_DELAYS_MS,waitForNetwork=true,networkWaitIntervalMs=NETWORK_WAIT_MS,maxServerRetries=SERVER_RETRY_DELAYS_MS.length,serverRetryDelaysMs=SERVER_RETRY_DELAYS_MS,retryBaseDelayMs=250,consumeSteering=null,isToolParallelSafe=null,maxParallelToolCalls=8,toolAllowlist=null,coolReadToolHistory=null,preserveToolSchemasOnFinalization=false,signal=null,onEvent=null,metadata=null,
   autoRerunVerification=false,semanticCompletionGate=false,abstractionRepairVerification=false,midTaskProgressCheckpoints=false,priorTerminalRuns=[],synthesizeTerminalReports=false,coolSyntheticTerminalReportOutput=true,directTerminalStatusCommands=false,directExactReplacementStatus=false,directExactWriteStatus=false,directExactReadStatus=false,directExactListStatus=false,directGitStatus=false,directProcessRunningStatus=false,directBrowserRuntimeStatus=false,directBrowserScreenshot=false,prepareProviderMessages=null,
 }={}){
@@ -2272,9 +2268,10 @@ export async function runNativeAgentTurn({
       if(repairedArgs.repaired)emit(onEvent,{name:"native.tool.call_repaired",status:"completed",model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,data:{namespace:"trebell_terminal",repairedNamespace:"trebell_terminal",malformedNameLength:0,name:"run",reason:repairedArgs.reason}});
       return repairedArgs.call;
     });
-    // A response the provider stopped ("refusal": its safety check, or the model declining) may be cut off anywhere, a tool call's
-    // arguments too, so none of its calls runs and it is never a final answer (handled after the steering check below).
-    const providerRefused=String(lastResponse.finishReason||"").trim().toLowerCase()==="refusal";
+    // On a lane with providerRefusalRecovery, a response the provider stopped ("refusal": its safety check, or the model declining)
+    // may be cut off anywhere, a tool call's arguments too, so none of its calls runs and it is never a final answer (handled after
+    // the steering check below). Off, providerRefused is always false and nothing below reads the finish reason anew.
+    const providerRefused=providerRefusalRecovery===true&&String(lastResponse.finishReason||"").trim().toLowerCase()==="refusal";
     let batchEvidenceClosureAuditRetryScheduled=false;
     if(!providerRefused&&batchEvidenceClosureAuditRequestedRevision===editRevision&&batchEvidenceClosureAuditValidatedRevision!==editRevision&&modelTurns===batchEvidenceClosureAuditExpectedTurn){
       const eligible=calls.filter(call=>{
@@ -2310,18 +2307,13 @@ export async function runNativeAgentTurn({
     const responseText=String(lastResponse.text||"");
     if(providerRefused){
       providerRefusals++;
-      emit(onEvent,{name:"native.model.provider_refusal",status:providerRefusals>1||modelTurns>=budget.maxModelTurns?"blocked":"retrying",model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,data:{modelTurn:modelTurns,refusals:providerRefusals,textChars:responseText.length,skippedToolCalls:calls.length}});
-      // The first stop goes on once: the response stays in the conversation as it came (a call's arguments cut off before they
-      // were whole JSON kept as {}), each of its calls with a result saying it did not run (every tool call has its result), and a
-      // note tells the model what happened. A second stop ends the turn; it is never taken as an empty answer, so the empty-answer
-      // recovery request is not sent for it.
-      if(providerRefusals===1&&modelTurns<budget.maxModelTurns){
-        if(responseText||calls.length)conversation.push({role:"assistant",content:responseText,toolCalls:calls.map(call=>({...call,arguments:wholeJsonArguments(call?.arguments)}))});
-        for(const call of calls){
-          const callId=String(call?.id||"");
-          conversation.push({role:"tool",toolCallId:callId,content:PROVIDER_REFUSAL_TOOL_RESULT});
-          emit(onEvent,{name:"native.tool.skipped",status:"skipped",model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,data:{callId,namespace:call?.namespace||null,name:call?.name||"tool",reason:"provider_refusal"}});
-        }
+      const ending=providerRefusals>1||modelTurns>=budget.maxModelTurns;
+      emit(onEvent,{name:"native.model.provider_refusal",status:ending?"blocked":"retrying",model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,data:{modelTurn:modelTurns,refusals:providerRefusals,textChars:responseText.length,droppedToolCalls:calls.length}});
+      // The stopped response is dropped, as the provider advises for a response stopped part way: neither its text nor its calls go
+      // into the conversation, so a cut-off call never runs and what the provider declined is not sent to it again. A note tells the
+      // model, and the request goes again with the conversation as it was plus that note. The next response stopped as well ends the
+      // turn; a stopped response is never taken as an empty answer, so the empty-answer recovery request is not sent for it.
+      if(!ending){
         conversation.push({role:"developer",content:PROVIDER_REFUSAL_NOTE});
         continue;
       }
@@ -2329,6 +2321,8 @@ export async function runNativeAgentTurn({
       emit(onEvent,{name:"native.turn.blocked",status:"blocked",model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,data:{reason:error.code,modelTurns,toolCalls,refusals:providerRefusals}});
       throw error;
     }
+    // A response the provider did not stop ends a run of stopped ones.
+    providerRefusals=0;
     if(batchEvidenceRepairLocalInspectionMode&&!calls.length){
       batchEvidenceRepairLocalInspectionResponsesRemaining=0;batchEvidenceRepairLocalInspectionTurn=-1;
       conversation.push({role:"developer",content:"Trebell precommit repair local-inspection allowance was not used in the previous response and is now closed. Use the evidence already gathered to make the remaining cohesive staged repair, or retry the protected persistent candidate if the staged repair is complete. Do not spend another model response on read-only inspection."});

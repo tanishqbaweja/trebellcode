@@ -11,7 +11,7 @@ import { dropResponsesReasoning } from "./provider-turn.mjs";
 import { replaceTextHunks } from "./native-replace-text.mjs";
 import { platformToolAllowedByAllowlist } from "./shared-tool-gateway.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
-import { NATIVE_BUDGETS, NATIVE_COMPACTION, NATIVE_LOOP_OPTIONS } from "./native-configuration.mjs";
+import { NATIVE_BUDGETS, NATIVE_COMPACTION, NATIVE_LOOP_OPTIONS, nativeProviderLoopOptions } from "./native-configuration.mjs";
 import { collapseRepeatedLines as collapseRepeatedOutputLines } from "./native-tool-output-store.mjs";
 
 // The file a document's text was extracted to, which the relay keeps on the document's link (prompt-attachments.mjs PROMPT_TEXT_PATH):
@@ -631,6 +631,7 @@ export class NativeAgentSession{
         provider:this.provider,model:this.model,messages:requestMessages,tools:[],toolChoice:"none",reasoningEffort:NATIVE_COMPACTION.reasoningEffort,maxModelTurns:1,maxToolCalls:0,
         maxOutputTokens:Math.max(256,Math.min(8192,Math.trunc(Number(maxOutputTokens)||NATIVE_COMPACTION.maxOutputTokens))),signal:this.controller.signal,onEvent:this.onEvent,
         metadata:{contextWindow:this.contextWindow,sessionId:this.sessionId,compaction:true},
+        ...nativeProviderLoopOptions(this.provider),
         providerTurn:request=>this.providerTurn({...request,provider:this.provider,serviceTier:this.serviceTier}),executeTool:async()=>{throw new Error("Native compaction does not execute tools")},
       });
       const modelSummary=String(result.text||"").trim();if(!modelSummary)throw new Error("Native context compaction returned an empty continuation brief.");
@@ -831,6 +832,8 @@ export class NativeAgentSession{
       const result=await runNativeAgentTurn({
         provider:this.provider,model:this.model,messages:base,tools:this.tools,reasoningEffort:this.reasoningEffort,maxModelTurns,maxToolCalls,maxOutputTokens,maxWallTimeMs,signal:this.controller.signal,onEvent:loopOnEvent,
         ...NATIVE_LOOP_OPTIONS,semanticCompletionGate:this.semanticCompletionGate,changesRefused,priorTerminalRuns,
+        // The options of this provider's lane (nativeProviderLoopOptions): only the Anthropic lane has any on.
+        ...nativeProviderLoopOptions(this.provider),
         metadata:{contextWindow:this.contextWindow,sessionId:this.sessionId},
         toolAllowlist:Array.isArray(toolAllowlist)?toolAllowlist:null,
         coolReadToolHistory:this.provider==="openai"?(this.openAiServerCompactionThreshold?null:coolOpenAiLongTurnHistory):preserveCacheHistory?null:coolProviderHistory,

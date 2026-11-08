@@ -259,6 +259,8 @@ test("the runner reads no setting of its own: no literal defaults, and every env
   const sessionSource=await readFile(new URL("../src/native-agent-session.mjs",import.meta.url),"utf8");
   assert.equal(sessionSource.split("await runNativeAgentTurn({").length-1,2,"a message's loop call and the compaction's");
   assert.match(sessionSource,/\.\.\.NATIVE_LOOP_OPTIONS,semanticCompletionGate:this\.semanticCompletionGate,changesRefused,priorTerminalRuns,/);
+  // Both loop calls take their provider lane's options (nativeProviderLoopOptions), the same for the app and the runner.
+  assert.equal(sessionSource.split("...nativeProviderLoopOptions(this.provider),").length-1,2,"a message's loop call and the compaction's take the lane's options");
   // With nothing set, the runner runs the shared configuration and names no switch.
   const config=nativeHarborRunConfiguration({});
   assert.deepEqual(config.experimentSwitches,{});assert.equal(config.picksDifferFromShared,false);

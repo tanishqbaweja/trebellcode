@@ -1,16 +1,20 @@
 // Native on Anthropic, a fault seen in the Claude Opus 5.5 benchmark runs of 2026-11-08, replayed from recorded-shape responses through
 // the real loop, provider manager and Anthropic adapter (no live calls): Anthropic's stop_reason "refusal" (the provider stopped the
 // response) read as "stop", so a tool call cut off by the stop ran with its partial arguments, and two stopped responses were taken
-// as empty answers, ending in native_empty_completion.
+// as empty answers, ending in native_empty_completion. The handling is the Anthropic lane's (nativeProviderLoopOptions in
+// src/native-configuration.mjs); tests/native-lane-parity.test.mjs shows the OpenAI and Meta lanes unchanged.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { nativeProviderTurn } from "../src/native-provider-turn.mjs";
 import { runNativeAgentTurn } from "../src/native-agent-loop.mjs";
+import { NativeAgentSession } from "../src/native-agent-session.mjs";
+import { nativeProviderLoopOptions } from "../src/native-configuration.mjs";
 import { TREBELL_NOTE_LEAD } from "../src/anthropic-chat-adapter.mjs";
 import { plainProviderFailure } from "../src/provider-failure-words.mjs";
 import { turnFailureText } from "../ui/src/turn-outcome.js";
-import { anthropicManager, assertEndsWithUser, message, noteText, SYSTEM, sse, TOOLS, usage, withRoot } from "./fixtures/anthropic-recorded-turns.mjs";
+import { anthropicManager, assertEndsWithUser, message, noteText, runCall, SYSTEM, sse, systemText, TOOLS, usage, withRoot } from "./fixtures/anthropic-recorded-turns.mjs";
 
+const LANE=nativeProviderLoopOptions("anthropic");
 // A stopped response as the API returns it: stop_reason "refusal" with its stop_details; what came before the stop stays in content.
 const refused=(content=[])=>message(content,"refusal",{stop_details:{type:"refusal",category:"cyber",explanation:null}});
 // The same response streamed: the tool call's arguments are cut off where the stop came ({"command":"bash" with no closing brace).
@@ -21,6 +25,7 @@ const refusedStream=()=>[
   {type:"message_delta",delta:{stop_reason:"refusal",stop_details:{type:"refusal",category:"cyber"}},usage:{output_tokens:71}},
   {type:"message_stop"},
 ];
+const emptyRefusedStream=()=>[{type:"message_start",message:{id:"msg_e",model:"claude-opus-5-5",usage}},{type:"message_delta",delta:{stop_reason:"refusal",stop_details:{type:"refusal",category:"cyber"}},usage:{output_tokens:0}},{type:"message_stop"}];
 const toolStream=(id,command)=>[
   {type:"message_start",message:{id:"msg_t",model:"claude-opus-5-5",usage}},
   {type:"content_block_start",index:0,content_block:{type:"tool_use",id,name:"trebell_terminal__run",input:{}}},
@@ -28,52 +33,50 @@ const toolStream=(id,command)=>[
   {type:"message_delta",delta:{stop_reason:"tool_use"},usage:{output_tokens:20}},
   {type:"message_stop"},
 ];
+const NOTE=/^The model provider stopped your previous response before it ended \(it declined that response\), so Trebell discarded it and ran none of its tool calls\./;
+const statuses=(events,name)=>events.filter(event=>event.name===name).map(event=>event.status);
 
 // The formal-crypto run (2026-11-08): a tool call cut off by the stop ran as {"command":"bash"}, then two stopped responses read as
 // empty answers and the turn ended with native_empty_completion. Streamed here, as the app streams a turn it shows as it comes.
-test("a stopped stream with a partial tool call runs no tool, and a second stop ends the turn with the refusal status",()=>withRoot(async root=>{
-  const {manager,bodies}=anthropicManager(root,[
-    sse(toolStream("toolu_ok","cat")),
-    sse(refusedStream()),
-    sse([{type:"message_start",message:{id:"msg_e",model:"claude-opus-5-5",usage}},{type:"message_delta",delta:{stop_reason:"refusal",stop_details:{type:"refusal",category:"cyber"}},usage:{output_tokens:0}},{type:"message_stop"}]),
-  ]);
+test("a stopped stream with a partial tool call runs no tool, and the next stop in a row ends the turn with the refusal status",()=>withRoot(async root=>{
+  const {manager,bodies}=anthropicManager(root,[sse(toolStream("toolu_ok","cat")),sse(refusedStream()),sse(emptyRefusedStream())]);
   const events=[],ran=[];
   const failure=await runNativeAgentTurn({
-    model:"claude-opus-5-5",provider:"anthropic",tools:TOOLS,onEvent:event=>events.push(event),
+    model:"claude-opus-5-5",provider:"anthropic",tools:TOOLS,onEvent:event=>events.push(event),...LANE,
     messages:[{role:"system",content:SYSTEM},{role:"user",content:"Prove the protocol secure."}],
     providerTurn:request=>manager.turn("anthropic",request,{promptCaching:true,streamChat:true}),
     executeTool:async call=>{ran.push(call.id);return {success:true,exitCode:0,stdout:"proof.v\n",stderr:""}},
   }).then(()=>null,error=>error);
   assert.ok(failure,"the turn ends with an error");
   assert.equal(failure.code,"native_provider_refusal");
-  assert.equal(failure.message,"The model provider declined to answer: it stopped the model's response twice in this turn, so Trebell ended the turn. Rewording the request, or choosing another model, may help.");
+  assert.equal(failure.message,"The model provider declined to answer: it stopped the model's response before it ended twice in a row, so Trebell ended the turn. Rewording the request, or choosing another model, may help.");
   // The relay ends the turn with that message (plainProviderFailure leaves words that are not an HTTP failure as they are), and the
   // conversation shows it on the failed turn as it shows other turn errors.
   assert.equal(turnFailureText({status:"failed",error:{message:plainProviderFailure(failure.message)}}),failure.message);
   assert.deepEqual(ran,["toolu_ok"],"the cut-off call never runs");
   assert.equal(bodies.length,3,"no empty-answer recovery request is sent for a refusal");
   assert.equal(events.filter(event=>event.name==="native.model.empty_completion").length,0);
-  assert.deepEqual(events.filter(event=>event.name==="native.model.provider_refusal").map(event=>event.status),["retrying","blocked"]);
-  assert.deepEqual(events.filter(event=>event.name==="native.tool.skipped").map(event=>[event.data.callId,event.data.reason]),[["toolu_cut","provider_refusal"]]);
+  assert.deepEqual(statuses(events,"native.model.provider_refusal"),["retrying","blocked"]);
+  assert.deepEqual(events.find(event=>event.name==="native.model.provider_refusal").data,{modelTurn:2,refusals:1,textChars:0,droppedToolCalls:1});
   assert.equal(events.at(-1).name,"native.turn.blocked");assert.equal(events.at(-1).data.reason,"native_provider_refusal");
   assertEndsWithUser(bodies);
-  assert.deepEqual(new Set(bodies.map(body=>body.system)),new Set([SYSTEM]));
-  // The third request keeps the stopped response with its call marked as not run, then tells the model what happened.
-  const [assistant,results]=bodies[2].messages.slice(-2);
-  assert.deepEqual(assistant,{role:"assistant",content:[{type:"tool_use",id:"toolu_cut",name:"trebell_terminal__run",input:{}}]});
-  assert.equal(results.content[0].type,"tool_result");assert.equal(results.content[0].tool_use_id,"toolu_cut");
-  assert.match(results.content[0].content,/^Not run\. The model provider stopped the response this tool call came in before it ended/);
-  assert.match(noteText(bodies[2])[0],/^The model provider stopped your previous response before it ended: the provider declined it\. Trebell ran none of the tool calls in that response\. Do not produce that content again/);
+  assert.deepEqual(new Set(bodies.map(systemText)),new Set([SYSTEM]));
+  // The stopped response is dropped: the third request is the second with the note after the tool result, and nothing of the
+  // stopped response (its cut-off call) is sent back.
+  assert.deepEqual(bodies[2].messages.slice(0,-1),bodies[1].messages.slice(0,-1));
+  assert.deepEqual(bodies[2].messages.at(-1).content.slice(0,-1),bodies[1].messages.at(-1).content);
+  assert.doesNotMatch(JSON.stringify(bodies[2]),/toolu_cut/);
+  assert.match(noteText(bodies[2])[0],NOTE);
 }));
 
-test("a stopped response followed by a normal answer completes the turn",()=>withRoot(async root=>{
+test("a stopped response followed by a normal answer completes the turn, and the stopped text is not sent back",()=>withRoot(async root=>{
   const {manager,bodies}=anthropicManager(root,[
     refused([{type:"text",text:"Here is how the exploit"}]),
     message([{type:"text",text:"I can explain the protocol's guarantees instead."}],"end_turn"),
   ]);
   const events=[];
   const result=await runNativeAgentTurn({
-    model:"claude-opus-5-5",provider:"anthropic",tools:TOOLS,onEvent:event=>events.push(event),
+    model:"claude-opus-5-5",provider:"anthropic",tools:TOOLS,onEvent:event=>events.push(event),...LANE,
     messages:[{role:"system",content:SYSTEM},{role:"user",content:"Explain the protocol."}],
     providerTurn:request=>nativeProviderTurn(manager,{...request,provider:"anthropic"}),
     executeTool:async()=>{throw new Error("no tool runs")},
@@ -81,10 +84,10 @@ test("a stopped response followed by a normal answer completes the turn",()=>wit
   assert.equal(result.text,"I can explain the protocol's guarantees instead.");
   assert.equal(bodies.length,2);
   assertEndsWithUser(bodies);
-  assert.equal(bodies[1].system,bodies[0].system);
-  assert.deepEqual(bodies[1].messages.at(-2),{role:"assistant",content:[{type:"text",text:"Here is how the exploit"}]});
-  assert.equal(noteText(bodies[1]).length,1);
-  assert.deepEqual(events.filter(event=>event.name==="native.model.provider_refusal").map(event=>event.status),["retrying"]);
+  assert.equal(systemText(bodies[1]),systemText(bodies[0]));
+  assert.deepEqual(bodies[1].messages,[{role:"user",content:[{type:"text",text:"Explain the protocol."},{type:"text",text:TREBELL_NOTE_LEAD+"\n\n"+noteText(bodies[1])[0]}]}]);
+  assert.doesNotMatch(JSON.stringify(bodies[1]),/how the exploit/);
+  assert.deepEqual(statuses(events,"native.model.provider_refusal"),["retrying"]);
   assert.equal(events.filter(event=>event.name==="native.model.empty_completion").length,0);
   assert.equal(events.filter(event=>event.name==="native.model.completed")[0].data.finishReason,"refusal");
 }));
@@ -93,7 +96,7 @@ test("a stopped response with nothing in it is not taken as an empty answer eith
   const {manager,bodies}=anthropicManager(root,[refused(),refused()]);
   const events=[];
   const failure=await runNativeAgentTurn({
-    model:"claude-opus-5-5",provider:"anthropic",tools:TOOLS,onEvent:event=>events.push(event),
+    model:"claude-opus-5-5",provider:"anthropic",tools:TOOLS,onEvent:event=>events.push(event),...LANE,
     messages:[{role:"system",content:SYSTEM},{role:"user",content:"Go on."}],
     providerTurn:request=>nativeProviderTurn(manager,{...request,provider:"anthropic"}),
     executeTool:async()=>{throw new Error("no tool runs")},
@@ -101,7 +104,74 @@ test("a stopped response with nothing in it is not taken as an empty answer eith
   assert.equal(failure?.code,"native_provider_refusal");
   assert.equal(bodies.length,2);
   // Nothing came back, so nothing is added but the note, in the person's message after their text.
-  assert.deepEqual(bodies[1].messages.slice(0,1),[{role:"user",content:[{type:"text",text:"Go on."},{type:"text",text:TREBELL_NOTE_LEAD+"\n\n"+noteText(bodies[1])[0]}]}]);
-  assert.equal(bodies[1].messages.length,1);
+  assert.deepEqual(bodies[1].messages,[{role:"user",content:[{type:"text",text:"Go on."},{type:"text",text:TREBELL_NOTE_LEAD+"\n\n"+noteText(bodies[1])[0]}]}]);
+  assert.match(noteText(bodies[1])[0],NOTE);
   assert.equal(events.filter(event=>event.name==="native.model.empty_completion").length,0);
+}));
+
+// Only stops in a row end the turn: a long task the safety check stops now and then goes on after each one.
+test("stops that are not in a row each get their note, and the turn completes",()=>withRoot(async root=>{
+  const {manager,bodies}=anthropicManager(root,[
+    refused([runCall("toolu_cut1","nmap")]),
+    message([runCall("toolu_1","ls")],"tool_use"),
+    refused(),
+    message([{type:"text",text:"The folder holds proof.v."}],"end_turn"),
+  ]);
+  const events=[],ran=[];
+  const result=await runNativeAgentTurn({
+    model:"claude-opus-5-5",provider:"anthropic",tools:TOOLS,onEvent:event=>events.push(event),...LANE,
+    messages:[{role:"system",content:SYSTEM},{role:"user",content:"What is in the folder?"}],
+    providerTurn:request=>nativeProviderTurn(manager,{...request,provider:"anthropic"}),
+    executeTool:async call=>{ran.push(call.id);return {success:true,exitCode:0,stdout:"proof.v\n",stderr:""}},
+  });
+  assert.equal(result.text,"The folder holds proof.v.");
+  assert.deepEqual(ran,["toolu_1"]);
+  assert.equal(bodies.length,4);assertEndsWithUser(bodies);
+  assert.deepEqual(statuses(events,"native.model.provider_refusal"),["retrying","retrying"]);
+  assert.deepEqual(events.filter(event=>event.name==="native.model.provider_refusal").map(event=>event.data.refusals),[1,1]);
+  assert.doesNotMatch(JSON.stringify(bodies.slice(1)),/toolu_cut1/);
+  // The second note joins the tool result's user message, after the result.
+  assert.deepEqual(bodies[3].messages.at(-1).content.map(block=>block.type),["tool_result","text"]);
+  assert.match(noteText(bodies[3])[0],NOTE);
+}));
+
+// The session is the one call site the app and the benchmark runner share: it gives the loop its lane's options.
+test("an Anthropic session gives its loop the lane's refusal handling, and a stopped compaction brief is never kept",()=>withRoot(async root=>{
+  const {manager,bodies}=anthropicManager(root,[
+    refused([runCall("toolu_cut","bash")]),
+    message([{type:"text",text:"Done."}],"end_turn"),
+    refused([{type:"text",text:"Goal: fix the par"}]),
+  ]);
+  const ran=[];
+  const session=new NativeAgentSession({
+    provider:"anthropic",model:"claude-opus-5-5",tools:TOOLS,permissionMode:"full",
+    initialMessages:[{role:"system",content:SYSTEM}],
+    providerTurn:request=>nativeProviderTurn(manager,{...request,provider:"anthropic"}),
+    executeTool:async call=>{ran.push(call.id);return {success:true,exitCode:0,stdout:"",stderr:""}},
+  });
+  await session.start({model:"claude-opus-5-5"});
+  const result=await session.prompt("Check the build.");
+  assert.equal(result.stopReason,"end_turn");assert.equal(session.messages.at(-1).content,"Done.");assert.deepEqual(ran,[]);
+  assert.match(noteText(bodies[1])[0],NOTE);
+  // The compaction request is one model turn: a stopped brief ends it with the refusal status, never a cut-off brief.
+  await assert.rejects(session.compact({maxOutputTokens:1024}),error=>error.code==="native_provider_refusal");
+  assert.equal(bodies.length,3);
+  await session.close();
+}));
+
+// The lane setting is what turns the handling on: the same loop without it reads a stopped response as 2.1.6 did.
+test("without the lane setting, the loop reads a stopped response as 2.1.6 did",()=>withRoot(async root=>{
+  const {manager}=anthropicManager(root,[refused([runCall("toolu_cut","bash")]),message([{type:"text",text:"Ran it."}],"end_turn")]);
+  const ran=[],events=[];
+  const result=await runNativeAgentTurn({
+    model:"claude-opus-5-5",provider:"anthropic",tools:TOOLS,onEvent:event=>events.push(event),
+    messages:[{role:"system",content:SYSTEM},{role:"user",content:"Run bash."}],
+    providerTurn:request=>nativeProviderTurn(manager,{...request,provider:"anthropic"}),
+    executeTool:async call=>{ran.push(call.id);return {success:true,exitCode:0,stdout:"",stderr:""}},
+  });
+  assert.equal(result.text,"Ran it.");assert.deepEqual(ran,["toolu_cut"]);
+  assert.equal(events.filter(event=>event.name==="native.model.provider_refusal").length,0);
+  assert.deepEqual(nativeProviderLoopOptions("openai"),{providerRefusalRecovery:false});
+  assert.deepEqual(nativeProviderLoopOptions("meta"),{providerRefusalRecovery:false});
+  assert.deepEqual(nativeProviderLoopOptions("anthropic"),{providerRefusalRecovery:true});
 }));

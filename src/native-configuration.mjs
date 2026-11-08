@@ -128,6 +128,17 @@ export function nativeProviderTurnOptions(provider){
   return {promptCaching:provider==="anthropic",streamResponses:provider==="openai"};
 }
 
+// The loop's options of one provider's lane (runNativeAgentTurn in src/native-agent-loop.mjs; the session adds them to a message's loop
+// and to a compaction's). The owner, 2026-11-08: "every provider on native gets their own lane", so what is found on one company's
+// models stays in that company's lane until it is measured on another.
+// providerRefusalRecovery, the Anthropic lane's only: a response whose finish reason is "refusal" (Anthropic's stop_reason "refusal",
+// its safety check or the model declining, src/anthropic-chat-adapter.mjs) may be cut off anywhere, a tool call's arguments too, so
+// the loop drops it and runs none of its calls, tells the model once, and ends the turn with native_provider_refusal when the next
+// response is stopped as well. Off, the loop reads every finish reason as it did in 2.1.6, "refusal" and "content_filter" included.
+export function nativeProviderLoopOptions(provider){
+  return {providerRefusalRecovery:provider==="anthropic"};
+}
+
 // Specialized tool namespaces a message's text selects, where they are available. Background processes (trebell_process) are no
 // longer selected: Native always has them.
 const BROWSER_TASK=/\b(browser|website|web\s?page|webpage|playwright|dom|frontend|front-end|css|html|responsive|screenshot|browser console|network (?:request|error)|page load|url)\b/i;
@@ -321,6 +332,7 @@ export function nativeConfigurationSnapshot(){
     compaction:{...NATIVE_COMPACTION},
     serviceTierDefault:NATIVE_SERVICE_TIER_DEFAULT,
     providerTurnOptions:{openai:nativeProviderTurnOptions("openai"),anthropic:nativeProviderTurnOptions("anthropic"),meta:nativeProviderTurnOptions("meta")},
+    providerLoopOptions:{openai:nativeProviderLoopOptions("openai"),anthropic:nativeProviderLoopOptions("anthropic"),meta:nativeProviderLoopOptions("meta")},
     specializedTaskPatterns:{browser:BROWSER_TASK.source,computer:COMPUTER_TASK.source,sourceControl:SOURCE_CONTROL_TASK.source,delegation:DELEGATION_TASK.source},
     toolNamespaces:nativeToolNamespaceOptions({}),
     developerInstructions:trebellDeveloperInstructions({}),
@@ -351,4 +363,5 @@ export const NATIVE_SETTINGS_EVIDENCE=/*#__PURE__*/Object.freeze([
   {setting:"Repository knowledge",value:"the project's store (empty for a fresh project or a container)",measured:false,basis:"app default",evidence:"The app's product default."},
   {setting:"First message's continuity block",value:"no checkpoint not yet linked to a turn",measured:false,basis:"app default",evidence:"A defect fix toward the measured runner shape: the block restated the window's own pre-turn checkpoint as an artifact created."},
   {setting:"Meta Responses streaming",value:"stream: true, read with a 1,800 s idle bound (no byte) through a fetch without Node fetch's 300 s body timeout but with its TCP keepalive (60 s) and 10 s connect timeout, a stalled or broken stream sent again as a timed-out request is",measured:false,basis:"new",evidence:"A defect fix found by the Muse Code comparison (2026-10-30, Terminal-Bench 2.0, muse-spark-1.3-contributor at high): Native's JSON request has a 300 s whole-request timeout and Meta's JSON reply comes only once the whole answer is written, so regex-chess timed out on all three attempts (302.8 s, 603.1 s and the third) and adaptive-rejection-sampler lost 300 s of a turn; Muse Code streams. Only the stream flag changes in the request; usage comes from the stream's final event (response.completed), the same object the JSON reply is. Meta sends no byte while one output item is written, and Node's fetch ends a body after 300 s without one, so the stream goes through Node's http client (src/provider-long-request-fetch.mjs) and the idle bound is its only limit; the bound's reasons are at NATIVE_META_STREAM_IDLE_TIMEOUT_MS. The 1,800 s holds one silent item as long as max_output_tokens (65,536) at the slowest rate seen (44 output tokens a second, about 1,490 s; the 698 turns that finished under the old 300 s limit leave out the longest), and regex-chess failed on exactly such a long tool call's arguments. A dead connection is found by TCP keepalive or fails at once when it breaks, so only a genuine server stall waits the full bound. Not compared on fresh tasks."},
+  {setting:"Anthropic lane: a response the provider stopped (finish reason refusal)",value:"dropped, none of its tool calls run, the model told once; a second stopped response in a row ends the turn with native_provider_refusal (nativeProviderLoopOptions: on for anthropic only)",measured:false,basis:"new",evidence:"A defect fix found by the Claude Opus 5.5 benchmark runs of 2026-11-08 (Native 2.1.6, Terminal-Bench formal-crypto): Anthropic's safety check stopped responses with stop_reason refusal, which 2.1.6 read as an ordinary end, so a tool call cut off by the stop ran with partial arguments and the next stopped responses were taken as empty answers, ending in native_empty_completion. Anthropic's guidance is to discard a response stopped mid-stream rather than treat it as complete. The OpenAI and Meta lanes keep 2.1.6's handling of every finish reason (tests/native-lane-parity.test.mjs). Not compared on fresh tasks."},
 ]);

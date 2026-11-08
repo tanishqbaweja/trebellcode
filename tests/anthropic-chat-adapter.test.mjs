@@ -257,3 +257,19 @@ test("Anthropic's refusal stop reason stays its own finish reason, streamed and 
   assert.match(await (await adaptAnthropicResponse(Response.json(refused),{stream:true,model:"claude-opus-5-5"})).text(),/"finish_reason":"refusal"/);
   assert.equal(anthropicMessageToChatCompletion({stop_reason:"end_turn",content:[{type:"text",text:"ok"}],usage:{}}).choices[0].finish_reason,"stop");
 });
+
+// Anthropic's rule: in the user message after tool calls, the tool results come first (text before a result is refused with HTTP
+// 400). A person's message that arrives between the calls and their results is kept after the results.
+test("a tool result goes before any text in the user message after its tool call, and one for no call there is appended as before",()=>{
+  const call={role:"assistant",content:"",toolCalls:[{id:"toolu_09",namespace:"trebell_terminal",name:"run",arguments:'{"command":"ls"}'}]};
+  const messages=[{role:"system",content:"You are Trebell Native."},{role:"user",content:"List the files."},call,{role:"user",content:"Also show hidden ones."},{role:"tool",toolCallId:"toolu_09",content:"a.txt"}];
+  for(const body of [providerTurnToAnthropic({model:"claude-opus-5-5",messages,tools:[]}),chatToAnthropic(providerTurnToChat({model:"claude-opus-5-5",messages}))]){
+    assert.deepEqual(body.messages[2],{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_09",content:"a.txt"},{type:"text",text:"Also show hidden ones."}]});
+  }
+  // A result that answers no call of the message before it goes where 2.1.6 put it.
+  const stray=[{role:"user",content:"Hi."},{role:"tool",toolCallId:"toolu_none",content:"x"}];
+  assert.deepEqual(providerTurnToAnthropic({model:"claude-opus-5-5",messages:stray,tools:[]}).messages,[{role:"user",content:[{type:"text",text:"Hi."},{type:"tool_result",tool_use_id:"toolu_none",content:"x"}]}]);
+  // Built message by message, the projector sends the same bytes.
+  const projector=createAnthropicMessageProjector(),grown=[];
+  for(const message of messages){grown.push(message);const body=providerTurnToAnthropic({model:"claude-opus-5-5",messages:grown,tools:[]},{messageProjector:projector});assert.equal(preSerialized(body),JSON.stringify(providerTurnToAnthropic({model:"claude-opus-5-5",messages:grown,tools:[]}).messages))}
+});
