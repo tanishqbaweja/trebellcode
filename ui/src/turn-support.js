@@ -296,8 +296,9 @@ export async function runSlashCommand(deps,text){
     return true
   }
   // /model: Trebell Native's provider in Settings, where its models come from; on a harness, the composer's model picker, with the
-  // keyboard on its first model (Settings has no card there for a harness's models).
-  if(command==="/model"){if(runtimeCapabilities.managedInference)openProviderSettings();else window.dispatchEvent(new CustomEvent("trebell:model-picker",{detail:{action:"open",focus:"first"}}));return true}
+  // keyboard on its first model (Settings has no card there for a harness's models). A harness that lists no model has no picker to
+  // open (it is disabled), so /model opens its settings, where a model is added by its ID, as the line under the composer says.
+  if(command==="/model"){if(runtimeCapabilities.managedInference||!models?.length)openProviderSettings();else window.dispatchEvent(new CustomEvent("trebell:model-picker",{detail:{action:"open",focus:"first"}}));return true}
   if(command==="/terminal"){setPanel("terminal");return true}
   if(command==="/diff"){openRightPanel("diff");return true}
   if(command==="/git"){openRightPanel("source");return true}
