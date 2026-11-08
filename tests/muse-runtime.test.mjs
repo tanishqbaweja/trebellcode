@@ -100,7 +100,9 @@ test("Muse Code is found where Meta's installers put it, without a PATH entry: M
 });
 
 test("Muse Code runs with its release channel and MUSE_NO_AUTO_UPDATE=1, and a META_API_KEY reaches it only on a profile set to its API key",()=>{
-  const parent={PATH:"/usr/bin",HOME:"/home/me",XDG_CONFIG_HOME:"/home/me/.config",META_API_KEY:"meta-key-in-trebells-env",MUSE_CHANNEL:"muse-canary",OPENAI_API_KEY:"not-for-muse"};
+  // TREBELL_HOME: a home with no saved key (never created), so the key read is Trebell's variable and never one the person saved in
+  // their own Trebell home, which the test would read (and print when it differs) without it.
+  const parent={PATH:"/usr/bin",HOME:"/home/me",XDG_CONFIG_HOME:"/home/me/.config",TREBELL_HOME:join(tmpdir(),"trebell-muse-test-home-with-no-keys"),META_API_KEY:"meta-key-in-trebells-env",MUSE_CHANNEL:"muse-canary",OPENAI_API_KEY:"not-for-muse"};
   const manager=new AgentRuntimeManager({state:museState(),env:parent,platform:"linux"});
   const env=manager.childEnv({id:"muse-default",kind:"muse"});
   assert.equal(env.MUSE_CHANNEL,"muse-canary");assert.equal(env.MUSE_NO_AUTO_UPDATE,"1");
