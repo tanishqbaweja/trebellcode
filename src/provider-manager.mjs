@@ -1,6 +1,6 @@
 import { TREBELL_USER_AGENT } from "./version.mjs";
-import { adaptAnthropicResponse, ANTHROPIC_PRE_SERIALIZED_MESSAGES, chatToAnthropic, createAnthropicMessageProjector, providerTurnAnthropicScaffold, providerTurnToAnthropic } from "./anthropic-chat-adapter.mjs";
-import { dropResponsesReasoning, NATIVE_CHAT_MESSAGE_CACHE_IDENTITY, normalizeChatTurnResponse, normalizeResponsesTurnResponse, providerTurnToChat, providerTurnToResponses, providerToolsToChat, responsesReasoningToReplay } from "./provider-turn.mjs";
+import { adaptAnthropicResponse, ANTHROPIC_PRE_SERIALIZED_MESSAGES, ANTHROPIC_THINKING_BINDING, anthropicTurnOutputCap, chatToAnthropic, createAnthropicMessageProjector, providerTurnAnthropicScaffold, providerTurnToAnthropic } from "./anthropic-chat-adapter.mjs";
+import { dropAnthropicContent, dropResponsesReasoning, NATIVE_CHAT_MESSAGE_CACHE_IDENTITY, normalizeChatTurnResponse, normalizeResponsesTurnResponse, providerTurnToChat, providerTurnToResponses, providerToolsToChat, responsesReasoningToReplay } from "./provider-turn.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -201,6 +201,18 @@ const DEFAULT_AGENTROUTER_CLIENT_VERSION=bundledCodexVersion();
 const DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS = 300_000;
 // Anthropic's fast mode: the beta flag every fast request carries, with speed "fast" in its body (docs: build-with-claude/fast-mode).
 export const ANTHROPIC_FAST_MODE_BETA="fast-mode-2026-02-01";
+// Whether an Anthropic request body carries a thinking block back, and whether its HTTP 400 refused one: "Invalid `signature` in
+// `thinking` block" (with "bound to a different conversation" when something before it changed, without it for a signature that does
+// not verify), or a thinking block that "cannot be modified" (claude-api skill, shared/model-migration.md, Claude Fable 5.1 from Claude
+// Fable 5, breaking change 3; shared/preserved-thinking-migration/causes.md, thinking_modified).
+function anthropicBodyCarriesThinking(body){
+  for(const message of Array.isArray(body?.messages)?body.messages:[])if(message?.role==="assistant"&&Array.isArray(message.content)&&message.content.some(block=>block?.type==="thinking"||block?.type==="redacted_thinking"))return true;
+  return false;
+}
+function anthropicThinkingRefused(raw){
+  let message=String(raw??"");try{const parsed=JSON.parse(message);message=String(parsed?.error?.message??parsed?.message??message)}catch{}
+  return /\bthinking\b/i.test(message)&&(/\bsignature\b/i.test(message)||/cannot be modified/i.test(message));
+}
 function providerErrorExcerpt(value,{environment={},secret="",maxChars=1200}={}){
   const max=Math.max(120,Math.min(4000,Math.trunc(Number(maxChars)||1200))),scan=String(value??"").slice(0,Math.max(max*4,max+4096));
   return redactSecretText(scan,{environment:{...environment,TREBELL_PROVIDER_ERROR_SECRET:String(secret||"")}}).slice(0,max);
@@ -550,7 +562,7 @@ function streamedChatErrorRetry(providerError={}){
 
 async function readOpenAiChatStream(source,{requestStartedAt=performance.now(),signal=null,idleTimeoutMs=DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS,onDelta=null}={}){
   if(!source||typeof source.getReader!=="function")throw new Error("OpenAI Chat stream body is unavailable.");
-  const reader=source.getReader(),decoder=new TextDecoder();let buffer="",responseBytes=0,timeToFirstTokenMs=null,id="",model="",finishReason=null,usage=null,text="",role="assistant";
+  const reader=source.getReader(),decoder=new TextDecoder();let buffer="",responseBytes=0,timeToFirstTokenMs=null,id="",model="",finishReason=null,usage=null,text="",role="assistant",anthropicContent=null;
   const toolCalls=new Map();
   const consume=block=>{
     const data=String(block||"").split(/\r?\n/).filter(line=>line.startsWith("data:")).map(line=>line.slice(5).trimStart()).join("\n");
@@ -560,6 +572,8 @@ async function readOpenAiChatStream(source,{requestStartedAt=performance.now(),s
       const error=new Error(event.error?.message||"OpenAI Chat stream failed.");error.code=event.error?.code||event.error?.type||"openai_chat_stream_error";Object.assign(error,streamedChatErrorRetry(event.error));throw error;
     }
     if(event.id)id=String(event.id);if(event.model)model=String(event.model);if(event.usage)usage=event.usage;
+    // The reply's content as Anthropic's own API sent it, which only the Anthropic adapter's last chunk carries (anthropic_content).
+    if(Array.isArray(event.anthropic_content))anthropicContent=event.anthropic_content;
     for(const choice of Array.isArray(event.choices)?event.choices:[]){
       if(choice?.finish_reason)finishReason=String(choice.finish_reason);
       const delta=choice?.delta||{};if(delta.role)role=String(delta.role);
@@ -587,7 +601,7 @@ async function readOpenAiChatStream(source,{requestStartedAt=performance.now(),s
   }catch(error){error.streamTelemetry={responseBytes,timeToFirstTokenMs};throw error}
   finally{reader.releaseLock()}
   return {
-    response:{id,model,choices:[{message:{role,content:text,tool_calls:[...toolCalls.entries()].sort((a,b)=>a[0]-b[0]).map(([,call])=>call)},finish_reason:finishReason}],usage:usage||{}},
+    response:{id,model,choices:[{message:{role,content:text,tool_calls:[...toolCalls.entries()].sort((a,b)=>a[0]-b[0]).map(([,call])=>call),...(anthropicContent?{anthropic_content:anthropicContent}:{})},finish_reason:finishReason}],usage:usage||{}},
     responseBytes,timeToFirstTokenMs,
   };
 }
@@ -1043,7 +1057,8 @@ export class ProviderManager {
           body,
           signal: headerGuard?.signal||providerRequestSignal(signal, this.requestTimeoutMs),
         });
-        return await adaptAnthropicResponse(upstream, { stream: requestBody.stream, model: requestBody.model });
+        // Anthropic's own API (not a relay that speaks its format): its replies keep their thinking blocks and report their thinking tokens.
+        return await adaptAnthropicResponse(upstream, { stream: requestBody.stream, model: requestBody.model, anthropicApi: provider.id==="anthropic" });
       }finally{headerGuard?.release()}
     }
 
@@ -1110,11 +1125,14 @@ export class ProviderManager {
   async turn(providerId, request={}, { signal, promptCaching=false, streamResponses=false, streamChat=false, onStream=null, streamIdleTimeoutMs=null } = {}) {
     const provider=this.get(providerId),model=String(request.model||"").trim();
     if(provider.autoToolChoiceOnly===true)request=autoToolChoiceRequest(request);
-    // An Anthropic model is asked for at most its own output limit (its model list's max_tokens; 8192 when the turn names none):
-    // it refuses a request for more whole (HTTP 400, "max_tokens: 65536 > 64000, which is the maximum allowed").
+    // An Anthropic model is asked for at most its own output limit (its model list's max_tokens): it refuses a request for more whole
+    // (HTTP 400, "max_tokens: 65536 > 64000, which is the maximum allowed"). A turn that names no cap asks for the turn cap
+    // (anthropicTurnOutputCap: the action ceiling, or the model's own limit where lower), never the Chat adapter's 8,192; with no
+    // listed limit the request body's scaffold asks for that same cap.
     if(provider.id==="anthropic"){
-      const limit=this.modelOutputLimits.get(provider.id+"\0"+model),asked=request.maxOutputTokens!=null&&Number.isFinite(Number(request.maxOutputTokens))?Math.trunc(Number(request.maxOutputTokens)):8192;
-      if(limit&&asked>limit)request={...request,maxOutputTokens:limit};
+      const limit=this.modelOutputLimits.get(provider.id+"\0"+model)||null,named=request.maxOutputTokens!=null&&Number.isFinite(Number(request.maxOutputTokens))?Math.trunc(Number(request.maxOutputTokens)):null;
+      if(named==null){if(limit)request={...request,maxOutputTokens:anthropicTurnOutputCap(model,limit)}}
+      else if(limit&&named>limit)request={...request,maxOutputTokens:limit};
     }
     const statelessStream=streamResponses===true&&provider.statelessResponses===true&&Object.hasOwn(STREAMED_STATELESS_RESPONSES,provider.id)?STREAMED_STATELESS_RESPONSES[provider.id]:null;
     const sink=typeof onStream==="function"?createStreamSink(onStream):null;
@@ -1231,12 +1249,23 @@ export class ProviderManager {
     const anthropicScaffold=provider.id==="anthropic"?this.#anthropicToolScaffold({...request,model}):null;
     let anthropicMessageProjector=null;
     if(anthropicScaffold&&this.reuseAnthropicMessageBuild){const identity=request?.[NATIVE_OPENAI_CONTINUATION_IDENTITY];if(identity&&typeof identity==="object"){anthropicMessageProjector=this.anthropicMessageProjectors.get(identity);if(!anthropicMessageProjector){anthropicMessageProjector=createAnthropicMessageProjector();this.anthropicMessageProjectors.set(identity,anthropicMessageProjector)}}}
-    const directAnthropicBody=anthropicScaffold?providerTurnToAnthropic({...request,model},{stream:streamChat===true,scaffold:anthropicScaffold.scaffold,messageProjector:anthropicMessageProjector}):null;
-    // The Fast pick on Anthropic is fast mode: speed "fast" on every request of the turn, a rate-limited one too (its 429 is waited
-    // out by its retry-after and sent again fast, never at standard speed). Standard sends nothing new.
-    if(directAnthropicBody&&requestedServiceTier==="fast")directAnthropicBody.speed="fast";
-    if(this.reusePreSerializedToolJson&&directAnthropicBody?.[ANTHROPIC_PRE_SERIALIZED_MESSAGES])attachPreSerializedTopLevel(directAnthropicBody,"messages",directAnthropicBody.messages,directAnthropicBody[ANTHROPIC_PRE_SERIALIZED_MESSAGES]);
-    if(this.reusePreSerializedToolJson&&directAnthropicBody&&anthropicScaffold?.toolsJson&&directAnthropicBody.tools===anthropicScaffold.scaffold.tools)attachPreSerializedTopLevel(directAnthropicBody,"tools",directAnthropicBody.tools,anthropicScaffold.toolsJson);
+    // Anthropic's request body. Replies the Anthropic lane kept (NATIVE_ANTHROPIC_CONTENT) go back with their thinking blocks
+    // (providerTurnToAnthropic thinkingReplay), and the reply to this request is bound to its system text and tools (keptAnthropicReply).
+    const anthropicBody=()=>{
+      const body=providerTurnToAnthropic({...request,model},{stream:streamChat===true,scaffold:anthropicScaffold.scaffold,messageProjector:anthropicMessageProjector,thinkingReplay:true});
+      // The Fast pick on Anthropic is fast mode: speed "fast" on every request of the turn, a rate-limited one too (its 429 is waited
+      // out by its retry-after and sent again fast, never at standard speed). Standard sends nothing new.
+      if(requestedServiceTier==="fast")body.speed="fast";
+      if(this.reusePreSerializedToolJson&&body[ANTHROPIC_PRE_SERIALIZED_MESSAGES])attachPreSerializedTopLevel(body,"messages",body.messages,body[ANTHROPIC_PRE_SERIALIZED_MESSAGES]);
+      if(this.reusePreSerializedToolJson&&anthropicScaffold.toolsJson&&body.tools===anthropicScaffold.scaffold.tools)attachPreSerializedTopLevel(body,"tools",body.tools,anthropicScaffold.toolsJson);
+      return body;
+    };
+    let directAnthropicBody=anthropicScaffold?anthropicBody():null,anthropicThinkingStripped=null;
+    const keptAnthropicReply=result=>{
+      if(directAnthropicBody&&Array.isArray(result?.anthropicContent)){const binding=directAnthropicBody[ANTHROPIC_THINKING_BINDING];if(binding)result.anthropicBinding=binding;else delete result.anthropicContent}
+      if(anthropicThinkingStripped&&result?.telemetry)result.telemetry.anthropicThinkingStripped=anthropicThinkingStripped;
+      return result;
+    };
     const chatManifest=provider.wireApi==="responses"||directAnthropicBody?null:this.#chatToolManifest(request);
     const chatMessageCache=this.#chatMessageConversionCache(request),chatBody=provider.wireApi==="responses"||directAnthropicBody?null:providerTurnToChat({...request,model},{preparedTools:chatManifest?.tools||null,messageCache:chatMessageCache?.messages||null});
     if(streamChat===true&&chatBody){chatBody.stream=true;chatBody.stream_options={include_usage:true}}
@@ -1311,6 +1340,22 @@ export class ProviderManager {
     let upstream=provider.wireApi==="responses"
       ?await forwardResponsesBody(responsesBody)
       :await this.forwardChat(provider.id,chatBody,{signal,onWire,promptCaching,anthropicBody:directAnthropicBody});
+    // Anthropic refused the request for a thinking block it carried back (HTTP 400, "Invalid `signature` in `thinking` block", with "The
+    // block is bound to a different conversation" when something before it changed): every kept reply of the conversation drops its
+    // thinking for good (dropAnthropicContent deletes them from Native's own messages, so later requests and turns send the same history)
+    // and the request goes once more without them. Anthropic's recovery for a client that does not send the binding-controls beta:
+    // strip every thinking and redacted_thinking block, retry once, and keep the strip (claude-api skill, shared/model-migration.md,
+    // Claude Fable 5.1 from Claude Fable 5, breaking change 3, recovery 1; shared/preserved-thinking-migration/causes.md, "Resending the
+    // refused body"). Thinking produced after that stays valid while nothing before it changes.
+    if(directAnthropicBody&&!upstream.ok&&Number(upstream.status)===400&&anthropicBodyCarriesThinking(directAnthropicBody)){
+      const raw=await upstream.text();
+      if(anthropicThinkingRefused(raw)){
+        const dropped=dropAnthropicContent(request.messages);
+        anthropicThinkingStripped={status:400,replies:dropped};
+        directAnthropicBody=anthropicBody();sink?.restart();
+        upstream=await this.forwardChat(provider.id,chatBody,{signal,onWire,promptCaching,anthropicBody:directAnthropicBody});
+      }else upstream=new Response(raw,{status:upstream.status,statusText:upstream.statusText,headers:upstream.headers});
+    }
     const refusedResend=sentCompacted();
     if(provider.id==="openai"&&(openAiContinuation?.used||refusedResend)&&!upstream.ok&&[400,404,409].includes(Number(upstream.status))){
       try{await upstream.body?.cancel?.()}catch{}
@@ -1370,7 +1415,7 @@ export class ProviderManager {
         const streamed=await readOpenAiChatStream(upstream.body,{requestStartedAt:started,signal,idleTimeoutMs:this.requestTimeoutMs,...(sink?{onDelta:sink.chatDelta}:{})}),bodyLatencyMs=Number((performance.now()-bodyStarted).toFixed(3)),totalLatencyMs=Number((performance.now()-started).toFixed(3));
         const result=normalizeChatTurnResponse(streamed.response,provider.id,model);
         result.telemetry={endpoint:wire.endpoint,wireApi:wire.wireApi||"openai-chat-completions",requestBytes:wireRequestBytes||Number(wire.requestBytes)||0,responseBytes:streamed.responseBytes,responseHeadersLatencyMs:headersLatencyMs,responseBodyLatencyMs:bodyLatencyMs,timeToFirstTokenMs:streamed.timeToFirstTokenMs,totalLatencyMs,streaming:true,providerRequestId,providerResponseId:result.id||null,requestedServiceTier,serviceTier:result.serviceTier||null};
-        return result;
+        return keptAnthropicReply(result);
       }catch(error){
         const bodyLatencyMs=Number((performance.now()-bodyStarted).toFixed(3)),totalLatencyMs=Number((performance.now()-started).toFixed(3));
         error.telemetry={endpoint:wire.endpoint,wireApi:wire.wireApi||"openai-chat-completions",requestBytes:wireRequestBytes||Number(wire.requestBytes)||0,responseBytes:Number(error?.streamTelemetry?.responseBytes||0),responseHeadersLatencyMs:headersLatencyMs,responseBodyLatencyMs:bodyLatencyMs,timeToFirstTokenMs:error?.streamTelemetry?.timeToFirstTokenMs??null,totalLatencyMs,streaming:true,providerRequestId,providerResponseId:null};throw error;
@@ -1419,7 +1464,7 @@ export class ProviderManager {
       serviceTier:result.serviceTier||null,
       ...(provider.id==="openai"?{promptCacheDiagnostics:normalizedOpenAiPromptCacheDiagnostics(parsed),reasoningContext:normalizedOpenAiReasoningContext(parsed),responseContinuation:openAiContinuation?{used:Boolean(openAiContinuation.used&&!continuationFallback),attempted:Boolean(openAiContinuation.used),fallback:continuationFallback,...compactedResendTelemetry(),...reasoningReplayTelemetry(),...(continuationFallbackReason?{fallbackReason:continuationFallbackReason}:{}),parentId:openAiContinuation.parentId||null,parentExpired:Boolean(openAiContinuation.parentExpired),fullInputCount:Number(openAiContinuation.fullInputCount||0),deltaInputCount:continuationFallback?Number(openAiContinuation.fullInputCount||0):Number(openAiContinuation.deltaInputCount||0),savedRequestBytes:continuationFallback?0:Number(openAiContinuation.savedRequestBytes||0),inputBuildReused:Boolean(openAiContinuation.inputBuildReused&&!continuationFallback),canonicalPrefixMessageCount:Number(openAiContinuation.canonicalPrefixMessageCount||0),wireAttempts}:null}:{}),
     };
-    return result;
+    return keptAnthropicReply(result);
   }
 
   async directChat(providerId, { model, prompt }) {

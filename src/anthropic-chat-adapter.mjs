@@ -1,7 +1,27 @@
-import { randomUUID } from "node:crypto";
-import { providerTurnToChat } from "./provider-turn.mjs";
+import { createHash, randomUUID } from "node:crypto";
+import { NATIVE_ANTHROPIC_CONTENT, providerTurnToChat } from "./provider-turn.mjs";
 
 export const ANTHROPIC_PRE_SERIALIZED_MESSAGES=Symbol.for("trebell.anthropic.pre-serialized-messages");
+// The binding a request body was built for (anthropicPrefixBinding), which the provider manager puts on the reply it returns.
+export const ANTHROPIC_THINKING_BINDING=Symbol.for("trebell.anthropic.thinking-binding");
+
+// The output cap of a Native turn that names none (a relaxed retry after a cut, a final-answer-only turn): the loop's ordinary action
+// ceiling (ACTION_TURN_MAX_OUTPUT_TOKENS in src/native-agent-loop.mjs), or the model's own output limit where that is lower. Anthropic
+// requires max_tokens, and thinking counts toward it (claude-api skill, shared/model-migration.md, Migrating to Claude Opus 5.5,
+// breaking change 1, step 3), so the 8,192 the Chat adapter falls back to cut Claude Opus 5.5's thinking short. The documented limits
+// are shared/models.md's Max Output column: 128K for every current model but Claude Haiku 4.5's 64K. listedLimit is the model's own
+// limit from Anthropic's model list (its max_tokens, which the provider manager keeps when it reads the list); the lower of the two
+// counts. A model neither names gets the action ceiling too, never 8,192.
+export const ANTHROPIC_ACTION_OUTPUT_TOKENS=65_536;
+const ANTHROPIC_DOCUMENTED_OUTPUT_LIMITS=new Map([
+  ...["claude-fable-5-2","claude-mythos-5-2","claude-fable-5-1","claude-mythos-5-1","claude-fable-5","claude-mythos-5","claude-opus-5-5","claude-opus-5","claude-opus-4-8","claude-opus-4-7","claude-opus-4-6","claude-sonnet-5-5","claude-sonnet-5","claude-sonnet-4-6","claude-haiku-5-5"].map(model=>[model,128_000]),
+  ["claude-haiku-4-5",64_000],["claude-haiku-4-5-20251001",64_000],
+]);
+export function anthropicTurnOutputCap(model,listedLimit=null){
+  const listed=Math.trunc(Number(listedLimit));
+  const limits=[ANTHROPIC_DOCUMENTED_OUTPUT_LIMITS.get(String(model||"").trim().toLowerCase()),Number.isFinite(listed)&&listed>0?listed:null].filter(Boolean);
+  return Math.min(ANTHROPIC_ACTION_OUTPUT_TOKENS,...limits);
+}
 
 function textContent(content){
   if(typeof content==="string")return content;
@@ -121,13 +141,78 @@ function canonicalToolName(call={}){
 
 function canonicalMessageSnapshot(message){
   const calls=message?.toolCalls||message?.tool_calls||null;
-  return {ref:message,role:message?.role,content:message?.content,calls,toolCallId:message?.toolCallId||message?.tool_call_id||null};
+  return {ref:message,role:message?.role,content:message?.content,calls,toolCallId:message?.toolCallId||message?.tool_call_id||null,kept:message?.[NATIVE_ANTHROPIC_CONTENT]||null};
 }
 
 function sameCanonicalMessageSnapshot(snapshot,message){
   if(!snapshot||snapshot.ref!==message||snapshot.role!==message?.role||snapshot.content!==message?.content)return false;
   if(snapshot.calls!==(message?.toolCalls||message?.tool_calls||null))return false;
+  if(snapshot.kept!==(message?.[NATIVE_ANTHROPIC_CONTENT]||null))return false;
   return snapshot.toolCallId===(message?.toolCallId||message?.tool_call_id||null);
+}
+
+// Keeping the model's thinking. Anthropic's rule for tool-use loops with adaptive thinking: pass each assistant turn's thinking blocks
+// back unmodified (claude-api skill, shared/model-migration.md, Migrating to Claude Opus 5.5, breaking change 1, step 4, and its
+// checklist), and on Claude Opus 5.5 and the other models with preserved thinking, a block's signature records the request that
+// produced it: the top-level system text, the tools and every message before it (shared/preserved-thinking-migration.md, the opening
+// paragraph). A block sent back after any of those changed fails that check: an HTTP 400 on an enforced account, which is every
+// account created on or after 2026-08-31 (shared/model-migration.md, Claude Fable 5.1 from Claude Fable 5, breaking change 3). Native
+// keeps its Anthropic history append-only, so a reply goes back exactly as it came (the assistant content as received,
+// shared/preserved-thinking-migration.md Step 3, "Store and echo wire bytes"), with three guards:
+// - The binding: each kept reply records the digest of the system text and tools of the request that produced it. Where a request is
+//   built for other tools or system text (a request that offers one tool only, a compaction's brief, which offers none), the replies
+//   bound to something else lose their thinking, and so does every reply before the last of them: the thinking a request carries is
+//   then always a run that ends at the newest reply, which the check accepts (blocks may be dropped from the front, never from the
+//   middle: shared/preserved-thinking-migration/causes.md, keep list).
+// - The reply must still be what Native holds: its text blocks join to the message's text and its tool_use blocks are the message's
+//   calls (id, name and input), else (a call the loop repaired, a text Native rewrote) it goes back as 2.1.6 built it, without
+//   thinking. A reply that never went back with its thinking never has it, so no later block depends on it.
+// - Only text, tool_use, thinking (with a signature) and redacted_thinking blocks are kept (anthropicKeptContent).
+function anthropicReplayContent(message,binding){
+  const kept=message?.[NATIVE_ANTHROPIC_CONTENT];
+  if(!binding||!kept||kept.binding!==binding||!Array.isArray(kept.content)||!kept.content.length)return null;
+  let text="";const uses=[];
+  for(const block of kept.content){
+    if(block?.type==="text"){if(typeof block.text!=="string")return null;text+=block.text}
+    else if(block?.type==="tool_use")uses.push(block);
+    else if(block?.type!=="thinking"&&block?.type!=="redacted_thinking")return null;
+  }
+  if(text!==canonicalAssistantText(message.content))return null;
+  const calls=message.toolCalls||message.tool_calls||[];
+  if(calls.length!==uses.length)return null;
+  for(let index=0;index<calls.length;index++){
+    const call=calls[index],source=call?.function||call,use=uses[index];
+    if(String(call?.id||call?.call_id||"")!==String(use.id||"")||canonicalToolName(call)!==use.name)return null;
+    let same=false;try{same=JSON.stringify(safeJson(source?.arguments??call?.arguments))===JSON.stringify(use.input??{})}catch{}
+    if(!same)return null;
+  }
+  return kept.content.slice();
+}
+
+// The system text the request's leading instructions make (appendInstruction while the conversation has not started).
+function anthropicLeadingSystemText(messages){
+  const parts=[];
+  for(const message of Array.isArray(messages)?messages:[]){
+    if(!message||typeof message!=="object")continue;
+    if(message.role==="system"||message.role==="developer"){const text=canonicalAssistantText(message.content).trim();if(text)parts.push(text);continue}
+    if(["tool","assistant","user"].includes(message.role))break;
+  }
+  return parts.join("\n\n");
+}
+
+// The digest of what a thinking block is bound to besides the messages before it: the request's system text and its tools, in order
+// (a reordering counts as a change, which only ever drops thinking the check would have kept).
+const toolsJsonCache=new WeakMap();
+export function anthropicPrefixBinding(system,tools){
+  let toolsJson="[]";
+  if(Array.isArray(tools)&&tools.length){toolsJson=toolsJsonCache.get(tools);if(toolsJson===undefined){toolsJson=JSON.stringify(tools);toolsJsonCache.set(tools,toolsJson)}}
+  return createHash("sha256").update(String(system||"")).update("\0").update(toolsJson).digest("hex");
+}
+
+// The index from which kept replies go back with their thinking: past the last reply bound to another system text or other tools.
+function anthropicThinkingWindowStart(source,binding){
+  for(let index=source.length-1;index>=0;index--){const kept=source[index]?.[NATIVE_ANTHROPIC_CONTENT];if(kept&&kept.binding!==binding)return index+1}
+  return 0;
 }
 
 function stableCanonicalAnthropicMessage(message){
@@ -136,7 +221,7 @@ function stableCanonicalAnthropicMessage(message){
   return true;
 }
 
-function appendCanonicalAnthropicMessage(state,message,{allowGeneratedToolIds=true}={}){
+function appendCanonicalAnthropicMessage(state,message,{allowGeneratedToolIds=true,thinkingBinding=null}={}){
   if(!message||typeof message!=="object")return true;
   const {messages}=state;
   if(message.role==="system"||message.role==="developer"){
@@ -148,6 +233,7 @@ function appendCanonicalAnthropicMessage(state,message,{allowGeneratedToolIds=tr
   }
   if(message.role==="assistant"){
     state.open=false;
+    const replay=anthropicReplayContent(message,thinkingBinding);if(replay){pushMessage(messages,"assistant",replay);return true}
     const blocks=[],text=canonicalAssistantText(message.content);if(text)blocks.push({type:"text",text});
     for(const call of message.toolCalls||message.tool_calls||[]){const source=call?.function||call,id=String(call?.id||call?.call_id||"");if(!id&&!allowGeneratedToolIds)return false;blocks.push({type:"tool_use",id:id||`toolu_${randomUUID()}`,name:canonicalToolName(call),input:safeJson(source?.arguments??call?.arguments)})}
     pushMessage(messages,"assistant",blocks);return true;
@@ -159,19 +245,24 @@ function appendCanonicalAnthropicMessage(state,message,{allowGeneratedToolIds=tr
 // The projector keeps one build per conversation and serializes each message once; only the last message, the one a later message
 // can still join (a tool result, a user message, a Trebell note), is serialized again. Instructions in the conversation's leading
 // block are system text and add nothing to the messages, so a conversation with no later instruction sends what it sent before.
+// A kept reply goes back with its thinking only when the request is built for the binding it was produced under and it lies past the
+// last reply bound to anything else (anthropicThinkingWindowStart); a change of either rebuilds the whole conversation.
 export function createAnthropicMessageProjector(){
-  let sourceRef=null,processed=0,snapshots=[],state=anthropicBuildState(),messageJsonParts=[],messageJsonInner="",disabled=false;
+  let sourceRef=null,processed=0,snapshots=[],state=anthropicBuildState(),messageJsonParts=[],messageJsonInner="",disabled=false,builtBinding=null,builtWindow=0;
   const reset=source=>{sourceRef=source;processed=0;snapshots=[];state=anthropicBuildState();messageJsonParts=[];messageJsonInner="";disabled=false};
-  return input=>{
+  return (input,{thinkingBinding=null}={})=>{
     const source=Array.isArray(input)?input:[];
     if(source!==sourceRef||source.length<processed)reset(source);
     if(!disabled&&processed){for(let index=0;index<processed;index++)if(!sameCanonicalMessageSnapshot(snapshots[index],source[index])){reset(source);break}}
+    const window=thinkingBinding?anthropicThinkingWindowStart(source,thinkingBinding):Infinity;
+    if(processed&&(thinkingBinding!==builtBinding||window!==builtWindow))reset(source);
+    builtBinding=thinkingBinding;builtWindow=window;
     if(disabled)return null;
     const {system,messages}=state;
     for(let index=processed;index<source.length;index++){
       const message=source[index];if(!stableCanonicalAnthropicMessage(message)){disabled=true;return null}
       const previousLength=messages.length;
-      if(!appendCanonicalAnthropicMessage(state,message,{allowGeneratedToolIds:false})){disabled=true;return null}
+      if(!appendCanonicalAnthropicMessage(state,message,{allowGeneratedToolIds:false,thinkingBinding:index>=window?thinkingBinding:null})){disabled=true;return null}
       if(messages.length>previousLength){const part=JSON.stringify(messages.at(-1));messageJsonParts.push(part);messageJsonInner+=messageJsonInner?","+part:part}
       else if(messages.length){messageJsonParts[messageJsonParts.length-1]=JSON.stringify(messages.at(-1));messageJsonInner=messageJsonParts.join(",")}
       snapshots.push(canonicalMessageSnapshot(message));processed++;
@@ -180,11 +271,19 @@ export function createAnthropicMessageProjector(){
   };
 }
 
-export function providerTurnToAnthropic(request={},{stream=false,scaffold=null,messageProjector=null}={}){
-  const resolvedScaffold=scaffold&&typeof scaffold==="object"?scaffold:chatToAnthropic(providerTurnToChat({...request,messages:[]})),projected=typeof messageProjector==="function"?messageProjector(request.messages):null,state=anthropicBuildState(),{system,messages}=state;
-  if(!projected)for(const message of Array.isArray(request.messages)?request.messages:[])appendCanonicalAnthropicMessage(state,message);
+// thinkingReplay: send kept replies with their thinking (the Anthropic API lane, src/provider-manager.mjs); off, every reply is built as
+// 2.1.6 built it.
+export function providerTurnToAnthropic(request={},{stream=false,scaffold=null,messageProjector=null,thinkingReplay=false}={}){
+  const resolvedScaffold=scaffold&&typeof scaffold==="object"?scaffold:providerTurnAnthropicScaffold(request);
+  const thinkingBinding=thinkingReplay===true?anthropicPrefixBinding(anthropicLeadingSystemText(request.messages),resolvedScaffold.tools):null;
+  const projected=typeof messageProjector==="function"?messageProjector(request.messages,{thinkingBinding}):null,state=anthropicBuildState(),{system,messages}=state;
+  if(!projected){
+    const source=Array.isArray(request.messages)?request.messages:[],window=thinkingBinding?anthropicThinkingWindowStart(source,thinkingBinding):Infinity;
+    for(let index=0;index<source.length;index++)appendCanonicalAnthropicMessage(state,source[index],{thinkingBinding:index>=window?thinkingBinding:null});
+  }
   const out={model:resolvedScaffold.model,max_tokens:resolvedScaffold.max_tokens,messages:projected?.messages||messages,stream:Boolean(stream)};
   if(projected?.messagesJson)try{Object.defineProperty(out,ANTHROPIC_PRE_SERIALIZED_MESSAGES,{value:projected.messagesJson,enumerable:false,configurable:true})}catch{}
+  if(thinkingBinding)try{Object.defineProperty(out,ANTHROPIC_THINKING_BINDING,{value:thinkingBinding,enumerable:false,configurable:true})}catch{}
   const systemText=projected?.system??(system.length?system.join("\n\n"):null);if(systemText)out.system=systemText;
   if(Array.isArray(resolvedScaffold.tools)&&resolvedScaffold.tools.length)out.tools=resolvedScaffold.tools;
   if(resolvedScaffold.tool_choice)out.tool_choice=resolvedScaffold.tool_choice;
@@ -196,8 +295,11 @@ export function providerTurnToAnthropic(request={},{stream=false,scaffold=null,m
   return out;
 }
 
+// A Native turn to Anthropic that names no output cap asks for the turn cap (anthropicTurnOutputCap) instead of the Chat adapter's 8,192.
 export function providerTurnAnthropicScaffold(request={}){
-  return chatToAnthropic(providerTurnToChat({...request,messages:[]}));
+  const chat=providerTurnToChat({...request,messages:[]}),scaffold=chatToAnthropic(chat);
+  if(!Number.isFinite(chat.max_tokens))scaffold.max_tokens=anthropicTurnOutputCap(request.model);
+  return scaffold;
 }
 
 export function chatToAnthropic(body={}){
@@ -293,6 +395,22 @@ function usageSpeed(usage){
   return speed||null;
 }
 
+// The content of a reply that Native keeps to send back (NATIVE_ANTHROPIC_CONTENT in src/provider-turn.mjs): every block as received, when
+// it holds a thinking or redacted_thinking block and nothing but text, tool_use and those. A thinking block without its signature, or a
+// redacted one without its data, cannot be sent back (a block whose signature does not verify is always refused,
+// shared/model-migration.md, breaking change 3), so such a reply is not kept. A reply Anthropic stopped (stop_reason "refusal") is not
+// kept either: its output may be cut off anywhere and is discarded (shared/model-migration.md, refusal stop reason).
+function anthropicKeptContent(content,stopReason){
+  if(!Array.isArray(content)||!content.length||stopReason==="refusal")return null;
+  let thinking=false;
+  for(const block of content){
+    if(block?.type==="thinking"){if(typeof block.thinking!=="string"||typeof block.signature!=="string"||!block.signature)return null;thinking=true}
+    else if(block?.type==="redacted_thinking"){if(typeof block.data!=="string"||!block.data)return null;thinking=true}
+    else if(block?.type!=="text"&&block?.type!=="tool_use")return null;
+  }
+  return thinking?content:null;
+}
+
 // "refusal" stays its own finish reason: the provider stopped the response (its safety check, or the model declining), so what it
 // holds may be cut off anywhere, a tool call's arguments too. The Anthropic lane's loop drops such a response and runs none of its
 // calls (providerRefusalRecovery, src/native-configuration.mjs nativeProviderLoopOptions); a lane without it reads it as an end.
@@ -306,6 +424,8 @@ function mapStopReason(reason){
 // Anthropic's usage in OpenAI chat terms: the prompt counts the input read from and written to the cache too, and the thinking the
 // model reports (output_tokens_details.thinking_tokens, which its output tokens include) is its reasoning. usage.speed, which fast
 // mode's responses carry ("fast", or "standard" for a request that ran at standard speed), stays with it.
+// This is the one place a reply's thinking tokens are counted (completion_tokens_details.reasoning_tokens, which provider-turn reads as
+// reasoningOutputTokens): output tokens and their price are unchanged, and a reply without the field records none, no estimate made.
 function chatUsage({input=0,cacheRead=0,cacheWrite=0,output=0,thinking=null,speed=null}={}){
   const prompt=input+cacheRead+cacheWrite;
   return {prompt_tokens:prompt,completion_tokens:output,total_tokens:prompt+output,prompt_tokens_details:{cached_tokens:cacheRead,cache_write_tokens:cacheWrite},...(thinking==null?{}:{completion_tokens_details:{reasoning_tokens:thinking}}),...(speed?{speed}:{})};
@@ -323,7 +443,12 @@ function anthropicStreamError(providerError={}){
   return error;
 }
 
-export function anthropicSseToChatStream(source,{model=""}={}){
+// anthropicApi: the stream comes from Anthropic's own API (the anthropic provider), whose replies keep their thinking; a relay that speaks
+// the same format keeps none (its thinking tokens are counted as every reply's are, in chatUsage). The stream's blocks are put together
+// as they come (content_block_start, then its deltas: text_delta, input_json_delta, and thinking_delta and signature_delta, whose string fields are
+// added to the block's fields of the same name; shared/preserved-thinking-migration/causes.md names a parser that loses the
+// signature_delta as a cause of broken thinking), and the kept content goes out on the last chunk as anthropic_content.
+export function anthropicSseToChatStream(source,{model="",anthropicApi=false}={}){
   const decoder=new TextDecoder();
   const encoder=new TextEncoder();
   const id=`chatcmpl_${randomUUID()}`;
@@ -331,6 +456,7 @@ export function anthropicSseToChatStream(source,{model=""}={}){
   let cancelled=false;
   let buffer="";
   let finishReason=null;
+  let stopReason=null;
   // message_start gives the input counts and message_delta the output's, each count in a message_delta the whole so far (the input's
   // too, when one carries them), so the last one read is the final count. usage.speed (fast mode's) is kept from whichever names it.
   const usage={input:0,cacheRead:0,cacheWrite:0,output:0,thinking:null,speed:null};
@@ -341,6 +467,9 @@ export function anthropicSseToChatStream(source,{model=""}={}){
   };
   const toolIndexes=new Map();
   let nextToolIndex=0;
+  // Anthropic's own API only: the blocks as they come, by index, and each tool_use block's input JSON so far.
+  const blocks=anthropicApi===true?new Map():null,toolJson=new Map();
+  const addFields=(block,delta)=>{for(const [key,value] of Object.entries(delta||{}))if(key!=="type"&&typeof value==="string")block[key]=(typeof block[key]==="string"?block[key]:"")+value};
 
   const line=(value)=>encoder.encode(`data: ${JSON.stringify(value)}\n\n`);
   return new ReadableStream({
@@ -350,10 +479,10 @@ export function anthropicSseToChatStream(source,{model=""}={}){
           const {done,value}=await reader.read();
           if(done||cancelled)break;
           buffer+=decoder.decode(value,{stream:true});
-          const blocks=buffer.split(/\r?\n\r?\n/);
-          buffer=blocks.pop()||"";
-          for(const block of blocks){
-            const dataLines=block.split(/\r?\n/).filter(v=>v.startsWith("data:"));
+          const parts=buffer.split(/\r?\n\r?\n/);
+          buffer=parts.pop()||"";
+          for(const part of parts){
+            const dataLines=part.split(/\r?\n/).filter(v=>v.startsWith("data:"));
             if(!dataLines.length)continue;
             const raw=dataLines.map(v=>v.slice(5).trimStart()).join("\n");
             if(!raw||raw==="[DONE]")continue;
@@ -364,6 +493,7 @@ export function anthropicSseToChatStream(source,{model=""}={}){
               if(event.message?.model)model=event.message.model;
             }else if(event.type==="content_block_start"){
               const blockValue=event.content_block||{};
+              if(blocks&&blockValue&&typeof blockValue==="object")blocks.set(event.index,JSON.parse(JSON.stringify(blockValue)));
               if(blockValue.type==="text"&&blockValue.text){
                 controller.enqueue(line(openAiChunk({id,model,delta:{content:blockValue.text}})));
               }else if(blockValue.type==="tool_use"){
@@ -377,21 +507,33 @@ export function anthropicSseToChatStream(source,{model=""}={}){
                 }]}})));
               }
             }else if(event.type==="content_block_delta"){
-              const delta=event.delta||{};
+              const delta=event.delta||{},block=blocks?.get(event.index);
               if(delta.type==="text_delta"&&delta.text){
+                if(block)block.text=(typeof block.text==="string"?block.text:"")+delta.text;
                 controller.enqueue(line(openAiChunk({id,model,delta:{content:delta.text}})));
               }else if(delta.type==="input_json_delta"){
+                if(block)toolJson.set(event.index,(toolJson.get(event.index)||"")+(delta.partial_json||""));
                 const toolIndex=toolIndexes.get(event.index)??0;
                 controller.enqueue(line(openAiChunk({id,model,delta:{tool_calls:[{index:toolIndex,function:{arguments:delta.partial_json||""}}]}})));
-              }
+              }else if(block&&(delta.type==="thinking_delta"||delta.type==="signature_delta"))addFields(block,delta);
             }else if(event.type==="message_delta"){
+              stopReason=event.delta?.stop_reason||stopReason;
               finishReason=mapStopReason(event.delta?.stop_reason)||finishReason;
               readUsage(event.usage);
             }
           }
         }
         if(cancelled)return;
-        controller.enqueue(line(openAiChunk({id,model,delta:{},finish_reason:finishReason||"stop",usage:chatUsage(usage)})));
+        let kept=null;
+        if(blocks){
+          let complete=true;
+          const content=[...blocks.entries()].sort((a,b)=>a[0]-b[0]).map(([index,block])=>{
+            if(block.type!=="tool_use"||!toolJson.has(index))return block;
+            try{return {...block,input:JSON.parse(toolJson.get(index)||"{}")}}catch{complete=false;return block}
+          });
+          kept=complete?anthropicKeptContent(content,stopReason):null;
+        }
+        controller.enqueue(line({...openAiChunk({id,model,delta:{},finish_reason:finishReason||"stop",usage:chatUsage(usage)}),...(kept?{anthropic_content:kept}:{})}));
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
       }catch(error){if(!cancelled)controller.error(error)}
@@ -401,7 +543,7 @@ export function anthropicSseToChatStream(source,{model=""}={}){
   });
 }
 
-export function anthropicMessageToChatCompletion(message={},fallbackModel=""){
+export function anthropicMessageToChatCompletion(message={},fallbackModel="",{anthropicApi=false}={}){
   const content=[];
   const tool_calls=[];
   for(const block of Array.isArray(message.content)?message.content:[]){
@@ -415,6 +557,7 @@ export function anthropicMessageToChatCompletion(message={},fallbackModel=""){
     }
   }
   const used=message.usage,usage=chatUsage({input:tokenCount(used?.input_tokens)??0,cacheRead:tokenCount(used?.cache_read_input_tokens)??0,cacheWrite:tokenCount(used?.cache_creation_input_tokens)??0,output:tokenCount(used?.output_tokens)??0,thinking:tokenCount(used?.output_tokens_details?.thinking_tokens),speed:usageSpeed(used)});
+  const kept=anthropicApi===true?anthropicKeptContent(message.content,message.stop_reason):null;
   return {
     id:message.id||`chatcmpl_${randomUUID()}`,
     object:"chat.completion",
@@ -422,33 +565,34 @@ export function anthropicMessageToChatCompletion(message={},fallbackModel=""){
     model:message.model||fallbackModel,
     choices:[{
       index:0,
-      message:{role:"assistant",content:content.join(""),...(tool_calls.length?{tool_calls}:{})},
+      message:{role:"assistant",content:content.join(""),...(tool_calls.length?{tool_calls}:{}),...(kept?{anthropic_content:kept}:{})},
       finish_reason:mapStopReason(message.stop_reason)||"stop",
     }],
     usage,
   };
 }
 
-export async function adaptAnthropicResponse(upstream,{stream,model}={}){
+export async function adaptAnthropicResponse(upstream,{stream,model,anthropicApi=false}={}){
   if(!upstream.ok)return upstream;
   const contentType=upstream.headers.get("content-type")||"";
   if(stream&&upstream.body&&!contentType.includes("application/json")){
-    return new Response(anthropicSseToChatStream(upstream.body,{model}),{
+    return new Response(anthropicSseToChatStream(upstream.body,{model,anthropicApi}),{
       status:upstream.status,
       headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache","connection":"keep-alive"},
     });
   }
   const json=await upstream.json();
-  const converted=anthropicMessageToChatCompletion(json,model);
+  const converted=anthropicMessageToChatCompletion(json,model,{anthropicApi});
   if(stream){
     const encoder=new TextEncoder();
     const text=converted.choices?.[0]?.message?.content||"";
     const calls=converted.choices?.[0]?.message?.tool_calls||[];
+    const kept=converted.choices?.[0]?.message?.anthropic_content||null;
     const id=converted.id;
     const streamBody=new ReadableStream({start(controller){
       if(text)controller.enqueue(encoder.encode(`data: ${JSON.stringify(openAiChunk({id,model:converted.model,delta:{content:text}}))}\n\n`));
       if(calls.length)controller.enqueue(encoder.encode(`data: ${JSON.stringify(openAiChunk({id,model:converted.model,delta:{tool_calls:calls.map((call,index)=>({...call,index}))}}))}\n\n`));
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify(openAiChunk({id,model:converted.model,delta:{},finish_reason:converted.choices?.[0]?.finish_reason||"stop",usage:converted.usage}))}\n\n`));
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify({...openAiChunk({id,model:converted.model,delta:{},finish_reason:converted.choices?.[0]?.finish_reason||"stop",usage:converted.usage}),...(kept?{anthropic_content:kept}:{})})}\n\n`));
       controller.enqueue(encoder.encode("data: [DONE]\n\n"));
       controller.close();
     }});

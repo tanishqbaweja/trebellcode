@@ -6,7 +6,7 @@ import { nativeCommandSemanticError, normalizeNativeCommandArguments } from "./n
 import { redactSecretText, showsRedactionMark } from "./secret-redactor.mjs";
 import { coolHistoricalReadToolResults, coolVirtualizedToolContent } from "./native-tool-history.mjs";
 import { NATIVE_OPENAI_CONTINUATION_IDENTITY } from "./openai-response-continuation.mjs";
-import { keepResponsesReasoning, NATIVE_CHAT_MESSAGE_CACHE_IDENTITY } from "./provider-turn.mjs";
+import { keepAnthropicContent, keepResponsesReasoning, NATIVE_CHAT_MESSAGE_CACHE_IDENTITY } from "./provider-turn.mjs";
 import { replaceTextHunks } from "./native-replace-text.mjs";
 import { exposedToolNamed } from "./platform-tool-catalog.mjs";
 
@@ -1357,6 +1357,9 @@ export async function runNativeAgentTurn({
   // The lane option of src/native-configuration.mjs (nativeProviderLoopOptions): on, a response whose finish reason is "refusal" is
   // dropped (below); off, as for every lane but Anthropic's, every finish reason is read as in 2.1.6.
   providerRefusalRecovery=false,
+  // The Anthropic lane's (nativeProviderLoopOptions): a reply keeps the content blocks Anthropic sent, its thinking among them, for the
+  // provider to send back on later requests (keepAnthropicContent, src/provider-turn.mjs).
+  providerThinkingReplay=false,
   maxProviderAttempts=3,maxRateLimitRetries=6,maxNetworkRetries=NETWORK_RETRY_DELAYS_MS.length,networkRetryDelaysMs=NETWORK_RETRY_DELAYS_MS,waitForNetwork=true,networkWaitIntervalMs=NETWORK_WAIT_MS,maxServerRetries=SERVER_RETRY_DELAYS_MS.length,serverRetryDelaysMs=SERVER_RETRY_DELAYS_MS,retryBaseDelayMs=250,consumeSteering=null,isToolParallelSafe=null,maxParallelToolCalls=8,toolAllowlist=null,coolReadToolHistory=null,preserveToolSchemasOnFinalization=false,signal=null,onEvent=null,metadata=null,
   autoRerunVerification=false,semanticCompletionGate=false,abstractionRepairVerification=false,midTaskProgressCheckpoints=false,priorTerminalRuns=[],synthesizeTerminalReports=false,coolSyntheticTerminalReportOutput=true,directTerminalStatusCommands=false,directExactReplacementStatus=false,directExactWriteStatus=false,directExactReadStatus=false,directExactListStatus=false,directGitStatus=false,directProcessRunningStatus=false,directBrowserRuntimeStatus=false,directBrowserScreenshot=false,prepareProviderMessages=null,
 }={}){
@@ -2372,8 +2375,10 @@ export async function runNativeAgentTurn({
       emit(onEvent,{name:"native.turn.blocked",status:"blocked",model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,data:{reason:error.code,modelTurns,toolCalls}});
       throw error;
     }
-    // The reasoning the turn returned stays with its reply, for a request the provider has to rebuild in full.
-    conversation.push(keepResponsesReasoning({role:"assistant",content:responseText,toolCalls:calls},lastResponse));
+    // The reasoning the turn returned stays with its reply, for a request the provider has to rebuild in full; on the Anthropic lane, the
+    // reply's thinking blocks too, for every later request of the session.
+    const reply=keepResponsesReasoning({role:"assistant",content:responseText,toolCalls:calls},lastResponse);
+    conversation.push(providerThinkingReplay===true?keepAnthropicContent(reply,lastResponse):reply);
     if(!calls.length){
       if(abstractionRepairVerificationGateCandidate){
         const candidate=abstractionRepairVerificationGateCandidate,verdict=parseAbstractionRepairVerificationVerdict(responseText);

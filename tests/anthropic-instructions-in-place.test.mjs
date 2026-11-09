@@ -33,7 +33,8 @@ test("a developer message after the conversation started reaches Anthropic in pl
 });
 
 test("a note between a tool call and its result goes after the result, which Anthropic takes only first in its turn",()=>{
-  const request={model:"claude-haiku-5-5",tools:[],messages:[
+  // The turn names its cap, so the Chat adapter's build and the direct one ask for the same max_tokens.
+  const request={model:"claude-haiku-5-5",maxOutputTokens:4096,tools:[],messages:[
     {role:"system",content:"System"},{role:"user",content:"Read a.txt"},
     {role:"assistant",content:"",toolCalls:[{id:"toolu_1",namespace:"trebell_workspace",name:"read_file",arguments:{path:"a.txt"}},{id:"toolu_2",namespace:"trebell_workspace",name:"read_file",arguments:{path:"b.txt"}}]},
     {role:"tool",toolCallId:"toolu_1",content:"alpha"},{role:"developer",content:"Trebell note: one read left."},{role:"tool",toolCallId:"toolu_2",content:"beta"},

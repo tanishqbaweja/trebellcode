@@ -98,6 +98,27 @@ export function dropResponsesReasoning(messages=[]){
   return messages;
 }
 
+// The Anthropic lane's kept reply (nativeProviderLoopOptions providerThinkingReplay, src/native-configuration.mjs): the reply's content
+// blocks exactly as Anthropic sent them, its thinking and redacted_thinking blocks among them with their signatures, and the binding of
+// the request that produced them (the digest of its system text and tools, src/anthropic-chat-adapter.mjs anthropicPrefixBinding).
+// Anthropic's request builder sends them back on later requests of the session. A symbol, so no transcript JSON holds it: a restored
+// session has none.
+export const NATIVE_ANTHROPIC_CONTENT=Symbol.for("trebell.native.anthropic-content");
+
+export function keepAnthropicContent(message,response){
+  const content=response?.anthropicContent,binding=response?.anthropicBinding;
+  if(message&&typeof message==="object"&&Array.isArray(content)&&content.length&&typeof binding==="string"&&binding)message[NATIVE_ANTHROPIC_CONTENT]={content,binding};
+  return message;
+}
+
+// Drops the kept replies of these messages for good (a compaction's kept tail, a move to another provider, a request Anthropic refused for
+// a thinking block): later requests send those replies without their thinking, as 2.1.6 sent every reply. Returns how many it dropped.
+export function dropAnthropicContent(messages=[]){
+  let dropped=0;
+  for(const message of Array.isArray(messages)?messages:[])if(message&&typeof message==="object"&&Object.hasOwn(message,NATIVE_ANTHROPIC_CONTENT)){delete message[NATIVE_ANTHROPIC_CONTENT];dropped++}
+  return dropped;
+}
+
 // The turn a request continues: the messages after the last user message or the last reply without tool calls. Under
 // reasoning.context=current_turn the server keeps reasoning back to the last user message only, and a reply without tool calls
 // ends a turn there too (a gate's developer message after one saw none of the reasoning before it).
@@ -293,9 +314,11 @@ export function providerTurnToResponses({model,messages=[],tools=[],toolChoice="
 
 export function normalizeChatTurnResponse(body={},provider=null,fallbackModel=""){
   const choice=body?.choices?.[0]||{},message=choice.message||{},toolCalls=(message.tool_calls||[]).filter(call=>call?.type==="function").map(normalizeToolCall);
+  // anthropic_content: only Anthropic's own API's replies carry it (src/anthropic-chat-adapter.mjs), and only with a thinking block.
   return {
     id:String(body.id||""),provider:provider?String(provider):null,model:String(body.model||fallbackModel||""),text:textContent(message.content),toolCalls,
     serviceTier:normalizedServiceTier(body.service_tier??body.serviceTier??body.usage?.speed),finishReason:String(choice.finish_reason||"")||null,status:"completed",usage:normalizeUsage(body.usage||{}),raw:body,
+    ...(Array.isArray(message.anthropic_content)&&message.anthropic_content.length?{anthropicContent:message.anthropic_content}:{}),
   };
 }
 

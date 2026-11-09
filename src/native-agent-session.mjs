@@ -7,7 +7,7 @@ import { normalizePolicyProfile } from "./policy-engine.mjs";
 import { attachNativePromptProvenance, NATIVE_PROMPT_PROVENANCE } from "./native-request-metrics.mjs";
 import { compactDirectTerminalStatusProviderHistory, createDirectTerminalStatusProviderHistoryProjector, coolHistoricalReadToolResults, coolNativeProviderHistory, coolNativeProviderHistorySince } from "./native-tool-history.mjs";
 import { providerFeatureEnabled } from "./provider-capabilities.mjs";
-import { dropResponsesReasoning } from "./provider-turn.mjs";
+import { dropAnthropicContent, dropResponsesReasoning, NATIVE_ANTHROPIC_CONTENT } from "./provider-turn.mjs";
 import { replaceTextHunks } from "./native-replace-text.mjs";
 import { platformToolAllowedByAllowlist } from "./shared-tool-gateway.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
@@ -548,7 +548,13 @@ export class NativeAgentSession{
     if(this.restartHistoryCooling){const cooled=this.restartHistoryCooling;this.restartHistoryCooling=null;this.onEvent?.({name:"native.tool.history_cooled",status:"completed",model:String(this.model||""),provider:this.provider||null,data:{phase:"restart",count:Number(cooled.count||0),savedChars:Number(cooled.savedChars||0),toolResultCount:Number(cooled.toolResultCount||0),toolCallArgumentCount:Number(cooled.toolCallArgumentCount||0),toolResultSavedChars:Number(cooled.toolResultSavedChars||0),toolCallArgumentSavedChars:Number(cooled.toolCallArgumentSavedChars||0)}})}
     return {initialize:{protocolVersion:1,agentInfo:{name:"Trebell Native",version:"1"},agentCapabilities:{native:true}},session:{sessionId:this.sessionId,models:{currentModelId:this.model||null,availableModels:this.model?[this.model]:[]},modes:{currentModeId:this.permissionMode,availableModes:[]}}};
   }
-  setProvider(provider){const next=provider?String(provider):null;if(next!==this.provider)this.lastProviderResponseId=null;this.provider=next}
+  // A move to another provider drops the Anthropic lane's kept thinking for good: the other lanes may rewrite earlier messages (their
+  // history cooling), which would leave every kept block bound to a conversation that no longer exists if the thread came back to
+  // Anthropic; with none kept, the thinking Anthropic produces after that is valid again (blocks may all be removed: claude-api skill,
+  // shared/preserved-thinking-migration/causes.md, keep list). A change of model on Anthropic keeps them: Anthropic leaves out a block
+  // the new model cannot read, unbilled, and asks for them to be passed back unchanged (shared/model-migration.md, Claude Opus 5.5,
+  // breaking change 3).
+  setProvider(provider){const next=provider?String(provider):null;if(next!==this.provider){this.lastProviderResponseId=null;dropAnthropicContent(this.messages)}this.provider=next}
   async setModel(model){const next=String(model||"")||null;if(next!==this.model)this.lastProviderResponseId=null;this.model=next;return {model:this.model}}
   setReasoningEffort(value){const next=value==null||String(value).trim()===""?null:String(value).trim();if(next!==this.reasoningEffort)this.lastProviderResponseId=null;this.reasoningEffort=next;return {reasoningEffort:this.reasoningEffort}}
   setServiceTier(value){const next=value==null||String(value).trim()===""?null:String(value).trim().toLowerCase();if(next!==this.serviceTier)this.lastProviderResponseId=null;this.serviceTier=next;return {serviceTier:this.serviceTier}}
@@ -637,7 +643,17 @@ export class NativeAgentSession{
       const modelSummary=String(result.text||"").trim();if(!modelSummary)throw new Error("Native context compaction returned an empty continuation brief.");
       const summary=[modelSummary,continuity&&("Deterministic Trebell state:\n"+continuity)].filter(Boolean).join("\n\n").slice(0,32_000);
       const persistent=sourceMessages.filter(message=>["system","developer"].includes(message?.role)&&!message?.trebellCompaction);
-      this.messages=[...persistent,nativeCompactionMessage(summary),...recent];this.observationCache.clear();this.processOutputCursors.clear();this.previousTerminalRuns=[];
+      // The messages a compaction keeps after its summary go without the Anthropic lane's kept thinking, for good: each block was
+      // produced with the whole earlier conversation before it, which the summary replaces, so Anthropic would refuse it. Anthropic's
+      // rule for a compaction that keeps recent turns: strip their thinking (text and tool calls stay), as a fixed part of the kept
+      // history (claude-api skill, shared/model-migration.md, Claude Fable 5.1 from Claude Fable 5, breaking change 3, keep-tail
+      // compaction; shared/preserved-thinking-migration.md Step 3). The brief's own request needs nothing here: it offers no tools, so
+      // the replies it carries go without their thinking (src/anthropic-chat-adapter.mjs, the binding), unless the session offers none
+      // either, when the brief's request only appends to the conversation and the thinking it carries stays valid.
+      this.messages=[...persistent,nativeCompactionMessage(summary),...recent.map(message=>{
+        if(!message||typeof message!=="object"||!Object.hasOwn(message,NATIVE_ANTHROPIC_CONTENT))return message;
+        const {[NATIVE_ANTHROPIC_CONTENT]:_kept,...rest}=message;return rest;
+      })];this.observationCache.clear();this.processOutputCursors.clear();this.previousTerminalRuns=[];
       return {summary,modelSummary,usage:result.usage,model:result.model||this.model,provider:result.provider||this.provider,modelTurns:result.modelTurns,sourceMessageCount:sourceMessages.length,retainedRecentMessageCount:recent.length,continuityChars:continuity.length};
     }finally{this.controller=null}
   }
