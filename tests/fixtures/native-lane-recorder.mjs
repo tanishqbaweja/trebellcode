@@ -75,6 +75,10 @@ export const LANE_SCENARIOS={
   content_filter_empty:{earlier:EARLIER,prompt:"Go on.",steps:[{empty:true},{text:"Here is the summary."}],finishReasons:{0:"content_filter"}},
   // OpenAI's own refusal shape on the Responses API: a refusal content part instead of output text.
   responses_refusal_part:{earlier:EARLIER,prompt:"Go on.",steps:[{refusalPart:"I can't help with that."},{text:"Here is the summary."}],lanes:["openai","meta"]},
+  // The session's other loop call, a compaction after the turn (as the window's Compact runs it): an ordinary brief, and a brief whose
+  // finish reason is "refusal".
+  compaction_after_turn:{earlier:EARLIER,prompt:"Show the file's size.",steps:[{text:"a.txt is 6 bytes."},{text:"Goal: report a.txt's size. Done: it is 6 bytes."}],compact:true},
+  compaction_refusal:{earlier:EARLIER,prompt:"Show the file's size.",steps:[{text:"a.txt is 6 bytes."},{text:"Goal: report a.txt's si"}],finishReasons:{1:"refusal"},compact:true},
 };
 export const laneScenarioNames=lane=>Object.entries(LANE_SCENARIOS).filter(([,scenario])=>!scenario.lanes||scenario.lanes.includes(lane)).map(([name])=>name);
 
@@ -118,6 +122,10 @@ export async function runLaneScenario(lane,name){
     await session.start({providerSessionId:"lane-parity",model:settings.model});
     try{record.result=plain(await session.prompt([{type:"text",text:scenario.prompt}]))}
     catch(error){record.error=plain({message:String(error?.message||error),code:error?.code??null})}
+    if(scenario.compact){
+      try{record.compaction=plain(await session.compact({maxOutputTokens:1024}))}
+      catch(error){record.compaction=plain({error:{message:String(error?.message||error),code:error?.code??null}})}
+    }
     record.messages=plain(session.messages);
     record.unusedReplies=remaining();
     return record;

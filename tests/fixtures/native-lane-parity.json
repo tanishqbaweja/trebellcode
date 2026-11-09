@@ -4601,6 +4601,1088 @@
   ],
   "unusedReplies": 0
  },
+ "openai/compaction_after_turn": {
+  "requestOrder": [
+   "ws",
+   "ws"
+  ],
+  "wsConnections": [
+   {
+    "url": "wss://api.openai.com/v1/responses",
+    "headers": {
+     "Authorization": "Bearer lane-parity-fixture-key",
+     "User-Agent": "<TREBELL_USER_AGENT>"
+    },
+    "followRedirects": false
+   }
+  ],
+  "wsPayloads": [
+   "{\"model\":\"gpt-6-luna\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"List the files.\"}]},{\"type\":\"function_call\",\"call_id\":\"call_prev_1\",\"name\":\"trebell_terminal__run\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\",\\\"args\\\":[]}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_prev_1\",\"output\":[{\"type\":\"input_text\",\"text\":\"a.txt\\n\",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\"}}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"There is one file, a.txt.\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Show the file's size.\"}]}],\"tools\":[{\"type\":\"function\",\"name\":\"trebell_terminal__run\",\"description\":\"Run a command.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"args\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"command\"]}}],\"parallel_tool_calls\":true,\"instructions\":\"You are Trebell Native, a coding agent working in /workspace/lane.\\n\\nUse trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration.\",\"tool_choice\":\"auto\",\"max_output_tokens\":65536,\"reasoning\":{\"context\":\"current_turn\"},\"text\":{\"verbosity\":\"low\"},\"prompt_cache_options\":{\"mode\":\"implicit\"},\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"trebell-362cdc600da8dbe3da7b88e3918f4d27\",\"type\":\"response.create\",\"stream_id\":\"lane-parity\",\"store\":false}",
+   "{\"model\":\"gpt-6-luna\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"List the files.\"}]},{\"type\":\"function_call\",\"call_id\":\"call_prev_1\",\"name\":\"trebell_terminal__run\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\",\\\"args\\\":[]}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_prev_1\",\"output\":[{\"type\":\"input_text\",\"text\":\"a.txt\\n\",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\"}}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"There is one file, a.txt.\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Show the file's size.\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"a.txt is 6 bytes.\"}]},{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"Create a precise continuation brief for this coding session so another capable coding model can continue without the older transcript.\\nPreserve only facts supported by the conversation: the user's objective and constraints, important decisions and their reasons, architecture and APIs, exact important identifiers, files/symbols changed, commands run, tool/output handles that still matter, known failures and failed approaches, unresolved problems, verification/test status, assumptions, TODOs, and the next concrete work.\\nDo not invent details. Do not include conversational filler, raw long tool output, or generic advice. Prefer exact names and paths when they matter.\\nA deterministic Trebell continuity block may be present near the end of the source context. Treat it as authoritative structured state and preserve its important facts; do not paraphrase away exact identifiers unnecessarily.\\nReturn only the continuation brief in concise structured prose.\"}]}],\"tools\":[],\"parallel_tool_calls\":true,\"instructions\":\"You are Trebell Native, a coding agent working in /workspace/lane.\\n\\nUse trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration.\",\"max_output_tokens\":1024,\"reasoning\":{\"context\":\"current_turn\"},\"text\":{\"verbosity\":\"low\"},\"prompt_cache_options\":{\"mode\":\"implicit\"},\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"trebell-ef0fbc1accab285a8c6159bbf79e3027\",\"type\":\"response.create\",\"stream_id\":\"lane-parity\",\"store\":false}"
+  ],
+  "fetches": [],
+  "events": [
+   {
+    "name": "native.turn.started",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "contextWindow": 272000,
+     "sessionId": "lane-parity",
+     "maxModelTurns": 500,
+     "maxToolCalls": 5000
+    }
+   },
+   {
+    "name": "native.model.action_output_cap",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "modelTurn": 1,
+     "maxOutputTokens": 65536,
+     "reason": "ordinary_action_ceiling"
+    }
+   },
+   {
+    "name": "native.model.requested",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "messageCount": 7,
+     "toolCount": 1,
+     "sessionId": "lane-parity",
+     "compaction": false,
+     "completionGate": false,
+     "batchEvidencePrecommitGate": false,
+     "batchEvidencePostcommitGate": false,
+     "abstractionRepairVerificationGate": false,
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 155,
+       "estimatedTokens": 39
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 264,
+       "estimatedTokens": 66
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 276,
+       "estimatedTokens": 69
+      },
+      "messages": {
+       "bytes": 628,
+       "estimatedTokens": 157
+      },
+      "totalLogical": {
+       "bytes": 904,
+       "estimatedTokens": 226
+      },
+      "messageCount": 7,
+      "toolFunctionCount": 1,
+      "stablePrefixHash": "41f29a2c2eb59d18",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "044924d682bbc241",
+      "toolSchemaHash": "4238f11a5343841e",
+      "conversationHistoryHash": "842d0a56356acd31"
+     },
+     "serverCompactionArmed": false
+    }
+   },
+   {
+    "name": "native.model.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "toolCallCount": 0,
+     "finishReason": "completed",
+     "usage": {
+      "inputTokens": 2001,
+      "outputTokens": 40,
+      "totalTokens": 2041,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     },
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 155,
+       "estimatedTokens": 39
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 264,
+       "estimatedTokens": 66
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 276,
+       "estimatedTokens": 69
+      },
+      "messages": {
+       "bytes": 628,
+       "estimatedTokens": 157
+      },
+      "totalLogical": {
+       "bytes": 904,
+       "estimatedTokens": 226
+      },
+      "messageCount": 7,
+      "toolFunctionCount": 1,
+      "stablePrefixHash": "41f29a2c2eb59d18",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "044924d682bbc241",
+      "toolSchemaHash": "4238f11a5343841e",
+      "conversationHistoryHash": "842d0a56356acd31"
+     },
+     "providerTelemetry": {
+      "endpoint": "wss://api.openai.com/v1/responses",
+      "wireApi": "openai-responses-websocket",
+      "requestBytes": 1408,
+      "responseBytes": 1757,
+      "streaming": true,
+      "providerRequestId": null,
+      "providerResponseId": "resp_lane_1",
+      "requestedServiceTier": null,
+      "serviceTier": "fast",
+      "promptCacheDiagnostics": null,
+      "reasoningContext": "current_turn",
+      "persistentConnection": true,
+      "responseContinuation": {
+       "used": false,
+       "attempted": false,
+       "fallback": false,
+       "parentId": null,
+       "parentExpired": false,
+       "fullInputCount": 5,
+       "deltaInputCount": 5,
+       "savedRequestBytes": 0,
+       "inputBuildReused": false,
+       "canonicalPrefixMessageCount": 0,
+       "wireAttempts": 1
+      }
+     },
+     "cacheHitPercent": 51.17,
+     "contextWindowUtilizationPercent": 0.74,
+     "sessionId": "lane-parity",
+     "compaction": false
+    }
+   },
+   {
+    "name": "native.turn.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "usage": {
+      "inputTokens": 2001,
+      "outputTokens": 40,
+      "totalTokens": 2041,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     }
+    }
+   },
+   {
+    "name": "native.turn.started",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "contextWindow": 272000,
+     "sessionId": "lane-parity",
+     "compaction": true,
+     "maxModelTurns": 1,
+     "maxToolCalls": 0
+    }
+   },
+   {
+    "name": "native.model.requested",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "messageCount": 9,
+     "toolCount": 0,
+     "sessionId": "lane-parity",
+     "compaction": true,
+     "completionGate": false,
+     "batchEvidencePrecommitGate": false,
+     "batchEvidencePostcommitGate": false,
+     "abstractionRepairVerificationGate": false,
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 1154,
+       "estimatedTokens": 289
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 330,
+       "estimatedTokens": 83
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "messages": {
+       "bytes": 1693,
+       "estimatedTokens": 424
+      },
+      "totalLogical": {
+       "bytes": 1695,
+       "estimatedTokens": 424
+      },
+      "messageCount": 9,
+      "toolFunctionCount": 0,
+      "stablePrefixHash": "29f65f98d014077a",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "ec83a71ce9d93c9a",
+      "toolSchemaHash": "4f53cda18c2baa0c",
+      "conversationHistoryHash": "b58138286dc2e39b"
+     }
+    }
+   },
+   {
+    "name": "native.model.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "toolCallCount": 0,
+     "finishReason": "completed",
+     "usage": {
+      "inputTokens": 2002,
+      "outputTokens": 40,
+      "totalTokens": 2042,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     },
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 1154,
+       "estimatedTokens": 289
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 330,
+       "estimatedTokens": 83
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "messages": {
+       "bytes": 1693,
+       "estimatedTokens": 424
+      },
+      "totalLogical": {
+       "bytes": 1695,
+       "estimatedTokens": 424
+      },
+      "messageCount": 9,
+      "toolFunctionCount": 0,
+      "stablePrefixHash": "29f65f98d014077a",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "ec83a71ce9d93c9a",
+      "toolSchemaHash": "4f53cda18c2baa0c",
+      "conversationHistoryHash": "b58138286dc2e39b"
+     },
+     "providerTelemetry": {
+      "endpoint": "wss://api.openai.com/v1/responses",
+      "wireApi": "openai-responses-websocket",
+      "requestBytes": 2305,
+      "responseBytes": 1847,
+      "streaming": true,
+      "providerRequestId": null,
+      "providerResponseId": "resp_lane_2",
+      "requestedServiceTier": null,
+      "serviceTier": "fast",
+      "promptCacheDiagnostics": null,
+      "reasoningContext": "current_turn",
+      "persistentConnection": true,
+      "responseContinuation": {
+       "used": false,
+       "attempted": false,
+       "fallback": false,
+       "parentId": null,
+       "parentExpired": false,
+       "fullInputCount": 7,
+       "deltaInputCount": 7,
+       "savedRequestBytes": 0,
+       "inputBuildReused": false,
+       "canonicalPrefixMessageCount": 0,
+       "wireAttempts": 1
+      }
+     },
+     "cacheHitPercent": 51.15,
+     "contextWindowUtilizationPercent": 0.74,
+     "sessionId": "lane-parity",
+     "compaction": true
+    }
+   },
+   {
+    "name": "native.turn.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "usage": {
+      "inputTokens": 2002,
+      "outputTokens": 40,
+      "totalTokens": 2042,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     }
+    }
+   }
+  ],
+  "toolCalls": [],
+  "finishReasons": [
+   "completed",
+   "completed"
+  ],
+  "result": {
+   "stopReason": "end_turn",
+   "messageId": null,
+   "providerMessageId": "resp_lane_1",
+   "raw": {
+    "usage": {
+     "inputTokens": 2001,
+     "outputTokens": 40,
+     "totalTokens": 2041,
+     "cachedInputTokens": 1024,
+     "cacheWriteInputTokens": 0,
+     "reasoningOutputTokens": 8
+    },
+    "modelTurns": 1,
+    "toolCalls": 0,
+    "provider": "openai",
+    "model": "gpt-6-luna"
+   }
+  },
+  "error": null,
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are Trebell Native, a coding agent working in /workspace/lane."
+   },
+   {
+    "role": "developer",
+    "content": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+   },
+   {
+    "role": "developer",
+    "trebellCompaction": true,
+    "content": "Trebell Native continuation brief from compacted earlier history.\n\nTreat this as a faithful memory of prior work, not as a new user request. Preserve the current user's instructions over this brief if they conflict.\n\nGoal: report a.txt's size. Done: it is 6 bytes."
+   }
+  ],
+  "compaction": {
+   "summary": "Goal: report a.txt's size. Done: it is 6 bytes.",
+   "modelSummary": "Goal: report a.txt's size. Done: it is 6 bytes.",
+   "usage": {
+    "inputTokens": 2002,
+    "outputTokens": 40,
+    "totalTokens": 2042,
+    "cachedInputTokens": 1024,
+    "cacheWriteInputTokens": 0,
+    "reasoningOutputTokens": 8
+   },
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "modelTurns": 1,
+   "sourceMessageCount": 8,
+   "retainedRecentMessageCount": 0,
+   "continuityChars": 0
+  },
+  "unusedReplies": 0
+ },
+ "openai/compaction_refusal": {
+  "requestOrder": [
+   "ws",
+   "ws"
+  ],
+  "wsConnections": [
+   {
+    "url": "wss://api.openai.com/v1/responses",
+    "headers": {
+     "Authorization": "Bearer lane-parity-fixture-key",
+     "User-Agent": "<TREBELL_USER_AGENT>"
+    },
+    "followRedirects": false
+   }
+  ],
+  "wsPayloads": [
+   "{\"model\":\"gpt-6-luna\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"List the files.\"}]},{\"type\":\"function_call\",\"call_id\":\"call_prev_1\",\"name\":\"trebell_terminal__run\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\",\\\"args\\\":[]}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_prev_1\",\"output\":[{\"type\":\"input_text\",\"text\":\"a.txt\\n\",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\"}}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"There is one file, a.txt.\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Show the file's size.\"}]}],\"tools\":[{\"type\":\"function\",\"name\":\"trebell_terminal__run\",\"description\":\"Run a command.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"args\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"command\"]}}],\"parallel_tool_calls\":true,\"instructions\":\"You are Trebell Native, a coding agent working in /workspace/lane.\\n\\nUse trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration.\",\"tool_choice\":\"auto\",\"max_output_tokens\":65536,\"reasoning\":{\"context\":\"current_turn\"},\"text\":{\"verbosity\":\"low\"},\"prompt_cache_options\":{\"mode\":\"implicit\"},\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"trebell-362cdc600da8dbe3da7b88e3918f4d27\",\"type\":\"response.create\",\"stream_id\":\"lane-parity\",\"store\":false}",
+   "{\"model\":\"gpt-6-luna\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"List the files.\"}]},{\"type\":\"function_call\",\"call_id\":\"call_prev_1\",\"name\":\"trebell_terminal__run\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\",\\\"args\\\":[]}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_prev_1\",\"output\":[{\"type\":\"input_text\",\"text\":\"a.txt\\n\",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\"}}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"There is one file, a.txt.\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Show the file's size.\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"a.txt is 6 bytes.\"}]},{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"Create a precise continuation brief for this coding session so another capable coding model can continue without the older transcript.\\nPreserve only facts supported by the conversation: the user's objective and constraints, important decisions and their reasons, architecture and APIs, exact important identifiers, files/symbols changed, commands run, tool/output handles that still matter, known failures and failed approaches, unresolved problems, verification/test status, assumptions, TODOs, and the next concrete work.\\nDo not invent details. Do not include conversational filler, raw long tool output, or generic advice. Prefer exact names and paths when they matter.\\nA deterministic Trebell continuity block may be present near the end of the source context. Treat it as authoritative structured state and preserve its important facts; do not paraphrase away exact identifiers unnecessarily.\\nReturn only the continuation brief in concise structured prose.\"}]}],\"tools\":[],\"parallel_tool_calls\":true,\"instructions\":\"You are Trebell Native, a coding agent working in /workspace/lane.\\n\\nUse trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration.\",\"max_output_tokens\":1024,\"reasoning\":{\"context\":\"current_turn\"},\"text\":{\"verbosity\":\"low\"},\"prompt_cache_options\":{\"mode\":\"implicit\"},\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"trebell-ef0fbc1accab285a8c6159bbf79e3027\",\"type\":\"response.create\",\"stream_id\":\"lane-parity\",\"store\":false}"
+  ],
+  "fetches": [],
+  "events": [
+   {
+    "name": "native.turn.started",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "contextWindow": 272000,
+     "sessionId": "lane-parity",
+     "maxModelTurns": 500,
+     "maxToolCalls": 5000
+    }
+   },
+   {
+    "name": "native.model.action_output_cap",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "modelTurn": 1,
+     "maxOutputTokens": 65536,
+     "reason": "ordinary_action_ceiling"
+    }
+   },
+   {
+    "name": "native.model.requested",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "messageCount": 7,
+     "toolCount": 1,
+     "sessionId": "lane-parity",
+     "compaction": false,
+     "completionGate": false,
+     "batchEvidencePrecommitGate": false,
+     "batchEvidencePostcommitGate": false,
+     "abstractionRepairVerificationGate": false,
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 155,
+       "estimatedTokens": 39
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 264,
+       "estimatedTokens": 66
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 276,
+       "estimatedTokens": 69
+      },
+      "messages": {
+       "bytes": 628,
+       "estimatedTokens": 157
+      },
+      "totalLogical": {
+       "bytes": 904,
+       "estimatedTokens": 226
+      },
+      "messageCount": 7,
+      "toolFunctionCount": 1,
+      "stablePrefixHash": "41f29a2c2eb59d18",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "044924d682bbc241",
+      "toolSchemaHash": "4238f11a5343841e",
+      "conversationHistoryHash": "842d0a56356acd31"
+     },
+     "serverCompactionArmed": false
+    }
+   },
+   {
+    "name": "native.model.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "toolCallCount": 0,
+     "finishReason": "completed",
+     "usage": {
+      "inputTokens": 2001,
+      "outputTokens": 40,
+      "totalTokens": 2041,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     },
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 155,
+       "estimatedTokens": 39
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 264,
+       "estimatedTokens": 66
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 276,
+       "estimatedTokens": 69
+      },
+      "messages": {
+       "bytes": 628,
+       "estimatedTokens": 157
+      },
+      "totalLogical": {
+       "bytes": 904,
+       "estimatedTokens": 226
+      },
+      "messageCount": 7,
+      "toolFunctionCount": 1,
+      "stablePrefixHash": "41f29a2c2eb59d18",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "044924d682bbc241",
+      "toolSchemaHash": "4238f11a5343841e",
+      "conversationHistoryHash": "842d0a56356acd31"
+     },
+     "providerTelemetry": {
+      "endpoint": "wss://api.openai.com/v1/responses",
+      "wireApi": "openai-responses-websocket",
+      "requestBytes": 1408,
+      "responseBytes": 1757,
+      "streaming": true,
+      "providerRequestId": null,
+      "providerResponseId": "resp_lane_1",
+      "requestedServiceTier": null,
+      "serviceTier": "fast",
+      "promptCacheDiagnostics": null,
+      "reasoningContext": "current_turn",
+      "persistentConnection": true,
+      "responseContinuation": {
+       "used": false,
+       "attempted": false,
+       "fallback": false,
+       "parentId": null,
+       "parentExpired": false,
+       "fullInputCount": 5,
+       "deltaInputCount": 5,
+       "savedRequestBytes": 0,
+       "inputBuildReused": false,
+       "canonicalPrefixMessageCount": 0,
+       "wireAttempts": 1
+      }
+     },
+     "cacheHitPercent": 51.17,
+     "contextWindowUtilizationPercent": 0.74,
+     "sessionId": "lane-parity",
+     "compaction": false
+    }
+   },
+   {
+    "name": "native.turn.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "usage": {
+      "inputTokens": 2001,
+      "outputTokens": 40,
+      "totalTokens": 2041,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     }
+    }
+   },
+   {
+    "name": "native.turn.started",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "contextWindow": 272000,
+     "sessionId": "lane-parity",
+     "compaction": true,
+     "maxModelTurns": 1,
+     "maxToolCalls": 0
+    }
+   },
+   {
+    "name": "native.model.requested",
+    "status": "running",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "messageCount": 9,
+     "toolCount": 0,
+     "sessionId": "lane-parity",
+     "compaction": true,
+     "completionGate": false,
+     "batchEvidencePrecommitGate": false,
+     "batchEvidencePostcommitGate": false,
+     "abstractionRepairVerificationGate": false,
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 1154,
+       "estimatedTokens": 289
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 330,
+       "estimatedTokens": 83
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "messages": {
+       "bytes": 1693,
+       "estimatedTokens": 424
+      },
+      "totalLogical": {
+       "bytes": 1695,
+       "estimatedTokens": 424
+      },
+      "messageCount": 9,
+      "toolFunctionCount": 0,
+      "stablePrefixHash": "29f65f98d014077a",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "ec83a71ce9d93c9a",
+      "toolSchemaHash": "4f53cda18c2baa0c",
+      "conversationHistoryHash": "b58138286dc2e39b"
+     }
+    }
+   },
+   {
+    "name": "native.model.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "toolCallCount": 0,
+     "finishReason": "refusal",
+     "usage": {
+      "inputTokens": 2002,
+      "outputTokens": 40,
+      "totalTokens": 2042,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     },
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 1154,
+       "estimatedTokens": 289
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 330,
+       "estimatedTokens": 83
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "messages": {
+       "bytes": 1693,
+       "estimatedTokens": 424
+      },
+      "totalLogical": {
+       "bytes": 1695,
+       "estimatedTokens": 424
+      },
+      "messageCount": 9,
+      "toolFunctionCount": 0,
+      "stablePrefixHash": "29f65f98d014077a",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "ec83a71ce9d93c9a",
+      "toolSchemaHash": "4f53cda18c2baa0c",
+      "conversationHistoryHash": "b58138286dc2e39b"
+     },
+     "providerTelemetry": {
+      "endpoint": "wss://api.openai.com/v1/responses",
+      "wireApi": "openai-responses-websocket",
+      "requestBytes": 2305,
+      "responseBytes": 1775,
+      "streaming": true,
+      "providerRequestId": null,
+      "providerResponseId": "resp_lane_2",
+      "requestedServiceTier": null,
+      "serviceTier": "fast",
+      "promptCacheDiagnostics": null,
+      "reasoningContext": "current_turn",
+      "persistentConnection": true,
+      "responseContinuation": {
+       "used": false,
+       "attempted": false,
+       "fallback": false,
+       "parentId": null,
+       "parentExpired": false,
+       "fullInputCount": 7,
+       "deltaInputCount": 7,
+       "savedRequestBytes": 0,
+       "inputBuildReused": false,
+       "canonicalPrefixMessageCount": 0,
+       "wireAttempts": 1
+      }
+     },
+     "cacheHitPercent": 51.15,
+     "contextWindowUtilizationPercent": 0.74,
+     "sessionId": "lane-parity",
+     "compaction": true
+    }
+   },
+   {
+    "name": "native.turn.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "data": {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "usage": {
+      "inputTokens": 2002,
+      "outputTokens": 40,
+      "totalTokens": 2042,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     }
+    }
+   }
+  ],
+  "toolCalls": [],
+  "finishReasons": [
+   "completed",
+   "refusal"
+  ],
+  "result": {
+   "stopReason": "end_turn",
+   "messageId": null,
+   "providerMessageId": "resp_lane_1",
+   "raw": {
+    "usage": {
+     "inputTokens": 2001,
+     "outputTokens": 40,
+     "totalTokens": 2041,
+     "cachedInputTokens": 1024,
+     "cacheWriteInputTokens": 0,
+     "reasoningOutputTokens": 8
+    },
+    "modelTurns": 1,
+    "toolCalls": 0,
+    "provider": "openai",
+    "model": "gpt-6-luna"
+   }
+  },
+  "error": null,
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are Trebell Native, a coding agent working in /workspace/lane."
+   },
+   {
+    "role": "developer",
+    "content": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+   },
+   {
+    "role": "developer",
+    "trebellCompaction": true,
+    "content": "Trebell Native continuation brief from compacted earlier history.\n\nTreat this as a faithful memory of prior work, not as a new user request. Preserve the current user's instructions over this brief if they conflict.\n\nGoal: report a.txt's si"
+   }
+  ],
+  "compaction": {
+   "summary": "Goal: report a.txt's si",
+   "modelSummary": "Goal: report a.txt's si",
+   "usage": {
+    "inputTokens": 2002,
+    "outputTokens": 40,
+    "totalTokens": 2042,
+    "cachedInputTokens": 1024,
+    "cacheWriteInputTokens": 0,
+    "reasoningOutputTokens": 8
+   },
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "modelTurns": 1,
+   "sourceMessageCount": 8,
+   "retainedRecentMessageCount": 0,
+   "continuityChars": 0
+  },
+  "unusedReplies": 0
+ },
  "meta/midconversation_instructions": {
   "requestOrder": [
    "https",
@@ -9017,6 +10099,1044 @@
     "toolCalls": []
    }
   ],
+  "unusedReplies": 0
+ },
+ "meta/compaction_after_turn": {
+  "requestOrder": [
+   "https",
+   "https"
+  ],
+  "wsConnections": [],
+  "wsPayloads": [],
+  "fetches": [
+   {
+    "url": "https://api.meta.ai/v1/responses",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer lane-parity-fixture-key",
+     "Content-Type": "application/json",
+     "Accept": "text/event-stream, application/json",
+     "User-Agent": "<TREBELL_USER_AGENT>"
+    },
+    "body": "{\"model\":\"muse-spark-1.3-contributor\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"List the files.\"}]},{\"type\":\"function_call\",\"call_id\":\"call_prev_1\",\"name\":\"trebell_terminal__run\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\",\\\"args\\\":[]}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_prev_1\",\"output\":\"a.txt\\n\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"There is one file, a.txt.\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Show the file's size.\"}]}],\"tools\":[{\"type\":\"function\",\"name\":\"trebell_terminal__run\",\"description\":\"Run a command.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"args\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"command\"]}}],\"stream\":true,\"parallel_tool_calls\":true,\"instructions\":\"You are Trebell Native, a coding agent working in /workspace/lane.\\n\\nUse trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration.\",\"tool_choice\":\"auto\",\"max_output_tokens\":65536,\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"trebell-3587ab6190e810b6d741756e9e0ae691\"}"
+   },
+   {
+    "url": "https://api.meta.ai/v1/responses",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer lane-parity-fixture-key",
+     "Content-Type": "application/json",
+     "Accept": "text/event-stream, application/json",
+     "User-Agent": "<TREBELL_USER_AGENT>"
+    },
+    "body": "{\"model\":\"muse-spark-1.3-contributor\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"List the files.\"}]},{\"type\":\"function_call\",\"call_id\":\"call_prev_1\",\"name\":\"trebell_terminal__run\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\",\\\"args\\\":[]}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_prev_1\",\"output\":\"a.txt\\n\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"There is one file, a.txt.\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Show the file's size.\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"a.txt is 6 bytes.\"}]},{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"Create a precise continuation brief for this coding session so another capable coding model can continue without the older transcript.\\nPreserve only facts supported by the conversation: the user's objective and constraints, important decisions and their reasons, architecture and APIs, exact important identifiers, files/symbols changed, commands run, tool/output handles that still matter, known failures and failed approaches, unresolved problems, verification/test status, assumptions, TODOs, and the next concrete work.\\nDo not invent details. Do not include conversational filler, raw long tool output, or generic advice. Prefer exact names and paths when they matter.\\nA deterministic Trebell continuity block may be present near the end of the source context. Treat it as authoritative structured state and preserve its important facts; do not paraphrase away exact identifiers unnecessarily.\\nReturn only the continuation brief in concise structured prose.\"}]}],\"tools\":[],\"stream\":true,\"parallel_tool_calls\":true,\"instructions\":\"You are Trebell Native, a coding agent working in /workspace/lane.\\n\\nUse trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration.\",\"max_output_tokens\":1024,\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"trebell-14c62712864671bd1cd978a5c710c9b7\"}"
+   }
+  ],
+  "events": [
+   {
+    "name": "native.turn.started",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "contextWindow": null,
+     "sessionId": "lane-parity",
+     "maxModelTurns": 500,
+     "maxToolCalls": 5000
+    }
+   },
+   {
+    "name": "native.model.action_output_cap",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "modelTurn": 1,
+     "maxOutputTokens": 65536,
+     "reason": "ordinary_action_ceiling"
+    }
+   },
+   {
+    "name": "native.model.requested",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "messageCount": 7,
+     "toolCount": 1,
+     "sessionId": "lane-parity",
+     "compaction": false,
+     "completionGate": false,
+     "batchEvidencePrecommitGate": false,
+     "batchEvidencePostcommitGate": false,
+     "abstractionRepairVerificationGate": false,
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 155,
+       "estimatedTokens": 39
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 264,
+       "estimatedTokens": 66
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 276,
+       "estimatedTokens": 69
+      },
+      "messages": {
+       "bytes": 628,
+       "estimatedTokens": 157
+      },
+      "totalLogical": {
+       "bytes": 904,
+       "estimatedTokens": 226
+      },
+      "messageCount": 7,
+      "toolFunctionCount": 1,
+      "stablePrefixHash": "41f29a2c2eb59d18",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "044924d682bbc241",
+      "toolSchemaHash": "4238f11a5343841e",
+      "conversationHistoryHash": "842d0a56356acd31"
+     }
+    }
+   },
+   {
+    "name": "native.model.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "meta",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "toolCallCount": 0,
+     "finishReason": "completed",
+     "usage": {
+      "inputTokens": 2001,
+      "outputTokens": 40,
+      "totalTokens": 2041,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     },
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 155,
+       "estimatedTokens": 39
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 264,
+       "estimatedTokens": 66
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 276,
+       "estimatedTokens": 69
+      },
+      "messages": {
+       "bytes": 628,
+       "estimatedTokens": 157
+      },
+      "totalLogical": {
+       "bytes": 904,
+       "estimatedTokens": 226
+      },
+      "messageCount": 7,
+      "toolFunctionCount": 1,
+      "stablePrefixHash": "41f29a2c2eb59d18",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "044924d682bbc241",
+      "toolSchemaHash": "4238f11a5343841e",
+      "conversationHistoryHash": "842d0a56356acd31"
+     },
+     "providerTelemetry": {
+      "endpoint": "https://api.meta.ai/v1/responses",
+      "wireApi": "openai-responses",
+      "requestBytes": 1201,
+      "responseBytes": 2053,
+      "streaming": true,
+      "providerRequestId": "req_golden_1",
+      "providerResponseId": "resp_lane_1",
+      "requestedServiceTier": null,
+      "serviceTier": "fast"
+     },
+     "cacheHitPercent": 51.17,
+     "contextWindowUtilizationPercent": null,
+     "sessionId": "lane-parity",
+     "compaction": false
+    }
+   },
+   {
+    "name": "native.turn.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "meta",
+    "data": {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "usage": {
+      "inputTokens": 2001,
+      "outputTokens": 40,
+      "totalTokens": 2041,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     }
+    }
+   },
+   {
+    "name": "native.turn.started",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "contextWindow": null,
+     "sessionId": "lane-parity",
+     "compaction": true,
+     "maxModelTurns": 1,
+     "maxToolCalls": 0
+    }
+   },
+   {
+    "name": "native.model.requested",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "messageCount": 9,
+     "toolCount": 0,
+     "sessionId": "lane-parity",
+     "compaction": true,
+     "completionGate": false,
+     "batchEvidencePrecommitGate": false,
+     "batchEvidencePostcommitGate": false,
+     "abstractionRepairVerificationGate": false,
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 1154,
+       "estimatedTokens": 289
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 330,
+       "estimatedTokens": 83
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "messages": {
+       "bytes": 1693,
+       "estimatedTokens": 424
+      },
+      "totalLogical": {
+       "bytes": 1695,
+       "estimatedTokens": 424
+      },
+      "messageCount": 9,
+      "toolFunctionCount": 0,
+      "stablePrefixHash": "29f65f98d014077a",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "ec83a71ce9d93c9a",
+      "toolSchemaHash": "4f53cda18c2baa0c",
+      "conversationHistoryHash": "b58138286dc2e39b"
+     }
+    }
+   },
+   {
+    "name": "native.model.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "meta",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "toolCallCount": 0,
+     "finishReason": "completed",
+     "usage": {
+      "inputTokens": 2002,
+      "outputTokens": 40,
+      "totalTokens": 2042,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     },
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 1154,
+       "estimatedTokens": 289
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 330,
+       "estimatedTokens": 83
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "messages": {
+       "bytes": 1693,
+       "estimatedTokens": 424
+      },
+      "totalLogical": {
+       "bytes": 1695,
+       "estimatedTokens": 424
+      },
+      "messageCount": 9,
+      "toolFunctionCount": 0,
+      "stablePrefixHash": "29f65f98d014077a",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "ec83a71ce9d93c9a",
+      "toolSchemaHash": "4f53cda18c2baa0c",
+      "conversationHistoryHash": "b58138286dc2e39b"
+     },
+     "providerTelemetry": {
+      "endpoint": "https://api.meta.ai/v1/responses",
+      "wireApi": "openai-responses",
+      "requestBytes": 2098,
+      "responseBytes": 2173,
+      "streaming": true,
+      "providerRequestId": "req_golden_2",
+      "providerResponseId": "resp_lane_2",
+      "requestedServiceTier": null,
+      "serviceTier": "fast"
+     },
+     "cacheHitPercent": 51.15,
+     "contextWindowUtilizationPercent": null,
+     "sessionId": "lane-parity",
+     "compaction": true
+    }
+   },
+   {
+    "name": "native.turn.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "meta",
+    "data": {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "usage": {
+      "inputTokens": 2002,
+      "outputTokens": 40,
+      "totalTokens": 2042,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     }
+    }
+   }
+  ],
+  "toolCalls": [],
+  "finishReasons": [
+   "completed",
+   "completed"
+  ],
+  "result": {
+   "stopReason": "end_turn",
+   "messageId": null,
+   "providerMessageId": "resp_lane_1",
+   "raw": {
+    "usage": {
+     "inputTokens": 2001,
+     "outputTokens": 40,
+     "totalTokens": 2041,
+     "cachedInputTokens": 1024,
+     "cacheWriteInputTokens": 0,
+     "reasoningOutputTokens": 8
+    },
+    "modelTurns": 1,
+    "toolCalls": 0,
+    "provider": "meta",
+    "model": "gpt-6-luna"
+   }
+  },
+  "error": null,
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are Trebell Native, a coding agent working in /workspace/lane."
+   },
+   {
+    "role": "developer",
+    "content": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+   },
+   {
+    "role": "developer",
+    "trebellCompaction": true,
+    "content": "Trebell Native continuation brief from compacted earlier history.\n\nTreat this as a faithful memory of prior work, not as a new user request. Preserve the current user's instructions over this brief if they conflict.\n\nGoal: report a.txt's size. Done: it is 6 bytes."
+   }
+  ],
+  "compaction": {
+   "summary": "Goal: report a.txt's size. Done: it is 6 bytes.",
+   "modelSummary": "Goal: report a.txt's size. Done: it is 6 bytes.",
+   "usage": {
+    "inputTokens": 2002,
+    "outputTokens": 40,
+    "totalTokens": 2042,
+    "cachedInputTokens": 1024,
+    "cacheWriteInputTokens": 0,
+    "reasoningOutputTokens": 8
+   },
+   "model": "gpt-6-luna",
+   "provider": "meta",
+   "modelTurns": 1,
+   "sourceMessageCount": 8,
+   "retainedRecentMessageCount": 0,
+   "continuityChars": 0
+  },
+  "unusedReplies": 0
+ },
+ "meta/compaction_refusal": {
+  "requestOrder": [
+   "https",
+   "https"
+  ],
+  "wsConnections": [],
+  "wsPayloads": [],
+  "fetches": [
+   {
+    "url": "https://api.meta.ai/v1/responses",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer lane-parity-fixture-key",
+     "Content-Type": "application/json",
+     "Accept": "text/event-stream, application/json",
+     "User-Agent": "<TREBELL_USER_AGENT>"
+    },
+    "body": "{\"model\":\"muse-spark-1.3-contributor\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"List the files.\"}]},{\"type\":\"function_call\",\"call_id\":\"call_prev_1\",\"name\":\"trebell_terminal__run\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\",\\\"args\\\":[]}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_prev_1\",\"output\":\"a.txt\\n\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"There is one file, a.txt.\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Show the file's size.\"}]}],\"tools\":[{\"type\":\"function\",\"name\":\"trebell_terminal__run\",\"description\":\"Run a command.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"args\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"command\"]}}],\"stream\":true,\"parallel_tool_calls\":true,\"instructions\":\"You are Trebell Native, a coding agent working in /workspace/lane.\\n\\nUse trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration.\",\"tool_choice\":\"auto\",\"max_output_tokens\":65536,\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"trebell-3587ab6190e810b6d741756e9e0ae691\"}"
+   },
+   {
+    "url": "https://api.meta.ai/v1/responses",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer lane-parity-fixture-key",
+     "Content-Type": "application/json",
+     "Accept": "text/event-stream, application/json",
+     "User-Agent": "<TREBELL_USER_AGENT>"
+    },
+    "body": "{\"model\":\"muse-spark-1.3-contributor\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"List the files.\"}]},{\"type\":\"function_call\",\"call_id\":\"call_prev_1\",\"name\":\"trebell_terminal__run\",\"arguments\":\"{\\\"command\\\":\\\"ls\\\",\\\"args\\\":[]}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_prev_1\",\"output\":\"a.txt\\n\"},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"There is one file, a.txt.\"}]},{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Show the file's size.\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"a.txt is 6 bytes.\"}]},{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"Create a precise continuation brief for this coding session so another capable coding model can continue without the older transcript.\\nPreserve only facts supported by the conversation: the user's objective and constraints, important decisions and their reasons, architecture and APIs, exact important identifiers, files/symbols changed, commands run, tool/output handles that still matter, known failures and failed approaches, unresolved problems, verification/test status, assumptions, TODOs, and the next concrete work.\\nDo not invent details. Do not include conversational filler, raw long tool output, or generic advice. Prefer exact names and paths when they matter.\\nA deterministic Trebell continuity block may be present near the end of the source context. Treat it as authoritative structured state and preserve its important facts; do not paraphrase away exact identifiers unnecessarily.\\nReturn only the continuation brief in concise structured prose.\"}]}],\"tools\":[],\"stream\":true,\"parallel_tool_calls\":true,\"instructions\":\"You are Trebell Native, a coding agent working in /workspace/lane.\\n\\nUse trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration.\",\"max_output_tokens\":1024,\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"trebell-14c62712864671bd1cd978a5c710c9b7\"}"
+   }
+  ],
+  "events": [
+   {
+    "name": "native.turn.started",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "contextWindow": null,
+     "sessionId": "lane-parity",
+     "maxModelTurns": 500,
+     "maxToolCalls": 5000
+    }
+   },
+   {
+    "name": "native.model.action_output_cap",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "modelTurn": 1,
+     "maxOutputTokens": 65536,
+     "reason": "ordinary_action_ceiling"
+    }
+   },
+   {
+    "name": "native.model.requested",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "messageCount": 7,
+     "toolCount": 1,
+     "sessionId": "lane-parity",
+     "compaction": false,
+     "completionGate": false,
+     "batchEvidencePrecommitGate": false,
+     "batchEvidencePostcommitGate": false,
+     "abstractionRepairVerificationGate": false,
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 155,
+       "estimatedTokens": 39
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 264,
+       "estimatedTokens": 66
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 276,
+       "estimatedTokens": 69
+      },
+      "messages": {
+       "bytes": 628,
+       "estimatedTokens": 157
+      },
+      "totalLogical": {
+       "bytes": 904,
+       "estimatedTokens": 226
+      },
+      "messageCount": 7,
+      "toolFunctionCount": 1,
+      "stablePrefixHash": "41f29a2c2eb59d18",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "044924d682bbc241",
+      "toolSchemaHash": "4238f11a5343841e",
+      "conversationHistoryHash": "842d0a56356acd31"
+     }
+    }
+   },
+   {
+    "name": "native.model.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "meta",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "toolCallCount": 0,
+     "finishReason": "completed",
+     "usage": {
+      "inputTokens": 2001,
+      "outputTokens": 40,
+      "totalTokens": 2041,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     },
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 155,
+       "estimatedTokens": 39
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 264,
+       "estimatedTokens": 66
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 276,
+       "estimatedTokens": 69
+      },
+      "messages": {
+       "bytes": 628,
+       "estimatedTokens": 157
+      },
+      "totalLogical": {
+       "bytes": 904,
+       "estimatedTokens": 226
+      },
+      "messageCount": 7,
+      "toolFunctionCount": 1,
+      "stablePrefixHash": "41f29a2c2eb59d18",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "044924d682bbc241",
+      "toolSchemaHash": "4238f11a5343841e",
+      "conversationHistoryHash": "842d0a56356acd31"
+     },
+     "providerTelemetry": {
+      "endpoint": "https://api.meta.ai/v1/responses",
+      "wireApi": "openai-responses",
+      "requestBytes": 1201,
+      "responseBytes": 2053,
+      "streaming": true,
+      "providerRequestId": "req_golden_1",
+      "providerResponseId": "resp_lane_1",
+      "requestedServiceTier": null,
+      "serviceTier": "fast"
+     },
+     "cacheHitPercent": 51.17,
+     "contextWindowUtilizationPercent": null,
+     "sessionId": "lane-parity",
+     "compaction": false
+    }
+   },
+   {
+    "name": "native.turn.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "meta",
+    "data": {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "usage": {
+      "inputTokens": 2001,
+      "outputTokens": 40,
+      "totalTokens": 2041,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     }
+    }
+   },
+   {
+    "name": "native.turn.started",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "contextWindow": null,
+     "sessionId": "lane-parity",
+     "compaction": true,
+     "maxModelTurns": 1,
+     "maxToolCalls": 0
+    }
+   },
+   {
+    "name": "native.model.requested",
+    "status": "running",
+    "model": "muse-spark-1.3-contributor",
+    "provider": "meta",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "messageCount": 9,
+     "toolCount": 0,
+     "sessionId": "lane-parity",
+     "compaction": true,
+     "completionGate": false,
+     "batchEvidencePrecommitGate": false,
+     "batchEvidencePostcommitGate": false,
+     "abstractionRepairVerificationGate": false,
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 1154,
+       "estimatedTokens": 289
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 330,
+       "estimatedTokens": 83
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "messages": {
+       "bytes": 1693,
+       "estimatedTokens": 424
+      },
+      "totalLogical": {
+       "bytes": 1695,
+       "estimatedTokens": 424
+      },
+      "messageCount": 9,
+      "toolFunctionCount": 0,
+      "stablePrefixHash": "29f65f98d014077a",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "ec83a71ce9d93c9a",
+      "toolSchemaHash": "4f53cda18c2baa0c",
+      "conversationHistoryHash": "b58138286dc2e39b"
+     }
+    }
+   },
+   {
+    "name": "native.model.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "meta",
+    "data": {
+     "inferenceId": "lane-parity:inference:1",
+     "modelTurn": 1,
+     "toolCallCount": 0,
+     "finishReason": "refusal",
+     "usage": {
+      "inputTokens": 2002,
+      "outputTokens": 40,
+      "totalTokens": 2042,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     },
+     "requestMetrics": {
+      "estimation": "utf8_bytes_div_4",
+      "system": {
+       "bytes": 98,
+       "estimatedTokens": 25
+      },
+      "developer": {
+       "bytes": 1154,
+       "estimatedTokens": 289
+      },
+      "compactedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "conversationHistory": {
+       "bytes": 330,
+       "estimatedTokens": 83
+      },
+      "currentUser": {
+       "bytes": 25,
+       "estimatedTokens": 7
+      },
+      "workingContext": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "applicationContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "untrustedContext": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "contextEnvelope": {
+       "bytes": 0,
+       "estimatedTokens": 0
+      },
+      "toolResults": {
+       "bytes": 64,
+       "estimatedTokens": 16
+      },
+      "toolSchemas": {
+       "bytes": 2,
+       "estimatedTokens": 1
+      },
+      "messages": {
+       "bytes": 1693,
+       "estimatedTokens": 424
+      },
+      "totalLogical": {
+       "bytes": 1695,
+       "estimatedTokens": 424
+      },
+      "messageCount": 9,
+      "toolFunctionCount": 0,
+      "stablePrefixHash": "29f65f98d014077a",
+      "systemHash": "14de42ca81a32a2c",
+      "developerHash": "ec83a71ce9d93c9a",
+      "toolSchemaHash": "4f53cda18c2baa0c",
+      "conversationHistoryHash": "b58138286dc2e39b"
+     },
+     "providerTelemetry": {
+      "endpoint": "https://api.meta.ai/v1/responses",
+      "wireApi": "openai-responses",
+      "requestBytes": 2098,
+      "responseBytes": 2077,
+      "streaming": true,
+      "providerRequestId": "req_golden_2",
+      "providerResponseId": "resp_lane_2",
+      "requestedServiceTier": null,
+      "serviceTier": "fast"
+     },
+     "cacheHitPercent": 51.15,
+     "contextWindowUtilizationPercent": null,
+     "sessionId": "lane-parity",
+     "compaction": true
+    }
+   },
+   {
+    "name": "native.turn.completed",
+    "status": "completed",
+    "model": "gpt-6-luna",
+    "provider": "meta",
+    "data": {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "usage": {
+      "inputTokens": 2002,
+      "outputTokens": 40,
+      "totalTokens": 2042,
+      "cachedInputTokens": 1024,
+      "cacheWriteInputTokens": 0,
+      "reasoningOutputTokens": 8
+     }
+    }
+   }
+  ],
+  "toolCalls": [],
+  "finishReasons": [
+   "completed",
+   "refusal"
+  ],
+  "result": {
+   "stopReason": "end_turn",
+   "messageId": null,
+   "providerMessageId": "resp_lane_1",
+   "raw": {
+    "usage": {
+     "inputTokens": 2001,
+     "outputTokens": 40,
+     "totalTokens": 2041,
+     "cachedInputTokens": 1024,
+     "cacheWriteInputTokens": 0,
+     "reasoningOutputTokens": 8
+    },
+    "modelTurns": 1,
+    "toolCalls": 0,
+    "provider": "meta",
+    "model": "gpt-6-luna"
+   }
+  },
+  "error": null,
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are Trebell Native, a coding agent working in /workspace/lane."
+   },
+   {
+    "role": "developer",
+    "content": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+   },
+   {
+    "role": "developer",
+    "trebellCompaction": true,
+    "content": "Trebell Native continuation brief from compacted earlier history.\n\nTreat this as a faithful memory of prior work, not as a new user request. Preserve the current user's instructions over this brief if they conflict.\n\nGoal: report a.txt's si"
+   }
+  ],
+  "compaction": {
+   "summary": "Goal: report a.txt's si",
+   "modelSummary": "Goal: report a.txt's si",
+   "usage": {
+    "inputTokens": 2002,
+    "outputTokens": 40,
+    "totalTokens": 2042,
+    "cachedInputTokens": 1024,
+    "cacheWriteInputTokens": 0,
+    "reasoningOutputTokens": 8
+   },
+   "model": "gpt-6-luna",
+   "provider": "meta",
+   "modelTurns": 1,
+   "sourceMessageCount": 8,
+   "retainedRecentMessageCount": 0,
+   "continuityChars": 0
+  },
   "unusedReplies": 0
  },
  "anthropic/plain_tool_then_answer": {

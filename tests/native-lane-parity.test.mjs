@@ -47,6 +47,10 @@ for(const lane of ["openai","meta"]){
       if(name==="refusal_finish_on_tool_call"||name==="content_filter_on_tool_call")assert.equal(record.toolCalls.length,1,"the call runs, as in 2.1.6");
       if(name==="refusal_finish_empty"||name==="content_filter_empty"||name==="responses_refusal_part")assert.ok(eventNames(record).includes("native.model.empty_completion"),"read as an empty answer, as in 2.1.6");
       if(name==="refusal_finish_on_text")assert.equal(record.messages.at(-1).content,"I can explain part of it");
+      // The compaction's loop call takes the lane's options too: its brief is kept whatever its finish reason, as in 2.1.6.
+      if(name==="compaction_after_turn")assert.equal(record.compaction.modelSummary,"Goal: report a.txt's size. Done: it is 6 bytes.");
+      if(name==="compaction_refusal")assert.equal(record.compaction.modelSummary,"Goal: report a.txt's si","a brief whose finish reason is refusal is kept, as in 2.1.6");
+      if(LANE_SCENARIOS[name].compact)assert.equal(record.requestOrder.length,2,"the turn's request, then the compaction's");
       if(name==="midconversation_instructions"){
         // The instructions stay developer messages at their place in the input, as 2.1.6 sent them.
         const requests=wire(record,lane),developer=requests.flatMap(body=>body.input).filter(item=>item?.role==="developer").map(item=>item.content[0].text);
