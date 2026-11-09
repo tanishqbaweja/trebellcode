@@ -425,7 +425,11 @@ function mapStopReason(reason){
 // model reports (output_tokens_details.thinking_tokens, which its output tokens include) is its reasoning. usage.speed, which fast
 // mode's responses carry ("fast", or "standard" for a request that ran at standard speed), stays with it.
 // This is the one place a reply's thinking tokens are counted (completion_tokens_details.reasoning_tokens, which provider-turn reads as
-// reasoningOutputTokens): output tokens and their price are unchanged, and a reply without the field records none, no estimate made.
+// reasoningOutputTokens), so a cost report can split thinking from visible output (claude-api skill, shared/cost-optimization.md, "Two
+// fields sharpen it"). Thinking is output, limited by max_tokens together with the reply's text (shared/model-migration.md: Migrating to
+// Claude Opus 5.5, breaking change 1, step 3; "max_tokens is a hard limit on total output (thinking + response text)" under Claude
+// Sonnet 5), so the count is a part of output_tokens, never added to them: output tokens and their price are unchanged. A reply without
+// the field records none: no estimate is made, as under the default display the thinking text is empty and the signature is opaque.
 function chatUsage({input=0,cacheRead=0,cacheWrite=0,output=0,thinking=null,speed=null}={}){
   const prompt=input+cacheRead+cacheWrite;
   return {prompt_tokens:prompt,completion_tokens:output,total_tokens:prompt+output,prompt_tokens_details:{cached_tokens:cacheRead,cache_write_tokens:cacheWrite},...(thinking==null?{}:{completion_tokens_details:{reasoning_tokens:thinking}}),...(speed?{speed}:{})};

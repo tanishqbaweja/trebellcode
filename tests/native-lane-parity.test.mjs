@@ -165,7 +165,7 @@ test("provider-anthropic: a compaction's brief and the messages it keeps go with
   assert.equal(thinkingBlocks(after[1]).length,2,"kept before the compaction");
   assert.equal(after[2].tools,undefined,"the brief offers no tools");
   assert.equal(thinkingBlocks(after[2]).length,0,"so the replies it carries go without their thinking");
-  assert.equal(thinkingBlocks(after[3]).length,0,"and the kept messages after the summary too");
+  assert.equal(thinkingBlocks(after[3]).length,0,"and the kept messages after the summary too (here the brief, which joins the leading system text, already keeps their thinking out; tests/native-anthropic-thinking.test.mjs checks the compaction's own strip)");
   assert.ok(after[3].messages.some(message=>message.role==="assistant"&&message.content.some(block=>block.type==="tool_use"&&block.id==="call_size_2")),"the kept tool call stays, without its thinking");
   for(const body of after)assert.equal(body.messages.at(-1).role,"user");
 });
