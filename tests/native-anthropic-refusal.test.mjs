@@ -163,8 +163,11 @@ test("an Anthropic session gives its loop the lane's refusal handling, and a sto
   const result=await session.prompt("Check the build.");
   assert.equal(result.stopReason,"end_turn");assert.equal(session.messages.at(-1).content,"Done.");assert.deepEqual(ran,[]);
   assert.match(noteText(bodies[1])[0],NOTE);
-  // The compaction request is one model turn: a stopped brief ends it with the refusal status, never a cut-off brief.
-  await assert.rejects(session.compact({maxOutputTokens:1024}),error=>error.code==="native_provider_refusal");
+  // The compaction request is one model turn: a stopped brief ends it with the refusal status, never a cut-off brief, and its words
+  // say the conversation was not compacted (there is no turn of the person's to end).
+  const kept=session.messages;
+  await assert.rejects(session.compact({maxOutputTokens:1024}),error=>error.code==="native_provider_refusal"&&error.message==="The model provider declined to answer: it stopped the model's response before it ended, so Trebell kept the conversation as it was and did not compact it. Trying again, or choosing another model, may help.");
+  assert.equal(session.messages,kept,"the conversation is kept as it was");
   assert.equal(bodies.length,3);
   await session.close();
 }));
