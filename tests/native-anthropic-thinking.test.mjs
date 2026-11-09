@@ -9,7 +9,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runNativeAgentTurn } from "../src/native-agent-loop.mjs";
 import { nativeProviderLoopOptions } from "../src/native-configuration.mjs";
-import { NATIVE_ANTHROPIC_CONTENT } from "../src/provider-turn.mjs";
+import { keepAnthropicContent, NATIVE_ANTHROPIC_CONTENT } from "../src/provider-turn.mjs";
+import { NativeAgentSession } from "../src/native-agent-session.mjs";
 import { anthropicManager, assertEndsWithUser, message, runCall, SYSTEM, sse, TOOLS, usage, withRoot } from "./fixtures/anthropic-recorded-turns.mjs";
 
 const LANE=nativeProviderLoopOptions("anthropic");
@@ -92,3 +93,24 @@ test("off the Anthropic lane's option (as for every other lane), the loop keeps 
   assert.deepEqual(bodies.map(signatures),[[],[]]);
   assert.equal(result.messages[2][NATIVE_ANTHROPIC_CONTENT],undefined);
 }));
+
+// The compaction's own strip, apart from the binding: the brief goes into the leading system text, which alone keeps the kept replies'
+// thinking out of the next request, so this checks the messages the session holds after the compaction (shared/model-migration.md,
+// Migrating to Claude Fable 5.1 from Claude Fable 5, breaking change 3: keep-tail compaction strips the retained turns' thinking).
+test("a compaction keeps its recent messages without their kept thinking, for good, and leaves their text",async()=>{
+  const reply=text=>keepAnthropicContent({role:"assistant",content:text,toolCalls:[]},{anthropicContent:[thinking(9),{type:"text",text}],anthropicBinding:"b".repeat(64)});
+  const recent=[{role:"user",content:"Second question."},reply("Second answer.")];
+  const session=new NativeAgentSession({
+    provider:"anthropic",model:"claude-opus-5-5",initialMessages:[{role:"system",content:SYSTEM},{role:"user",content:"First question."},reply("First answer."),...recent],
+    providerTurn:async()=>({id:"brief",provider:"anthropic",model:"claude-opus-5-5",text:"Goal: answer. Done: both answered.",toolCalls:[],finishReason:"stop",status:"completed",usage:{inputTokens:20,outputTokens:5,totalTokens:25}}),
+    executeTool:async()=>"",
+  });
+  await session.start({model:"claude-opus-5-5"});
+  const result=await session.compact({recentMessages:recent});
+  assert.equal(result.retainedRecentMessageCount,2);
+  const kept=session.messages.slice(-2);
+  assert.deepEqual(JSON.parse(JSON.stringify(kept)),JSON.parse(JSON.stringify(recent)));
+  assert.equal(kept[1][NATIVE_ANTHROPIC_CONTENT],undefined,"the kept reply goes without its thinking");
+  assert.equal(kept[1].content,"Second answer.");
+  await session.close();
+});
