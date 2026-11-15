@@ -138,8 +138,9 @@ test("the Profiles list under the active Claude Code offers no Sign in for a pro
     await expect(said(slow).locator("code.run-command"),"the command it ran reads as code").toHaveText("claude --version");
     await expect(action(slow)).toHaveText("Use");
     await expect(signIn(slow)).toHaveCount(0);
-    // One whose `claude auth status` says it is signed out is offered Sign in, as before.
-    await expect(said(signedOut)).toHaveText("Claude Code has no account signed in. Run claude auth login, then try again.");
+    // One whose `claude auth status` says it is signed out is offered Sign in, as before. Its line names how it signs in and that it
+    // is not ready, then why, as each profile's row does.
+    await expect(said(signedOut)).toHaveText("Sign in · not ready: Claude Code has no account signed in. Run claude auth login, then try again.");
     await expect(said(signedOut).locator("code.run-command"),"the command it names reads as code").toHaveText("claude auth login");
     await expect(signIn(signedOut)).toBeVisible();
     await expect(signIn(signedOut)).toBeEnabled();
