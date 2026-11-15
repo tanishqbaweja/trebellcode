@@ -1,9 +1,11 @@
 // Native's provider lanes (src/native-configuration.mjs: one per provider company) run through the one call site the app and the
 // benchmark runner share (NativeAgentSession with the shared provider turn, src/native-provider-turn.mjs) over the real ProviderManager,
 // with only the socket and fetch underneath scripted, so every byte a lane sends and everything its loop decides can be compared with
-// what 2.1.6 (d335628d) sent and decided: tests/fixtures/native-lane-parity.json holds that record, written by running this file
-// against 2.1.6's tree (node tests/fixtures/native-lane-recorder.mjs <out.json>), and tests/native-lane-parity.test.mjs compares.
-// The scenarios use only what 2.1.6 has, so the same file records both.
+// what the tree before the Anthropic lane's fixes sent and decided: tests/fixtures/native-lane-parity.json holds that record, written
+// by running this file against the tree of 2.1.6 (d335628d) with land-216's 86 commits picked onto it (ca610841 on branch land-217,
+// node tests/fixtures/native-lane-recorder.mjs <out.json>), and tests/native-lane-parity.test.mjs compares. Its OpenAI and Meta
+// scenarios are byte for byte what 2.1.6's own tree records: land-216 changed nothing they send or decide. The scenarios use only what
+// that tree has, so the same file records both.
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
