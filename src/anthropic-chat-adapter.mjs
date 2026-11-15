@@ -9,14 +9,16 @@ export const ANTHROPIC_THINKING_BINDING=Symbol.for("trebell.anthropic.thinking-b
 // ceiling (ACTION_TURN_MAX_OUTPUT_TOKENS in src/native-agent-loop.mjs), or the model's own output limit where that is lower. Anthropic
 // requires max_tokens, and thinking counts toward it (claude-api skill, shared/model-migration.md, Migrating to Claude Opus 5.5,
 // breaking change 1, step 3), so the 8,192 that 2.1.6 fell back to cut Claude Opus 5.5's thinking short. Every request in Anthropic's
-// format that names no cap asks for it (chatToAnthropic), the Anthropic API's and a relay's alike. The documented limits are
-// shared/models.md's Max Output column: 128K for every current model but Claude Haiku 4.5's 64K. listedLimit is the model's own limit
-// from Anthropic's model list (its max_tokens, which the provider manager keeps when it reads the list); the lower of the two counts. A
-// model neither names gets the action ceiling too, never 8,192.
+// format that names no cap asks for it (chatToAnthropic), the Anthropic API's and a relay's alike. The documented limits are the
+// Output limits table of the docs' thinking page (platform.claude.com/docs/en/build-with-claude/thinking, read 2026-11-15) and
+// shared/models.md's Max Output column: 128K for every current model and Claude Mythos Preview, 64K for Claude Haiku 4.5 and for the
+// older Claude Opus 4.5 and Sonnet 4.5. listedLimit is the model's own limit from Anthropic's model list (its max_tokens, which the
+// provider manager keeps when it reads the list); the lower of the two counts. A model neither names gets the action ceiling too,
+// never 8,192.
 export const ANTHROPIC_ACTION_OUTPUT_TOKENS=65_536;
 const ANTHROPIC_DOCUMENTED_OUTPUT_LIMITS=new Map([
-  ...["claude-fable-5-2","claude-mythos-5-2","claude-fable-5-1","claude-mythos-5-1","claude-fable-5","claude-mythos-5","claude-opus-5-5","claude-opus-5","claude-opus-4-8","claude-opus-4-7","claude-opus-4-6","claude-sonnet-5-5","claude-sonnet-5","claude-sonnet-4-6","claude-haiku-5-5"].map(model=>[model,128_000]),
-  ["claude-haiku-4-5",64_000],["claude-haiku-4-5-20251001",64_000],
+  ...["claude-fable-5-2","claude-mythos-5-2","claude-fable-5-1","claude-mythos-5-1","claude-fable-5","claude-mythos-5","claude-mythos-preview","claude-opus-5-5","claude-opus-5","claude-opus-4-8","claude-opus-4-7","claude-opus-4-6","claude-sonnet-5-5","claude-sonnet-5","claude-sonnet-4-6","claude-haiku-5-5"].map(model=>[model,128_000]),
+  ...["claude-haiku-4-5","claude-haiku-4-5-20251001","claude-opus-4-5","claude-opus-4-5-20251101","claude-sonnet-4-5","claude-sonnet-4-5-20250929"].map(model=>[model,64_000]),
 ]);
 export function anthropicTurnOutputCap(model,listedLimit=null){
   const listed=Math.trunc(Number(listedLimit));

@@ -430,6 +430,11 @@ test("a kept reply that no longer matches the message Native holds goes back as 
 test("a Native turn to Anthropic that names no output cap asks for the turn cap, or the model's own lower limit, not 8,192",()=>{
   assert.equal(anthropicTurnOutputCap("claude-opus-5-5"),65536);
   assert.equal(anthropicTurnOutputCap("claude-haiku-4-5"),64000);
+  // Claude Opus 4.5 and Sonnet 4.5 write at most 64K too, and Claude Mythos Preview 128K (the docs' Output limits table): before
+  // Anthropic's model list is read, a turn that names no cap asks those two for 64,000, as they refuse a request for 65,536.
+  for(const model of ["claude-opus-4-5","claude-opus-4-5-20251101","claude-sonnet-4-5","claude-sonnet-4-5-20250929"])assert.equal(anthropicTurnOutputCap(model),64000,model);
+  assert.equal(anthropicTurnOutputCap("claude-mythos-preview"),65536);
+  assert.equal(providerTurnAnthropicScaffold({model:"claude-sonnet-4-5-20250929",messages:[]}).max_tokens,64000);
   // A model the documentation does not list gets the action ceiling too, never 8,192; its own limit from Anthropic's model list counts
   // where lower, and the lower of the two limits where both name one.
   assert.equal(anthropicTurnOutputCap("claude-some-future-model"),65536);
