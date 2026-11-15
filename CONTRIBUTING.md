@@ -32,7 +32,7 @@ For anything bigger than a small fix, open an issue first and agree on the appro
 Trebell Code is released for Windows x64, and that is where it is developed and tested. You need:
 
 - Windows 10 or 11 (x64);
-- [Node.js](https://nodejs.org/) 22 or newer, as `engines` in `package.json` says (the maintainer and CI use Node.js 24), with the npm that comes with it;
+- [Node.js](https://nodejs.org/) 22.12 or newer, with the npm that comes with it (the maintainer and CI use Node.js 24). Electron and the `npx --no install-electron` step below need 22.12; `engines` in `package.json` says 22, which is enough for the command line alone;
 - [Git for Windows](https://git-scm.com/download/win).
 
 Then, in PowerShell or any terminal:

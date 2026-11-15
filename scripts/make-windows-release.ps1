@@ -194,12 +194,17 @@ function Invoke-WindowsInstallerBuild([string]$ElectronDist) {
   }
 }
 
-Require-Command "node" "Install Node.js 22 or newer."
-Require-Command "npm" "Install Node.js 22 or newer."
+Require-Command "node" "Install Node.js 22.12 or newer."
+Require-Command "npm" "Install Node.js 22.12 or newer."
 
-$NodeMajor = [int]((node -p "process.versions.node.split('.')[0]").Trim())
-if ($NodeMajor -lt 22) {
-  throw "Trebell Code requires Node.js 22+. Found $(node --version)."
+# Electron 45 and the @electron/get 5 that npx --no install-electron runs declare engines >= 22.12.0 (@electron/get is an ES module
+# only), so the whole version is checked, not the major alone.
+$NodeVersion = (node -p "process.versions.node").Trim()
+$NodeParts = $NodeVersion.Split(".")
+$NodeMajor = [int]$NodeParts[0]
+$NodeMinor = [int]$NodeParts[1]
+if ($NodeMajor -lt 22 -or ($NodeMajor -eq 22 -and $NodeMinor -lt 12)) {
+  throw "Building Trebell Code requires Node.js 22.12 or newer. Found $(node --version)."
 }
 
 $Package = Get-Content (Join-Path $Root "package.json") -Raw | ConvertFrom-Json
