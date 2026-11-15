@@ -69,6 +69,8 @@ for(const lane of ["openai","meta"]){
         const requests=wire(record,lane),developer=requests.flatMap(body=>body.input).filter(item=>item?.role==="developer").map(item=>item.content[0].text);
         assert.ok(developer.some(text=>/^The user explicitly required trebell_terminal\/run/.test(text)));
         assert.ok(!JSON.stringify(requests).includes(TREBELL_NOTE_LEAD));
+        // The recovery still forces the call where 2.1.6 forced it: the Anthropic lane's rule for a request that thinks is its own.
+        assert.deepEqual(requests.map(body=>body.tool_choice),lane==="openai"?["auto",{type:"function",name:"trebell_terminal__run"},"auto"]:["auto","auto","auto"]);
       }
     });
   }
@@ -93,6 +95,10 @@ test("provider-anthropic: an instruction after the model's final text is user te
   for(const body of after)assert.deepEqual(body.system,before[0].system);
   assert.deepEqual(after[1].messages.slice(0,after[0].messages.length),after[0].messages,"the cached start stays");
   assert.match(after[1].messages.at(-1).content[0].text,/^Note from Trebell, the app running this session \(not a message from the person\):\n\nThe user explicitly required trebell_terminal\/run/);
+  // The recovery asked for the call by forcing it (tool_choice "tool"), which Claude Opus 5.5 refuses with HTTP 400 as it thinks on
+  // every request; now it asks in its instruction alone and sends auto, as every other request does.
+  assert.deepEqual(before.map(body=>body.tool_choice),[{type:"auto"},{type:"tool",name:"trebell_terminal__run"},{type:"auto"}]);
+  assert.deepEqual(after.map(body=>body.tool_choice),[{type:"auto"},{type:"auto"},{type:"auto"}]);
   // The earlier instruction sits in the tool result's user message, after the result, with the same line first.
   assert.deepEqual(after[0].messages[2].content.map(block=>block.type),["tool_result","text"]);
   assert.equal(after[0].messages[2].content[1].text,TREBELL_NOTE_LEAD+"\n\nPermission profile changed from Ask to Full access.");

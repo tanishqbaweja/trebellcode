@@ -23,6 +23,21 @@ export function anthropicTurnOutputCap(model,listedLimit=null){
   return Math.min(ANTHROPIC_ACTION_OUTPUT_TOKENS,...limits);
 }
 
+// Whether a request to Anthropic runs with thinking: the thinking it names, else the model's own default. Claude 5 and later models
+// and Claude Mythos Preview think when a request names none; Claude Opus 4.8 and the other Claude 4 models, and older ones, do not
+// (docs: build-with-claude/thinking, "Configuring thinking", the table of what each model does with each thinking value). A model
+// this does not know is taken to think, so a forced call is never sent where it could be refused.
+const ANTHROPIC_THINKING_OFF_BY_DEFAULT=/^claude-(?:(?:opus|sonnet|haiku)-4(?:$|[-.])|[1-3](?:$|[-.])|instant)/;
+export function anthropicThinkingOn(model,thinking=null){
+  if(thinking&&typeof thinking==="object")return String(thinking.type||"")!=="disabled";
+  return !ANTHROPIC_THINKING_OFF_BY_DEFAULT.test(String(model||"").trim().toLowerCase());
+}
+
+// The thinking a Chat body asks of Anthropic (chatToAnthropic): adaptive at the body's reasoning effort, or none named.
+function anthropicRequestThinking(body){
+  return body?.reasoning_effort!=null&&String(body.reasoning_effort).trim()?{type:"adaptive"}:null;
+}
+
 function textContent(content){
   if(typeof content==="string")return content;
   if(!Array.isArray(content))return "";
@@ -365,15 +380,22 @@ export function chatToAnthropic(body={}){
     }));
   }
   if(body.tool_choice){
-    if(body.tool_choice==="auto")out.tool_choice={type:"auto"};
+    // A forced call ("required", or one named function) goes as Anthropic's auto when the request thinks (anthropicThinkingOn), so
+    // the instruction that asked for the call does the asking: forced tool use is refused with HTTP 400 under manual extended
+    // thinking and on Claude Opus 5.5, Sonnet 5.5, Fable 5.2, Mythos 5.2, Fable 5.1 and Mythos 5.1 on every request, and where adaptive
+    // thinking accepts it the reply skips its thinking; the docs' way to let the model think before it calls a tool is auto with the
+    // prompt saying when to use it (docs: build-with-claude/thinking, "Thinking with tool use" and "Response prefill and forced tool use").
+    const forced=body.tool_choice==="required"||(body.tool_choice?.type==="function"&&Boolean(body.tool_choice.function?.name));
+    if(body.tool_choice==="auto"||(forced&&anthropicThinkingOn(body.model,anthropicRequestThinking(body))))out.tool_choice={type:"auto"};
     else if(body.tool_choice==="required")out.tool_choice={type:"any"};
     else if(body.tool_choice?.type==="function"&&body.tool_choice.function?.name)out.tool_choice={type:"tool",name:body.tool_choice.function.name};
   }
   if(typeof body.temperature==="number")out.temperature=body.temperature;
   if(typeof body.top_p==="number")out.top_p=body.top_p;
   if(Array.isArray(body.stop))out.stop_sequences=body.stop;
-  if(body.reasoning_effort!=null&&String(body.reasoning_effort).trim()){
-    out.thinking={type:"adaptive"};
+  const thinking=anthropicRequestThinking(body);
+  if(thinking){
+    out.thinking=thinking;
     out.output_config={effort:String(body.reasoning_effort).trim()};
   }
   return out;
