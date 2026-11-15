@@ -3075,7 +3075,7 @@ test("Claude runtime profile editor exposes real auto-compaction settings",async
   await expect(approvedEnvironment).toBeVisible();
   await approvedEnvironment.fill("HTTPS_PROXY\nNO_PROXY");
   await expect(approvedEnvironment).toHaveValue("HTTPS_PROXY\nNO_PROXY");
-  await expect(editor).toContainText("Values are read from the parent process at launch time and are not stored in the profile.");
+  await expect(editor).toContainText("The values are read when the harness starts and are not saved in the profile.");
   const metrics=await editor.evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth}));
   expect(metrics.scroll).toBeLessThanOrEqual(metrics.client+1);
   await page.screenshot({animations:"disabled",path:auditDir+"settings-claude-profile-1600x980.png",fullPage:true});
@@ -3090,7 +3090,7 @@ test("Claude runtime profile editor exposes real auto-compaction settings",async
   const agentsTab=page.getByTestId("right-panel").getByRole("button",{name:"Agents",exact:true});
   await expect(agentsTab).toBeVisible();
   await agentsTab.click();
-  await expect(page.locator(".agents-page")).toContainText("Manual delegation is available");
+  await expect(page.locator(".agents-page")).toContainText("The agent cannot start helper tasks on its own here. You can start one with Delegate.");
   // The catalog mismatch is explained once, in the composer footer; the picker itself still reads as a model control.
   await expect(page.locator(".composer-status")).toContainText("The model catalog came back for");
   await expect(page.getByTestId("model-picker")).toContainText("Models unavailable");
