@@ -317,6 +317,9 @@ export function providerTurnAnthropicScaffold(request={}){
   return scaffold;
 }
 
+// Every request in Anthropic's format is built here: the Anthropic API's (through providerTurnAnthropicScaffold) and a relay's that
+// speaks it, JustWorker's claude-opus-4-8, so the relay follows the Anthropic lane's fixes made here, as intended: a company's models
+// belong to its lane (tests/justworker-anthropic-format.test.mjs says which fixes it follows and which stay the Anthropic API's own).
 export function chatToAnthropic(body={}){
   const state=anthropicBuildState(),{system,messages}=state;
   for(const message of Array.isArray(body.messages)?body.messages:[]){
