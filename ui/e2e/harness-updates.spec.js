@@ -89,8 +89,8 @@ const laidOut=page=>page.locator(".agent-runtime-option:not(.agent-runtime-skele
 }));
 async function shootRows(page,name,rows){
   for(const mode of ["dark","light"]){
-    await switchMode(page,mode);
-    await harnessRow(page,rows.at(-1)).scrollIntoViewIfNeeded();
+    // The last row's bottom at the foot of the view shows every row above it too: centred, a note's long path left the first out.
+    await switchMode(page,mode);await harnessRow(page,rows.at(-1)).evaluate(node=>node.scrollIntoView({block:"end"}));
     for(const row of rows)await expect(harnessRow(page,row)).toBeInViewport();
     await page.screenshot({animations:"disabled",path:shots+`${name}-${mode}-1280.png`});
   }
