@@ -342,10 +342,10 @@ test("on a Codex without goals, /goal keeps the objective in the composer and sa
 });
 
 // /goal on a Codex with goals sets the goal, paused until its first turn has started, then starts that turn. When the turn does not
-// start, the note says what became of the goal: a Stop before it started keeps the draft with no note, as a send does; a turn Codex
-// refuses leaves the goal set, and says why the turn did not start; a turn Codex has not answered may still start, so the note says to
-// look at the conversation first. Each said "Could not set the goal", though the goal was set. A resume whose turn Codex refuses
-// leaves the goal paused, so it still says the resume did not go through.
+// start, the note says what became of the goal: a Stop before it started keeps the draft with no note (a send's Stop says it was not
+// sent); a turn Codex refuses leaves the goal set, and says why the turn did not start; a turn Codex has not answered may still start,
+// so the note says to look at the conversation first. Each said "Could not set the goal", though the goal was set. A resume whose turn
+// Codex refuses leaves the goal paused, so it still says the resume did not go through.
 test("/goal whose first turn does not start says what became of the goal: nothing on a Stop, set on a refusal, may still start unanswered",async({page})=>{
   test.setTimeout(120_000);
   const thread={id:"codex-goal-turns",name:"Codex goal turns",preview:"Codex goal turns",cwd:process.cwd(),status:{type:"idle"},model:"test/coding-fast",createdAt:Date.now()/1000-60,updatedAt:Date.now()/1000,turns:[]};

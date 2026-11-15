@@ -241,8 +241,9 @@ async function runCodexGoalCommand(deps,command){
     }
     openRightPanel("goal");note(codexGoalLine(current));
   }catch(error){
-    // A Stop before the goal's first turn started keeps the draft with no note, as a send does (dispatchSend). A request Codex has not
-    // answered may still go through, and a new goal whose first turn did not start stays set (paused): each is said as it is.
+    // A Stop before the goal's first turn started keeps the draft with no note (a send's Stop says it was not sent, in dispatchSend). A
+    // request Codex has not answered may still go through, and a new goal whose first turn did not start stays set (paused): each is said
+    // as it is.
     if(error?.trebellSendStopped)return "kept";
     const reason=codexGoalsMissing(error)?"this Codex does not support goals.":sentenceText(error.message||String(error));
     setComposerAlert({kind:"send",text:error?.rpcTimedOut&&error.trebellGoalSet?agentRuntimeLabel+" has not answered the send, so it may still start. Your draft is kept; check the conversation before sending it again."
