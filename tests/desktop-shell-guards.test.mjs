@@ -482,13 +482,26 @@ test("the shell takes one SnapShot at a time: a capture asked for while one is b
 });
 
 // Loaded after KEEP_OFF_SCREEN: each file or folder picker the shell opens records the folder it is told to open in (its defaultPath)
-// and takes the next plan's paths. The clipboard is the test's own, with readText and writeText answering promises as Electron's do
-// since 44 (this machine's clipboard is never read or written), and the shell's Ctrl+V, its PowerShell SendKeys, is recorded with the
-// text it would paste instead of sent.
+// and takes the next plan's paths. A folder the test puts in __unreachable.folders is checked as one on a network share that no
+// longer answers is: its stat never answers, and a statSync of it holds the main process for 5 s before it fails, as Windows holds a
+// lookup of such a folder until it gives up (each check is recorded). The clipboard is the test's own, with readText and writeText
+// answering promises as Electron's do since 44 (this machine's clipboard is never read or written), and the shell's Ctrl+V, its
+// PowerShell SendKeys, is recorded with the text it would paste instead of sent.
 const FOLDER_AND_PASTE_PLAN=`
 const childProcess=require("node:child_process"),{clipboard}=require("electron");
 const pickerPlans=globalThis.__pickerPlans=[],pickerOpened=globalThis.__pickerOpened=[];
 dialog.showOpenDialog=async(_window,options)=>{pickerOpened.push(options?.defaultPath??null);const plan=pickerPlans.shift()||{paths:[]};return {canceled:!plan.paths.length,filePaths:plan.paths}};
+const fs=require("node:fs"),fsPromises=require("node:fs/promises"),statSync=fs.statSync,stat=fsPromises.stat;
+const unreachable=globalThis.__unreachable={folders:new Set(),checks:[]};
+fs.statSync=function(path){
+  if(!unreachable.folders.has(String(path)))return statSync.apply(this,arguments);
+  unreachable.checks.push("statSync "+path);const until=Date.now()+5000;while(Date.now()<until){}
+  throw Object.assign(new Error("UNKNOWN: unknown error, stat '"+path+"'"),{code:"UNKNOWN"});
+};
+fsPromises.stat=function(path){
+  if(!unreachable.folders.has(String(path)))return stat.apply(this,arguments);
+  unreachable.checks.push("stat "+path);return new Promise(()=>{});
+};
 const board=globalThis.__clipboard={text:"held before",steps:[]};
 clipboard.readText=()=>new Promise(resolve=>setTimeout(()=>{board.steps.push("read "+board.text);resolve(board.text)},20));
 clipboard.writeText=text=>new Promise(resolve=>setTimeout(()=>{board.text=String(text);board.steps.push("write "+board.text);resolve()},20));
@@ -501,9 +514,9 @@ require("node:module").syncBuiltinESMExports();
 `;
 
 // Electron 43 and later open a dialog given no folder in Downloads, where Windows opened it in the folder the app's dialogs were last
-// left in, so the shell gives each picker that folder itself. Electron 44 and later read and write the clipboard with promises, so
-// Type pastes only once its text is on the clipboard, and gives the clipboard back what it held. The page is the app's origin without
-// the app.
+// left in, so the shell gives each picker that folder itself, after a check that it is still there which may not hold the main process
+// (a folder on a share that no longer answers). Electron 44 and later read and write the clipboard with promises, so Type pastes only
+// once its text is on the clipboard, and gives the clipboard back what it held. The page is the app's origin without the app.
 test("the pickers open in the folder the last one was left in, and computer Type pastes its text and gives the clipboard back",{timeout:120_000},async t=>{
   if(process.platform!=="win32")return t.skip("The desktop shell checks target the Windows desktop build.");
   const home=await mkdtemp(join(tmpdir(),"trebell-desktop-folder-paste-"));
@@ -517,9 +530,9 @@ test("the pickers open in the folder the last one was left in, and computer Type
   try{
     app=await electron.launch({args:["-r",stub,packageRoot],env});
     const window=await app.firstWindow();for(let i=0;i<240&&!window.url().startsWith(origin);i++)await sleep(250);await window.waitForLoadState("load");
+    const plan=value=>app.evaluate((_electron,value)=>{globalThis.__pickerPlans.push(value)},value);
 
     await t.test("each picker opens in the folder the one before was left in, and in Electron's own when there is none or it is gone",async()=>{
-      const plan=value=>app.evaluate((_electron,value)=>{globalThis.__pickerPlans.push(value)},value);
       const picked=[];
       await plan({paths:[join(files,"notes.txt")]});picked.push(await window.evaluate(()=>window.trebellDesktop.pickFiles()));
       await plan({paths:[join(projects,"app")]});picked.push(await window.evaluate(()=>window.trebellDesktop.pickDirectory()));
@@ -528,6 +541,41 @@ test("the pickers open in the folder the last one was left in, and computer Type
       await plan({paths:[]});picked.push(await window.evaluate(()=>window.trebellDesktop.pickDirectory()));
       assert.deepEqual(picked,[[join(files,"notes.txt")],join(projects,"app"),[],null],"what each picker gave the page");
       assert.deepEqual(await app.evaluate(()=>globalThis.__pickerOpened),[null,files,projects,null],"the folder each picker was told to open in");
+    });
+
+    // A folder on a network share that no longer answers, or on a mapped drive that is disconnected: Windows holds a lookup of it until it
+    // gives up. The shell's main process also runs the GUI server, so its check of the remembered folder must not hold either. The page
+    // asks the bridge and the server while the picker waits: the main process takes the picker's request first, so an answer before the
+    // picker's own means the check held nothing.
+    await t.test("a remembered folder whose check never answers holds neither the picker, which opens without it after a short wait, nor the shell's bridge and server",async st=>{
+      const share=join(home,"share"),opened=()=>app.evaluate(()=>globalThis.__pickerOpened.slice());
+      await mkdir(share,{recursive:true});
+      const before=(await opened()).length;
+      await plan({paths:[join(share,"report.txt")]});
+      assert.deepEqual(await window.evaluate(()=>window.trebellDesktop.pickFiles()),[join(share,"report.txt")]);
+      await app.evaluate((_electron,share)=>{globalThis.__unreachable.folders.add(share)},share);
+      await plan({paths:[]});
+      const timing=await window.evaluate(async()=>{
+        const started=performance.now(),since=()=>Math.round(performance.now()-started);
+        const picking=window.trebellDesktop.pickFiles().then(paths=>({paths,at:since()}));
+        await window.trebellDesktop.zoom.get();const answered=since();
+        const status=await fetch(location.origin+"/").then(response=>response.status);const served=since();
+        const picked=await picking;
+        return {answered,served,status,picked:picked.paths,pickedAt:picked.at};
+      });
+      st.diagnostic("ms after the picker was asked: "+JSON.stringify(timing));
+      assert.deepEqual(timing.picked,[],"what the picker gave the page");
+      assert.equal(timing.status,200,"the GUI server's answer");
+      assert.ok(timing.answered<timing.pickedAt&&timing.served<timing.pickedAt,"the bridge and the GUI server answer while the picker waits: "+JSON.stringify(timing));
+      assert.ok(timing.pickedAt>=1000&&timing.pickedAt<10_000,"the picker waits on the check for a short while only: "+JSON.stringify(timing));
+      // The next picker waits on the same check, still running, instead of starting another; its pick is kept as before, and the
+      // picker after it opens there.
+      await plan({paths:[join(files,"later.txt")]});
+      assert.deepEqual(await window.evaluate(()=>window.trebellDesktop.pickFiles()),[join(files,"later.txt")]);
+      await plan({paths:[]});
+      assert.deepEqual(await window.evaluate(()=>window.trebellDesktop.pickFiles()),[]);
+      assert.deepEqual((await opened()).slice(before),[null,null,null,files],"the folder each picker was told to open in");
+      assert.deepEqual(await app.evaluate(()=>globalThis.__unreachable.checks),["stat "+share],"one check of the share, never a sync one");
     });
 
     await t.test("Type puts its text on the clipboard before Ctrl+V and gives the clipboard back what it held",async()=>{

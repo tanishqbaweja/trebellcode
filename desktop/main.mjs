@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, shell, dialog, Notification, Tray, Menu, nativeImage, desktopCapturer, screen, clipboard, globalShortcut } from "electron";
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
@@ -266,12 +267,32 @@ function normalizeImportedCookie(raw={}){
 
 // Since Electron 43 a file or folder dialog given no defaultPath opens in Downloads, where Windows opened it in the folder this
 // app's dialogs were last left in. The shell keeps that folder (desktop-prefs.json) and opens the next dialog there, as before.
-function lastDialogFolder(){
+// Whether the folder is still there is checked off the main process's thread (fs/promises), as this process also runs the GUI
+// server: a statSync of a folder on a network share that no longer answers, or on a disconnected mapped drive, held the window, the
+// bridge and the GUI server until Windows gave up on the lookup. The dialog waits DIALOG_FOLDER_CHECK_MS at most for it, and a check
+// that has not answered by then, or that fails, opens it with no defaultPath, as for a folder that is gone. A check still running
+// from an earlier dialog is waited on again instead of started anew, so a folder that does not answer takes one of Node's file
+// system threads, not one per dialog.
+const DIALOG_FOLDER_CHECK_MS=1500;
+const dialogFolderChecks=new Map();
+async function isFolder(path){
+  try{return (await stat(path)).isDirectory()}catch{return false}
+}
+function dialogFolderCheck(folder){
+  let check=dialogFolderChecks.get(folder);
+  if(!check){check=isFolder(folder).finally(()=>dialogFolderChecks.delete(folder));dialogFolderChecks.set(folder,check)}
+  return check;
+}
+async function lastDialogFolder(){
   const folder=loadDesktopPrefs().dialogFolder;
-  try{return typeof folder==="string"&&folder&&statSync(folder).isDirectory()?folder:null}catch{return null}
+  if(typeof folder!=="string"||!folder)return null;
+  let timer=null;
+  const late=new Promise(resolve=>{timer=setTimeout(resolve,DIALOG_FOLDER_CHECK_MS,false)});
+  try{return await Promise.race([dialogFolderCheck(folder),late])?folder:null}
+  finally{clearTimeout(timer)}
 }
 async function showOpenDialog(options){
-  const folder=lastDialogFolder();
+  const folder=await lastDialogFolder();
   const result=await dialog.showOpenDialog(windowRef,folder?{...options,defaultPath:folder}:options);
   const picked=!result.canceled&&result.filePaths?.[0];
   if(picked)saveDesktopPrefs({...loadDesktopPrefs(),dialogFolder:dirname(picked)});
