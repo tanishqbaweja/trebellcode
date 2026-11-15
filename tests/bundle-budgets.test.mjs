@@ -174,7 +174,17 @@ import { buildUi, bundleReport } from "../scripts/perf/lib/bundle.mjs";
 // turn-support.js) out of it, and the turn's error rows into one helper, brought it to 615.3 / 200.2 KB, with the lazy chunks at
 // 816.5 / 271.8 KB. That is the measured cost of those fixes, 0.6 / 0.8 KB gzip more than before and 0.2 / 0.8 KB over the old
 // limits, so the gzip limits rise to 200.5 and 272.5 KB, which leaves 0.3 / 0.7 KB for the next round of tour fixes; the raw limits and the CSS stay.
-const B11={initialJs:{rawKB:640,gzipKB:200.5},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:272.5}};
+// Landed in land-217 (2026-11-15), the person tour's round 2 fixes of land-216 on 2.1.6 (2.1.6's Speed option had taken the first
+// bundle to 615.8 / 200.4 KB) took the first bundle to 618.1 / 201.3 KB and the lazy chunks from 816.5 / 271.9 to 819.5 / 273.4 KB:
+// in the first bundle the composer's picks kept while a project opens, New task on a task's worktree, the sidebar on a phone-width
+// window, a steered message's place and a not-sent message's row (App.jsx, ThreadSidebar.jsx, conversation-order.js), each Claude
+// model's Thinking levels and the models one family each, newest first (model-reasoning-effort.mjs, model-choice.js), and a turn's
+// rows for calls that did not run and a multi-model send (activity-details.js, TurnActivityCard.jsx); in the lazy chunks Settings',
+// Usage's and a check turn's words. One copy of the modals' keyboard hooks (modal-focus.js) in place of five, and one of the
+// press-once handler and of an attachment's name in place of six and three, took the lazy chunks back to 816.3 / 272.4 KB, under
+// their limits. What grew in the first bundle is drawn with the composer, the thread or the sidebar at the first paint, so none of it
+// can load later without changing what shows: its gzip limit rises by the measured 0.8 to 201.3 KB; the raw limits and the CSS stay.
+const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:272.5}};
 const repoRoot=fileURLToPath(new URL("../",import.meta.url)),buildDir=join(repoRoot,".trebell-budgets"),outDir=join(buildDir,"ui-dist");
 
 test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
