@@ -319,7 +319,10 @@ desktopSnapshot=await mainPage.evaluate(()=>window.trebellDesktop.captureScreen(
     await mainPage.locator(".terminal-screen").filter({hasText:"TREBELL_RELEASE_TERMINAL_OK"}).waitFor({state:"visible",timeout:10000});
     await terminalInput.fill("exit");
     await mainPage.locator(".terminal-pane").getByRole("button",{name:"Send",exact:true}).click();
-    await terminalInput.waitFor({state:"visible",timeout:10000});
+    // The pane's field stays, as "Type a command…" until the shell has ended and "Stopped terminal history" after: on Electron 45 a
+    // click in the hidden window can return after the shell has already ended (about 2.6 s after the Send), so the field is waited
+    // for in either state, then for the session's end, which disables it.
+    await mainPage.locator(".terminal-pane input").waitFor({state:"visible",timeout:10000});
     await mainPage.waitForFunction(()=>document.querySelector('.terminal-pane input')?.disabled===true,null,{timeout:10000});
     await assertNoActionError("Terminal");
     await captureVisual("02-terminal");
