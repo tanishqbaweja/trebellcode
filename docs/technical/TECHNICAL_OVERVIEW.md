@@ -591,7 +591,7 @@ make-exe.cmd
 
 The release pipeline:
 
-1. installs dependencies including optional native packages;
+1. installs dependencies including optional native packages, and Electron's binary;
 2. runs deterministic tests;
 3. materializes app icons;
 4. builds the frontend;

@@ -41,9 +41,10 @@ Then, in PowerShell or any terminal:
 git clone https://github.com/tanishqbaweja/trebellcode.git
 cd trebellcode
 npm ci
+npx --no install-electron
 ```
 
-`npm ci` installs the exact versions that `package-lock.json` records, Electron and the Codex runtime for Windows x64 among them. Use `npm install <package>` only for a change that adds or updates a dependency, and commit the `package-lock.json` it writes with it.
+`npm ci` installs the exact versions that `package-lock.json` records, Electron and the Codex runtime for Windows x64 among them. Electron's own binary is not part of that install: Electron downloads it the first time it runs, and `npx --no install-electron` downloads it now, as the desktop shell tests and the Windows release build need it. Use `npm install <package>` only for a change that adds or updates a dependency, and commit the `package-lock.json` it writes with it.
 
 macOS and Linux packages are configured but not yet validated on real machines (see [Platform support](docs/technical/TECHNICAL_OVERVIEW.md#platform-support)).
 

@@ -214,6 +214,8 @@ Write-Host "Tag:     $Tag"
 
 Write-Host "`n[1/8] Installing dependencies..." -ForegroundColor Cyan
 Invoke-Native "npm" @("install","--no-audit","--no-fund","--include=optional")
+# Electron downloads its binary when first used since 42, no longer during npm install: packaging uses node_modules\electron\dist.
+Invoke-Native "npx" @("--no","install-electron")
 if (-not (Test-Path $ElectronExe)) { throw "Installed Electron distribution is unavailable after dependency installation: $ElectronExe" }
 
 if (-not $SkipTests) {
