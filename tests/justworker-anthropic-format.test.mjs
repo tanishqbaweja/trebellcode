@@ -3,11 +3,11 @@
 // follows the adapter's fixes of the Anthropic lane: that is intended, as a company's models belong to that company's lane. What it
 // follows, said outright: a later instruction goes as user text at its place with the line that says it comes from Trebell, the system
 // text stays, a reply Anthropic stopped keeps "refusal" as its finish reason, the thinking tokens a reply reports are its reasoning
-// (counted once), a request that thinks never forces a tool call, and a turn that names no output cap asks for the turn cap (65,536 for
-// claude-opus-4-8, the documented limit where lower), never 8,192. What stays the Anthropic API's own (provider "anthropic"): the
-// loop's lane options (nativeProviderLoopOptions: the stopped-response handling and the kept thinking, off for JustWorker), the
-// thinking kept with a reply (only Anthropic's own API's replies keep it), the system text's cache breakpoint and the output limits
-// read from Anthropic's model list.
+// (counted once), a forced tool call goes as auto only to a model that refuses it (claude-opus-4-8 takes one, also while it thinks), and
+// a turn that names no output cap asks for the turn cap (65,536 for claude-opus-4-8, the documented limit where lower), never 8,192.
+// What stays the Anthropic API's own (provider "anthropic"): the loop's lane options (nativeProviderLoopOptions: the stopped-response
+// handling and the kept thinking, off for JustWorker), the thinking kept with a reply (only Anthropic's own API's replies keep it), the
+// system text's cache breakpoint and the output limits read from Anthropic's model list.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -49,11 +49,12 @@ test("JustWorker's Claude model follows the Anthropic adapter's fixes, and the A
     const stopped=await turn({messages:[{role:"user",content:"Go on."}]});
     assert.equal(stopped.finishReason,"refusal");
     assert.deepEqual(nativeProviderLoopOptions("justworker"),{providerRefusalRecovery:false,providerThinkingReplay:false});
-    // A forced call: kept where claude-opus-4-8 does not think (no Thinking level), sent as auto once a Thinking level makes it think.
+    // A forced call: claude-opus-4-8 takes it while it thinks (adaptive thinking, from a Thinking level) as when it does not, so it
+    // goes as 2.1.6 sent it either way; only a model that refuses it (Claude Opus 5.5 and the five others the docs name) gets auto.
     await turn({messages:[{role:"user",content:"Run it."}],toolChoice:{namespace:"trebell_terminal",name:"run"}});
     assert.deepEqual(requests[2].body.tool_choice,{type:"tool",name:"trebell_terminal__run"});
     await turn({messages:[{role:"user",content:"Run it."}],toolChoice:{namespace:"trebell_terminal",name:"run"},reasoningEffort:"high"});
-    assert.deepEqual(requests[3].body.tool_choice,{type:"auto"});
+    assert.deepEqual(requests[3].body.tool_choice,{type:"tool",name:"trebell_terminal__run"});
     assert.deepEqual(requests[3].body.thinking,{type:"adaptive"});
     // A turn that names no cap asks for the turn cap, as on the Anthropic API: 65,536 for claude-opus-4-8, never 8,192.
     assert.deepEqual(requests.map(request=>request.body.max_tokens),[65536,65536,65536,65536]);

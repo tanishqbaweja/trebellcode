@@ -29,16 +29,36 @@ export function anthropicTurnOutputCap(model,listedLimit=null){
 // Whether a request to Anthropic runs with thinking: the thinking it names, else the model's own default. Claude 5 and later models
 // and Claude Mythos Preview think when a request names none; Claude Opus 4.8 and the other Claude 4 models, and older ones, do not
 // (docs: build-with-claude/thinking, "Configuring thinking", the table of what each model does with each thinking value). A model
-// this does not know is taken to think, so a forced call is never sent where it could be refused.
+// this does not know is taken to think, as the newest models do.
 const ANTHROPIC_THINKING_OFF_BY_DEFAULT=/^claude-(?:(?:opus|sonnet|haiku)-4(?:$|[-.])|[1-3](?:$|[-.])|instant)/;
 export function anthropicThinkingOn(model,thinking=null){
   if(thinking&&typeof thinking==="object")return String(thinking.type||"")!=="disabled";
   return !ANTHROPIC_THINKING_OFF_BY_DEFAULT.test(String(model||"").trim().toLowerCase());
 }
 
-// The thinking a Chat body asks of Anthropic (chatToAnthropic): adaptive at the body's reasoning effort, or none named.
+// The thinking a Chat body asks of Anthropic (chatToAnthropic): adaptive at the body's reasoning effort, or none named. It is the only
+// thinking Trebell sends Anthropic: no request of Trebell's names manual extended thinking (thinking.type "enabled").
 function anthropicRequestThinking(body){
   return body?.reasoning_effort!=null&&String(body.reasoning_effort).trim()?{type:"adaptive"}:null;
+}
+
+// Whether Anthropic refuses, with HTTP 400, a forced tool call (tool_choice "any", or "tool" with a name) in a request to this model
+// with this thinking. The docs (build-with-claude/thinking, read 2026-11-15, "Thinking with tool use" item 1 and "Response prefill and
+// forced tool use"): Claude Opus 5.5, Sonnet 5.5, Fable 5.2, Mythos 5.2, Fable 5.1 and Mythos 5.1 refuse forced tool use on every
+// request (matched with a date after the name too, should a dated ID appear: the docs give them dateless IDs only); manual extended
+// thinking takes only auto or none, on every model; adaptive thinking, also on the models that think by default, takes a forced call
+// on the others, whose reply then starts with the call and has no thinking block. ANTHROPIC_FORCED_CALL_WITH_THINKING names the models
+// the docs say take it while they think. Any other model is taken to refuse it when the request thinks (anthropicThinkingOn): one this
+// code does not know, as the newest models refuse it, and Claude Opus 4.5, Sonnet 4.5, Haiku 4.5 and older models, whose only thinking
+// is manual (the docs' "Configuring thinking" table refuses adaptive on them). A request that does not think keeps a forced call on
+// every model but those six.
+const ANTHROPIC_FORCED_CALL_REFUSED=/^claude-(?:opus-5-5|sonnet-5-5|fable-5-[12]|mythos-5-[12])(?:-\d{8})?$/;
+const ANTHROPIC_FORCED_CALL_WITH_THINKING=new Set(["claude-opus-5","claude-sonnet-5","claude-haiku-5-5","claude-fable-5","claude-mythos-5","claude-mythos-preview","claude-opus-4-8","claude-opus-4-7","claude-opus-4-6","claude-sonnet-4-6"]);
+export function anthropicForcedToolChoiceRefused(model,thinking=null){
+  const id=String(model||"").trim().toLowerCase();
+  if(ANTHROPIC_FORCED_CALL_REFUSED.test(id))return true;
+  if(thinking&&typeof thinking==="object"&&String(thinking.type||"")==="enabled")return true;
+  return anthropicThinkingOn(id,thinking)&&!ANTHROPIC_FORCED_CALL_WITH_THINKING.has(id);
 }
 
 function textContent(content){
@@ -387,13 +407,12 @@ export function chatToAnthropic(body={}){
     }));
   }
   if(body.tool_choice){
-    // A forced call ("required", or one named function) goes as Anthropic's auto when the request thinks (anthropicThinkingOn), so
-    // the instruction that asked for the call does the asking: forced tool use is refused with HTTP 400 under manual extended
-    // thinking and on Claude Opus 5.5, Sonnet 5.5, Fable 5.2, Mythos 5.2, Fable 5.1 and Mythos 5.1 on every request, and where adaptive
-    // thinking accepts it the reply skips its thinking; the docs' way to let the model think before it calls a tool is auto with the
-    // prompt saying when to use it (docs: build-with-claude/thinking, "Thinking with tool use" and "Response prefill and forced tool use").
+    // A forced call ("required", or one named function) goes as Anthropic's auto only where Anthropic would refuse it with HTTP 400
+    // (anthropicForcedToolChoiceRefused): the instruction that asked for the call then does the asking, the docs' way on those models
+    // (tool_choice auto, with the prompt saying when to use the tool). Every other request sends it as 2.1.6 did: "any", or "tool"
+    // with the name, also while the model thinks.
     const forced=body.tool_choice==="required"||(body.tool_choice?.type==="function"&&Boolean(body.tool_choice.function?.name));
-    if(body.tool_choice==="auto"||(forced&&anthropicThinkingOn(body.model,anthropicRequestThinking(body))))out.tool_choice={type:"auto"};
+    if(body.tool_choice==="auto"||(forced&&anthropicForcedToolChoiceRefused(body.model,anthropicRequestThinking(body))))out.tool_choice={type:"auto"};
     else if(body.tool_choice==="required")out.tool_choice={type:"any"};
     else if(body.tool_choice?.type==="function"&&body.tool_choice.function?.name)out.tool_choice={type:"tool",name:body.tool_choice.function.name};
   }
