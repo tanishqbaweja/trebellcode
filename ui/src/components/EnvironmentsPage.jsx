@@ -1,7 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from "react";
 import { Laptop2, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
 import { api } from "../api.js";
-import { ignorePressRest } from "./ThreadSidebar.jsx";
+import { pressOnce } from "./ThreadSidebar.jsx";
 
 // The Environments page on screen, if any. An Undo outlives the page that offered it (its toast stays while the person moves
 // on, or leaves and comes back), so a restore reports to the page that shows now, or throws for the app's error toast.
@@ -14,8 +14,7 @@ const BLANK_DRAFT={type:"local",name:"",cwd:"",distro:"",host:"",user:"",port:22
 const addingMessage=name=>({text:`Adding “${name}”…`,tone:"notice",adding:true});
 // A press runs one of the page's buttons once, as a thread's menu item runs: the rest of it (the repeats of Enter held, the second
 // click of a double click) does nothing. The keyboard goes back to the button pressed once its action is done, so the repeats landed
-// on it again: Switch off held saved again and again, switching the environment off and on with each save.
-function pressOnce(event){if(event.target.closest("button"))ignorePressRest(!event.detail)}
+// on it again: Switch off held saved again and again, switching the environment off and on with each save (pressOnce, ThreadSidebar.jsx).
 
 export default function EnvironmentsPage({onOfferUndo}={}){
   const [data,setData]=useState({profiles:[],activeEnvironmentId:null,activeEnvironment:null,capabilities:{local:{available:true},ssh:{available:false},wsl:{available:false,distros:[]}}});

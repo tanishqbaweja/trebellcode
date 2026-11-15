@@ -40,6 +40,10 @@ export function ignorePressRest(keyboard){
   const stop=event=>{if(keyboard?event.repeat&&event.key==="Enter":event.detail>1){event.preventDefault();event.stopPropagation()}else if(event.type===(keyboard?"keyup":"mousedown"))off()};
   for(const type of types)window.addEventListener(type,stop,true);
 }
+// A press on a button inside the element this handles (an onClick on the row, shelf or dialog that holds them) takes only itself, as
+// above: the composer's footer and chips (App.jsx), an app request's and an agent question's buttons, the Browser panel's and the
+// Environments page's. One copy for all of them.
+export function pressOnce(event){if(event.target.closest("button"))ignorePressRest(!event.detail)}
 
 function threadCanFork(thread,runtimeCapabilities={}){
   if(runtimeCapabilities.fork===true)return true;

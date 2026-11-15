@@ -4,7 +4,7 @@ import { api } from "../api.js";
 import { openWebLink } from "../web-link.js";
 import { takeRequestedPreview } from "../preview-open.js";
 import { setBrowserRecording } from "../browser-recording.js";
-import { ignorePressRest } from "./ThreadSidebar.jsx";
+import { pressOnce } from "./ThreadSidebar.jsx";
 
 const VIEWPORTS=[
   {id:"desktop",label:"Desktop",width:1440,height:900},
@@ -50,8 +50,7 @@ const rec={since:0};let panelsShown=0;
 // held) does nothing. Record and Stop are one button, so the second click landed on the Stop of the recording the first click had
 // started once the shell armed it, and stopped it at once; and an element's attach can land before the second click comes, which
 // attached it again. So does a press in the profile list, which hands the keyboard to Import profile as it closes: Enter held on
-// its X opened it again, and the second click of a double click landed on what came up under the X.
-function pressOnce(event){if(event.target.closest("button"))ignorePressRest(!event.detail)}
+// its X opened it again, and the second click of a double click landed on what came up under the X (pressOnce, ThreadSidebar.jsx).
 // While the agent browser takes its time over an action, the buttons that wait for it only say they are off (aria-disabled), so the
 // keyboard stays on the one pressed, and a press on them does nothing: the toolbar's, and the profile list's Imports while a profile
 // imports. They were disabled, which took the keyboard to the page.

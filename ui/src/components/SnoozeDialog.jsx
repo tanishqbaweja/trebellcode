@@ -2,29 +2,9 @@ import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import { Clock3, X } from "lucide-react";
 import { formatSnoozeUntil } from "../thread-snooze.js";
 import { localDateTimeValue, snoozeUntilFromDuration, timestampFromLocalDateTime } from "../snooze-until.js";
+import { useModalFocus } from "../modal-focus.js";
 
-// Modal focus: move focus into the dialog when it opens and keep Tab/Shift+Tab inside it, so keyboard users cannot
-// reach (and activate) controls behind the backdrop. Focus that sits inside another open modal is left alone, the questions the
-// app asks in its own <dialog> (Rename, Link pull request) among them.
-function useModalFocus(ref,active,focusOnOpen=true){
-  useEffect(()=>{
-    const node=ref.current;if(!active||!node)return;
-    if(focusOnOpen&&!node.contains(document.activeElement))node.focus({preventScroll:true});
-    const onKey=event=>{
-      if(event.key!=="Tab"||event.defaultPrevented)return;
-      const current=document.activeElement,owner=current?.closest?.('[aria-modal="true"],dialog[open]');
-      if(owner&&owner!==node)return;
-      const items=[...node.querySelectorAll("button,input,select,textarea,a[href],[tabindex]")].filter(item=>item.tabIndex>=0&&!item.disabled&&item.getClientRects().length);
-      if(!items.length){event.preventDefault();node.focus();return}
-      const first=items[0],last=items[items.length-1];
-      if(!node.contains(current)||current===node){event.preventDefault();(event.shiftKey?last:first).focus()}
-      else if(event.shiftKey&&current===first){event.preventDefault();last.focus()}
-      else if(!event.shiftKey&&current===last){event.preventDefault();first.focus()}
-    };
-    document.addEventListener("keydown",onKey,true);
-    return()=>document.removeEventListener("keydown",onKey,true);
-  },[ref,active,focusOnOpen]);
-}
+// Modal focus (ui/src/modal-focus.js): focus moves into the dialog when it opens and Tab stays inside it.
 
 // formatSnoozeUntil leaves the year out, so "1000 hours" and "1000000 hours" read the same; add it when it differs.
 function wakeLabel(until){

@@ -11,8 +11,9 @@ import {
   mcpElicitationKind,
   buildElicitationResponse,
 } from "../mcp-elicitation.js";
-import { ignorePressRest } from "./ThreadSidebar.jsx";
+import { pressOnce } from "./ThreadSidebar.jsx";
 import { answerableClick, answeringClick } from "../approval-utils.js";
+import { useEscapeToCancel, useModalFocus } from "../modal-focus.js";
 
 function pretty(value){
   if(typeof value==="string")return value;
@@ -34,60 +35,18 @@ function firstFormProblem(fields,values){
   return null;
 }
 
-// Modal focus: move focus into the dialog when it opens and keep Tab/Shift+Tab inside it, so keyboard users cannot
-// reach (and activate) controls behind the backdrop. Focus that sits inside another open modal is left alone, the questions the
-// app asks in its own <dialog> (Rename, Link pull request) among them.
-function useModalFocus(ref,active,focusOnOpen=true){
-  useEffect(()=>{
-    const node=ref.current;if(!active||!node)return;
-    if(focusOnOpen&&!node.contains(document.activeElement))node.focus({preventScroll:true});
-    const onKey=event=>{
-      if(event.key!=="Tab"||event.defaultPrevented)return;
-      const current=document.activeElement,owner=current?.closest?.('[aria-modal="true"],dialog[open]');
-      if(owner&&owner!==node)return;
-      const items=[...node.querySelectorAll("button,input,select,textarea,a[href],[tabindex]")].filter(item=>item.tabIndex>=0&&!item.disabled&&item.getClientRects().length);
-      if(!items.length){event.preventDefault();node.focus();return}
-      const first=items[0],last=items[items.length-1];
-      if(!node.contains(current)||current===node){event.preventDefault();(event.shiftKey?last:first).focus()}
-      else if(event.shiftKey&&current===first){event.preventDefault();last.focus()}
-      else if(!event.shiftKey&&current===last){event.preventDefault();first.focus()}
-    };
-    document.addEventListener("keydown",onKey,true);
-    return()=>document.removeEventListener("keydown",onKey,true);
-  },[ref,active,focusOnOpen]);
-}
-
-// Escape answers the dialog as its X does, with the keyboard in it or on the page behind it, but not in another open modal (the app's
-// own <dialog> questions keep their Escape). Only a press of its own counts, so the next request, which comes up in its place, waits
-// for the person: a held key's repeats, a press within the double-click time (500 ms) of the Escape before it, and one within that
-// time of this dialog coming up (the second Escape of two that answered an agent's question shown first, or one pressed for what was
-// there before) answer nothing. The Escape it takes goes no further, as the palette's and the menus' do: a shortcut bound to Escape
-// does not run too once the last request is answered.
-let lastEscape=-1e9;
-function useEscapeToCancel(ref,active,cancelRef){
-  useEffect(()=>{
-    const node=ref.current;if(!active||!node)return;
-    const shownAt=performance.now();
-    const onKey=event=>{
-      if(event.key!=="Escape"||event.defaultPrevented)return;
-      const owner=document.activeElement?.closest?.('[aria-modal="true"],dialog[open]');
-      if(owner&&owner!==node)return;
-      event.preventDefault();event.stopPropagation();
-      const again=event.repeat||event.timeStamp-lastEscape<500||event.timeStamp-shownAt<500;lastEscape=event.timeStamp;
-      if(!again)cancelRef.current?.(event);
-    };
-    document.addEventListener("keydown",onKey,true);
-    return()=>document.removeEventListener("keydown",onKey,true);
-  },[ref,active,cancelRef]);
-}
+// The dialog's keyboard (ui/src/modal-focus.js): focus moves into it and Tab stays inside, and Escape answers it as its X does, only a
+// press of its own (the second Escape of two that answered an agent's question shown first answers nothing). escapes: this dialog's
+// own time of the last Escape, as it kept before.
+const escapes={last:-1e9};
 
 // A press answers a request once, as a queued follow-up's buttons run: the rest of it (the second click of a double click, Enter held)
 // does nothing, so it never lands on what comes up under the pointer once the dialog has gone: the next request, which it would answer
 // unseen, or the page behind, where it would select a word. A double click whose pointer moved a few pixels is two clicks of their own
 // to the browser: the answer buttons and the X take only a click aimed at this request (answeringClick), as the approval cards' and
 // the questions' do, so its second click leaves the next request, come up in this one's place, waiting. A form's Submit notes its
-// click only once the form goes (answerableClick): one it refused for a field left empty leaves the next Submit free to answer.
-function pressOnce(event){if(event.target.closest("button"))ignorePressRest(!event.detail)}
+// click only once the form goes (answerableClick): one it refused for a field left empty leaves the next Submit free to answer
+// (pressOnce, ThreadSidebar.jsx).
 
 // A Codex user-verification challenge answered with the device's proof (userVerification/verify), which App asks this module for as
 // this modal's Verify (onVerify): only this modal asks, so it comes with it (B11). Codex alone gives one, for a local workspace only.
@@ -117,7 +76,7 @@ export default function McpElicitationModal({request,onResolve,onVerify,verifica
   const dialogRef=useRef(null),cancelRef=useRef(null);
   const errorRef=useRef(null);
   useModalFocus(dialogRef,Boolean(request));
-  useEscapeToCancel(dialogRef,Boolean(request),cancelRef);
+  useEscapeToCancel(dialogRef,Boolean(request),cancelRef,escapes);
   // The error sits under the header; bring it into view when it appears after submitting from a scrolled-down form.
   useEffect(()=>{if(error)errorRef.current?.scrollIntoView?.({block:"nearest"})},[error]);
   if(!request)return null;

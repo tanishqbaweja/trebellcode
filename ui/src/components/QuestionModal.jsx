@@ -1,60 +1,17 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import { HelpCircle, Paperclip, X } from "lucide-react";
 import { answeringClick } from "../approval-utils.js";
-import { ignorePressRest } from "./ThreadSidebar.jsx";
+import { pressOnce } from "./ThreadSidebar.jsx";
+import { useEscapeToCancel, useModalFocus } from "../modal-focus.js";
+import { attachmentName } from "../../../src/attachment-line.mjs";
 
-// Modal focus: move focus into the dialog when it opens and keep Tab/Shift+Tab inside it, so keyboard users cannot
-// reach (and activate) controls behind the backdrop. Focus that sits inside another open modal is left alone, the questions the
-// app asks in its own <dialog> (Rename, Link pull request) among them.
-function useModalFocus(ref,active,focusOnOpen=true){
-  useEffect(()=>{
-    const node=ref.current;if(!active||!node)return;
-    if(focusOnOpen&&!node.contains(document.activeElement))node.focus({preventScroll:true});
-    const onKey=event=>{
-      if(event.key!=="Tab"||event.defaultPrevented)return;
-      const current=document.activeElement,owner=current?.closest?.('[aria-modal="true"],dialog[open]');
-      if(owner&&owner!==node)return;
-      const items=[...node.querySelectorAll("button,input,select,textarea,a[href],[tabindex]")].filter(item=>item.tabIndex>=0&&!item.disabled&&item.getClientRects().length);
-      if(!items.length){event.preventDefault();node.focus();return}
-      const first=items[0],last=items[items.length-1];
-      if(!node.contains(current)||current===node){event.preventDefault();(event.shiftKey?last:first).focus()}
-      else if(event.shiftKey&&current===first){event.preventDefault();last.focus()}
-      else if(!event.shiftKey&&current===last){event.preventDefault();first.focus()}
-    };
-    document.addEventListener("keydown",onKey,true);
-    return()=>document.removeEventListener("keydown",onKey,true);
-  },[ref,active,focusOnOpen]);
-}
+// The dialog's keyboard (ui/src/modal-focus.js): focus moves into it and Tab stays inside, and Escape answers it as its Cancel does, only
+// a press of its own (the second Escape of two that answered an app request shown first answers nothing). escapes: this dialog's own
+// time of the last Escape, as it kept before.
+const escapes={last:-1e9};
 
-// Escape answers the dialog as its Cancel does, with the keyboard in it or on the page behind it, but not in another open modal (the
-// app's own <dialog> questions keep their Escape). Only a press of its own counts, so the next question, which comes up in its place,
-// waits for the person: a held key's repeats, a press within the double-click time (500 ms) of the Escape before it, and one within
-// that time of this dialog coming up (the second Escape of two that answered an app request shown first, or one pressed for what was
-// there before) answer nothing. The Escape it takes goes no further, as the palette's and the menus' do: a shortcut bound to Escape
-// does not run too once the last request is answered.
-let lastEscape=-1e9;
-function useEscapeToCancel(ref,active,cancelRef){
-  useEffect(()=>{
-    const node=ref.current;if(!active||!node)return;
-    const shownAt=performance.now();
-    const onKey=event=>{
-      if(event.key!=="Escape"||event.defaultPrevented)return;
-      const owner=document.activeElement?.closest?.('[aria-modal="true"],dialog[open]');
-      if(owner&&owner!==node)return;
-      event.preventDefault();event.stopPropagation();
-      const again=event.repeat||event.timeStamp-lastEscape<500||event.timeStamp-shownAt<500;lastEscape=event.timeStamp;
-      if(!again)cancelRef.current?.(event);
-    };
-    document.addEventListener("keydown",onKey,true);
-    return()=>document.removeEventListener("keydown",onKey,true);
-  },[ref,active,cancelRef]);
-}
-
-// Browser uploads are stored as "<timestamp>-<hash>-<name>"; show the original name, like the composer shelf does.
-function attachmentName(path){
-  const name=String(path||"").split(/[\\/]/).pop()||"attachment";
-  return name.replace(/^\d{10,}-[0-9a-f]{8}-(?=.)/i,"");
-}
+// Browser uploads are stored as "<timestamp>-<hash>-<name>"; attachmentName (src/attachment-line.mjs) shows the original name, as the
+// composer shelf does.
 // A long name lost its end (and so its extension) to the chip's ellipsis; keep a short extension visible after it.
 function attachmentParts(path){
   const name=attachmentName(path),dot=name.lastIndexOf(".");
@@ -65,8 +22,7 @@ function attachmentParts(path){
 // a double click, Enter held) does nothing, so it never lands on what comes under the pointer once the dialog or the file has gone:
 // a word of the page behind, which it would select, or the next file's ×, which would take that file away too. A double click whose
 // pointer moved a few pixels is two clicks of their own to the browser, so a file's × also takes only a click aimed at its file
-// (answeringClick), as Submit and Cancel do.
-function pressOnce(event){if(event.target.closest("button"))ignorePressRest(!event.detail)}
+// (answeringClick), as Submit and Cancel do (pressOnce, ThreadSidebar.jsx).
 
 // A choice answers with its value where the agent gives one (Antigravity's option id), so two choices of one name stay apart, and with
 // its name otherwise.
@@ -87,7 +43,7 @@ export default function QuestionModal({request,threadLabel="",waiting=0,onSubmit
   // (answeringClick), answers nothing.
   useEffect(()=>{if(submitError||attachError)dialogRef.current?.querySelector(".inline-error")?.scrollIntoView?.({block:"nearest"})},[submitError,attachError]);
   useModalFocus(dialogRef,Boolean(request));
-  useEscapeToCancel(dialogRef,Boolean(request),cancelRef);
+  useEscapeToCancel(dialogRef,Boolean(request),cancelRef,escapes);
   if(!request)return null;
   const fileCount=Object.values(filesByQuestion).reduce((sum,items)=>sum+(items?.length||0),0);
   // A part is answered by a choice, words of the person's own or a file. Submit waits for every part (one the harness marks optional

@@ -1,6 +1,7 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import { BarChart3, Bot, Copy, CornerDownLeft, FileDiff, Files, FolderCode, FolderGit2, FolderOpen, GitBranch, GitPullRequest, Globe, Layers, MessageSquarePlus, MessageSquareText, Monitor, Moon, Palette, Play, Scale, Search, Server, Settings, ShieldCheck, SquarePen, SquareTerminal, Sun, Target, Wrench } from "lucide-react";
 import { paletteActions } from "../palette-actions.js";
+import { useModalFocus } from "../modal-focus.js";
 
 // Presentational icons for the built-in palette actions (keyed by action id). Actions can still pass their own icon.
 const ACTION_ICONS={
@@ -11,28 +12,9 @@ const ACTION_ICONS={
 };
 const GROUP_LABELS={command:"Commands",project:"Projects",thread:"Threads"};
 
-// Modal focus: keep Tab/Shift+Tab inside the palette so keyboard users cannot reach (and activate) controls behind
-// the backdrop. Focus that sits inside another open modal is left alone, the question a command asks in the app's own <dialog>
-// (Link pull request) among them.
-function useModalFocus(ref,active,focusOnOpen=true){
-  useEffect(()=>{
-    const node=ref.current;if(!active||!node)return;
-    if(focusOnOpen&&!node.contains(document.activeElement))node.focus({preventScroll:true});
-    const onKey=event=>{
-      if(event.key!=="Tab"||event.defaultPrevented)return;
-      const current=document.activeElement,owner=current?.closest?.('[aria-modal="true"],dialog[open]');
-      if(owner&&owner!==node)return;
-      const items=[...node.querySelectorAll("button,input,select,textarea,a[href],[tabindex]")].filter(item=>item.tabIndex>=0&&!item.disabled&&item.getClientRects().length);
-      if(!items.length){event.preventDefault();node.focus();return}
-      const first=items[0],last=items[items.length-1];
-      if(!node.contains(current)||current===node){event.preventDefault();(event.shiftKey?last:first).focus()}
-      else if(event.shiftKey&&current===first){event.preventDefault();last.focus()}
-      else if(!event.shiftKey&&current===last){event.preventDefault();first.focus()}
-    };
-    document.addEventListener("keydown",onKey,true);
-    return()=>document.removeEventListener("keydown",onKey,true);
-  },[ref,active,focusOnOpen]);
-}
+// Modal focus (ui/src/modal-focus.js): Tab and Shift+Tab stay inside the palette, so keyboard users cannot reach (and activate) controls
+// behind the backdrop; focus inside another open modal, the question a command asks in the app's own <dialog> (Link pull request)
+// among them, is left alone.
 
 // A key that types a character, which goes back to the search box from a result or Reload; Space presses the button it is on.
 const typedKey=event=>event.key.length===1&&event.key!==" "&&!event.ctrlKey&&!event.metaKey&&!event.altKey;
