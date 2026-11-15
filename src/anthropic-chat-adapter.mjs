@@ -8,10 +8,11 @@ export const ANTHROPIC_THINKING_BINDING=Symbol.for("trebell.anthropic.thinking-b
 // The output cap of a Native turn that names none (a relaxed retry after a cut, a final-answer-only turn): the loop's ordinary action
 // ceiling (ACTION_TURN_MAX_OUTPUT_TOKENS in src/native-agent-loop.mjs), or the model's own output limit where that is lower. Anthropic
 // requires max_tokens, and thinking counts toward it (claude-api skill, shared/model-migration.md, Migrating to Claude Opus 5.5,
-// breaking change 1, step 3), so the 8,192 the Chat adapter falls back to cut Claude Opus 5.5's thinking short. The documented limits
-// are shared/models.md's Max Output column: 128K for every current model but Claude Haiku 4.5's 64K. listedLimit is the model's own
-// limit from Anthropic's model list (its max_tokens, which the provider manager keeps when it reads the list); the lower of the two
-// counts. A model neither names gets the action ceiling too, never 8,192.
+// breaking change 1, step 3), so the 8,192 that 2.1.6 fell back to cut Claude Opus 5.5's thinking short. Every request in Anthropic's
+// format that names no cap asks for it (chatToAnthropic), the Anthropic API's and a relay's alike. The documented limits are
+// shared/models.md's Max Output column: 128K for every current model but Claude Haiku 4.5's 64K. listedLimit is the model's own limit
+// from Anthropic's model list (its max_tokens, which the provider manager keeps when it reads the list); the lower of the two counts. A
+// model neither names gets the action ceiling too, never 8,192.
 export const ANTHROPIC_ACTION_OUTPUT_TOKENS=65_536;
 const ANTHROPIC_DOCUMENTED_OUTPUT_LIMITS=new Map([
   ...["claude-fable-5-2","claude-mythos-5-2","claude-fable-5-1","claude-mythos-5-1","claude-fable-5","claude-mythos-5","claude-opus-5-5","claude-opus-5","claude-opus-4-8","claude-opus-4-7","claude-opus-4-6","claude-sonnet-5-5","claude-sonnet-5","claude-sonnet-4-6","claude-haiku-5-5"].map(model=>[model,128_000]),
@@ -310,16 +311,17 @@ export function providerTurnToAnthropic(request={},{stream=false,scaffold=null,m
   return out;
 }
 
-// A Native turn to Anthropic that names no output cap asks for the turn cap (anthropicTurnOutputCap) instead of the Chat adapter's 8,192.
+// The Anthropic API's request scaffold for a Native turn: chatToAnthropic's, so a turn that names no output cap asks for the turn cap
+// (anthropicTurnOutputCap) there too.
 export function providerTurnAnthropicScaffold(request={}){
-  const chat=providerTurnToChat({...request,messages:[]}),scaffold=chatToAnthropic(chat);
-  if(!Number.isFinite(chat.max_tokens))scaffold.max_tokens=anthropicTurnOutputCap(request.model);
-  return scaffold;
+  return chatToAnthropic(providerTurnToChat({...request,messages:[]}));
 }
 
 // Every request in Anthropic's format is built here: the Anthropic API's (through providerTurnAnthropicScaffold) and a relay's that
 // speaks it, JustWorker's claude-opus-4-8, so the relay follows the Anthropic lane's fixes made here, as intended: a company's models
 // belong to its lane (tests/justworker-anthropic-format.test.mjs says which fixes it follows and which stay the Anthropic API's own).
+// Among them, a request that names no output cap asks for the turn cap (anthropicTurnOutputCap), never 8,192: the relay's relaxed
+// retry after a cut was cut again at 8,192, as thinking counts toward max_tokens.
 export function chatToAnthropic(body={}){
   const state=anthropicBuildState(),{system,messages}=state;
   for(const message of Array.isArray(body.messages)?body.messages:[]){
@@ -370,7 +372,7 @@ export function chatToAnthropic(body={}){
 
   const out={
     model:body.model,
-    max_tokens:Number.isFinite(body.max_tokens)?body.max_tokens:8192,
+    max_tokens:Number.isFinite(body.max_tokens)?body.max_tokens:anthropicTurnOutputCap(body.model),
     messages,
     stream:body.stream!==false,
   };

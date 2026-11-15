@@ -184,8 +184,8 @@ const NATIVE_HISTORY_216_BODY='{"model":"claude-opus-5-5","max_tokens":8192,"mes
 const trebellNote=text=>({type:"text",text:TREBELL_NOTE_LEAD+"\n\n"+text});
 const preSerialized=body=>body[ANTHROPIC_PRE_SERIALIZED_MESSAGES];
 
-// A turn that names no output cap asks Claude Opus 5.5 for the turn cap (anthropicTurnOutputCap, 65,536) where 2.1.6 asked for 8,192;
-// everything else is 2.1.6's bytes, and the Chat adapter, which the relays that speak Anthropic's format use, still asks for 8,192.
+// A turn that names no output cap asks Claude Opus 5.5 for the turn cap (anthropicTurnOutputCap, 65,536) where 2.1.6 asked for 8,192,
+// and so does the Chat adapter's build, which a relay that speaks Anthropic's format uses; everything else is 2.1.6's bytes.
 const NATIVE_HISTORY_TURN_CAP_BODY=NATIVE_HISTORY_216_BODY.replace('"max_tokens":8192','"max_tokens":65536');
 test("a conversation with no instruction after it started sends the bytes 2.1.6 sent, built at once or message by message",()=>{
   const messages=NATIVE_HISTORY(),request={model:"claude-opus-5-5",messages,tools:[]};
@@ -198,7 +198,7 @@ test("a conversation with no instruction after it started sends the bytes 2.1.6 
     assert.equal(preSerialized(last),JSON.stringify(last.messages),"the projector's serialized messages are the messages");
   }
   assert.equal(JSON.stringify(last),NATIVE_HISTORY_TURN_CAP_BODY);
-  assert.equal(JSON.stringify(chatToAnthropic(providerTurnToChat(request))),NATIVE_HISTORY_216_BODY);
+  assert.equal(JSON.stringify(chatToAnthropic(providerTurnToChat(request))),NATIVE_HISTORY_TURN_CAP_BODY);
   // With the Anthropic lane's thinking replay on and no reply kept, the same bytes.
   assert.equal(JSON.stringify(providerTurnToAnthropic(request,{thinkingReplay:true})),NATIVE_HISTORY_TURN_CAP_BODY);
 });
@@ -441,5 +441,9 @@ test("a Native turn to Anthropic that names no output cap asks for the turn cap,
   assert.equal(providerTurnAnthropicScaffold({model:"claude-haiku-4-5-20251001",messages:[]}).max_tokens,64000);
   assert.equal(providerTurnAnthropicScaffold({model:"claude-some-future-model",messages:[]}).max_tokens,65536,"a model the documentation does not list asks for the action ceiling, not 8,192");
   assert.equal(providerTurnAnthropicScaffold({model:"claude-opus-5-5",maxOutputTokens:4096,messages:[]}).max_tokens,4096,"a turn's own cap is sent as before");
-  assert.equal(chatToAnthropic(providerTurnToChat({model:"claude-opus-5-5",messages:[]})).max_tokens,8192,"the Chat adapter (the relays) is unchanged");
+  // The Chat adapter, which also builds a relay's requests in Anthropic's format (JustWorker's), asks for the same cap, never 8,192.
+  assert.equal(chatToAnthropic(providerTurnToChat({model:"claude-opus-5-5",messages:[]})).max_tokens,65536);
+  assert.equal(chatToAnthropic(providerTurnToChat({model:"claude-opus-4-8",messages:[]})).max_tokens,65536);
+  assert.equal(chatToAnthropic(providerTurnToChat({model:"claude-haiku-4-5",messages:[]})).max_tokens,64000);
+  assert.equal(chatToAnthropic(providerTurnToChat({model:"claude-opus-4-8",maxOutputTokens:4096,messages:[]})).max_tokens,4096,"a turn's own cap is sent as before");
 });

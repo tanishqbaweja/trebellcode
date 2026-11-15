@@ -1127,8 +1127,8 @@ export class ProviderManager {
     if(provider.autoToolChoiceOnly===true)request=autoToolChoiceRequest(request);
     // An Anthropic model is asked for at most its own output limit (its model list's max_tokens): it refuses a request for more whole
     // (HTTP 400, "max_tokens: 65536 > 64000, which is the maximum allowed"). A turn that names no cap asks for the turn cap
-    // (anthropicTurnOutputCap: the action ceiling, or the model's own limit where lower), never the Chat adapter's 8,192; with no
-    // listed limit the request body's scaffold asks for that same cap.
+    // (anthropicTurnOutputCap: the action ceiling, or the model's own limit where lower), never 8,192; with no listed limit the
+    // request body (chatToAnthropic, which also builds a relay's requests in Anthropic's format) asks for that same cap.
     if(provider.id==="anthropic"){
       const limit=this.modelOutputLimits.get(provider.id+"\0"+model)||null,named=request.maxOutputTokens!=null&&Number.isFinite(Number(request.maxOutputTokens))?Math.trunc(Number(request.maxOutputTokens)):null;
       if(named==null){if(limit)request={...request,maxOutputTokens:anthropicTurnOutputCap(model,limit)}}

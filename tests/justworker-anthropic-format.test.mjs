@@ -3,16 +3,18 @@
 // follows the adapter's fixes of the Anthropic lane: that is intended, as a company's models belong to that company's lane. What it
 // follows, said outright: a later instruction goes as user text at its place with the line that says it comes from Trebell, the system
 // text stays, a reply Anthropic stopped keeps "refusal" as its finish reason, the thinking tokens a reply reports are its reasoning
-// (counted once), and a request that thinks never forces a tool call. What stays the Anthropic API's own (provider "anthropic"): the
+// (counted once), a request that thinks never forces a tool call, and a turn that names no output cap asks for the turn cap (65,536 for
+// claude-opus-4-8, the documented limit where lower), never 8,192. What stays the Anthropic API's own (provider "anthropic"): the
 // loop's lane options (nativeProviderLoopOptions: the stopped-response handling and the kept thinking, off for JustWorker), the
-// thinking kept with a reply (only Anthropic's own API's replies keep it), the system text's cache breakpoint and the turn cap of a
-// turn that names none.
+// thinking kept with a reply (only Anthropic's own API's replies keep it), the system text's cache breakpoint and the output limits
+// read from Anthropic's model list.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TREBELL_NOTE_LEAD } from "../src/anthropic-chat-adapter.mjs";
+import { runNativeAgentTurn } from "../src/native-agent-loop.mjs";
 import { nativeProviderLoopOptions } from "../src/native-configuration.mjs";
 import { nativeProviderTurn } from "../src/native-provider-turn.mjs";
 import { ProviderManager } from "../src/provider-manager.mjs";
@@ -53,7 +55,28 @@ test("JustWorker's Claude model follows the Anthropic adapter's fixes, and the A
     await turn({messages:[{role:"user",content:"Run it."}],toolChoice:{namespace:"trebell_terminal",name:"run"},reasoningEffort:"high"});
     assert.deepEqual(requests[3].body.tool_choice,{type:"auto"});
     assert.deepEqual(requests[3].body.thinking,{type:"adaptive"});
-    // A turn that names no cap keeps the Chat adapter's 8,192 here: the 65,536 turn cap is the Anthropic API's own (provider anthropic).
-    assert.deepEqual(requests.map(request=>request.body.max_tokens),[8192,8192,8192,8192]);
+    // A turn that names no cap asks for the turn cap, as on the Anthropic API: 65,536 for claude-opus-4-8, never 8,192.
+    assert.deepEqual(requests.map(request=>request.body.max_tokens),[65536,65536,65536,65536]);
+  }finally{rmSync(root,{recursive:true,force:true})}
+});
+
+// The land-217 review (2026-11-15): with a Thinking level, an action turn cut at its 65,536 cap was retried with the cap relaxed (a turn
+// that names none), which went at 8,192 and could be cut again, as thinking counts toward max_tokens. Through the real loop now.
+test("JustWorker's retry after a cut asks for the turn cap, as the cut turn did, not 8,192",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"trebell-justworker-relaxed-"));
+  try{
+    const {manager,requests}=justWorker(root,[reply({stop_reason:"max_tokens",content:[{type:"thinking",thinking:"",signature:"EqQBCkYIJustWorker"},{type:"text",text:"Let me work through this at length"}]}),reply({content:[{type:"text",text:"The answer."}]})]);
+    const events=[];
+    const result=await runNativeAgentTurn({
+      model:"claude-opus-4-8",provider:"justworker",tools:TOOLS,reasoningEffort:"high",onEvent:event=>events.push(event),...nativeProviderLoopOptions("justworker"),
+      messages:[{role:"system",content:"You are Trebell Native."},{role:"user",content:"Work out the answer."}],
+      providerTurn:request=>nativeProviderTurn(manager,{...request,provider:"justworker"}),
+      executeTool:async()=>({success:true,exitCode:0,stdout:"",stderr:""}),
+    });
+    assert.equal(result.text,"The answer.");
+    assert.ok(events.some(event=>event.name==="native.model.action_output_cap_relaxed"),"the cut turn was retried with the cap relaxed");
+    assert.deepEqual(requests.map(request=>request.body.max_tokens),[65536,65536]);
+    assert.deepEqual(requests.map(request=>request.body.thinking),[{type:"adaptive"},{type:"adaptive"}]);
+    assert.doesNotMatch(JSON.stringify(requests[1].body),/Let me work through/,"the cut reply is not sent back");
   }finally{rmSync(root,{recursive:true,force:true})}
 });
