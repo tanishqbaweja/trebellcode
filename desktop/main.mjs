@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, shell, dialog, Notification, Tray, Menu, nativeImage, desktopCapturer, screen, clipboard, globalShortcut } from "electron";
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import { createGuiServer } from "../src/gui-server.mjs";
@@ -264,11 +264,25 @@ function normalizeImportedCookie(raw={}){
   return cookie;
 }
 
+// Since Electron 43 a file or folder dialog given no defaultPath opens in Downloads, where Windows opened it in the folder this
+// app's dialogs were last left in. The shell keeps that folder (desktop-prefs.json) and opens the next dialog there, as before.
+function lastDialogFolder(){
+  const folder=loadDesktopPrefs().dialogFolder;
+  try{return typeof folder==="string"&&folder&&statSync(folder).isDirectory()?folder:null}catch{return null}
+}
+async function showOpenDialog(options){
+  const folder=lastDialogFolder();
+  const result=await dialog.showOpenDialog(windowRef,folder?{...options,defaultPath:folder}:options);
+  const picked=!result.canceled&&result.filePaths?.[0];
+  if(picked)saveDesktopPrefs({...loadDesktopPrefs(),dialogFolder:dirname(picked)});
+  return result;
+}
+
 async function importBrowserCookies(payload={}){
   let cookies=Array.isArray(payload?.cookies)?payload.cookies:null;
   let source="provided";
   if(!cookies){
-    const picked=await dialog.showOpenDialog(windowRef,{title:"Import cookies into Trebell Agent Browser",properties:["openFile"],filters:[{name:"Cookie JSON",extensions:["json"]},{name:"All files",extensions:["*"]}]});
+    const picked=await showOpenDialog({title:"Import cookies into Trebell Agent Browser",properties:["openFile"],filters:[{name:"Cookie JSON",extensions:["json"]},{name:"All files",extensions:["*"]}]});
     if(picked.canceled||!picked.filePaths[0])return {ok:false,canceled:true,imported:0,failed:0,errors:[]};
     const file=picked.filePaths[0];let parsed;
     try{parsed=JSON.parse(readFileSync(file,"utf8"))}catch(error){throw new Error(error instanceof SyntaxError?`${basename(file)} is not valid JSON.`:`${basename(file)} could not be read.`)}
@@ -769,14 +783,16 @@ async function computerKey(value){
   return {ok:true,key};
 }
 
+// Since Electron 44 clipboard.readText and writeText return promises: each is awaited, so the text is on the clipboard before Ctrl+V
+// pastes it and the clipboard gets back what it held, as Electron 38's synchronous calls did.
 async function computerType(text){
   const value=String(text??"");
-  const previous=clipboard.readText();
-  clipboard.writeText(value);
+  const previous=await clipboard.readText();
+  await clipboard.writeText(value);
   try{
     await computerKey("CTRL+V");
   }finally{
-    setTimeout(()=>{try{if(clipboard.readText()===value)clipboard.writeText(previous)}catch{}},120);
+    setTimeout(async()=>{try{if(await clipboard.readText()===value)await clipboard.writeText(previous)}catch{}},120);
   }
   return {ok:true,length:value.length};
 }
@@ -939,11 +955,11 @@ if(!lock){
     notification.show();
   });
   handle("workspace:pickDirectory",async()=>{
-    const result=await dialog.showOpenDialog(windowRef,{properties:["openDirectory","createDirectory"]});
+    const result=await showOpenDialog({properties:["openDirectory","createDirectory"]});
     return result.canceled ? null : result.filePaths[0] || null;
   });
   handle("workspace:pickFiles",async()=>{
-    const result=await dialog.showOpenDialog(windowRef,{properties:["openFile","multiSelections"]});
+    const result=await showOpenDialog({properties:["openFile","multiSelections"]});
     return result.canceled ? [] : result.filePaths;
   });
   handle("workspace:editors",async()=>({editors:await availableEditors()}));

@@ -420,9 +420,9 @@ test("a desktop action that fails says why in the app's own words, without Elect
 // matched to are scripted, so nothing on the screen is read or captured. A read waits while globalThis.__snapshotPlan.held holds, as a
 // slow one does, and with noSource set no window source is found for it. The shortcut handlers are kept by their keys to be pressed
 // (shortcut is the last one), keys in taken are refused as another app's, and the notifications shown are counted and kept. A
-// shortcut Electron cannot read (no key after its modifiers, or a key it does not know) throws as Electron 38's register does:
-// "TypeError: Error processing argument at index 0, conversion failure from CommandOrControl+Shift+" (checked in the shell's
-// Electron, UI fix lane r6x).
+// shortcut Electron cannot read (no key after its modifiers, or a key it does not know) throws as Electron 45's register does, as 38's
+// did: "TypeError: Error processing argument at index 0, conversion failure from CommandOrControl+Shift+" (checked in the shell's
+// Electron, UI fix lane r6x, and again on 45.3.2).
 const SNAPSHOT_PLAN=`
 const childProcess=require("node:child_process"),{desktopCapturer,nativeImage}=require("electron");
 const snapshotPlan=globalThis.__snapshotPlan={reads:0,held:null,noSource:false,shortcut:null,shortcuts:new Map(),taken:new Set(),notified:0,said:[]};
@@ -476,6 +476,67 @@ test("the shell takes one SnapShot at a time: a capture asked for while one is b
     await capture();assert.equal((await answered()).at(-1),"took Notes - Notepad");
     await press();for(let i=0;i<50&&await pending()<3;i++)await sleep(100);
     assert.deepEqual({...await plan(),pending:await pending()},{reads:3,notified:0,pending:3},"a press of its own takes a SnapShot");
+  }finally{
+    await closeElectronApp(app);await rm(home,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+  }
+});
+
+// Loaded after KEEP_OFF_SCREEN: each file or folder picker the shell opens records the folder it is told to open in (its defaultPath)
+// and takes the next plan's paths. The clipboard is the test's own, with readText and writeText answering promises as Electron's do
+// since 44 (this machine's clipboard is never read or written), and the shell's Ctrl+V, its PowerShell SendKeys, is recorded with the
+// text it would paste instead of sent.
+const FOLDER_AND_PASTE_PLAN=`
+const childProcess=require("node:child_process"),{clipboard}=require("electron");
+const pickerPlans=globalThis.__pickerPlans=[],pickerOpened=globalThis.__pickerOpened=[];
+dialog.showOpenDialog=async(_window,options)=>{pickerOpened.push(options?.defaultPath??null);const plan=pickerPlans.shift()||{paths:[]};return {canceled:!plan.paths.length,filePaths:plan.paths}};
+const board=globalThis.__clipboard={text:"held before",steps:[]};
+clipboard.readText=()=>new Promise(resolve=>setTimeout(()=>{board.steps.push("read "+board.text);resolve(board.text)},20));
+clipboard.writeText=text=>new Promise(resolve=>setTimeout(()=>{board.text=String(text);board.steps.push("write "+board.text);resolve()},20));
+const execFile=childProcess.execFile;
+childProcess.execFile=function(file,args,options,done){
+  if(!Array.isArray(args)||!Buffer.from(String(args.at(-1)),"base64").toString("utf16le").includes("SendKeys"))return execFile.apply(this,arguments);
+  board.steps.push("paste "+board.text);setTimeout(()=>done(null,"",""),20);
+};
+require("node:module").syncBuiltinESMExports();
+`;
+
+// Electron 43 and later open a dialog given no folder in Downloads, where Windows opened it in the folder the app's dialogs were last
+// left in, so the shell gives each picker that folder itself. Electron 44 and later read and write the clipboard with promises, so
+// Type pastes only once its text is on the clipboard, and gives the clipboard back what it held. The page is the app's origin without
+// the app.
+test("the pickers open in the folder the last one was left in, and computer Type pastes its text and gives the clipboard back",{timeout:120_000},async t=>{
+  if(process.platform!=="win32")return t.skip("The desktop shell checks target the Windows desktop build.");
+  const home=await mkdtemp(join(tmpdir(),"trebell-desktop-folder-paste-"));
+  const guiPort=await freePort(),appPort=await freePort(),dist=join(home,"ui-dist"),stub=join(home,"folder-paste-plan.cjs");let app=null;
+  const files=join(home,"files"),projects=join(home,"projects");
+  await mkdir(dist,{recursive:true});await mkdir(files,{recursive:true});await mkdir(join(projects,"app"),{recursive:true});
+  await writeFile(join(dist,"index.html"),"<!doctype html><title>Trebell Code</title><main>Pickers and Type</main>");
+  await writeFile(stub,KEEP_OFF_SCREEN+FOLDER_AND_PASTE_PLAN);
+  const env={...process.env,TREBELL_HOME:home,TREBELL_TEST_HIDDEN:"1",TREBELL_GUI_MOCK:"1",TREBELL_UI_DIST:dist,TREBELL_GUI_PORT:String(guiPort),TREBELL_APP_SERVER_PORT:String(appPort),TREBELL_E2E_OFFLINE:"1",TREBELL_E2E_ALLOW_NETWORK:"0",CODEX_HOME:join(home,"codex"),CLAUDE_CONFIG_DIR:join(home,"claude"),OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",GEMINI_API_KEY:"",GOOGLE_API_KEY:""};
+  const origin=`http://127.0.0.1:${guiPort}`;
+  try{
+    app=await electron.launch({args:["-r",stub,packageRoot],env});
+    const window=await app.firstWindow();for(let i=0;i<240&&!window.url().startsWith(origin);i++)await sleep(250);await window.waitForLoadState("load");
+
+    await t.test("each picker opens in the folder the one before was left in, and in Electron's own when there is none or it is gone",async()=>{
+      const plan=value=>app.evaluate((_electron,value)=>{globalThis.__pickerPlans.push(value)},value);
+      const picked=[];
+      await plan({paths:[join(files,"notes.txt")]});picked.push(await window.evaluate(()=>window.trebellDesktop.pickFiles()));
+      await plan({paths:[join(projects,"app")]});picked.push(await window.evaluate(()=>window.trebellDesktop.pickDirectory()));
+      await plan({paths:[]});picked.push(await window.evaluate(()=>window.trebellDesktop.pickFiles()));
+      await rm(projects,{recursive:true,force:true});
+      await plan({paths:[]});picked.push(await window.evaluate(()=>window.trebellDesktop.pickDirectory()));
+      assert.deepEqual(picked,[[join(files,"notes.txt")],join(projects,"app"),[],null],"what each picker gave the page");
+      assert.deepEqual(await app.evaluate(()=>globalThis.__pickerOpened),[null,files,projects,null],"the folder each picker was told to open in");
+    });
+
+    await t.test("Type puts its text on the clipboard before Ctrl+V and gives the clipboard back what it held",async()=>{
+      const typed=await window.evaluate(()=>window.trebellDesktop.computer.type("typed by Trebell"));
+      assert.deepEqual(typed,{ok:true,length:16});
+      const steps=()=>app.evaluate(()=>globalThis.__clipboard.steps.slice());
+      for(let i=0;i<40&&!(await steps()).includes("write held before");i++)await sleep(100);
+      assert.deepEqual(await steps(),["read held before","write typed by Trebell","paste typed by Trebell","read typed by Trebell","write held before"]);
+    });
   }finally{
     await closeElectronApp(app);await rm(home,{recursive:true,force:true,maxRetries:10,retryDelay:100});
   }
