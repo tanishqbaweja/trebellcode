@@ -50,7 +50,7 @@ async function openApp(page,{harness,thread}){
 }
 
 // Trebell Native's tool calls, as the relay sends them: dynamic tool items in Native's trebell_* namespaces, with no title.
-test("tool rows name what each call did, and a write that failed is renamed in place to what it attempted",async({page})=>{
+test("tool rows name what each call did, and a write that is running or failed names what it attempted",async({page})=>{
   test.setTimeout(45_000);
   const thread={id:"tool-labels",name:"Tool labels fixture",preview:"Greeting",cwd:process.cwd(),model:"fixture-model",runtime:"cursor",status:{type:"idle"},createdAt:Date.now()/1000-60,updatedAt:Date.now()/1000,turns:[{id:"turn-1",status:"completed",items:[
     {type:"userMessage",id:"user-1",content:[{type:"text",text:"What does greet.py return?"}]},
@@ -73,10 +73,10 @@ test("tool rows name what each call did, and a write that failed is renamed in p
     await expect(row("Looked through the files").locator("summary em")).toHaveText("done");
     await expect(row("Read greet.py").locator("summary em")).toHaveText("done");
 
-    // The rejected write: running, it reads as the write it is making; once it fails, the same row names what it attempted.
+    // The rejected write: running, it names the write it attempts, as nothing is written yet; once it fails, the same row still does.
     const write=call("tool-write","write_file",{path:"tour-readonly.txt",content:"hello"});
     start(write);
-    await expect(row("Wrote tour-readonly.txt").locator("summary em")).toHaveText("running");
+    await expect(row("Write tour-readonly.txt").locator("summary em")).toHaveText("running");
     end(write,"failed");
     const failed=row("Write tour-readonly.txt");
     await expect(failed.locator("summary em")).toHaveText("failed");
@@ -165,8 +165,9 @@ test("a Native edits-list edit opens to its file and the applied diff, and a fai
     const rows=page.locator(".agent-block .tool-event"),row=title=>rows.filter({has:page.locator("summary strong").getByText(title,{exact:true})});
     const args={path:"src/greet.py",edits:[{old_text:"            parts.append(self.name)",new_text:"            parts.append(self.name.title())"},{old_text:"    print(helper(2))\n",new_text:"    print(helper(3))\n    print('done')\n"}]};
     const edit={type:"dynamicToolCall",id:"tool-edit",namespace:"trebell_workspace",tool:"replace_text",arguments:args,status:"inProgress"};
+    // Running, its row names the edit it makes; done, the edit made.
     start(edit);
-    await expect(row("Edited src/greet.py").locator("summary em")).toHaveText("running");
+    await expect(row("Edit src/greet.py").locator("summary em")).toHaveText("running");
     end({...edit,status:"completed",success:true,rawOutput:{path:process.cwd()+"/src/greet.py",size:512,replacements:2,beforeSha256:"a".repeat(64),afterSha256:"b".repeat(64),diff}});
     const edited=row("Edited src/greet.py");
     await expect(edited.locator("summary em")).toHaveText("done");
