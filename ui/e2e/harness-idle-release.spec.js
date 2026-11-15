@@ -132,7 +132,7 @@ test("a send that has to start the thread's harness again waits for it under one
 });
 
 // Stop while a send waits on its harness's start: the send has no turn for Stop to name yet. It ends there, before its turn exists,
-// and the harness is never sent its prompt; the draft goes back into the composer as it was, with no note. The start goes on, so
+// and the harness is never sent its prompt; the draft goes back into the composer as it was, said not sent. The start goes on, so
 // sending the draft then runs it in that harness. The send is the thread's first after a reopen, or its first after the idle sweep
 // let its session go (stopRestart), whose wait every send after ten idle minutes now has.
 for(const stopRestart of [false,true]){
@@ -156,29 +156,29 @@ for(const stopRestart of [false,true]){
         await expect.poll(()=>alive(first),{timeout:15_000}).toBe(false);
         await fx.startIn(4000);
       }
-      const kept=turns().length,draft="Do not run this yet";
+      const kept=turns().length,draft="Do not run this yet",notSent="Not sent: Stop was pressed before it started. Your draft is kept.";
       await composer.fill(draft);await page.getByTestId("send").click();
       await expect(composer).toHaveAttribute("placeholder","Sending…");await expect(userRow(draft)).toHaveCount(1);
       await expect(stop).toBeVisible();
       await expect.poll(async()=>(await fx.agentPids()).length).toBe(harnesses+1);
       await page.screenshot({animations:"disabled",path:auditDir+`harness-stop-while-${stopRestart?"restarting":"starting"}-before-1280x800.png`});
       await stop.click();
-      // The send ends while the harness still starts: the draft is back, editable, with no note, and the message has left the
+      // The send ends while the harness still starts: the draft is back, editable, said not sent, and the message has left the
       // conversation.
       await expect(composer).toHaveValue(draft);await expect(composer).toBeEnabled();
-      await expect(stop).toHaveCount(0);await expect(alert).toHaveCount(0);await expect(userRow(draft)).toHaveCount(0);
+      await expect(stop).toHaveCount(0);await expect(alert).toHaveText(notSent);await expect(userRow(draft)).toHaveCount(0);
       const started=(await fx.agents())[harnesses];
       expect(started.methods).not.toContain("session/resume");
       // Once the start has ended the harness has the conversation and no prompt, and the thread no turn for the stopped send.
       await expect.poll(async()=>(await fx.agents())[harnesses].methods,{timeout:15_000}).toContain("session/resume");
       await page.waitForTimeout(500);
       expect({prompted:(await fx.agents())[harnesses].methods.includes("session/prompt"),turns:turns().length}).toEqual({prompted:false,turns:kept});
-      await expect(composer).toHaveValue(draft);await expect(alert).toHaveCount(0);await expect(userRow(draft)).toHaveCount(0);
+      await expect(composer).toHaveValue(draft);await expect(alert).toHaveText(notSent);await expect(userRow(draft)).toHaveCount(0);
       await page.screenshot({animations:"disabled",path:auditDir+`harness-stop-while-${stopRestart?"restarting":"starting"}-after-1280x800.png`});
-      // Sending the draft then runs it in the harness that start left.
+      // Sending the draft then runs it in the harness that start left, and its note goes.
       await page.getByTestId("send").click();
       await expect(page.locator(".assistant-message-text").last()).toContainText("Fixture reply "+started.pid+"-1.");
-      await expect(userRow(draft)).toHaveCount(1);await expect(composer).toHaveValue("");
+      await expect(userRow(draft)).toHaveCount(1);await expect(composer).toHaveValue("");await expect(alert).toHaveCount(0);
       expect({harnesses:(await fx.agentPids()).length,turns:turns().length,last:turns().at(-1).status}).toEqual({harnesses:harnesses+1,turns:kept+1,last:"completed"});
     }finally{await fx.close()}
   });
