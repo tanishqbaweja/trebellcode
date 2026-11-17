@@ -9,9 +9,10 @@ import { AgentRuntimeManager } from "../../src/agent-runtime-manager.mjs";
 // An answer that read a sign-in says what it read: a Codex whose --version ran out of time is answered by its account read, which
 // says whether sign-in is required, so its row offers Sign in when it is and shows its version once it is signed in. An answer that
 // read none (a Claude Code whose --version did not answer, or one with a custom API endpoint) says what was found and offers none,
-// and the Profiles list under the active harness reads its profiles' answers the same way as the rows above it. The lists are the
-// server's own reading of these answers (AgentRuntimeManager's snapshot, each CLI's answers stubbed, and Codex's app-server a script
-// of the test's own).
+// and the Profiles list under the active harness reads its profiles' answers the same way as the rows above it. Each command a
+// profile row names, in its status line or in a refused switch under it, reads as one, as a harness row's does: on one line where
+// one line has room for it, its words whole. The lists and a profile's switch are the server's own reading of these answers
+// (AgentRuntimeManager's snapshot and setActive, each CLI's answers stubbed, and Codex's app-server a script of the test's own).
 const shots=fileURLToPath(new URL("../../visual-audit/polish/harness-status-sign-in/",import.meta.url));mkdirSync(shots,{recursive:true});
 const json=(route,value,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(value)}).catch(()=>{});
 const answered=stdout=>({ok:true,code:0,error:null,stdout,stderr:""});
@@ -31,6 +32,21 @@ const profileRow=(page,name)=>page.locator(".runtime-profile-row").filter({has:p
 const said=row=>row.locator("button").first().locator("small");
 const action=row=>row.locator("button").first().locator("em");
 const signIn=row=>row.getByRole("button",{name:"Sign in",exact:true});
+// Each command a profile row names (code.run-command, in its status line or a refused switch under it): the row, which of the two,
+// the command, its height and that of one of its lines, the lines its words sit on, whether one line of the text it is in has room for
+// it (its letters in its own font, with its padding and border, against that text's width), and the words of it whose letters sit on
+// more than one line.
+const profileCommands=page=>page.locator(".runtime-profile-row code.run-command").evaluateAll(codes=>codes.map(code=>{
+  const style=getComputedStyle(code),text=code.parentElement,px=(from,...sides)=>sides.reduce((sum,side)=>sum+parseFloat(from[side]),0);
+  const letters=document.createElement("canvas").getContext("2d");letters.font=`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const tops=word=>{const range=document.createRange();range.selectNodeContents(word);return new Set([...range.getClientRects()].filter(rect=>rect.width>0).map(rect=>Math.round(rect.top)))};
+  const words=[...code.children];
+  return {row:code.closest(".runtime-profile-row").querySelector("strong").textContent,where:text.matches("small")?"status line":"refused switch",command:code.textContent,
+    height:Math.round(code.getBoundingClientRect().height*10)/10,line:Math.round((parseFloat(style.lineHeight)+px(style,"paddingTop","paddingBottom","borderTopWidth","borderBottomWidth"))*10)/10,
+    lines:new Set(words.flatMap(word=>[...tops(word)])).size,
+    fits:letters.measureText(code.textContent).width+px(style,"paddingLeft","paddingRight","borderLeftWidth","borderRightWidth")<=text.clientWidth-px(getComputedStyle(text),"paddingLeft","paddingRight"),
+    broken:words.filter(word=>tops(word).size>1).map(word=>word.textContent)};
+}));
 
 test("Settings offers Sign in on a Codex whose --version ran out of time and whose account read needs a sign-in, and shows its version once it is signed in",async({page,request})=>{
   test.setTimeout(90_000);
@@ -90,7 +106,7 @@ readline.createInterface({input:process.stdin}).on("line",line=>{const m=JSON.pa
   }
 });
 
-test("the Profiles list under the active Claude Code offers no Sign in for a profile whose check read no sign-in, and keeps it for one that is signed out",async({page})=>{
+test("the Profiles list under the active Claude Code offers no Sign in for a profile whose check read no sign-in, keeps it for one that is signed out, and reads each command a profile names as one, on one line where it fits, at 1280, 900, 760 and 700 wide, dark and light",async({page})=>{
   test.setTimeout(90_000);
   await page.setViewportSize({width:1280,height:900});
   const home=mkdtempSync(join(tmpdir(),"trebell-e2e-status-profiles-"));
@@ -105,7 +121,7 @@ test("the Profiles list under the active Claude Code offers no Sign in for a pro
     if(args[0]==="--version")return answers[id]?.()||answered("2.1.311 (Claude Code)\n");
     return {ok:false,code:1,error:null,stdout:JSON.stringify({loggedIn:false,authMethod:"none",apiProvider:"firstParty"}),stderr:""};
   };
-  const manager=new AgentRuntimeManager({state:{settings:()=>settings},platform:"linux",env:{PATH:"/usr/bin",HOME:home,TREBELL_HOME:join(home,"trebell")},runFn});
+  const manager=new AgentRuntimeManager({state:{settings:()=>settings,updateSettings:patch=>Object.assign(settings,patch)},platform:"linux",env:{PATH:"/usr/bin",HOME:home,TREBELL_HOME:join(home,"trebell")},runFn});
   const list=await manager.snapshot(),active=list.statuses.find(item=>item.id==="claude-default");
   // The app runs Claude Code with that profile: what it loads says so, and the light and dark toggle saves its setting in the page.
   const saved={};
@@ -117,7 +133,14 @@ test("the Profiles list under the active Claude Code offers no Sign in for a pro
   await page.route(/\/api\/projects$/,route=>json(route,{projects:[]}));
   await page.route(/\/api\/environment\/themes$/,route=>json(route,{environmentKey:"local",environmentName:"Local machine",directory:"",themes:[]}));
   await page.route(/\/api\/recovery$/,route=>json(route,{enabled:false,items:[]}));
-  await page.route(/\/api\/agent-runtimes$/,route=>route.request().method()==="GET"?json(route,list):route.continue());
+  // A profile's Use is answered by the manager's own switch, which checks the profile again first and refuses one that is not ready.
+  await page.route(/\/api\/agent-runtimes$/,async route=>{
+    const method=route.request().method(),body=method==="POST"?route.request().postDataJSON()||{}:{};
+    if(method==="GET")return json(route,list);
+    if(body.action!=="select")return route.continue();
+    try{const selected=await manager.setActive({runtime:body.runtime,instanceId:body.instanceId});return json(route,{...list,selected})}
+    catch(error){return json(route,{error:error.message},400)}
+  });
   try{
     await page.goto("/");
     await expect(page.getByTestId("composer")).toBeVisible();
@@ -153,6 +176,26 @@ test("the Profiles list under the active Claude Code offers no Sign in for a pro
       expect(sideways,"no sideways scroll").toBeLessThanOrEqual(1);
       await page.screenshot({animations:"disabled",path:shots+`claude-profiles-${mode}-${width}.png`});
     }
+    // Signed out since its list was read: at Use, Slow start's own check reads its version this time, and no sign-in, so the switch
+    // is refused under its row, naming the command that signs it in.
+    delete answers["claude-slow"];
+    await slow.locator("button").first().click();
+    await expect(slow.getByRole("alert")).toHaveText("Could not switch to Slow start: Claude Code has no account signed in. Run claude auth login, then try again.");
+    // Each command a profile row names reads as one, as the harness rows' do: one line of the text it is in has room for it at each of
+    // these widths, and it reads on that line, its words whole. A rule for every span in the row made a grid of each of its words,
+    // which put "claude" over "--version".
+    const seen=[];
+    for(const width of [1280,900,760,700])for(const mode of ["dark","light"]){
+      await page.setViewportSize({width,height:1000});await switchMode(page,mode);
+      await page.locator(".runtime-profiles").evaluate(node=>node.scrollIntoView({block:"center"}));
+      const commands=await profileCommands(page);
+      expect(commands.map(entry=>[entry.row,entry.where,entry.command]),`the commands the profile rows name at ${width} in ${mode}`).toEqual([["Slow start","status line","claude --version"],["Slow start","refused switch","claude auth login"],["Signed out","status line","claude auth login"]]);
+      seen.push(...commands.map(entry=>({...entry,at:`${entry.row}'s ${entry.where} at ${width} in ${mode}`})));
+      await page.screenshot({animations:"disabled",path:shots+`claude-profiles-commands-${mode}-${width}.png`});
+    }
+    expect(seen.filter(entry=>!entry.fits).map(entry=>`${entry.at}: ${entry.command}`),"commands one line of their text has no room for").toEqual([]);
+    expect(seen.filter(entry=>!(Math.abs(entry.height-entry.line)<=0.5)).map(entry=>`${entry.at}: ${entry.command}, ${entry.height} px tall on ${entry.lines} lines, one line ${entry.line} px`),"commands taller than one line").toEqual([]);
+    expect(seen.filter(entry=>entry.broken.length).map(entry=>`${entry.at}: ${entry.broken.join(" | ")}`),"words of a command broken across lines").toEqual([]);
   }finally{
     rmSync(home,{recursive:true,force:true,maxRetries:10,retryDelay:200});
   }
