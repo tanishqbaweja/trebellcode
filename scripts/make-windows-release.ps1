@@ -240,7 +240,7 @@ Write-Host "`n[5/8] Building unpacked Windows app for native smoke tests..." -Fo
 $UnpackedBuild = Invoke-UnpackedWindowsBuild $ElectronDist
 $UnpackedExe = $UnpackedBuild.Exe
 
-Write-Host "`n[6/8] Running Windows desktop + bundled Codex smoke tests..." -ForegroundColor Cyan
+Write-Host "`n[6/8] Running Windows desktop + Codex smoke tests..." -ForegroundColor Cyan
 $GuiPort = Get-FreeTcpPort
 $AppPort = Get-FreeTcpPort
 $CdpPort = Get-FreeTcpPort
@@ -261,8 +261,8 @@ $DesktopProcess = $null
 try {
   # Packaged validation must not inherit whichever harness/provider the
   # developer happened to select in their normal Trebell profile. Start from a
-  # fresh deterministic home so the bundled Codex path is what this release
-  # smoke actually validates.
+  # fresh deterministic home so the Codex path, the Codex CLI installed on this
+  # machine, is what this release smoke actually validates.
   New-Item -ItemType Directory -Path $SmokeHome -Force | Out-Null
   $SeedState = @{
     version = 2
@@ -284,7 +284,7 @@ try {
   $env:TREBELL_RELEASE_SCREEN_CAPTURE = if ($CaptureScreen) { "on" } else { "off" }
 
   if (-not ($env:TREBELL_TEST_VYCE_API_KEY -or $env:VYCEAI_API_KEY -or $env:VYCE_API_KEY)) {
-    Write-Host "No Vyce key is set locally; desktop smoke will test native features and bundled Codex, while Vyce compatibility remains covered by Railway." -ForegroundColor DarkGray
+    Write-Host "No Vyce key is set locally; desktop smoke will test native features and the installed Codex CLI, while Vyce compatibility remains covered by Railway." -ForegroundColor DarkGray
   }
 
   $DesktopProcess = Start-Process -FilePath $UnpackedExe -ArgumentList "--remote-debugging-port=$CdpPort" -PassThru
@@ -301,7 +301,7 @@ try {
     } catch {}
     Start-Sleep -Milliseconds 250
   }
-  if (-not $RuntimeReady) { throw "Bundled Codex app-server did not become ready for the Windows smoke test." }
+  if (-not $RuntimeReady) { throw "The Codex app-server did not become ready for the Windows smoke test, which runs the Codex CLI installed on this machine." }
 
   Invoke-Native "node" @("tests/installed-relay-check.mjs","http://127.0.0.1:$GuiPort")
   Invoke-Native "node" @("tests/installed-desktop-check.mjs")

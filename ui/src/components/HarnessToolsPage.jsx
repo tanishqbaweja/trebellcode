@@ -665,7 +665,7 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
   return <>
     {!connected&&<div className="empty-state capabilities-empty-state"><Wrench size={24}/><strong>Codex harness is not connected</strong><span>Capabilities will appear when app-server is ready.</span></div>}
     <div className="capabilities-page" ref={pageRef} hidden={!connected} onFocus={event=>{if(busy)hold(event.target)}}>
-    <div className="capabilities-toolbar"><div><h2>Harness capabilities</h2><p>Live inventory from the bundled Codex app-server. These are real runtime capabilities, not a hard-coded parity list.</p></div><button onClick={()=>{refresh();onSkillsReload?.()}} disabled={loading}><RefreshCw size={13}/>{loading?"Refreshing…":"Refresh"}</button></div>
+    <div className="capabilities-toolbar"><div><h2>Harness capabilities</h2><p>Live inventory from the Codex app-server. These are real runtime capabilities, not a hard-coded parity list.</p></div><button onClick={()=>{refresh();onSkillsReload?.()}} disabled={loading}><RefreshCw size={13}/>{loading?"Refreshing…":"Refresh"}</button></div>
 
     <div className="capability-grid">
       <Section title="Account & usage" icon={Sparkles}>

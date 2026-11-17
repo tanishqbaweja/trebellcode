@@ -7,7 +7,7 @@ import { localHomePath } from "./local-home-path.mjs";
 // shadow home, that holds a sign-in of its own (the profile's own account, or Trebell's sign-in with an API key) and reaches every
 // other entry of the shared home through a link, so both homes work on the same threads and setup.
 //
-// Which entry goes which way comes from what Codex 0.155.1 (the version Trebell pins) puts in CODEX_HOME, read in its source at
+// Which entry goes which way comes from what Codex 0.155.1 puts in CODEX_HOME, read in its source at
 // github.com/openai/codex, tag rust-v0.155.1; the paths below are under codex-rs/ there. Every entry not named here is linked.
 
 // The ways a shadow home treats a name of the shared home.

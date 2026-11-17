@@ -123,8 +123,8 @@ function installMainZoomControls(win){
   });
 }
 
-// Codex runs from the user's installed CLI (src/paths.mjs codexBin), so the packaged app no longer
-// pins TREBELL_CODEX_BIN to the Codex build bundled at packaging time.
+// Codex runs from the user's installed CLI (src/paths.mjs codexBin): the package carries no Codex build of its own, so the
+// packaged app pins no TREBELL_CODEX_BIN.
 function configureBundledRuntime(){
   if(!app.isPackaged) return;
   process.env.TREBELL_ELECTRON_AS_NODE="1";

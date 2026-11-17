@@ -32,7 +32,7 @@ For every test, mark **Pass / Fail / Blocked** and capture:
 - [ ] Confirm Start Menu shortcut.
 - [ ] Launch Trebell from the installed shortcut.
 - [ ] Open Settings → Agents & models.
-- [ ] Confirm bundled Codex shows its real readiness state.
+- [ ] Confirm Codex shows the real readiness state of the Codex CLI installed on the machine, and Claude Code that of the installed `claude`: the app carries neither.
 - [ ] Open a local Git repository.
 - [ ] Start a simple coding thread.
 - [ ] Close and reopen Trebell.

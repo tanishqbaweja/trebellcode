@@ -228,7 +228,7 @@ test("real Codex app-server is reachable through Trebell browser relay", {timeou
     }else{
       const liveTurnSettings=await rpcOutcome(ws,7,"turn/settings/update",{threadId:recoveryThread.thread.id,turnId:recoveryTurn.turn.id,serviceTier:null});
       assert.equal(liveTurnSettings.ok,false,"disabled step model switching should remain feature-gated");
-      assert.notEqual(liveTurnSettings.error?.code,-32601,"turn/settings/update must still be a real bundled Codex method");
+      assert.notEqual(liveTurnSettings.error?.code,-32601,"turn/settings/update must still be a real Codex method");
       assert.match(String(liveTurnSettings.error?.message||""),/step_model_switching/i);
     }
     await rpcOutcome(ws,8,"turn/interrupt",{threadId:recoveryThread.thread.id,turnId:recoveryTurn.turn.id});
@@ -278,7 +278,7 @@ test("real Codex app-server is reachable through Trebell browser relay", {timeou
     for(const [method,params] of capabilityCalls){
       const outcome=await rpcOutcome(ws,id++,method,params);
       if(outcome.ok)continue;
-      assert.notEqual(outcome.error?.code,-32601,`${method} must exist in the bundled Codex app-server`);
+      assert.notEqual(outcome.error?.code,-32601,`${method} must exist in the Codex app-server`);
       assert.doesNotMatch(String(outcome.error?.message||""),/method not found|unknown method/i,`${method} must be a real capability`);
     }
     // Marketplace-backed plugin discovery can legitimately block on remote
@@ -295,7 +295,7 @@ test("real Codex app-server is reachable through Trebell browser relay", {timeou
       assert.equal(detail.result.apps?.[0]?.id,appId);
       assert.ok(Array.isArray(detail.result.apps?.[0]?.toolSummaries)||detail.result.apps?.[0]?.toolSummaries===null);
     }else if(!apps.ok){
-      assert.notEqual(apps.error?.code,-32601,"app/list must exist in the bundled Codex app-server");
+      assert.notEqual(apps.error?.code,-32601,"app/list must exist in the Codex app-server");
       assert.doesNotMatch(String(apps.error?.message||""),/method not found|unknown method/i);
     }
     const memoryStatus=await rpc(ws,id++,"memory/status",{minConsolidatedThreads:1});

@@ -37,7 +37,7 @@ The maintainer cuts every release:
 
 - the version in `package.json` goes up, and the lines in [docs/releases/pending.md](docs/releases/pending.md) move into that version's release notes in [docs/releases/](docs/releases/);
 - the release commit is tagged `vX.Y.Z`;
-- the release script, [scripts/make-windows-release.ps1](scripts/make-windows-release.ps1), runs the unit tests, builds the interface, smoke-tests the unpacked Windows app with its bundled Codex, and builds the installer with its update metadata;
+- the release script, [scripts/make-windows-release.ps1](scripts/make-windows-release.ps1), runs the unit tests, builds the interface, smoke-tests the unpacked Windows app with the Codex CLI installed on the build machine, and builds the installer with its update metadata;
 - the Windows x64 installer, `Trebell-Code-Setup-X.Y.Z.exe`, is published with its release notes on [trebellcode-releases](https://github.com/tanishqbaweja/trebellcode-releases/releases), where the in-app updater finds it, and on this repository's releases page. An update installs only when the person chooses.
 
 ## Benchmark claims

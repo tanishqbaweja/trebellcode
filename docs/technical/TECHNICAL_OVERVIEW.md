@@ -163,7 +163,7 @@ xAI and the Meta Model API are called on their Responses APIs without server-sid
 
 > **.env is not product configuration.** A local ignored .env may be used for developer/live-provider tests only.
 
-AgentRouter defaults to its current Codex-compatible OpenAI Chat endpoint at `https://co.agentrouter.org/v1`. Trebell Native still owns the prompt, tools, context, turn loop, and session; the Codex-shaped headers are only an upstream compatibility fingerprint. The fingerprint version follows the bundled `@openai/codex` package instead of freezing an old client version. Compatibility overrides remain available through `AGENTROUTER_BASE_URL`, `AGENTROUTER_WIRE_API`, and `AGENTROUTER_CLIENT_VERSION` when an older/private AgentRouter deployment requires them.
+AgentRouter defaults to its current Codex-compatible OpenAI Chat endpoint at `https://co.agentrouter.org/v1`. Trebell Native still owns the prompt, tools, context, turn loop, and session; the Codex-shaped headers are only an upstream compatibility fingerprint. The fingerprint names Codex 0.155.1, the version of the `@openai/codex` package the app shipped up to 2.1.6, fixed in `src/provider-manager.mjs` so the requests stay as they were now that the app ships no Codex. Compatibility overrides remain available through `AGENTROUTER_BASE_URL`, `AGENTROUTER_WIRE_API`, and `AGENTROUTER_CLIENT_VERSION` when an older/private AgentRouter deployment requires them.
 
 ---
 
@@ -596,9 +596,11 @@ The release pipeline:
 3. materializes app icons;
 4. builds the frontend;
 5. builds an unpacked Windows app;
-6. runs installed desktop + bundled Codex smoke tests;
+6. runs installed desktop + Codex smoke tests, with the Codex CLI installed on the build machine;
 7. builds the NSIS installer/update metadata;
 8. copies release artifacts into the ignored **release-artifacts/vX.Y.Z/** folder.
+
+The package holds the app and its runtime dependencies, with no Codex or Claude Code program of its own. Codex runs the person's installed CLI (`codexBin` in `src/paths.mjs`), and every Claude Code query hands the Claude Agent SDK the person's `claude`, so `build.files` in `package.json` leaves the SDK's platform builds, each with a `claude` program, out of the package on every platform; the SDK itself stays.
 
 Build **and publish**:
 
@@ -665,7 +667,7 @@ Updater failures remain visible instead of being converted into fake success.
 
 ## Third-party attribution
 
-Trebell integrates the OpenAI Codex runtime and retains upstream attribution; see **THIRD_PARTY_NOTICES.md**.
+Third-party attribution is recorded in **THIRD_PARTY_NOTICES.md**, and the app's Open source licenses page shows the notice of each package it ships.
 
 ---
 

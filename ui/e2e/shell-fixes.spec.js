@@ -97,7 +97,7 @@ async function startRelay(home,runtime="native"){
   const port=await freePort();await new Promise((resolve,reject)=>server.listen(port,"127.0.0.1",resolve).once("error",reject));
   return {threadStore,wsUrl:"ws://127.0.0.1:"+port+"/api/agent/ws",async close(){await relay.close();await new Promise(resolve=>server.close(()=>resolve()))}};
 }
-// A Codex app-server's sections as the bundled one (0.155.1) keeps them, checked live in an isolated CODEX_HOME: each section has its
+// A Codex app-server's sections as Codex 0.155.1 keeps them, checked live in an isolated CODEX_HOME: each section has its
 // own order (thread/section/move puts a thread before a thread in that section or at its end, and thread/list sorts a section by
 // section_position, top first, only with a section filter); a move changes no thread's updatedAt; the threads outside a section have no
 // order (a thread to go before is refused there); and a fresh home already has a Pinned section. thread/list gives one page of the
