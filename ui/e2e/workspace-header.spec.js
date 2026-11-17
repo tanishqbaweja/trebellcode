@@ -299,6 +299,7 @@ test("an agent's question that comes while the rename question is open leaves Ta
   const {harness,proxy,nativeDialogs,header}=await openHeaderApp(page);
   const title=header.locator(".thread-title-button"),question=dialog(page),agent=page.locator(".question-modal");
   const field=question.getByRole("textbox",{name:"Rename thread"}),cancel=question.getByRole("button",{name:"Cancel",exact:true});
+  let cancelledAt=-Infinity;
   try{
     for(const [index,mode] of ["dark","light"].entries()){
       await switchMode(page,mode);
@@ -315,7 +316,11 @@ test("an agent's question that comes while the rename question is open leaves Ta
       await page.keyboard.press("Escape");await expect(question).toHaveCount(0);await expect(agent).toHaveCount(1);
       await page.keyboard.press("Tab");
       expect(await page.evaluate(()=>Boolean(document.activeElement?.closest?.(".question-modal"))),"focus after Tab").toBe(true);
-      await agent.getByRole("button",{name:"Cancel",exact:true}).click();await expect(agent).toHaveCount(0);
+      // A click on the spot the last answer was clicked, within half a second of it, is the rest of a double click and answers
+      // nothing (answeringClick, ui/src/approval-utils.js). The second round's Cancel sits where the first round's was, and a fast run
+      // reached it in under half a second, so it waits out that half second, as a person's second answer would.
+      await page.waitForTimeout(Math.max(0,cancelledAt+600-Date.now()));
+      await agent.getByRole("button",{name:"Cancel",exact:true}).click();cancelledAt=Date.now();await expect(agent).toHaveCount(0);
     }
     expect(nativeDialogs).toEqual([]);
   }finally{await harness.close()}
