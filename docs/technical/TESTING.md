@@ -9,7 +9,7 @@ Current automated regression baseline on **2026-10-06**:
 - npm test: **1,313 passed, 0 failed**.
 - Full Playwright UI suite in **headless Google Chrome**: **202 passed, 0 failed**.
 - Production UI build succeeds.
-- Packaged Windows validation passed bundled Codex relay/desktop smoke plus a real Trebell Native model using packaged browser, computer and filesystem capabilities.
+- Packaged Windows validation passed the Codex relay/desktop smoke plus a real Trebell Native model using packaged browser, computer and filesystem capabilities.
 
 ## How to record results
 

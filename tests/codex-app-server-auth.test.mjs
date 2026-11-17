@@ -15,8 +15,8 @@ import { attachCodexRelay } from "../src/codex-relay.mjs";
 import { git } from "../src/git-service.mjs";
 
 // Trebell starts `codex app-server --listen ws://127.0.0.1:<port>`, which took any program on the machine that connected. Each one it
-// starts now asks for a token of its own (--ws-auth capability-token --ws-token-file, OpenAI's app-server docs; checked against the
-// pinned Codex 0.155.1, which refuses a handshake without it with 401), and every Trebell client sends it: the relay the app's Codex
+// starts now asks for a token of its own (--ws-auth capability-token --ws-token-file, OpenAI's app-server docs; checked against
+// Codex 0.155.1, which refuses a handshake without it with 401), and every Trebell client sends it: the relay the app's Codex
 // connection goes through, the catalog's and history import's client, and Git text's.
 const require=createRequire(import.meta.url);
 async function freePort(){const server=createServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port}

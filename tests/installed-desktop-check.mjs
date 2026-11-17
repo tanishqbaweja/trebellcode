@@ -87,11 +87,11 @@ try {
       await new Promise(r=>setTimeout(r,500));
     }
     if(providerRuntime?.provider!=="vyceai"||providerRuntime?.agentRuntime!=="codex"||!providerRuntime?.appServerReady){
-      throw new Error("Changing the Trebell Native provider disturbed the packaged Codex runtime.");
+      throw new Error("Changing the Trebell Native provider disturbed the installed app's Codex runtime.");
     }
     const codexCatalog=await mainPage.evaluate(()=>fetch("/api/models").then(r=>r.json()));
     if(codexCatalog?.metadata?.provider!=="codex"||codexCatalog?.provider!==undefined){
-      throw new Error("Packaged Codex model discovery was incorrectly coupled to the Trebell Native provider.");
+      throw new Error("The installed app's Codex model discovery was incorrectly coupled to the Trebell Native provider.");
     }
     providerCompatibility={skipped:false,selected:providerSwitch.selected,runtime:providerRuntime,codexCatalogProvider:codexCatalog.metadata.provider};
     await mainPage.evaluate(provider=>fetch("/api/providers",{

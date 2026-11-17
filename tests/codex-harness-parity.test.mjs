@@ -15,7 +15,7 @@ import { TrebellStateStore } from "../src/trebell-state.mjs";
 
 const WINDOWS_ONLY={skip:process.platform!=="win32"&&"runs Windows command launchers"};
 
-test("Trebell runs the user's installed Codex, never the package it depends on itself",()=>{
+test("Trebell runs the user's installed Codex, never one inside its own node_modules",()=>{
   const root="C:\\Apps\\Trebell",own="C:\\Apps\\Trebell\\node_modules\\.bin",npm="C:\\Users\\me\\AppData\\Roaming\\npm";
   const native=win32.join(npm,"node_modules","@openai","codex","node_modules","@openai","codex-win32-x64","vendor","x86_64-pc-windows-msvc","bin","codex.exe");
   const files=new Set([win32.join(own,"codex.cmd"),win32.join(npm,"codex.cmd"),native]);

@@ -25,7 +25,7 @@ import { TrebellStateStore } from "../src/trebell-state.mjs";
 // the other distros and, in WSL's mirrored networking, the host's own interfaces reached it, and on an SSH host's 127.0.0.1 every user
 // and program there did, so whoever connected drove that Codex, its commands and its edits. Each one now takes a random token of its
 // own, as a local one does (codex-app-server-auth.mjs), but only the token's SHA-256 goes on the host's command line (--ws-auth
-// capability-token --ws-token-sha256 <hex>, which the pinned Codex 0.155.1 and 0.162.0 take and enforce): nothing is written on the
+// capability-token --ws-token-sha256 <hex>, which Codex 0.155.1 and 0.162.0 take and enforce): nothing is written on the
 // host, and the token stays in Trebell, whose relay, model list and Git text send it as they send a local app-server's.
 const require=createRequire(import.meta.url);
 const posixShell=await new Promise(resolve=>execFile("sh",["-c","printf ok"],{windowsHide:true,timeout:20_000},(error,stdout)=>resolve(!error&&String(stdout)==="ok")));

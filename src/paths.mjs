@@ -29,8 +29,8 @@ function npmCodexNativeCandidates(prefix, arch) {
   return roots.flatMap(root => [win32.join(root, "bin", "codex.exe"), win32.join(root, "codex", "codex.exe")]);
 }
 
-// A PATH entry inside Trebell's own node_modules (npm scripts put node_modules/.bin first) is a package Trebell depends
-// on, never the user's Codex.
+// A PATH entry inside Trebell's own node_modules (npm scripts put node_modules/.bin first) is one of Trebell's own
+// packages, never the user's Codex.
 function insideOwnPackages(entry, platform, root) {
   const path = platform === "win32" ? win32 : posix;
   const fold = value => platform === "win32" ? path.resolve(value).toLowerCase() : path.resolve(value);
