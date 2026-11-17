@@ -12,7 +12,9 @@ import { NATIVE_OPENAI_CONTINUATION_IDENTITY } from "../src/openai-response-cont
 import { OpenAiResponsesWebSocket } from "../src/openai-responses-websocket.mjs";
 import { NATIVE_CHAT_MESSAGE_CACHE_IDENTITY } from "../src/provider-turn.mjs";
 
-const BUNDLED_CODEX_VERSION=JSON.parse(readFileSync(new URL("../node_modules/@openai/codex/package.json",import.meta.url),"utf8")).version;
+// The Codex version every AgentRouter request names, which the app fixes at 0.155.1 (the version the Codex package it used to ship
+// had), so the requests stay as they were.
+const AGENTROUTER_CLIENT_VERSION="0.155.1";
 
 function abortingFetch(seen) {
   return async (url, init = {}) => {
@@ -114,9 +116,9 @@ test("AgentRouter validates the key and loads its live model catalog", async () 
   assert.equal(seen.url,"https://co.agentrouter.org/v1/models");
   assert.equal(seen.headers.Authorization,"Bearer ar-key");
   assert.equal(seen.headers["Content-Type"],"application/json");
-  assert.equal(seen.headers["User-Agent"],`codex_cli_rs/${BUNDLED_CODEX_VERSION}`);
+  assert.equal(seen.headers["User-Agent"],`codex_cli_rs/${AGENTROUTER_CLIENT_VERSION}`);
   assert.equal(seen.headers.originator,"codex_cli_rs");
-  assert.equal(seen.headers.version,BUNDLED_CODEX_VERSION);
+  assert.equal(seen.headers.version,AGENTROUTER_CLIENT_VERSION);
   assert.deepEqual(result.models,["claude-opus-4-8","glm-5.1","gpt-5.5","kimi-k2.6"]);
   assert.equal(result.source,"live");
   assert.ok(result.metadata.every(model=>model.protocolCompatibility?.[0]==="openai-chat-completions"));
@@ -135,9 +137,9 @@ test("AgentRouter chat always uses the required Codex fingerprint", async () => 
   assert.equal(response.status,200);
   assert.equal(seen.url,"https://co.agentrouter.org/v1/chat/completions");
   assert.equal(seen.headers.Authorization,"Bearer ar-key");
-  assert.equal(seen.headers["User-Agent"],`codex_cli_rs/${BUNDLED_CODEX_VERSION}`);
+  assert.equal(seen.headers["User-Agent"],`codex_cli_rs/${AGENTROUTER_CLIENT_VERSION}`);
   assert.equal(seen.headers.originator,"codex_cli_rs");
-  assert.equal(seen.headers.version,BUNDLED_CODEX_VERSION);
+  assert.equal(seen.headers.version,AGENTROUTER_CLIENT_VERSION);
   assert.equal(seen.body.model,"gpt-5.5");
 });
 

@@ -185,19 +185,11 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function bundledCodexVersion(){
-  try{
-    const pkg=JSON.parse(readFileSync(new URL("../node_modules/@openai/codex/package.json",import.meta.url),"utf8"));
-    const value=String(pkg?.version||"").trim();if(value)return value;
-  }catch{}
-  try{
-    const pkg=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8"));
-    const value=String(pkg?.dependencies?.["@openai/codex"]||"").trim().replace(/^[^0-9]*/,"");
-    if(value)return value;
-  }catch{}
-  return "0.149.1";
-}
-const DEFAULT_AGENTROUTER_CLIENT_VERSION=bundledCodexVersion();
+// The Codex version AgentRouter's requests carry (their User-Agent, codex_cli_rs/<version>, and their version header) unless
+// AGENTROUTER_CLIENT_VERSION or TREBELL_AGENTROUTER_CLIENT_VERSION names another. It was read from the Codex package the app used to
+// ship. The app ships no Codex of its own now, so the version is written here, the one that package last had, and every AgentRouter
+// request stays byte for byte as it was.
+const DEFAULT_AGENTROUTER_CLIENT_VERSION="0.155.1";
 const DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS = 300_000;
 // Anthropic's fast mode: the beta flag every fast request carries, with speed "fast" in its body (docs: build-with-claude/fast-mode).
 export const ANTHROPIC_FAST_MODE_BETA="fast-mode-2026-02-01";
