@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createRequire } from "node:module";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -20,6 +21,25 @@ test("desktop packaging carries no Codex of its own",async()=>{
   for(const field of ["dependencies","optionalDependencies","devDependencies","peerDependencies"])for(const [name,spec] of Object.entries(pkg[field]||{}))assert.doesNotMatch(`${name} ${spec}`,/@openai\/codex/,`${field} has ${name}`);
   for(const entry of pkg.build.asarUnpack)assert.doesNotMatch(entry,/@openai\//,`asarUnpack has ${entry}`);
   assert.deepEqual(Object.entries(lock.packages).filter(([path,entry])=>/(^|\/)node_modules\/@openai\/codex/.test(path)||/^@openai\/codex/.test(String(entry.name||""))).map(([path])=>path),[],"the lock installs a Codex package");
+});
+
+// Claude Code runs from the person's own install too: each query the app starts through the Claude Agent SDK names the person's
+// claude (pathToClaudeCodeExecutable), and the SDK looks for the claude its platform build carries only for a query that names none.
+// The platform builds stay installed for development, and the package leaves every one out, on every platform, while the SDK itself,
+// whose query, tools and session reads the app uses, stays in. electron-builder matches a dependency's files by their path in the app,
+// node_modules/<package>/<file>, against the files list's exclusions with its own minimatch and dot set, as here.
+test("desktop packaging leaves out the Claude Agent SDK's platform builds and keeps the SDK",async()=>{
+  const [pkg,sdk]=await Promise.all(["../package.json","../node_modules/@anthropic-ai/claude-agent-sdk/package.json"].map(async path=>JSON.parse(await readFile(new URL(path,import.meta.url),"utf8"))));
+  const { Minimatch }=createRequire(createRequire(import.meta.url).resolve("app-builder-lib/package.json"))("minimatch");
+  const exclusions=pkg.build.files.filter(entry=>entry.startsWith("!")).map(entry=>new Minimatch(entry.slice(1),{dot:true}));
+  const leftOut=path=>exclusions.some(glob=>glob.match(path));
+  const platformBuilds=Object.keys(sdk.optionalDependencies||{}).filter(name=>name.startsWith("@anthropic-ai/claude-agent-sdk-"));
+  assert.ok(platformBuilds.length>0,"the SDK names no platform build");
+  for(const name of platformBuilds){
+    const claude=name.includes("-win32-")?"claude.exe":"claude";
+    for(const path of [`node_modules/${name}`,`node_modules/${name}/${claude}`,`node_modules/${name}/package.json`,`node_modules/@anthropic-ai/claude-agent-sdk/node_modules/${name}/${claude}`])assert.ok(leftOut(path),`the package keeps ${path}`);
+  }
+  for(const path of ["node_modules/@anthropic-ai/claude-agent-sdk/package.json","node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs","node_modules/@anthropic-ai/sdk/package.json"])assert.equal(leftOut(path),false,`the package leaves out ${path}`);
 });
 
 test("desktop packaging ships and builds no vendored provider bridge",async()=>{

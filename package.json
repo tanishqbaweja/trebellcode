@@ -117,7 +117,8 @@
       "package.json",
       "README.md",
       "THIRD_PARTY_NOTICES.md",
-      "third-party-licenses/**/*"
+      "third-party-licenses/**/*",
+      "!**/node_modules/@anthropic-ai/claude-agent-sdk-*{,/**/*}"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**/*"

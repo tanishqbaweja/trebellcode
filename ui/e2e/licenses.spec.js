@@ -14,12 +14,12 @@ const MODES=["dark","light"];
 // Real names from the installed list, including the long ones that used to be cut and every dependency kind.
 const PACKAGES=[
   ["@anthropic-ai/claude-agent-sdk","0.3.276","SEE LICENSE IN README.md","Runtime dependency"],
-  ["@anthropic-ai/claude-agent-sdk-win32-x64","0.3.276","SEE LICENSE IN LICENSE.md","Transitive dependency"],
   ["@anthropic-ai/sdk","0.127.0","MIT","Transitive dependency"],
   ["@babel/helper-compilation-targets","7.29.7","MIT","Transitive dependency"],
   ["@babel/helper-module-transforms","7.29.7","MIT","Transitive dependency"],
-  ["@esbuild/win32-x64","0.25.10","MIT","Optional runtime dependency"],
-  ["react","19.1.1","MIT","Runtime dependency"],
+  ["@esbuild/win32-x64","0.25.12","MIT","Optional runtime dependency"],
+  ["@msgpackr-extract/msgpackr-extract-win32-x64","3.0.4","MIT","Transitive dependency"],
+  ["react","19.3.0","MIT","Runtime dependency"],
 ].map(([name,version,license,component])=>({id:`${name}@${version}`,name,version,license,component,homepage:"https://www.npmjs.com/package/"+name}));
 const LIST={items:PACKAGES,total:PACKAGES.length,filtered:PACKAGES.length};
 const noticeOf=item=>({...item,text:`Notice of ${item.name} ${item.version}\n\nMIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software.`});
