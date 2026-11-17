@@ -7,11 +7,11 @@ test("license inventory reflects installed runtime packages",async()=>{
   const all=await listLicenses();
   assert.ok(all.total>20);
   const react=all.items.find(item=>item.name==="react");
-  const codex=all.items.find(item=>item.name==="@openai/codex");
+  const detectLibc=all.items.find(item=>item.name==="detect-libc");
   assert.ok(react,"React license entry should exist");
-  assert.ok(codex,"Codex license entry should exist");
+  assert.ok(detectLibc,"detect-libc license entry should exist");
   assert.match(react.license,/MIT/i);
-  assert.match(codex.license,/Apache-2\.0|Apache/i);
+  assert.match(detectLibc.license,/Apache-2\.0|Apache/i);
   assert.equal("directory" in react,false);
 });
 
@@ -35,13 +35,6 @@ test("a runtime dependency that ships no license file of its own shows its repos
   const [saxes]=await notices("saxes");
   assert.ok(saxes.startsWith(lead+"LICENSE\n=======\nThe ISC License\n\nCopyright (c) Contributors\n\nPermission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee is hereby granted, provided that the above\ncopyright notice and this permission notice appear in all copies.\n"),saxes.slice(0,400));
   assert.match(saxes,/The ISC License\n\nCopyright \(c\) Isaac Z\. Schlueter and Contributors\n\nPermission to use, copy, modify/);
-  // Codex's package and its platform build (0.155.1-win32-x64 here) each show Apache-2.0 and Codex's NOTICE.
-  for(const text of await notices("@openai/codex")){
-    assert.ok(text.startsWith(lead+"LICENSE\n=======\n"),text.slice(0,300));
-    assert.match(text,/Apache License\n\s+Version 2\.0, January 2004/);
-    // Codex's NOTICE spells its copyright line with no-break spaces.
-    assert.match(text,/\n\nNOTICE\n======\nOpenAI Codex\nCopyright\s2025\sOpenAI\n/);
-  }
   for(const name of ["@opencode-ai/sdk","@opencode/client"]){
     const [text]=await notices(name);
     assert.ok(text.startsWith(lead+"LICENSE\n=======\nMIT License\n\nCopyright (c) 2025 opencode\n\nPermission is hereby granted, free of charge"),name+": "+text.slice(0,300));
@@ -53,4 +46,10 @@ test("a runtime dependency that ships no license file of its own shows its repos
   // A package that ships its own notice files shows those alone.
   const yauzl=items.find(item=>item.name==="yauzl");
   assert.match((await licenseDetail(yauzl.id)).text,/^LICENSE\n=======\nThe MIT License \(MIT\)\n\nCopyright \(c\) 2014 Josh Wolfe/);
+  // One that ships a NOTICE file beside its license shows both, the license first: Playwright's test runner, under Apache-2.0, whose
+  // NOTICE names its copyright holder.
+  const [playwright]=await notices("@playwright/test");
+  assert.ok(playwright.startsWith("LICENSE\n=======\n"),playwright.slice(0,300));
+  assert.match(playwright,/Apache License\n\s+Version 2\.0, January 2004/);
+  assert.match(playwright,/\n\nNOTICE\n======\nPlaywright\nCopyright \(c\) Microsoft Corporation\n/);
 });

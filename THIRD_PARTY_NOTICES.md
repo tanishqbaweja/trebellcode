@@ -1,15 +1,5 @@
 # Third-party notices
 
-## OpenAI Codex
-
-Trebell Code uses the exact npm runtime release `@openai/codex@0.155.1`.
-
-Upstream: https://github.com/openai/codex  
-License: Apache License 2.0
-Revision used by Trebell: npm package version `0.155.1`
-Destination/integration: dependency in `package.json`; packaged native binaries are resolved by `desktop/bundled-codex.mjs`; Trebell communicates with Codex through its app-server/protocol integration rather than maintaining a renamed fork of the Codex implementation.
-Local modifications: Trebell wraps/configures the upstream runtime and provides its own provider compatibility, persistence, UI, policy, verification and desktop layers. Trebell does not claim ownership of the upstream Codex implementation.
-
 ## Muse Code SDK
 
 Trebell Code uses the exact npm release `@muse-code/sdk@1.4.13`, Meta's TypeScript SDK for the Muse Session Protocol.
@@ -62,12 +52,7 @@ one's source repository at that release, unchanged, in `third-party-licenses/<pa
 shows them for that package:
 
 - `saxes@6.0.0`: `LICENSE` of https://github.com/lddubeau/saxes at tag `v6.0.0` (commit `211fa0eb`, the release's `gitHead`).
-- `@openai/codex@0.155.1` and its platform build (`0.155.1-win32-x64` on Windows x64): `LICENSE` and `NOTICE` of
-  https://github.com/openai/codex at tag `rust-v0.155.1`.
 - `@opencode-ai/sdk@1.3.15`: `LICENSE` of https://github.com/anomalyco/opencode at tag `v1.3.15`, whose `packages/sdk/js` is
   that release.
 - `@opencode/client@2.0.24`: `LICENSE` of https://github.com/anomalyco/opencode at tag `v2.0.24`, whose `packages/client` is
   that release.
-
-The exact Codex package/version used by Trebell is recorded above; upstream Codex
-license/notice material remains available from the linked OpenAI source release.

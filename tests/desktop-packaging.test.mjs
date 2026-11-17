@@ -4,29 +4,22 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { bundledCodexCandidates, bundledCodexPath, bundledCodexTarget } from "../desktop/bundled-codex.mjs";
 
 const execFileAsync=promisify(execFile),root=fileURLToPath(new URL("../",import.meta.url));
-
-test("packaged Codex resolver covers supported Windows macOS and Linux architectures",()=>{
-  const expected=new Map([
-    [["win32","x64"],["codex-win32-x64","x86_64-pc-windows-msvc","codex.exe"]],
-    [["win32","arm64"],["codex-win32-arm64","aarch64-pc-windows-msvc","codex.exe"]],
-    [["darwin","x64"],["codex-darwin-x64","x86_64-apple-darwin","codex"]],
-    [["darwin","arm64"],["codex-darwin-arm64","aarch64-apple-darwin","codex"]],
-    [["linux","x64"],["codex-linux-x64","x86_64-unknown-linux-musl","codex"]],
-    [["linux","arm64"],["codex-linux-arm64","aarch64-unknown-linux-musl","codex"]],
-  ]);
-  for(const [[platform,arch],[packageName,triple,binary]] of expected){const target=bundledCodexTarget(platform,arch);assert.deepEqual(target,{packageName,triple,binary});const candidates=bundledCodexCandidates("/resources",{platform,arch});assert.equal(candidates.length,2);assert.match(candidates[0].replace(/\\/g,"/"),new RegExp(`/app\\.asar\\.unpacked/node_modules/@openai/${packageName}/vendor/${triple}/bin/${binary.replace(".","\\.")}$`))}
-  assert.equal(bundledCodexTarget("freebsd","x64"),null);assert.throws(()=>bundledCodexPath("/resources",{platform:"freebsd",arch:"x64"}),/Unsupported packaged Codex target/);
-  const selected=bundledCodexPath("/resources",{platform:"linux",arch:"x64",exists:path=>path.replace(/\\/g,"/").endsWith("/bin/codex")});assert.match(selected.replace(/\\/g,"/"),/codex-linux-x64\/vendor\/x86_64-unknown-linux-musl\/bin\/codex$/);
-});
 
 test("desktop packaging exposes native-host Windows macOS and Linux build targets",async()=>{
   const pkg=JSON.parse(await readFile(new URL("../package.json",import.meta.url),"utf8"));
   assert.equal(pkg.scripts["desktop:dist"],"npm run desktop:dist:windows");assert.match(pkg.scripts["desktop:dist:windows"],/--win nsis --x64/);assert.match(pkg.scripts["desktop:dist:mac"],/--mac dmg zip/);assert.match(pkg.scripts["desktop:dist:linux"],/--linux AppImage deb/);
   assert.deepEqual(pkg.build.mac,{target:["dmg","zip"],icon:"build/icon.icns",category:"public.app-category.developer-tools"});assert.deepEqual(pkg.build.linux,{target:["AppImage","deb"],icon:"build/icon.png",category:"Development"});
-  for(const name of ["codex-win32-x64","codex-win32-arm64","codex-darwin-x64","codex-darwin-arm64","codex-linux-x64","codex-linux-arm64"])assert.ok(pkg.build.asarUnpack.includes(`node_modules/@openai/${name}/**/*`),`missing asarUnpack for ${name}`);
+});
+
+// Codex runs from the person's own install (src/paths.mjs codexBin), so the package carries no Codex of its own: no dependency on
+// Codex's npm package under any name, none installed through another package, and no unpack rule for its platform builds.
+test("desktop packaging carries no Codex of its own",async()=>{
+  const [pkg,lock]=await Promise.all(["../package.json","../package-lock.json"].map(async path=>JSON.parse(await readFile(new URL(path,import.meta.url),"utf8"))));
+  for(const field of ["dependencies","optionalDependencies","devDependencies","peerDependencies"])for(const [name,spec] of Object.entries(pkg[field]||{}))assert.doesNotMatch(`${name} ${spec}`,/@openai\/codex/,`${field} has ${name}`);
+  for(const entry of pkg.build.asarUnpack)assert.doesNotMatch(entry,/@openai\//,`asarUnpack has ${entry}`);
+  assert.deepEqual(Object.entries(lock.packages).filter(([path,entry])=>/(^|\/)node_modules\/@openai\/codex/.test(path)||/^@openai\/codex/.test(String(entry.name||""))).map(([path])=>path),[],"the lock installs a Codex package");
 });
 
 test("desktop packaging ships and builds no vendored provider bridge",async()=>{
