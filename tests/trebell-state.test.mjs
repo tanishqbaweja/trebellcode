@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
@@ -80,6 +80,31 @@ test("current provider settings load untouched and are not rewritten",async()=>{
     assert.deepEqual(settings.modelServiceTiers,{"native:openai:gpt-6-sol":"fast"});
     assert.equal(state.projects()[0].defaultModel,"gpt-6-luna");assert.equal(state.projectSettings("/repo").effective.sourceControlTextModel,"test/coding-fast");
     assert.equal(await readFile(file,"utf8"),raw);
+  }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// ui-state.json holds the person's projects, environments and settings. One that is there but cannot be read or understood (a hand
+// edit that broke its JSON, JSON that is no object, a read refused) used to give the defaults, which the next save wrote over it.
+// Now the store runs on the defaults in memory and writes nothing over the file; the next start reads it again. Only a missing file
+// is a first start, saved from defaults. A save whose rename fails leaves no temporary file behind.
+test("a ui-state.json that cannot be read or understood is never written over",async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-state-unreadable-")),env={...process.env,TREBELL_HOME:home},file=join(home,"ui-state.json");
+  try{
+    for(const broken of ['{"version":2,"projects":[{"id":"p1","path":"/repo"}],',"[]","null"]){
+      await writeFile(file,broken);
+      const state=new TrebellStateStore(env);
+      assert.equal(state.unreadable?.path,file,broken);assert.deepEqual(state.projects(),[],broken);
+      state.updateSettings({autoSettleMergedThreads:true});state.touchProject(join(home,"elsewhere"),{name:"Elsewhere"});
+      assert.equal(await readFile(file,"utf8"),broken,"the file is as it was: "+broken);
+    }
+    // Mended by hand, it is read again at the next start, and saves go on.
+    const kept=JSON.stringify({version:2,projects:[{id:"p1",path:"/repo",name:"Repo"}],settings:{}});await writeFile(file,"﻿"+kept);
+    const state=new TrebellStateStore(env);assert.equal(state.unreadable,undefined);assert.equal(state.projects()[0].name,"Repo");
+    state.updateSettings({autoSettleMergedThreads:true});assert.equal(JSON.parse(await readFile(file,"utf8")).settings.autoSettleMergedThreads,true);
+    // A save whose rename fails (a folder took the file's place) fails, and leaves no temporary file.
+    await rm(file);await mkdir(file);await writeFile(join(file,"inside.txt"),"x");
+    assert.throws(()=>state.updateSettings({autoSettleMergedThreads:false}));
+    assert.deepEqual((await readdir(home)).filter(name=>name.endsWith(".tmp")),[]);
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 

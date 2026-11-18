@@ -1,0 +1,14 @@
+import { readJsonObjectFile, writeJsonFile } from "../src/json-file.mjs";
+
+// The desktop shell's own settings in desktop-prefs.json: the zoom, background mode, the SnapShot shortcut and the folder a dialog
+// last opened in. A change is laid over the file as it is when it is saved, through a temporary file renamed into place, so it keeps
+// the rest. A file that is there but cannot be read or understood (another program holding it, a hand edit that broke it) is never
+// written over: one read that fails would otherwise leave the file with the one setting being saved.
+export function loadDesktopPrefsFile(path){return readJsonObjectFile(path).value}
+
+// Whether the change was saved.
+export function saveDesktopPrefsChange(path,change){
+  const file=readJsonObjectFile(path);
+  if(file.unreadable)return false;
+  try{writeJsonFile(path,{...file.value,...change});return true}catch{return false}
+}

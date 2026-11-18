@@ -16,6 +16,7 @@ import { createUpdaterController } from "./updater-controller.mjs";
 import { decodePowerShellJsonBase64, decodePowerShellStderr } from "./powershell-output.mjs";
 import { externalUrl, isAppUrl } from "./navigation-policy.mjs";
 import { clearGpuCachesOnElectronChange } from "./gpu-caches.mjs";
+import { loadDesktopPrefsFile, saveDesktopPrefsChange } from "./desktop-prefs.mjs";
 
 const require=createRequire(import.meta.url);
 const { autoUpdater }=require("electron-updater");
@@ -134,12 +135,9 @@ function configureBundledRuntime(){
 
 
 function desktopPrefsPath(){return join(app.getPath("userData"),"desktop-prefs.json")}
-function loadDesktopPrefs(){
-  try{return JSON.parse(readFileSync(desktopPrefsPath(),"utf8"))}catch{return{}}
-}
-function saveDesktopPrefs(prefs){
-  try{writeFileSync(desktopPrefsPath(),JSON.stringify(prefs,null,2),"utf8")}catch{}
-}
+function loadDesktopPrefs(){return loadDesktopPrefsFile(desktopPrefsPath())}
+// prefs are laid over the file as it is (desktop-prefs.mjs), and a file that could not be read is not written over.
+function saveDesktopPrefs(prefs){saveDesktopPrefsChange(desktopPrefsPath(),prefs)}
 function snapshotsDir(){const dir=join(app.getPath("userData"),"snapshots");mkdirSync(dir,{recursive:true});return dir}
 function snapshotPaths(id){const safe=String(id||"").replace(/[^a-zA-Z0-9_-]/g,"");return {json:join(snapshotsDir(),safe+".json"),png:join(snapshotsDir(),safe+".png")}}
 function pendingSnapshots(){

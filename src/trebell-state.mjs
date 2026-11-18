@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { trebellHome } from "./paths.mjs";
+import { readJsonObjectFile, writeJsonFile } from "./json-file.mjs";
 import { normalizeMcpServers } from "./mcp-registry.mjs";
 import { redactSecretValue, withoutSecretEnvironment } from "./secret-redactor.mjs";
 import { normalizeRecipes } from "./recipes.mjs";
@@ -187,9 +188,20 @@ export class TrebellStateStore {
     }catch{this.collections=null}
     if(this.needsRewrite)this.#save();
   }
+  // A file that is there but cannot be read or understood (another program holding it, a hand edit that broke it, a value the store
+  // cannot take) is never written over: the store runs on the defaults in memory until the next start reads the file again, and the
+  // log says so. Only a missing file is a first start, saved from defaults.
+  #unreadable(reason){
+    this.legacyCollectionsPresent=false;this.unreadable={path:this.path,reason};
+    console.error(`Trebell could not read ${this.path} (${reason}). It runs on default settings until it starts again and saves nothing over that file.`);
+    return clone(DEFAULT_STATE);
+  }
   #load(){
+    const file=readJsonObjectFile(this.path);
+    if(file.missing){this.legacyCollectionsPresent=false;return clone(DEFAULT_STATE)}
+    if(file.unreadable)return this.#unreadable(file.unreadable);
     try{
-      const parsed=JSON.parse(readFileSync(this.path,"utf8"));
+      const parsed=file.value;
       this.legacyCollectionsPresent=["threadMeta","checkpoints","usageRecords","verificationRecords","repositoryKnowledge"].some(key=>Object.prototype.hasOwnProperty.call(parsed,key));
       const rawSettings=parsed.settings&&typeof parsed.settings==="object"?parsed.settings:{};
       const retiredCompanionSetting=["agentDeviceAccess","remoteAccessEnabled","remoteAccessPort","remoteAccessToken"].some(key=>Object.prototype.hasOwnProperty.call(rawSettings,key))
@@ -241,14 +253,13 @@ export class TrebellStateStore {
         verificationRecords:Array.isArray(parsed.verificationRecords)?parsed.verificationRecords:[],
         repositoryKnowledge:Array.isArray(parsed.repositoryKnowledge)?parsed.repositoryKnowledge:[],
       };
-    }catch{this.legacyCollectionsPresent=false;return clone(DEFAULT_STATE);}
+    }catch(error){return this.#unreadable(String(error?.message||error))}
   }
   #save(){
-    const tmp=this.path+".tmp";
+    if(this.unreadable)return;
     const persisted=this.collections?{...this.state}:this.state;
     if(this.collections){delete persisted.threadMeta;delete persisted.checkpoints;delete persisted.usageRecords;delete persisted.verificationRecords;delete persisted.repositoryKnowledge}
-    writeFileSync(tmp,JSON.stringify(persisted,null,2),{encoding:"utf8",mode:0o600});
-    renameSync(tmp,this.path);
+    writeJsonFile(this.path,persisted,{mode:0o600});
   }
   // Closes the sqlite connection a store built with keepConnection holds. Later calls open their own.
   close(){this.collections?.close()}

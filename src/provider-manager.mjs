@@ -2,7 +2,8 @@ import { TREBELL_USER_AGENT } from "./version.mjs";
 import { adaptAnthropicResponse, ANTHROPIC_PRE_SERIALIZED_MESSAGES, ANTHROPIC_THINKING_BINDING, anthropicTurnOutputCap, chatToAnthropic, createAnthropicMessageProjector, providerTurnAnthropicScaffold, providerTurnToAnthropic } from "./anthropic-chat-adapter.mjs";
 import { dropAnthropicContent, dropResponsesReasoning, NATIVE_CHAT_MESSAGE_CACHE_IDENTITY, normalizeChatTurnResponse, normalizeResponsesTurnResponse, providerTurnToChat, providerTurnToResponses, providerToolsToChat, responsesReasoningToReplay } from "./provider-turn.mjs";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
+import { readJsonObjectFile, writeJsonFile } from "./json-file.mjs";
 import { dirname, join } from "node:path";
 import { trebellHome } from "./paths.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
@@ -784,19 +785,26 @@ export class ProviderManager {
     const state=transport.connectionState();return state?.open===true&&Number(state?.generation)===origin.generation;
   }
 
+  // The keys saved in Settings. A file that is there but cannot be read or understood (another program holding it, a hand edit that
+  // broke it) is never written over, so the other keys in it are not lost: no key is saved until the next start reads it, a save
+  // says why (keysUnwritable), and the log says so once.
   #load() {
-    try {
-      const parsed = JSON.parse(readFileSync(this.path, "utf8"));
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-      return {};
+    const file=readJsonObjectFile(this.path);
+    if(file.unreadable){
+      this.unreadable={path:this.path,reason:file.unreadable};
+      console.error(`Trebell could not read the API keys saved in ${this.path} (${file.unreadable}). It saves no key over that file until it starts again.`);
     }
+    return file.value;
+  }
+
+  #keysUnwritable(){
+    if(!this.unreadable)return null;
+    return Object.assign(new Error(`Trebell Code could not read the API keys it saved in ${this.unreadable.path} (${this.unreadable.reason}), so it saves no key over them. Fix or remove that file, then restart Trebell Code.`),{code:"PROVIDER_KEYS_UNREADABLE"});
   }
 
   #save() {
-    const tmp = this.path + ".tmp";
-    writeFileSync(tmp, JSON.stringify(this.secrets, null, 2), { encoding: "utf8", mode: 0o600 });
-    renameSync(tmp, this.path);
+    const refusal=this.#keysUnwritable();if(refusal)throw refusal;
+    writeJsonFile(this.path,this.secrets,{mode:0o600});
   }
 
   definitions() {
@@ -860,6 +868,8 @@ export class ProviderManager {
 
   setKey(providerId, value) {
     const provider = this.get(providerId);
+    // Refused before anything changes, so a key that cannot be saved is not used either.
+    const refusal=this.#keysUnwritable();if(refusal)throw refusal;
     const previousKey=this.key(provider.id),key = normalizeProviderKey(value);
     if (key) this.secrets[provider.id] = key;
     else delete this.secrets[provider.id];
@@ -908,6 +918,8 @@ export class ProviderManager {
   // turn says whether the relay takes it.
   async checkKey(providerId,value){
     const provider=this.get(providerId),key=normalizeProviderKey(value);
+    // A key that could not be saved is not sent to the provider to be checked.
+    const refusal=this.#keysUnwritable();if(refusal)throw refusal;
     if(!key){this.setKey(provider.id,"");return await this.models(provider.id)}
     let raw=null;
     try{
