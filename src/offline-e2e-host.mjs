@@ -28,8 +28,8 @@ function notInstalled(command){
 }
 
 // The source-control executor (source-control-service withSourceControlExecutor) for offline E2E: a code-host CLI answers as one
-// that is not installed, as execFile's ENOENT reaches the service through the native executor, and fj finds no saved login.
-// Everything else, git included, runs through the executor it wraps.
+// that is not installed, as execFile's ENOENT reaches the service through the native executor. Everything else, git included,
+// runs through the executor it wraps.
 export function offlineE2eSourceControlExecutor(executor){
   const codeHost=command=>OFFLINE_E2E_CODE_HOST_CLIS.includes(commandName(command));
   const missing=command=>({ok:false,code:1,stdout:"",stderr:notInstalled(command)});
@@ -37,7 +37,6 @@ export function offlineE2eSourceControlExecutor(executor){
     ...executor,
     run:async(command,args,options)=>codeHost(command)?missing(command):executor.run(command,args,options),
     runStdin:async(command,args,input,options)=>codeHost(command)?missing(command):executor.runStdin(command,args,input,options),
-    readFjKeys:async()=>({hosts:{},aliases:{}}),
   };
 }
 

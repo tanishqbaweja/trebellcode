@@ -63,7 +63,8 @@ test("the offline code-host answer covers each CLI however it is named, and noth
   assert.deepEqual(calls,[]);
   for(const command of ["git","github-helper","ghx","azure"])assert.equal((await offline.run(command,["--version"])).ok,true,command);
   assert.deepEqual(calls,["git --version","github-helper --version","ghx --version","azure --version"]);
-  assert.deepEqual(await offline.readFjKeys(),{hosts:{},aliases:{}});
+  // Trebell reads no program's saved sign-in, fj's included, so the executor has no way to read fj's.
+  assert.equal(offline.readFjKeys,undefined);
 });
 
 const discoveryState={environments:()=>[]};

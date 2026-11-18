@@ -1,8 +1,8 @@
 import { execFile, spawn } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
 import { conflictMarkersReason, filesWithConflictMarkers, gitEnvironment, gitInfo as localGitInfo, gitReason, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 
@@ -113,12 +113,6 @@ async function serviceGitInfo(cwd){
     statusHeader:statusLines[0]||"",
     remotes,worktrees,
   };
-}
-
-async function serviceReadFile(path,encoding="utf8"){
-  const executor=currentExecutor();
-  if(executor?.readFile)return executor.readFile(path,encoding);
-  return readFile(path,encoding);
 }
 
 async function serviceRequest(url,options={}){
@@ -473,85 +467,19 @@ async function defaultBaseBranch(cwd){
   const info=await serviceGitInfo(cwd);return info.branches.includes("main")?"main":info.branches.includes("master")?"master":info.branch||"main";
 }
 
-// Forgejo and Gitea. Trebell calls the server's REST API under /api/v1 (each server documents it on its own Swagger page) in one
-// of two ways: with the token fj (forgejo-cli) saved for the server, or through `tea api` with one of tea's logins. An operation
-// chooses its way once (forgejoLink) and sends each of its requests that way (forgejoSend); openForgejo gives the two together.
+// Forgejo and Gitea. Trebell calls the server's REST API under /api/v1 (each server documents it on its own Swagger page) through
+// `tea api` with one of tea's logins: tea sends each request with its own sign-in, which Trebell never reads. fj (forgejo-cli) keeps
+// its sign-in to itself as well: Trebell never reads the token fj saves, and fj has no command that sends a request of Trebell's
+// own, so fj alone does not take Trebell to the server. An operation finds its tea login once (forgejoLink) and sends each of its
+// requests that way (forgejoSend); openForgejo gives the two together.
 // Only literals and functions at the top level: the Native runner bundles this module and never reaches a Forgejo or Gitea server,
 // so esbuild leaves all of this out of its bundle.
 
-// fj keeps its logins in keys.json in its data folder, the one the Rust `directories` crate names for ProjectDirs::from("", <org>,
-// "forgejo-cli"). fj's org is "forgejo-cli" now; older releases used "Cyborus", and fj still reads that file when the newer one is
-// missing, so Trebell reads the two in that order.
-const FJ_ORGS=["forgejo-cli","Cyborus"];
-
-// The data folder the `directories` crate gives ProjectDirs::from("", org, app): Windows' roaming AppData\<org>\<app>\data, macOS's
-// ~/Library/Application Support/<org>.<app>, and elsewhere <XDG data home>/<app>, where the XDG rules ignore a data home that is not
-// an absolute path and the org is not part of the folder.
-function rustProjectDataFolder({platform,env,home,join},org,app){
-  if(platform==="win32"){
-    const roaming=env.APPDATA?env.APPDATA:join(home,"AppData","Roaming");
-    return join(roaming,org,app,"data");
-  }
-  if(platform==="darwin")return join(home,"Library/Application Support",org+"."+app);
-  const xdg=env.XDG_DATA_HOME;
-  return join(typeof xdg==="string"&&xdg[0]==="/"?xdg:join(home,".local","share"),app);
-}
-
-// The files fj may keep its logins in, in the order fj reads them (just one where both orgs share a folder).
-export function fjKeyStoreFiles({platform=process.platform,env=process.env,home=homedir(),join=pathJoin}={}){
-  const folders=FJ_ORGS.map(org=>rustProjectDataFolder({platform,env,home,join},org,"forgejo-cli"));
-  return [...new Set(folders)].map(folder=>join(folder,"keys.json"));
-}
-
-// keys.json is {hosts: {<server>: {type, token, ...}}, aliases: {<alias>: <server>}}, where a server is its URL without the scheme
-// or a last slash ("codeberg.org", "forge.example:3000"). Anything without a hosts object is no store.
-function fjKeyStore(value){
-  const hosts=value&&typeof value==="object"?value.hosts:null;
-  if(!hosts||typeof hosts!=="object")return null;
-  const aliases=value.aliases;
-  return {hosts,aliases:aliases&&typeof aliases==="object"?aliases:{}};
-}
-
-// The selected environment's fj logins (its executor reads them where fj runs), else this machine's: the first file that holds a
-// store. No store reads as one without servers.
-async function loadFjKeyStore(){
-  const executor=currentExecutor();
-  if(executor?.readFjKeys)return fjKeyStore(await executor.readFjKeys())||fjKeyStore({hosts:{}});
-  for(const file of fjKeyStoreFiles()){
-    const text=await serviceReadFile(file,"utf8").catch(()=>null);
-    const store=text===null?null:fjKeyStore(parseJson(text,null));
-    if(store)return store;
-  }
-  return fjKeyStore({hosts:{}});
-}
-
-// A host without its port ("forge.example:3000" gives "forge.example"), in lower case.
-function withoutPort(host){
-  const text=String(host||"").toLowerCase(),colon=text.indexOf(":");
-  return colon<0?text:text.slice(0,colon);
-}
+// What a person is told to do when tea cannot take Trebell to the server.
+const TEA_NEEDED="Trebell reaches Forgejo and Gitea through tea: install tea and add a login for this server (tea login add). Trebell does not use the sign-in fj (forgejo-cli) keeps.";
 
 // The non-empty parts of a slash-separated path.
 function pathParts(text){return String(text||"").split("/").filter(Boolean)}
-
-// The fj account for a repository's remote ({remote, remoteUrl}, as sourceContext gives them): the store's server that is the
-// remote's host and port, else the server an alias of that host names, else the only server on the remote's host name (an SSH
-// remote of a server whose web address has a port). No server, or one without a token, is no account. The account's web address
-// keeps http only when the remote itself is an http:// URL.
-export function fjAccountFor(store,{remote,remoteUrl}={}){
-  const servers=Object.keys(store?.hosts||{});
-  const host=String(remote?.host||"").toLowerCase();
-  const hostName=remote?.hostname?String(remote.hostname).toLowerCase():withoutPort(host);
-  const direct=servers.find(server=>server.toLowerCase()===host);
-  const aliasKey=Object.keys(store?.aliases||{}).find(name=>name.toLowerCase()===host);
-  const aliased=aliasKey===undefined?"":String(store.aliases[aliasKey]||"");
-  const sameName=servers.filter(server=>withoutPort(server)===hostName);
-  const server=direct||(servers.includes(aliased)?aliased:"")||(sameName.length===1?sameName[0]:"");
-  const token=server?String(store.hosts[server]?.token||"").trim():"";
-  if(!token)return null;
-  const scheme=String(remoteUrl||"").slice(0,7).toLowerCase()==="http://"?"http":"https";
-  return {server,token,url:scheme+"://"+server};
-}
 
 // tea's logins: `tea login list --output json` gives one object per login with string values: name, url, ssh_host (the login's
 // SSH host, else its URL's host), user and default ("true" or "false"). A tea that cannot list them gives ok false.
@@ -586,17 +514,14 @@ export function teaHttpStatus(stderr){
   return Number.isInteger(status)&&status>=100&&status<=599?status:0;
 }
 
-// How one operation reaches the server: with fj's token when fj runs here, has an account for the remote's server and the remote
-// names owner/repository (or the operation needs no repository); else through tea's login for the remote.
+// How one operation reaches the server: through tea's login for the remote, when the remote names owner/repository (or the
+// operation needs no repository).
 async function forgejoLink(ctx){
-  const cwd=ctx.info.root,parts=pathParts(ctx.repository),noRepositoryNeeded=Boolean(ctx.allowRepositoryless);
-  const fjRuns=(await run("fj",["version"],{cwd,allowFailure:true,timeout:10000})).ok;
-  const account=fjRuns?fjAccountFor(await loadFjKeyStore(),ctx):null;
-  if(account&&(noRepositoryNeeded||parts.length===2))return {via:"fj",...account,slug:parts.join("/")};
+  const cwd=ctx.info.root,noRepositoryNeeded=Boolean(ctx.allowRepositoryless);
   const tea=await teaLoginList(cwd);
-  if(!tea.ok)throw new Error("To reach Forgejo or Gitea, sign in to this server with fj (fj auth login), or add a tea login (tea login add) with a tea that has the api command.");
+  if(!tea.ok)throw new Error(TEA_NEEDED);
   const login=teaLoginFor(tea.logins,ctx.remote);
-  if(!login)throw new Error("tea has no login yet. Add one for this server with tea login add, or sign in with fj auth login.");
+  if(!login)throw new Error("tea has no login yet. Add one for this server with tea login add.");
   const slug=teaRepositoryFor(login,ctx.repository);
   if(pathParts(slug).length===2||(slug===""&&noRepositoryNeeded))return {via:"tea",login,slug};
   throw new Error("The Git remote does not name a Forgejo or Gitea repository as owner/repository.");
@@ -607,19 +532,6 @@ function forgejoAnswerError(status,text){
   if(status===0||(status>=300&&status<400))return new Error("The Forgejo/Gitea server answered with a redirect, which Trebell does not follow.");
   const said=String(text||"").trim().slice(0,800);
   return new Error("The Forgejo/Gitea server answered HTTP "+status+(said?": "+said:"."));
-}
-
-// With fj's token, straight to the server. The request must stay inside the account's own API: a URL that is not under its API
-// root (another scheme, server or port, a sign-in in the URL, or a path out of /api/v1/) is refused before anything is sent. No
-// redirect is followed, and no answer is awaited longer than 30 s.
-async function fjSend(link,route,method,body){
-  const apiRoot=new URL("api/v1/",link.url+"/").href,target=new URL(route,apiRoot).href;
-  if(!target.startsWith(apiRoot))throw new Error("Trebell sends Forgejo/Gitea requests only under "+apiRoot+", so it did not send this one.");
-  const payload=body===undefined?undefined:JSON.stringify(body);
-  const headers={Accept:"application/json",Authorization:"token "+link.token,...(payload===undefined?{}:{"Content-Type":"application/json"})};
-  const answer=await serviceRequest(target,{method,headers,body:payload,redirect:"manual",signal:AbortSignal.timeout(30000)});
-  if(!answer.ok)throw forgejoAnswerError(answer.status,answer.text);
-  return answer.text?parseJson(answer.text,answer.text):null;
 }
 
 // Through tea: `tea api` sends the request to its login's own server with that login's token, and puts /api/v1 before a path that
@@ -643,7 +555,7 @@ async function teaSend(ctx,link,route,method,body){
 // its fields as URL parameters. Gives the answer's JSON, its text when it is not JSON, or null when it is empty.
 function forgejoSend(ctx,link,path,{method="GET",body,query}={}){
   const route=path+(query?"?"+new URLSearchParams(query):"");
-  return link.via==="fj"?fjSend(link,route,method,body):teaSend(ctx,link,route,method,body);
+  return teaSend(ctx,link,route,method,body);
 }
 
 // An operation's link with its two kinds of request: call(path) for any API path, repo(path) for one under the repository.
@@ -653,20 +565,17 @@ async function openForgejo(ctx){
   return {link,call,repo:(path,options)=>call("repos/"+link.slug+"/"+path,options)};
 }
 
-// Where a new repository is published: the default tea login (or the only one) when it has a URL, else the only server fj has a
-// token for. The answer stands in for a repository's context with no repository, so publishing reaches the server the way every
-// other operation does.
+// Where a new repository is published: the default tea login (or the only one) when it has a URL. The answer stands in for a
+// repository's context with no repository, so publishing reaches the server the way every other operation does.
 async function forgejoPublishServer(cwd){
   const asPublishContext=(remote,remoteUrl)=>({info:{root:cwd},remote,remoteUrl,repository:"",allowRepositoryless:true});
-  const {logins}=await teaLoginList(cwd,{maxBuffer:2*1024*1024});
+  const listed=await teaLoginList(cwd,{maxBuffer:2*1024*1024}),logins=listed.logins;
   const login=logins.find(isDefaultTeaLogin)||(logins.length===1?logins[0]:null);
   const loginRemote=login?.url?parseRemoteUrl(login.url):null;
   if(loginRemote)return asPublishContext(loginRemote,String(login.url));
-  const servers=Object.keys((await loadFjKeyStore()).hosts);
-  if(servers.length===1)return asPublishContext({host:servers[0].toLowerCase(),hostname:withoutPort(servers[0])},"https://"+servers[0]+"/");
-  throw new Error(servers.length>1
-    ?"fj has tokens for several servers. Make one tea login the default (tea login default <name>) to say where to publish."
-    :"Publishing to Forgejo or Gitea needs an fj login (fj auth login) or a default tea login (tea login add).");
+  throw new Error(!listed.ok?TEA_NEEDED
+    :logins.length>1?"tea has logins for several servers. Make one the default (tea login default <name>) to say where to publish."
+    :"Publishing to Forgejo or Gitea needs a tea login (tea login add).");
 }
 
 // Publishing to Forgejo or Gitea: the repository is created for the signed-in person, or in the organization the path names when
@@ -874,7 +783,9 @@ export async function sourceControlDiagnostics(cwd,preferred=null){
   const providers={
     github:{...github,label:"GitHub"},
     gitlab:{...gitlab,label:"GitLab"},
-    forgejo:{...(fj.installed?fj:tea),authenticated:fj.authenticated||tea.authenticated,label:"Forgejo / Gitea"},
+    // Trebell reaches Forgejo and Gitea through tea only (forgejoLink), so tea's state is the host's; an fj that is signed in while
+    // tea is not is named, as Trebell does not use fj's sign-in.
+    forgejo:{...tea,...(!tea.authenticated&&fj.authenticated?{detail:TEA_NEEDED}:{}),label:"Forgejo / Gitea"},
     bitbucket:{installed:true,authenticated:Boolean(bitHeaders.Authorization),version:"REST API",detail:bitHeaders.Authorization?"Credentials configured":"Set TREBELL_BITBUCKET_* credentials.",label:"Bitbucket"},
     "azure-devops":{...azure,label:"Azure DevOps"},
   };

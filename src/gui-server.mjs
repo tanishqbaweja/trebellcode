@@ -835,11 +835,6 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         try{return await callback(path)}
         finally{await environments.executeArgv(environmentId,{command:"rm",args:["-f",path],cwd:"",timeoutMs:8000,maxOutput:64*1024,environmentNames:sourceControlEnvironmentKeys("rm")}).catch(()=>{})}
       },
-      readFile:async(path)=>{
-        const result=await environments.executeArgv(environmentId,{command:"cat",args:[String(path)],cwd:"",timeoutMs:12000,maxOutput:4*1024*1024,environmentNames:sourceControlEnvironmentKeys("cat")});
-        if(result.exitCode!==0)throw new Error(result.stderr||"Could not read remote file");
-        return result.stdout;
-      },
       request:async(url,options={})=>{
         if(offlineE2E&&!loopbackHttpUrl(url))throw new Error("Offline browser E2E blocked external network request: "+String(url));
         const method=String(options.method||"GET").toUpperCase();
@@ -856,18 +851,6 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const status=Number(match?.[1]||0);
         const text=match?result.stdout.slice(0,match.index):result.stdout;
         return {ok:status>=200&&status<300,status,text};
-      },
-      readFjKeys:async()=>{
-        const command=[
-          "for f in",
-          "\"$HOME/.local/share/forgejo-cli/keys.json\"",
-          "\"$HOME/Library/Application Support/forgejo-cli.forgejo-cli/keys.json\"",
-          "\"$HOME/Library/Application Support/Cyborus.forgejo-cli/keys.json\";",
-          "do if [ -f \"$f\" ]; then cat \"$f\"; exit 0; fi; done; exit 1",
-        ].join(" ");
-        const result=await environments.executeArgv(environmentId,{command:"sh",args:["-lc",command],cwd:"",timeoutMs:12000,maxOutput:2*1024*1024,environmentNames:sourceControlEnvironmentKeys("tea")});
-        if(result.exitCode!==0)return {hosts:{},aliases:{}};
-        try{return JSON.parse(result.stdout)}catch{return {hosts:{},aliases:{}}}
       },
     };
   }

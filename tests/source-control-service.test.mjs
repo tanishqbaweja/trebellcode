@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { join } from "node:path";
 import {
   CAPABILITIES,
   detectSourceControlProvider,
@@ -11,8 +11,6 @@ import {
   parseRemoteUrl,
   publishRepository,
   repositoryHasCommits,
-  fjAccountFor,
-  fjKeyStoreFiles,
   teaLoginFor,
   teaRepositoryFor,
   teaHttpStatus,
@@ -204,22 +202,23 @@ test("Azure DevOps comments create threads and edit the exact thread comment",as
   assert.ok(editCall.args.includes("threadId=21"));assert.ok(editCall.args.includes("commentId=5"));
 });
 
+// Re-pinned note: the request goes through tea api with tea's login for the server (it went with fj's saved token, which Trebell
+// no longer reads); the endpoint, method and body are as before.
 test("Forgejo reviewer requests use the documented requested_reviewers endpoint",async()=>{
   const requests=[];
   const executor=sourceFixtureExecutor("https://forge.example/acme/widget.git",{
     extraRun:async(command,args)=>{
-      if(command==="fj"&&args[0]==="version")return {ok:true,code:0,stdout:"fj 0.test",stderr:""};
+      if(command==="tea"&&args.join(" ")==="login list --output json")return {ok:true,code:0,stdout:JSON.stringify([{name:"forge",url:"https://forge.example",ssh_host:"forge.example",user:"ada",default:"true"}]),stderr:""};
       return {ok:false,code:1,stdout:"",stderr:"unexpected command"};
     },
+    extraStdin:async(command,args,input)=>{requests.push({command,args:[...args],input});return {ok:true,code:0,stdout:"{}",stderr:"HTTP/1.1 201 Created\n\n"}},
   });
-  executor.readFjKeys=async()=>({hosts:{"forge.example":{type:"Application",token:"fixture-token"}},aliases:{}});
-  executor.request=async(url,options)=>{requests.push({url:String(url),options});return {ok:true,status:200,text:"{}"}};
   const result=await withSourceControlExecutor(executor,()=>requestPullRequestReviewer("/srv/app",4,"alice",{provider:"forgejo"}));
   assert.equal(result.ok,true);assert.equal(result.provider,"forgejo");
-  assert.equal(requests.length,1);
-  assert.match(requests[0].url,/\/api\/v1\/repos\/acme\/widget\/pulls\/4\/requested_reviewers$/);
-  assert.equal(requests[0].options.method,"POST");
-  assert.deepEqual(JSON.parse(requests[0].options.body),{reviewers:["alice"],team_reviewers:[]});
+  assert.equal(requests.length,1);assert.equal(requests[0].command,"tea");
+  assert.match(requests[0].args.at(-1),/^\/repos\/acme\/widget\/pulls\/4\/requested_reviewers$/);
+  assert.equal(requests[0].args[requests[0].args.indexOf("--method")+1],"POST");
+  assert.deepEqual(JSON.parse(requests[0].input),{reviewers:["alice"],team_reviewers:[]});
 });
 
 test("Bitbucket reviewer requests resolve a user UUID and preserve existing reviewers",async()=>{
@@ -251,8 +250,11 @@ test("publish targets enforce provider-specific repository paths",()=>{
   assert.throws(()=>parsePublishTarget("forgejo","too/many/parts"),/owner\/repository/i);
 });
 
+// Re-pinned note: the account is tea's default login (it was the one server fj had a saved token for, which Trebell no longer reads);
+// the requests, the organization repository and the push are as before.
 test("Forgejo publishing reuses the configured account and pushes to the created organization repository",async()=>{
   const requests=[];let origin="";
+  const login={name:"forge",url:"https://forge.example",ssh_host:"forge.example",user:"trebell",default:"true"};
   const executor={
     run:async(command,args)=>{
       if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--show-toplevel")return {ok:true,code:0,stdout:"/srv/app\n",stderr:""};
@@ -265,25 +267,23 @@ test("Forgejo publishing reuses the configured account and pushes to the created
       if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--verify")return {ok:true,code:0,stdout:"abc\n",stderr:""};
       if(command==="git"&&args[0]==="remote"&&args[1]==="add"){origin=args[3];return {ok:true,code:0,stdout:"",stderr:""}}
       if(command==="git"&&args[0]==="push")return {ok:true,code:0,stdout:"pushed",stderr:""};
-      if(command==="tea"&&args.slice(0,2).join(" ")==="login list")return {ok:false,code:1,stdout:"",stderr:"tea unavailable"};
-      if(command==="fj"&&args[0]==="version")return {ok:true,code:0,stdout:"fj test",stderr:""};
+      if(command==="tea"&&args.join(" ")==="login list --output json")return {ok:true,code:0,stdout:JSON.stringify([login]),stderr:""};
       return {ok:false,code:1,stdout:"",stderr:"unexpected command "+command+" "+args.join(" ")};
     },
-    readFjKeys:async()=>({hosts:{"forge.example":{type:"Application",token:"fixture-token"}},aliases:{}}),
-    request:async(url,options={})=>{
-      const target=String(url);requests.push({url:target,options});
-      if(target.endsWith("/api/v1/user"))return {ok:true,status:200,text:JSON.stringify({login:"trebell"})};
-      if(target.endsWith("/api/v1/orgs/acme/repos"))return {ok:true,status:201,text:JSON.stringify({name:"widget",clone_url:"https://forge.example/acme/widget.git",html_url:"https://forge.example/acme/widget"})};
-      return {ok:false,status:404,text:"not found"};
+    runStdin:async(command,args,input)=>{
+      const route=args.at(-1),method=args[args.indexOf("--method")+1];requests.push({command,route,method,input});
+      if(command==="tea"&&route==="/user")return {ok:true,code:0,stdout:JSON.stringify({login:"trebell"}),stderr:"HTTP/1.1 200 OK\n\n"};
+      if(command==="tea"&&route==="/orgs/acme/repos")return {ok:true,code:0,stdout:JSON.stringify({name:"widget",clone_url:"https://forge.example/acme/widget.git",html_url:"https://forge.example/acme/widget"}),stderr:"HTTP/1.1 201 Created\n\n"};
+      return {ok:true,code:0,stdout:"not found",stderr:"HTTP/1.1 404 Not Found\n\n"};
     },
   };
   const result=await withSourceControlExecutor(executor,()=>publishRepository("/srv/app",{provider:"forgejo",name:"acme/widget",visibility:"private"}));
   assert.equal(result.ok,true);assert.equal(result.provider,"forgejo");assert.equal(result.pushed,true);
   assert.equal(result.url,"https://forge.example/acme/widget");
   assert.equal(origin,"https://forge.example/acme/widget.git");
-  const create=requests.find(item=>item.url.endsWith("/orgs/acme/repos"));assert.ok(create);
-  assert.equal(create.options.method,"POST");
-  assert.deepEqual(JSON.parse(create.options.body),{name:"widget",private:true,auto_init:false});
+  const create=requests.find(item=>item.route==="/orgs/acme/repos");assert.ok(create);
+  assert.equal(create.method,"POST");
+  assert.deepEqual(JSON.parse(create.input),{name:"widget",private:true,auto_init:false});
 });
 
 test("repository commit detection distinguishes an unborn branch from the first commit",{timeout:20000},async()=>{
@@ -296,107 +296,40 @@ test("repository commit detection distinguishes an unborn branch from the first 
 });
 
 
-test("Forgejo fj account resolution matches direct hosts and SSH aliases",()=>{
-  const store={
-    hosts:{"forge.example:3000":{type:"Application",token:"secret-token"}},
-    aliases:{"forge-ssh":"forge.example:3000"},
-  };
-  assert.deepEqual(fjAccountFor(store,{
-    remote:{host:"forge.example:3000",hostname:"forge.example"},
-    remoteUrl:"https://forge.example:3000/acme/widget.git",
-  }),{server:"forge.example:3000",token:"secret-token",url:"https://forge.example:3000"});
-  assert.equal(fjAccountFor(store,{
-    remote:{host:"forge-ssh",hostname:"forge-ssh"},
-    remoteUrl:"git@forge-ssh:acme/widget.git",
-  })?.server,"forge.example:3000");
-});
-
-test("Forgejo fj account resolution preserves explicit HTTP remotes",()=>{
-  const account=fjAccountFor({hosts:{"forge.local:3000":{type:"Application",token:"x"}},aliases:{}},{
-    remote:{host:"forge.local:3000",hostname:"forge.local"},
-    remoteUrl:"http://forge.local:3000/acme/widget.git",
-  });
-  assert.equal(account?.url,"http://forge.local:3000");
-});
-
-test("an fj account falls back to the only server on the remote's host name, and needs a token",()=>{
-  const oauth={type:"OAuth",token:" oauth-token ",refresh_token:"refresh",expires_at:"2026-01-01T00:00:00Z"};
-  const ssh={remote:{host:"forge.example"},remoteUrl:"git@forge.example:acme/widget.git"};
-  assert.deepEqual(fjAccountFor({hosts:{"forge.example:3000":oauth},aliases:{}},ssh),{server:"forge.example:3000",token:"oauth-token",url:"https://forge.example:3000"});
-  // Two servers on that host name: Trebell does not guess between them.
-  assert.equal(fjAccountFor({hosts:{"forge.example:3000":oauth,"forge.example:4000":{type:"Application",token:"t"}},aliases:{}},ssh),null);
-  // A blank token, an empty store, or an alias to a server the store does not hold is no account.
-  const https={remote:{host:"forge.example",hostname:"forge.example"},remoteUrl:"https://forge.example/acme/widget.git"};
-  assert.equal(fjAccountFor({hosts:{"forge.example":{type:"Application",token:"  "}}},https),null);
-  assert.equal(fjAccountFor({hosts:{}},ssh),null);
-  assert.equal(fjAccountFor(null,ssh),null);
-  assert.equal(fjAccountFor({hosts:{"forge.example":{token:"t"}},aliases:{"forge-ssh":"elsewhere.example"}},{remote:{host:"forge-ssh"},remoteUrl:"git@forge-ssh:a/b.git"}),null);
-  // Servers compare without regard to case.
-  assert.equal(fjAccountFor({hosts:{"Forge.Example":{token:"t"}}},https)?.server,"Forge.Example");
-});
-
-test("fj's key store is looked for where fj keeps it on each system, the newer place first",()=>{
-  assert.deepEqual(fjKeyStoreFiles({platform:"win32",env:{APPDATA:"D:\\Profiles\\ada\\Roaming"},home:"C:\\Users\\ada",join:win32.join}),[
-    "D:\\Profiles\\ada\\Roaming\\forgejo-cli\\forgejo-cli\\data\\keys.json",
-    "D:\\Profiles\\ada\\Roaming\\Cyborus\\forgejo-cli\\data\\keys.json",
-  ]);
-  assert.equal(fjKeyStoreFiles({platform:"win32",env:{},home:"C:\\Users\\ada",join:win32.join})[0],"C:\\Users\\ada\\AppData\\Roaming\\forgejo-cli\\forgejo-cli\\data\\keys.json");
-  assert.deepEqual(fjKeyStoreFiles({platform:"darwin",env:{},home:"/Users/ada",join:posix.join}),[
-    "/Users/ada/Library/Application Support/forgejo-cli.forgejo-cli/keys.json",
-    "/Users/ada/Library/Application Support/Cyborus.forgejo-cli/keys.json",
-  ]);
-  assert.deepEqual(fjKeyStoreFiles({platform:"linux",env:{XDG_DATA_HOME:"/data/ada"},home:"/home/ada",join:posix.join}),["/data/ada/forgejo-cli/keys.json"]);
-  // The XDG rules ignore a data home that is not an absolute path.
-  for(const XDG_DATA_HOME of ["data/ada","",undefined]){
-    assert.deepEqual(fjKeyStoreFiles({platform:"freebsd",env:{XDG_DATA_HOME},home:"/home/ada",join:posix.join}),["/home/ada/.local/share/forgejo-cli/keys.json"]);
-  }
-});
-
-test("fj's key store is the first of its files that holds one",async()=>{
-  const places=fjKeyStoreFiles(),requests=[],read=[];
+// Trebell never reads another program's stored sign-in: it used to read the token fj (forgejo-cli) saves and send it to the server
+// itself. Now every Forgejo or Gitea request goes through tea, which signs it in with its own login. With fj signed in and no tea,
+// an action says what to do, and nothing is read for fj's sign-in, no request is sent and no fj command runs but its version and
+// sign-in checks for the diagnostics.
+test("Forgejo actions never read fj's saved sign-in: without tea they say to add a tea login and send nothing",async()=>{
+  const read=[],requests=[],fjCommands=[];
   const executor=sourceFixtureExecutor("https://forge.example/acme/widget.git",{
-    extraRun:async(command,args)=>command==="fj"&&args[0]==="version"?{ok:true,code:0,stdout:"fj 0.test",stderr:""}:{ok:false,code:1,stdout:"",stderr:"unexpected command"},
+    extraRun:async(command,args)=>{
+      if(command==="fj"){fjCommands.push(args.join(" "));return {ok:true,code:0,stdout:args[0]==="version"?"fj 0.7.0\n":"ada@forge.example\n",stderr:""}}
+      if(command==="tea")return {ok:false,code:1,stdout:"",stderr:"spawn tea ENOENT"};
+      return {ok:false,code:1,stdout:"",stderr:"unexpected command "+command};
+    },
   });
-  // Every place but the last holds something that is not a store; the last holds the token.
-  executor.readFile=async path=>{
-    read.push(path);
-    if(path===places.at(-1))return JSON.stringify({hosts:{"forge.example":{type:"Application",token:"stored-token"}}});
-    if(path===places[0])return "{\"no\":\"hosts\"}";
-    throw Object.assign(new Error("ENOENT"),{code:"ENOENT"});
-  };
-  executor.request=async(url,options)=>{requests.push({url:String(url),options});return {ok:true,status:201,text:""}};
-  await withSourceControlExecutor(executor,()=>requestPullRequestReviewer("/srv/app",4,"alice",{provider:"forgejo"}));
-  assert.deepEqual(read,places);
-  assert.equal(requests.length,1);
-  assert.equal(requests[0].options.headers.Authorization,"token stored-token");
-});
-
-test("a request with fj's token goes only to the server's API, follows no redirect and has a time limit",async()=>{
-  const requests=[];
-  const fixture=remote=>{
-    const executor=sourceFixtureExecutor(remote,{
-      extraRun:async(command,args)=>command==="fj"&&args[0]==="version"?{ok:true,code:0,stdout:"fj 0.test",stderr:""}:{ok:false,code:1,stdout:"",stderr:"unexpected command"},
-    });
-    executor.readFjKeys=async()=>({hosts:{"forge.example":{type:"Application",token:"fixture-token"}},aliases:{}});
-    executor.request=async(url,options)=>{requests.push({url:String(url),options});return {ok:true,status:200,text:"[]"}};
-    return executor;
-  };
-  await withSourceControlExecutor(fixture("git@forge.example:acme/widget.git"),()=>editPullRequest("/srv/app",7,{provider:"forgejo",title:"New title"}));
-  assert.equal(requests.length,1);
-  const [{url,options}]=requests;
-  assert.equal(url,"https://forge.example/api/v1/repos/acme/widget/pulls/7");
-  assert.equal(options.method,"PATCH");
-  assert.deepEqual(options.headers,{Accept:"application/json",Authorization:"token fixture-token","Content-Type":"application/json"});
-  assert.deepEqual(JSON.parse(options.body),{title:"New title"});
-  assert.equal(options.redirect,"manual");
-  assert.ok(options.signal instanceof AbortSignal);
-  // A remote path that climbs out of /api/v1 is refused before anything is sent.
-  await assert.rejects(withSourceControlExecutor(fixture("git@forge.example:../.."),()=>requestPullRequestReviewer("/srv/app",4,"alice",{provider:"forgejo"})),/only under https:\/\/forge\.example\/api\/v1\//);
-  assert.equal(requests.length,1);
-  // The server's refusal is shown with its status and what it said.
-  const refusing=fixture("https://forge.example/acme/widget.git");
-  refusing.request=async()=>({ok:false,status:403,text:"{\"message\":\"token does not have the scope\"}"});
-  await assert.rejects(withSourceControlExecutor(refusing,()=>commentOnPullRequest("/srv/app",7,"Looks good",{provider:"forgejo"})),/HTTP 403: \{"message":"token does not have the scope"\}/);
+  executor.readFile=async path=>{read.push(path);return JSON.stringify({hosts:{"forge.example":{type:"Application",token:"fj-saved-token"}}})};
+  executor.readFjKeys=async()=>{read.push("fj keys");return {hosts:{"forge.example":{type:"Application",token:"fj-saved-token"}},aliases:{}}};
+  executor.request=async(url,options)=>{requests.push({url:String(url),options});return {ok:true,status:200,text:"{}"}};
+  const actions=[
+    ()=>requestPullRequestReviewer("/srv/app",4,"alice",{provider:"forgejo"}),
+    ()=>editPullRequest("/srv/app",7,{provider:"forgejo",title:"New title"}),
+    ()=>commentOnPullRequest("/srv/app",7,"Looks good",{provider:"forgejo"}),
+    ()=>mergePullRequest("/srv/app",7,{provider:"forgejo"}),
+    ()=>createPullRequest("/srv/app",{provider:"forgejo",title:"Add",body:"Body"}),
+  ];
+  const told=/through tea: install tea and add a login for this server \(tea login add\)\. Trebell does not use the sign-in fj \(forgejo-cli\) keeps\./;
+  for(const action of actions)await assert.rejects(withSourceControlExecutor(executor,action),told);
+  // Publishing starts from a repository with no remote yet.
+  const unpublished={...executor,run:async(command,args,options)=>command==="git"&&args[0]==="remote"?{ok:true,code:0,stdout:"",stderr:""}:executor.run(command,args,options)};
+  await assert.rejects(withSourceControlExecutor(unpublished,()=>publishRepository("/srv/app",{provider:"forgejo",name:"acme/widget",visibility:"private"})),told);
+  executor.secretValues=async()=>({});
+  const diagnostics=await withSourceControlExecutor(executor,()=>sourceControlDiagnostics("/srv/app","forgejo"));
+  assert.equal(diagnostics.providers.forgejo.authenticated,false,"fj's sign-in is not Trebell's way in");
+  assert.match(diagnostics.providers.forgejo.detail,/tea login add/);
+  assert.deepEqual(read,[],"fj's saved sign-in is never read");assert.deepEqual(requests,[],"nothing is sent with it");
+  assert.deepEqual([...new Set(fjCommands)].sort(),["auth list","version"],"fj runs only for its own version and sign-in checks");
 });
 
 test("tea's login for a remote is the one serving its host, else the default, else the first",()=>{
@@ -430,7 +363,7 @@ test("tea api's status is read from the lines --include writes to standard error
   for(const stderr of ["","Error: login not found",undefined,"HTTP/1.1 OK"])assert.equal(teaHttpStatus(stderr),0);
 });
 
-// A repository whose fj is missing, so every call goes through tea with the given logins; tea api answers through answer().
+// A repository whose every Forgejo call goes through tea with the given logins; tea api answers through answer().
 function teaFixture(remoteUrl,logins,answer){
   const calls=[];
   const executor=sourceFixtureExecutor(remoteUrl,{
@@ -441,7 +374,6 @@ function teaFixture(remoteUrl,logins,answer){
     },
     extraStdin:async(command,args,input)=>{calls.push({command,args,input});return answer(args,input)},
   });
-  executor.readFjKeys=async()=>({hosts:{},aliases:{}});
   return {executor,calls};
 }
 const teaAnswer=(status,body)=>({ok:true,code:0,stdout:typeof body==="string"?body:JSON.stringify(body),stderr:"HTTP/1.1 "+status+"\nContent-Type: application/json\n\n"});
@@ -495,7 +427,6 @@ test("Forgejo publishing goes to the default tea login's server, as the signed-i
       if(args.at(-1)==="/user")return teaAnswer("200 OK",{login:"ada"});
       return teaAnswer("201 Created",{clone_url:"https://forge.example/ada/widget.git",html_url:"https://forge.example/ada/widget"});
     },
-    readFjKeys:async()=>({hosts:{},aliases:{}}),
   };
   const result=await withSourceControlExecutor(executor,()=>publishRepository("/srv/app",{provider:"forgejo",name:"ada/widget",visibility:"public"}));
   assert.equal(result.ok,true);assert.equal(result.pushed,false);assert.equal(result.url,"https://forge.example/ada/widget");
@@ -507,7 +438,8 @@ test("Forgejo publishing goes to the default tea login's server, as the signed-i
   assert.deepEqual(JSON.parse(calls[1].input),{name:"widget",private:false,auto_init:false});
 });
 
-test("Forgejo publishing with fj tokens for several servers and no default tea login asks for one",async()=>{
+// Re-pinned note: the several servers are tea's logins, none of them the default (they were servers fj had saved tokens for).
+test("Forgejo publishing with tea logins for several servers and no default one asks for one",async()=>{
   const executor={
     run:async(command,args)=>{
       if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--show-toplevel")return {ok:true,code:0,stdout:"/srv/app\n",stderr:""};
@@ -517,9 +449,9 @@ test("Forgejo publishing with fj tokens for several servers and no default tea l
       if(command==="git"&&args[0]==="remote")return {ok:true,code:0,stdout:"",stderr:""};
       if(command==="git"&&args[0]==="worktree")return {ok:true,code:0,stdout:"worktree /srv/app\nHEAD abc\nbranch refs/heads/main\n",stderr:""};
       if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--verify")return {ok:true,code:0,stdout:"abc\n",stderr:""};
+      if(command==="tea"&&args.join(" ")==="login list --output json")return {ok:true,code:0,stdout:JSON.stringify([{name:"forge",url:"https://forge.example",ssh_host:"forge.example",user:"ada",default:"false"},{name:"codeberg",url:"https://codeberg.org",ssh_host:"codeberg.org",user:"ada",default:"false"}]),stderr:""};
       return {ok:false,code:1,stdout:"",stderr:"not installed"};
     },
-    readFjKeys:async()=>({hosts:{"forge.example":{type:"Application",token:"a"},"codeberg.org":{type:"Application",token:"b"}},aliases:{}}),
   };
   await assert.rejects(withSourceControlExecutor(executor,()=>publishRepository("/srv/app",{provider:"forgejo",name:"widget"})),/tea login default/);
 });
