@@ -2,7 +2,7 @@
 // TREBELL_ACP_SCENARIO and logs each message it receives, and each answer to a request of its own, to TREBELL_ACP_LOG.
 // Scenario: {initialize, sessionNew, prompts:[{steps:[{update} | {notify:{method,params}} | {request:{method,params}}], stopReason, error}]};
 // "$sessionId" in a step is the session's id; a prompt's error is the JSON-RPC error it is answered with after its steps. errors:
-// {method: JSON-RPC error} answers that method with the error every time.
+// {method: JSON-RPC error} answers that method with the error every time. delays: {method: ms} answers that method that much later.
 // signIn: {methodId, env, keepRefusing} plays a signed-out harness: session/new, load and resume answer ACP's auth_required (-32000)
 // until an authenticate with methodId arrives, with the variable env set in the agent's own environment when one is named;
 // keepRefusing accepts that authenticate and stays signed out.
@@ -37,6 +37,11 @@ readline.createInterface({input:process.stdin,crlfDelay:Infinity}).on("line",lin
   record({method:message.method??null,id:message.id??null,params:message.params??null});
   if(message.id!=null&&!message.method){const resolve=pending.get(message.id);pending.delete(message.id);resolve?.(message.error?{error:message.error}:message.result);return}
   if(message.id==null)return;
+  // delays: {method: ms} answers each request of that method that much later, as a harness that takes its time over it.
+  const delay=Number(config.delays?.[message.method])||0;
+  if(delay)setTimeout(()=>answer(message),delay);else answer(message);
+});
+function answer(message){
   const reply=result=>send({jsonrpc:"2.0",id:message.id,result});
   if(config.errors?.[message.method])return send({jsonrpc:"2.0",id:message.id,error:config.errors[message.method]});
   if(message.method==="authenticate"&&config.signIn)return send({jsonrpc:"2.0",id:message.id,...signIn(message)});
@@ -51,4 +56,4 @@ readline.createInterface({input:process.stdin,crlfDelay:Infinity}).on("line",lin
   }
   if(message.method==="session/prompt")return void runPrompt(message);
   reply({});
-});
+}

@@ -553,7 +553,8 @@ export class AcpAgentSession{
     this.runtimeContextSent=false;this.runtimeContextModel=null;this.compactions=0;
     this.label=runtimeHarnessLabel(runtime);
     this.dead=false;this.deadError=null;this.closing=false;this.starting=false;this.settingModel=false;this.loading=false;
-    this.activePrompt=null;this.wake=null;this.userWaits=new Set();this.tools=new Map();this.todos=new Map();
+    // preparing: the prompt being set up before it goes out, which Stop marks too (prompt).
+    this.activePrompt=null;this.preparing=null;this.wake=null;this.userWaits=new Set();this.tools=new Map();this.todos=new Map();
     this.reasoningEffort=null;this.grokEffort=null;this.grokEffortSet=false;this.defaultMode=null;
     this.serviceTier=undefined;this.modelOptions={};this.collaborationMode="default";
     this.grokCompletions=new Map();
@@ -561,7 +562,7 @@ export class AcpAgentSession{
     this.commandNames=new Set();
   }
 
-  get busy(){return Boolean(this.activePrompt||this.wake)}
+  get busy(){return Boolean(this.activePrompt||this.preparing||this.wake)}
   // Whether a new process could take this conversation up again (#resume): the harness offers session/load or session/resume.
   get resumable(){const caps=this.initializeResult?.agentCapabilities||{};return caps.loadSession===true||caps.sessionCapabilities?.resume!=null}
 
@@ -694,6 +695,47 @@ export class AcpAgentSession{
     if(!this.client||!this.sessionId)throw new SessionRefusalError("ACP session is not started");
     if(this.dead)throw this.deadError||new Error(`${this.label} stopped`);
     this.#finishWake("end_turn");
+    // The prompt is the session's from here, while its mode, effort and parts are set up (preparing), which can take seconds (Cursor's
+    // option writes, Antigravity's attachment reads): a Stop meanwhile marks it, and it ends stopped without going out. ACP agents drop
+    // a cancel that comes before the prompt it is for, so that Stop was lost and the turn ran to its end.
+    let markDone;const done=new Promise(resolve=>{markDone=resolve});
+    const active={promptId:this.runtime==="grok"?randomUUID():null,cancelled:false,transport:this.runtime==="cursor"?new CursorLostBackendReply():null,done,taken:null};
+    this.preparing=active;
+    try{
+      let prepared;
+      try{prepared=await this.#preparePrompt(content,agent)}
+      catch(error){if(active.cancelled)return {stopReason:"cancelled"};throw error}
+      if(active.cancelled)return {stopReason:"cancelled"};
+      const {parts,command,compacting,model}=prepared;
+      active.taken=!command&&typeof onDelivered==="function"?onDelivered:null;
+      this.preparing=null;this.activePrompt=active;
+      const compactions=this.compactions;
+      try{
+        const result=this.runtime==="grok"?await this.#grokPrompt(parts,active,messageId):await this.client.prompt(this.sessionId,parts,{messageId});
+        this.#promptTaken(active);
+        // A /compact the harness finished (as the relay counts one: neither stopped nor refused) leaves it without the notes, so the
+        // next ordinary prompt carries them again; a compaction that came during this prompt took the ones it carried.
+        if(compacting&&result?.stopReason!=="cancelled"&&result?.stopReason!=="refusal")this.#compacted();
+        else if(!command&&this.compactions===compactions){this.runtimeContextSent=true;this.runtimeContextModel=model}
+        // Cursor streams a lost backend connection as the reply and ends the turn normally. The failure
+        // carries that last message, the dump with its stack lines, so the relay keeps as the turn's reply only what came before it.
+        const failure=active.transport?.diagnostic;
+        if(failure&&result?.stopReason!=="cancelled")throw Object.assign(new Error(failure),{code:"CURSOR_TRANSPORT_FAILURE",dump:active.message||""});
+        return result;
+      }catch(error){
+        if(active.cancelled&&(this.dead||!this.client||this.client.closed))return {stopReason:"cancelled"};
+        throw error;
+      }finally{
+        if(this.activePrompt===active)this.activePrompt=null;
+      }
+    }finally{
+      if(this.preparing===active)this.preparing=null;
+      markDone();
+    }
+  }
+
+  // What a prompt sets up before it goes: the turn's mode and effort, then its parts.
+  async #preparePrompt(content,agent){
     await this.#applyMode(agent);
     await this.#applyEffort();
     // A harness slash command goes alone: Trebell's context or runtime notes beside it would make it an ordinary prompt.
@@ -705,29 +747,7 @@ export class AcpAgentSession{
     // reports, is not the one they named.
     const model=this.#modelLabel();
     if(!command&&(!this.runtimeContextSent||this.runtimeContextModel!==model))parts.push({type:"text",text:runtimeInstructions({harness:this.label,model})});
-    let markDone;const done=new Promise(resolve=>{markDone=resolve});
-    const active={promptId:this.runtime==="grok"?randomUUID():null,cancelled:false,transport:this.runtime==="cursor"?new CursorLostBackendReply():null,done,taken:!command&&typeof onDelivered==="function"?onDelivered:null};
-    this.activePrompt=active;
-    const compactions=this.compactions;
-    try{
-      const result=this.runtime==="grok"?await this.#grokPrompt(parts,active,messageId):await this.client.prompt(this.sessionId,parts,{messageId});
-      this.#promptTaken(active);
-      // A /compact the harness finished (as the relay counts one: neither stopped nor refused) leaves it without the notes, so the
-      // next ordinary prompt carries them again; a compaction that came during this prompt took the ones it carried.
-      if(compacting&&result?.stopReason!=="cancelled"&&result?.stopReason!=="refusal")this.#compacted();
-      else if(!command&&this.compactions===compactions){this.runtimeContextSent=true;this.runtimeContextModel=model}
-      // Cursor streams a lost backend connection as the reply and ends the turn normally. The failure
-      // carries that last message, the dump with its stack lines, so the relay keeps as the turn's reply only what came before it.
-      const failure=active.transport?.diagnostic;
-      if(failure&&result?.stopReason!=="cancelled")throw Object.assign(new Error(failure),{code:"CURSOR_TRANSPORT_FAILURE",dump:active.message||""});
-      return result;
-    }catch(error){
-      if(active.cancelled&&(this.dead||!this.client||this.client.closed))return {stopReason:"cancelled"};
-      throw error;
-    }finally{
-      if(this.activePrompt===active)this.activePrompt=null;
-      markDone();
-    }
+    return {parts,command,compacting,model};
   }
 
   // The harness compacted its context, Trebell's runtime notes with it: the next ordinary prompt carries them again.
@@ -761,7 +781,8 @@ export class AcpAgentSession{
   // its Ctrl+C marker and a restart once the turn settles, so its background tasks end too.
   cancel(){
     if(!this.client||!this.sessionId)return;
-    const active=this.activePrompt;if(active)active.cancelled=true;
+    // A prompt still being set up is marked too: it ends stopped before it goes out (prompt).
+    const active=this.activePrompt||this.preparing;if(active)active.cancelled=true;
     this.#cancelUserWaits();
     try{this.client.cancel(this.sessionId,this.runtime==="grok"?GROK_CANCEL_META:null)}catch{}
     if(this.runtime==="grok"){this.#finishWake("cancelled");void this.#stopAfterCancel(active,this.client)}
