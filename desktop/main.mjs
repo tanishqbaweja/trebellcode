@@ -14,10 +14,10 @@ import { captureCueLifetime, captureCuePage } from "./capture-cue.mjs";
 import { listEditors, startEditor } from "./editor-discovery.mjs";
 import { createUpdaterController } from "./updater-controller.mjs";
 import { decodePowerShellJsonBase64, decodePowerShellStderr } from "./powershell-output.mjs";
-import { externalUrl, isAppUrl } from "./navigation-policy.mjs";
-import { clearGpuCachesOnElectronChange } from "./gpu-caches.mjs";
 import { loadDesktopPrefsFile, saveDesktopPrefsChange } from "./desktop-prefs.mjs";
 import { guardAgentBrowserSession } from "./agent-browser-permissions.mjs";
+import { externalUrl, isAppUrl } from "./navigation-policy.mjs";
+import { clearGpuCachesOnElectronChange } from "./gpu-caches.mjs";
 
 const require=createRequire(import.meta.url);
 const { autoUpdater }=require("electron-updater");

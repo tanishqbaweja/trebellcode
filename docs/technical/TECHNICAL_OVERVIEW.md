@@ -413,6 +413,9 @@ The isolated Agent Browser supports:
 - localhost preview discovery;
 - browser evidence collection.
 
+A page it opens gets no permission beyond writing to the clipboard and reaching local servers: reading the clipboard, the camera,
+the microphone, notifications, the location and links that open another program are refused without asking.
+
 ### Desktop control
 
 Desktop screenshots and computer-control capabilities are permission/capability gated.
