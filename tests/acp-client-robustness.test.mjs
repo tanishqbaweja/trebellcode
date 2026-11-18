@@ -4,6 +4,9 @@
 // rejection, which Node's default turns into the end of a Trebell server.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { PassThrough, Writable } from "node:stream";
+import { AcpClient } from "../src/acp-client.mjs";
 import { inlineAcpAgent, unhandledRejections, within } from "./fixtures/inline-acp-agent.mjs";
 import { acpRelay, scriptedAcp, select } from "./fixtures/scripted-acp.mjs";
 
@@ -77,4 +80,44 @@ test("a thread's turn goes on past an update the relay cannot handle, its reply 
   assert.equal(entry.data.reason,TRACE_REFUSED);
   assert.deepEqual(logged.filter(line=>line.includes("Dropped an ACP")),[`Cursor: Dropped an ACP session/update notification that Trebell could not handle: ${entry.data.reason}`],"and in the server's log");
   assert.doesNotMatch(JSON.stringify([dropped,logged]),/Both are fine|Read the file|entries/,"neither carries the update's values");
+});
+
+
+// An agent that closes its output but keeps running can answer nothing more: its waiting requests fail once it has had a moment to
+// exit, instead of waiting for good (a prompt has no timer), and the connection ends as an exit ends it, so the session starts the
+// agent again for the next turn. The agent is a stand-in process (spawnProcess, as a remote environment's transport is) whose output
+// ends while it runs on.
+function outputClosingAgent(){
+  const child=new EventEmitter(),stdout=new PassThrough(),stderr=new PassThrough();let buffered="";
+  const send=message=>stdout.write(JSON.stringify(message)+"\n");
+  const stdin=new Writable({write(chunk,_encoding,done){
+    buffered+=String(chunk);let at;
+    while((at=buffered.indexOf("\n"))>=0){
+      const message=JSON.parse(buffered.slice(0,at));buffered=buffered.slice(at+1);
+      if(message.method==="session/prompt"){send({jsonrpc:"2.0",method:"session/update",params:{sessionId:message.params.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"working"}}}});stdout.end()}
+    }
+    done();
+  }});
+  Object.assign(child,{stdin,stdout,stderr,pid:undefined,exitCode:null,signalCode:null,kill(){if(child.exitCode!==null)return;child.exitCode=0;queueMicrotask(()=>{child.emit("exit",0,null);child.emit("close",0,null)})}});
+  queueMicrotask(()=>child.emit("spawn"));
+  return child;
+}
+test("an agent that closes its output and keeps running fails the waiting prompt instead of hanging it",{timeout:30000},async t=>{
+  const rejections=unhandledRejections(t),agent=outputClosingAgent();
+  const client=new AcpClient({command:"output-closing-agent",spawnProcess:()=>agent,timeoutMs:20_000});
+  t.after(()=>client.stop().catch(()=>{}));
+  const updates=[],ended=new Promise(resolve=>client.once("terminated",resolve));
+  client.on("sessionUpdate",params=>updates.push(params.update.sessionUpdate));
+  await client.start();
+  const outcome=await within(client.prompt("s",[{type:"text",text:"hi"}]).then(()=>"answered",error=>error),8000,"the prompt's end");
+  assert.ok(outcome instanceof Error,"the prompt fails: "+String(outcome));
+  assert.match(outcome.message,/^ACP runtime closed its output but kept running/);
+  assert.equal(outcome.code,"ACP_OUTPUT_ENDED");
+  assert.deepEqual(updates,["agent_message_chunk"],"what the agent sent before it closed its output arrived");
+  assert.equal((await within(ended,2000,"the connection's end")).code,"ACP_OUTPUT_ENDED","the connection ends as an exit ends it");
+  assert.equal(agent.exitCode,null,"the agent was still running");
+  await assert.rejects(client.request("session/list",{}),/closed its output/,"a later request fails at once");
+  await client.stop();
+  assert.equal(agent.exitCode,0,"stop ends the agent that kept running");
+  assert.deepEqual(await rejections(),[]);
 });

@@ -7,6 +7,9 @@ import { readNdjsonLines } from "./ndjson-lines.mjs";
 const DEFAULT_TIMEOUT_MS=180_000;
 // The kinds of dropped message a connection warns about, at most, and the length of the reason each warning gives.
 const DROPPED_KINDS_LIMIT=64,DROPPED_REASON_MAX_CHARS=300;
+// How long an agent whose output ended has to exit before the connection ends without its exit status. An agent that closes its
+// output but keeps running can answer nothing more, and its waiting requests (a prompt has no timer) would wait for good.
+const OUTPUT_END_GRACE_MS=1000;
 
 function processError(command,error){
   const detail=error instanceof Error?error.message:String(error);
@@ -17,6 +20,12 @@ function processExitError(code,signal,stderr,environment){
   const base=`ACP runtime exited code=${code} signal=${signal}`;
   const detail=agentLogExcerpt(stderr,environment);
   return Object.assign(new Error(detail?base+"\n"+detail:base),{processExit:{code,signal,excerpt:detail}});
+}
+// The agent closed its output and kept running: nothing it sends can reach Trebell any more, so the connection ends as an exit does.
+function outputEndedError(stderr,environment){
+  const base="ACP runtime closed its output but kept running, so its answers can no longer reach Trebell";
+  const detail=agentLogExcerpt(stderr,environment);
+  return Object.assign(new Error(detail?base+"\n"+detail:base),{code:"ACP_OUTPUT_ENDED"});
 }
 
 // A JSON-RPC error keeps its code and data. Agents put the useful text in data.message (or in
@@ -89,7 +98,7 @@ export class AcpClient extends EventEmitter{
         :spawn(this.command,this.args,{cwd:this.cwd,env:this.env,windowsHide:true,stdio:["pipe","pipe","pipe"]});
     }catch(error){await this.#removeRunTemp();throw processError(this.command,error)}
     this.child=child;
-    this.stdoutReader=readNdjsonLines(child.stdout,line=>{this.#handleLine(line).catch(error=>this.#dropped(null,error))});
+    this.stdoutReader=readNdjsonLines(child.stdout,line=>{this.#handleLine(line).catch(error=>this.#dropped(null,error))},{onEnd:()=>this.#outputEnded(child)});
     child.stderr?.on("data",chunk=>{
       const text=String(chunk);
       this.stderrTail=extendAgentLog(this.stderrTail,text);
@@ -250,6 +259,14 @@ export class AcpClient extends EventEmitter{
   }
 
   #warn(warning){try{this.emit("protocolWarning",warning)}catch{}}
+
+  // The agent's output ended. An agent that exits closes it first, and its exit then ends the connection with its status; one still
+  // running once OUTPUT_END_GRACE_MS has passed ends it here, so its waiting requests fail instead of waiting for good.
+  #outputEnded(child){
+    if(this.closed||this.child!==child)return;
+    const timer=setTimeout(()=>{if(this.child===child&&child.exitCode==null&&child.signalCode==null)this.#terminate(outputEndedError(this.stderrTail,this.env))},OUTPUT_END_GRACE_MS);
+    timer.unref?.();
+  }
 
   #terminate(error){
     if(this.closed)return;
