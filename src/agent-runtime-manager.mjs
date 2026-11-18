@@ -970,19 +970,25 @@ export class AgentRuntimeManager{
     const runtime=this.#installTarget(kind)?.runtime;if(!runtime)return;
     for(let running=this.#installing.get(runtime);running;running=this.#installing.get(runtime))await running.done.catch(()=>{});
   }
+  // The starts not yet released, each by its release(), with the harness it is a start of.
+  #held=new WeakMap();
   // A start of a harness's binary for work: resolves once no install of it runs, with release(), which ends the start (more calls
-  // do nothing).
-  async harnessStart(kind){
+  // do nothing). within: the release() of a start of the same harness that the caller still holds and that this start is part of, as
+  // Codex's Git text starts its own app-server inside its start. Such a start does not wait: an install that began since waits for
+  // the start it is part of, which ends only after this one, so waiting here would hold both until the install gave up waiting.
+  async harnessStart(kind,{within=null}={}){
     const runtime=this.#installTarget(kind)?.runtime;if(!runtime)return ()=>{};
-    await this.untilInstalled(runtime);
+    if(this.#held.get(within)!==runtime)await this.untilInstalled(runtime);
     const entry=this.#starts.get(runtime)||{count:0,ended:null,end:null};entry.count++;this.#starts.set(runtime,entry);
     let released=false;
-    return ()=>{
-      if(released)return;released=true;
+    const release=()=>{
+      if(released)return;released=true;this.#held.delete(release);
       if(--entry.count>0)return;
       if(this.#starts.get(runtime)===entry)this.#starts.delete(runtime);
       entry.end?.();
     };
+    this.#held.set(release,runtime);
+    return release;
   }
   // Resolves once the starts of this harness on their way have ended, or after START_WAIT_MS: a start (a Git text, a session that
   // does not answer) is bounded by its own limits, and this one keeps an update from waiting on one that never ends.

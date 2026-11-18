@@ -1102,7 +1102,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // again reopens the thread with several requests, and again at each retry. For CODEX_THREAD_START_RETRY_MS its failure answers
   // them, and the first request after that launches Codex once more.
   const CODEX_THREAD_START_RETRY_MS=10_000;
-  async function ensureCodexAppServer(instanceId=null,{environmentId=state.settings().activeEnvironmentId||null,preferredPort=null,ownerKey="catalog"}={}){
+  // within: a start of Codex the caller holds that this app-server's start is part of (AgentRuntimeManager harnessStart), Git text's.
+  async function ensureCodexAppServer(instanceId=null,{environmentId=state.settings().activeEnvironmentId||null,preferredPort=null,ownerKey="catalog",within=null}={}){
     const instance=codexInstance(instanceId);if(!instance)throw new Error("Codex runtime profile was not found");
     const key=codexPoolKey(ownerKey,instance.id,environmentId);const current=codexAppServers.get(key);
     if(current&&(mock||(!current.error&&current.child&&!childEnded(current.child))))return current;
@@ -1118,7 +1119,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const targetPort=preferredPort||await freeTcpPort();
       // Codex starts once an install or update of it on its way has ended, and an install waits for this start
       // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds.
-      const release=await agentRuntimes.harnessStart("codex");
+      const release=await agentRuntimes.harnessStart("codex",{within});
       try{
         const command=agentRuntimes.executable(instance,{environmentId});
         const started=await startAppServer({appPort:targetPort,env,mock,environments,environmentId,runtimeInstance:instance,runtimeEnvironmentNames:agentRuntimes.childEnvironmentKeys(instance),command,homeConfig:agentRuntimes.codexHomeConfig(instance),beforeSpawn:()=>agentRuntimes.codexApiKeyLogin(instance,{command})});
@@ -1136,8 +1137,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // A private app-server for one-shot Git text: no relay connection shares it, so its ephemeral thread is never announced
   // to the UI or recorded in thread metadata, and stopping it afterwards leaves nothing behind. A profile or environment
   // restart leaves it running (stopCodexAppServers keepGitText); the request releases it.
-  async function dedicatedCodexAppServer(instanceId,environmentId=null){
-    const server=await ensureCodexAppServer(instanceId,{environmentId,ownerKey:"git-text:"+randomUUID()});
+  // within: the Git text's own start of Codex, which this app-server's start is part of.
+  async function dedicatedCodexAppServer(instanceId,environmentId=null,{within=null}={}){
+    const server=await ensureCodexAppServer(instanceId,{environmentId,ownerKey:"git-text:"+randomUUID(),within});
     const release=async()=>{if(codexAppServers.get(server.poolKey)===server)codexAppServers.delete(server.poolKey);await stopAppServer(server)};
     if(server?.error||!server?.targetUrl){await release().catch(()=>{});throw new Error(server?.error||"Codex app-server is unavailable")}
     return {url:server.targetUrl,token:server.wsToken||null,release};
@@ -2017,7 +2019,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const generated=await harnessTextGenerator({
         runtimeManager:agentRuntimes,instance:harnessInstance,prompt,cwd,environmentId,signal,version:TREBELL_VERSION,timeoutMs:HARNESS_TEXT_TIMEOUT_MS,
         models:[scoped.sourceControlTextModel,model].filter(Boolean),
-        codexAppServer:()=>dedicatedCodexAppServer(harnessInstance.id,environmentId),
+        codexAppServer:options=>dedicatedCodexAppServer(harnessInstance.id,environmentId,options),
       });
       return {text:String(generated?.text||"").trim(),style,model:generated?.model||null,prompt,runtime:harnessInstance.kind,generatedWith:generated?.name||generator.generatedWith};
     }

@@ -107,7 +107,7 @@ export function codexGitTextConfig(effective={}){
 async function codexText(ctx){
   if(typeof ctx.codexAppServer!=="function")throw new Error("Codex app-server is unavailable for Git text generation");
   const cwd=ctx.runtimeManager.remoteIo?.(ctx.cwd,ctx.environmentId)?ctx.cwd:await scratchFolder(ctx);
-  const server=await ctx.codexAppServer();ctx.defer(()=>server?.release?.());ctx.check();
+  const server=await ctx.codexAppServer({within:ctx.start});ctx.defer(()=>server?.release?.());ctx.check();
   if(!server?.url)throw new Error("Codex app-server did not report a connection URL");
   const state={threadId:null,turnId:null,deltas:"",messages:[],done:false};let settle=null;
   const finished=new Promise((resolve,reject)=>{settle={resolve,reject}});finished.catch(()=>{});
@@ -594,8 +594,9 @@ export async function generateTextWithHarness({runtimeManager,instance=null,prom
   const context={runtimeManager,instance:target,kind,name,prompt:text,cwd,environmentId,models:modelCandidates(models),version,codexAppServer,deps:deps||{},signal:controller.signal,limit,remaining:()=>Math.max(1000,limit-(Date.now()-startedAt)),defer,check};
   const running=(async()=>{
     // The harness's binary starts once an install or update of it on its way has ended, and an install waits for this Git text
-    // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds.
-    const release=await runtimeManager?.harnessStart?.(kind);
+    // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds. Codex's app-server for the
+    // text starts as part of this start (context.start), never waiting on an install that waits for this one.
+    const release=await runtimeManager?.harnessStart?.(kind);context.start=release||null;
     try{
       check();
       if(kind!=="codex"&&typeof runtimeManager?.probe==="function"){
