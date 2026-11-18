@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, gitEnvironment, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, worktreeSubmoduleArgs } from "../src/git-service.mjs";
-import { sourceControlGitAction, sourceControlGitInfo } from "../src/source-control-service.mjs";
+import { git, gitEnvironment, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, withoutInheritedRepository, worktreeSubmoduleArgs } from "../src/git-service.mjs";
+import { sourceControlCommandEnvironment, sourceControlGitAction, sourceControlGitInfo } from "../src/source-control-service.mjs";
 import { workspaceDiff } from "../src/workspace.mjs";
 import { withGermanColoredGit } from "./fixtures/git-catalog.mjs";
 
@@ -453,6 +453,17 @@ test("an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE points no project's 
     assert.equal((await git(other,["log","-1","--format=%s"])).stdout.trim(),"start","the other repository got no commit");
     const own=gitEnvironment({...process.env,GIT_INDEX_FILE:join(root,"own-index")});
     assert.equal(own.GIT_INDEX_FILE,join(root,"own-index"));assert.equal(own.GIT_DIR,undefined);assert.equal(own.GIT_WORK_TREE,undefined);
+    // The code-host CLIs source control runs (gh, glab, tea, fj, az) find the repository and its remotes by running git, so they get
+    // none of the three either; git's English messages are for git alone.
+    for(const command of ["gh","glab","tea","fj","az"]){
+      const environment=sourceControlCommandEnvironment(command);
+      for(const name of names)assert.equal(environment[name],undefined,command+" "+name);
+      assert.equal(environment.LC_MESSAGES,process.env.LC_MESSAGES,command+" keeps the person's message language");
+    }
+    const forGit=sourceControlCommandEnvironment("git");
+    for(const name of names)assert.equal(forGit[name],undefined,"git "+name);
+    assert.equal(forGit.LC_MESSAGES,"C");
+    assert.equal(withoutInheritedRepository({...process.env,GIT_INDEX_FILE:join(root,"own-index")}).GIT_INDEX_FILE,join(root,"own-index"),"a value of a caller's own stays");
   }finally{
     for(const name of names)if(saved[name]===undefined)delete process.env[name];else process.env[name]=saved[name];
     await rm(root,RETRY);

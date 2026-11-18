@@ -36,6 +36,42 @@ test("background clone materializes atomically and persists project completion",
   }finally{await Promise.all([rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250}),rm(source,{recursive:true,force:true,maxRetries:20,retryDelay:250}),rm(parent,{recursive:true,force:true,maxRetries:20,retryDelay:250})])}
 });
 
+// A Trebell started from a git hook, or from a shell that points git elsewhere, inherits GIT_INDEX_FILE (a pre-commit hook sets it),
+// GIT_DIR and GIT_WORK_TREE. The Projects page's clone used to pass them to git clone, which wrote the new clone's index over that
+// other repository's and left the clone with an empty one, or stopped as the work tree they name is there. Each clone now gets its
+// own repository whole, and the other repository is as it was.
+test("a clone job leaves the repository an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE names as it was",{timeout:60000},async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-clone-inherited-home-")),source=await mkdtemp(join(tmpdir(),"trebell-clone-inherited-source-"));
+  const other=await mkdtemp(join(tmpdir(),"trebell-clone-inherited-other-")),parent=await mkdtemp(join(tmpdir(),"trebell-clone-inherited-dest-"));
+  const names=["GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE"],saved=Object.fromEntries(names.map(name=>[name,process.env[name]]));
+  const restore=()=>{for(const name of names)if(saved[name]===undefined)delete process.env[name];else process.env[name]=saved[name]};
+  try{
+    for(const [dir,file] of [[source,"x.txt"],[other,"y.txt"]]){
+      await git(dir,["init"]);await git(dir,["config","user.email","trebell@example.test"]);await git(dir,["config","user.name","Trebell Test"]);
+      await writeFile(join(dir,file),file+"\n");await git(dir,["add",file]);await git(dir,["commit","-m","first"]);
+    }
+    const otherIndex=(await git(other,["ls-files","--stage"])).stdout,otherHead=(await git(other,["rev-parse","HEAD"])).stdout;
+    const state=new TrebellStateStore({...process.env,TREBELL_HOME:home});
+    const inherited=[{GIT_INDEX_FILE:join(other,".git","index")},{GIT_DIR:join(other,".git"),GIT_WORK_TREE:other,GIT_INDEX_FILE:join(other,".git","index")}];
+    for(const [index,variables] of inherited.entries()){
+      const label=Object.keys(variables).join(", "),destination=join(parent,"widget-"+index);
+      Object.assign(process.env,variables);
+      const service=new CloneJobService({state,env:{...process.env,TREBELL_HOME:home}}),started=await service.start({url:source,destination});
+      const finished=await service.wait(started.id,{timeoutMs:20000});
+      restore();
+      assert.equal(finished.status,"completed",label+": "+(finished.error||""));
+      assert.match((await git(destination,["ls-files","--stage"])).stdout,/\tx\.txt$/m,label+": the clone's own index holds its files");
+      assert.equal((await git(destination,["status","--porcelain"])).stdout,"",label+": and the clone shows no change");
+      assert.equal((await git(other,["ls-files","--stage"])).stdout,otherIndex,label+": the other repository's index is as it was");
+      assert.equal((await git(other,["rev-parse","HEAD"])).stdout,otherHead,label);
+      assert.equal((await git(other,["status","--porcelain"])).stdout,"",label+": and it shows no change");
+    }
+  }finally{
+    restore();
+    await Promise.all([home,source,other,parent].map(dir=>rm(dir,{recursive:true,force:true,maxRetries:20,retryDelay:250})));
+  }
+});
+
 test("cancelling a clone job transitions to cancelled and clears its temp path",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-clone-cancel-home-"));
   const parent=await mkdtemp(join(tmpdir(),"trebell-clone-cancel-dest-"));

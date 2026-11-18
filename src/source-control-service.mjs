@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
-import { conflictMarkersReason, filesWithConflictMarkers, gitEnvironment, gitInfo as localGitInfo, gitReason, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { conflictMarkersReason, filesWithConflictMarkers, gitEnvironment, gitInfo as localGitInfo, gitReason, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 
 const execFileAsync=promisify(execFile);
 const executionContext=new AsyncLocalStorage();
@@ -34,7 +34,10 @@ function refusal(result,fallback){
   if(!stderr)return gitReason(stdout||fallback);
   return gitReason([stderr,...stdout.split(/\r?\n/).filter(line=>line.startsWith("CONFLICT ("))].join("\n"));
 }
-const commandEnvironment=command=>command==="git"?gitEnvironment(process.env):process.env;
+// Every command here works in a project's repository: git, and the code-host CLIs, which find the repository and its remotes by
+// running git. None gets the repository variables this process inherited (withoutInheritedRepository); git also gets its messages in
+// English.
+export const sourceControlCommandEnvironment=command=>command==="git"?gitEnvironment(process.env):withoutInheritedRepository(process.env);
 async function run(command,args,{cwd,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false}={}){
   const executor=currentExecutor();
   if(executor?.run){
@@ -44,7 +47,7 @@ async function run(command,args,{cwd,timeout=120000,maxBuffer=8*1024*1024,allowF
     throw new Error(refusal(normalized,`${command} failed`));
   }
   try{
-    const result=await execFileAsync(command,args,{cwd,env:commandEnvironment(command),windowsHide:true,timeout,maxBuffer});
+    const result=await execFileAsync(command,args,{cwd,env:sourceControlCommandEnvironment(command),windowsHide:true,timeout,maxBuffer});
     return {ok:true,stdout:result.stdout||"",stderr:result.stderr||""};
   }catch(error){
     if(!allowFailure) throw new Error(refusal(error,error.message||String(error)));
@@ -62,7 +65,7 @@ async function runStdin(command,args,input,{cwd,timeout=120000,maxBuffer=8*1024*
   }
   return await new Promise((resolve,reject)=>{
     let stdout="",stderr="",settled=false;
-    const child=spawn(command,args,{cwd,env:commandEnvironment(command),windowsHide:true,stdio:["pipe","pipe","pipe"]});
+    const child=spawn(command,args,{cwd,env:sourceControlCommandEnvironment(command),windowsHide:true,stdio:["pipe","pipe","pipe"]});
     const timer=setTimeout(()=>{try{child.kill("SIGKILL")}catch{}},timeout);
     const append=(current,chunk)=>{const next=current+String(chunk);return Buffer.byteLength(next,"utf8")>maxBuffer?Buffer.from(next).subarray(0,maxBuffer).toString("utf8"):next};
     child.stdout.on("data",chunk=>{stdout=append(stdout,chunk)});

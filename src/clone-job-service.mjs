@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { posix } from "node:path";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { terminateHostProcessTree } from "./environment-manager.mjs";
+import { gitEnvironment } from "./git-service.mjs";
 
 const ACTIVE=new Set(["running","cancelling"]);
 // Off Windows git runs in its own process group, so a cancel reaches the transport helpers it starts (git-remote-http) too.
@@ -102,7 +103,9 @@ export class CloneJobService{
   spawnClone(job){
     const args=["clone","--progress",job.url,job.tempPath];const parent=this.parent(job.tempPath,job.environmentId);
     if(this.isRemote(job.environmentId))return this.environments.spawnArgv(job.environmentId,{command:"git",args,cwd:parent,stdio:["ignore","pipe","pipe"],detached:PROCESS_GROUP});
-    return this.spawnProcess("git",args,{cwd:parent,env:this.env,windowsHide:true,stdio:["ignore","pipe","pipe"],detached:PROCESS_GROUP});
+    // git clone writes the new repository's index where an inherited GIT_INDEX_FILE points, and stops when an inherited GIT_WORK_TREE
+    // names a folder that is there, so it runs without the repository variables this process inherited (gitEnvironment).
+    return this.spawnProcess("git",args,{cwd:parent,env:gitEnvironment(this.env),windowsHide:true,stdio:["ignore","pipe","pipe"],detached:PROCESS_GROUP});
   }
   updateFromOutput(job,chunk){
     const text=String(chunk||"");job.output=trim((job.output||"")+text);

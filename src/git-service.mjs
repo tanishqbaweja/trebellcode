@@ -35,21 +35,28 @@ export function gitReason(text){
 // a pre-commit hook GIT_INDEX_FILE), and a shell can set any of them, so a Trebell started from either would have git read that
 // repository for every project.
 const REPOSITORY_LOCATION=new Set(["GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE","GIT_COMMON_DIR","GIT_OBJECT_DIRECTORY","GIT_ALTERNATE_OBJECT_DIRECTORIES"]);
+// env without the repository variables this process inherited, for any command that works in a project's repository: git, and the
+// code-host CLIs (gh, glab and the others find the repository and its remotes by running git). One a caller set to a value of its
+// own (a checkpoint's separate index) stays. Names are matched in any case, as Windows reads them.
+export function withoutInheritedRepository(env=process.env){
+  const next={...env};
+  for(const name of Object.keys(next))if(REPOSITORY_LOCATION.has(name.toUpperCase())&&next[name]===process.env[name])delete next[name];
+  return next;
+}
 // git writes its messages in English, the C locale's, whatever locale the person's own is: the Git panel is in English, and
 // gitReason reads git's English, "hint:" among it (git translates that too). Only the messages change: an LC_ALL, which would
 // override LC_MESSAGES, gives its value to the other categories instead, so file names, sorting and dates in a hook stay as they were.
-// A repository variable with the value this process inherited is left out, so git finds each project's own repository; one a caller
-// set to a value of its own (a checkpoint's separate index) stays. Names are matched in any case, as Windows reads them.
+// The repository variables this process inherited are left out (withoutInheritedRepository), so git finds each project's own
+// repository.
 export function gitEnvironment(env=process.env){
-  const next={...env};
-  for(const name of Object.keys(next))if(REPOSITORY_LOCATION.has(name.toUpperCase())&&next[name]===process.env[name])delete next[name];
+  const next=withoutInheritedRepository(env);
   if(next.LC_ALL){for(const name of ["LC_CTYPE","LC_COLLATE","LC_NUMERIC","LC_TIME","LC_MONETARY"])if(!next[name])next[name]=next.LC_ALL;delete next.LC_ALL}
   next.LC_MESSAGES="C";
   return next;
 }
 async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false}={}){
   try{
-    const result=await execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):env,windowsHide:true,timeout,maxBuffer});
+    const result=await execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer});
     return {ok:true,stdout:result.stdout||"",stderr:result.stderr||""};
   }catch(error){
     if(!allowFailure) throw new Error(gitReason(error.stderr||error.stdout||error.message||String(error)));
