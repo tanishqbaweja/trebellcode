@@ -194,6 +194,12 @@ test("an sk- key with _ in it goes whole from text a person reads, an agent's lo
   assert.equal(plain("sk-ant-api03-Ab1cD2eF3gH4-x_y"),"[redacted]-x_y","a word too short for a key keeps the rule before");
   for(const name of ["sk-toggleable__label_for_a_rather_long_estimator_name","sk-estimator-doc-link_and_some_more_words_here_too","sk-Ab_cdefghijklmnopqrstuvwxyzABCDEF"])
     assert.equal(plain(name),name,"no digit, no key: "+name);
+  // A key's last character can be _ (one key in 64), where the word used to end on a letter or a digit, so none of it went; a dash
+  // after a key is not part of it.
+  assert.equal(plain(`key=${openai}_ end`),"key=[redacted] end","a key that ends in _");
+  assert.equal(plain(`key=${openai}__ and ${anthropic}_.`),"key=[redacted] and [redacted].");
+  assert.equal(agentLogExcerpt(`invalid key ${openai}_ (check your key)`,{}),"invalid key [redacted] (check your key)");
+  assert.equal(plain(`${openai} - the key`),"[redacted] - the key");assert.equal(plain(`${openai}_-- the key`),"[redacted]-- the key");
 });
 
 test("a named secret's value stops at white space, a comma or a semicolon, and a secret flag's value goes",()=>{

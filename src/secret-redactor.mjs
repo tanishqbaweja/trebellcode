@@ -251,8 +251,9 @@ const hideIssuedToken=word=>word.startsWith("sk-")&&!isSkKey(word)?word:MASK;
 // alphabet has _ and -, and most of them hold an _), for text only a person reads: the whole word goes when it is as long as a key,
 // 32 or more letters, digits, - and _ after sk-, with a digit, a capital and a small letter among them, as random text that long
 // nearly always has. Names in code such as scikit-learn's sk-toggleable__label hold no digit and no capital. A shorter word keeps
-// the rule above, which stops at the last hyphen before the _.
-const SK_WORD_WITH_UNDERSCORE=/\bsk-[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?(?!\w)/g;
+// the rule above, which stops at the last hyphen before the _. The word runs to the end of its letters, digits, - and _, less the
+// hyphens at its end (a dash after it in a sentence), so a key whose last character is _ (one in 64 of them) goes whole too.
+const SK_WORD_WITH_UNDERSCORE=/\bsk-[A-Za-z0-9_-]*[A-Za-z0-9_]/g;
 const isUnderscoreSkKey=word=>word.includes("_")&&word.length-3>=32&&/[0-9]/.test(word)&&/[A-Z]/.test(word.slice(3))&&/[a-z]/.test(word.slice(3));
 const hideUnderscoreSkKeys=text=>text.replace(SK_WORD_WITH_UNDERSCORE,word=>isUnderscoreSkKey(word)?MASK:word);
 
