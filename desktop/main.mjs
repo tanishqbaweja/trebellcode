@@ -17,6 +17,7 @@ import { decodePowerShellJsonBase64, decodePowerShellStderr } from "./powershell
 import { externalUrl, isAppUrl } from "./navigation-policy.mjs";
 import { clearGpuCachesOnElectronChange } from "./gpu-caches.mjs";
 import { loadDesktopPrefsFile, saveDesktopPrefsChange } from "./desktop-prefs.mjs";
+import { guardAgentBrowserSession } from "./agent-browser-permissions.mjs";
 
 const require=createRequire(import.meta.url);
 const { autoUpdater }=require("electron-updater");
@@ -409,6 +410,8 @@ async function ensureAgentBrowser({show=false}={}){
   agentBrowser=browser;
   resetBrowserRuntime();
   const contents=browser.webContents;
+  // Before its first page: the pages the agent opens get no permission beyond a few harmless ones (agent-browser-permissions.mjs).
+  guardAgentBrowserSession(contents.session);
   browser.removeMenu();
   const pushBounded=(key,value)=>{if(agentBrowser!==browser)return;const list=agentBrowserRuntime[key];if(!Array.isArray(list))return;list.push(value);if(list.length>60)list.splice(0,list.length-60)};
   contents.on("console-message",(_event,...args)=>{

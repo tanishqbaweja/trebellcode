@@ -139,6 +139,29 @@ test("the agent browser draws a page that sets no background on white, in its wi
   }finally{await desktop.done()}
 });
 
+// Electron grants every permission a session has no handler for, so a page the agent opened could read the clipboard, turn on the
+// camera or the microphone, show notifications or read the location without asking. The agent browser refuses them now: a page that
+// asks, or that checks first, hears no.
+test("a page in the agent browser is refused the clipboard, the camera, the microphone, notifications and the location",{timeout:60_000},async()=>{
+  if(process.platform!=="win32")return test.skip("Desktop browser runtime fixture currently targets the Windows desktop build.");
+  const desktop=await startDesktop({"/":"<!doctype html><title>Asking page</title><h1>Asking page</h1>"});
+  try{
+    await desktop.window.evaluate(url=>window.trebellDesktop.browser.navigate(url),desktop.site+"/");
+    const answers=await desktop.app.evaluate(async({BrowserWindow},gui)=>{
+      const agent=BrowserWindow.getAllWindows().find(item=>!item.isDestroyed()&&!item.webContents.getURL().startsWith(gui));
+      return agent.webContents.executeJavaScript(`(async()=>{
+        const states={};
+        for(const name of ["clipboard-read","camera","microphone","notifications","geolocation"]){
+          try{states[name]=(await navigator.permissions.query({name})).state}catch(error){states[name]="no answer: "+error.name}
+        }
+        states.notificationRequest=await Notification.requestPermission();
+        return states;
+      })()`,true);
+    },desktop.gui);
+    assert.deepEqual(answers,{"clipboard-read":"denied",camera:"denied",microphone:"denied",notifications:"denied",geolocation:"denied",notificationRequest:"denied"});
+  }finally{await desktop.done()}
+});
+
 // A page's popup loads in place in the agent browser, as the agent works on one page at a time, when it is a web page or a document
 // the page made itself (a blob: address of the page's own origin, as an export, a report or an image preview opens). A popup of
 // another kind (javascript:, about:blank, data:) is refused, as Chromium refuses a file: popup itself, so the agent's page stays.
