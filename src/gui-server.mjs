@@ -87,7 +87,7 @@ import { runProjectHooks, verificationHookSteps } from "./project-hooks.mjs";
 import { buildRuntimeEnvironment } from "./runtime-environment.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { generateTextWithHarness, HARNESS_TEXT_TIMEOUT_MS } from "./harness-text-generation.mjs";
-import { gitTextStyleNote } from "./git-text-style.mjs";
+import { conventionalSubject, gitTextStyleNote } from "./git-text-style.mjs";
 
 const TREBELL_VERSION = await readFile(join(packageRoot,"package.json"),"utf8")
   .then(text=>String(JSON.parse(text).version||"0.0.0"))
@@ -1988,7 +1988,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const customInstructions=String(scoped.sourceControlCustomInstructions||"").trim();const followTemplates=scoped.sourceControlFollowTemplates!==false;
     const diff=kind==="review"
       ?await inSourceControlEnvironment(environmentId,()=>sourceControlReviewRangeContext(cwd))
-      :await environmentWorkspaceDiff(cwd,{environments,environmentId});
+      :await environmentWorkspaceDiff(cwd,{environments,environmentId,asStored:true});
     const context=await sourceControlWritingContext(cwd,environmentId,{includeRepositoryInstructions:style==="repository",includeReviewTemplate:kind==="review"&&followTemplates});
     const recent=context.subjects.length?"Recent commit subjects:\n"+context.subjects.map(subject=>"- "+subject).join("\n")+"\n\n":"";
     const instructions=context.instructions.length?"Repository guidance:\n"+context.instructions.map(item=>"### "+item.path+"\n"+item.content.slice(0,6000)).join("\n\n")+"\n\n":"";
@@ -2894,7 +2894,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?requestedEnvironmentId(body.environmentId,{fallback:false}):requestedEnvironmentId(null);
         const cwd=environmentPath(body.cwd||remoteEnvironmentProfile(environmentId)?.cwd||process.cwd(),environmentId);
         const generated=await sourceControlTextRequest({cwd,environmentId,kind:"commit",model:body.model||null,signal:cancellation.signal});
-        const message=commitSubjectIn(generated.text);if(!message)throw new Error("The model did not return a commit subject");
+        const subject=commitSubjectIn(generated.text);if(!subject)throw new Error("The model did not return a commit subject");
+        const message=generated.style==="conventional"?conventionalSubject(subject):subject;
         return json(res,200,{message,style:generated.style,model:generated.model,runtime:generated.runtime,generatedWith:generated.generatedWith});
       }catch(error){
         if(cancellation.signal.aborted)return;

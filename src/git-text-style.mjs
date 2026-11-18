@@ -9,7 +9,7 @@
 
 const COMMIT_SUBJECT=Object.freeze({
   repository:"Follow the habits this repository's commit history and guidance files show in this message, such as form, letter case, tense, prefixes and length. If it shows none, write a short, plain subject saying what the change does.",
-  conventional:"Write the subject as a Conventional Commits header: a type, a scope in parentheses if one applies, a colon and a space, then a short description. Use the most specific type that is true of the whole change (feat, fix, docs, refactor, perf, test, build, ci, style or chore) rather than a broader one, and leave the scope out unless the whole diff clearly belongs to one named part of the code.",
+  conventional:"Write the subject as a Conventional Commits header: a type, a scope in parentheses if one applies, a colon and a space, then a short description that starts with a lowercase word, such as a verb, never a name or an acronym (commitlint's usual rules refuse a capital there). Use the most specific type that is true of the whole change (feat, fix, docs, refactor, perf, test, build, ci, style or chore) rather than a broader one, and leave the scope out unless the whole diff clearly belongs to one named part of the code.",
   target:"this commit subject",
 });
 const PULL_REQUEST_TEXT=Object.freeze({
@@ -31,4 +31,12 @@ export function gitTextStyleNote({style,kind,customInstructions}={}){
     return saved.trim()?`${OWN_RULES_LEAD} ${words.target}:\n${saved}`:NO_OWN_RULES;
   }
   return style==="conventional"?words.conventional:words.repository;
+}
+
+// A Conventional Commits subject whose description starts with a capitalized word ("feat: Add login") gets that word in lower case,
+// as commitlint's usual subject-case rule asks, in case the writer did not follow the note. A word that is all capitals or has a
+// capital inside it (API, GitHub) is taken for a name and stays, and so does a subject that is not such a header.
+const CAPITALIZED_DESCRIPTION=/^([a-z]+(?:\([^()\r\n]*\))?!?: )([A-Z])(?=[a-z]*(?![A-Za-z]))/;
+export function conventionalSubject(subject){
+  return String(subject??"").replace(CAPITALIZED_DESCRIPTION,(_,header,first)=>header+first.toLowerCase());
 }

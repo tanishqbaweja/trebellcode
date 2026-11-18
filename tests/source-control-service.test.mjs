@@ -596,6 +596,32 @@ test("recent commit subjects are read through the selected environment executor"
   assert.equal(calls.some(call=>call.args[0]==="log"&&call.cwd==="/srv/app"),true);
 });
 
+// Git text's recent subjects and the branch's commits come without signature lines (log.showSignature=true prints gpg's check among
+// them) or color codes (color.ui=always), and the branch's diff without textconv output (git-crypt's driver decrypts its files).
+test("Git text reads commit subjects and a branch's commits and diff without signature lines, color codes or textconv output",async()=>{
+  const calls=[];
+  const executor={run:async(command,args,options={})=>{
+    calls.push([...args]);
+    if(command!=="git")return {ok:false,code:1,stdout:"",stderr:"unexpected command"};
+    if(args[0]==="rev-parse"&&args[1]==="--show-toplevel")return {ok:true,code:0,stdout:"/srv/app\n",stderr:""};
+    if(args[0]==="branch")return {ok:true,code:0,stdout:"feature\n",stderr:""};
+    if(args[0]==="for-each-ref"&&args.includes("refs/heads"))return {ok:true,code:0,stdout:"feature\nmain\n",stderr:""};
+    if(args[0]==="for-each-ref")return {ok:true,code:0,stdout:"\n",stderr:""};
+    if(args[0]==="status")return {ok:true,code:0,stdout:"## feature\n",stderr:""};
+    if(args[0]==="remote")return {ok:true,code:0,stdout:"",stderr:""};
+    if(args[0]==="worktree")return {ok:true,code:0,stdout:"worktree /srv/app\nHEAD abc\nbranch refs/heads/feature\n",stderr:""};
+    if(args[0]==="symbolic-ref")return {ok:false,code:1,stdout:"",stderr:""};
+    if(args[0]==="log"||args[0]==="diff")return {ok:true,code:0,stdout:"x\n",stderr:""};
+    return {ok:false,code:1,stdout:"",stderr:"unexpected git "+args.join(" ")};
+  }};
+  await withSourceControlExecutor(executor,()=>sourceControlRecentCommitSubjects("/srv/app",{limit:5}));
+  await withSourceControlExecutor(executor,()=>sourceControlReviewRangeContext("/srv/app",{base:"main"}));
+  const logs=calls.filter(args=>args[0]==="log"),diffs=calls.filter(args=>args[0]==="diff");
+  assert.equal(logs.length,2);assert.equal(diffs.length,2);
+  for(const args of logs){assert.ok(args.includes("--no-show-signature"),args.join(" "));assert.ok(args.includes("--no-color"),args.join(" "))}
+  for(const args of diffs)assert.ok(args.includes("--no-textconv"),args.join(" "));
+});
+
 test("GitHub pull request templates are read from committed blobs through the selected environment executor",async()=>{
   const calls=[];
   const template="## What changed\n\n## Verification";

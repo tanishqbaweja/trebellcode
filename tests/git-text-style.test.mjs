@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { createGuiServer } from "../src/gui-server.mjs";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { git } from "../src/git-service.mjs";
-import { gitTextStyleNote } from "../src/git-text-style.mjs";
+import { conventionalSubject, gitTextStyleNote } from "../src/git-text-style.mjs";
 
 // The style note of a Git text prompt follows the project's Git text style: the repository's own habits (the default), Conventional
 // Commits for commit subjects (pull request titles stay free) or the project's own instructions exactly as saved.
@@ -17,7 +17,7 @@ const NOTES={
     review:"Follow the conventions this repository shows in this message (its recent commit subjects, guidance files and pull request template, when they are included), in the title as well as the body. If it shows none, give a short, plain title and a plain description of the change.",
   },
   conventional:{
-    commit:"Write the subject as a Conventional Commits header: a type, a scope in parentheses if one applies, a colon and a space, then a short description. Use the most specific type that is true of the whole change (feat, fix, docs, refactor, perf, test, build, ci, style or chore) rather than a broader one, and leave the scope out unless the whole diff clearly belongs to one named part of the code.",
+    commit:"Write the subject as a Conventional Commits header: a type, a scope in parentheses if one applies, a colon and a space, then a short description that starts with a lowercase word, such as a verb, never a name or an acronym (commitlint's usual rules refuse a capital there). Use the most specific type that is true of the whole change (feat, fix, docs, refactor, perf, test, build, ci, style or chore) rather than a broader one, and leave the scope out unless the whole diff clearly belongs to one named part of the code.",
     review:"Commits in this project follow Conventional Commits, but the pull request title does not have to: make it short, specific and in plain words, with a type prefix only where it reads naturally.",
   },
 };
@@ -58,7 +58,72 @@ test("a commit note never names pull requests and no note opens a guidance headi
   }
 });
 
+// commitlint's usual subject-case rule refuses a description that starts with a capital ("feat: Add login"), so a Conventional
+// subject the writer capitalized gets its first word in lower case. A name or an acronym (all capitals, or a capital inside) stays,
+// and so does a subject that is no Conventional header.
+test("a Conventional subject's description starts with a lowercase word unless it starts with a name",()=>{
+  const cases={
+    "feat: Add login":"feat: add login","feat!: Drop Node 18":"feat!: drop Node 18","chore(deps): A small bump":"chore(deps): a small bump",
+    "fix(ui): Don't crash on an empty list":"fix(ui): don't crash on an empty list","refactor: Use API v2":"refactor: use API v2",
+    "fix(ui): GitHub link":"fix(ui): GitHub link","docs: README update":"docs: README update","feat: add login":"feat: add login",
+    "Add login":"Add login","Feat: Add login":"Feat: Add login","":"",
+  };
+  for(const [written,kept] of Object.entries(cases))assert.equal(conventionalSubject(written),kept,written);
+});
+
 async function freePort(){const server=createServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port}
+
+// Git text is written from the change as git stores it, never as git shows it to a person: a textconv driver (git-crypt's decrypts
+// its files) runs for neither the working tree's diff nor the branch's, a new file git keeps through a filter is named without its
+// content, color.ui=always puts no codes in the status or the branch's commits, and a project in a subfolder sees the whole
+// repository under diff.relative. The Diff tab still shows what git diff shows. A Conventional subject comes back in lower case.
+test("Git text reads the change as git stores it, and a Conventional subject starts in lower case",async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-git-text-stored-")),repo=join(home,"repo"),sub=join(repo,"sub");
+  await mkdir(sub,{recursive:true});
+  const run=args=>git(repo,args);
+  await run(["init","-b","main"]);await run(["config","user.email","git-text@example.test"]);await run(["config","user.name","Git Text"]);
+  await writeFile(join(repo,".gitattributes"),"secret.txt diff=secret\nvault/** filter=lock\n");
+  await run(["config","diff.secret.textconv","sed -e s/cipher/PLAINTEXT/"]);
+  await writeFile(join(repo,"secret.txt"),"cipher-1\n");await writeFile(join(repo,"notes.txt"),"one\n");await writeFile(join(sub,"app.txt"),"app\n");
+  await run(["add","."]);await run(["commit","-m","Start"]);
+  await run(["switch","-c","feature"]);await writeFile(join(repo,"secret.txt"),"cipher-2\n");await run(["commit","-am","Change the secret"]);
+  await run(["config","color.ui","always"]);await run(["config","diff.relative","true"]);
+  await writeFile(join(repo,"secret.txt"),"cipher-3\n");await writeFile(join(repo,"notes.txt"),"outside-marker\n");
+  await mkdir(join(repo,"vault"));await writeFile(join(repo,"vault","new.env"),"TOKEN=plain-value\n");
+  await writeFile(join(home,"ui-state.json"),JSON.stringify({settings:{agentRuntime:"claude",agentRuntimeInstanceId:"claude-default",modelProvider:"openai",onboardingComplete:true,sourceControlTextStyle:"conventional"}}));
+  await mkdir(join(home,"codex"),{recursive:true});
+  const env={...process.env,TREBELL_HOME:home,CODEX_HOME:join(home,"codex"),CLAUDE_CONFIG_DIR:join(home,"claude-config"),TREBELL_HISTORY_DISABLE_CLAUDE:"1",OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",GEMINI_API_KEY:"",GOOGLE_API_KEY:""};
+  const probe=AgentRuntimeManager.prototype.probe;
+  AgentRuntimeManager.prototype.probe=async function(instanceOrKind){
+    const instance=typeof instanceOrKind==="string"?this.instances().find(item=>item.kind===instanceOrKind):instanceOrKind;
+    return {id:instance?.id,kind:instance?.kind,name:instance?.kind,available:true,installed:true,authenticated:true,version:"fixture"};
+  };
+  const prompts=[];
+  const harnessTextGenerator=async options=>{prompts.push(options.prompt);return {text:/pull request/.test(options.prompt)?'{"title":"Stored","body":"Stored body."}':"feat: Add the vault",model:"sonnet",runtime:"claude",name:"Claude Code"}};
+  const [port,appPort]=await Promise.all([freePort(),freePort()]);
+  let gui=null;
+  try{
+    gui=await createGuiServer({port,appPort,mock:false,env,fetchFn:async()=>{throw new Error("No model provider request is expected")},harnessTextGenerator});
+    const post=(path,body)=>fetch(gui.url+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+    const commit=await post("/api/git/commit-message",{cwd:sub,environmentId:null});assert.equal(commit.status,200);
+    assert.equal((await commit.json()).message,"feat: add the vault");
+    const commitPrompt=prompts.at(-1);
+    assert.doesNotMatch(commitPrompt,/PLAINTEXT/,"no textconv output");assert.match(commitPrompt,/^-cipher-2\n\+cipher-3$/m);
+    assert.match(commitPrompt,/^\+outside-marker$/m,"the change outside the project's subfolder is seen");
+    assert.doesNotMatch(commitPrompt,/plain-value/,"a new file git keeps through a filter is not read");assert.match(commitPrompt,/new\.env differ\n/);
+    assert.doesNotMatch(commitPrompt,/\x1b\[/,"no color codes");
+    const review=await post("/api/git/review-text",{cwd:repo,environmentId:null});assert.equal(review.status,200);
+    const reviewPrompt=prompts.at(-1);
+    assert.doesNotMatch(reviewPrompt,/PLAINTEXT/,"no textconv output");assert.match(reviewPrompt,/^-cipher-1\n\+cipher-2$/m);
+    assert.match(reviewPrompt,/Change the secret/);assert.doesNotMatch(reviewPrompt,/\x1b\[/,"no color codes");
+    const shown=await (await fetch(gui.url+"/api/workspace/diff?path="+encodeURIComponent(repo))).json();
+    assert.match(shown.diff,/^\+PLAINTEXT-3$/m,"the Diff tab still shows what git diff shows");
+  }finally{
+    AgentRuntimeManager.prototype.probe=probe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
 
 test("the Git text prompt carries the project's style note after its first line, and the repository's context only for its own style",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-git-text-style-"));

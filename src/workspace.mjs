@@ -221,18 +221,33 @@ function newFileDiff(path,{mode="100644",bytes=null,binary=false,size=0}){
   const text=bytes.toString("utf8"),ends=text.endsWith("\n"),lines=(ends?text.slice(0,-1):text).split("\n");
   return head+"--- /dev/null\n+++ b/"+path+"\n@@ -0,0 +1"+(lines.length===1?"":","+lines.length)+" @@\n"+lines.map(line=>"+"+line+"\n").join("")+(ends?"":"\\ No newline at end of file\n");
 }
-async function newFilesDiff(cwd,status,listFolders){
+// The new files among paths that git keeps through a filter (a filter attribute set, git check-attr says): git-crypt encrypts such a
+// file and Git LFS keeps a pointer for it, so what is on disk is not what git stores. A batch git cannot answer counts as filtered.
+async function keptThroughFilter(git,paths){
+  const filtered=new Set();
+  for(let start=0;start<paths.length;){
+    let end=start,length=0;
+    while(end<paths.length&&(end===start||length+paths[end].length<16000)){length+=paths[end].length+1;end++}
+    const batch=paths.slice(start,end),answer=await git(["check-attr","-z","filter","--",...batch],1024*1024).then(result=>String(result.stdout).split("\0"),()=>null);
+    batch.forEach((path,index)=>{const value=answer?.[index*3+2];if(value===undefined||(value!=="unspecified"&&value!=="unset"))filtered.add(path)});
+    start=end;
+  }
+  return filtered;
+}
+async function newFilesDiff(cwd,status,listFolders,filteredOf=null){
   const entries=untrackedEntries(status).filter(path=>!skippedFolder(path));
   if(!entries.length)return skippedNotes(status);
   // A new folder's files take its place in git status's order.
   const folders=entries.filter(path=>path.endsWith("/")),listed=folders.length?String(await listFolders(folders)).split("\0").filter(path=>path&&!path.endsWith("/")):[];
   const inside=folder=>{const base=resolve(cwd,folder)+sep;return listed.filter(path=>resolve(cwd,path).startsWith(base))};
   const paths=entries.flatMap(path=>path.endsWith("/")?inside(path):[path]);
+  const filtered=filteredOf?await filteredOf(paths):new Set();
   let out="",budget=NEW_FILES_BYTES,shown=0,index=0;
   for(;index<paths.length&&shown<NEW_FILES_MAX&&budget>0;index++){
     const path=paths[index],full=join(cwd,path),info=await lstat(full).catch(()=>null);
     if(info?.isSymbolicLink()){const target=await readlink(full).catch(()=>null);if(target!==null){out+=newFileDiff(path,{mode:"120000",bytes:Buffer.from(target)});shown++}continue}
     if(!info?.isFile())continue;
+    if(filtered.has(path)){out+=newFileDiff(path,{mode:process.platform!=="win32"&&info.mode&0o111?"100755":"100644",binary:true});shown++;continue}
     const read=await readNewFile(full,info.size).catch(()=>null);if(!read)continue;
     out+=newFileDiff(path,{mode:process.platform!=="win32"&&info.mode&0o111?"100755":"100644",...read});shown++;budget-=read.bytes?.length||0;
   }
@@ -241,19 +256,26 @@ async function newFilesDiff(cwd,status,listFolders){
 }
 const OVER=error=>error?.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
 
-export async function workspaceDiff(root,{gitFn=null}={}) {
+// The change as text a model writes from (Git text) reads it: as git stores it, never as git shows it to a person. No textconv driver
+// runs (git-crypt's decrypts its files), diff.relative is off so a project in a subfolder sees all that a commit takes, and a new file
+// that git keeps through a filter is named as a binary one, its content not read from disk. The Diff tab shows what git diff shows.
+const STORED_DIFF=Object.freeze(["-c","diff.relative=false","diff","--no-ext-diff","--no-color","--no-textconv"]),SHOWN_DIFF=Object.freeze(["diff","--no-ext-diff","--no-color"]);
+// Its status is read without color codes too, which color.ui=always would put around each line's XY code.
+const STORED_STATUS=Object.freeze(["-c","color.status=false","status","--short"]),SHOWN_STATUS=Object.freeze(["status","--short"]);
+
+export async function workspaceDiff(root,{gitFn=null,asStored=false}={}) {
   const cwd = resolve(root || process.cwd());
   // gitFn runs each git command (tests count them through it).
   const git=(args,maxBuffer)=>gitFn?gitFn(cwd,args,{maxBuffer}):execFileAsync("git",args,{cwd,env:gitEnvironment(),windowsHide:true,maxBuffer});
   try {
-    const statusRead=git(["status","--short"],512*1024).catch(()=>({stdout:""}));
-    const { stdout, stderr } = await diffAgainstHead(base=>git(["diff","--no-ext-diff","--no-color",base,"--"],DIFF_BYTES).catch(error=>{
+    const statusRead=git([...(asStored?STORED_STATUS:SHOWN_STATUS)],512*1024).catch(()=>({stdout:""}));
+    const { stdout, stderr } = await diffAgainstHead(base=>git([...(asStored?STORED_DIFF:SHOWN_DIFF),base,"--"],DIFF_BYTES).catch(error=>{
       if(!OVER(error))throw error;
       return {stdout:cutDiff(String(error.stdout||"")),stderr:String(error.stderr||"")};
     }));
     const { stdout: statusOut } = await statusRead;
     // A listing over its 4 MB keeps the paths it wrote whole.
-    const added=await newFilesDiff(cwd,statusOut,folders=>git(["--literal-pathspecs","ls-files","--others","--exclude-standard",...SKIP_EXCLUDES,"-z","--",...folders],4*1024*1024).then(result=>result.stdout,error=>OVER(error)?String(error.stdout||"").replace(/[^\0]*$/,""):""));
+    const added=await newFilesDiff(cwd,statusOut,folders=>git(["--literal-pathspecs","ls-files","--others","--exclude-standard",...SKIP_EXCLUDES,"-z","--",...folders],4*1024*1024).then(result=>result.stdout,error=>OVER(error)?String(error.stdout||"").replace(/[^\0]*$/,""):""),asStored?paths=>keptThroughFilter(git,paths):null);
     return { cwd, isGit: true, status: statusOut, diff: stdout+added, stderr };
   } catch (error) {
     // Outside a Git repository git diff takes its arguments as two paths to compare and, given none, prints its whole usage and
@@ -270,14 +292,16 @@ export async function workspaceDiff(root,{gitFn=null}={}) {
 // with the rest, so a large one could push the tracked edits out of the 2 MB a session kept. The lines between the parts ("\ <…>")
 // are ones git diff never writes: its only line starting "\ " is "\ No newline at end of file".
 const REMOTE_CUT="\\ <trebell: diff cut>",REMOTE_NEW="\\ <trebell: new files>",REMOTE_LEFT="\\ <trebell: new files left out>";
-const REMOTE_DIFF_SCRIPT=[
+// The diff options go into both of its git diff commands: SHOWN_DIFF's, or STORED_DIFF's for Git text (the script reads from the
+// repository's top folder, so diff.relative changes nothing there).
+const remoteDiffScript=options=>[
   "cd \"./$(git rev-parse --show-cdup)\" || exit 1",
   "o=$(mktemp -d) || exit 1; trap 'rm -rf \"$o\"' EXIT; i=$o/index t=$o/diff l=$o/large c=$o/new w=$o/sizes; : >\"$l\"; : >\"$c\"; : >\"$w\"",
   "x=$(git rev-parse --git-path index) || exit 1",
   "if [ -f \"$x\" ]; then cp \"$x\" \"$i\" || exit 1; else rm -f \"$i\"; fi",
   "b=HEAD; git rev-parse -q --verify HEAD >/dev/null || b=$(git hash-object -t tree /dev/null)",
   // One byte more than the read keeps says that the diff was cut.
-  "git diff --no-ext-diff --no-color \"$b\" -- | head -c "+(DIFF_BYTES+1)+" >\"$t\"",
+  "git diff "+options+" \"$b\" -- | head -c "+(DIFF_BYTES+1)+" >\"$t\"",
   "d=$(wc -c <\"$t\"); d=${d##* }",
   "if [ \"$d\" -gt "+DIFF_BYTES+" ]; then head -c "+DIFF_BYTES+" \"$t\"; printf '\\n%s\\n' '"+REMOTE_CUT+"'; else cat \"$t\"; fi",
   "printf '%s\\n' '"+REMOTE_NEW+"'",
@@ -310,11 +334,12 @@ const REMOTE_DIFF_SCRIPT=[
   "  exec 3<&-",
   "  if [ \"$#\" -gt 0 ]; then",
   "    GIT_INDEX_FILE=\"$i\" git --literal-pathspecs add --intent-to-add -- \"$@\" >/dev/null 2>&1",
-  "    GIT_INDEX_FILE=\"$i\" git --literal-pathspecs diff --no-ext-diff --no-color \"$b\" -- \"$@\"",
+  "    GIT_INDEX_FILE=\"$i\" git --literal-pathspecs diff "+options+" \"$b\" -- \"$@\"",
   "  fi",
   "  printf '%s\\n' '"+REMOTE_LEFT+"'; cat \"$l\"; printf '%s\\n' \"$r\"",
   "}",
 ].join("\n");
+const SHOWN_REMOTE_DIFF=remoteDiffScript("--no-ext-diff --no-color"),STORED_REMOTE_DIFF=remoteDiffScript("--no-ext-diff --no-color --no-textconv");
 // The script's output as the Diff tab shows it, its parts' lines read away: the cut diff ends at its last whole line with the local
 // note, a file over 512 KB and the files left out are named as the local read names them, and so are the folders the Files view
 // leaves out, from the session's git status. An output without the parts (the script stopped early) is shown as it came.
@@ -330,16 +355,16 @@ function remoteDiffText(out,status){
   return tracked+rest.slice(0,left)+large+restNote(count)+skippedNotes(status);
 }
 
-export async function environmentWorkspaceDiff(root,{environments=null,environmentId=null}={}){
+export async function environmentWorkspaceDiff(root,{environments=null,environmentId=null,asStored=false}={}){
   const profile=remoteProfile(environments,environmentId);
-  if(!profile)return workspaceDiff(root);
+  if(!profile)return workspaceDiff(root,{asStored});
   const cwd=posix.normalize(String(root||profile.cwd||"/"));
   const inside=await environments.executeArgv(environmentId,{command:"git",args:["rev-parse","--show-toplevel"],cwd,timeoutMs:12000});
   if(inside.exitCode!==0)return {cwd,isGit:false,status:"",diff:"",error:(inside.stderr||inside.stdout||"Not a Git repository").trim(),environmentId};
   // Up to 4 MB of the diff and 4 MB of new files' text, with the + git puts before each line: the session keeps 2 MB unless told more.
   const [diff,status]=await Promise.all([
-    environments.executeArgv(environmentId,{command:"sh",args:["-c",REMOTE_DIFF_SCRIPT],cwd,timeoutMs:20000,maxOutput:16*1024*1024}),
-    environments.executeArgv(environmentId,{command:"git",args:["status","--short"],cwd,timeoutMs:12000}),
+    environments.executeArgv(environmentId,{command:"sh",args:["-c",asStored?STORED_REMOTE_DIFF:SHOWN_REMOTE_DIFF],cwd,timeoutMs:20000,maxOutput:16*1024*1024}),
+    environments.executeArgv(environmentId,{command:"git",args:[...(asStored?STORED_STATUS:SHOWN_STATUS)],cwd,timeoutMs:12000}),
   ]);
   return {cwd,isGit:true,status:status.stdout||"",diff:remoteDiffText(diff.stdout||"",status.stdout||""),stderr:[diff.stderr,status.stderr].filter(Boolean).join("\n"),environmentId};
 }

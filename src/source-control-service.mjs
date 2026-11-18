@@ -143,10 +143,13 @@ export async function sourceControlGitInfo(cwd){
   return serviceGitInfo(cwd);
 }
 
+// The commit subjects and the branch's commits and diff that Git text is written from are read as git stores them: no color codes
+// (color.ui=always), no signature check lines (log.showSignature=true prints gpg's words among the subjects) and no textconv output
+// (git-crypt's driver decrypts its files for git diff).
 export async function sourceControlRecentCommitSubjects(cwd,{limit=8}={}){
   const info=await serviceGitInfo(cwd);if(!info.isGit)return [];
   const count=Math.max(1,Math.min(30,Number(limit)||8));
-  const result=await run("git",["log","-n",String(count),"--pretty=%s"],{cwd:info.root,allowFailure:true,maxBuffer:256*1024});
+  const result=await run("git",["log","-n",String(count),"--no-color","--no-show-signature","--pretty=%s"],{cwd:info.root,allowFailure:true,maxBuffer:256*1024});
   return result.ok?result.stdout.split(/\r?\n/).map(line=>line.trim()).filter(Boolean):[];
 }
 
@@ -167,9 +170,9 @@ export async function sourceControlReviewRangeContext(cwd,{base=null}={}){
   }
   const commitRange=baseRef+"..HEAD",diffRange=baseRef+"...HEAD";
   const [commits,summary,patch]=await Promise.all([
-    run("git",["log","--oneline",commitRange],{cwd:info.root,allowFailure:true,maxBuffer:512*1024}),
-    run("git",["diff","--stat","--no-ext-diff","--no-color",diffRange],{cwd:info.root,allowFailure:true,maxBuffer:512*1024}),
-    run("git",["diff","--no-ext-diff","--no-color","--patch","--minimal",diffRange],{cwd:info.root,allowFailure:true,maxBuffer:4*1024*1024}),
+    run("git",["log","--oneline","--no-color","--no-show-signature",commitRange],{cwd:info.root,allowFailure:true,maxBuffer:512*1024}),
+    run("git",["diff","--stat","--no-ext-diff","--no-color","--no-textconv",diffRange],{cwd:info.root,allowFailure:true,maxBuffer:512*1024}),
+    run("git",["diff","--no-ext-diff","--no-color","--no-textconv","--patch","--minimal",diffRange],{cwd:info.root,allowFailure:true,maxBuffer:4*1024*1024}),
   ]);
   // A branch whose changes outgrow a read's buffer (generated or vendored files) still gets its title and description: the prompt
   // keeps only the start of each part, so a read cut at its buffer counts as read. It used to fail the whole request.
