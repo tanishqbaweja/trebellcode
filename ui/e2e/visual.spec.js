@@ -145,6 +145,26 @@ test("startup failures never become a fake empty mock workspace",async({page})=>
   await expect(page.getByTestId("model-picker")).toBeEnabled();
 });
 
+// A ui-state.json that is there but cannot be read leaves the server on defaults it never saves. Its /api/state answers 503 with the
+// file, why and what to do (gui-server), and the app shows that on its startup failure instead of opening the defaults as a first start.
+test("an unreadable ui-state.json shows the startup failure with the file and what to do",async({page})=>{
+  test.setTimeout(30_000);
+  const message="Trebell Code could not read C:\\Users\\ada\\.trebell\\ui-state.json (it is not valid JSON). That file holds your projects, environments and settings, so Trebell Code saves nothing over it. Fix the file, or move it away to start afresh, then quit Trebell Code and start it again.";
+  await page.route(/\/api\/bootstrap$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({mock:true,provider:"openai",providerReady:true,agentRuntime:"codex",agentRuntimeReady:true,appServerReady:false,wsUrl:"",cwd:process.cwd(),platform:process.platform,version:"state-unreadable-fixture",activeEnvironmentId:null,activeEnvironment:null})}));
+  await page.route(/\/api\/state$/,route=>route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:message,code:"STATE_FILE_UNREADABLE",unreadable:{path:"C:\\Users\\ada\\.trebell\\ui-state.json",reason:"it is not valid JSON"}})}));
+  await page.route(/\/api\/models$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({models:["test/coding-fast"],metadata:{provider:"openai",models:[{id:"test/coding-fast",name:"Coding Fast",provider:"openai"}]}})}));
+  await page.route(/\/api\/projects$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({projects:[]})}));
+  await page.route(/\/api\/environment\/themes$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({environmentKey:"local",environmentName:"Local machine",directory:"",themes:[]})}));
+  await page.goto("/");
+  const startupError=page.getByTestId("startup-failure");
+  await expect(startupError).toBeVisible();
+  await expect(startupError).toContainText("Trebell Code could not load its local state");
+  await expect(startupError).toContainText(message);
+  await expect(startupError).toContainText("normal workspace was not opened with fake or empty data");
+  await expect(page.getByTestId("composer")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("startup partial failures stay visible",async({page})=>{
   test.setTimeout(30_000);
   await page.addInitScript(()=>Object.defineProperty(window,"trebellDesktop",{configurable:true,value:{background:{set:async()=>{throw new Error("Deliberate background mode apply failure")}}}}));
