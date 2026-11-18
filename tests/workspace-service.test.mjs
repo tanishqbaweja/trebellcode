@@ -489,3 +489,31 @@ test("a remote environment's Diff tab read shows the tracked changes first and c
     assert.equal((await run(["status","--porcelain"])).stdout,before,"the repository's own index is left as it was");
   }finally{await rm(dir,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
+
+// Git text writes from the change as git stores it. A remote environment's read for it (asStored) runs no textconv driver (git-crypt's
+// decrypts its files), and its diff and status hold no color codes under color.ui=always, from a project in a subfolder with
+// diff.relative=true too; the Diff tab's read of the same repository still shows what the driver gives.
+test("a remote environment's read for Git text shows the change as git stores it, without textconv output or color codes",{timeout:180_000},async t=>{
+  const shell=await posixShell();if(!shell){t.skip("no POSIX shell to run the remote script in");return}
+  const dir=await mkdtemp(join(tmpdir(),"trebell-workspace-remote-stored-")),run=args=>execFileAsync("git",args,{cwd:dir,windowsHide:true});
+  try{
+    await run(["init","-q","-b","main"]);await run(["config","user.email","diff@example.test"]);await run(["config","user.name","Diff Test"]);await run(["config","core.autocrlf","false"]);
+    await writeFile(join(dir,".gitattributes"),"secret.txt diff=secret\n");await run(["config","diff.secret.textconv","sed -e s/cipher/PLAINTEXT/"]);
+    await mkdir(join(dir,"sub"));await writeFile(join(dir,"secret.txt"),"cipher-1\n");await writeFile(join(dir,"sub","app.txt"),"app\n");
+    await run(["add","-A"]);await run(["commit","-qm","start"]);
+    await run(["config","color.ui","always"]);await run(["config","diff.relative","true"]);
+    await writeFile(join(dir,"secret.txt"),"cipher-2\n");await writeFile(join(dir,"newfile.txt"),"new-content\n");
+    const environments={
+      get:id=>id==="ssh-a"?{id:"ssh-a",name:"Build box",type:"ssh",cwd:dir}:null,
+      executeArgv:async(_id,{command,args,cwd})=>execFileAsync(command==="sh"?shell:command,args,{cwd,windowsHide:true,maxBuffer:16*1024*1024}).then(result=>({exitCode:0,...result}),error=>({exitCode:error.code??1,stdout:error.stdout||"",stderr:error.stderr||""})),
+    };
+    const shown=await environmentWorkspaceDiff(join(dir,"sub"),{environments,environmentId:"ssh-a"});
+    assert.match(shown.diff,/^\+PLAINTEXT-2$/m,"the Diff tab shows what the textconv driver gives");
+    const stored=await environmentWorkspaceDiff(join(dir,"sub"),{environments,environmentId:"ssh-a",asStored:true});
+    assert.doesNotMatch(stored.diff,/PLAINTEXT/,"no textconv output");
+    assert.match(stored.diff,/^diff --git a\/secret\.txt b\/secret\.txt\n[^]*?\n-cipher-1\n\+cipher-2\n/m,"the change as git stores it");
+    assert.match(stored.diff,/^diff --git a\/newfile\.txt b\/newfile\.txt\nnew file mode 100644\n[^]*?\n\+new-content\n/m);
+    assert.doesNotMatch(stored.diff+stored.status,/\x1b\[/,"no color codes");
+    assert.match(stored.status,/^ M (?:\.\.\/)?secret\.txt$/m);assert.match(stored.status,/^\?\? (?:\.\.\/)?newfile\.txt$/m);
+  }finally{await rm(dir,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
