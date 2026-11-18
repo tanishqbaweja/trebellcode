@@ -6,6 +6,7 @@ import { dirname, join, posix, resolve, win32 } from "node:path";
 import spawn from "cross-spawn";
 import { codexBin, codexHome, trebellHome } from "./paths.mjs";
 import { planCodexHomes, prepareCodexHome } from "./codex-home-layout.mjs";
+import { localHomePath } from "./local-home-path.mjs";
 import { readAgentRuntimeUsage } from "./agent-usage-limits.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactSecretText, withoutSecretEnvironment } from "./secret-redactor.mjs";
@@ -88,6 +89,9 @@ const INSTALLABLE_PACKAGES=Object.freeze({
   // in place.
   opencode:"opencode-ai",
 });
+// The variables that name a harness's home folder, which its processes get with a leading ~ placed under the home folder
+// (AgentRuntimeManager childEnv).
+const HOME_VARIABLES=new Set(["CODEX_HOME","CLAUDE_CONFIG_DIR","GROK_HOME"]);
 // The harnesses Trebell updates through whatever installed the binary a profile runs, or says how to.
 const UPDATABLE=new Set(["codex","claude","opencode","grok"]);
 // Those whose npm package needs no version, so one in npm's prefix whose install never finished can be installed there again
@@ -573,7 +577,7 @@ export class AgentRuntimeManager{
     }
     if(instance.kind==="claude"){
       const home=String(instance.homePath||this.env.CLAUDE_CONFIG_DIR||join(homedir(),".claude")).trim();
-      const normalized=resolve(home);
+      const normalized=resolve(this.#placedHome(home));
       return "claude:home:"+(this.platform==="win32"?normalized.toLowerCase():normalized);
     }
     return `${instance.kind}:instance:${instance.id}`;
@@ -653,11 +657,19 @@ export class AgentRuntimeManager{
     this.#codexAccounts.clear();
     return {instance:item,changed};
   }
+  // The executable a profile names on this machine, a leading ~ placed under the home folder as a shell would place it (local-home-path):
+  // the harness's path as typed in Settings (~/.opencode/bin/opencode) was looked for as a folder named ~. One under a user this machine
+  // does not have stays as typed. "" when it names none.
+  #namedBinary(instance){
+    const typed=String(instance?.binaryPath||"").trim();if(!typed.startsWith("~"))return typed;
+    const placed=localHomePath(typed,{platform:this.platform});return placed.error?typed:placed.path;
+  }
   executable(instance,{environmentId=undefined}={}){
-    if(instance?.binaryPath?.trim())return resolveWindowsCommandShim(instance.binaryPath.trim(),{platform:this.platform,env:this.env});
     const def=RUNTIMES[instance?.kind];
-    const profile=this.activeEnvironment(environmentId);
-    if(profile&&profile.type!=="local")return def?.command||null;
+    const profile=this.activeEnvironment(environmentId),remote=Boolean(profile&&profile.type!=="local");
+    // A WSL or SSH host's own shell places a ~ in the path the profile names there.
+    if(instance?.binaryPath?.trim())return resolveWindowsCommandShim(remote?instance.binaryPath.trim():this.#namedBinary(instance),{platform:this.platform,env:this.env});
+    if(remote)return def?.command||null;
     if(instance?.kind==="codex")return codexBin(this.env,this.platform,this.arch);
     if(instance?.kind==="antigravity")return join(trebellHome(this.env),"agent-runtimes","antigravity","current",this.platform==="win32"?"agy_acp_server.exe":"agy_acp_server.par");
     const discovered=runtimeExecutableCandidates(instance?.kind,{env:this.env,platform:this.platform}).find(candidate=>existsSync(candidate));
@@ -731,6 +743,13 @@ export class AgentRuntimeManager{
     if(harnessAuthMethod(instance)!==HARNESS_API_KEY||!this.processSpawner(instance,environmentId))return null;
     return harnessRemoteKeyMessage(RUNTIMES[instance.kind]?.name||instance.kind,instance.kind);
   }
+  // A home folder as a profile gives it, a leading ~ placed under the home folder (local-home-path), as a Codex home's is: Codex,
+  // Claude Code and Grok Build take their home variable as a folder's path and expand no ~ in it. One under a user this machine does
+  // not have stays as typed.
+  #placedHome(value){
+    const typed=String(value??"");if(!typed.trim().startsWith("~"))return typed;
+    const placed=localHomePath(typed,{platform:this.platform});return placed.error?typed:placed.path;
+  }
   // The environment a harness's processes run with: the baseline, its own non-secret names and the profile's approved names and
   // variables (runtime-environment.mjs), with no credential of any kind (a last guard, whatever a profile saved before), plus, only
   // for a profile set to an API key, its own vendor's key in the variable its CLI reads. key false leaves that key out too (an
@@ -739,12 +758,13 @@ export class AgentRuntimeManager{
   childEnv(instance,{key=true,version=null}={}){
     const kind=instance?.kind,env=buildRuntimeEnvironment(kind,{parent:this.env,approved:instance?.approvedEnvironmentKeys,overrides:instance?.environment,platform:this.platform});
     if(kind!=="native")for(const name of Object.keys(env))if(isHarnessCredentialName(name)&&name.toUpperCase()!=="OPENCODE_SERVER_PASSWORD")delete env[name];
+    for(const name of Object.keys(env))if(HOME_VARIABLES.has(name.toUpperCase()))env[name]=this.#placedHome(env[name]);
     const keys=key&&kind!=="native"?this.harnessKeys(instance).env:{};
     if(kind==="codex"){
       const layout=planCodexHomes(this.codexHomeConfig(instance));
       if(layout.effectiveHomePath)env.CODEX_HOME=layout.effectiveHomePath;
     }
-    if(kind==="claude"&&instance?.homePath)env.CLAUDE_CONFIG_DIR=instance.homePath;
+    if(kind==="claude"&&instance?.homePath)env.CLAUDE_CONFIG_DIR=this.#placedHome(instance.homePath);
     // Meta's launcher would otherwise update Muse Code in the foreground, or start its updater, each time Trebell runs it; a
     // profile's own value wins.
     if(kind==="muse"&&env.MUSE_NO_AUTO_UPDATE==null)env.MUSE_NO_AUTO_UPDATE="1";
@@ -1036,7 +1056,7 @@ export class AgentRuntimeManager{
   // The Muse Code a local profile runs (the file it names, else the one Trebell starts, else muse on PATH), its real path, and whether
   // it is Meta's launcher, which updates it (isMuseLauncher).
   #museLauncher(instance){
-    const found=commandOnPath(String(instance?.binaryPath||"").trim()||this.executable(instance)||RUNTIMES.muse.command,{env:this.childEnv(instance),platform:this.platform});
+    const found=commandOnPath(this.#namedBinary(instance)||this.executable(instance)||RUNTIMES.muse.command,{env:this.childEnv(instance),platform:this.platform});
     if(!found)return {binary:null,real:null,updates:false};
     let real=found;try{real=(this.platform==="win32"?realpathSync.native:realpathSync)(found)}catch{}
     return {binary:found,real,updates:isMuseLauncher(real,{platform:this.platform})};
@@ -1058,7 +1078,7 @@ export class AgentRuntimeManager{
   // Who installed the binary a local profile runs (harnessInstallOwner), with what it runs as (binary) and its real path (real), or
   // no one when no such file is there.
   #installOwner(instance,version){
-    const env=this.childEnv(instance),configured=String(instance?.binaryPath||"").trim();
+    const env=this.childEnv(instance),configured=this.#namedBinary(instance);
     // The file the profile names, else the one Trebell starts (a known install folder, Codex's lookup), else the command on PATH.
     const found=commandOnPath(configured||this.executable(instance)||RUNTIMES[instance.kind]?.command,{env,platform:this.platform});
     if(!found)return {method:"manual",by:null,command:null,binary:null,real:null};

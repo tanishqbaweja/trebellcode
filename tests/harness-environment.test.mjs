@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { codexAppServerEnvironment } from "../src/gui-server.mjs";
@@ -168,4 +168,27 @@ test("the harness processes Trebell starts get them: Claude Code's sessions and 
   const appServer=codexAppServerEnvironment({env,platform:"linux",runtimeInstance:{kind:"codex",approvedEnvironmentKeys:[],environment:{}},runtimeHome:"/home/me/.codex-work"});
   assert.equal(appServer.CODEX_HOME,"/home/me/.codex-work");assert.equal(appServer.VIRTUAL_ENV,TOOLCHAIN.VIRTUAL_ENV);assert.equal(appServer.ALL_PROXY,PROXY.ALL_PROXY);
   assert.equal(appServer.GITHUB_TOKEN,undefined);assert.equal(appServer.CLAUDE_CONFIG_DIR,undefined);
+});
+
+// A path a profile gives with a leading ~, as a shell takes it, is under the home folder for the harness's processes: its executable
+// (an OpenCode at ~/.opencode/bin/opencode) and the home variables Codex, Claude Code and Grok Build take as a folder's path (a
+// GROK_HOME of ~/grok-work), none of which expands a ~ itself. On a WSL or SSH host the host's shell places it.
+test("a leading ~ in a profile's executable path, its home and its home variables is the home folder here, and the host's on a host",()=>{
+  const home=homedir(),under=(...names)=>join(home,...names),manager=new AgentRuntimeManager({state:{settings:()=>({})},platform:process.platform,env:parentWith({})});
+  const grok=manager.childEnv({id:"grok-work",kind:"grok",environment:{GROK_HOME:"~/grok-work"}});
+  assert.equal(grok.GROK_HOME,under("grok-work"));
+  const claude=manager.childEnv({id:"claude-work",kind:"claude",homePath:"~/.claude-work",environment:{}});
+  assert.equal(claude.CLAUDE_CONFIG_DIR,under(".claude-work"),"Settings' Claude Code home too");
+  assert.equal(manager.childEnv({id:"claude-env",kind:"claude",environment:{CLAUDE_CONFIG_DIR:"~"}}).CLAUDE_CONFIG_DIR,home);
+  assert.equal(manager.childEnv({id:"codex-env",kind:"codex",environment:{CODEX_HOME:"~/codex-env"}}).CODEX_HOME,under("codex-env"));
+  // A ~ further on, and one under a user this machine does not have, stay as typed; other variables are not paths of a home.
+  assert.equal(manager.childEnv({id:"grok-mid",kind:"grok",environment:{GROK_HOME:"/srv/~grok"}}).GROK_HOME,"/srv/~grok");
+  assert.equal(manager.childEnv({id:"grok-other",kind:"grok",environment:{GROK_HOME:"~nobody-here-1234/grok"}}).GROK_HOME,"~nobody-here-1234/grok");
+  assert.equal(manager.childEnv({id:"grok-config",kind:"grok",environment:{GROK_CONFIG_PATH:"~/grok.toml"}}).GROK_CONFIG_PATH,"~/grok.toml");
+  // The same profile's Claude Code home, given either way, continues the same threads.
+  assert.equal(manager.continuationKey({id:"a",kind:"claude",homePath:"~/.claude-work"}),manager.continuationKey({id:"b",kind:"claude",homePath:under(".claude-work")}));
+  const opencode={id:"opencode-home",kind:"opencode",binaryPath:"~/.opencode/bin/opencode",environment:{}};
+  assert.equal(manager.executable(opencode),under(".opencode","bin","opencode"));
+  const ssh=new AgentRuntimeManager({state:{settings:()=>({activeEnvironmentId:"ssh-1"})},platform:process.platform,env:parentWith({}),environments:{get:id=>id==="ssh-1"?{id,type:"ssh",cwd:"/srv"}:null}});
+  assert.equal(ssh.executable(opencode),"~/.opencode/bin/opencode","the host's own shell places it");
 });
