@@ -16,6 +16,7 @@ import { installAntigravityRuntime, readAntigravityInstall } from "./antigravity
 import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_READY, ANTIGRAVITY_SIGN_IN_NEEDED, ANTIGRAVITY_SIGNED_IN, antigravityEnvironment, antigravityHome, antigravityIpv6Failure, antigravitySignInState } from "./antigravity-auth.mjs";
 import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./opencode-agent-session.mjs";
 import { resolveWindowsCommandShim, windowsCommandShimTarget } from "./windows-command-shim.mjs";
+import { commandOnPath } from "./command-on-path.mjs";
 import { harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, shownCommand } from "./harness-install-plan.mjs";
 import { codexAccountStatus, readCodexAccount } from "./codex-account-probe.mjs";
 import { remoteCodexHomeSetup } from "./environment-app-server.mjs";
@@ -353,16 +354,8 @@ export function openCodeServerRefused(error){
 }
 // OpenCode's own answer for a profile, from its 1.x or 2.x server: its version chooses the client, as it does for the relay and Git text.
 function readOpenCodeCatalog({version=null,...options}={}){return (String(version||"").startsWith("2.")?discoverOpenCode2ModelCatalog:discoverOpenCodeModelCatalog)(options)}
-// Where a command runs from, as cross-spawn finds it: the path itself, or the first match on PATH (with PATHEXT on Windows).
-export function commandOnPath(command,{env=process.env,platform=process.platform,exists=existsSync}={}){
-  const value=String(command||"").trim();if(!value)return null;
-  const windows=platform==="win32",paths=windows?win32:posix;
-  const extensions=windows?String(env?.PATHEXT||".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean):[];
-  const named=base=>windows&&!extensions.some(extension=>base.toLowerCase().endsWith(extension.toLowerCase()))?extensions.map(extension=>base+extension):[base];
-  if(/[\\/]/.test(value))return named(value).find(candidate=>exists(candidate))||null;
-  for(const folder of String(env?.PATH||"").split(windows?";":":").filter(Boolean))for(const candidate of named(paths.join(folder,value)))if(exists(candidate))return candidate;
-  return null;
-}
+// Where a command runs from (command-on-path.mjs), as the status checks and the install plans look for it.
+export { commandOnPath };
 // A local binary's files (its path, modification time and size) as a version check or a probe answer saw them; null for none.
 const binarySignature=paths=>paths?.length?JSON.stringify(paths.map(path=>{try{const info=statSync(path);return [path,info.mtimeMs,info.size]}catch{return [path,null]}})):null;
 // Who installed the OpenCode 1.x at a real path, judged from the path, as an update is (through
