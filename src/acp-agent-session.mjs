@@ -42,6 +42,11 @@ const ACP_AUTH_REQUIRED=-32000;
 // After Grok's prompt_complete, how long to wait for the session/prompt answer that carries the detail.
 const GROK_COMPLETION_GRACE_MS=3000;
 const GROK_STOP_WAIT_MS=15_000;
+// Antigravity can leave a prompt open and send nothing more, and its turn then ran until Trebell restarted. A prompt that hears
+// nothing for this long, while no tool call it started is open and nothing waits on the person, fails, and the next turn starts
+// Antigravity again. A long command or an approval card pauses the clock, so only real silence counts.
+const ANTIGRAVITY_PROMPT_SILENCE_MS=15*60_000;
+const spokenSpan=ms=>ms>=60_000?`${Math.round(ms/60_000)} minute${Math.round(ms/60_000)===1?"":"s"}`:`${Math.max(1,Math.round(ms/1000))} second${Math.max(1,Math.round(ms/1000))===1?"":"s"}`;
 // The id of Grok Build's one approval that lasts only for the session ("allow all edits this session"); its other always-allow
 // options are saved for the whole project.
 const GROK_SESSION_EDITS_ID="allow-edits-session";
@@ -536,8 +541,13 @@ function requestedModel(runtime,model){
 }
 
 export class AcpAgentSession{
-  constructor({runtime,command,args=[],cwd,processCwd=null,env=process.env,permissionMode="supervised",onUpdate,onPermission,onQuestion=null,onElicitation,onWakeTurn=null,argsForPermission=null,runTempRoot=null,version="0.0.0",spawnProcess=null,remoteIo=null,mcpServers=[],attachmentsDir=null,authMethod="sign-in"}={}){
-    this.runtime=runtime;this.command=command;this.args=[...(args||[])];this.cwd=remoteIo?String(cwd||remoteIo.root||"/"):resolve(cwd||process.cwd());this.env=env;
+  // promptSilenceMs: how long a prompt may hear nothing before it fails (#watchSilence); Antigravity's 15 minutes unless given, none
+  // for the other harnesses.
+  constructor({runtime,command,args=[],cwd,processCwd=null,env=process.env,permissionMode="supervised",onUpdate,onPermission,onQuestion=null,onElicitation,onWakeTurn=null,argsForPermission=null,runTempRoot=null,version="0.0.0",spawnProcess=null,remoteIo=null,mcpServers=[],attachmentsDir=null,authMethod="sign-in",promptSilenceMs=undefined}={}){
+    this.runtime=runtime;
+    this.promptSilenceMs=promptSilenceMs!==undefined?(Number(promptSilenceMs)>0?Number(promptSilenceMs):null):runtime==="antigravity"?ANTIGRAVITY_PROMPT_SILENCE_MS:null;
+    // The harness's requests to Trebell still being answered (a permission, a file, a question), which pause that clock.
+    this.clientRequests=0;this.command=command;this.args=[...(args||[])];this.cwd=remoteIo?String(cwd||remoteIo.root||"/"):resolve(cwd||process.cwd());this.env=env;
     // How the profile signs in (harness-auth.mjs): "api-key" signs a harness that asks in with its key method, else its own login.
     this.authMethod=authMethod==="api-key"?"api-key":"sign-in";
     // Trebell saves pasted text and uploads outside the workspace. Antigravity checks every path against its own allowed
@@ -567,7 +577,7 @@ export class AcpAgentSession{
   get resumable(){const caps=this.initializeResult?.agentCapabilities||{};return caps.loadSession===true||caps.sessionCapabilities?.resume!=null}
 
   async start({providerSessionId=null,model=null,reasoningEffort=undefined}={}){
-    const client=new AcpClient({command:this.command,args:this.args,cwd:this.processCwd||this.cwd,env:this.env,spawnProcess:this.spawnProcess,runTempRoot:this.runTempRoot,onRequest:(method,params)=>this.#clientRequest(method,params)});
+    const client=new AcpClient({command:this.command,args:this.args,cwd:this.processCwd||this.cwd,env:this.env,spawnProcess:this.spawnProcess,runTempRoot:this.runTempRoot,onRequest:(method,params)=>this.#answerClient(method,params)});
     this.client=client;this.dead=false;this.deadError=null;this.starting=true;
     if(reasoningEffort!==undefined)this.setReasoningEffort(reasoningEffort);
     client.on("sessionUpdate",params=>{if(this.client===client)this.#sessionUpdate(params)});
@@ -709,7 +719,7 @@ export class AcpAgentSession{
       const {parts,command,compacting,model}=prepared;
       active.taken=!command&&typeof onDelivered==="function"?onDelivered:null;
       this.preparing=null;this.activePrompt=active;
-      const compactions=this.compactions;
+      const compactions=this.compactions,silence=this.#watchSilence(active,this.client);
       try{
         const result=this.runtime==="grok"?await this.#grokPrompt(parts,active,messageId):await this.client.prompt(this.sessionId,parts,{messageId});
         this.#promptTaken(active);
@@ -724,14 +734,48 @@ export class AcpAgentSession{
         return result;
       }catch(error){
         if(active.cancelled&&(this.dead||!this.client||this.client.closed))return {stopReason:"cancelled"};
+        // A prompt that went silent fails with why (#silenced), not with the stopped connection's words.
+        if(active.silence)throw active.silence;
         throw error;
       }finally{
+        silence?.stop();
         if(this.activePrompt===active)this.activePrompt=null;
       }
     }finally{
       if(this.preparing===active)this.preparing=null;
       markDone();
     }
+  }
+
+  // The clock of a prompt that may go silent (promptSilenceMs): it runs from the prompt's last sign of work (an update for it, or a
+  // request of the harness's), and stands still while a tool call the prompt started is open, while the harness waits on the person
+  // or on an answer from Trebell. Null when the session has no such limit.
+  #watchSilence(active,client){
+    const limit=this.promptSilenceMs;if(!limit)return null;
+    active.heardAt=Date.now();active.openTools=new Set();
+    const timer=setInterval(()=>{
+      if(this.activePrompt!==active||this.client!==client||client.closed){clearInterval(timer);return}
+      if(active.openTools.size||this.userWaits.size||this.clientRequests>0){active.heardAt=Date.now();return}
+      if(Date.now()-active.heardAt<limit)return;
+      clearInterval(timer);this.#silenced(active,client);
+    },Math.max(100,Math.min(60_000,Math.floor(limit/4))));
+    timer.unref?.();
+    return {stop:()=>clearInterval(timer)};
+  }
+  // A prompt that heard nothing for the whole limit fails, and the process goes: the session is dead, so the next turn starts the
+  // harness again (the relay's startSession) instead of sending to one that stopped answering.
+  #silenced(active,client){
+    active.silence=Object.assign(new Error(`${this.label} sent nothing for ${spokenSpan(this.promptSilenceMs)}, so Trebell ended the turn. The next message starts ${this.label} again.`),{code:"ACP_PROMPT_SILENT"});
+    this.dead=true;this.deadError=active.silence;this.#cancelUserWaits();
+    void client.stop().catch(()=>{});
+  }
+  // A sign of work for the running prompt, which restarts its silence clock.
+  #heard(){if(this.activePrompt?.heardAt)this.activePrompt.heardAt=Date.now()}
+  // Each request of the harness's to Trebell counts as a sign of work when it comes and when it is answered, and pauses the clock
+  // between.
+  async #answerClient(method,params){
+    this.clientRequests++;this.#heard();
+    try{return await this.#clientRequest(method,params)}finally{this.clientRequests--;this.#heard()}
   }
 
   // What a prompt sets up before it goes: the turn's mode and effort, then its parts.
@@ -974,10 +1018,14 @@ export class AcpAgentSession{
     if(this.activePrompt?.transport)this.#watchCursorMessage(this.activePrompt,type,update);
     // Any update but session metadata while a prompt runs is the harness at work on it, so the prompt is in its conversation. It is
     // told before the update goes on, so the delivery is recorded ahead of the turn's first step.
-    if(this.activePrompt&&!METADATA_UPDATES.has(type))this.#promptTaken(this.activePrompt);
+    if(this.activePrompt&&!METADATA_UPDATES.has(type)){this.#promptTaken(this.activePrompt);this.#heard()}
     // A tool frame joins its call's state only once the relay has taken it: one the relay throws on is dropped whole (acp-client.mjs),
     // so the call's next updates do not bring its fields back and are not dropped for them.
     const tool=this.#toolState(update,type);
+    // A call the running prompt started that has not ended (pending, ACP's default, or in progress) stands its silence clock still
+    // (#watchSilence).
+    const open=this.activePrompt?.openTools,status=tool?.merged?.status;
+    if(open&&tool){if(status==null||status==="pending"||status==="in_progress")open.add(tool.id);else open.delete(tool.id)}
     this.onUpdate?.(tool?{...params,update:{...acpToolFrame(tool.merged),sessionUpdate:type}}:this.#decorate(params,update,type));
     if(tool)this.#keepTool(tool.id,tool.merged);
   }

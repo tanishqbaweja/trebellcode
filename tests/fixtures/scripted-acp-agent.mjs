@@ -1,6 +1,7 @@
 // A scripted ACP agent over stdio, run by the tests as the harness: it answers from the JSON scenario named by
 // TREBELL_ACP_SCENARIO and logs each message it receives, and each answer to a request of its own, to TREBELL_ACP_LOG.
-// Scenario: {initialize, sessionNew, prompts:[{steps:[{update} | {notify:{method,params}} | {request:{method,params}}], stopReason, error}]};
+// Scenario: {initialize, sessionNew, prompts:[{steps:[{update} | {notify:{method,params}} | {request:{method,params}} | {wait:ms}], stopReason,
+// error, hang}]} (hang: the prompt is never answered);
 // "$sessionId" in a step is the session's id; a prompt's error is the JSON-RPC error it is answered with after its steps. errors:
 // {method: JSON-RPC error} answers that method with the error every time. delays: {method: ms} answers that method that much later.
 // signIn: {methodId, env, keepRefusing} plays a signed-out harness: session/new, load and resume answer ACP's auth_required (-32000)
@@ -29,7 +30,10 @@ async function runPrompt(message){
     if(step.update)send({jsonrpc:"2.0",method:"session/update",params:{sessionId,update:step.update}});
     if(step.notify)send({jsonrpc:"2.0",method:step.notify.method,params:step.notify.params});
     if(step.request)record({reply:step.request.method,message:await request(step.request.method,step.request.params)});
+    if(step.wait)await new Promise(resolve=>setTimeout(resolve,step.wait));
   }
+  // hang: the prompt is never answered, as a harness that goes silent leaves it.
+  if(script.hang)return;
   send({jsonrpc:"2.0",id:message.id,...(script.error?{error:script.error}:{result:{stopReason:script.stopReason||"end_turn"}})});
 }
 readline.createInterface({input:process.stdin,crlfDelay:Infinity}).on("line",line=>{
