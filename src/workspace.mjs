@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { gitEnvironment } from "./git-service.mjs";
 
 const execFileAsync = promisify(execFile);
 const SKIP = new Set([".git","node_modules","target","dist","build",".next",".cache","desktop-dist"]);
@@ -89,7 +90,7 @@ export function rankWorkspaceSearchItems(entries,query,{limit=100}={}){
 
 async function localGitFiles(root){
   try{
-    const {stdout}=await execFileAsync("git",["-C",root,"ls-files","-co","--exclude-standard","-z"],{windowsHide:true,maxBuffer:16*1024*1024,timeout:12000});
+    const {stdout}=await execFileAsync("git",["-C",root,"ls-files","-co","--exclude-standard","-z"],{env:gitEnvironment(),windowsHide:true,maxBuffer:16*1024*1024,timeout:12000});
     return {available:true,entries:gitFileEntries(stdout,root)};
   }catch{return {available:false,entries:[]}}
 }
@@ -243,7 +244,7 @@ const OVER=error=>error?.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
 export async function workspaceDiff(root,{gitFn=null}={}) {
   const cwd = resolve(root || process.cwd());
   // gitFn runs each git command (tests count them through it).
-  const git=(args,maxBuffer)=>gitFn?gitFn(cwd,args,{maxBuffer}):execFileAsync("git",args,{cwd,windowsHide:true,maxBuffer});
+  const git=(args,maxBuffer)=>gitFn?gitFn(cwd,args,{maxBuffer}):execFileAsync("git",args,{cwd,env:gitEnvironment(),windowsHide:true,maxBuffer});
   try {
     const statusRead=git(["status","--short"],512*1024).catch(()=>({stdout:""}));
     const { stdout, stderr } = await diffAgainstHead(base=>git(["diff","--no-ext-diff","--no-color",base,"--"],DIFF_BYTES).catch(error=>{

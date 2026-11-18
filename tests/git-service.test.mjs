@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, worktreeSubmoduleArgs } from "../src/git-service.mjs";
+import { git, gitEnvironment, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, worktreeSubmoduleArgs } from "../src/git-service.mjs";
+import { sourceControlGitInfo } from "../src/source-control-service.mjs";
+import { workspaceDiff } from "../src/workspace.mjs";
 import { withGermanColoredGit } from "./fixtures/git-catalog.mjs";
 
 // Each test runs up to two dozen git commands, which take seconds each on a host that benchmarks load: the 20 s and 30 s bounds these
@@ -398,4 +400,32 @@ test("gitInfo's remotes are git remote -v's",UNDER_LOAD,async()=>{
     await sameAsGit(dir,"insteadOf in the global config",{env:{...process.env,GIT_CONFIG_GLOBAL:global}});
     await appendFile(config,'[remote "inline"] url = https://example.invalid/inline.git\n[remote.legacy]\n\turl = https://example.invalid/legacy.git\n');await sameAsGit(dir,"a key on a header line and a legacy header");
   }finally{await rm(dir,RETRY)}
+});
+
+// A Trebell started from a git hook, or from a shell that points git elsewhere, inherits GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE.
+// Each project still reads and commits to its own repository, through the Git panel's calls, source control's and the Diff tab's;
+// a value a caller sets itself, such as a checkpoint's separate index, stays.
+test("an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE points no project's git at another repository",UNDER_LOAD,async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-git-inherited-")),project=join(root,"project"),other=join(root,"other");
+  const names=["GIT_DIR","GIT_WORK_TREE","GIT_INDEX_FILE"],saved=Object.fromEntries(names.map(name=>[name,process.env[name]]));
+  try{
+    for(const [dir,branch] of [[project,"project-branch"],[other,"other-branch"]]){
+      await mkdir(dir);await git(dir,["init","-b",branch]);await git(dir,["config","user.email","trebell@example.test"]);await git(dir,["config","user.name","Trebell Test"]);
+      await writeFile(join(dir,"a.txt"),branch+"\n");await git(dir,["add","a.txt"]);await git(dir,["commit","-m","start"]);
+    }
+    await writeFile(join(project,"a.txt"),"project edited\n");
+    Object.assign(process.env,{GIT_DIR:join(other,".git"),GIT_WORK_TREE:other,GIT_INDEX_FILE:join(other,".git","index")});
+    const info=await gitInfo(project,{fresh:true});
+    assert.equal(info.branch,"project-branch");assert.deepEqual(info.status.map(item=>item.code+" "+item.path),[" M a.txt"]);
+    assert.equal((await sourceControlGitInfo(project)).branch,"project-branch","source control's git reads the project too");
+    assert.match((await workspaceDiff(project)).diff,/^\+project edited$/m,"the Diff tab shows the project's change");
+    await commitAll(project,"Project change");
+    assert.equal((await git(project,["log","-1","--format=%s"])).stdout.trim(),"Project change");
+    assert.equal((await git(other,["log","-1","--format=%s"])).stdout.trim(),"start","the other repository got no commit");
+    const own=gitEnvironment({...process.env,GIT_INDEX_FILE:join(root,"own-index")});
+    assert.equal(own.GIT_INDEX_FILE,join(root,"own-index"));assert.equal(own.GIT_DIR,undefined);assert.equal(own.GIT_WORK_TREE,undefined);
+  }finally{
+    for(const name of names)if(saved[name]===undefined)delete process.env[name];else process.env[name]=saved[name];
+    await rm(root,RETRY);
+  }
 });

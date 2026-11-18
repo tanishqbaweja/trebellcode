@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolve,relative,isAbsolute,sep } from "node:path";
+import { gitEnvironment } from "./git-service.mjs";
 
 const execFileAsync=promisify(execFile);
 const CATEGORIES=new Set(["architecture","convention","command","deployment","auth","data-flow","entry-point","terminology","failure-mode","decision","other"]);
@@ -57,7 +58,7 @@ function safeRelative(root,path){
 
 async function localGitState(root){
   try{
-    const {stdout}=await execFileAsync("git",["-C",root,"rev-parse","HEAD"],{windowsHide:true,maxBuffer:128*1024,timeout:10_000});
+    const {stdout}=await execFileAsync("git",["-C",root,"rev-parse","HEAD"],{env:gitEnvironment(),windowsHide:true,maxBuffer:128*1024,timeout:10_000});
     return {head:String(stdout||"").trim()||null};
   }catch{return {head:null}}
 }
