@@ -593,14 +593,20 @@ export async function generateTextWithHarness({runtimeManager,instance=null,prom
   stopped.catch(()=>{});
   const context={runtimeManager,instance:target,kind,name,prompt:text,cwd,environmentId,models:modelCandidates(models),version,codexAppServer,deps:deps||{},signal:controller.signal,limit,remaining:()=>Math.max(1000,limit-(Date.now()-startedAt)),defer,check};
   const running=(async()=>{
-    if(kind!=="codex"&&typeof runtimeManager?.probe==="function"){
-      const status=await runtimeManager.probe(target,{environmentId});context.runtimeStatus=status;check();
-      if(!status?.available)throw Object.assign(new Error(status?.message||`${name} is unavailable`),{code:"HARNESS_UNAVAILABLE"});
-    }
-    // A profile on an API key writes Git text only with its key, whatever status was kept from before the key went (keyRefusal).
-    const keyRefused=runtimeManager?.keyRefusal?.(target,environmentId);
-    if(keyRefused)throw Object.assign(new Error(keyRefused.message),{code:"HARNESS_UNAVAILABLE"});
-    return adapter(context);
+    // The harness's binary starts once an install or update of it on its way has ended, and an install waits for this Git text
+    // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds.
+    const release=await runtimeManager?.harnessStart?.(kind);
+    try{
+      check();
+      if(kind!=="codex"&&typeof runtimeManager?.probe==="function"){
+        const status=await runtimeManager.probe(target,{environmentId});context.runtimeStatus=status;check();
+        if(!status?.available)throw Object.assign(new Error(status?.message||`${name} is unavailable`),{code:"HARNESS_UNAVAILABLE"});
+      }
+      // A profile on an API key writes Git text only with its key, whatever status was kept from before the key went (keyRefusal).
+      const keyRefused=runtimeManager?.keyRefusal?.(target,environmentId);
+      if(keyRefused)throw Object.assign(new Error(keyRefused.message),{code:"HARNESS_UNAVAILABLE"});
+      return await adapter(context);
+    }finally{release?.()}
   })();
   running.catch(()=>{});
   try{

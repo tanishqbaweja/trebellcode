@@ -113,6 +113,9 @@ const unfinishedInstall=(kind,result)=>{
 const npmPackageFor=(kind,version)=>kind==="opencode"&&parsedSemver(version)?.major===2?"@opencode/cli":kind==="grok"?"@xai-official/grok":INSTALLABLE_PACKAGES[kind]||null;
 // Two releases of a harness in order: Muse Code's by its own versions (X.Y.Z-R<revision>), every other's by X.Y.Z.
 const releaseOrder=(kind,a,b)=>kind==="muse"?museVersionOrder(a,b):compareSemver(parsedSemver(a),parsedSemver(b));
+// How long an install waits for the starts of its harness already on their way (AgentRuntimeManager #startsEnded): Trebell's own two
+// minutes, past a Claude Code start's 30 s version check and its session's start, and past most Git text.
+const START_WAIT_MS=2*60_000;
 // What Meta's launcher says, with its updates off, when it has not fetched Muse Code yet ("muse: installed binary is missing; rerun
 // the installer").
 const MUSE_UNFINISHED_INSTALL=/\binstalled binary is missing\b/i;
@@ -955,7 +958,41 @@ export class AgentRuntimeManager{
   waitForInstall(kind){
     const runtime=this.#installTarget(kind)?.runtime;return runtime?this.#installing.get(runtime)?.done||null:null;
   }
+  // A harness's binary is never started while an install or update of that harness replaces it, nor replaced while a start of it is
+  // on its way: on Windows an update cannot replace a binary a starting process holds open (the update fails), and a start in the
+  // middle of an update runs a half-replaced binary or none (the chat fails). Every start of a harness's binary for work (a chat's
+  // session, Git text, Codex's app-server) waits for an install of that harness on its way to end, however it ends, then counts as
+  // started until release() (harnessStart); an install waits for the starts counted before it to end (#startsEnded). Status checks
+  // are not starts: the install's own checks read the binary.
+  #starts=new Map();
+  // Waits for the install of this harness on its way, and any that begins meanwhile, to end, whatever their answers.
+  async untilInstalled(kind){
+    const runtime=this.#installTarget(kind)?.runtime;if(!runtime)return;
+    for(let running=this.#installing.get(runtime);running;running=this.#installing.get(runtime))await running.done.catch(()=>{});
+  }
+  // A start of a harness's binary for work: resolves once no install of it runs, with release(), which ends the start (more calls
+  // do nothing).
+  async harnessStart(kind){
+    const runtime=this.#installTarget(kind)?.runtime;if(!runtime)return ()=>{};
+    await this.untilInstalled(runtime);
+    const entry=this.#starts.get(runtime)||{count:0,ended:null,end:null};entry.count++;this.#starts.set(runtime,entry);
+    let released=false;
+    return ()=>{
+      if(released)return;released=true;
+      if(--entry.count>0)return;
+      if(this.#starts.get(runtime)===entry)this.#starts.delete(runtime);
+      entry.end?.();
+    };
+  }
+  // Resolves once the starts of this harness on their way have ended, or after START_WAIT_MS: a start (a Git text, a session that
+  // does not answer) is bounded by its own limits, and this one keeps an update from waiting on one that never ends.
+  async #startsEnded(runtime){
+    const entry=this.#starts.get(runtime);if(!entry?.count)return;
+    entry.ended||=new Promise(resolve=>{entry.end=resolve});
+    let timer=null;await Promise.race([entry.ended,new Promise(resolve=>{timer=setTimeout(resolve,START_WAIT_MS)})]);clearTimeout(timer);
+  }
   async #install(target,environmentId,instanceId=null){
+    await this.#startsEnded(target.runtime);
     if(target.runtime==="antigravity"){
       if(this.activeEnvironment(environmentId))throw new Error("Trebell Code installs Antigravity on this computer only. Choose Local machine in Environments to install it.");
       const instance=this.instances().find(item=>item.kind==="antigravity"&&item.id==="antigravity-default")||defaultInstance("antigravity");

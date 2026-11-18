@@ -465,3 +465,32 @@ for(const method of ["thread/archive","thread/delete"]){
     else assert.equal(fx.threadStore.get(thread.id),null);
   });
 }
+
+// A chat's harness session starts through the runtime manager's start gate (harnessStart): while an install or update of the harness
+// runs, the session's start waits for it, and once the session has started its start ends, so an install that comes later waits for
+// no chat. The gate is held here as an install on its way holds it.
+test("a chat's Claude Code session and the process its first turn opens start only once the start gate lets them, and end their starts",async t=>{
+  const fx=await claudeFixture(t,"local");
+  const held=()=>{let open;const opened=new Promise(resolve=>{open=resolve});return {opened,open}},gated=[];let gate=held();
+  const harnessStart=fx.manager.harnessStart.bind(fx.manager);
+  fx.manager.harnessStart=async kind=>{gated.push("wait "+kind);await gate.opened;const release=await harnessStart(kind);return ()=>{gated.push("released");release()}};
+  const waitFor=async count=>{for(let waited=0;gated.length<count&&waited<10_000;waited+=5)await sleep(5);await sleep(50)};
+  // A new Claude Code thread starts its session at once.
+  const opening=fx.relay.rpc("thread/start",{cwd:fx.root});
+  await waitFor(1);
+  assert.deepEqual(gated,["wait claude"],"the session waits while the gate is held");
+  gate.open();
+  const {thread}=await opening;
+  assert.deepEqual([gated,fx.claude.queries],[["wait claude","released"],0],"its start ended once the session had started, before any process");
+  // Claude Code's process starts when the first turn opens the session's query: that start waits too.
+  gate=held();
+  const sent=fx.relay.turn(thread.id);
+  await waitFor(3);
+  assert.deepEqual([gated.slice(2),fx.claude.queries],[["wait claude"],0],"no Claude Code started while the gate was held");
+  gate.open();
+  const {turn}=await sent;
+  assert.equal(turn.status,"completed");
+  assert.deepEqual([gated.slice(2),fx.claude.queries],[["wait claude","released"],1],"one process, its start ended once the query was open");
+  await fx.relay.turn(thread.id);
+  assert.equal(gated.length,4,"a turn of a session whose process runs starts nothing");
+});

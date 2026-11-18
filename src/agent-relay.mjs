@@ -1282,10 +1282,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   const restartedWhileStarting=()=>new Error("The harness was restarted while this conversation was starting.");
   // harness: the runtime profile and environment the start is for (startingHarnesses), which closeRuntimeSessions goes by.
   const startingHarnesses=new WeakMap();
+  // A harness's start waits for an install or update of that harness on its way, and an install waits for this start
+  // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds.
   async function startTracked(runtime,options,generation,harness=null){
     if(generation!==sessionGeneration)throw restartedWhileStarting();
-    startingSessions.add(runtime);if(harness)startingHarnesses.set(runtime,harness);
-    try{return await runtime.start(options)}finally{startingSessions.delete(runtime)}
+    const release=harness?await runtimeManager.harnessStart?.(harness.instance?.kind):null;
+    try{
+      if(generation!==sessionGeneration)throw restartedWhileStarting();
+      startingSessions.add(runtime);if(harness)startingHarnesses.set(runtime,harness);
+      try{return await runtime.start(options)}finally{startingSessions.delete(runtime)}
+    }finally{release?.()}
   }
   // A harness that failed where it runs (its session did not start, or a turn ended in its error) is asked again, once
   // (AgentRuntimeManager.recheck): the probe answer it started on is kept for a minute and may be one it no longer gives, as after a
@@ -1364,7 +1370,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(instance.kind==="codex")throw new Error("Codex uses the native Codex relay");
     const environmentId=thread.providerMeta?.environmentId??state?.settings?.().activeEnvironmentId??null;
     // The start checks again a Muse Code whose model list failed (starting), and a harness that cannot run refuses it in the words
-    // of its check's reason, when it has one, not those for Settings (its Refresh).
+    // of its check's reason, when it has one, not those for Settings (its Refresh). An install of it on its way ends first, so the
+    // check reads the binary the session will start.
+    await runtimeManager.untilInstalled?.(instance.kind);
     const status=await runtimeManager.probe(instance,{environmentId,starting:true});if(!status.available)throw new Error(status.reason||status.message||`${status.name} is unavailable`);
     // A profile on an API key starts only with its key, whatever status was kept from before the key went (keyRefusal): without it the
     // harness would run on a login of its own.
@@ -1543,7 +1551,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // as it reads a new message's (ClaudeAgentSession.addThread), also in a session that starts after a restart, a reopen or a fork. A
     // thread in a remote environment keeps its attachments on that host, inside its workspace.
     const claudeSession=()=>{
-      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
+      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
       if(!remoteIo)session.addThread(threadStore.get(thread.id)||thread,{home:documentHome});
       return session;
     };

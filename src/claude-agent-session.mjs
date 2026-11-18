@@ -627,11 +627,15 @@ const INVENTORY_MACHINE=1,INVENTORY_WORKSPACE=2,INVENTORY_LIVE=3;
 export class ClaudeAgentSession{
   // Each rewind's pending fork, mapped to the conversation it left (restored when Claude Code rejects the fork).
   #rewindOrigins;
-  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid),treeDelayMs=CLAUDE_TREE_DELAY_MS}={}){
+  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid),treeDelayMs=CLAUDE_TREE_DELAY_MS,launchGate=null}={}){
     this.command=command;this.cwd=cwd;this.env=env;this.permissionMode=normalizePermissionMode(mode);this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;this.version=version;this.spawnProcess=spawnProcess;
     // How a Claude Code on this machine is started (node's spawn; tests pass their own), and how Stop lists the processes it started
     // on Windows (#commandTree).
     this.spawnChild=spawnChild;this.platform=platform;this.listProcesses=listProcesses;this.endProcess=endProcess;this.treeDelayMs=treeDelayMs;
+    // What each start of Claude Code waits for, and ends once its process has started (the relay gives the runtime manager's
+    // harnessStart): an install or update of Claude Code on its way, which waits for these starts in turn. The session's process starts
+    // when its first turn opens its query, and again whenever a query is opened anew.
+    this.launchGate=typeof launchGate==="function"?launchGate:null;
     // The files this thread's messages carried and the text Trebell extracted from its documents (native-attached-files.mjs), each
     // with the name its read's row gives it: Claude Code reads them where they are at every access level (#canUseTool), since the
     // person gave them to the thread, and nothing else outside the project.
@@ -977,7 +981,14 @@ export class ClaudeAgentSession{
     }
     return this.#openLive(this.#queryKey(),{opening});
   }
-  async #openLive(key,{reopen=true,opening=null}={}){
+  // A query opened through the launch gate (launchGate): Claude Code starts once no install of it runs, and its start ends once the
+  // query is open.
+  async #openLive(key,options={}){
+    if(options.opening?.stopped||this.closed)return null;
+    const launched=await this.launchGate?.();
+    try{return await this.#launchLive(key,options)}finally{launched?.()}
+  }
+  async #launchLive(key,{reopen=true,opening=null}={}){
     if(opening?.stopped||this.closed)return null;
     // The process this query starts, as Trebell sees it: whether it exited, and the end of its stderr.
     const proc={child:null,exit:null,exited:false,stderrTail:""};
@@ -1040,7 +1051,8 @@ export class ClaudeAgentSession{
     const gone=reopen&&Boolean(live.resumed)&&await this.#confirmExit(live.proc);
     if(halted())return live;
     if(!gone)throw new Error(CLAUDE_MCP_REGISTRATION_TIMED_OUT);
-    return this.#openLive(key,{reopen:false,opening});
+    // Still within the start the first open counted (#openLive).
+    return this.#launchLive(key,{reopen:false,opening});
   }
   // Starts each Claude Code of a query (this machine's, or a remote one through spawnProcess) and notes when it exits.
   #spawner(proc){

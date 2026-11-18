@@ -1110,14 +1110,19 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const refusal=agentRuntimes.remoteKeyRefusal(instance,environmentId);
       if(refusal)throw new Error(refusal);
       const targetPort=preferredPort||await freeTcpPort();
-      const command=agentRuntimes.executable(instance,{environmentId});
-      const started=await startAppServer({appPort:targetPort,env,mock,environments,environmentId,runtimeInstance:instance,runtimeEnvironmentNames:agentRuntimes.childEnvironmentKeys(instance),command,homeConfig:agentRuntimes.codexHomeConfig(instance),beforeSpawn:()=>agentRuntimes.codexApiKeyLogin(instance,{command})});
-      started.poolKey=key;started.ownerKey=ownerKey;started.runtimeInstanceId=instance.id;started.environmentId=environmentId||null;started.continuationKey=agentRuntimes.continuationKey(instance);
-      codexAppServers.set(key,started);
-      started.child?.once("exit",(code,signal)=>noteCodexAppServerExit(started,code,signal));
-      if(!mock){const ready=await waitForAppServer(started,targetPort,15000).catch(()=>false);if(!ready&&!started.error)started.error=appServerStartError(started,instance.displayName||instance.id);if(ready)started.readyAt=Date.now()}
-      if(started.error)started.failedAt=Date.now();
-      return started;
+      // Codex starts once an install or update of it on its way has ended, and an install waits for this start
+      // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds.
+      const release=await agentRuntimes.harnessStart("codex");
+      try{
+        const command=agentRuntimes.executable(instance,{environmentId});
+        const started=await startAppServer({appPort:targetPort,env,mock,environments,environmentId,runtimeInstance:instance,runtimeEnvironmentNames:agentRuntimes.childEnvironmentKeys(instance),command,homeConfig:agentRuntimes.codexHomeConfig(instance),beforeSpawn:()=>agentRuntimes.codexApiKeyLogin(instance,{command})});
+        started.poolKey=key;started.ownerKey=ownerKey;started.runtimeInstanceId=instance.id;started.environmentId=environmentId||null;started.continuationKey=agentRuntimes.continuationKey(instance);
+        codexAppServers.set(key,started);
+        started.child?.once("exit",(code,signal)=>noteCodexAppServerExit(started,code,signal));
+        if(!mock){const ready=await waitForAppServer(started,targetPort,15000).catch(()=>false);if(!ready&&!started.error)started.error=appServerStartError(started,instance.displayName||instance.id);if(ready)started.readyAt=Date.now()}
+        if(started.error)started.failedAt=Date.now();
+        return started;
+      }finally{release()}
     })();
     codexAppServerStarts.set(key,starting);
     try{return await starting}finally{codexAppServerStarts.delete(key)}
