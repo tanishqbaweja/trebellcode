@@ -70,6 +70,19 @@ async function localNestedRepository(root){
 }
 
 const LOCAL_OPS=Object.freeze({key,git,gitInfo,removeWorktree,restoreWorktree,nestedRepository:localNestedRepository});
+
+// What a session keeps of a remote git's output. The environment manager drops the rest without a word and keeps the exit code, and
+// takes white space and carriage returns off the end of what it keeps, so an output within a few KB of the cap counts as cut: as a
+// failure, as a local git's output past its buffer is, since the lines past the cut (flagged files, say) were never read.
+const REMOTE_GIT_OUTPUT=8*1024*1024,REMOTE_CUT_MARGIN=4096;
+// A bare repository (a file HEAD beside the folders objects and refs) in the ignored folders given as arguments, looked for on a
+// remote host as the local walk looks: find gives each HEAD without following a link, and the script says "bare" for one beside the
+// two folders, then "walked" once all were looked through. A find that cannot finish (a folder gone or one it cannot read) exits 1.
+const REMOTE_BARE_REPOSITORY_SCRIPT=[
+  "h=$(find \"$@\" -type f -name HEAD) || exit 1",
+  "printf '%s\\n' \"$h\" | while IFS= read -r f; do p=${f%HEAD}; if [ -n \"$f\" ] && [ -d \"${p}objects\" ] && [ -d \"${p}refs\" ]; then printf 'bare\\n'; break; fi; done",
+  "printf 'walked\\n'",
+].join("\n");
 async function refSha(ops,cwd,ref){const result=await ops.git(cwd,["rev-parse",ref],{allowFailure:true});return result.ok?result.stdout.trim():null}
 async function isAncestor(ops,cwd,ancestor,descendant){const result=await ops.git(cwd,["merge-base","--is-ancestor",ancestor,descendant],{allowFailure:true});return result.ok}
 
@@ -104,8 +117,24 @@ export async function inspectManagedWorktree(project,options={}){return inspectM
 export class WorktreeCleanupService{
   constructor({state,environments=null,getUsage=()=>({activePaths:[],referencedPaths:[]}),log=()=>{}}={}){this.state=state;this.environments=environments;this.getUsage=getUsage;this.log=log}
   async #remoteGit(project,cwd,args,{allowFailure=false,timeoutMs=120000}={}){
-    const result=await this.environments.executeArgv(project.environmentId,{command:"git",args,cwd,timeoutMs,maxOutput:8*1024*1024}),exitCode=Number(result?.exitCode),ok=Number.isFinite(exitCode)&&exitCode===0&&!result?.timedOut,normalized={ok,stdout:String(result?.stdout||""),stderr:String(result?.stderr||""),code:Number.isFinite(exitCode)?exitCode:1};
-    if(!ok&&!allowFailure)throw new Error((normalized.stderr||normalized.stdout||"git failed").trim());return normalized;
+    const result=await this.environments.executeArgv(project.environmentId,{command:"git",args,cwd,timeoutMs,maxOutput:REMOTE_GIT_OUTPUT}),exitCode=Number(result?.exitCode),stdout=String(result?.stdout||"");
+    const cut=Buffer.byteLength(stdout,"utf8")>=REMOTE_GIT_OUTPUT-REMOTE_CUT_MARGIN,ok=Number.isFinite(exitCode)&&exitCode===0&&!result?.timedOut&&!cut,normalized={ok,stdout,stderr:String(result?.stderr||""),code:Number.isFinite(exitCode)?exitCode:1};
+    if(!ok&&!allowFailure)throw new Error(cut?"git wrote more than the 8 MB Trebell reads from "+cwd+".":(normalized.stderr||normalized.stdout||"git failed").trim());return normalized;
+  }
+  // A bare repository among a remote worktree's ignored folders (REMOTE_BARE_REPOSITORY_SCRIPT): the folders go about 16000
+  // characters at a time, under any host's limit on a command line, each from the worktree's top folder. A walk that does not say it
+  // looked through them all (it could not finish, or it ran out of time) keeps the worktree.
+  async #remoteBareRepository(project,root,folders){
+    for(let start=0;start<folders.length;){
+      let end=start,length=0;
+      while(end<folders.length&&(end===start||length+folders[end].length<16000)){length+=folders[end].length+3;end++}
+      const result=await this.environments.executeArgv(project.environmentId,{command:"sh",args:["-c",REMOTE_BARE_REPOSITORY_SCRIPT,"sh",...folders.slice(start,end).map(path=>"./"+path)],cwd:root,timeoutMs:120000,maxOutput:64*1024});
+      const said=String(result?.stdout||"").split(/\r?\n/);
+      if(said.includes("bare"))return "nested_repository";
+      if(Number(result?.exitCode)!==0||result?.timedOut||!said.includes("walked"))return "not_checked";
+      start=end;
+    }
+    return null;
   }
   async #remoteGitInfo(project,cwd){
     const rootRes=await this.#remoteGit(project,cwd,["rev-parse","--show-toplevel"],{allowFailure:true});if(!rootRes.ok)return {isGit:false,cwd,root:null,branch:null,status:[],worktrees:[]};
@@ -130,11 +159,14 @@ export class WorktreeCleanupService{
       restoreWorktree:async(root,{branch,path,submodules="recursive"}={})=>{await this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,["worktree","add",path,branch],{timeoutMs:180000}));if(submodules!=="none"){const args=["submodule","update","--init"];if(submodules!=="top-level")args.push("--recursive");await this.#remoteGit(project,path,args,{timeoutMs:300000})}return {worktree:path,submodules,info:await this.#remoteGitInfo(project,root)}},
       // On another host git itself finds a repository of its own among the ignored files: a dry run of git clean names it on a
       // "Would skip repository" line (git there follows no symbolic link). Only "Would remove" lines are nothing at stake, so a line
-      // worded otherwise (git in another language) keeps the worktree too.
+      // worded otherwise (git in another language) keeps the worktree too. git clean does not take a bare repository for one, though,
+      // and names the ignored folder that holds it "Would remove <folder>/", so each such folder is looked through for one.
       nestedRepository:async root=>{
         const dry=await this.#remoteGit(project,root,["clean","-n","-d","-X"],{allowFailure:true});
         if(!dry.ok)return "not_checked";
-        return dry.stdout.split(/\r?\n/).some(line=>line&&!line.startsWith("Would remove "))?"nested_repository":null;
+        const lines=dry.stdout.split(/\r?\n/).filter(Boolean);
+        if(lines.some(line=>!line.startsWith("Would remove ")))return "nested_repository";
+        return this.#remoteBareRepository(project,root,lines.map(line=>statusPath(line.slice("Would remove ".length))).filter(path=>path.endsWith("/")));
       },
     };
   }

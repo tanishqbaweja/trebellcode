@@ -1,12 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { createWorktree, git, gitInfo } from "../src/git-service.mjs";
 import { inspectManagedWorktree, WorktreeCleanupService } from "../src/worktree-cleanup.mjs";
+
+const execFileAsync=promisify(execFile);
 
 async function fixture(name){
   const home=await mkdtemp(join(tmpdir(),`trebell-cleanup-${name}-`));const root=join(home,"repo"),worktree=join(home,"worktree");
@@ -89,7 +93,11 @@ test("remote managed worktree cleanup and restore stay inside the pinned environ
   const environments={
     get:id=>id===environmentId?{id,type:"ssh",cwd:root}:null,
     executeArgv:async(id,request)=>{
-      assert.equal(id,environmentId);assert.equal(request.command,"git");calls.push(structuredClone(request));const args=request.args||[],command=args[0];
+      assert.equal(id,environmentId);calls.push(structuredClone(request));
+      // The one command that is not git: the walk of the ignored folder git clean names (node_modules/) for a bare repository, in the
+      // worktree on the remote host.
+      if(request.command==="sh"){assert.equal(request.cwd,worktree);assert.deepEqual(request.args.slice(2),["sh","./node_modules/"]);return {exitCode:0,stdout:"walked\n",stderr:""}}
+      assert.equal(request.command,"git");const args=request.args||[],command=args[0];
       if(command==="rev-parse"&&args[1]==="--show-toplevel"){
         if(removed&&request.cwd===worktree)return {exitCode:128,stdout:"",stderr:"not a git repository"};
         return {exitCode:0,stdout:(request.cwd===worktree?worktree:root)+"\n",stderr:""};
@@ -168,6 +176,8 @@ test("a remote managed worktree with a repository of its own among its ignored f
     get:id=>id===environmentId?{id,type:"ssh",cwd:root}:null,
     executeArgv:async(_id,request)=>{
       const args=request.args||[],command=args[0];
+      // The walk of the ignored folders git clean would remove, for a bare repository: none in node_modules/.
+      if(request.command==="sh"){assert.deepEqual(args.slice(2),["sh","./node_modules/"]);return {exitCode:0,stdout:"walked\n",stderr:""}}
       if(command==="rev-parse"&&args[1]==="--show-toplevel")return {exitCode:0,stdout:(request.cwd===worktree?worktree:root)+"\n",stderr:""};
       if(command==="branch")return {exitCode:0,stdout:"feature\n",stderr:""};
       if(command==="status")return {exitCode:0,stdout:"## feature\n",stderr:""};
@@ -187,6 +197,67 @@ test("a remote managed worktree with a repository of its own among its ignored f
   }
   dry="Would remove node_modules/\nWould remove .env\n";
   assert.equal((await service.sweep()).removed,1,"ignored files alone stop no cleanup");assert.equal(removed,true);
+});
+
+// The shell a remote environment runs its commands in: sh, or on Windows the one Git for Windows ships.
+async function posixShell(){
+  if(process.platform!=="win32")return "sh";
+  const sh=join(dirname(dirname(dirname((await execFileAsync("git",["--exec-path"],{windowsHide:true})).stdout.trim()))),"bin","sh.exe");
+  return existsSync(sh)?sh:null;
+}
+
+// git clean does not take a bare repository (HEAD, objects and refs, no .git) for a repository of its own: it names the ignored folder
+// that holds one "Would remove", however deep the repository is, so a remote worktree with a mirror among its ignored files was
+// removed with it. Each such folder is now walked on the host for one, as the local walk looks; a walk that cannot finish keeps the
+// worktree. The environment manager keeps 8 MB of an output and drops the rest without a word, so a check whose output came to that
+// (git ls-files -s -v on a large repository, its flagged files past the cut never compared) counts as not checked.
+test("a remote managed worktree with a bare repository in its ignored folders, or a check cut short, is kept",{timeout:120_000},async t=>{
+  const shell=await posixShell();if(!shell){t.skip("no POSIX shell to run the remote walk in");return}
+  const host=await mkdtemp(join(tmpdir(),"trebell-cleanup-remote-bare-")),root="/srv/repo",worktree="/srv/repo-trebell-feature",environmentId="ssh-1";
+  const project={id:"remote-project",path:worktree,environmentId,lastOpenedAt:Date.now(),worktreeCleanup:{mode:"custom",rules:{worktreeAfterDays:null,worktreeOnMerge:false,worktreeOnDelete:false,worktreeUnchanged:true}},managedWorktree:{root,branch:"feature",baseBranch:"main",submodules:"none",createdAt:Date.now(),cleanedAt:null,cleanupReason:null}};
+  const state={settings:()=>({}),projectSettings:()=>({effective:{worktreeCleanup:project.worktreeCleanup}}),projects:()=>[structuredClone(project)],touchProject:()=>structuredClone(project)};
+  let removed=false,dry="",listed="",walked=[];
+  // git answers as the lane's remote tests have it answer; the walk runs for real, through sh, in a folder that stands for the
+  // worktree on the host.
+  const environments={
+    get:id=>id===environmentId?{id,type:"ssh",cwd:root}:null,
+    executeArgv:async(_id,request)=>{
+      const args=request.args||[],command=args[0];
+      if(request.command==="sh"){
+        assert.equal(request.cwd,worktree);walked.push(args.slice(3));
+        return execFileAsync(shell,args,{cwd:host,windowsHide:true}).then(result=>({exitCode:0,...result}),error=>({exitCode:error.code??1,stdout:error.stdout||"",stderr:error.stderr||""}));
+      }
+      if(command==="rev-parse"&&args[1]==="--show-toplevel")return {exitCode:0,stdout:(request.cwd===worktree?worktree:root)+"\n",stderr:""};
+      if(command==="branch")return {exitCode:0,stdout:"feature\n",stderr:""};
+      if(command==="status")return {exitCode:0,stdout:"## feature\n",stderr:""};
+      if(command==="worktree"&&args[1]==="list")return {exitCode:0,stdout:`worktree ${root}\nHEAD rootsha\nbranch refs/heads/main\n\nworktree ${worktree}\nHEAD same-sha\nbranch refs/heads/feature\n\n`,stderr:""};
+      if(command==="rev-parse")return {exitCode:0,stdout:"same-sha\n",stderr:""};
+      if(command==="rev-list")return {exitCode:0,stdout:"0\n",stderr:""};
+      // As much of the listing as a session keeps (runProcess): its first maxOutput bytes, carriage returns and white space at its end
+      // taken off.
+      if(command==="ls-files")return {exitCode:0,stdout:Buffer.from(listed).subarray(0,request.maxOutput).toString("utf8").replace(/\r/g,"").trimEnd(),stderr:""};
+      if(command==="clean")return {exitCode:0,stdout:dry,stderr:""};
+      if(command==="worktree"&&args[1]==="remove"){removed=true;return {exitCode:0,stdout:"",stderr:""}}
+      throw new Error(`unexpected remote git ${args.join(" ")}`);
+    },
+  };
+  try{
+    for(const folder of ["mirrors","build/cache","node_modules/pkg","café"])await mkdir(join(host,folder),{recursive:true});
+    await writeFile(join(host,"node_modules","pkg","index.js"),"module.exports = 1;\n");await writeFile(join(host,"café","notes.txt"),"notes\n");
+    await git(join(host,"mirrors"),["init","--bare","tool.git"]);await git(join(host,"build","cache"),["init","--bare","deep.git"]);
+    const service=new WorktreeCleanupService({state,environments});
+    const sweep=async(said,reason)=>{dry=said;walked=[];const result=await service.sweep();assert.equal(result.removed,0,said);assert.equal(result.results[0].reason,reason,said);assert.equal(removed,false,said)};
+    await sweep("Would remove mirrors/\nWould remove .env\n","nested_repository");
+    await sweep("Would remove node_modules/\nWould remove build/\n","nested_repository");
+    assert.deepEqual(walked,[["./node_modules/","./build/"]],"the folders git clean names, from the worktree's top folder");
+    await sweep("Would remove node_modules/\nWould remove gone/\n","not_checked");
+    // A check whose output came to the 8 MB a session keeps.
+    listed="H 100644 0123456789abcdef0123456789abcdef01234567 0\tsrc/file.txt\n".repeat(160_000);
+    await sweep("Would remove node_modules/\n","not_checked");
+    listed="";dry="Would remove node_modules/\nWould remove \"caf\\303\\251/\"\nWould remove .env\n";walked=[];
+    assert.equal((await service.sweep()).removed,1,"ignored folders without a repository stop no cleanup");assert.equal(removed,true);
+    assert.deepEqual(walked,[["./node_modules/","./café/"]],"a folder git quotes is walked by its name");
+  }finally{await rm(host,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
 test("managed worktrees never fall back local when their pinned environment disappeared",async()=>{
