@@ -247,6 +247,14 @@ const ISSUED_TOKEN_WORD=new RegExp(String.raw`\b(?:${ISSUED_FAMILIES.join("|")})
 const SK_KEY_SHORTEST=9;
 const isSkKey=word=>word.length-3>=SK_KEY_SHORTEST&&/[0-9]/.test(word.slice(3));
 const hideIssuedToken=word=>word.startsWith("sk-")&&!isSkKey(word)?word:MASK;
+// An sk- key whose run goes on with _ (Anthropic's sk-ant-api03- keys and OpenAI's sk-proj- keys are written in base64url, whose
+// alphabet has _ and -, and most of them hold an _), for text only a person reads: the whole word goes when it is as long as a key,
+// 32 or more letters, digits, - and _ after sk-, with a digit, a capital and a small letter among them, as random text that long
+// nearly always has. Names in code such as scikit-learn's sk-toggleable__label hold no digit and no capital. A shorter word keeps
+// the rule above, which stops at the last hyphen before the _.
+const SK_WORD_WITH_UNDERSCORE=/\bsk-[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?(?!\w)/g;
+const isUnderscoreSkKey=word=>word.includes("_")&&word.length-3>=32&&/[0-9]/.test(word)&&/[A-Z]/.test(word.slice(3))&&/[a-z]/.test(word.slice(3));
+const hideUnderscoreSkKeys=text=>text.replace(SK_WORD_WITH_UNDERSCORE,word=>isUnderscoreSkKey(word)?MASK:word);
 
 // ---- Secrets written as a name and a value, and secret flags --------------------------------------------------------------
 // A secret written as a name and a value: the name as a word (api key, or access, refresh or auth token, with _, - or nothing
@@ -265,12 +273,14 @@ const ADDRESS_USER=/:\/\/(?<=[a-z][a-z\d+.-]{0,31}:\/\/)[^\s\/@]+@/gi;
 
 // The shapes for text only a person reads, each on the text the one before left. A pairing link goes whole before a token in it
 // could go alone. Header fields come before Bearer tokens, so a field's scheme is read as printed, and both before the issued
-// tokens and the name=value form, which could take part of them.
+// tokens and the name=value form, which could take part of them. An sk- key with _ in it goes whole before the issued tokens' rule
+// could take only its start.
 const PEOPLE_SHAPES=[
   text=>replaceWebAddresses(text,address=>isPairingLink(address)?PAIRING_LINK_MARK:null),
   text=>text.replace(ADDRESS_USER,"://"+MASK+"@"),
   hideFieldCredentials,
   hideBearerTokens,
+  hideUnderscoreSkKeys,
   text=>text.replace(ISSUED_TOKEN_WORD,hideIssuedToken),
   text=>text.replace(NAMED_SECRET,(_,name,sign)=>name+sign+MASK),
   text=>text.replace(FLAG_VALUE,(_,flag,gap)=>flag+gap+MASK),

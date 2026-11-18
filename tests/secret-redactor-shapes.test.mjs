@@ -182,6 +182,20 @@ test("an sk- key needs 9 letters, digits or - after its prefix, a digit among th
     assert.equal(plain(line),line,"scikit-learn's CSS classes stay");
 });
 
+// Anthropic's and OpenAI's keys are written in base64url, so most of them hold an _: the rule above stopped at the last hyphen before
+// it, and an agent's log showed the rest of the key. A word as long as a key (32 or more after sk-) with a digit, a capital and a
+// small letter after sk- now goes whole; a shorter one and the names in code stay as the rule above takes them.
+test("an sk- key with _ in it goes whole from text a person reads, an agent's log included",()=>{
+  const anthropic="sk-ant-api03-AbCdEf_GhIjKlMnOpQr-StUvWx_yz0123456789-AbCdEfGhIjKlMn_OpQrStUvWxYz01234567-89AbCdEf_GhIjKlMnOp-AA";
+  const openai="sk-proj-AbCdEfGhIj_KlMnOpQrStUv-WxYz_0123456789_AbCdEfGhIjKl";
+  assert.equal(plain(`anthropic=${anthropic}\nopenai=${openai}`),"anthropic=[redacted]\nopenai=[redacted]");
+  assert.equal(plain(`ANTHROPIC_API_KEY="${anthropic}", "${openai}".`),'ANTHROPIC_API_KEY="[redacted]", "[redacted]".');
+  assert.equal(agentLogExcerpt(`401 Unauthorized: invalid key ${anthropic} (check your key)`,{}),"401 Unauthorized: invalid key [redacted] (check your key)");
+  assert.equal(plain("sk-ant-api03-Ab1cD2eF3gH4-x_y"),"[redacted]-x_y","a word too short for a key keeps the rule before");
+  for(const name of ["sk-toggleable__label_for_a_rather_long_estimator_name","sk-estimator-doc-link_and_some_more_words_here_too","sk-Ab_cdefghijklmnopqrstuvwxyzABCDEF"])
+    assert.equal(plain(name),name,"no digit, no key: "+name);
+});
+
 test("a named secret's value stops at white space, a comma or a semicolon, and a secret flag's value goes",()=>{
   assert.equal(plain("password = hunter2, next"),"password = [redacted], next");
   assert.equal(plain("API-KEY:abc;def"),"API-KEY:[redacted];def");
