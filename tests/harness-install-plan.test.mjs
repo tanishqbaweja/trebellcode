@@ -132,6 +132,16 @@ const OWNERS=[
     ["a project named vite-plus",{kind:"codex",on:MAC,found:MAC.home("code","vite-plus","bin","codex"),real:MAC.home("code","vite-plus","node_modules","@openai","codex","bin","codex.js")},person()],
     ["OpenCode 1.x's package where OpenCode 2.x's is asked for",{kind:"opencode",packageName:"@opencode/cli",found:win32.join(OWN_PREFIX,"opencode.cmd"),behind:win32.join(OWN_PREFIX,"node_modules","opencode-ai","bin","opencode.exe"),present:[win32.join(OWN_PREFIX,"opencode.cmd")]},person()],
   ]],
+  // `grok update` installs into the GROK_HOME it runs with, so a Grok Build its install script keeps in a home of its own updates
+  // with that home, whatever GROK_HOME the profile sets.
+  ["a Grok Build its install script keeps in a home of its own updates with that home, whatever home the profile names",[
+    ["bin/grok linked to the build it downloaded",{kind:"grok",on:LINUX,found:LINUX.home(".grok","bin","grok"),real:LINUX.home(".grok","downloads","grok-1.0.88-linux-x86_64"),grokHome:LINUX.home(".grok-hub")},updater(["update"],{GROK_HOME:LINUX.home(".grok")})],
+    ["bin/grok linked to a build kept in bin",{kind:"grok",on:MAC,found:MAC.home(".grok","bin","grok"),real:MAC.home(".grok","bin","grok-1.0.77"),grokHome:MAC.home(".grok-hub")},updater(["update"],{GROK_HOME:MAC.home(".grok")})],
+    ["the Windows installer's copy beside its downloads",{kind:"grok",found:D("grok-home","bin","grok.exe"),present:[D("grok-home","downloads")],grokHome:PC.home(".grok")},updater(["update"],{GROK_HOME:D("grok-home")})],
+    ["the profile's own home, laid out by the script",{kind:"grok",found:PC.home(".grok","bin","grok.exe"),present:[PC.home(".grok","downloads")],grokHome:PC.home(".grok")},updater(["update"],{GROK_HOME:PC.home(".grok")})],
+    ["a bin/grok with no downloads folder beside it, outside the profile's home",{kind:"grok",on:LINUX,found:LINUX.at("opt","tools","bin","grok"),grokHome:LINUX.home(".grok")},person()],
+    ["a downloaded build that is not Grok's",{kind:"grok",on:LINUX,found:LINUX.home(".grok","bin","grok"),real:LINUX.home("Downloads","tool-1.0"),grokHome:LINUX.home(".grok-hub")},person()],
+  ]],
 ];
 for(const [title,rows] of OWNERS)test(title,()=>{for(const [shows,install,answer] of rows)assert.deepEqual(ownerOf(install),answer,shows)});
 
@@ -350,6 +360,27 @@ test("Grok Build's own install updates with `grok update`, its updater on; one T
   const none=machine(root,{answer:command=>missing(command)});
   await assert.rejects(()=>none.manager.install("grok"),/^Error: Grok Build is not installed, and Trebell Code only updates it/);
   assert.deepEqual(npmCalls(none.calls),[]);
+});
+
+// A profile whose GROK_HOME is another folder than the home Grok's install script keeps its binary in: `grok update` runs with the
+// binary's own home, where it installs, so the binary the profile runs is the one updated, and Settings says which home that is.
+test("Grok Build's own install in a home of its own updates with that GROK_HOME, whatever home the profile sets",WINDOWS_ONLY,async t=>{
+  const root=await tempRoot(t,"grok-script-home"),home=join(root,"tools","grok"),binary=await file(join(home,"bin","grok.exe"));
+  await mkdir(join(home,"downloads"),{recursive:true});
+  // The home as Windows spells the binary's real path, which the update reads it from.
+  let version="1.0.41";const realHome=dirname(dirname(realpathSync.native(binary)));
+  const profile={id:"grok-default",kind:"grok",binaryPath:binary,environment:{GROK_HOME:join(root,"grok-sessions")}};
+  const fx=machine(root,{instances:[profile],latest:{"@xai-official/grok":"1.0.70"},answer:(command,args,options)=>{
+    if(command!==binary)return missing(command);
+    if(args[0]==="update"){if(options.env.GROK_HOME===realHome)version="1.0.70";return answered("Updated\n")}
+    return answered(args[0]==="models"?GROK_SIGNED_IN:`grok ${version} (4220f3b224a6)\n`);
+  }});
+  const update=statusOf(await fx.manager.snapshot({refresh:true}),"grok").update;
+  assert.deepEqual([update.canUpdate,update.command],[true,`${shownCommand(binary,["update"],"win32")} (with GROK_HOME set to ${realHome})`]);
+  const installed=await fx.manager.install("grok");
+  assert.deepEqual(fx.calls.filter(call=>call.args[0]==="update").map(call=>call.env.GROK_HOME),[realHome],"the binary's own home");
+  assert.equal(installed.status.version,"grok 1.0.70 (4220f3b224a6)");
+  assert.equal(fx.manager.childEnv(fx.manager.instances().find(item=>item.id==="grok-default")).GROK_HOME,join(root,"grok-sessions"),"its sessions keep the profile's home");
 });
 
 test("an OpenCode 2.x from npm updates @opencode/cli in its own prefix to the newest 2.x below 3.0.0, and never while 1.x holds its command",WINDOWS_ONLY,async t=>{

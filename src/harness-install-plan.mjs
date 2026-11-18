@@ -158,6 +158,19 @@ function npmLaidOut(seen){
   if(windows&&launcherFolderPrefix(seen.found,seen.packageName,seen))return true;
   return prefix!=null&&directlyIn(seen.paths[0],windows?prefix:`${trimSlashes(prefix)}/bin`);
 }
+// The home a Grok Build its install script put in place is kept in, from the binary's real path: the script puts grok in <home>/bin,
+// as a link to the build it downloaded into <home>/downloads (grok-<build>) or to one in bin itself (grok-<version>), or on Windows
+// as a copy beside the downloads folder. A bare bin/grok with no downloads folder beside its bin is not the script's. null for any
+// other path.
+function grokScriptHome(seen){
+  const paths=seen.platform==="win32"?win32:posix,real=String(seen.real||"");
+  const name=paths.basename(real).toLowerCase(),folder=paths.dirname(real),home=paths.dirname(folder),within=paths.basename(folder).toLowerCase();
+  if(!real||home===folder)return null;
+  if(within==="downloads"&&name.startsWith("grok-"))return home;
+  if(within!=="bin")return null;
+  if(/^grok-\d/.test(name))return home;
+  return (name==="grok"||name==="grok.exe")&&seen.exists(paths.join(home,"downloads"))?home:null;
+}
 const VOLTA_SHIMS=new Set(["volta-shim","volta-shim.exe"]);
 const JUDGES=[
   // WinGet installs per user under %LOCALAPPDATA%\Microsoft\WinGet and per machine under %ProgramFiles%\WinGet (or the x86 one),
@@ -179,7 +192,13 @@ const JUDGES=[
     if(seen.kind==="claude"&&lows.some(low=>endsIn(low,[".local","bin",["claude","claude.exe"]])||hasFolders(low,[".local","share","claude"])))owner={method:"native",args:["update"]};
     else if(seen.kind==="opencode"&&lows.some(low=>endsIn(low,[".opencode","bin",["opencode","opencode.exe"]])))owner={method:"native",args:["upgrade"]};
     else if(seen.kind==="codex"&&seen.codexHome&&seen.paths.some(path=>inside(path,`${trimSlashes(seen.codexHome)}/packages/standalone`)))owner={method:"native",args:["update"],env:{CODEX_HOME:seen.codexHome}};
-    else if(seen.kind==="grok"&&seen.grokHome&&seen.paths.some(path=>inside(path,seen.grokHome)))owner={method:"native",args:["update"]};
+    else if(seen.kind==="grok"){
+      // `grok update` installs into the GROK_HOME it runs with: a binary Grok's install script put in a home of its own runs it with
+      // that home, whatever home the profile names.
+      const home=grokScriptHome(seen);
+      if(home)owner={method:"native",args:["update"],env:{GROK_HOME:home}};
+      else if(seen.grokHome&&seen.paths.some(path=>inside(path,seen.grokHome)))owner={method:"native",args:["update"]};
+    }
     return owner&&!seen.mise?owner:null;
   },
   // Every tool Volta installs runs through its shim, whatever folder holds the link to it.
@@ -213,8 +232,9 @@ const JUDGES=[
 // - {method:"native",args,env?}: the harness updates itself when its binary runs with args (and env);
 // - {method:"manual",by,command}: the person updates it with the tool in by, command being the line to run, each null when
 //   not known.
-// codexHome is the profile's shared Codex home, whose packages/standalone tree `codex update` maintains; grokHome is the folder
-// `grok update` installs into. exists tells whether a file is there; read returns a small launcher's text (launcherText).
+// codexHome is the profile's shared Codex home, whose packages/standalone tree `codex update` maintains; grokHome is the profile's
+// GROK_HOME, which `grok update` installs into, unless the binary is in a home Grok's install script keeps (grokScriptHome), whose
+// update runs with that home. exists tells whether a file is there; read returns a small launcher's text (launcherText).
 export function harnessInstallOwner(kind,{paths,packageName,command=kind,platform=process.platform,env={},codexHome=null,grokHome=null,exists=existsSync,read=launcherText}={}){
   const given=[];
   for(const path of [paths?.found,paths?.binary,paths?.real])if(path&&!given.includes(path))given.push(path);

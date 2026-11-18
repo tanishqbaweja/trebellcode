@@ -116,6 +116,9 @@ const releaseOrder=(kind,a,b)=>kind==="muse"?museVersionOrder(a,b):compareSemver
 // What Meta's launcher says, with its updates off, when it has not fetched Muse Code yet ("muse: installed binary is missing; rerun
 // the installer").
 const MUSE_UNFINISHED_INSTALL=/\binstalled binary is missing\b/i;
+// What Settings says after an updater's command of the home it runs with, when the update is for a home of its own: the Codex home
+// that keeps a standalone Codex, the Grok home its install script keeps a Grok Build in.
+const homeNote=env=>["CODEX_HOME","GROK_HOME"].filter(name=>env?.[name]).map(name=>` (with ${name} set to ${env[name]})`).join("");
 // Muse Code runs where Trebell runs; a WSL or SSH environment has no Muse Code of Trebell's.
 const MUSE_LOCAL_ONLY="Muse Code runs only on this machine in Trebell Code. Switch to the local environment to use it.";
 // What a harness's usage card says on its API key: which key it runs on, and that a key has no plan limits (its provider bills each
@@ -1181,7 +1184,7 @@ export class AgentRuntimeManager{
     const holder=owner.method==="npm"&&owner.prefix&&instance.kind==="opencode"?openCodeCommandHolder(owner.prefix,{platform:this.platform,packageName}):null;
     if(holder)return {...advisory,message:newer?`OpenCode ${latest} is available. ${openCodeHolderRefusal(owner.prefix,holder,packageName,line,this.platform)}`:null};
     const args=owner.method==="npm"?npmInstallArgs(packageName,latest,owner.prefix):instance.kind==="opencode"?["upgrade",...(latest?[latest]:[])]:owner.args;
-    const command=shownCommand(owner.method==="npm"?"npm":owner.binary,args,remote?"linux":this.platform)+(owner.env?.CODEX_HOME?` (with CODEX_HOME set to ${owner.env.CODEX_HOME})`:"");
+    const command=shownCommand(owner.method==="npm"?"npm":owner.binary,args,remote?"linux":this.platform)+homeNote(owner.env);
     return {...advisory,canUpdate:true,command};
   }
   #openCodeCatalogs=new Map();
