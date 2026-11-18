@@ -98,7 +98,7 @@ test("a ui-state.json that cannot be read or understood is never written over",a
       assert.equal(await readFile(file,"utf8"),broken,"the file is as it was: "+broken);
     }
     // Mended by hand, it is read again at the next start, and saves go on.
-    const kept=JSON.stringify({version:2,projects:[{id:"p1",path:"/repo",name:"Repo"}],settings:{}});await writeFile(file,"﻿"+kept);
+    const kept=JSON.stringify({version:2,projects:[{id:"p1",path:"/repo",name:"Repo"}],settings:{}});await writeFile(file,"\uFEFF"+kept);
     const state=new TrebellStateStore(env);assert.equal(state.unreadable,undefined);assert.equal(state.projects()[0].name,"Repo");
     state.updateSettings({autoSettleMergedThreads:true});assert.equal(JSON.parse(await readFile(file,"utf8")).settings.autoSettleMergedThreads,true);
     // A save whose rename fails (a folder took the file's place) fails, and leaves no temporary file.

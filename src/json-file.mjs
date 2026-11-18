@@ -9,8 +9,9 @@ export function readJsonObjectFile(path){
   try{text=readFileSync(path,"utf8")}
   catch(error){return error?.code==="ENOENT"?{missing:true,value:{}}:{unreadable:String(error?.message||error),value:{}}}
   let value;
-  // A byte order mark, which some editors write at the start, is not part of the JSON.
-  try{value=JSON.parse(text.replace(/^﻿/,""))}catch(error){return {unreadable:String(error?.message||error),value:{}}}
+  // A byte order mark, which some editors write at the start, is not part of the JSON. The parser's own words are not kept as the
+  // reason: they quote the text around the fault, which in a key file is part of a key.
+  try{value=JSON.parse(text.replace(/^\uFEFF/,""))}catch{return {unreadable:"it is not valid JSON",value:{}}}
   return value&&typeof value==="object"&&!Array.isArray(value)?{found:true,value}:{unreadable:"it holds no JSON object",value:{}};
 }
 

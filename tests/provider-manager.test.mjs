@@ -92,11 +92,12 @@ test("OpenAI judge without a usable WebSocket safely sends full HTTP input witho
 test("an unreadable provider-secrets.json is never written over, and a key save says why",async()=>{
   const root=mkdtempSync(join(tmpdir(),"trebell-provider-unreadable-")),file=join(root,"provider-secrets.json");
   try{
-    for(const broken of ['{"openai":"sk-saved-one","anthropic":',"[]"]){
+    // The last one's fault is inside a key, which the parser's own words would quote: the reason never shows it.
+    for(const broken of ['{"openai":"sk-saved-one","anthropic":',"[]",'{"openai":sk-saved-two-Ab1}']){
       writeFileSync(file,broken,"utf8");const requests=[];
       const manager=new ProviderManager({env:{TREBELL_HOME:root},fetchFn:async url=>{requests.push(String(url));return new Response("{}")}});
       assert.equal(manager.hasKey("openai"),false,broken);
-      assert.throws(()=>manager.setKey("agentrouter","ar-new-key"),error=>error.code==="PROVIDER_KEYS_UNREADABLE"&&error.message.includes(file)&&/saves no key over them/.test(error.message),broken);
+      assert.throws(()=>manager.setKey("agentrouter","ar-new-key"),error=>error.code==="PROVIDER_KEYS_UNREADABLE"&&error.message.includes(file)&&/saves no key over them/.test(error.message)&&!/sk-saved/.test(error.message),broken);
       await assert.rejects(()=>manager.checkKey("agentrouter","ar-new-key"),{code:"PROVIDER_KEYS_UNREADABLE"});
       assert.deepEqual(requests,[],"no key is checked with the provider");assert.equal(manager.hasKey("agentrouter"),false,"nor used");
       assert.equal(readFileSync(file,"utf8"),broken,"the file is as it was");
