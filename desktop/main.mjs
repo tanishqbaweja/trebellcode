@@ -15,6 +15,7 @@ import { listEditors, startEditor } from "./editor-discovery.mjs";
 import { createUpdaterController } from "./updater-controller.mjs";
 import { decodePowerShellJsonBase64, decodePowerShellStderr } from "./powershell-output.mjs";
 import { externalUrl, isAppUrl } from "./navigation-policy.mjs";
+import { clearGpuCachesOnElectronChange } from "./gpu-caches.mjs";
 
 const require=createRequire(import.meta.url);
 const { autoUpdater }=require("electron-updater");
@@ -927,6 +928,9 @@ const lock=app.requestSingleInstanceLock();
 if(!lock){
   app.quit();
 }else{
+  // The GPU caches an earlier Electron left in the profile go now, before the app is ready (gpu-caches.mjs says why), and only in
+  // the instance that keeps the profile: a second launch quits for the running app, whose Chromium has them open.
+  try{clearGpuCachesOnElectronChange({userData:app.getPath("userData"),electronVersion:process.versions.electron})}catch(error){console.warn("Trebell Code could not find its profile folder to check its GPU caches:",error?.message||error)}
   // A slow IPv4 connect where IPv6 does not route gets a second, not 250 ms, here as in the GUI server (connect-attempt-timeout.mjs).
   extendConnectAttemptTimeout();
   // Opened from the Dock, Finder or a launcher, the app has launchd's or the session's bare PATH: the login shell's is read while
