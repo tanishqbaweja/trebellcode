@@ -159,7 +159,7 @@ test("Muse Code's status check: not found, a failed --version (no host, nothing 
   try{
     const status=await unfinished.manager.probe("muse",{fresh:true});
     assert.deepEqual([status.available,status.installed,status.version],[false,true,null]);
-    assert.equal(status.message,"Muse Code has not finished installing: its launcher has not fetched Muse Code yet. Run `muse --version` once in a terminal to finish the install, then press Refresh.");
+    assert.equal(status.message,"Meta's launcher has not fetched Muse Code yet: run `muse --version` once in a terminal to finish the install, then press Refresh.");
     assert.equal((await hosts(unfinished.log)).length,0,"no host starts");
   }finally{await unfinished.close()}
   const signedOut=await museFixture("trebell-muse-signed-out-",{models:false});

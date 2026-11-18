@@ -1589,7 +1589,7 @@ export class AgentRuntimeManager{
       // Meta's launcher fetches Muse Code itself on its first run. With its updates off, as Trebell runs it (childEnv's
       // MUSE_NO_AUTO_UPDATE), a launcher that never did (an install whose first run did not finish, or a launcher a package manager
       // replaced) says only that its installed binary is missing: run once in a terminal, with its updates on, it finishes the install.
-      if(MUSE_UNFINISHED_INSTALL.test(said))return answer({available:false,installed:true,version:null,message:"Muse Code has not finished installing: its launcher has not fetched Muse Code yet. Run `muse --version` once in a terminal to finish the install, then press Refresh."});
+      if(MUSE_UNFINISHED_INSTALL.test(said))return answer({available:false,installed:true,version:null,message:"Meta's launcher has not fetched Muse Code yet: run `muse --version` once in a terminal to finish the install, then press Refresh."});
       // What Muse printed stays out of the answer, which Settings shows.
       return answer({available:false,installed:true,version:parseMuseVersion(said),message:checked.error==="probe timed out"?"Muse Code did not answer `muse --version` in time. Press Refresh to check it again.":`Muse Code is installed, but \`muse --version\` failed${Number.isInteger(checked.code)?` with exit code ${checked.code}`:""}. Check its executable path, or install Muse Code again.`});
     }
