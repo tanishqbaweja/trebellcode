@@ -468,9 +468,9 @@ async function defaultBaseBranch(cwd){
 }
 
 // Forgejo and Gitea. Trebell calls the server's REST API under /api/v1 (each server documents it on its own Swagger page) through
-// `tea api` with one of tea's logins: tea sends each request with its own sign-in, which Trebell never reads. fj (forgejo-cli) keeps
-// its sign-in to itself as well: Trebell never reads the token fj saves, and fj has no command that sends a request of Trebell's
-// own, so fj alone does not take Trebell to the server. An operation finds its tea login once (forgejoLink) and sends each of its
+// `tea api` with one of tea's logins: tea sends each request with its own sign-in, which Trebell never reads. Trebell never reads
+// the token fj (forgejo-cli) saves either; fj has commands of its own for a few of these actions but none that sends a request
+// Trebell makes, so Trebell does not go through fj. An operation finds its tea login once (forgejoLink) and sends each of its
 // requests that way (forgejoSend); openForgejo gives the two together.
 // Only literals and functions at the top level: the Native runner bundles this module and never reaches a Forgejo or Gitea server,
 // so esbuild leaves all of this out of its bundle.
