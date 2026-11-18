@@ -1,6 +1,10 @@
 import { TREBELL_USER_AGENT } from "./version.mjs";
 import { WebSocket, WebSocketServer } from "ws";
 
+// How long a routed app-server (a thread's) has to open its connection and to answer its initialize.
+const ROUTED_WAIT_MS=12_000;
+export const UNANSWERED_APP_SERVER=`The Codex app-server for this thread did not answer within ${ROUTED_WAIT_MS/1000} seconds, so Trebell stopped it. Try again: Trebell starts a new one.`;
+
 export async function probeCodexReady(port, fetchImpl = fetch) {
   try {
     const response = await fetchImpl(`http://127.0.0.1:${port}/readyz`, {
@@ -46,6 +50,9 @@ export function attachCodexRelay(httpServer, {
   // (url, {key, url}) => the token the app-server at that address takes (codex --ws-auth), sent as Authorization: Bearer <token> when
   // the relay connects to it, or null for one that takes none. The route names the pool entry the connection is for (its key).
   upstreamToken = () => null,
+  // ({key, url}) => void: a routed app-server (a thread's) whose connection never opened, or that never answered its initialize, in
+  // time is hung. The relay drops its connection, and the server stops using it, so the next request starts a fresh one.
+  retireTarget = () => {},
   path = "/api/codex/ws",
   enabled = () => true,
   authorize = () => true,
@@ -123,7 +130,7 @@ export function attachCodexRelay(httpServer, {
         if(!context.initializeParams||record.initialized)return;
         const id=`trebell-relay-init-${record.key}-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
         const result=new Promise((resolve,reject)=>{
-          const timer=setTimeout(()=>{record.internalPending.delete(id);reject(new Error("Timed out initializing routed Codex app-server"))},12000);
+          const timer=setTimeout(()=>{record.internalPending.delete(id);reject(new Error(UNANSWERED_APP_SERVER))},ROUTED_WAIT_MS);
           record.internalPending.set(id,{resolve,reject,timer});
         });
         record.socket.send(JSON.stringify({id,method:"initialize",params:context.initializeParams}));
@@ -131,19 +138,33 @@ export function attachCodexRelay(httpServer, {
         if(context.initialized)record.socket.send(JSON.stringify({method:"initialized",params:{}}));
         record.initialized=true;
       };
+      // A routed app-server whose connection never opened, or that never answered its initialize, is hung. It stayed in use: the
+      // connection was kept uninitialized, and the process stayed in the server's pool while it lived, so its thread failed at every
+      // request until Trebell restarted. The connection goes now and the server retires the app-server (retireTarget): the next request
+      // for its thread starts a fresh one.
+      const retire=record=>{
+        if(context.upstreams.get(record.key)===record)context.upstreams.delete(record.key);
+        log(`Codex app-server ${record.key} did not answer; Trebell stopped it`);
+        // The browser's requests already sent on that connection get their answer: none will come from it.
+        for(const id of record.forwardedRequests.keys())sendBrowser({id,error:{code:-32000,message:UNANSWERED_APP_SERVER}});
+        record.forwardedRequests.clear();
+        try{retireTarget({key:record.key,url:record.url})}catch(error){log("Codex retire hook failed: "+error.message)}
+        try{record.socket.terminate()}catch{}
+      };
+      const routed=record=>context.primaryKey!==null&&record.key!==context.primaryKey;
       const ensureUpstream=async route=>{
         if(!route?.url)throw new Error("Codex app-server target URL is unavailable");
         let record=context.upstreams.get(route.key);
         if(record&&record.url!==route.url){
           try{record.socket.terminate()}catch{}context.upstreams.delete(route.key);record=null;
         }
-        if(record){await record.ready;return record}
+        if(record){await record.usable;return record}
         const token=upstreamToken(route.url,route);
         const upstream=new WebSocket(route.url,{headers:{"User-Agent":TREBELL_USER_AGENT,"x-trebell-client":TREBELL_USER_AGENT,...(token?{Authorization:`Bearer ${token}`}:{})}});
         record={key:route.key,url:route.url,socket:upstream,internalPending:new Map(),forwardedRequests:new Map(),autoHandledRequests:new Set(),initialized:false,ready:null};
         context.upstreams.set(route.key,record);
         record.ready=new Promise((resolve,reject)=>{
-          const timer=setTimeout(()=>reject(new Error("Timed out connecting to routed Codex app-server")),12000);
+          const timer=setTimeout(()=>reject(new Error(UNANSWERED_APP_SERVER)),ROUTED_WAIT_MS);
           upstream.once("open",()=>{clearTimeout(timer);record.opened=true;resolve()});
           upstream.once("error",error=>{clearTimeout(timer);reject(error)});
         });
@@ -198,7 +219,8 @@ export function attachCodexRelay(httpServer, {
           sendBrowser(message);
         });
         upstream.on("close",(code,reason)=>{
-          context.upstreams.delete(record.key);
+          // A connection that replaced this one (retire, or a target that moved) keeps its place.
+          if(context.upstreams.get(record.key)===record)context.upstreams.delete(record.key);
           for(const id of record.forwardedRequests.keys())context.inProgress.delete(id);
           for(const pending of record.internalPending.values()){clearTimeout(pending.timer);pending.reject(new Error("Codex app-server disconnected"))}
           record.internalPending.clear();
@@ -212,8 +234,18 @@ export function attachCodexRelay(httpServer, {
           if((record.key===context.primaryKey||record.opened&&targetLive(record))&&!context.closed)closeClient(sendable?code:1011,String(reason||"codex disconnected"));
         });
         upstream.on("error",error=>{log(`codex websocket error (${record.key}): ${error.message}`)});
-        await record.ready;
-        if(context.primaryKey!==null&&record.key!==context.primaryKey)await initializeSecondary(record);
+        // usable: the connection opened and, routed, initialized; a request that comes meanwhile waits for both.
+        record.usable=(async()=>{
+          try{
+            await record.ready;
+            if(routed(record))await initializeSecondary(record);
+          }catch(error){
+            if(routed(record))retire(record);
+            throw error;
+          }
+        })();
+        record.usable.catch(()=>{});
+        await record.usable;
         return record;
       };
       const requestUpstream=async(method,params={},options={})=>{
@@ -270,7 +302,7 @@ export function attachCodexRelay(httpServer, {
         }
         if(message?.method==="initialized"){
           context.initialized=true;record.initialized=true;
-          for(const other of context.upstreams.values())if(other!==record&&!other.initialized)await initializeSecondary(other);
+          for(const other of [...context.upstreams.values()])if(other!==record&&!other.initialized)await initializeSecondary(other).catch(()=>retire(other));
         }
         if(message?.method&&Object.prototype.hasOwnProperty.call(message,"id"))record.forwardedRequests.set(message.id,{method:message.method,params:forwardedMessage?.params||{}});
         record.socket.send(forwardedRaw,{binary:false});

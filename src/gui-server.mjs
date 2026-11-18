@@ -1221,6 +1221,15 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(appServer.idle&&(mock||agentRuntimes.activeRuntime()==="codex"))await catalogUnlessHeld(catalogAppServer());
     return stopped;
   }
+  // A thread's app-server the relay found hung (its connection never opened, or it never answered its initialize: codex-relay
+  // retireTarget) leaves the pool and stops. It stayed there while its process lived and answered /readyz, so every request for its
+  // threads went to it and failed until Trebell restarted; the next one starts a fresh app-server. The catalog's has its own restart.
+  function retireCodexAppServer({key,url}){
+    const server=codexAppServers.get(key);if(!server||server.targetUrl!==url||server===appServer)return;
+    codexAppServers.delete(key);
+    for(const [threadId,threadKey] of [...codexThreadServerKeys])if(threadKey===key){codexThreadServerKeys.delete(threadId);codexSessionApprovals.end(threadId);noteCodexTurnEnded(threadId)}
+    void stopAppServer(server).catch(()=>{});
+  }
   async function releaseCodexThreadServer(threadId){
     const id=String(threadId||"").trim();if(!id)return;
     if(codexThreadReleases.has(id))return codexThreadReleases.get(id);
@@ -3630,6 +3639,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     // The token of the app-server Trebell started for the connection's route (startAppServer, here or on a WSL or SSH host;
     // codexUpstreamToken): its pool entry, or the catalog app-server for the base route. A mock server's stand-in has none.
     upstreamToken:(url,route)=>codexUpstreamToken(codexAppServers,{key:route?.key,url},appServer),
+    retireTarget:route=>retireCodexAppServer(route),
     transformClientMessage:message=>transformCodexClientMessage(message),
     handleServerRequest:async message=>resolveCodexServerRequest(message),
     // A card whose "Allow session" allows its kind for the rest of the thread's session says which (trebellSessionScope, command or

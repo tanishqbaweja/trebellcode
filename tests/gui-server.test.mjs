@@ -989,6 +989,46 @@ test("a thread's own Codex app-server that dies and cannot start again is launch
   }
 });
 
+// The stand-in above, as Codex is about initialize: a connection must be initialized before anything else, which is refused "Not
+// initialized". While the file "silent" exists beside its record, initialize goes unanswered, as an app-server that hangs leaves it.
+const FAKE_CODEX_SILENT_APP_SERVER=FAKE_CODEX_WS_APP_SERVER
+  .replace('import { appendFileSync } from "node:fs";',String.raw`import { appendFileSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";`)
+  .replace("const message=JSON.parse(String(raw));if(message.id==null||!message.method)return;",String.raw`const message=JSON.parse(String(raw));if(message.id==null||!message.method)return;
+  if(message.method==="initialize"){if(existsSync(join(dirname(record),"silent")))return;ws.initialized=true}
+  else if(!ws.initialized){ws.send(JSON.stringify({id:message.id,error:{code:-32002,message:"Not initialized"}}));return}`);
+
+// A thread's own app-server that passes its /readyz check but never answers initialize stayed in use: the relay kept its connection
+// uninitialized and the process stayed in the pool while it lived, so the thread failed at every request until Trebell restarted. The
+// request that finds it so is told why, the app-server stops, and the thread's next request runs on a fresh one.
+test("a thread's own Codex app-server that never answers initialize is stopped, and the thread's next request starts a fresh one",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env,starts}=await fakeCodexHome("trebell-codex-thread-silent-",{script:FAKE_CODEX_SILENT_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null,socket=null;
+  const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env});
+    socket=await codexSocket(gui);await socket.connect();
+    await writeFile(join(home,"silent"),"1");
+    const refused=await socket.ask("thread/resume",{threadId:"thread-silent"});
+    assert.match(String(refused.error?.message),/^The Codex app-server for this thread did not answer within 12 seconds, so Trebell stopped it\. Try again/,"the request is told why: "+JSON.stringify(refused));
+    const [,silent]=await starts();assert.ok(silent,"the thread had an app-server of its own");
+    assert.ok(await waitFor(()=>!alive(silent.pid),UNDER_LOAD_MS),"the app-server that did not answer is stopped");
+    await rm(join(home,"silent"),{force:true});
+    const resumed=await socket.ask("thread/resume",{threadId:"thread-silent"});
+    assert.ok(!resumed.error,"the thread's next request reaches a fresh app-server: "+JSON.stringify(resumed.error));
+    const started=await socket.ask("turn/start",{threadId:"thread-silent",input:[{type:"text",text:"one"}]});
+    assert.ok(!started.error,"and its turn starts there: "+JSON.stringify(started.error));
+    assert.equal((await starts()).length,3,"the catalog's, the silent one and the fresh one");
+    assert.equal(socket.closed(),null,"the app's socket stays open through it");
+  }finally{
+    try{socket?.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
 test("linking a URL that is not a pull request is refused plainly",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-not-a-pr-"));
   const env={...process.env,TREBELL_HOME:home,TREBELL_HISTORY_DISABLE_CLAUDE:"1",OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",GEMINI_API_KEY:"",GOOGLE_API_KEY:""};
