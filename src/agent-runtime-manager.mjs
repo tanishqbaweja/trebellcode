@@ -833,11 +833,17 @@ export class AgentRuntimeManager{
       root,
     };
   }
+  // What a status read of a harness on this machine runs with (its checks, its account and model reads): env with mise offline
+  // (MISE_OFFLINE), so a mise shim of a harness mise has not installed fails the read instead of downloading and installing it, at
+  // each Settings poll and refresh, and leaving a partial download behind when the read runs out of time. A profile's own
+  // MISE_OFFLINE wins. Sessions, Git text, installs and the sign-in terminal keep childEnv, where mise installs as the person's
+  // shell would.
+  #statusEnv(env){return Object.keys(env).some(name=>name.toUpperCase()==="MISE_OFFLINE")?env:{...env,MISE_OFFLINE:"1"}}
   // What the harness's own short commands on this machine run with (its version and sign-in checks, its model listing, runCli):
-  // its child environment, with Grok's updater off for that one process, so a Settings poll neither opens
+  // its status environment (#statusEnv), with Grok's updater off for that one process, so a Settings poll neither opens
   // npm's console windows on Windows nor replaces the Grok binary underneath. Sessions, Git text and the sign-in terminal keep
   // childEnv, and a host's commands run with the host's own variables.
-  #probeEnv(instance){const env=this.childEnv(instance);return instance?.kind==="grok"?{...env,GROK_DISABLE_AUTOUPDATER:"1"}:env}
+  #probeEnv(instance){const env=this.#statusEnv(this.childEnv(instance));return instance?.kind==="grok"?{...env,GROK_DISABLE_AUTOUPDATER:"1"}:env}
   async #run(instance,args,{timeoutMs=6000,cwd=null,environmentId=undefined}={}){
     const profile=this.activeEnvironment(environmentId);
     if(profile&&profile.type!=="local"&&this.environments){
@@ -851,7 +857,7 @@ export class AgentRuntimeManager{
   #codexAccounts=new Map();
   async #codexAccount(instance,environmentId=undefined){
     const profile=this.activeEnvironment(environmentId),spawner=this.processSpawner(instance,environmentId);
-    const command=this.executable(instance,{environmentId}),env=spawner?null:this.childEnv(instance);
+    const command=this.executable(instance,{environmentId}),env=spawner?null:this.#statusEnv(this.childEnv(instance));
     // The answer is about the home it was read in: the profile's CODEX_HOME here, its home setup on a remote host.
     const key=[profile?.id||"local",instance.id,command,spawner?remoteRuntimeSetup(instance):env?.CODEX_HOME||""].join("|"),cached=this.#codexAccounts.get(key);
     if(cached?.pending)return await cached.pending;
@@ -1187,7 +1193,7 @@ export class AgentRuntimeManager{
     if(cached?.pending){if(read)read.entry=cached;return await cached.pending}
     if(cached&&this.now()-cached.at<(cached.complete?reuseMs:incompleteMs))return cached.value;
     let isUp=()=>{};const entry={pending:null,starting:false,up:new Promise(resolve=>{isUp=resolve})};if(read)read.entry=entry;
-    const pending=entry.pending=Promise.resolve().then(()=>this.openCodeCatalogReader({version,command,cwd:process.cwd(),env:this.childEnv(instance,{version}),serverUrl:instance.serverUrl||null,
+    const pending=entry.pending=Promise.resolve().then(()=>this.openCodeCatalogReader({version,command,cwd:process.cwd(),env:this.#statusEnv(this.childEnv(instance,{version})),serverUrl:instance.serverUrl||null,
       onServerStart:start=>{entry.starting=true;Promise.resolve(start).then(isUp,()=>{})}}));
     this.#openCodeCatalogs.set(key,entry);
     try{
@@ -1532,7 +1538,7 @@ export class AgentRuntimeManager{
     if(current?.pending)return await current.pending;
     if(current&&!current.error)return current.value;
     if(current&&this.now()-current.at<PROBE_REUSE_MS)throw current.error;
-    const pending=readMuseModelCatalog({command,env:this.childEnv(instance),authMethod:this.authMethod(instance),cwd:process.cwd()}),entry={key,pending,value:cached?.value||null};
+    const pending=readMuseModelCatalog({command,env:this.#statusEnv(this.childEnv(instance)),authMethod:this.authMethod(instance),cwd:process.cwd()}),entry={key,pending,value:cached?.value||null};
     this.#museCatalogs.set(instance.id,entry);
     try{
       const value=await pending;
@@ -1690,7 +1696,7 @@ export class AgentRuntimeManager{
   // shared for five minutes.
   claudeCapabilities(instance,{environmentId=undefined,cwd=null,withPlanUsage=true,fresh=false,maxAgeMs=undefined}={}){
     const profile=this.activeEnvironment(environmentId),spawnProcess=this.processSpawner(instance,environmentId);
-    return this.claudeCapabilitiesCache.load({command:this.executable(instance,{environmentId}),cwd,env:this.childEnv(instance),spawnProcess,scope:spawnProcess?String(profile?.id||""):"",withPlanUsage},{fresh,maxAgeMs});
+    return this.claudeCapabilitiesCache.load({command:this.executable(instance,{environmentId}),cwd,env:this.#statusEnv(this.childEnv(instance)),spawnProcess,scope:spawnProcess?String(profile?.id||""):"",withPlanUsage},{fresh,maxAgeMs});
   }
   // The probes kept for this profile where it runs (every folder's) go, so the next read asks Claude Code again.
   dropClaudeCapabilities(instance,{environmentId=undefined}={}){

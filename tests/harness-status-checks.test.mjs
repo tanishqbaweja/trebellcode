@@ -512,3 +512,31 @@ test("a Grok Build whose sign-in could not be read says so, by the name Settings
     assert.deepEqual([status.authenticated,status.message],[null,"Grok Build is installed, but Trebell could not tell whether it is signed in."],String(answer));
   }
 });
+
+// A mise shim of a harness mise has not installed yet downloads and installs it when it runs, unless mise is offline: a status read
+// (Settings' polls and refreshes, a chat start's check) runs with MISE_OFFLINE, so it never starts that download, and a read that ran
+// out of time leaves no partial one behind. A profile's own MISE_OFFLINE wins, and sessions keep the profile's environment, where mise
+// installs as the person's shell would.
+test("every harness's status reads run with mise offline, a profile's own MISE_OFFLINE wins, and its sessions keep their environment",async t=>{
+  const claude=await localHarness(t,"claude",args=>answered(args[0]==="auth"?JSON.stringify({loggedIn:true}):"2.1.310 (Claude Code)\n"));
+  await claude.manager.probe("claude");
+  assert.deepEqual(claude.calls.map(call=>[call.args,call.env.MISE_OFFLINE]),[["--version","1"],["auth status","1"]]);
+  assert.equal(claude.manager.childEnv(claude.instance).MISE_OFFLINE,undefined,"what sessions, Git text and the sign-in terminal run with");
+  const grok=await localHarness(t,"grok",args=>answered(args[0]==="models"?GROK_MODELS_SIGNED_IN:"grok 1.0.41\n"));
+  await grok.manager.probe("grok");
+  assert.deepEqual(grok.calls.map(call=>[call.args,call.env.MISE_OFFLINE,call.env.GROK_DISABLE_AUTOUPDATER]),[["--version","1","1"],["models","1","1"]]);
+  const own=await localHarness(t,"claude",args=>answered(args[0]==="auth"?JSON.stringify({loggedIn:true}):"2.1.310 (Claude Code)\n"),{instance:{environment:{MISE_OFFLINE:"0"}}});
+  await own.manager.probe("claude");
+  assert.deepEqual(own.calls.map(call=>call.env.MISE_OFFLINE),["0","0"],"the profile's own value");
+  // OpenCode's catalog read starts an `opencode serve` of its own, and Claude Code's capability read a Claude Code: both read offline.
+  const opencode=await localHarness(t,"opencode",args=>answered(args[0]==="--version"?"1.14.30\n":""));
+  const reads=[];
+  opencode.manager.openCodeCatalogReader=async options=>{reads.push(options.env.MISE_OFFLINE);return {models:["anthropic/model"],metadata:[{id:"anthropic/model",name:"Model",provider:"opencode",agent:"OpenCode"}],preferred:"anthropic/model",connectedProviders:["anthropic"],inventory:{commands:[],skills:[],agents:[{name:"build"}]},source:"live-connected"}};
+  await opencode.manager.probe("opencode",{fresh:true,refresh:true});
+  assert.deepEqual([opencode.calls[0].env.MISE_OFFLINE,reads],["1",["1"]]);
+  const capabilityReads=[],home=await tempHome(t,"claude-capabilities");
+  const manager=new AgentRuntimeManager({state:memoryState({agentRuntime:"claude",agentRuntimeInstances:[{id:"claude-default",kind:"claude",binaryPath:join(home,"claude"),environment:{}}]}),platform:"linux",env:{PATH:"/usr/bin",HOME:home,TREBELL_HOME:join(home,"trebell")},
+    runFn:async(_command,args)=>answered(args[0]==="auth"?JSON.stringify({loggedIn:true}):"2.1.310 (Claude Code)\n"),claudeCapabilitiesCache:{load:async input=>{capabilityReads.push(input.env.MISE_OFFLINE);return {models:[],commands:[],account:null}},drop:()=>{}}});
+  await manager.models("claude").catch(()=>null);
+  assert.deepEqual(capabilityReads,["1"]);
+});
