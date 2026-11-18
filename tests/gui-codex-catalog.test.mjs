@@ -10,6 +10,7 @@ import { WebSocket } from "ws";
 import { createGuiServer, offlineE2eFetch } from "../src/gui-server.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { EnvironmentManager } from "../src/environment-manager.mjs";
+import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 
 const require=createRequire(import.meta.url);
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -99,6 +100,27 @@ test("with Codex active the server listens before the catalog app-server is read
     ws.close();ws=null;await gui.close();gui=null;
     assert.ok(await waitFor(()=>!alive(starts[0]),5000),"close stops the catalog app-server");
   }finally{ws?.close();await gui?.close();await fixture.cleanup()}
+});
+
+// The server starts a Codex app-server through the runtime manager's start gate (harnessStart), as chats' sessions and Git text start
+// their harnesses: while an install or update of Codex runs, the gate holds the start, and no Codex process starts until it opens. The
+// gate is held here as an install on its way holds it.
+test("a Codex app-server starts only once the start gate lets Codex start, as it does after an install or update of Codex",{timeout:60000},async()=>{
+  const fixture=await codexFixture("trebell-codex-catalog-gate-",{runtime:"native"});let gui=null,ws=null;
+  const original=AgentRuntimeManager.prototype.harnessStart,asked=[];let open=null;const gate=new Promise(resolve=>{open=resolve});
+  AgentRuntimeManager.prototype.harnessStart=async function(kind,options){asked.push(kind);if(kind==="codex")await gate;return original.call(this,kind,options)};
+  try{
+    gui=await fixture.start();
+    ws=await codexSocket(gui);
+    let answered=null;const initialized=ws.rpc("initialize",{clientInfo:{name:"catalog-test",version:"1"}}).then(result=>{answered=result;return result});
+    assert.ok(await waitFor(()=>asked.includes("codex")),"the catalog app-server's start asks the gate");
+    // A fake Codex logs its start well within this, the time the first test's catalog takes to answer.
+    await sleep(1500);
+    assert.deepEqual([await fixture.starts(),answered],[[],null],"no Codex app-server started while the gate held its start");
+    open();
+    assert.equal((await initialized).userAgent,"fake-codex");
+    assert.equal((await fixture.starts()).length,1,"it started once the gate opened");
+  }finally{AgentRuntimeManager.prototype.harnessStart=original;ws?.close();await gui?.close();await fixture.cleanup()}
 });
 
 test("closing the server while the catalog app-server boots stops it without waiting the boot out",{timeout:60000},async()=>{
