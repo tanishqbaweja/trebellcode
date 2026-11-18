@@ -113,6 +113,9 @@ const unfinishedInstall=(kind,result)=>{
 const npmPackageFor=(kind,version)=>kind==="opencode"&&parsedSemver(version)?.major===2?"@opencode/cli":kind==="grok"?"@xai-official/grok":INSTALLABLE_PACKAGES[kind]||null;
 // Two releases of a harness in order: Muse Code's by its own versions (X.Y.Z-R<revision>), every other's by X.Y.Z.
 const releaseOrder=(kind,a,b)=>kind==="muse"?museVersionOrder(a,b):compareSemver(parsedSemver(a),parsedSemver(b));
+// What Meta's launcher says, with its updates off, when it has not fetched Muse Code yet ("muse: installed binary is missing; rerun
+// the installer").
+const MUSE_UNFINISHED_INSTALL=/\binstalled binary is missing\b/i;
 // Muse Code runs where Trebell runs; a WSL or SSH environment has no Muse Code of Trebell's.
 const MUSE_LOCAL_ONLY="Muse Code runs only on this machine in Trebell Code. Switch to the local environment to use it.";
 // What a harness's usage card says on its API key: which key it runs on, and that a key has no plan limits (its provider bills each
@@ -1510,6 +1513,10 @@ export class AgentRuntimeManager{
     const checked=await this.#versionCheck(instance,{environmentId,refresh}),said=(checked.stdout||"")+"\n"+(checked.stderr||"");
     if(!checked.ok){
       if(/ENOENT|not recognized as an internal or external command|command not found/i.test(String(checked.error||checked.stderr||"")))return answer({available:false,installed:false,version:null,message:museNotFound(museInstallCommand(this.platform))});
+      // Meta's launcher fetches Muse Code itself on its first run. With its updates off, as Trebell runs it (childEnv's
+      // MUSE_NO_AUTO_UPDATE), a launcher that never did (an install whose first run did not finish, or a launcher a package manager
+      // replaced) says only that its installed binary is missing: run once in a terminal, with its updates on, it finishes the install.
+      if(MUSE_UNFINISHED_INSTALL.test(said))return answer({available:false,installed:true,version:null,message:"Muse Code has not finished installing: its launcher has not fetched Muse Code yet. Run `muse --version` once in a terminal to finish the install, then press Refresh."});
       // What Muse printed stays out of the answer, which Settings shows.
       return answer({available:false,installed:true,version:parseMuseVersion(said),message:checked.error==="probe timed out"?"Muse Code did not answer `muse --version` in time. Press Refresh to check it again.":`Muse Code is installed, but \`muse --version\` failed${Number.isInteger(checked.code)?` with exit code ${checked.code}`:""}. Check its executable path, or install Muse Code again.`});
     }

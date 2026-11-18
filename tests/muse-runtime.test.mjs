@@ -153,6 +153,15 @@ test("Muse Code's status check: not found, a failed --version (no host, nothing 
     assert.doesNotMatch(JSON.stringify(failed),/abc123secret/,"what Muse printed stays out of the answer");
     assert.equal((await hosts(fixture.log)).length,0,"a failed version check starts no host");
   }finally{await fixture.close()}
+  // Meta's launcher with its updates off, before it ever fetched Muse Code: the install is not finished, and one run of
+  // `muse --version` in a terminal, with its updates on, finishes it.
+  const unfinished=await museFixture("trebell-muse-unfinished-",{environment:{MUSE_FAKE_VERSION:"muse: installed binary is missing; rerun the installer",MUSE_FAKE_VERSION_EXIT:"1"}});
+  try{
+    const status=await unfinished.manager.probe("muse",{fresh:true});
+    assert.deepEqual([status.available,status.installed,status.version],[false,true,null]);
+    assert.equal(status.message,"Muse Code has not finished installing: its launcher has not fetched Muse Code yet. Run `muse --version` once in a terminal to finish the install, then press Refresh.");
+    assert.equal((await hosts(unfinished.log)).length,0,"no host starts");
+  }finally{await unfinished.close()}
   const signedOut=await museFixture("trebell-muse-signed-out-",{models:false});
   try{
     const empty=await signedOut.manager.probe("muse",{fresh:true});
