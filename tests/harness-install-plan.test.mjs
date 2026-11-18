@@ -19,7 +19,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
-import { CLAUDE_RELEASE_CHANNEL, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmRecordedVersion, shownCommand, updaterChannelRelease } from "../src/harness-install-plan.mjs";
+import { CLAUDE_RELEASE_CHANNEL, CLAUDE_RELEASE_CHANNELS, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmRecordedVersion, shownCommand, updaterChannelRelease } from "../src/harness-install-plan.mjs";
 
 // The npm package each harness ships as.
 const NPM_PACKAGE={claude:"@anthropic-ai/claude-code",codex:"@openai/codex",grok:"@xai-official/grok",opencode:"opencode-ai"};
@@ -211,9 +211,10 @@ async function tempRoot(t,name){
   return root;
 }
 // A machine of the test's own under root: its home, %APPDATA% and %LOCALAPPDATA%, a PATH of path, a stand-in npm registry naming
-// latest[package] and stand-in release channels naming channels.codex and channels.claude (what `codex update` and `claude update`
-// install), and answer(command,args,options) giving every launch's answer (calls lists them). Every harness not answered for is not
-// there.
+// latest[package], stand-in release channels naming channels.codex, channels.claude and channels.claudeStable (what `codex update` and
+// `claude update` on its latest and on its stable channel install), a folder of its own for the settings an administrator manages for
+// Claude Code (Program Files\ClaudeCode under root), and answer(command,args,options) giving every launch's answer (calls lists them).
+// Every harness not answered for is not there.
 function machine(root,{instances=[],answer,latest={},channels={},path="",extraEnv={},fetchImpl:registry=null}){
   const env={USERPROFILE:join(root,"home"),HOME:join(root,"home"),APPDATA:join(root,"AppData","Roaming"),LOCALAPPDATA:join(root,"AppData","Local"),ProgramFiles:join(root,"Program Files"),PATH:path,PATHEXT:".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC",SystemRoot:process.env.SystemRoot,COMSPEC:process.env.COMSPEC,TEMP:root,TMP:root,TREBELL_HOME:join(root,"trebell"),CODEX_HOME:join(root,"home",".codex"),...extraEnv};
   const calls=[],fetched=[],settings={agentRuntime:"native",agentRuntimeInstanceId:"native-default",agentRuntimeInstances:instances};
@@ -223,12 +224,14 @@ function machine(root,{instances=[],answer,latest={},channels={},path="",extraEn
     fetched.push(String(url));
     if(String(url)===CODEX_RELEASE_CHANNEL)return channels.codex?Response.json({tag_name:"rust-v"+channels.codex,assets:[]}):new Response("{}",{status:404});
     if(String(url)===CLAUDE_RELEASE_CHANNEL)return channels.claude?new Response(channels.claude+"\n",{status:200,headers:{"content-type":"text/plain"}}):new Response("",{status:404});
+    if(String(url)===CLAUDE_RELEASE_CHANNELS.stable)return channels.claudeStable?new Response(channels.claudeStable+"\n",{status:200,headers:{"content-type":"text/plain"}}):new Response("",{status:404});
     const name=decodeURIComponent(String(url).split("/").slice(3,-1).join("/"));
     return name in latest?new Response(JSON.stringify({name,version:latest[name]}),{status:200,headers:{"content-type":"application/json"}}):new Response("{}",{status:404});
   };
-  return {manager:new AgentRuntimeManager({state,env,platform:"win32",runFn,fetchImpl:registry||fetchImpl}),calls,fetched,env,latest,channels};
+  return {manager:new AgentRuntimeManager({state,env,platform:"win32",runFn,fetchImpl:registry||fetchImpl,claudeManagedFolder:join(root,"Program Files","ClaudeCode")}),calls,fetched,env,latest,channels};
 }
 const statusOf=(list,kind)=>list.statuses.find(item=>item.kind===kind);
+const profileStatus=(list,id)=>list.statuses.find(item=>item.id===id);
 const npmCalls=calls=>calls.filter(call=>call.command==="npm").map(call=>call.args.join(" "));
 
 test("Update on npm's global Claude Code installs into the prefix holding the binary the profile runs, its install script allowed, and checks what it then reports",WINDOWS_ONLY,async t=>{
@@ -295,6 +298,57 @@ test("Update on Claude Code's own install runs its `claude update` as the profil
   // A newer release that `claude update` did not install (it failed quietly) is said, not shown as done.
   fx.channels.claude="2.1.330";moves=false;
   await assert.rejects(()=>fx.manager.install("claude"),{message:`\`claude.exe update\` finished, but the Claude Code this profile runs (${binary}) still reports 2.1.320.`});
+});
+
+// `claude update` installs the release of the channel the person's Claude Code settings follow: latest, or stable, which names an
+// older release for a while. Claude Code layers its settings: the Claude home's settings.json, then the machine's managed
+// settings.json, then each file of its managed-settings.d folder in the order of their names, the last that names a channel winning.
+test("the channel `claude update` installs from is the one Claude Code's settings name, the machine's managed settings over the Claude home's own",()=>{
+  const home="/home/ada/.claude",managed="/etc/claude-code",own=home+"/settings.json",machineWide=managed+"/managed-settings.json",dropIns=managed+"/managed-settings.d";
+  const gone=path=>Object.assign(new Error(`ENOENT: no such file or directory, '${path}'`),{code:"ENOENT"});
+  const channelOf=(files,folders={})=>claudeUpdateChannel({configDir:home,managedFolder:managed,platform:"linux",
+    read:path=>{if(!(path in files))throw gone(path);return files[path]},list:path=>{if(!(path in folders))throw gone(path);return folders[path]}});
+  const naming=channel=>JSON.stringify({autoUpdatesChannel:channel});
+  assert.equal(channelOf({}),"latest","no settings name one");
+  assert.equal(channelOf({[own]:naming("stable")}),"stable","the person's own choice");
+  assert.equal(channelOf({[own]:"﻿"+naming("stable")}),"stable","in a file saved with a byte order mark");
+  assert.equal(channelOf({[own]:naming("stable"),[machineWide]:naming("latest")}),"latest","an administrator's choice over the person's");
+  assert.equal(channelOf({[own]:naming("stable"),[machineWide]:JSON.stringify({model:"opus"})}),"stable","managed settings that name none leave it");
+  assert.equal(channelOf({[machineWide]:naming("latest"),[dropIns+"/10-channel.json"]:naming("stable"),[dropIns+"/20-model.json"]:JSON.stringify({model:"opus"})},{[dropIns]:["20-model.json","10-channel.json"]}),"stable","a managed-settings.d file over managed-settings.json");
+  assert.equal(channelOf({[dropIns+"/10-a.json"]:naming("stable"),[dropIns+"/20-b.json"]:naming("latest")},{[dropIns]:["20-b.json","10-a.json"]}),"latest","the later name wins, whatever order the folder lists them in");
+  assert.equal(channelOf({[own]:naming("stable"),[machineWide]:naming("beta"),[dropIns+"/.old.json"]:naming("latest"),[dropIns+"/notes.txt"]:naming("latest"),[dropIns+"/broken.json"]:"{\"autoUpdatesChannel\":"},{[dropIns]:[".old.json","notes.txt","broken.json"]}),"stable","a value Claude Code does not know, a hidden file, a file of another kind and one that does not parse name none");
+});
+
+// A profile whose Claude Code follows its stable channel is offered that channel's release, which `claude update` installs, so after
+// the update it is offered nothing newer; a profile on latest beside it is offered latest's, each channel's release kept apart. The
+// machine's managed settings choose the channel over the profile's own.
+test("a Claude Code whose settings follow its stable channel is offered that channel's release, which `claude update` installs, and is up to date after it",WINDOWS_ONLY,async t=>{
+  const root=await tempRoot(t,"stable-claude"),binary=await file(join(root,"home",".local","bin","claude.exe"));
+  const stableHome=join(root,"claude-stable"),latestHome=join(root,"claude-latest");
+  await file(join(stableHome,"settings.json"),JSON.stringify({autoUpdatesChannel:"stable"}));
+  let version="2.1.300";
+  // Latest names a release ahead of stable's, which is what `claude update` installs for a home on stable.
+  const fx=machine(root,{instances:[{id:"claude-default",kind:"claude",homePath:stableHome,environment:{}},{id:"claude-latest",kind:"claude",homePath:latestHome,environment:{}}],
+    latest:{"@anthropic-ai/claude-code":"2.1.330"},channels:{claude:"2.1.330",claudeStable:"2.1.320"},answer:(command,args,options)=>{
+      if(command!==binary)return missing(command);
+      if(args[0]==="--version")return answered(version+" (Claude Code)\n");
+      if(args[0]==="update"){const from=version;version=options.env.CLAUDE_CONFIG_DIR===stableHome?fx.channels.claudeStable:fx.channels.claude;return answered(`Current version: ${from}\nSuccessfully updated from ${from} to version ${version}\n`)}
+      return answered(JSON.stringify({loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty"}));
+    }});
+  const listed=await fx.manager.snapshot({refresh:true}),stable=profileStatus(listed,"claude-default").update,latest=profileStatus(listed,"claude-latest").update;
+  assert.deepEqual([stable.current,stable.latest,stable.newer,stable.canUpdate,stable.command],["2.1.300","2.1.320",true,true,shownCommand(binary,["update"],"win32")]);
+  assert.deepEqual([latest.current,latest.latest,latest.newer],["2.1.300","2.1.330",true],"the profile on latest beside it");
+  assert.deepEqual([...new Set(fx.fetched)].sort(),[CLAUDE_RELEASE_CHANNELS.latest,CLAUDE_RELEASE_CHANNELS.stable].sort(),"each channel read, and nothing else");
+  const installed=await fx.manager.install("claude",{instanceId:"claude-default"});
+  assert.deepEqual([installed.method,installed.targetVersion,installed.status.version],["native","2.1.320","2.1.320 (Claude Code)"]);
+  const after=profileStatus(await fx.manager.snapshot({refresh:true}),"claude-default").update;
+  assert.deepEqual([after.current,after.latest,after.newer],["2.1.320","2.1.320",false],"no Update offered once it has stable's release");
+  assert.match((await fx.manager.install("claude",{instanceId:"claude-default"})).output,/^Claude Code 2\.1\.320 is already the newest Claude Code release\.$/,"and Update pressed on an older page installs nothing");
+  assert.equal(fx.calls.filter(call=>call.args[0]==="update").length,1);
+  // An administrator's managed settings put every profile on latest, whatever its own settings say.
+  await file(join(root,"Program Files","ClaudeCode","managed-settings.json"),JSON.stringify({autoUpdatesChannel:"latest"}));
+  const managed=profileStatus(await fx.manager.snapshot({refresh:true}),"claude-default").update;
+  assert.deepEqual([managed.current,managed.latest,managed.newer],["2.1.320","2.1.330",true]);
 });
 
 test("a WinGet Claude Code gets no Update but the version, the file it runs and `winget upgrade`, and pressing Update from an older page installs nothing",WINDOWS_ONLY,async t=>{

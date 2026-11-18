@@ -12,6 +12,11 @@ const MANAGED_SETTINGS_FOLDERS=new Map([
 // Linux, WSL and any platform not named above.
 const UNIX_MANAGED_SETTINGS=[posix,"/etc/claude-code"];
 
+// The folder of the settings an administrator manages for the whole machine on platform.
+export function managedSettingsFolder(platform=process.platform){
+  return (MANAGED_SETTINGS_FOLDERS.get(platform)??UNIX_MANAGED_SETTINGS)[1];
+}
+
 export function adminMcpFilePath(platform=process.platform){
   const [paths,folder]=MANAGED_SETTINGS_FOLDERS.get(platform)??UNIX_MANAGED_SETTINGS;
   return paths.join(folder,"managed-mcp.json");

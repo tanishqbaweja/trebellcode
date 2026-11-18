@@ -18,10 +18,11 @@ import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_REA
 import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./opencode-agent-session.mjs";
 import { resolveWindowsCommandShim, windowsCommandShimTarget } from "./windows-command-shim.mjs";
 import { commandOnPath } from "./command-on-path.mjs";
-import { CLAUDE_RELEASE_CHANNEL, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, shownCommand, updaterChannelRelease } from "./harness-install-plan.mjs";
+import { CLAUDE_RELEASE_CHANNELS, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, shownCommand, updaterChannelRelease } from "./harness-install-plan.mjs";
 import { codexAccountStatus, readCodexAccount } from "./codex-account-probe.mjs";
 import { remoteCodexHomeSetup } from "./environment-app-server.mjs";
 import { claudeCapabilities, claudeModelCatalog } from "./claude-capabilities.mjs";
+import { managedSettingsFolder } from "./claude-managed-mcp.mjs";
 import { CLAUDE_CAPABILITIES_TTL_MS } from "./claude-capabilities.mjs";
 import { defaultAcpClientCapabilities } from "./acp-client.mjs";
 import { acpProbeSession, acpSessionModelCatalog, antigravityModelCatalog, antigravitySeedCatalog, cursorModelCatalog, GROK_INITIALIZE_META, grokModelCatalog, withAcpProbe } from "./acp-model-catalog.mjs";
@@ -514,7 +515,9 @@ export class AgentRuntimeManager{
   // once); without one the manager reads the same store and environment through a ProviderManager of its own when a key is asked for.
   // refreshPath(env, {platform}): reads PATH again where installers write it and adds its new folders to env (path-refresh.mjs
   // refreshEnvironmentPath), which Settings' own listing does; the desktop app's server gives it, and tests their own or none.
-  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,now=Date.now,runFn=run,providers=null,refreshPath=null}={}){this.state=state;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null}
+  // claudeManagedFolder: the folder of the settings an administrator manages for Claude Code on this machine (claude-managed-mcp.mjs),
+  // which a test gives as a folder of its own.
+  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null}={}){this.state=state;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
   #providers=null;
   // A provider's key for a harness on API key (ProviderManager.keyFor): the key saved in Settings, else Native's environment variable.
   providerKey(providerId){
@@ -1078,7 +1081,7 @@ export class AgentRuntimeManager{
     let targetVersion;
     if(owner.method==="npm"){await this.#npmReady(environmentId);targetVersion=await this.#npmRelease(packageName,{environmentId,range:packageName==="@opencode/cli"?supportedLineRange("opencode",2):null})}
     else{
-      const release=this.#updaterRead(runtime,packageName,line);targetVersion=await this.#latestRelease(release.key,{fresh:true,read:release.read});
+      const release=this.#updaterRead(instance,packageName,line);targetVersion=await this.#latestRelease(release.key,{fresh:true,read:release.read});
       if(!targetVersion)throw new Error(`Trebell Code could not read the newest ${def.name} release from ${release.from}. Nothing was installed.`);
     }
     let compatibility=null;
@@ -1168,7 +1171,7 @@ export class AgentRuntimeManager{
     const packageName=npmPackageFor(instance.kind,version);if(!packageName)return null;
     if(this.processSpawner(instance))return this.#registryRead(instance.kind,packageName,parsedSemver(version)?.major);
     const method=(owner||this.#installOwner(instance,version)).method;
-    if(method==="native")return this.#updaterRead(instance.kind,packageName,parsedSemver(version)?.major);
+    if(method==="native")return this.#updaterRead(instance,packageName,parsedSemver(version)?.major);
     if(method!=="npm")return this.#registryRead(instance.kind,packageName,parsedSemver(version)?.major);
     const range=packageName==="@opencode/cli"?supportedLineRange("opencode",2):null;
     return {key:`npm view ${range?packageName+"@"+range:packageName}`,read:()=>this.#npmRelease(packageName,{range})};
@@ -1180,14 +1183,28 @@ export class AgentRuntimeManager{
     const lined=kind==="opencode"&&line===2;
     return {key:lined?`${packageName} ${line}.x`:packageName,read:()=>registryRelease(this.fetchImpl,packageName,lined?{line}:{}),from:"the npm registry"};
   }
-  // The read of the newest release a harness's own updater installs, and its key: `codex update` and `claude update` install the release
-  // of their own channel (updaterChannelRelease), which can lag or lead npm's latest, so an update offered from npm's could not be
-  // met, or leave the version where it was; Grok Build's `grok update` installs npm's latest of its package, and `opencode upgrade` the
-  // release it is given.
-  #updaterRead(kind,packageName,line){
+  // The read of the newest release a profile's harness's own updater installs, and its key: `codex update` and `claude update` install
+  // the release of their own channel (updaterChannelRelease), which can lag or lead npm's latest, so an update offered from npm's could
+  // not be met, or leave the version where it was; Claude Code's is the channel its settings follow for the profile, kept under that
+  // channel's own key, as profiles on latest and on stable are offered different releases. Grok Build's `grok update` installs npm's
+  // latest of its package, and `opencode upgrade` the release it is given.
+  #updaterRead(instance,packageName,line){
+    const kind=instance?.kind;
     if(kind==="codex")return {key:CODEX_RELEASE_CHANNEL,read:()=>updaterChannelRelease(this.fetchImpl,"codex"),from:"Codex's release channel"};
-    if(kind==="claude")return {key:CLAUDE_RELEASE_CHANNEL,read:()=>updaterChannelRelease(this.fetchImpl,"claude"),from:"Claude Code's release channel"};
+    if(kind==="claude"){
+      const channel=this.#claudeUpdateChannel(instance);
+      return {key:CLAUDE_RELEASE_CHANNELS[channel],read:()=>updaterChannelRelease(this.fetchImpl,"claude",{channel}),from:`Claude Code's ${channel} release channel`};
+    }
     return this.#registryRead(kind,packageName,line);
+  }
+  // The channel `claude update` installs from for a profile (claudeUpdateChannel), from the settings the update reads as it runs with
+  // the profile's environment (childEnv): those of the profile's Claude home (its CLAUDE_CONFIG_DIR, else .claude in the home folder
+  // that environment names), then this machine's managed settings.
+  #claudeUpdateChannel(instance){
+    const env=this.childEnv(instance,{key:false}),windows=this.platform==="win32";
+    const named=name=>String(Object.entries(env).find(([key])=>windows?key.toUpperCase()===name:key===name)?.[1]||"").trim();
+    const configDir=named("CLAUDE_CONFIG_DIR")||join((windows?named("USERPROFILE")||named("HOME"):named("HOME"))||homedir(),".claude");
+    return claudeUpdateChannel({configDir,managedFolder:this.claudeManagedFolder,platform:this.platform});
   }
   // Settings' listing starts the read of a profile's newest release before its status check when an earlier check in this run read
   // the version the profile runs here (which also names an OpenCode's package, by its line); any other starts after its check.

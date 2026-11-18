@@ -1,4 +1,4 @@
-import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
 // Which tool put a harness binary where it is, and so which tool may update it. Trebell updates two kinds itself: a global npm
@@ -295,14 +295,37 @@ export function manualUpdateRefusal({name,binary,by=null,command=null}){
     :`Trebell Code updates ${/^[aeiou]/i.test(name)?"an":"a"} ${name} installed by npm or by ${name}'s own installer, and cannot tell what installed ${binary}: update it the way you installed it. Nothing was installed.`;
 }
 // The release channels a harness's own updater installs from, which can name another release than npm's latest for a while:
-// `codex update` installs the release Codex's channel names (its tag, rust-v<version>), and `claude update` the one Claude Code's
-// installer channel names (latest unless the person chose stable), as a line of text.
+// `codex update` installs the release Codex's channel names (its tag, rust-v<version>), and `claude update` the one named, as a line of
+// text, by the channel of Claude Code's installer that the person's Claude Code settings follow (claudeUpdateChannel): latest, or
+// stable, which names an older release than latest for a while.
 export const CODEX_RELEASE_CHANNEL="https://releases.openai.com/codex/channels/latest";
-export const CLAUDE_RELEASE_CHANNEL="https://downloads.claude.ai/claude-code-releases/latest";
-// The newest release a harness's own updater installs (codex, claude), from its channel, or null when it could not be read. timeoutMs:
-// Trebell's own 3 s, as for npm's registry; Codex's channel answers some 60 KB, its assets' list with the tag.
-export async function updaterChannelRelease(fetchImpl,kind,{timeoutMs=3000}={}){
-  const url=kind==="codex"?CODEX_RELEASE_CHANNEL:kind==="claude"?CLAUDE_RELEASE_CHANNEL:null;
+export const CLAUDE_RELEASE_CHANNELS=Object.freeze({latest:"https://downloads.claude.ai/claude-code-releases/latest",stable:"https://downloads.claude.ai/claude-code-releases/stable"});
+export const CLAUDE_RELEASE_CHANNEL=CLAUDE_RELEASE_CHANNELS.latest;
+// The channel `claude update` installs from for a Claude home: the autoUpdatesChannel its settings name, "latest" or "stable". Claude
+// Code layers its settings: the home's own settings.json (configDir) first, then the settings an administrator manages for the whole
+// machine in managedFolder, its managed-settings.json and then each .json file in its managed-settings.d folder in the order of their
+// names, so a later file that names a channel wins. A file that is not there, that cannot be read or parsed, or that names any other
+// value names none, and with none named the channel is latest. read and list stand in for reading a file's text and a folder's names.
+export function claudeUpdateChannel({configDir=null,managedFolder=null,platform=process.platform,read=path=>readFileSync(path,"utf8"),list=path=>readdirSync(path)}={}){
+  const paths=platform==="win32"?win32:posix,files=[];
+  if(configDir)files.push(paths.join(String(configDir),"settings.json"));
+  if(managedFolder){
+    const dropIns=paths.join(String(managedFolder),"managed-settings.d");
+    let names=[];try{names=[...list(dropIns)].map(String).filter(name=>name.endsWith(".json")&&!name.startsWith(".")).sort()}catch{}
+    files.push(paths.join(String(managedFolder),"managed-settings.json"),...names.map(name=>paths.join(dropIns,name)));
+  }
+  let channel="latest";
+  for(const file of files){
+    let named;try{named=JSON.parse(String(read(file)).replace(/^\uFEFF/,""))?.autoUpdatesChannel}catch{continue}
+    if(Object.hasOwn(CLAUDE_RELEASE_CHANNELS,named))channel=named;
+  }
+  return channel;
+}
+// The newest release a harness's own updater installs (codex, claude), from its channel, or null when it could not be read. channel:
+// Claude Code's (claudeUpdateChannel). timeoutMs: Trebell's own 3 s, as for npm's registry; Codex's channel answers some 60 KB, its
+// assets' list with the tag.
+export async function updaterChannelRelease(fetchImpl,kind,{timeoutMs=3000,channel="latest"}={}){
+  const url=kind==="codex"?CODEX_RELEASE_CHANNEL:kind==="claude"?(Object.hasOwn(CLAUDE_RELEASE_CHANNELS,channel)?CLAUDE_RELEASE_CHANNELS[channel]:null):null;
   if(!url)return null;
   try{
     const response=await fetchImpl(url,{headers:{accept:kind==="codex"?"application/json":"text/plain"},signal:AbortSignal.timeout(timeoutMs)});
