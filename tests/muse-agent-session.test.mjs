@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { acpToolFrame } from "../src/acp-tool-state.mjs";
 import { HarnessSessionLostError } from "../src/harness-session-lost.mjs";
-import { MuseAgentSession, MUSE_EMPTY_PROMPT, MUSE_INTERRUPT_TIMEOUT_MS, MUSE_REQUEST_TIMEOUT_MS, museDisplayText, museInputParts } from "../src/muse-agent-session.mjs";
+import { MuseAgentSession, MUSE_EMPTY_PROMPT, MUSE_INTERRUPT_TIMEOUT_MS, MUSE_REQUEST_TIMEOUT_MS, MUSE_VIEW_UNAVAILABLE, museDisplayText, museInputParts } from "../src/muse-agent-session.mjs";
 import { museDecisionChoices } from "../src/muse-asking.mjs";
 import { MuseHost, MUSE_HOST_BOUNDS, loadMuseSdk, museExitMessage, museHostEnvironment, museServeArgs, museWorkspaceRoot, stopMuseProcessTree, verbatimWindowsPath } from "../src/muse-host.mjs";
 import { museItemRow } from "../src/muse-rows.mjs";
@@ -322,6 +322,24 @@ test("a saved conversation is resumed with session/resume (no items, Ask me) and
     assert.match(error.message,/Muse Code could not resume this conversation: session .* not found/);
     return true;
   });
+});
+
+// Muse resumes a saved conversation it has no live view of (history.noneReason "projectionUnavailable") and then sends none of its
+// events, so a turn on it waited until Stop. That resume is a lost session: the relay goes on in a fresh one with the thread's earlier
+// messages handed over, and the host it started is closed.
+test("a saved conversation Muse resumes without a live view of it is a lost session, before any approval mode is set",async()=>{
+  const saved="01a17000-2222-7000-8000-000000000002",child=fakeChild();
+  const muse=new FakeMuse(child,{handlers:{"session/resume":params=>({session:{sessionId:params.sessionId,status:"idle",modelId:"muse-spark-1.3"},history:{mode:"none",items:null,noneReason:"projectionUnavailable"},pendingRequests:[],viewCursor:`v4:${params.sessionId}:9`})}});
+  const viewless=new MuseAgentSession({command:"muse",cwd:process.cwd(),spawnFn:()=>child,stopTree:fakeStop,onUpdate:()=>{}});
+  await assert.rejects(viewless.start({providerSessionId:saved}),error=>{
+    assert.ok(error instanceof HarnessSessionLostError,"a lost session: "+error?.message);
+    assert.equal(error.harness,"muse");assert.equal(error.sessionId,saved);
+    assert.equal(error.message,MUSE_VIEW_UNAVAILABLE);
+    return true;
+  });
+  assert.equal(muse.sent("session/setApprovalMode").length,0,"no approval mode is set on a session Trebell cannot follow");
+  assert.equal(viewless.dead,true);
+  assert.equal(child.exitCode,0,"the host is closed");
 });
 
 test("turn/start sends Trebell's runtime notes first, then the parts, with the person's words as display text, the turn's own id and the folder in Muse's form",async()=>{

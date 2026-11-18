@@ -32,6 +32,8 @@ export const MUSE_SIGNED_OUT_MESSAGE="Muse Code is signed out. Sign in with muse
 // Muse Code: after the host's own reason, an "it" would read as the last thing that reason names (another Muse process, a file).
 const MUSE_NEXT_MESSAGE="The next message starts Muse Code again.";
 export const MUSE_VIEW_GAP_MESSAGE="Muse Code dropped some of this conversation's updates before they reached Trebell, so Trebell stopped it. "+MUSE_NEXT_MESSAGE;
+// A saved conversation Muse resumes without a live view of it, which it sends no events for: the relay goes on in a fresh session.
+export const MUSE_VIEW_UNAVAILABLE="Muse Code could not resume this conversation: it has no live view of it to send its updates from.";
 // Why a session with MCP servers to hand over did not start: its host never granted sessionMcp (#mcpConfig).
 export const MUSE_MCP_UNSUPPORTED="Trebell could not hand its tools and your MCP servers to Muse Code: this Muse Code build does not accept MCP servers for a session. Install a newer Muse Code release.";
 const ITEM_EVENTS=new Set(["item/started","item/updated","item/completed"]);
@@ -432,10 +434,13 @@ export class MuseAgentSession{
     const {permissionProfile,approvalMode}=this.launched?.plan||museSessionSettings(this.permissionMode);
     try{
       const result=await this.#command("session/resume",{sessionId,excludeItems:true,...config,permissionProfile});
+      // Muse resumes a session whose live view it cannot build (history.noneReason "projectionUnavailable") but sends none of its
+      // events, so a turn there waited for good: it is a lost session too.
+      if(result?.history?.noneReason==="projectionUnavailable")throw Object.assign(new Error(MUSE_VIEW_UNAVAILABLE),{kind:"projectionUnavailable"});
       await this.#command("session/setApprovalMode",{sessionId,mode:approvalMode});
       return result;
     }catch(error){
-      if(error?.kind==="sessionNotFound"||error?.kind==="notFound")throw new HarnessSessionLostError(error.message,{harness:"muse",sessionId,code:error.code,cause:error.cause||error});
+      if(error?.kind==="sessionNotFound"||error?.kind==="notFound"||error?.kind==="projectionUnavailable")throw new HarnessSessionLostError(error.message,{harness:"muse",sessionId,code:error.code,cause:error.cause||error});
       throw error;
     }
   }
