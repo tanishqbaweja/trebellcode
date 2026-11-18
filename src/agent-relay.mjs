@@ -1283,15 +1283,20 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // harness: the runtime profile and environment the start is for (startingHarnesses), which closeRuntimeSessions goes by.
   const startingHarnesses=new WeakMap();
   // A harness's start waits for an install or update of that harness on its way, and an install waits for this start
-  // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds.
+  // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds. The start is tracked from
+  // before that wait, which can last as long as the install: a reset, or a close of its harness's sessions (a profile's sign-in method
+  // or key changed) meanwhile, ends it as it ends one already starting, so it never starts the harness with the sign-in and
+  // environment it was made with.
   async function startTracked(runtime,options,generation,harness=null){
     if(generation!==sessionGeneration)throw restartedWhileStarting();
-    const release=harness?await runtimeManager.harnessStart?.(harness.instance?.kind):null;
+    startingSessions.add(runtime);if(harness)startingHarnesses.set(runtime,harness);
     try{
-      if(generation!==sessionGeneration)throw restartedWhileStarting();
-      startingSessions.add(runtime);if(harness)startingHarnesses.set(runtime,harness);
-      try{return await runtime.start(options)}finally{startingSessions.delete(runtime)}
-    }finally{release?.()}
+      const release=harness?await runtimeManager.harnessStart?.(harness.instance?.kind):null;
+      try{
+        if(generation!==sessionGeneration||endedStarts.has(runtime))throw restartedWhileStarting();
+        return await runtime.start(options);
+      }finally{release?.()}
+    }finally{startingSessions.delete(runtime)}
   }
   // A harness that failed where it runs (its session did not start, or a turn ended in its error) is asked again, once
   // (AgentRuntimeManager.recheck): the probe answer it started on is kept for a minute and may be one it no longer gives, as after a

@@ -57,7 +57,8 @@ async function startRelay(t,options){
   };
   const close=async()=>{try{ws.close()}catch{}await relay.close();await new Promise(resolve=>server.close(()=>resolve()))};
   onCleanup(t,close);
-  return {rpc,turn,seen,next};
+  // closeRuntimeSessions: the relay's own, which Settings calls when a profile's sign-in method or key changes.
+  return {rpc,turn,seen,next,closeRuntimeSessions:relay.closeRuntimeSessions};
 }
 
 // The SDK's Query as the Claude session drives it (the shape of tests/agent-relay-resume-fallback.test.mjs's fake): each user
@@ -493,4 +494,23 @@ test("a chat's Claude Code session and the process its first turn opens start on
   assert.deepEqual([gated.slice(2),fx.claude.queries],[["wait claude","released"],1],"one process, its start ended once the query was open");
   await fx.relay.turn(thread.id);
   assert.equal(gated.length,4,"a turn of a session whose process runs starts nothing");
+});
+
+// A chat's session start waits at the start gate for as long as an install of its harness runs, which can be minutes. If Settings
+// changes how its profile signs in meanwhile, closing that profile's sessions ends the waiting start as it ends one already starting:
+// once the install has ended the start is refused, and Claude Code never starts with the sign-in and environment it was made with. The
+// next start runs on the profile as it is now.
+test("a session start waiting at the start gate is ended when its profile's sign-in changes meanwhile, and starts nothing once the gate opens",async t=>{
+  const fx=await claudeFixture(t,"local");
+  let open=null;const gate=new Promise(resolve=>{open=resolve}),gated=[];
+  const harnessStart=fx.manager.harnessStart.bind(fx.manager);
+  fx.manager.harnessStart=async(kind,options)=>{gated.push("wait "+kind);await gate;return harnessStart(kind,options)};
+  const opening=fx.relay.rpc("thread/start",{cwd:fx.root});opening.catch(()=>{});
+  for(let waited=0;!gated.length&&waited<10_000;waited+=5)await sleep(5);
+  assert.deepEqual(gated,["wait claude"],"the session start waits while the gate is held");
+  assert.equal(await fx.relay.closeRuntimeSessions("claude",{everywhere:true,instanceIds:["claude-default"]}),1,"closing the profile's sessions closes the start that waits");
+  open();
+  await refusedWith(opening,"The harness was restarted while this conversation was starting.","the start is refused once the gate opens");
+  const {thread}=await fx.relay.rpc("thread/start",{cwd:fx.root});
+  assert.ok(thread?.id,"a new start runs on the profile as it is now");
 });
