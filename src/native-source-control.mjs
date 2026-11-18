@@ -1,5 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import spawnThroughCmd from "cross-spawn";
+import { azureCliLaunch, withLineBreaksInFiles } from "./azure-cli-launch.mjs";
 import { buildRuntimeEnvironment, runtimeEnvironmentKeys } from "./runtime-environment.mjs";
 import { gitEnvironment } from "./git-service.mjs";
 import { sourceControlGitAction, sourceControlGitInfo, withSourceControlExecutor } from "./source-control-service.mjs";
@@ -40,10 +42,26 @@ export function sourceControlEnvironment(environment=process.env,{platform=proce
 // which leaves the other categories to LANG and LC_*.
 const remoteArgv=(executable,argv)=>executableName(executable)==="git"?{command:"env",args:["LC_ALL=","LC_MESSAGES=C",executable,...argv]}:{command:executable,args:argv};
 
+// How a command starts on this machine: the Azure CLI on Windows as azureCliLaunch finds it (its install's own Python, or a launcher
+// through cmd.exe), with the environment its name gets (sourceControlEnvironment); any other command as it is. exists and read stand
+// in for the disk in tests.
+export function sourceControlLaunch(command,args,{environment,platform,environmentNames=null,exists,read}={}){
+  const env=sourceControlEnvironment(environment,{platform,command,environmentNames});
+  if(platform!=="win32"||executableName(command)!=="az")return {command,args,env,throughShell:false};
+  const launch=azureCliLaunch({env,platform,...(exists?{exists}:{}),...(read?{read}:{})});
+  return {command:launch.command,args:[...launch.args,...args],env:{...env,...launch.env},throughShell:launch.throughShell};
+}
+
 async function runLocalStdin(command,args,input,{cwd,environment,platform,environmentNames=null,timeout,maxBuffer}={}){
+  const launch=sourceControlLaunch(command,args,{environment,platform,environmentNames});
+  if(launch.throughShell)return withLineBreaksInFiles(launch.args,given=>spawnLocal({...launch,args:given},input,{cwd,timeout,maxBuffer,spawnFn:spawnThroughCmd}));
+  return spawnLocal(launch,input,{cwd,timeout,maxBuffer});
+}
+async function spawnLocal({command,args,env},input,{cwd,timeout,maxBuffer,spawnFn=spawn}){
   return await new Promise(resolve=>{
-    let stdout="",stderr="",settled=false,timedOut=false;
-    const child=spawn(command,args,{cwd,env:sourceControlEnvironment(environment,{platform,command,environmentNames}),windowsHide:true,stdio:["pipe","pipe","pipe"]});
+    let stdout="",stderr="",settled=false,timedOut=false,child;
+    try{child=spawnFn(command,args,{cwd,env,windowsHide:true,stdio:["pipe","pipe","pipe"]})}
+    catch(error){resolve({ok:false,code:1,stdout:"",stderr:String(error?.message||error),timedOut:false});return}
     const append=(current,chunk)=>{const next=current+String(chunk);return Buffer.byteLength(next,"utf8")>maxBuffer?Buffer.from(next).subarray(0,maxBuffer).toString("utf8"):next};
     child.stdout?.on("data",chunk=>{stdout=append(stdout,chunk)});child.stderr?.on("data",chunk=>{stderr=append(stderr,chunk)});
     const timer=setTimeout(()=>{timedOut=true;try{child.kill("SIGKILL")}catch{}},timeout);
@@ -67,8 +85,13 @@ export function createNativeSourceControlExecutor({environments=null,environment
         const result=await environments.executeArgv(profile.id,{...remoteArgv(executable,argv),cwd,timeoutMs,maxOutput:limit,environmentNames:safeNames(executable)});
         return {ok:Number(result.exitCode??1)===0,code:Number(result.exitCode??1),stdout:String(result.stdout||""),stderr:String(result.stderr||"")};
       }
+      const launch=sourceControlLaunch(executable,argv,{environment,platform,environmentNames:explicitNames});
+      if(launch.throughShell){
+        const result=await withLineBreaksInFiles(launch.args,given=>spawnLocal({...launch,args:given},"",{cwd,timeout:timeoutMs,maxBuffer:limit,spawnFn:spawnThroughCmd}));
+        return {ok:result.ok,code:result.code,stdout:result.stdout,stderr:result.stderr};
+      }
       try{
-        const result=await execFileAsync(executable,argv,{cwd,env:sourceControlEnvironment(environment,{platform,command:executable,environmentNames:explicitNames}),windowsHide:true,timeout:timeoutMs,maxBuffer:limit,encoding:"utf8"});
+        const result=await execFileAsync(launch.command,launch.args,{cwd,env:launch.env,windowsHide:true,timeout:timeoutMs,maxBuffer:limit,encoding:"utf8"});
         return {ok:true,code:0,stdout:String(result.stdout||""),stderr:String(result.stderr||"")};
       }catch(error){
         return {ok:false,code:Number.isFinite(Number(error?.code))?Number(error.code):1,stdout:String(error?.stdout||""),stderr:String(error?.stderr||error?.message||"")};

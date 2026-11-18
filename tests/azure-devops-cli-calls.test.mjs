@@ -83,3 +83,33 @@ test("a refused Azure CLI call fails with what az said, or with Trebell's own se
   quiet.executor.run=(run=>async(command,args,options)=>command==="az"?(quiet.calls.push([...args]),{ok:false,code:1,stdout:"",stderr:""}):run(command,args,options))(quiet.executor.run);
   await assert.rejects(()=>withAzure(quiet,()=>requestPullRequestReviewer("/srv/app",7,"ada@example.com")),/Azure DevOps did not add ada@example\.com as a reviewer\./);
 });
+
+// az takes an argument whose value starts with @ (all of it, or what follows its first =) as the contents of the file it names, read
+// from the folder it runs in. A title or description typed that way reaches az as "@<file>", a temporary file holding the text as
+// typed, which az reads back; every other word is passed as it is, and each file is gone once az has answered.
+test("an Azure DevOps title or description that starts with @ is saved as typed, not read by az as a file",async()=>{
+  const fixture=azureFixture({"repos pr create":{pullRequestId:42,repository:{webUrl:REMOTE}},"repos pr update":{pullRequestId:42}});
+  const files=new Map(),removed=[];let made=0;
+  // The temporary files az is handed, kept by path with their text until the call that made them has answered.
+  fixture.executor.withTempJsonFile=async(content,callback)=>{
+    const path=`/tmp/trebell-azdo-${++made}.json`;files.set(path,content);
+    try{return await callback(path)}finally{removed.push(path)}
+  };
+  const run=fixture.executor.run,read=[];
+  fixture.executor.run=async(command,args,options)=>{
+    if(command==="az")read.push(args.filter(arg=>arg.startsWith("@")).map(arg=>[arg,files.get(arg.slice(1)),removed.includes(arg.slice(1))]));
+    return run(command,args,options);
+  };
+  await withAzure(fixture,()=>createPullRequest("/srv/app",{title:"@notes.txt",body:"@.env",base:"main"}));
+  assertCall(fixture.calls.at(-1),["repos","pr","create","--title","@/tmp/trebell-azdo-1.json","--description","@/tmp/trebell-azdo-2.json","--source-branch","feature/cart","--target-branch","main"]);
+  assert.deepEqual(read.at(-1),[["@/tmp/trebell-azdo-1.json","@notes.txt",false],["@/tmp/trebell-azdo-2.json","@.env",false]],"each file holds the text as typed while az runs");
+  assert.deepEqual(removed,["/tmp/trebell-azdo-2.json","/tmp/trebell-azdo-1.json"],"and is gone once az has answered");
+  // az reads what follows the first = of a word as well; a lone @, an @ further on and an = with no @ after it are left alone.
+  await withAzure(fixture,()=>editPullRequest("/srv/app",42,{title:"Rename x=@config.json",body:"Ping @ada and @"}));
+  assertCall(fixture.calls.at(-1),["repos","pr","update","--id","42","--title","@/tmp/trebell-azdo-3.json","--description","Ping @ada and @"]);
+  assert.deepEqual(read.at(-1),[["@/tmp/trebell-azdo-3.json","Rename x=@config.json",false]]);
+  for(const title of ["@","a = b","mail@example.com","=@"]){
+    await withAzure(fixture,()=>editPullRequest("/srv/app",42,{title}));
+    assertCall(fixture.calls.at(-1),["repos","pr","update","--id","42","--title",title]);
+  }
+});

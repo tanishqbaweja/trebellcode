@@ -126,15 +126,17 @@ async function serviceRequest(url,options={}){
   return {ok:response.ok,status:response.status,text};
 }
 
-async function withServiceTempJson(value,callback){
-  const content=JSON.stringify(value??{});
+// A temporary file holding content where the executor runs (a remote host's own, through withTempJsonFile), named name here, that
+// callback gets the path of and that is gone once callback settles.
+async function withServiceTempFile(content,name,callback){
   const executor=currentExecutor();
   if(executor?.withTempJsonFile)return executor.withTempJsonFile(content,callback);
   const directory=await mkdtemp(pathJoin(tmpdir(),"trebell-azdo-"));
-  const path=pathJoin(directory,"request.json");
+  const path=pathJoin(directory,name);
   try{await writeFile(path,content,{encoding:"utf8",mode:0o600});return await callback(path)}
   finally{await rm(directory,{recursive:true,force:true}).catch(()=>{})}
 }
+async function withServiceTempJson(value,callback){return withServiceTempFile(JSON.stringify(value??{}),"request.json",callback)}
 
 export async function sourceControlGitInfo(cwd){
   return serviceGitInfo(cwd);
@@ -670,9 +672,21 @@ const AZ_EVERY_CALL=Object.freeze(["--detect","true","--only-show-errors","--out
 const AZURE_DEVOPS_API="7.1";
 async function azureCall(root,words,{payload,instead}={}){
   if(payload!==undefined)return withServiceTempJson(payload,file=>azureCall(root,[...words,"--in-file",file,"--encoding","utf-8"],{instead}));
-  const result=await run("az",[...words,...AZ_EVERY_CALL],{cwd:root,allowFailure:true,timeout:60_000,maxBuffer:8*1024*1024});
-  if(!result.ok)throw new Error(toolSaid(result,instead||`az ${words.slice(0,3).join(" ")} failed.`));
-  return parseJson(result.stdout,{})??{};
+  return withAzureWordsInFiles(words,async given=>{
+    const result=await run("az",[...given,...AZ_EVERY_CALL],{cwd:root,allowFailure:true,timeout:60_000,maxBuffer:8*1024*1024});
+    if(!result.ok)throw new Error(toolSaid(result,instead||`az ${words.slice(0,3).join(" ")} failed.`));
+    return parseJson(result.stdout,{})??{};
+  });
+}
+// az takes an argument whose value (all of it, or what follows its first =) is @ and a name as that file's contents (@- as its
+// standard input), from the folder it runs in: a pull request titled @notes.txt would get that file's text, and one whose
+// description is @.env the secrets in it. Each such word goes to az in a temporary file of its own, as "@<file>", which az reads back
+// as the word as it was typed (without the line breaks at its end, which az takes off what it reads).
+const azReadsAsFile=word=>{const text=String(word??""),cut=text.indexOf("="),value=cut<0?text:text.slice(cut+1);return value.length>1&&value.startsWith("@")};
+function withAzureWordsInFiles(words,callback,from=0){
+  const index=words.findIndex((word,at)=>at>=from&&azReadsAsFile(word));
+  if(index<0)return callback(words);
+  return withServiceTempFile(String(words[index]),`argument-${index}.txt`,file=>withAzureWordsInFiles(words.map((word,at)=>at===index?"@"+file:word),callback,index+1));
 }
 // The web page of a pull request az gave back: its own web link when there is one, else the repository's page and the pull request's
 // number, else what az named.
