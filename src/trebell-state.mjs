@@ -167,6 +167,12 @@ function normalizeScopedObject(value={}){
   return out;
 }
 
+// What a person reads when ui-state.json is there but could not be read or understood (TrebellStateStore unreadable): which file,
+// why, and what to do, as the store reads it again only when Trebell Code starts again.
+export function stateFileUnreadableMessage({path,reason}={}){
+  return `Trebell Code could not read ${path} (${reason}). That file holds your projects, environments and settings, so Trebell Code saves nothing over it. Fix the file, or move it away to start afresh, then quit Trebell Code and start it again.`;
+}
+
 export class TrebellStateStore {
   // Thread meta as the JSON text its sqlite row holds, so a read parses it without a round trip to sqlite. This store is the only
   // writer of state_thread_meta (one GUI server per home; the CLI and the repository MCP server never write thread meta), and it
@@ -190,7 +196,8 @@ export class TrebellStateStore {
   }
   // A file that is there but cannot be read or understood (another program holding it, a hand edit that broke it, a value the store
   // cannot take) is never written over: the store runs on the defaults in memory until the next start reads the file again, and the
-  // log says so. Only a missing file is a first start, saved from defaults.
+  // log says so, as does the app, which opens no workspace on those defaults (gui-server's /api/state). Only a missing file is a
+  // first start, saved from defaults.
   #unreadable(reason){
     this.legacyCollectionsPresent=false;this.unreadable={path:this.path,reason};
     console.error(`Trebell could not read ${this.path} (${reason}). It runs on default settings until it starts again and saves nothing over that file.`);

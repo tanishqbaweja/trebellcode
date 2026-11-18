@@ -108,6 +108,22 @@ test("a ui-state.json that cannot be read or understood is never written over",a
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
+// A ui-state.json with nothing in it, or only white space or zero bytes (what a power cut can leave of a file just written), holds
+// nothing to keep: it is a first start, as a missing file is, and the next save writes it whole. It used to count as unreadable and
+// stop every save on every start.
+test("an empty ui-state.json, or one of white space or zero bytes, is a first start that saves",async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-state-empty-")),env={...process.env,TREBELL_HOME:home},file=join(home,"ui-state.json");
+  try{
+    for(const empty of ["","  \r\n\t","\0\0\0\0\0\0\0\0","﻿\n"]){
+      await writeFile(file,empty);
+      const state=new TrebellStateStore(env);
+      assert.equal(state.unreadable,undefined,JSON.stringify(empty));assert.deepEqual(state.projects(),[]);
+      state.touchProject(join(home,"repo"),{name:"Repo"});
+      assert.equal(JSON.parse(await readFile(file,"utf8")).projects[0].name,"Repo","saved whole over "+JSON.stringify(empty));
+    }
+  }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
 test("pull request auto-settle is opt-in and persists",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-state-auto-settle-"));const env={...process.env,TREBELL_HOME:home};
   try{

@@ -106,6 +106,13 @@ test("an unreadable provider-secrets.json is never written over, and a key save 
     const manager=new ProviderManager({env:{TREBELL_HOME:root},fetchFn:async()=>new Response("{}")});
     manager.setKey("agentrouter","ar-new-key");
     assert.deepEqual(JSON.parse(readFileSync(file,"utf8")),{openai:"sk-saved-one",agentrouter:"ar-new-key"},"a readable file keeps its other keys");
+    // A file with nothing in it but white space or zero bytes holds no key to keep: it reads as no keys yet, and a key saves.
+    for(const empty of ["","\n  \n","\0\0\0\0"]){
+      writeFileSync(file,empty,"utf8");
+      const fresh=new ProviderManager({env:{TREBELL_HOME:root},fetchFn:async()=>new Response("{}")});
+      fresh.setKey("agentrouter","ar-new-key");
+      assert.deepEqual(JSON.parse(readFileSync(file,"utf8")),{agentrouter:"ar-new-key"},JSON.stringify(empty));
+    }
   }finally{rmSync(root,{recursive:true,force:true})}
 });
 

@@ -19,7 +19,7 @@ import {
 } from "./workspace.mjs";
 import { spawn } from "node:child_process";
 import { codexBin, codexHome, packageRoot, trebellHome } from "./paths.mjs";
-import { TrebellStateStore } from "./trebell-state.mjs";
+import { stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.mjs";
 import { CheckpointService } from "./checkpoint-service.mjs";
 import { TerminalManager } from "./terminal-manager.mjs";
 import { EnvironmentManager, remoteTransportEnvironment } from "./environment-manager.mjs";
@@ -2018,7 +2018,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const server=createServer(async(req,res)=>{
     const url=new URL(req.url || "/",`http://127.0.0.1:${port}`);
 
-    if(url.pathname==="/api/state" && req.method==="GET") return json(res,200,state.snapshot({includeCollections:false,threadMetaView:"catalog",threadMetaLimit:250}));
+    // A ui-state.json that is there but could not be read or understood leaves the store on defaults that it never saves (trebell-state
+    // #unreadable). The app does not open them as the person's workspace: it shows its startup failure with this answer's words, which
+    // name the file and what to do about it.
+    if(url.pathname==="/api/state" && req.method==="GET"){
+      if(state.unreadable)return json(res,503,{error:stateFileUnreadableMessage(state.unreadable),code:"STATE_FILE_UNREADABLE",unreadable:state.unreadable});
+      return json(res,200,state.snapshot({includeCollections:false,threadMetaView:"catalog",threadMetaLimit:250}));
+    }
     if(url.pathname==="/api/recovery"){
       if(req.method==="GET")return json(res,200,codexRecoverySnapshot());
       if(req.method==="POST"){
