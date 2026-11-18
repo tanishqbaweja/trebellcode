@@ -105,6 +105,8 @@ function launcherText(path){
   }catch{return ""}
   finally{if(handle!=null)try{closeSync(handle)}catch{}}
 }
+// The names a folder holds, spelled as its file system keeps them, or none when it cannot be read.
+function folderNames(path){try{return readdirSync(path)}catch{return []}}
 
 // ---- Who updates the binary: each judge returns an owner or null, and the first owner stands.
 const PERSONS={method:"manual",by:null,command:null};
@@ -158,18 +160,26 @@ function npmLaidOut(seen){
   if(windows&&launcherFolderPrefix(seen.found,seen.packageName,seen))return true;
   return prefix!=null&&directlyIn(seen.paths[0],windows?prefix:`${trimSlashes(prefix)}/bin`);
 }
-// The home a Grok Build its install script put in place is kept in, from the binary's real path: the script puts grok in <home>/bin,
-// as a link to the build it downloaded into <home>/downloads (grok-<build>) or to one in bin itself (grok-<version>), or on Windows
-// as a copy beside the downloads folder. A bare bin/grok with no downloads folder beside its bin is not the script's. null for any
-// other path.
+// Grok Build's install script, and `grok update` after it, keep a Grok Build in a home of its own: each build they download goes into
+// the home's downloads folder, named grok-<platform> or grok-<version>-<platform>, and the grok command into its bin folder, on macOS
+// and Linux as a link to a build in downloads (or to a grok-<version> build kept in bin itself) and on Windows as grok.exe, a copy of
+// the build, which stays in downloads. The home a binary's real path shows to be laid out that way, or null:
+// - a build in downloads, with the grok command in the same home's bin;
+// - a grok-<version> build in bin, with the grok command beside it;
+// - the grok command itself in bin, with a build in the same home's downloads.
+// Each folder counts only spelled as the script spells it, in lower case, in its parent's own listing, which holds the name as the
+// file system keeps it: a person's own bin folder beside their Downloads folder holds a grok of theirs, not a home of Grok's, as does a
+// link to a grok-* file they downloaded there.
+const isGrokBuild=name=>name.startsWith("grok-"),isGrokCommand=name=>name==="grok"||name==="grok.exe";
 function grokScriptHome(seen){
   const paths=seen.platform==="win32"?win32:posix,real=String(seen.real||"");
-  const name=paths.basename(real).toLowerCase(),folder=paths.dirname(real),home=paths.dirname(folder),within=paths.basename(folder).toLowerCase();
-  if(!real||home===folder)return null;
-  if(within==="downloads"&&name.startsWith("grok-"))return home;
-  if(within!=="bin")return null;
-  if(/^grok-\d/.test(name))return home;
-  return (name==="grok"||name==="grok.exe")&&seen.exists(paths.join(home,"downloads"))?home:null;
+  const folder=paths.dirname(real),home=paths.dirname(folder),within=paths.basename(folder),name=paths.basename(real);
+  if(!real||home===folder||!["bin","downloads"].includes(within))return null;
+  const homeHolds=new Set(seen.list(home)),holds=sub=>homeHolds.has(sub)?seen.list(paths.join(home,sub)):[];
+  if(!homeHolds.has(within))return null;
+  if(within==="downloads")return isGrokBuild(name)&&holds("bin").some(isGrokCommand)?home:null;
+  if(/^grok-\d/.test(name))return holds("bin").some(isGrokCommand)?home:null;
+  return isGrokCommand(name)&&holds("downloads").some(isGrokBuild)?home:null;
 }
 const VOLTA_SHIMS=new Set(["volta-shim","volta-shim.exe"]);
 const JUDGES=[
@@ -237,14 +247,15 @@ const JUDGES=[
 //   not known.
 // codexHome is the profile's shared Codex home, whose packages/standalone tree `codex update` maintains; grokHome is the profile's
 // GROK_HOME, which `grok update` installs into, unless the binary is in a home Grok's install script keeps (grokScriptHome), whose
-// update runs with that home. exists tells whether a file is there; read returns a small launcher's text (launcherText).
-export function harnessInstallOwner(kind,{paths,packageName,command=kind,platform=process.platform,env={},codexHome=null,grokHome=null,exists=existsSync,read=launcherText}={}){
+// update runs with that home. exists tells whether a file is there; read returns a small launcher's text (launcherText); list gives
+// the names a folder holds (folderNames).
+export function harnessInstallOwner(kind,{paths,packageName,command=kind,platform=process.platform,env={},codexHome=null,grokHome=null,exists=existsSync,read=launcherText,list=folderNames}={}){
   const given=[];
   for(const path of [paths?.found,paths?.binary,paths?.real])if(path&&!given.includes(path))given.push(path);
   if(!given.length)return {...PERSONS};
   const real=paths.real||given.at(-1),views=given.map(segments);
   let mise,keg;
-  const seen={kind,packageName,command,platform,env,codexHome,grokHome,exists,paths:given,views,real,realView:segments(real),found:paths.found,
+  const seen={kind,packageName,command,platform,env,codexHome,grokHome,exists,list,paths:given,views,real,realView:segments(real),found:paths.found,
     get keg(){if(keg===undefined)keg=brewKeg(real);return keg},
     // mise runs it: a path in mise's installs or shims, mise itself from Homebrew, or a script that hands over to mise (read last).
     get mise(){

@@ -47,12 +47,27 @@ const OWN_PREFIX=D("node-global"),NPM_GLOBAL=LINUX.home(".npm-global"),NODE_TARB
 const MISE_WRAPPER=LINUX.home(".local","bin","claude"),MISE_NPM_TOOL=LINUX.home(".local","share","mise","installs","npm-openai-codex","0.171.0");
 const CODEX_CASK=MAC.at("opt","homebrew","Caskroom","codex","0.171.0","codex-aarch64-apple-darwin");
 
+// The disk of one of Ada's computers holding files and the folders above them: exists answers as that computer's file system does, in
+// any letter case on the PC and the Mac and in its own on Linux, and list gives the names a folder holds as they were spelled.
+function diskOf(on,files){
+  const paths=on.platform==="win32"?win32:posix,fold=on.platform==="linux"?path=>path:path=>path.toLowerCase(),there=new Set(),names=new Map();
+  for(const file of files){
+    there.add(fold(file));
+    for(let child=file,parent=paths.dirname(file);parent!==child;child=parent,parent=paths.dirname(parent)){
+      there.add(fold(parent));
+      if(!names.has(fold(parent)))names.set(fold(parent),new Set());
+      names.get(fold(parent)).add(paths.basename(child));
+    }
+  }
+  return {exists:path=>there.has(fold(path)),list:folder=>[...(names.get(fold(folder))||[])]};
+}
 // Who harnessInstallOwner says updates an install. found: what the profile names or PATH finds; behind: what starts behind an npm
 // launcher; real: the real path of what runs. on: the computer (the PC unless said) and env its environment, present: the only
 // files there besides those, scripts: the text of the small launchers it reads.
 function ownerOf({kind,on=PC,env=on===PC?PC_ENV:{},found=null,behind=found,real=behind,present=[],scripts={},packageName=NPM_PACKAGE[kind],codexHome=null,grokHome=null}){
+  const {exists,list}=diskOf(on,[...present,found,behind,real].filter(Boolean));
   return harnessInstallOwner(kind,{paths:{found,binary:behind,real},packageName,command:kind,platform:on.platform,env,codexHome,grokHome,
-    exists:path=>present.includes(path),read:path=>scripts[path]??""});
+    exists,list,read:path=>scripts[path]??""});
 }
 // The three answers: the harness's own updater with its arguments (and its environment), npm in a prefix, or the person, with the
 // tool that installed it and the command that updates it when they are known.
@@ -136,14 +151,24 @@ const OWNERS=[
     ["OpenCode 1.x's package where OpenCode 2.x's is asked for",{kind:"opencode",packageName:"@opencode/cli",found:win32.join(OWN_PREFIX,"opencode.cmd"),behind:win32.join(OWN_PREFIX,"node_modules","opencode-ai","bin","opencode.exe"),present:[win32.join(OWN_PREFIX,"opencode.cmd")]},person()],
   ]],
   // `grok update` installs into the GROK_HOME it runs with, so a Grok Build its install script keeps in a home of its own updates
-  // with that home, whatever GROK_HOME the profile sets.
+  // with that home, whatever GROK_HOME the profile sets. The script keeps each build it downloads in the home's downloads folder and
+  // puts the grok command in its bin folder: a link on macOS and Linux, a copy of the build on Windows.
   ["a Grok Build its install script keeps in a home of its own updates with that home, whatever home the profile names",[
     ["bin/grok linked to the build it downloaded",{kind:"grok",on:LINUX,found:LINUX.home(".grok","bin","grok"),real:LINUX.home(".grok","downloads","grok-1.0.88-linux-x86_64"),grokHome:LINUX.home(".grok-hub")},updater(["update"],{GROK_HOME:LINUX.home(".grok")})],
     ["bin/grok linked to a build kept in bin",{kind:"grok",on:MAC,found:MAC.home(".grok","bin","grok"),real:MAC.home(".grok","bin","grok-1.0.77"),grokHome:MAC.home(".grok-hub")},updater(["update"],{GROK_HOME:MAC.home(".grok")})],
-    ["the Windows installer's copy beside its downloads",{kind:"grok",found:D("grok-home","bin","grok.exe"),present:[D("grok-home","downloads")],grokHome:PC.home(".grok")},updater(["update"],{GROK_HOME:D("grok-home")})],
-    ["the profile's own home, laid out by the script",{kind:"grok",found:PC.home(".grok","bin","grok.exe"),present:[PC.home(".grok","downloads")],grokHome:PC.home(".grok")},updater(["update"],{GROK_HOME:PC.home(".grok")})],
+    ["the Windows installer's copy beside the build it downloaded",{kind:"grok",found:D("grok-home","bin","grok.exe"),present:[D("grok-home","downloads","grok-windows-x86_64.exe")],grokHome:PC.home(".grok")},updater(["update"],{GROK_HOME:D("grok-home")})],
+    ["the profile's own home, laid out by the script",{kind:"grok",found:PC.home(".grok","bin","grok.exe"),present:[PC.home(".grok","downloads","grok-windows-x86_64.exe")],grokHome:PC.home(".grok")},updater(["update"],{GROK_HOME:PC.home(".grok")})],
+    // The script also links grok from ~/.local/bin when its own bin is not on PATH: the home's bin still holds the command.
+    ["a link the script made in ~/.local/bin, through the home's own bin/grok",{kind:"grok",on:LINUX,found:LINUX.home(".local","bin","grok"),real:LINUX.home(".grok","downloads","grok-linux-x86_64"),present:[LINUX.home(".grok","bin","grok")],grokHome:LINUX.home(".grok-hub")},updater(["update"],{GROK_HOME:LINUX.home(".grok")})],
     ["a bin/grok with no downloads folder beside it, outside the profile's home",{kind:"grok",on:LINUX,found:LINUX.at("opt","tools","bin","grok"),grokHome:LINUX.home(".grok")},person()],
     ["a downloaded build that is not Grok's",{kind:"grok",on:LINUX,found:LINUX.home(".grok","bin","grok"),real:LINUX.home("Downloads","tool-1.0"),grokHome:LINUX.home(".grok-hub")},person()],
+    // A person's own bin folder beside their Downloads folder is no home of Grok's, whatever letter case the disk ignores: the update
+    // would run with GROK_HOME at their home folder.
+    ["a grok.exe in a person's own bin folder beside their Downloads folder",{kind:"grok",found:PC.home("bin","grok.exe"),present:[PC.home("Downloads","grok-windows-x86_64.exe")],grokHome:PC.home(".grok")},person()],
+    ["a grok in a person's own bin folder on a Mac, beside their Downloads folder",{kind:"grok",on:MAC,found:MAC.home("bin","grok"),present:[MAC.home("Downloads","grok-macos-aarch64")],grokHome:MAC.home(".grok")},person()],
+    ["a person's own link to a build they downloaded into Downloads",{kind:"grok",on:MAC,found:MAC.home("bin","grok"),real:MAC.home("Downloads","grok-macos-aarch64"),grokHome:MAC.home(".grok")},person()],
+    ["a link to a grok-* build in a downloads folder whose home has no grok command in bin",{kind:"grok",on:LINUX,found:LINUX.home("bin","grok"),real:LINUX.at("srv","tools","downloads","grok-linux-x86_64"),grokHome:LINUX.home(".grok")},person()],
+    ["a copy in bin beside a downloads folder with no Grok build in it",{kind:"grok",found:D("tools","bin","grok.exe"),present:[D("tools","downloads","setup.exe")],grokHome:PC.home(".grok")},person()],
   ]],
 ];
 for(const [title,rows] of OWNERS)test(title,()=>{for(const [shows,install,answer] of rows)assert.deepEqual(ownerOf(install),answer,shows)});
@@ -430,7 +455,8 @@ test("Grok Build's own install updates with `grok update`, its updater on; one T
 // binary's own home, where it installs, so the binary the profile runs is the one updated, and Settings says which home that is.
 test("Grok Build's own install in a home of its own updates with that GROK_HOME, whatever home the profile sets",WINDOWS_ONLY,async t=>{
   const root=await tempRoot(t,"grok-script-home"),home=join(root,"tools","grok"),binary=await file(join(home,"bin","grok.exe"));
-  await mkdir(join(home,"downloads"),{recursive:true});
+  // The build the script downloaded stays in downloads beside the copy it made in bin.
+  await file(join(home,"downloads","grok-windows-x86_64.exe"));
   // The home as Windows spells the binary's real path, which the update reads it from.
   let version="1.0.41";const realHome=dirname(dirname(realpathSync.native(binary)));
   const profile={id:"grok-default",kind:"grok",binaryPath:binary,environment:{GROK_HOME:join(root,"grok-sessions")}};
@@ -445,6 +471,18 @@ test("Grok Build's own install in a home of its own updates with that GROK_HOME,
   assert.deepEqual(fx.calls.filter(call=>call.args[0]==="update").map(call=>call.env.GROK_HOME),[realHome],"the binary's own home");
   assert.equal(installed.status.version,"grok 1.0.70 (4220f3b224a6)");
   assert.equal(fx.manager.childEnv(fx.manager.instances().find(item=>item.id==="grok-default")).GROK_HOME,join(root,"grok-sessions"),"its sessions keep the profile's home");
+});
+
+// On a disk that ignores letter case, as Windows' does, a grok.exe in a person's own bin folder beside their Downloads folder is read
+// from the folders' own listings: not a home of Grok's, so no `grok update` runs with GROK_HOME at their home folder. The script's own
+// layout in .grok beside them is one.
+test("a grok.exe in a person's own bin folder beside their Downloads folder is not taken for a Grok home, and the script's .grok is",WINDOWS_ONLY,async t=>{
+  const root=await tempRoot(t,"grok-personal-bin"),ana=join(root,"Users","ana");
+  const own=await file(join(ana,"bin","grok.exe"));await file(join(ana,"Downloads","grok-windows-x86_64.exe"));
+  const script=await file(join(ana,".grok","bin","grok.exe"));await file(join(ana,".grok","downloads","grok-windows-x86_64.exe"));
+  const ownerAt=binary=>harnessInstallOwner("grok",{paths:{found:binary,binary,real:realpathSync.native(binary)},packageName:NPM_PACKAGE.grok,command:"grok",platform:"win32",env:{},grokHome:join(root,"grok-sessions")});
+  assert.deepEqual(ownerAt(own),person(),"the person's own grok, which Trebell cannot tell who installed");
+  assert.deepEqual(ownerAt(script),updater(["update"],{GROK_HOME:realpathSync.native(join(ana,".grok"))}));
 });
 
 test("an OpenCode 2.x from npm updates @opencode/cli in its own prefix to the newest 2.x below 3.0.0, and never while 1.x holds its command",WINDOWS_ONLY,async t=>{
