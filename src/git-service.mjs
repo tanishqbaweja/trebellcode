@@ -383,10 +383,41 @@ export async function createBranch(cwd,name,{checkout=true,startPoint=null}={}){
   await git(cwd,args); return gitInfo(cwd,{fresh:true});
 }
 export async function switchBranch(cwd,name){ await git(cwd,["switch",name]); return gitInfo(cwd,{fresh:true}); }
+// git add -A takes every file of an unfinished merge as resolved, whatever it holds, so a Commit would record the conflict markers
+// git wrote into one. The files git still lists as unmerged are read as git diff shows them (diff.relative off, so a project in a
+// subfolder sees the whole repository, as add -A stages it; a working-tree-encoding file in UTF-8, as git compares it), with each
+// line's mark for the two sides. One whose lines added by the merge (not lines both sides had) still include a <<<<<<< and a
+// >>>>>>> line has conflicts left; a lone ======= is not enough, since a heading's underline is one too.
+export const UNMERGED_DIFF_ARGS=Object.freeze(["-c","diff.relative=false","-c","core.quotePath=false","diff","--no-color","--no-ext-diff","--no-textconv","--diff-filter=U"]);
+export function filesWithConflictMarkers(diff){
+  const found=[];let file=null,marks=0,opening=false,closing=false;
+  const finish=()=>{if(file!==null&&opening&&closing)found.push(file)};
+  for(const line of String(diff||"").split("\n")){
+    const header=/^diff --(?:cc|combined) (.+)$/.exec(line);
+    if(header||line.startsWith("diff --git ")){finish();file=header?header[1]:null;marks=0;opening=closing=false;continue}
+    const hunk=/^(@{3,}) /.exec(line);if(hunk){marks=hunk[1].length-1;continue}
+    if(file===null||!marks)continue;
+    const sides=line.slice(0,marks),text=line.slice(marks);
+    if(sides.length<marks||!sides.includes("+")||sides.includes("-"))continue;
+    if(/^<{7,}(?: |\r?$)/.test(text))opening=true;
+    else if(/^>{7,}(?: |\r?$)/.test(text))closing=true;
+  }
+  finish();
+  return found;
+}
+// Why a Commit stops on those files, naming the first five.
+export function conflictMarkersReason(files){
+  const named=files.slice(0,5),more=files.length-named.length;
+  const list=more?named.join(", ")+" and "+more+" more file"+(more===1?"":"s"):named.length>1?named.slice(0,-1).join(", ")+" and "+named.at(-1):named[0];
+  return list+" still "+(files.length===1?"has":"have")+" merge conflict markers (<<<<<<<, =======, >>>>>>>). Resolve "+(files.length===1?"the conflict":"the conflicts")+" there, then commit.";
+}
 // A commit git refuses (a hook, say) fails with git's own words; with nothing staged git would print a status listing instead, so
 // that case is named here. A merge in progress (MERGE_HEAD) is concluded even so, as git commit does: its conflicts resolved by
-// keeping this branch's side leave the index as HEAD has it, and the merge commit is still what finishes it.
+// keeping this branch's side leave the index as HEAD has it, and the merge commit is still what finishes it. Files that still hold
+// conflict markers stop it before anything is staged.
 export async function commitAll(cwd,message){
+  const marked=filesWithConflictMarkers((await git(cwd,[...UNMERGED_DIFF_ARGS],{maxBuffer:64*1024*1024})).stdout);
+  if(marked.length)throw new Error(conflictMarkersReason(marked));
   await git(cwd,["add","-A"]);
   if((await git(cwd,["diff","--cached","--quiet"],{allowFailure:true})).ok&&!(await git(cwd,["rev-parse","-q","--verify","MERGE_HEAD"],{allowFailure:true})).ok)throw new Error("Nothing to commit: the working tree has no changes.");
   await git(cwd,["commit","-m",message]);

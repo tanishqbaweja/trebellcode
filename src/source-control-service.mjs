@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
-import { gitEnvironment, gitInfo as localGitInfo, gitReason, removeWorktreeKeepingLinks, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { conflictMarkersReason, filesWithConflictMarkers, gitEnvironment, gitInfo as localGitInfo, gitReason, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 
 const execFileAsync=promisify(execFile);
 const executionContext=new AsyncLocalStorage();
@@ -283,6 +283,12 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
     result=await run("git",["switch",branch],{cwd:root,allowFailure:true});
   }else if(action==="commit"){
     const subject=String(message||"").trim();if(!subject)throw new Error("Commit message is required");
+    // As the Git panel's Commit does (git-service commitAll): files of an unfinished merge that still hold conflict markers stop it
+    // before add -A would take them as resolved.
+    const unmerged=await run("git",[...UNMERGED_DIFF_ARGS],{cwd:root,allowFailure:true,maxBuffer:64*1024*1024});
+    if(!unmerged.ok)throw gitFailure(unmerged,"Could not check the merge for conflicts");
+    const marked=filesWithConflictMarkers(unmerged.stdout);
+    if(marked.length)throw new Error(conflictMarkersReason(marked));
     const add=await run("git",["add","-A"],{cwd:root,allowFailure:true});
     if(!add.ok)throw gitFailure(add,"Could not stage changes");
     result=await run("git",["commit","-m",subject],{cwd:root,allowFailure:true});

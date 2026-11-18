@@ -4,7 +4,7 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, gitEnvironment, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, worktreeSubmoduleArgs } from "../src/git-service.mjs";
-import { sourceControlGitInfo } from "../src/source-control-service.mjs";
+import { sourceControlGitAction, sourceControlGitInfo } from "../src/source-control-service.mjs";
 import { workspaceDiff } from "../src/workspace.mjs";
 import { withGermanColoredGit } from "./fixtures/git-catalog.mjs";
 
@@ -150,6 +150,35 @@ test("a commit concludes a merge whose conflicts were resolved by keeping this b
     assert.equal((await git(dir,["rev-parse","-q","--verify","MERGE_HEAD"],{allowFailure:true})).ok,false,"the merge is concluded");
     // With the merge concluded, nothing is left to commit, and Commit says so again.
     await assert.rejects(()=>commitAll(dir,"Nothing here"),{message:"Nothing to commit: the working tree has no changes."});
+  }finally{await rm(dir,RETRY)}
+});
+
+// git add -A takes a file of an unfinished merge as resolved whatever it holds, so the Git panel's Commit, and source control's for
+// Native and the other environments, stop while a file git still lists as unmerged holds conflict markers, a UTF-16 one too, and
+// stage nothing. A file resolved by hand (its markers gone, not added yet) commits, a heading underline of ======= in it included.
+test("a commit stops while a merge still has conflict markers, and goes once they are resolved",UNDER_LOAD,async()=>{
+  const dir=await mkdtemp(join(tmpdir(),"trebell-merge-markers-"));
+  try{
+    await git(dir,["init","--initial-branch=main"]);await git(dir,["config","user.email","trebell@example.test"]);await git(dir,["config","user.name","Trebell Test"]);
+    await writeFile(join(dir,".gitattributes"),"*.u16 text working-tree-encoding=UTF-16LE-BOM eol=lf\n");
+    const utf16=text=>Buffer.concat([Buffer.from([0xff,0xfe]),Buffer.from(text,"utf16le")]);
+    const both=async side=>{await writeFile(join(dir,"notes.txt"),side+"\n");await writeFile(join(dir,"doc.md"),"Title\n=====\n"+side+"\n");await writeFile(join(dir,"wide.u16"),utf16("one\n"+side+"\n"))};
+    await both("base");await commitAll(dir,"Base");
+    await git(dir,["switch","-c","other"]);await both("theirs");await commitAll(dir,"Theirs");
+    await git(dir,["switch","main"]);await both("ours");await commitAll(dir,"Ours");
+    assert.equal((await git(dir,["merge","other"],{allowFailure:true})).ok,false,"the merge stopped on its conflicts");
+    assert.match((await readFile(join(dir,"wide.u16"))).toString("utf16le"),/<{7} HEAD/,"git wrote markers into the UTF-16 file too");
+    const reason="doc.md, notes.txt and wide.u16 still have merge conflict markers (<<<<<<<, =======, >>>>>>>). Resolve the conflicts there, then commit.";
+    await assert.rejects(()=>commitAll(dir,"Merge other"),{message:reason});
+    await assert.rejects(()=>sourceControlGitAction(dir,{action:"commit",message:"Merge other"}),{message:reason});
+    assert.match((await git(dir,["status","--porcelain"])).stdout,/^UU notes\.txt/m,"nothing was staged");
+    assert.equal((await git(dir,["log","-1","--format=%s"])).stdout.trim(),"Ours","no commit was made");
+    await writeFile(join(dir,"notes.txt"),"ours and theirs\n");await writeFile(join(dir,"doc.md"),"Title\n=======\nboth\n");
+    await assert.rejects(()=>commitAll(dir,"Merge other"),{message:"wide.u16 still has merge conflict markers (<<<<<<<, =======, >>>>>>>). Resolve the conflict there, then commit."});
+    await writeFile(join(dir,"wide.u16"),utf16("one\nboth\n"));
+    await commitAll(dir,"Merge other");
+    assert.equal((await git(dir,["rev-list","--parents","-n","1","HEAD"])).stdout.trim().split(" ").length,3,"HEAD is a merge commit");
+    assert.equal((await git(dir,["show","HEAD:doc.md"])).stdout,"Title\n=======\nboth\n");
   }finally{await rm(dir,RETRY)}
 });
 
