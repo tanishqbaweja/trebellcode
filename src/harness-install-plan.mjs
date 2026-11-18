@@ -199,6 +199,9 @@ const JUDGES=[
       if(home)owner={method:"native",args:["update"],env:{GROK_HOME:home}};
       else if(seen.grokHome&&seen.paths.some(path=>inside(path,seen.grokHome)))owner={method:"native",args:["update"]};
     }
+    // A link where the installer puts its launcher can run a package npm installed globally (an npm whose prefix is ~/.local puts
+    // claude in ~/.local/bin): npm updates that one (the npm judge below), and the harness's own updater would install a copy beside it.
+    if(owner&&npmPrefixOf(seen.real,seen.packageName,seen))return null;
     return owner&&!seen.mise?owner:null;
   },
   // Every tool Volta installs runs through its shim, whatever folder holds the link to it.
@@ -290,6 +293,23 @@ export function manualUpdateText({name,latest,binary,by=null,command=null}){
 export function manualUpdateRefusal({name,binary,by=null,command=null}){
   return by?`Trebell Code does not update the ${name} at ${binary}, ${installedBy(by,command)}. Nothing was installed.`
     :`Trebell Code updates ${/^[aeiou]/i.test(name)?"an":"a"} ${name} installed by npm or by ${name}'s own installer, and cannot tell what installed ${binary}: update it the way you installed it. Nothing was installed.`;
+}
+// The release channels a harness's own updater installs from, which can name another release than npm's latest for a while:
+// `codex update` installs the release Codex's channel names (its tag, rust-v<version>), and `claude update` the one Claude Code's
+// installer channel names (latest unless the person chose stable), as a line of text.
+export const CODEX_RELEASE_CHANNEL="https://releases.openai.com/codex/channels/latest";
+export const CLAUDE_RELEASE_CHANNEL="https://downloads.claude.ai/claude-code-releases/latest";
+// The newest release a harness's own updater installs (codex, claude), from its channel, or null when it could not be read. timeoutMs:
+// Trebell's own 3 s, as for npm's registry; Codex's channel answers some 60 KB, its assets' list with the tag.
+export async function updaterChannelRelease(fetchImpl,kind,{timeoutMs=3000}={}){
+  const url=kind==="codex"?CODEX_RELEASE_CHANNEL:kind==="claude"?CLAUDE_RELEASE_CHANNEL:null;
+  if(!url)return null;
+  try{
+    const response=await fetchImpl(url,{headers:{accept:kind==="codex"?"application/json":"text/plain"},signal:AbortSignal.timeout(timeoutMs)});
+    if(!response?.ok)return null;
+    const said=kind==="codex"?/^rust-v(\d+\.\d+\.\d+)$/.exec(String((await response.json())?.tag_name||"").trim())?.[1]:String(await response.text()).trim();
+    return SEMVER.test(said||"")?said.replace(/^v/,""):null;
+  }catch{return null}
 }
 // The newest release npm's registry names for packageName, or null when it could not be read. line:
 // the newest of that major (an OpenCode updates only within its own): its latest when that is of the line, else the newest stable one

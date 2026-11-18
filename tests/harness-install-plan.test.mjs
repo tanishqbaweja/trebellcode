@@ -19,7 +19,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
-import { harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmRecordedVersion, shownCommand } from "../src/harness-install-plan.mjs";
+import { CLAUDE_RELEASE_CHANNEL, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmRecordedVersion, shownCommand, updaterChannelRelease } from "../src/harness-install-plan.mjs";
 
 // The npm package each harness ships as.
 const NPM_PACKAGE={claude:"@anthropic-ai/claude-code",codex:"@openai/codex",grok:"@xai-official/grok",opencode:"opencode-ai"};
@@ -92,6 +92,9 @@ const OWNERS=[
     ["OpenCode 1.x in a prefix of the person's own on D:",{kind:"opencode",found:win32.join(OWN_PREFIX,"opencode.cmd"),behind:win32.join(OWN_PREFIX,"node_modules","opencode-ai","bin","opencode.exe"),present:[win32.join(OWN_PREFIX,"opencode.cmd")]},npmIn(OWN_PREFIX)],
     ["OpenCode 2.x there, its package @opencode/cli",{kind:"opencode",packageName:"@opencode/cli",found:win32.join(OWN_PREFIX,"opencode.cmd"),behind:win32.join(OWN_PREFIX,"node_modules","@opencode","cli","bin","opencode.exe"),present:[win32.join(OWN_PREFIX,"opencode.cmd")]},npmIn(OWN_PREFIX)],
     ["the prefix npm's own docs suggest on Linux",{kind:"claude",on:LINUX,found:posix.join(NPM_GLOBAL,"bin","claude"),real:posix.join(NPM_GLOBAL,"lib","node_modules","@anthropic-ai","claude-code","bin","claude.exe")},npmIn(NPM_GLOBAL)],
+    // An npm whose prefix is ~/.local puts its claude link where Claude Code's own installer puts its launcher: npm's package all the same.
+    ["a prefix of ~/.local, its claude in ~/.local/bin where Claude Code's installer puts its launcher",{kind:"claude",on:LINUX,found:LINUX.home(".local","bin","claude"),real:LINUX.home(".local","lib","node_modules","@anthropic-ai","claude-code","cli.js")},npmIn(LINUX.home(".local"))],
+    ["the same on macOS, the package's native binary behind the link",{kind:"claude",on:MAC,found:MAC.home(".local","bin","claude"),real:MAC.home(".local","lib","node_modules","@anthropic-ai","claude-code","bin","claude.exe")},npmIn(MAC.home(".local"))],
     ["a Node unpacked from its tarball",{kind:"codex",on:LINUX,found:posix.join(NODE_TARBALL,"bin","codex"),real:posix.join(NODE_TARBALL,"lib","node_modules","@openai","codex","bin","codex.js")},npmIn(NODE_TARBALL)],
     ["a Node mise installed",{kind:"codex",on:LINUX,found:posix.join(MISE_NODE,"bin","codex"),real:posix.join(MISE_NODE,"lib","node_modules","@openai","codex","bin","codex.js")},npmIn(MISE_NODE)],
     ["Homebrew's Node, its globals beside Homebrew's own",{kind:"claude",on:MAC,found:MAC.at("opt","homebrew","bin","claude"),real:MAC.at("opt","homebrew","lib","node_modules","@anthropic-ai","claude-code","cli.js")},npmIn(MAC.at("opt","homebrew"))],
@@ -208,18 +211,22 @@ async function tempRoot(t,name){
   return root;
 }
 // A machine of the test's own under root: its home, %APPDATA% and %LOCALAPPDATA%, a PATH of path, a stand-in npm registry naming
-// latest[package], and answer(command,args,options) giving every launch's answer (calls lists them). Every harness not answered for
-// is not there.
-function machine(root,{instances=[],answer,latest={},path="",extraEnv={},fetchImpl:registry=null}){
+// latest[package] and stand-in release channels naming channels.codex and channels.claude (what `codex update` and `claude update`
+// install), and answer(command,args,options) giving every launch's answer (calls lists them). Every harness not answered for is not
+// there.
+function machine(root,{instances=[],answer,latest={},channels={},path="",extraEnv={},fetchImpl:registry=null}){
   const env={USERPROFILE:join(root,"home"),HOME:join(root,"home"),APPDATA:join(root,"AppData","Roaming"),LOCALAPPDATA:join(root,"AppData","Local"),ProgramFiles:join(root,"Program Files"),PATH:path,PATHEXT:".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC",SystemRoot:process.env.SystemRoot,COMSPEC:process.env.COMSPEC,TEMP:root,TMP:root,TREBELL_HOME:join(root,"trebell"),CODEX_HOME:join(root,"home",".codex"),...extraEnv};
   const calls=[],fetched=[],settings={agentRuntime:"native",agentRuntimeInstanceId:"native-default",agentRuntimeInstances:instances};
   const state={settings:()=>({...settings}),updateSettings:patch=>Object.assign(settings,patch)};
   const runFn=async(command,args,options)=>{calls.push({command,args:[...args],env:options.env,timeoutMs:options.timeoutMs});return answer(command,args,options)};
   const fetchImpl=async url=>{
-    fetched.push(String(url));const name=decodeURIComponent(String(url).split("/").slice(3,-1).join("/"));
+    fetched.push(String(url));
+    if(String(url)===CODEX_RELEASE_CHANNEL)return channels.codex?Response.json({tag_name:"rust-v"+channels.codex,assets:[]}):new Response("{}",{status:404});
+    if(String(url)===CLAUDE_RELEASE_CHANNEL)return channels.claude?new Response(channels.claude+"\n",{status:200,headers:{"content-type":"text/plain"}}):new Response("",{status:404});
+    const name=decodeURIComponent(String(url).split("/").slice(3,-1).join("/"));
     return name in latest?new Response(JSON.stringify({name,version:latest[name]}),{status:200,headers:{"content-type":"application/json"}}):new Response("{}",{status:404});
   };
-  return {manager:new AgentRuntimeManager({state,env,platform:"win32",runFn,fetchImpl:registry||fetchImpl}),calls,fetched,env,latest};
+  return {manager:new AgentRuntimeManager({state,env,platform:"win32",runFn,fetchImpl:registry||fetchImpl}),calls,fetched,env,latest,channels};
 }
 const statusOf=(list,kind)=>list.statuses.find(item=>item.kind===kind);
 const npmCalls=calls=>calls.filter(call=>call.command==="npm").map(call=>call.args.join(" "));
@@ -270,21 +277,23 @@ test("Update on npm's global Claude Code installs into the prefix holding the bi
 test("Update on Claude Code's own install runs its `claude update` as the profile runs Claude, and fails when the version stays where it was",WINDOWS_ONLY,async t=>{
   const root=await tempRoot(t,"native-claude"),binary=await file(join(root,"home",".local","bin","claude.exe")),home=join(root,"claude-config");
   let version="2.1.300",moves=true;
-  const fx=machine(root,{instances:[{id:"claude-default",kind:"claude",homePath:home,environment:{}}],latest:{"@anthropic-ai/claude-code":"2.1.320"},answer:(command,args)=>{
+  // npm's latest is a release ahead of Claude Code's own channel, which is what `claude update` installs.
+  const fx=machine(root,{instances:[{id:"claude-default",kind:"claude",homePath:home,environment:{}}],latest:{"@anthropic-ai/claude-code":"2.1.325"},channels:{claude:"2.1.320"},answer:(command,args)=>{
     if(command!==binary)return missing(command);
     if(args[0]==="--version")return answered(version+" (Claude Code)\n");
-    if(args[0]==="update"){const from=version;if(moves)version=fx.latest["@anthropic-ai/claude-code"];return answered(`Current version: ${from}\nSuccessfully updated from ${from} to version ${version}\n`)}
+    if(args[0]==="update"){const from=version;if(moves)version=fx.channels.claude;return answered(`Current version: ${from}\nSuccessfully updated from ${from} to version ${version}\n`)}
     return answered(JSON.stringify({loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty"}));
   }});
   const update=statusOf(await fx.manager.snapshot({refresh:true}),"claude").update;
   assert.deepEqual(update,{current:"2.1.300",latest:"2.1.320",newer:true,canUpdate:true,command:shownCommand(binary,["update"],"win32"),binary:realpathSync.native(binary),message:null});
+  assert.ok(fx.fetched.includes(CLAUDE_RELEASE_CHANNEL)&&!fx.fetched.some(url=>url.startsWith("https://registry.npmjs.org/")),"its own channel, not npm's registry");
   const installed=await fx.manager.install("claude");
   const ran=fx.calls.filter(call=>call.args[0]==="update");
   assert.deepEqual(ran.map(call=>[call.command,call.args,call.env.CLAUDE_CONFIG_DIR]),[[binary,["update"],home]],"Claude Code's own updater, in the profile's Claude home");
   assert.deepEqual([installed.method,installed.status.version],["native","2.1.320 (Claude Code)"]);
   assert.deepEqual(npmCalls(fx.calls),[],"no npm copy beside it");
-  // A newer release that `claude update` did not install (its channel lags npm's, or it failed quietly) is said, not shown as done.
-  fx.latest["@anthropic-ai/claude-code"]="2.1.330";moves=false;
+  // A newer release that `claude update` did not install (it failed quietly) is said, not shown as done.
+  fx.channels.claude="2.1.330";moves=false;
   await assert.rejects(()=>fx.manager.install("claude"),{message:`\`claude.exe update\` finished, but the Claude Code this profile runs (${binary}) still reports 2.1.320.`});
 });
 
@@ -327,7 +336,8 @@ test("Codex in the standalone tree of the profile's shared home updates with `co
   const root=await tempRoot(t,"codex-standalone"),shared=join(root,"codex-shared"),shadow=join(root,"codex-shadow");
   const launcher=await codexAppServer(join(shared,"packages","standalone","releases","0.163.0-x86_64","bin","codex.cmd"));
   let version="0.163.0";
-  const fx=machine(root,{instances:[{id:"codex-default",kind:"codex",binaryPath:launcher,homePath:shared,shadowHomePath:shadow,environment:{}}],latest:{"@openai/codex":"0.164.0"},answer:(command,args)=>{
+  // npm's latest is a release ahead of Codex's own channel, which is what `codex update` installs.
+  const fx=machine(root,{instances:[{id:"codex-default",kind:"codex",binaryPath:launcher,homePath:shared,shadowHomePath:shadow,environment:{}}],latest:{"@openai/codex":"0.165.0"},channels:{codex:"0.164.0"},answer:(command,args)=>{
     if(command!==launcher)return missing(command);
     if(args[0]==="update"){version="0.164.0";return answered("Updated Codex to 0.164.0\n")}
     return answered("codex-cli "+version+"\n");
@@ -464,15 +474,16 @@ test("an OpenCode 0.x is offered no update to the newest 0.x, and nothing reads 
 // does not answer (packets dropped): it answers about when the checks do, and the release, once read, is the next listing's.
 test("Settings' harness list does not wait on a registry that does not answer, and its next listing has the release once it is read",WINDOWS_ONLY,async t=>{
   const root=await tempRoot(t,"slow-registry"),binary=await file(join(root,"home",".local","bin","claude.exe")),asked=[];
-  // A registry whose answer comes only when the test gives it, and that gives up as fetch does when the request's time runs out.
+  // A release channel (Claude Code's own, which `claude update` installs from) whose answer comes only when the test gives it, and
+  // that gives up as fetch does when the request's time runs out.
   const fetchImpl=(url,{signal}={})=>new Promise((resolve,reject)=>{asked.push({url:String(url),resolve});signal?.addEventListener("abort",()=>reject(signal.reason||new Error("aborted")))});
   const fx=machine(root,{fetchImpl,answer:(command,args)=>command!==binary?missing(command):args[0]==="--version"?answered("2.1.300 (Claude Code)\n"):answered(JSON.stringify({loggedIn:true}))});
   const started=Date.now(),first=statusOf(await fx.manager.snapshot({refresh:true}),"claude"),took=Date.now()-started;
   assert.ok(took<3000,`the list answered in ${took} ms, not after the registry's 4 s`);
   assert.deepEqual([first.version,first.update.current,first.update.latest,first.update.newer],["2.1.300 (Claude Code)","2.1.300",null,false],"no release known yet, so no Update");
-  assert.deepEqual(asked.map(item=>item.url),["https://registry.npmjs.org/%40anthropic-ai%2Fclaude-code/latest"],"read once, beside the check");
-  // The registry answers later: the next listing has the release, and reads it no more.
-  asked[0].resolve(new Response(JSON.stringify({version:"2.1.320"}),{status:200,headers:{"content-type":"application/json"}}));
+  assert.deepEqual(asked.map(item=>item.url),[CLAUDE_RELEASE_CHANNEL],"read once, beside the check");
+  // The channel answers later: the next listing has the release, and reads it no more.
+  asked[0].resolve(new Response("2.1.320\n",{status:200,headers:{"content-type":"text/plain"}}));
   for(let round=0;round<50;round++)await new Promise(resolve=>setImmediate(resolve));
   const next=statusOf(await fx.manager.snapshot({refresh:true}),"claude").update;
   assert.deepEqual([next.latest,next.newer,next.canUpdate,next.command],["2.1.320",true,true,shownCommand(binary,["update"],"win32")]);
@@ -484,7 +495,7 @@ test("Settings' harness list does not wait on a registry that does not answer, a
 test("a harness whose status check is slow still shows its newest release on Settings' first listing",WINDOWS_ONLY,async t=>{
   const root=await tempRoot(t,"slow-check"),binary=await file(join(root,"home",".local","bin","claude.exe"));
   const slowly=value=>new Promise(resolve=>setTimeout(()=>resolve(value),1800));
-  const fx=machine(root,{latest:{"@anthropic-ai/claude-code":"2.1.320"},answer:(command,args)=>command!==binary?missing(command):args[0]==="--version"?slowly(answered("2.1.300 (Claude Code)\n")):answered(JSON.stringify({loggedIn:true}))});
+  const fx=machine(root,{channels:{claude:"2.1.320"},answer:(command,args)=>command!==binary?missing(command):args[0]==="--version"?slowly(answered("2.1.300 (Claude Code)\n")):answered(JSON.stringify({loggedIn:true}))});
   const update=statusOf(await fx.manager.snapshot({refresh:true}),"claude").update;
   assert.deepEqual([update.current,update.latest,update.newer],["2.1.300","2.1.320",true]);
 });
@@ -494,10 +505,11 @@ test("a harness whose status check is slow still shows its newest release on Set
 test("a newest release that answers while another harness's status check still runs shows on that listing",WINDOWS_ONLY,async t=>{
   const root=await tempRoot(t,"slower-check"),claude=await file(join(root,"home",".local","bin","claude.exe")),grok=await file(join(root,"home",".grok","bin","grok.exe"));
   const later=(ms,value)=>new Promise(resolve=>setTimeout(()=>resolve(value),ms));
-  // The registry names Claude Code's newest release after 2.5 s, past the 1.5 s a listing waits for a read; Grok Build's check takes 4 s.
+  // Claude Code's release channel names its newest release after 2.5 s, past the 1.5 s a listing waits for a read; npm's registry
+  // names Grok Build's at once, and Grok Build's check takes 4 s.
   const fetchImpl=async url=>{
-    const name=decodeURIComponent(String(url).split("/").slice(3,-1).join("/")),claudeCode=name==="@anthropic-ai/claude-code";
-    return later(claudeCode?2500:0,new Response(JSON.stringify({version:claudeCode?"2.1.320":"1.0.41"}),{status:200,headers:{"content-type":"application/json"}}));
+    if(String(url)===CLAUDE_RELEASE_CHANNEL)return later(2500,new Response("2.1.320\n",{status:200,headers:{"content-type":"text/plain"}}));
+    return new Response(JSON.stringify({version:"1.0.41"}),{status:200,headers:{"content-type":"application/json"}});
   };
   const fx=machine(root,{fetchImpl,answer:(command,args)=>{
     if(command===claude)return answered(args[0]==="--version"?"2.1.300 (Claude Code)\n":JSON.stringify({loggedIn:true}));
@@ -678,4 +690,25 @@ test("on an SSH host npm updates Claude Code and Codex with their install script
   assert.equal((await manager.install("claude")).status.version,"2.1.320");
   assert.equal((await manager.install("codex")).status.version,"codex-cli 0.164.0");
   assert.deepEqual(asked.filter(line=>line.startsWith("npm install")),[["npm",...npmInstall("@anthropic-ai/claude-code","2.1.320")].join(" "),["npm",...npmInstall("@openai/codex","0.164.0")].join(" ")]);
+});
+
+// `codex update` and `claude update` install the release their own channel names: Codex's as its tag, rust-v<version>, beside the
+// assets' list; Claude Code's as one line of text. Anything else, a failed answer or no answer in time reads as no release known.
+test("the newest release Codex's and Claude Code's own updaters install is read from their channels, and nothing else reads as one",async()=>{
+  const asked=[],answers=new Map();
+  const fetchImpl=async(url,options)=>{asked.push([String(url),options?.headers?.accept]);const answer=answers.get(String(url));return typeof answer==="function"?answer(options):answer};
+  answers.set(CODEX_RELEASE_CHANNEL,Response.json({assets:[{name:"codex-x86_64-pc-windows-msvc.exe.zip"}],tag_name:"rust-v0.169.1"}));
+  answers.set(CLAUDE_RELEASE_CHANNEL,new Response("2.1.327\n",{status:200}));
+  assert.equal(await updaterChannelRelease(fetchImpl,"codex"),"0.169.1");
+  assert.equal(await updaterChannelRelease(fetchImpl,"claude"),"2.1.327");
+  assert.deepEqual(asked,[[CODEX_RELEASE_CHANNEL,"application/json"],[CLAUDE_RELEASE_CHANNEL,"text/plain"]]);
+  for(const answer of [Response.json({tag_name:"rust-v0.170.0-alpha.2"}),Response.json({tag_name:"0.169.1"}),Response.json({}),new Response("{}",{status:404}),new Response("not json")]){
+    answers.set(CODEX_RELEASE_CHANNEL,answer);assert.equal(await updaterChannelRelease(fetchImpl,"codex"),null);
+  }
+  for(const answer of [new Response("2.1.327-beta\n"),new Response("<html>",{status:503}),new Response("")]){
+    answers.set(CLAUDE_RELEASE_CHANNEL,answer);assert.equal(await updaterChannelRelease(fetchImpl,"claude"),null);
+  }
+  answers.set(CLAUDE_RELEASE_CHANNEL,({signal})=>new Promise((_resolve,reject)=>signal.addEventListener("abort",()=>reject(signal.reason))));
+  assert.equal(await updaterChannelRelease(fetchImpl,"claude",{timeoutMs:20}),null,"no answer in time");
+  assert.equal(await updaterChannelRelease(fetchImpl,"grok"),null,"Grok Build's updater installs npm's latest: no channel of its own");
 });

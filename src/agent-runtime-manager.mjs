@@ -18,7 +18,7 @@ import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_REA
 import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./opencode-agent-session.mjs";
 import { resolveWindowsCommandShim, windowsCommandShimTarget } from "./windows-command-shim.mjs";
 import { commandOnPath } from "./command-on-path.mjs";
-import { harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, shownCommand } from "./harness-install-plan.mjs";
+import { CLAUDE_RELEASE_CHANNEL, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, shownCommand, updaterChannelRelease } from "./harness-install-plan.mjs";
 import { codexAccountStatus, readCodexAccount } from "./codex-account-probe.mjs";
 import { remoteCodexHomeSetup } from "./environment-app-server.mjs";
 import { claudeCapabilities, claudeModelCatalog } from "./claude-capabilities.mjs";
@@ -1044,8 +1044,8 @@ export class AgentRuntimeManager{
     let targetVersion;
     if(owner.method==="npm"){await this.#npmReady(environmentId);targetVersion=await this.#npmRelease(packageName,{environmentId,range:packageName==="@opencode/cli"?supportedLineRange("opencode",2):null})}
     else{
-      const release=this.#registryRead(runtime,packageName,line);targetVersion=await this.#latestRelease(release.key,{fresh:true,read:release.read});
-      if(!targetVersion)throw new Error(`Trebell Code could not read the newest ${def.name} release from the npm registry. Nothing was installed.`);
+      const release=this.#updaterRead(runtime,packageName,line);targetVersion=await this.#latestRelease(release.key,{fresh:true,read:release.read});
+      if(!targetVersion)throw new Error(`Trebell Code could not read the newest ${def.name} release from ${release.from}. Nothing was installed.`);
     }
     let compatibility=null;
     if(runtime==="opencode"){
@@ -1127,11 +1127,15 @@ export class AgentRuntimeManager{
     return await waited(entry);
   }
   // How a profile's newest release is read and the key it is kept under: npm's own answer for an install npm updates on this machine
-  // (`npm view`, through the person's npm registry and proxy, as its update reads it; OpenCode 2.x's below 3.0.0), and npm's registry
-  // for a harness's own updater and for a host's harness. owner: the profile's (#installOwner), when it is known.
+  // (`npm view`, through the person's npm registry and proxy, as its update reads it; OpenCode 2.x's below 3.0.0), the channel of a
+  // harness's own updater that installs from one (#updaterRead), and npm's registry for any other and for a host's harness. owner:
+  // the profile's (#installOwner), when it is known.
   #releaseRead(instance,version,owner=null){
     const packageName=npmPackageFor(instance.kind,version);if(!packageName)return null;
-    if(this.processSpawner(instance)||(owner||this.#installOwner(instance,version)).method!=="npm")return this.#registryRead(instance.kind,packageName,parsedSemver(version)?.major);
+    if(this.processSpawner(instance))return this.#registryRead(instance.kind,packageName,parsedSemver(version)?.major);
+    const method=(owner||this.#installOwner(instance,version)).method;
+    if(method==="native")return this.#updaterRead(instance.kind,packageName,parsedSemver(version)?.major);
+    if(method!=="npm")return this.#registryRead(instance.kind,packageName,parsedSemver(version)?.major);
     const range=packageName==="@opencode/cli"?supportedLineRange("opencode",2):null;
     return {key:`npm view ${range?packageName+"@"+range:packageName}`,read:()=>this.#npmRelease(packageName,{range})};
   }
@@ -1140,7 +1144,16 @@ export class AgentRuntimeManager{
   // an OpenCode 0.x reads no list of every opencode-ai release for a 0.x Trebell rates broken.
   #registryRead(kind,packageName,line){
     const lined=kind==="opencode"&&line===2;
-    return {key:lined?`${packageName} ${line}.x`:packageName,read:()=>registryRelease(this.fetchImpl,packageName,lined?{line}:{})};
+    return {key:lined?`${packageName} ${line}.x`:packageName,read:()=>registryRelease(this.fetchImpl,packageName,lined?{line}:{}),from:"the npm registry"};
+  }
+  // The read of the newest release a harness's own updater installs, and its key: `codex update` and `claude update` install the release
+  // of their own channel (updaterChannelRelease), which can lag or lead npm's latest, so an update offered from npm's could not be
+  // met, or leave the version where it was; Grok Build's `grok update` installs npm's latest of its package, and `opencode upgrade` the
+  // release it is given.
+  #updaterRead(kind,packageName,line){
+    if(kind==="codex")return {key:CODEX_RELEASE_CHANNEL,read:()=>updaterChannelRelease(this.fetchImpl,"codex"),from:"Codex's release channel"};
+    if(kind==="claude")return {key:CLAUDE_RELEASE_CHANNEL,read:()=>updaterChannelRelease(this.fetchImpl,"claude"),from:"Claude Code's release channel"};
+    return this.#registryRead(kind,packageName,line);
   }
   // Settings' listing starts the read of a profile's newest release before its status check when an earlier check in this run read
   // the version the profile runs here (which also names an OpenCode's package, by its line); any other starts after its check.
