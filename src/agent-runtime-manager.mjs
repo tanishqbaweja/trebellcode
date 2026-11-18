@@ -113,6 +113,8 @@ const unfinishedInstall=(kind,result)=>{
 const npmPackageFor=(kind,version)=>kind==="opencode"&&parsedSemver(version)?.major===2?"@opencode/cli":kind==="grok"?"@xai-official/grok":INSTALLABLE_PACKAGES[kind]||null;
 // Two releases of a harness in order: Muse Code's by its own versions (X.Y.Z-R<revision>), every other's by X.Y.Z.
 const releaseOrder=(kind,a,b)=>kind==="muse"?museVersionOrder(a,b):compareSemver(parsedSemver(a),parsedSemver(b));
+// How long Settings' listing waits, once its status checks have ended, for the PATH it reads again beside them (refreshPath).
+const PATH_READ_WAIT_MS=3000;
 // How long an install waits for the starts of its harness already on their way (AgentRuntimeManager #startsEnded): Trebell's own two
 // minutes, past a Claude Code start's 30 s version check and its session's start, and past most Git text.
 const START_WAIT_MS=2*60_000;
@@ -513,7 +515,9 @@ export function runtimeExecutableCandidates(kind,{env=process.env,platform=proce
 export class AgentRuntimeManager{
   // providers: the ProviderManager whose keys a harness on API key runs on (the server's own, so a key saved in Settings counts at
   // once); without one the manager reads the same store and environment through a ProviderManager of its own when a key is asked for.
-  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,now=Date.now,runFn=run,providers=null}={}){this.state=state;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.now=now;this.runFn=runFn;this.#providers=providers}
+  // refreshPath(env, {platform}): reads PATH again where installers write it and adds its new folders to env (path-refresh.mjs
+  // refreshEnvironmentPath), which Settings' own listing does; the desktop app's server gives it, and tests their own or none.
+  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,now=Date.now,runFn=run,providers=null,refreshPath=null}={}){this.state=state;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null}
   #providers=null;
   // A provider's key for a harness on API key (ProviderManager.keyFor): the key saved in Settings, else Native's environment variable.
   providerKey(providerId){
@@ -1796,8 +1800,18 @@ export class AgentRuntimeManager{
   // The full listing answers Settings (its open, Refresh, a sign-in's follow-up) and the runtime mutations, so it checks again.
   // refresh (Settings' own listing) also reads Muse Code's model lists and OpenCode's catalogs again, which the mutations' listings reuse;
   // keepOpenCode (Settings' open, not its Refresh) keeps a complete OpenCode catalog, as those listings do.
+  #pathRead=null;
+  // Settings' own listing reads PATH again (refreshPath) beside its status checks, one read at a time, and resolves the folders it
+  // added, or none: a read that has not answered PATH_READ_WAIT_MS after the checks end serves the next listing.
+  #readPathAgain(){
+    if(!this.refreshPath)return null;
+    this.#pathRead||=Promise.resolve().then(()=>this.refreshPath(this.env,{platform:this.platform})).then(read=>read?.added||[],()=>[]).finally(()=>{this.#pathRead=null});
+    return this.#pathRead;
+  }
   async snapshot({fresh=true,refresh=false,keepOpenCode=false}={}){
     if(refresh)this.#museCatalogDue();
+    // A harness installed since Trebell started is on the PATH its installer wrote (path-refresh.mjs): read again beside the checks.
+    const pathRead=refresh?this.#readPathAgain():null;
     // Each status of a harness Trebell updates says whether a newer release is out and how it is updated (update). Settings' own
     // listing reads each newest release whose last answer is gone, beside the status checks where it can, else as soon as its check
     // ends, and waits for one once every check has ended, only RELEASE_WAIT_MS after its read began: one that answers while a slower
@@ -1808,6 +1822,11 @@ export class AgentRuntimeManager{
       if(refresh)void this.#updateAdvisory(instance,status,{waitMs:0}).catch(()=>null);
       return status;
     }));
+    // A harness the checks did not find is checked again once PATH has folders it did not have when they began.
+    if(pathRead){
+      let timer=null;const added=await Promise.race([pathRead,new Promise(resolve=>{timer=setTimeout(()=>resolve([]),PATH_READ_WAIT_MS)})]).finally(()=>clearTimeout(timer));
+      if(added.length)await Promise.all(instances.map(async(instance,index)=>{if(checked[index]?.installed===false)checked[index]=await this.probe(instance,{fresh:true,refresh:!keepOpenCode})}));
+    }
     const statuses=await Promise.all(instances.map(async(instance,index)=>{
       const status=checked[index],update=await this.#updateAdvisory(instance,status,{waitMs}).catch(()=>null);
       return update?{...status,update}:status;

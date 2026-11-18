@@ -49,6 +49,7 @@ import { ensureDocumentText, extractedDocumentText } from "./document-text.mjs";
 import { sweepAutoPullProjects } from "./auto-pull-service.mjs";
 import { CloneJobService } from "./clone-job-service.mjs";
 import { codexDefaultHome, planCodexHomes, prepareCodexHome } from "./codex-home-layout.mjs";
+import { refreshEnvironmentPath } from "./path-refresh.mjs";
 import { localHomePath } from "./local-home-path.mjs";
 import { boundDiagnosticText } from "./diagnostic-bounds.mjs";
 import { plainTerminalStream } from "./terminal-log-text.mjs";
@@ -612,7 +613,9 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
   return remote?`${home?home.replace(/[\\/]+$/,"")+"/projects":"~/.claude/projects"} in ${remote.name}`:join(home||join(homedir(),".claude"),"projects");
 }
 // harnessRun: the process runner of the harness checks (AgentRuntimeManager's runFn), which a test gives to count what they start.
-export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null}={}){
+// pathRefresh: Settings' own listing of the harnesses reads PATH again where installers write it (path-refresh.mjs), in env itself: the
+// desktop app's server, whose env is its own process's, asks for it; a mock or offline server never reads the machine's.
+export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,pathRefresh=false}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
   const fetchImpl=offlineE2E?offlineE2eFetch(fetchFn):fetchFn;
@@ -662,7 +665,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       enabled:profile?.enabled!==false,
     }:{id:null,name:"Local machine",type:"local"},effectiveSettings:state.projectSettings(project.path,project.environmentId).effective};
   }
-  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{})});
+  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{})});
   // Settings' Antigravity sign-in that runs, whichever window asked: one at a time (/api/agent-runtime-auth).
   let antigravitySignIn=null;
   const codexThreadModels=new Map();

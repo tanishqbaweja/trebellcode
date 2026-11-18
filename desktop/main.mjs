@@ -826,6 +826,8 @@ function guiServerOptions(){
     appPort:Number(process.env.TREBELL_APP_SERVER_PORT) || null,
     mock:process.env.TREBELL_GUI_MOCK==="1",
     env:process.env,
+    // A harness CLI installed while the app runs is found at Settings' next listing, its folder read from where its installer wrote PATH.
+    pathRefresh:true,
   };
 }
 

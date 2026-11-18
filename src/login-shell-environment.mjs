@@ -8,7 +8,8 @@ import { homedir, userInfo } from "node:os";
 // as the app starts and before its GUI server exists, desktop/main.mjs asks the person's login shell for a few variables and
 // copies them into process.env. The values come back between two copies of a boundary drawn anew for each run, so whatever the
 // profile itself prints around them does not matter. The shell gets two seconds; one that fails, hangs or prints nothing changes
-// nothing. Windows is left alone.
+// nothing. Windows is left alone. Settings' own listing of the harnesses asks the shell for PATH again later, with more time, and adds
+// the folders it names that PATH lacks (path-refresh.mjs).
 
 // mise's own note of the PATH entries it added, which mise reads back to tell its entries from the person's.
 const MISE_NOTE = "__MISE_DIFF";
