@@ -43,6 +43,8 @@ export const CLAUDE_BACKGROUND_WORK_BLOCKS_CHANGE="Changing the model or setting
 // on the refused message ends the process, and the work with it (rewindConversation closes it), and gives the message back to send.
 export const CLAUDE_PLAN_STUCK="Claude Code could not leave the Plan mode Claude switched to, and restarting it would end the background agents or commands it is still running. Wait for them to finish, then send the message again. To end them now, choose Edit from here on this message and send it again.";
 export const CLAUDE_USAGE_LIMIT_HINT="Claude Code has used up its usage allowance. Try the message again when it resets.";
+// A Claude Code mod that waits for input in its terminal pane, which Trebell Code cannot show (#paneAsksForInput).
+export const claudeModWaitingMessage=mod=>`The Claude Code mod "${mod}" is waiting for input in its terminal pane, which Trebell Code cannot show, so Trebell ended the turn. Turn the mod off for sessions Trebell Code runs, or run this task in the Claude Code terminal.`;
 const CLAUDE_THREAD_TOO_LONG="Claude Code ended the turn: this thread has grown past the model's context window. Compact it with /compact, or continue in a new thread.";
 // What the model reads as the outcome of a tool call the person did not let run (the deny message of a PermissionResult).
 const CLAUDE_CALL_DENIED="The user denied this tool call in Trebell Code, so it did not run.";
@@ -1171,6 +1173,9 @@ export class ClaudeAgentSession{
       else{this.startedOnce=false;this.pendingFork=null}
       return turn.reject(Object.assign(new Error(reason),{code:"CLAUDE_REWIND_REJECTED",claudeFork:{...fork}}));
     }
+    // A turn a mod held waiting for input in its terminal pane fails with which mod and what to do (#paneAsksForInput). It is in the
+    // transcript, so its ids let a later turn be edited.
+    if(turn.modWaiting)return turn.reject(Object.assign(new Error(claudeModWaitingMessage(turn.modWaiting)),{code:"CLAUDE_MOD_WAITING",...(live?.sawInit&&turn.echoed?ids:{})}));
     // The turn that showed Claude's plan ends there (ExitPlanMode is denied with an interrupt, so Claude writes no second reply that
     // repeats the plan): it is a finished turn, unless the person stopped it.
     if(turn.planShown&&!turn.cancelRequested&&(isAbortResult(result)||endedByStop(result)))return turn.resolve({stopReason:"end_turn",...ids,raw});
@@ -1340,6 +1345,7 @@ export class ClaudeAgentSession{
     if(type==="system"&&subtype==="compact_boundary"){this.#compacted(live,message);return}
     if(type==="system"&&(subtype==="model_refusal_fallback"||(subtype==="informational"&&message.level!=="info"))){this.#notice(live,message);return}
     if(type==="system"&&subtype==="commands_changed"){if(Array.isArray(message.commands))this.#publishInventory({commands:message.commands});return}
+    if(type==="system"&&subtype==="ui_panes"){this.#paneAsksForInput(live,message);return}
     if(type==="system"&&subtype==="background_tasks_changed"){this.#backgroundTasks(live,message);return}
     if(type==="rate_limit_event"){this.#windowEvent(message);return}
     if(type==="tool_progress"){
@@ -1395,6 +1401,17 @@ export class ClaudeAgentSession{
     this.#usage(live,turn,message);
     turn.result=message;
     this.#finishTurn(turn);
+  }
+  // A Claude Code mod can hold a tool call until the person acts in its terminal pane: its ui_panes message then asks for that pane's
+  // focus (focus_requested_id). Trebell Code has no such pane to show, so the turn waited for good. It fails, naming the mod (the
+  // pane's plugin), and the process ends: closing it abandons the held call, which an interrupt might never get an answer to, and the
+  // next message starts Claude Code again. A pane that asks for nothing goes on as it is.
+  #paneAsksForInput(live,message){
+    const asked=plainText(message.focus_requested_id),turn=asked?this.#liveTurn(live):null;if(!turn)return;
+    const pane=Array.isArray(message.panes)?message.panes.find(entry=>plainText(entry?.id)===asked):null;
+    turn.modWaiting=plainText(pane?.plugin)||plainText(pane?.title)||asked;
+    this.#finishTurn(turn);
+    live.stopped=true;void this.#closeLive(live);
   }
   // Root token streaming: text and thinking deltas as they arrive; the per-block assistant snapshots then add only what the
   // stream did not already show.
