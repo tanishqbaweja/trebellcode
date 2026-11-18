@@ -628,3 +628,19 @@ test("remote OpenCode sends nothing when its Git text agent is missing or cannot
     }finally{await acp.cleanup()}
   }
 });
+
+// Git text through Cursor on a remote host works in the repository itself, where its .cursor/cli.json would apply, so its launch
+// arguments are chosen with the version its status check read, as a thread's are (agent-runtime-manager acpArgs).
+test("ACP Git text chooses the harness's launch arguments with the version its status check read",async()=>{
+  const acp=await acpFixture("trebell-acp-git-text-version-");
+  try{
+    const launches=[];
+    const manager=fakeRuntimeManager("cursor",calls=>({
+      probe:async(instance,options)=>{calls.probes.push({id:instance.id,options});return {available:true,version:"2026.09.26-dd393fe"}},
+      executable:()=>process.execPath,childEnv:()=>({...childBaseEnv(),TREBELL_ACP_RECORD:acp.recordPath}),
+      acpArgs:(_instance,mode,_cwd,options={})=>{launches.push({mode,version:options.version});return [acp.fixture]},
+    }));
+    await generateTextWithHarness({runtimeManager:manager,prompt:"PROMPT",cwd:acp.root,models:["smart"],version:"9.9.9"});
+    assert.deepEqual(launches,[{mode:"read-only",version:"2026.09.26-dd393fe"}]);
+  }finally{await acp.cleanup()}
+});
