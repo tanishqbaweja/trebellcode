@@ -1,11 +1,75 @@
-import { posix, resolve } from "node:path";
+import { lstat, readdir } from "node:fs/promises";
+import { join, posix, resolve } from "node:path";
 import { git, gitInfo, removeWorktree, restoreWorktree, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { statusPath } from "./workspace.mjs";
 
 function key(path){const value=resolve(String(path||""));return process.platform==="win32"?value.toLowerCase():value}
 function remoteKey(path){const value=posix.normalize(String(path||"").replace(/\\/g,"/"));return value.length>1?value.replace(/\/$/,""):value}
 export function resolveCleanupPolicy(project,settings={}){return project?.worktreeCleanup??settings?.worktreeCleanup??{mode:"off"}}
 
-const LOCAL_OPS=Object.freeze({key,git,gitInfo,removeWorktree,restoreWorktree});
+// ---- Work git status does not show ----------------------------------------------------------------------------------------
+// git status, and git worktree remove when not forced (it runs git status itself), pass over three kinds of work, which a cleanup
+// would delete with the rest of the tree: untracked files that status.showUntrackedFiles=no hides; edits to files marked
+// skip-worktree or assume-unchanged; and a repository of its own among the ignored files, whose history may be nowhere else. A
+// worktree that holds any of them is kept, and so is one where a check gets no answer from git. Each is read in the worktree's top
+// folder, after the rules have chosen it.
+async function hiddenWork(ops,root){
+  const status=await ops.git(root,["status","--porcelain=v1","-b","--untracked-files=normal","--ignore-submodules=none"],{allowFailure:true});
+  if(!status.ok)return "not_checked";
+  if(status.stdout.split(/\r?\n/).slice(1).some(Boolean))return "dirty";
+  return await flaggedEdits(ops,root)||await ops.nestedRepository(root);
+}
+// The edits to flagged files: git ls-files -v tags a skip-worktree file S and an assume-unchanged one with a lower-case letter. Each
+// such file in the worktree is hashed as git would store it (git hash-object applies its filters and line endings) and compared
+// with the index's copy. A sparse checkout flags every file outside its cone skip-worktree, and git itself takes the flag off one it
+// finds on disk, so there only the assume-unchanged ones are compared. A flagged link, a flagged file git cannot hash (gone, or a
+// folder now) and more flagged files than are worth hashing count as edits.
+const FLAGGED_MOST=2000;
+async function flaggedEdits(ops,root){
+  const listed=await ops.git(root,["ls-files","-s","-v"],{allowFailure:true,maxBuffer:64*1024*1024});
+  if(!listed.ok)return "not_checked";
+  let flagged=[];
+  for(const line of listed.stdout.split(/\r?\n/)){
+    const match=/^(\S) (\d{6}) ([0-9a-f]+) \d\t(.+)$/.exec(line);
+    if(match&&(match[1]==="S"||/^[a-z]$/.test(match[1]))&&match[2]!=="160000")flagged.push({tag:match[1],mode:match[2],id:match[3],path:statusPath(match[4])});
+  }
+  if(flagged.some(entry=>entry.tag==="S")&&String((await ops.git(root,["config","--type=bool","core.sparseCheckout"],{allowFailure:true})).stdout).trim()==="true")flagged=flagged.filter(entry=>entry.tag!=="S");
+  if(!flagged.length)return null;
+  if(flagged.length>FLAGGED_MOST||flagged.some(entry=>entry.mode==="120000"))return "hidden_changes";
+  for(let start=0;start<flagged.length;){
+    let end=start,length=0;
+    while(end<flagged.length&&(end===start||length+flagged[end].path.length<16000)){length+=flagged[end].path.length+1;end++}
+    const batch=flagged.slice(start,end),hashed=await ops.git(root,["hash-object","--",...batch.map(entry=>entry.path)],{allowFailure:true});
+    const ids=hashed.ok?hashed.stdout.split(/\r?\n/).filter(Boolean):[];
+    if(batch.some((entry,index)=>ids[index]!==entry.id))return "hidden_changes";
+    start=end;
+  }
+  return null;
+}
+// A repository of its own among a local worktree's ignored files: a folder holding a .git (git's own sign of one), or HEAD, objects
+// and refs (a bare one). The ignored folders git lists are walked without following a link (a junction or a symbolic link, which a
+// remove takes out first and never deletes through), and no further once one is found. A walk past a million entries is not
+// finished, and the worktree is kept.
+async function localNestedRepository(root){
+  const listed=await git(root,["ls-files","--others","--ignored","--exclude-standard","--directory","-z"],{allowFailure:true,maxBuffer:64*1024*1024});
+  if(!listed.ok)return "not_checked";
+  const folders=listed.stdout.split("\0").filter(path=>path.endsWith("/")).map(path=>join(root,path));
+  for(let seen=0;folders.length;){
+    const folder=folders.pop();let entries;
+    try{entries=await readdir(folder,{withFileTypes:true})}catch{continue}
+    seen+=entries.length;if(seen>1_000_000)return "not_checked";
+    const named=new Map(entries.map(entry=>[entry.name.toLowerCase(),entry]));
+    if(named.has(".git")||(named.get("head")?.isFile()&&named.get("objects")?.isDirectory()&&named.get("refs")?.isDirectory()))return "nested_repository";
+    for(const entry of entries){
+      const path=join(folder,entry.name);
+      // readdir calls any reparse point a link on Windows: a OneDrive placeholder folder, say, is a folder to lstat.
+      if(entry.isDirectory()||(entry.isSymbolicLink()&&(await lstat(path).catch(()=>null))?.isDirectory()))folders.push(path);
+    }
+  }
+  return null;
+}
+
+const LOCAL_OPS=Object.freeze({key,git,gitInfo,removeWorktree,restoreWorktree,nestedRepository:localNestedRepository});
 async function refSha(ops,cwd,ref){const result=await ops.git(cwd,["rev-parse",ref],{allowFailure:true});return result.ok?result.stdout.trim():null}
 async function isAncestor(ops,cwd,ancestor,descendant){const result=await ops.git(cwd,["merge-base","--is-ancestor",ancestor,descendant],{allowFailure:true});return result.ok}
 
@@ -32,6 +96,7 @@ async function inspectManagedWorktreeWithOps(project,{settings={},activePaths=[]
     }
   }
   if(!triggers.length)return {eligible:false,reason:"no_rule_matched",policy};
+  const hidden=await hiddenWork(ops,info.root||project.path);if(hidden)return {eligible:false,reason:hidden,triggers,policy};
   return {eligible:true,reason:triggers[0],triggers,policy,info};
 }
 export async function inspectManagedWorktree(project,options={}){return inspectManagedWorktreeWithOps(project,options,LOCAL_OPS)}
@@ -63,6 +128,14 @@ export class WorktreeCleanupService{
       gitInfo:cwd=>this.#remoteGitInfo(project,cwd),
       removeWorktree:async(root,path,{force=false}={})=>{const args=["worktree","remove"];if(force)args.push("--force");args.push(path);await this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,args,{timeoutMs:180000}));return this.#remoteGitInfo(project,root)},
       restoreWorktree:async(root,{branch,path,submodules="recursive"}={})=>{await this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,["worktree","add",path,branch],{timeoutMs:180000}));if(submodules!=="none"){const args=["submodule","update","--init"];if(submodules!=="top-level")args.push("--recursive");await this.#remoteGit(project,path,args,{timeoutMs:300000})}return {worktree:path,submodules,info:await this.#remoteGitInfo(project,root)}},
+      // On another host git itself finds a repository of its own among the ignored files: a dry run of git clean names it on a
+      // "Would skip repository" line (git there follows no symbolic link). Only "Would remove" lines are nothing at stake, so a line
+      // worded otherwise (git in another language) keeps the worktree too.
+      nestedRepository:async root=>{
+        const dry=await this.#remoteGit(project,root,["clean","-n","-d","-X"],{allowFailure:true});
+        if(!dry.ok)return "not_checked";
+        return dry.stdout.split(/\r?\n/).some(line=>line&&!line.startsWith("Would remove "))?"nested_repository":null;
+      },
     };
   }
   #pathKey(path,environmentId=null){const profile=environmentId?this.environments?.get?.(environmentId):null;return environmentId&&profile?.type!=="local"?remoteKey(path):key(path)}

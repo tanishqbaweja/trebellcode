@@ -99,6 +99,9 @@ test("remote managed worktree cleanup and restore stay inside the pinned environ
       if(command==="worktree"&&args[1]==="list")return {exitCode:0,stdout:`worktree ${root}\nHEAD rootsha\nbranch refs/heads/main\n\n${removed?"":`worktree ${worktree}\nHEAD same-sha\nbranch refs/heads/feature\n\n`}`,stderr:""};
       if(command==="rev-parse")return {exitCode:0,stdout:"same-sha\n",stderr:""};
       if(command==="rev-list")return {exitCode:0,stdout:"0\n",stderr:""};
+      // The checks for work git status does not show: no flagged file, and nothing but ignored files git would remove.
+      if(command==="ls-files")return {exitCode:0,stdout:"H 100644 base-sha 0\tbase.txt\n",stderr:""};
+      if(command==="clean"){assert.deepEqual(args,["clean","-n","-d","-X"]);return {exitCode:0,stdout:"Would remove node_modules/\n",stderr:""}}
       if(command==="worktree"&&args[1]==="remove"){assert.equal(request.cwd,root);assert.equal(args.at(-1),worktree);removed=true;return {exitCode:0,stdout:"",stderr:""}}
       if(command==="worktree"&&args[1]==="add"){assert.equal(request.cwd,root);assert.deepEqual(args.slice(0,4),["worktree","add",worktree,"feature"]);removed=false;return {exitCode:0,stdout:"",stderr:""}}
       throw new Error(`unexpected remote git ${args.join(" ")} in ${request.cwd}`);
@@ -117,6 +120,73 @@ test("named local worktree environments keep local Git mechanics",{timeout:120_0
     const environments={get:id=>id==="local-named"?{id,type:"local",cwd:f.worktree}:null,executeArgv:async()=>{environmentExecutions++;throw new Error("named local worktrees should use local Git")}};
     const inspection=await new WorktreeCleanupService({state:f.state,environments}).inspect(project);assert.equal(inspection.eligible,true);assert.ok(inspection.triggers.includes("unchanged"));assert.equal(environmentExecutions,0);
   }finally{await rm(f.home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// git status, and git worktree remove when not forced, pass over edits to a file marked skip-worktree or assume-unchanged, untracked
+// files that status.showUntrackedFiles=no hides, and a repository of its own among the ignored files, so a cleanup would have deleted
+// them with the tree. Each keeps the worktree now, and says why; a flagged file left as it is and a link to a repository do not.
+test("a cleanup keeps a worktree with work git status does not show",{timeout:240_000},async()=>{
+  const kept=async(name,prepare,reason)=>{
+    const f=await fixture(name);
+    try{
+      await prepare(f);
+      const result=await new WorktreeCleanupService({state:f.state}).sweep();
+      assert.equal(result.removed,0,name+": "+JSON.stringify(result.results));assert.equal(result.results[0].reason,reason,name);
+      assert.equal((await gitInfo(f.worktree)).isGit,true,name+": the worktree is still there");
+    }finally{await rm(f.home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+  };
+  await kept("skip-worktree",async f=>{await git(f.worktree,["update-index","--skip-worktree","base.txt"]);await writeFile(join(f.worktree,"base.txt"),"local only")},"hidden_changes");
+  await kept("assume-unchanged",async f=>{await git(f.worktree,["update-index","--assume-unchanged","base.txt"]);await writeFile(join(f.worktree,"base.txt"),"local only")},"hidden_changes");
+  await kept("hidden-untracked",async f=>{await git(f.worktree,["config","status.showUntrackedFiles","no"]);await writeFile(join(f.worktree,"notes.txt"),"keep me")},"dirty");
+  await kept("ignored-repository",async f=>{
+    await writeFile(join(f.root,".git","info","exclude"),"vendor/\n");await mkdir(join(f.worktree,"vendor","lib"),{recursive:true});
+    await git(join(f.worktree,"vendor","lib"),["init"]);
+  },"nested_repository");
+  await kept("ignored-bare-repository",async f=>{
+    await writeFile(join(f.root,".git","info","exclude"),"mirrors/\n");await mkdir(join(f.worktree,"mirrors"),{recursive:true});
+    await git(join(f.worktree,"mirrors"),["init","--bare","tool.git"]);
+  },"nested_repository");
+  // A flagged file as it is in the index, and an ignored folder that only links to a repository (npm link), stop no cleanup.
+  const f=await fixture("flagged-unchanged"),library=join(f.home,"library");
+  try{
+    await git(f.worktree,["update-index","--assume-unchanged","base.txt"]);
+    await writeFile(join(f.root,".git","info","exclude"),"node_modules/\n");await mkdir(library);await git(library,["init"]);
+    await mkdir(join(f.worktree,"node_modules"));await symlink(library,join(f.worktree,"node_modules","library"),process.platform==="win32"?"junction":"dir");
+    const result=await new WorktreeCleanupService({state:f.state}).sweep();
+    assert.equal(result.removed,1,JSON.stringify(result.results));assert.equal(existsSync(f.worktree),false);
+    assert.equal((await gitInfo(library)).isGit,true,"the linked repository is as it was");
+  }finally{await rm(f.home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// In a remote environment git itself names a repository of its own among the ignored files ("Would skip repository" from a dry run
+// of git clean), and a line git words otherwise keeps the worktree too.
+test("a remote managed worktree with a repository of its own among its ignored files is kept",async()=>{
+  const root="/srv/repo",worktree="/srv/repo-trebell-feature",environmentId="ssh-1";let removed=false,dry="";
+  const project={id:"remote-project",path:worktree,environmentId,lastOpenedAt:Date.now(),worktreeCleanup:{mode:"custom",rules:{worktreeAfterDays:null,worktreeOnMerge:false,worktreeOnDelete:false,worktreeUnchanged:true}},managedWorktree:{root,branch:"feature",baseBranch:"main",submodules:"none",createdAt:Date.now(),cleanedAt:null,cleanupReason:null}};
+  const state={settings:()=>({}),projectSettings:()=>({effective:{worktreeCleanup:project.worktreeCleanup}}),projects:()=>[structuredClone(project)],touchProject:()=>structuredClone(project)};
+  const environments={
+    get:id=>id===environmentId?{id,type:"ssh",cwd:root}:null,
+    executeArgv:async(_id,request)=>{
+      const args=request.args||[],command=args[0];
+      if(command==="rev-parse"&&args[1]==="--show-toplevel")return {exitCode:0,stdout:(request.cwd===worktree?worktree:root)+"\n",stderr:""};
+      if(command==="branch")return {exitCode:0,stdout:"feature\n",stderr:""};
+      if(command==="status")return {exitCode:0,stdout:"## feature\n",stderr:""};
+      if(command==="worktree"&&args[1]==="list")return {exitCode:0,stdout:`worktree ${root}\nHEAD rootsha\nbranch refs/heads/main\n\nworktree ${worktree}\nHEAD same-sha\nbranch refs/heads/feature\n\n`,stderr:""};
+      if(command==="rev-parse")return {exitCode:0,stdout:"same-sha\n",stderr:""};
+      if(command==="rev-list")return {exitCode:0,stdout:"0\n",stderr:""};
+      if(command==="ls-files")return {exitCode:0,stdout:"",stderr:""};
+      if(command==="clean")return {exitCode:0,stdout:dry,stderr:""};
+      if(command==="worktree"&&args[1]==="remove"){removed=true;return {exitCode:0,stdout:"",stderr:""}}
+      throw new Error(`unexpected remote git ${args.join(" ")}`);
+    },
+  };
+  const service=new WorktreeCleanupService({state,environments});
+  for(const [said,reason] of [["Would skip repository vendor/lib\nWould remove node_modules/\n","nested_repository"],["Würde Verzeichnis node_modules/ entfernen\n","nested_repository"]]){
+    dry=said;const result=await service.sweep();
+    assert.equal(result.removed,0);assert.equal(result.results[0].reason,reason,said);assert.equal(removed,false);
+  }
+  dry="Would remove node_modules/\nWould remove .env\n";
+  assert.equal((await service.sweep()).removed,1,"ignored files alone stop no cleanup");assert.equal(removed,true);
 });
 
 test("managed worktrees never fall back local when their pinned environment disappeared",async()=>{

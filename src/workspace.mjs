@@ -173,7 +173,7 @@ async function diffAgainstHead(diff){
 // git status --short C-quotes a path holding a space, a quote, a backslash, a control character or (by default) a non-ASCII letter,
 // whose UTF-8 bytes it writes in octal ("caf\303\251.txt"), as the UI's gitStatusPath reads it too.
 const C_ESCAPES={a:7,b:8,t:9,n:10,v:11,f:12,r:13,'"':34,"\\":92};
-function statusPath(text){
+export function statusPath(text){
   if(!text.startsWith('"'))return text;
   const bytes=[];
   for(let index=1;index<text.length&&text[index]!=='"';){
