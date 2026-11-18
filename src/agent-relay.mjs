@@ -860,6 +860,16 @@ function formQuestions(params){
 }
 
 // The turn's retry row while a Native request waits for the network to come back: what failed, and when it is sent again.
+// Why a turn its ACP harness ended early failed, in plain words: cut at the model's output limit (max_tokens), at the harness's limit
+// of model requests for one turn (max_turn_requests), or refused (refusal, after which ACP leaves the message out of the agent's next
+// turn). Such a turn read as completed, and a reply cut short read as a whole answer. Null for any other stop reason.
+export function earlyStopFailure(stopReason,label="The agent"){
+  if(stopReason==="max_tokens")return `${label} stopped writing at the model's output token limit, so the reply is cut off.`;
+  if(stopReason==="max_turn_requests")return `${label} stopped the turn at its limit of model requests for one turn, so the work may be unfinished.`;
+  if(stopReason==="refusal")return `${label} refused this message, so its next turn will not include it.`;
+  return null;
+}
+
 export function nativeNetworkWaitMessage(data={}){
   const seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000)),detail=String(data?.detail||data?.message||"").replace(/\s+/g," ").trim();
   return `Waiting for the network${detail?` (${detail})`:""}. Trying again in ${seconds} s.`;
@@ -1742,7 +1752,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(providerMessageId||providerUserMessageId)threadStore.updateTurn(thread.id,turn.id,{...(providerMessageId?{providerMessageId}:{}),...(providerUserMessageId?{providerUserMessageId}:{})});
       keepReply(session.__assistant);
       if(result?.stopReason==="cancelled")markNotTaken(thread,turn,result.notTaken);
-      const status=result?.stopReason==="cancelled"?"cancelled":result?.stopReason==="refusal"?"failed":"completed";const completed=finishTurn(thread.id,turn.id,{status,error:status==="failed"?{message:"Agent refused the turn"}:null});
+      const early=result?.stopReason==="cancelled"?null:earlyStopFailure(result?.stopReason,runtimeHarnessLabel(thread.runtime));
+      const status=result?.stopReason==="cancelled"?"cancelled":early?"failed":"completed";const completed=finishTurn(thread.id,turn.id,{status,error:early?{message:early}:null});
       emit("turn/completed",{threadId:thread.id,turn:completed});emit("thread/status/changed",{threadId:thread.id,status:threadMetadata(thread.id)?.status||{type:"idle"}});
       if(status==="completed"&&thread.runtime==="native")queueMicrotask(()=>void autoStartNextNativeQueue(thread.id,context));
     }).catch(error=>{
@@ -2661,8 +2672,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const turn=threadStore.addTurn(thread.id,{inputText:"/compact",status:"inProgress"});session.__assistant="";session.__usage=null;
         emit("turn/started",{threadId:thread.id,turn});
         const promptPromise=session.prompt([{type:"text",text:"/compact"}],{messageId:randomUUID()}).then(result=>{
-          if(result?.stopReason==="cancelled"||result?.stopReason==="refusal"){
-            emit("error",{threadId:thread.id,turnId:turn.id,message:result.stopReason==="cancelled"?`${label}'s context compaction was stopped before it finished.`:`${label} declined to compact its context.`});
+          // A compaction cut off at a limit is not one Trebell can say finished either.
+          if(result?.stopReason==="cancelled"||earlyStopFailure(result?.stopReason)){
+            emit("error",{threadId:thread.id,turnId:turn.id,message:result.stopReason==="cancelled"?`${label}'s context compaction was stopped before it finished.`:result.stopReason==="refusal"?`${label} declined to compact its context.`:`${label} stopped its context compaction at a limit before it finished.`});
             return result;
           }
           const item={type:"contextCompaction",id:`compaction-${turn.id}`,status:"completed"};
