@@ -72,8 +72,9 @@ async function localNestedRepository(root){
 const LOCAL_OPS=Object.freeze({key,git,gitInfo,removeWorktree,restoreWorktree,nestedRepository:localNestedRepository});
 
 // What a session keeps of a remote git's output. The environment manager drops the rest without a word and keeps the exit code, and
-// takes white space and carriage returns off the end of what it keeps, so an output within a few KB of the cap counts as cut: as a
-// failure, as a local git's output past its buffer is, since the lines past the cut (flagged files, say) were never read.
+// takes carriage returns and zero bytes out of what it keeps and white space off its end, so an output within a few KB of the cap
+// counts as cut: as a failure, as a local git's output past its buffer is, since the lines past the cut (flagged files, say) were
+// never read.
 const REMOTE_GIT_OUTPUT=8*1024*1024,REMOTE_CUT_MARGIN=4096;
 // A bare repository (a file HEAD beside the folders objects and refs) in the ignored folders given as arguments, looked for on a
 // remote host as the local walk looks: find gives each HEAD without following a link, and the script says "bare" for one beside the
