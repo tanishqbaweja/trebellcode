@@ -116,3 +116,26 @@ test("any other entry a Codex shadow home shares, kept there as a file of its ow
   await assert.rejects(start(),{message:`The Codex shadow home cannot link 'config.toml': '${config.shadow}' is already there and is not a link.`});
   assert.equal(await readFile(config.shadow,"utf8"),'model = "shadow-model"\n',"the refusal leaves the shadow home's own config.toml as it was");
 }));
+
+// Codex's auth.lock guards writing a home's own auth.json, and a shadow home keeps a sign-in of its own: each home keeps its own
+// lock, which a start neither links to the shared home's nor replaces. One an earlier release linked (a symbolic link, or the hard
+// link Windows makes without symlink rights) goes, and Codex makes the shadow home's own.
+test("each home of a Codex profile keeps its own auth.lock, and one an earlier release linked to the shared home's goes",()=>inCodexHomes("auth-lock",async({start,entry})=>{
+  const lock=entry("auth.lock");
+  await writeFile(lock.shared,"shared sign-in lock\n");
+  await start();
+  await assert.rejects(lstat(lock.shadow),{code:"ENOENT"},"the shared home's lock is not linked into the shadow home");
+  await writeFile(lock.shadow,"shadow sign-in lock\n");
+  for(const round of [1,2]){
+    await start();
+    assert.equal(await ownFile(lock.shadow),true,`start ${round}: the shadow home's lock is a file of its own`);
+    assert.equal(await oneFile(lock.shadow,lock.shared),false,`start ${round}: and not the shared home's file`);
+    assert.equal(await readFile(lock.shadow,"utf8"),"shadow sign-in lock\n");
+  }
+  // What an earlier release left: the shadow home's auth.lock as a link to the shared one.
+  await rm(lock.shadow);await fs.promises.symlink(lock.shared,lock.shadow,"file").catch(()=>fs.promises.link(lock.shared,lock.shadow));
+  assert.equal(await oneFile(lock.shadow,lock.shared),true);
+  await start();
+  await assert.rejects(lstat(lock.shadow),{code:"ENOENT"},"the link goes, so Codex makes the shadow home's own lock");
+  assert.equal(await readFile(lock.shared,"utf8"),"shared sign-in lock\n","and the shared home's lock is as it was");
+}));

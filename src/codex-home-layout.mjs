@@ -15,7 +15,7 @@ const MADE_FIRST="made first";   // a folder made in the shared home before anyt
 const OWN="own";                 // never linked: each home has its own
 const LOCK="lock";               // linked, and a copy the shadow home made itself gives way to the link
 
-const SIGN_IN_FILE="auth.json",MODEL_LIST_FILE="models_cache.json";
+const SIGN_IN_FILE="auth.json",SIGN_IN_LOCK="auth.lock",MODEL_LIST_FILE="models_cache.json";
 
 const HOME_ENTRY_WAYS=[
   // Threads: their rollouts, live and archived (rollout/src/lib.rs), the worktrees Codex makes for them (worktree/src/settings.rs)
@@ -31,8 +31,9 @@ const HOME_ENTRY_WAYS=[
   ["mcp-oauth-locks",[MADE_FIRST,LOCK]],["thread-writer-locks",[LOCK]],
   // One sign-in's: the sign-in (login/src/auth/storage.rs), the model list Codex read with it (models-manager/src/manager.rs,
   // tied to the account, plan and credentials) and the cloud config cache Codex scopes to the signed-in account
-  // (cloud-config/src/cache.rs).
-  [SIGN_IN_FILE,[OWN]],[MODEL_LIST_FILE,[OWN]],["cloud-config-bundle-cache.json",[OWN]],
+  // (cloud-config/src/cache.rs). The lock beside the sign-in guards writing that home's own auth.json, so a shadow home keeps its own
+  // too: one shared with the shared home made each home's sign-in wait for the other's.
+  [SIGN_IN_FILE,[OWN]],[SIGN_IN_LOCK,[OWN]],[MODEL_LIST_FILE,[OWN]],["cloud-config-bundle-cache.json",[OWN]],
   // One running Codex's: its log folder (core/src/config/mod.rs), its helper aliases under tmp/arg0 (arg0/src/lib.rs), and an
   // app-server daemon's pid, lock and control socket (app-server-daemon/src/lib.rs, app-server-transport/src/transport/mod.rs).
   ["log",[OWN]],["tmp",[OWN]],["app-server-daemon",[OWN]],["app-server-control",[OWN]],
@@ -48,12 +49,13 @@ const goesWay=(name,way)=>waysOf.get(name)?.includes(way)===true;
 // ones (environment-app-server remoteCodexHomeSetup).
 export const CODEX_FOLDERS_SHARED_FROM_START=Object.freeze(HOME_ENTRY_WAYS.filter(([name])=>goesWay(name,MADE_FIRST)).map(([name])=>name));
 
-// The names each home keeps for itself that Trebell 2.0.0 to 2.1.2 linked into a local shadow home: those releases linked every
-// name of the shared home but auth.json, models_cache.json, log, memories, tmp and .DS_Store. A link at one of these to the shared
-// home's entry of the same name is such a release's own and goes, so Codex makes the shadow home's own entry (setUpCodexHomes); the
-// model list is checked on its own (checkShadowOwnFiles). A link at any other name, or one that points anywhere else, can only be
-// the person's, and stays; a WSL or SSH shadow home was never given one at a name each home keeps.
-const NAMES_RELEASES_LINKED=Object.freeze(["cloud-config-bundle-cache.json","app-server-daemon","app-server-control","memories_v2","memories_extensions"]);
+// The names each home keeps for itself that earlier releases linked into a local shadow home: Trebell 2.0.0 to 2.1.2 linked every
+// name of the shared home but auth.json, models_cache.json, log, memories, tmp and .DS_Store, and every release up to 2.1.7 linked
+// auth.lock as a lock the homes share. A link at one of these to the shared home's entry of the same name (a hard link of the shared
+// lock too) is such a release's own and goes, so Codex makes the shadow home's own entry (setUpCodexHomes); the model list is checked
+// on its own (checkShadowOwnFiles). A link at any other name, or one that points anywhere else, can only be the person's, and stays;
+// a WSL or SSH shadow home was never given one at a name each home keeps.
+const NAMES_RELEASES_LINKED=Object.freeze(["cloud-config-bundle-cache.json","app-server-daemon","app-server-control","memories_v2","memories_extensions",SIGN_IN_LOCK]);
 
 // Codex names each lock file it takes *.lock (rollout/src/maintenance.rs, rollout/src/writer_lock.rs,
 // core-plugins/src/startup_sync.rs, app-server-daemon/src/lib.rs), so one at the top of a home is a lock too, from whichever Codex
@@ -66,6 +68,20 @@ const isGiven=value=>String(value??"").trim()!=="";
 function placedHome(typed){
   const placed=localHomePath(typed);
   return {path:resolve(placed.path),error:placed.error||null};
+}
+
+// The home Codex runs in for a profile whose Settings name none (defaultHome below): the CODEX_HOME of the profile's own variables,
+// which its processes get (runtime-environment.mjs), placed as a home typed in Settings is; else the CODEX_HOME of Trebell's own
+// environment, as it is; else ~/.codex. The homes Trebell plans for the profile (which profiles continue its threads, its shadow
+// home's shared home, who updates its Codex, where it signs in) are then the home its Codex runs in. On Windows the variable's name is
+// read in any case, as Windows reads it.
+export function codexDefaultHome({environment=null,parent=process.env,platform=process.platform}={}){
+  const own=Object.entries(environment||{}).find(([name])=>platform==="win32"?name.toUpperCase()==="CODEX_HOME":name==="CODEX_HOME");
+  // An empty CODEX_HOME is no home to Codex, which then runs in ~/.codex.
+  if(!own)return String(parent?.CODEX_HOME||"").trim()||join(homedir(),".codex");
+  if(!isGiven(own[1]))return join(homedir(),".codex");
+  const placed=localHomePath(own[1],{platform});
+  return placed.error?String(own[1]).trim():placed.path;
 }
 
 // Where a Codex profile's homes are, read from its settings without touching the disk. defaultHome is the home Codex uses when the

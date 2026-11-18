@@ -48,7 +48,7 @@ import { StorageCleanupService } from "./storage-cleanup-service.mjs";
 import { ensureDocumentText, extractedDocumentText } from "./document-text.mjs";
 import { sweepAutoPullProjects } from "./auto-pull-service.mjs";
 import { CloneJobService } from "./clone-job-service.mjs";
-import { planCodexHomes, prepareCodexHome } from "./codex-home-layout.mjs";
+import { codexDefaultHome, planCodexHomes, prepareCodexHome } from "./codex-home-layout.mjs";
 import { localHomePath } from "./local-home-path.mjs";
 import { boundDiagnosticText } from "./diagnostic-bounds.mjs";
 import { plainTerminalStream } from "./terminal-log-text.mjs";
@@ -304,7 +304,7 @@ export function codexAppServerEnvironment({env=process.env,runtimeInstance=null,
 
 // The Codex homes a local app-server for a runtime profile runs on (codex-home-layout.mjs).
 function codexHomeConfig(runtimeInstance,env){
-  return {homePath:runtimeInstance?.homePath?.trim()||null,shadowHomePath:runtimeInstance?.shadowHomePath?.trim()||null,defaultHome:String(env.CODEX_HOME||"").trim()||join(homedir(),".codex")};
+  return {homePath:runtimeInstance?.homePath?.trim()||null,shadowHomePath:runtimeInstance?.shadowHomePath?.trim()||null,defaultHome:codexDefaultHome({environment:runtimeInstance?.environment,parent:env})};
 }
 
 // homeConfig: the homes the profile's app-server runs in (AgentRuntimeManager.codexHomeConfig: a profile on an API key runs in a home

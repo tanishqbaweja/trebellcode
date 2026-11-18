@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { remoteCodexHomeSetup } from "../src/environment-app-server.mjs";
@@ -374,6 +374,30 @@ test("runtime profile compatibility follows continuation identity instead of dis
     assert.deepEqual(new Set(manager.compatibleInstanceIds("claude-work")),new Set(["claude-work","claude-personal"]));
     assert.notEqual(manager.continuationKey("claude-work"),manager.continuationKey("claude-isolated"));
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// A Codex profile whose own variables set CODEX_HOME runs its Codex there (its processes get the variable), so Trebell plans that
+// home for it, not Trebell's own CODEX_HOME: which profiles continue its threads, the shared home its shadow home links to, where
+// it signs in, and which home's standalone Codex `codex update` keeps.
+test("a Codex profile's own CODEX_HOME is the home Trebell plans for it: its continuations, its shadow home's shared home and its sign-in",async t=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-codex-own-home-"));t.after(()=>rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250}));
+  const trebellCodex=join(home,"trebell-codex"),ownCodex=join(home,"own-codex"),settings={agentRuntimeInstances:[
+    {id:"codex-default",kind:"codex",environment:{}},
+    {id:"codex-own",kind:"codex",environment:{CODEX_HOME:ownCodex}},
+    {id:"codex-own-too",kind:"codex",environment:{CODEX_HOME:ownCodex+"/../own-codex/"}},
+    {id:"codex-same",kind:"codex",environment:{CODEX_HOME:trebellCodex}},
+    {id:"codex-own-shadow",kind:"codex",shadowHomePath:join(home,"own-shadow"),environment:{codex_home:ownCodex}},
+    {id:"codex-empty",kind:"codex",environment:{CODEX_HOME:""}},
+  ]};
+  const manager=new AgentRuntimeManager({state:{settings:()=>settings},env:{PATH:"",TREBELL_HOME:join(home,"trebell"),CODEX_HOME:trebellCodex},platform:"win32"});
+  assert.equal(manager.childEnv(manager.instances().find(item=>item.id==="codex-own")).CODEX_HOME,ownCodex,"the home its Codex runs in");
+  assert.equal(manager.continuationKey("codex-own"),"codex:home:"+resolve(ownCodex));
+  assert.deepEqual(new Set(manager.compatibleInstanceIds("codex-own")),new Set(["codex-own","codex-own-too","codex-own-shadow"]),"one home, however it is spelled");
+  assert.deepEqual(new Set(manager.compatibleInstanceIds("codex-default")),new Set(["codex-default","codex-same"]),"a profile on Trebell's own CODEX_HOME continues the default's threads, the others do not");
+  // A shadow home lays its sign-in over the profile's own home, its variable's name read in any case on Windows.
+  assert.deepEqual(manager.codexHomeConfig(manager.instances().find(item=>item.id==="codex-own-shadow")),{homePath:null,shadowHomePath:join(home,"own-shadow"),defaultHome:ownCodex});
+  // An empty CODEX_HOME is none to Codex, which then runs in ~/.codex.
+  assert.equal(manager.continuationKey("codex-empty"),"codex:home:"+resolve(homedir(),".codex"));
 });
 
 test("runtime installer uses only official allowlisted packages in the selected environment", async()=>{

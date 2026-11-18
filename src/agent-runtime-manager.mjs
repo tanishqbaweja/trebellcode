@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, posix, resolve, win32 } from "node:path";
 import spawn from "cross-spawn";
 import { codexBin, codexHome, trebellHome } from "./paths.mjs";
-import { planCodexHomes, prepareCodexHome } from "./codex-home-layout.mjs";
+import { codexDefaultHome, planCodexHomes, prepareCodexHome } from "./codex-home-layout.mjs";
 import { localHomePath } from "./local-home-path.mjs";
 import { readAgentRuntimeUsage } from "./agent-usage-limits.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
@@ -572,7 +572,7 @@ export class AgentRuntimeManager{
       return planCodexHomes({
         homePath:String(instance.homePath||"").trim()||null,
         shadowHomePath:String(instance.shadowHomePath||"").trim()||null,
-        defaultHome:String(this.env.CODEX_HOME||"").trim()||join(homedir(),".codex"),
+        defaultHome:this.codexDefaultHome(instance),
       }).continuationKey;
     }
     if(instance.kind==="claude"){
@@ -688,8 +688,11 @@ export class AgentRuntimeManager{
   // The homes a Codex profile runs in on this machine (codex-home-layout.mjs). One on an API key runs in a home of Trebell's own over
   // its shared home (an auth overlay, as a shadow home is): Codex signs in there with the key (codexApiKeyLogin), and the sign-in the
   // person made with codex login in the profile's own home stays as it is for when the profile is set back to Sign in.
+  // The home a Codex profile runs in when Settings names none for it (codex-home-layout codexDefaultHome): the CODEX_HOME its own
+  // variables set, else Trebell's, else ~/.codex.
+  codexDefaultHome(instance){return codexDefaultHome({environment:instance?.environment,parent:this.env,platform:this.platform})}
   codexHomeConfig(instance){
-    const config={homePath:String(instance?.homePath||"").trim()||null,shadowHomePath:String(instance?.shadowHomePath||"").trim()||null,defaultHome:String(this.env.CODEX_HOME||"").trim()||join(homedir(),".codex")};
+    const config={homePath:String(instance?.homePath||"").trim()||null,shadowHomePath:String(instance?.shadowHomePath||"").trim()||null,defaultHome:this.codexDefaultHome(instance)};
     return harnessAuthMethod(instance)===HARNESS_API_KEY?{...config,shadowHomePath:codexApiKeyHome(this.env,instance)}:config;
   }
   #codexKeyLogins=new Map();
@@ -900,7 +903,7 @@ export class AgentRuntimeManager{
     const profile=this.activeEnvironment(environmentId),remote=Boolean(profile&&profile.type!=="local");
     if(instance.kind==="muse"&&remote)throw new Error(MUSE_LOCAL_ONLY);
     if(instance.kind==="codex"&&!remote){
-      const layout=planCodexHomes({homePath:instance.homePath,shadowHomePath:instance.shadowHomePath,defaultHome:String(this.env.CODEX_HOME||"").trim()||join(homedir(),".codex")});
+      const layout=planCodexHomes({homePath:instance.homePath,shadowHomePath:instance.shadowHomePath,defaultHome:this.codexDefaultHome(instance)});
       if(layout.error)throw new Error(layout.error);
     }
     const prelude=remote?remoteRuntimeSetup(instance):"";
@@ -1085,7 +1088,7 @@ export class AgentRuntimeManager{
     // Windows' own reading of the real path also gives the file's name as it is spelled (PATH's lookup spells it as PATHEXT does).
     const binary=resolveWindowsCommandShim(found,{platform:this.platform,env:this.env});let real=binary;try{real=(this.platform==="win32"?realpathSync.native:realpathSync)(binary)}catch{}
     const user=String(this.env.USERPROFILE||this.env.HOME||"").trim()||homedir();
-    const codexHome=instance.kind==="codex"?planCodexHomes({homePath:instance.homePath,shadowHomePath:instance.shadowHomePath,defaultHome:String(this.env.CODEX_HOME||"").trim()||join(homedir(),".codex")}).sharedHomePath:null;
+    const codexHome=instance.kind==="codex"?planCodexHomes({homePath:instance.homePath,shadowHomePath:instance.shadowHomePath,defaultHome:this.codexDefaultHome(instance)}).sharedHomePath:null;
     const grokHome=instance.kind==="grok"?String(env.GROK_HOME||"").trim()||join(user,".grok"):null;
     return {...harnessInstallOwner(instance.kind,{paths:{found,binary,real},packageName:npmPackageFor(instance.kind,version),command:RUNTIMES[instance.kind].command,platform:this.platform,env:this.env,codexHome,grokHome}),binary,real};
   }
