@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveWindowsCommandShim, windowsCommandShimTarget } from "../src/windows-command-shim.mjs";
+import { resolveWindowsCommandShim, windowsCommandShimTarget, windowsForwardedCommand } from "../src/windows-command-shim.mjs";
 
 // The launcher npm writes for a package's native binary at path (relative to the launcher's folder): its opening lines, then
 // the line that runs the binary with every argument. The line break and the spaces before %* can be changed.
@@ -146,4 +146,43 @@ test("a launcher is named by an absolute path, white space around it aside, and 
   const unc = "\\\\build\\share\\npm\\claude.cmd", uncBinary = "\\\\build\\share\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe";
   assert.equal(windowsCommandShimTarget(unc, fake({ [unc]: NATIVE_SHIM, [uncBinary]: "MZ" })), uncBinary);
   assert.equal(windowsCommandShimTarget("C:claude.cmd", fake({ "C:claude.cmd": NATIVE_SHIM, [binary]: "MZ" })), null, "a drive-relative path is not absolute");
+});
+
+// WinGet runs a portable package it does not link from a launcher in its Links folder that only forwards to the package's program,
+// named under an environment variable; Scoop's shims forward to an absolute path. Either reading takes that program, with the
+// variable read from the environment the launcher would run in.
+const WINGET_LINK = "C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links\\claude.cmd";
+const WINGET_CLAUDE = "C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\\claude.exe";
+const WINGET_LAUNCHER = "@echo off\r\n\"%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\\claude.exe\" %*\r\n";
+
+test("a launcher that only forwards to one program outside its folder, as WinGet's and Scoop's do, resolves to that program", () => {
+  const env = { LocalAppData: "C:\\Users\\me\\AppData\\Local" };
+  const winget = { ...fake({ [WINGET_LINK]: WINGET_LAUNCHER, [WINGET_CLAUDE]: "MZ" }), env };
+  assert.equal(windowsCommandShimTarget(WINGET_LINK, winget), WINGET_CLAUDE, "the variable is read in any case");
+  assert.equal(windowsCommandShimTarget(WINGET_LINK, { ...winget, exact: true }), WINGET_CLAUDE, "exact takes it too: the launcher sets nothing up");
+  assert.equal(resolveWindowsCommandShim(WINGET_LINK, { ...winget, allowScripts: true }), WINGET_CLAUDE);
+  assert.equal(windowsForwardedCommand(WINGET_LINK, winget), WINGET_CLAUDE);
+  // Scoop's shim: a remark naming the program, then the program at its absolute path; the line's @ is optional either way.
+  const shim = "C:\\Users\\me\\scoop\\shims\\tool.cmd", program = "C:\\Users\\me\\scoop\\apps\\tool\\current\\tool.exe";
+  const scoop = `@rem ${program}\r\n@"${program}" %*\r\n`;
+  assert.equal(windowsCommandShimTarget(shim, fake({ [shim]: scoop, [program]: "MZ" })), program);
+  assert.equal(windowsCommandShimTarget(shim, { ...fake({ [shim]: `\n:: ${program}\n"${program}"  %*\n`, [program]: "MZ" }), exact: true }), program);
+  // What it forwards to is given whatever kind of file it is; only a native program is started in its place.
+  const azure = "C:\\tools\\az\\bin\\az.cmd", forwardsToLauncher = `@"${azure}" %*\r\n`;
+  assert.equal(windowsForwardedCommand(shim, fake({ [shim]: forwardsToLauncher })), azure);
+  assert.equal(windowsCommandShimTarget(shim, fake({ [shim]: forwardsToLauncher, [azure]: "" })), null);
+});
+
+test("a forwarding launcher is followed only when it does nothing else and its program is there", () => {
+  const env = { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" };
+  const read = (text, files = { [WINGET_CLAUDE]: "MZ" }, options = {}) => windowsCommandShimTarget(WINGET_LINK, { ...fake({ [WINGET_LINK]: text, ...files }), env, ...options });
+  assert.equal(read(WINGET_LAUNCHER), WINGET_CLAUDE);
+  assert.equal(read(WINGET_LAUNCHER, {}), null, "a program that is not there");
+  assert.equal(read(WINGET_LAUNCHER, undefined, { env: {} }), null, "a variable the environment does not set");
+  assert.equal(read(WINGET_LAUNCHER.replace("%LOCALAPPDATA%", "%LOCALAPPDATA%\\%PACKAGE%")), null, "a second variable");
+  assert.equal(read(WINGET_LAUNCHER.replace("@echo off", "@echo off\r\nset CLAUDE_CONFIG_DIR=%~dp0claude")), null, "a launcher that sets something up");
+  assert.equal(read(WINGET_LAUNCHER.replace("%*", "--print %*")), null, "arguments of its own");
+  assert.equal(read(WINGET_LAUNCHER.replace("%*", "%* --print")), null);
+  assert.equal(read(WINGET_LAUNCHER.replace("%LOCALAPPDATA%\\", "")), null, "a relative path");
+  assert.equal(read(WINGET_LAUNCHER, undefined, { platform: "linux" }), null, "Windows only");
 });

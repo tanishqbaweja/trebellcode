@@ -4,8 +4,9 @@ import { win32 } from "node:path";
 // Windows command launchers (.cmd and .bat files) and the program behind them. Node will not spawn a launcher without a shell:
 // since the fix for CVE-2024-27980 it throws EINVAL. A caller that starts a configured executable directly therefore gets the
 // program the launcher runs: a native .exe always, and a JavaScript file only when the caller runs it with Node itself
-// (allowScripts). exact takes nothing but the launcher npm writes for a native program, so that program can run without cmd.exe
-// and end with the process that started it; a launcher that sets anything up first is left to run as it is.
+// (allowScripts). exact takes nothing but the launcher npm writes for a native program and a launcher that only forwards to one
+// (WinGet's, Scoop's), so that program can run without cmd.exe and end with the process that started it; a launcher that sets
+// anything up first is left to run as it is.
 
 // npm writes <bin>.cmd beside its node_modules folder. For a bin that is a native program the launcher opens with these lines,
 // then has one more that runs the program from the launcher's own folder with every argument:
@@ -98,15 +99,45 @@ function firstProgram(paths,{allowScripts,exists}){
   return null;
 }
 
-// The program to start instead of a Windows launcher, as an absolute path, or null to start the command as it is.
-export function windowsCommandShimTarget(command,{platform=process.platform,allowScripts=false,exact=false,read=path=>readFileSync(path,"utf8"),exists=existsSync}={}){
+// A launcher that does nothing but hand every argument to a program outside its own folder: blank lines, @echo off and remarks
+// (rem, ::) aside, its one line is the program's quoted path and %*, with or without the @ that keeps cmd.exe from echoing it. WinGet
+// writes such a launcher in its Links folder for a portable package it does not link (Claude Code's: "%LOCALAPPDATA%\Microsoft\WinGet
+// \Packages\<id>_<source>\claude.exe" %*), and Scoop one for each shim. The path is absolute, or starts with one environment variable,
+// which env gives as cmd.exe would (its name in any case), and holds no other variable. A path in the launcher's own folder (%~dp0) is
+// the npm reading's, or a launcher's with a reader of its own (Muse Code's), and is not read here.
+const QUIET_LINE=/^@?echo off$/i,REMARK=/^(?:@?rem(?:\s.*)?|::.*)$/i,FORWARDING_RUN=/^@?"([^"]+)" +%\*$/;
+function forwardedPath(text,env){
+  const lines=text.split(/\r?\n/).map(line=>line.trim()).filter(line=>line!==""&&!QUIET_LINE.test(line)&&!REMARK.test(line));
+  let path=lines.length===1?FORWARDING_RUN.exec(lines[0])?.[1]:null;
+  if(!path)return null;
+  const variable=/^%([A-Za-z_][A-Za-z0-9_()]*)%/.exec(path);
+  if(variable){
+    const entry=Object.entries(env||{}).find(([name])=>name.toUpperCase()===variable[1].toUpperCase()),value=asText(entry?.[1]);
+    if(!value)return null;
+    path=value+path.slice(variable[0].length);
+  }
+  return !path.includes("%")&&win32.isAbsolute(path)?win32.normalize(path):null;
+}
+
+// What a forwarding launcher (see forwardedPath) runs, as an absolute path whatever kind of file it is, or null when the command is
+// no such launcher on Windows.
+export function windowsForwardedCommand(command,{platform=process.platform,env=process.env,read=path=>readFileSync(path,"utf8")}={}){
+  const launcher=launcherPath(command,platform),text=launcher?launcherText(launcher,read):null;
+  return text===null?null:forwardedPath(text,env);
+}
+
+// The program to start instead of a Windows launcher, as an absolute path, or null to start the command as it is. A launcher that
+// only forwards to a native program (forwardedPath) gives that program in either reading.
+export function windowsCommandShimTarget(command,{platform=process.platform,allowScripts=false,exact=false,env=process.env,read=path=>readFileSync(path,"utf8"),exists=existsSync}={}){
   const launcher=launcherPath(command,platform);
-  // npm writes .cmd launchers only.
-  if(!launcher||(exact&&!endsWithAny(launcher,[".cmd"])))return null;
+  if(!launcher)return null;
   const text=launcherText(launcher,read);
   if(text===null)return null;
-  const folder=win32.dirname(launcher);
+  const folder=win32.dirname(launcher),forwarded=forwardedPath(text,env);
+  if(forwarded)return programRank(forwarded,false)===0&&exists(forwarded)?forwarded:null;
+  // npm writes .cmd launchers only.
   if(exact){
+    if(!endsWithAny(launcher,[".cmd"]))return null;
     // Only the program the run line names: no other path in the launcher is looked at.
     const program=npmNativeLauncherProgram(text);
     if(program===null)return null;

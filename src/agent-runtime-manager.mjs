@@ -480,6 +480,10 @@ export function runtimeExecutableCandidates(kind,{env=process.env,platform=proce
     // directly, and Node cannot spawn a .cmd shim without a shell (spawn EINVAL), so prefer the binary.
     if(appData)values.push(join(appData,"npm","node_modules","@anthropic-ai","claude-code","bin","claude.exe"));
     if(appData)values.push(join(appData,"npm","claude.cmd"));
+    // WinGet keeps the claude.exe of its package here, per user or for the machine, and runs it from its Links folder (a link, or
+    // a claude.cmd that forwards to it), which a PATH read when Trebell started does not have when the install came later.
+    const programFiles=String(env.ProgramFiles||env.PROGRAMFILES||"").trim();
+    for(const root of [local&&join(local,"Microsoft"),programFiles].filter(Boolean))values.push(join(root,"WinGet","Packages","Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe","claude.exe"));
   }
   if(appData&&kind==="opencode"){
     // Prefer the native binary behind npm's Windows shim. Some OpenCode npm
@@ -650,19 +654,21 @@ export class AgentRuntimeManager{
     return {instance:item,changed};
   }
   executable(instance,{environmentId=undefined}={}){
-    if(instance?.binaryPath?.trim())return resolveWindowsCommandShim(instance.binaryPath.trim(),{platform:this.platform});
+    if(instance?.binaryPath?.trim())return resolveWindowsCommandShim(instance.binaryPath.trim(),{platform:this.platform,env:this.env});
     const def=RUNTIMES[instance?.kind];
     const profile=this.activeEnvironment(environmentId);
     if(profile&&profile.type!=="local")return def?.command||null;
     if(instance?.kind==="codex")return codexBin(this.env,this.platform,this.arch);
     if(instance?.kind==="antigravity")return join(trebellHome(this.env),"agent-runtimes","antigravity","current",this.platform==="win32"?"agy_acp_server.exe":"agy_acp_server.par");
     const discovered=runtimeExecutableCandidates(instance?.kind,{env:this.env,platform:this.platform}).find(candidate=>existsSync(candidate));
-    if(discovered)return resolveWindowsCommandShim(discovered,{platform:this.platform});
+    if(discovered)return resolveWindowsCommandShim(discovered,{platform:this.platform,env:this.env});
     // An OpenCode only PATH names (nvm-windows, another npm prefix) runs the opencode.exe behind npm's launcher itself,
     // when the launcher is exactly npm's for a native binary: started through cmd.exe, the opencode.exe escapes the kill-on-close
-    // job of the process that started it, so its servers outlived a Trebell that was killed or crashed.
-    if(instance?.kind==="opencode"&&this.platform==="win32"){
-      const found=commandOnPath(def.command,{env:this.childEnv(instance),platform:this.platform}),target=found&&windowsCommandShimTarget(found,{platform:this.platform,exact:true});
+    // job of the process that started it, so its servers outlived a Trebell that was killed or crashed. A Claude Code only PATH names
+    // runs the claude.exe behind its launcher too (npm's, or WinGet's claude.cmd, which only forwards to it): Claude Code's sessions
+    // start their executable as Node does, without cmd.exe, and a bare claude finds no claude.cmd.
+    if((instance?.kind==="opencode"||instance?.kind==="claude")&&this.platform==="win32"){
+      const found=commandOnPath(def.command,{env:this.childEnv(instance),platform:this.platform}),target=found&&windowsCommandShimTarget(found,{platform:this.platform,exact:true,env:this.env});
       if(target)return target;
     }
     return def?.command||null;
@@ -1057,7 +1063,7 @@ export class AgentRuntimeManager{
     const found=commandOnPath(configured||this.executable(instance)||RUNTIMES[instance.kind]?.command,{env,platform:this.platform});
     if(!found)return {method:"manual",by:null,command:null,binary:null,real:null};
     // Windows' own reading of the real path also gives the file's name as it is spelled (PATH's lookup spells it as PATHEXT does).
-    const binary=resolveWindowsCommandShim(found,{platform:this.platform});let real=binary;try{real=(this.platform==="win32"?realpathSync.native:realpathSync)(binary)}catch{}
+    const binary=resolveWindowsCommandShim(found,{platform:this.platform,env:this.env});let real=binary;try{real=(this.platform==="win32"?realpathSync.native:realpathSync)(binary)}catch{}
     const user=String(this.env.USERPROFILE||this.env.HOME||"").trim()||homedir();
     const codexHome=instance.kind==="codex"?planCodexHomes({homePath:instance.homePath,shadowHomePath:instance.shadowHomePath,defaultHome:String(this.env.CODEX_HOME||"").trim()||join(homedir(),".codex")}).sharedHomePath:null;
     const grokHome=instance.kind==="grok"?String(env.GROK_HOME||"").trim()||join(user,".grok"):null;

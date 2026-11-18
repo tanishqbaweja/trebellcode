@@ -281,8 +281,10 @@ test("Update on Claude Code's own install runs its `claude update` as the profil
 test("a WinGet Claude Code gets no Update but the version, the file it runs and `winget upgrade`, and pressing Update from an older page installs nothing",WINDOWS_ONLY,async t=>{
   const root=await tempRoot(t,"winget-claude"),folder=join(root,"AppData","Local","Microsoft","WinGet","Packages","Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe");
   const binary=await file(join(folder,"claude.exe"));
+  // The profile runs the package's claude.exe by its path, which WinGet's folder holds whatever PATH says.
+  const isClaude=command=>command==="claude"||command===binary;
   const fx=machine(root,{path:folder,latest:{"@anthropic-ai/claude-code":"2.1.320"},answer:(command,args)=>{
-    if(command!=="claude")return missing(command);
+    if(!isClaude(command))return missing(command);
     return args[0]==="--version"?answered("2.1.300 (Claude Code)\n"):answered(JSON.stringify({loggedIn:true}));
   }});
   const real=realpathSync.native(binary),update=statusOf(await fx.manager.snapshot({refresh:true}),"claude").update;
@@ -291,9 +293,9 @@ test("a WinGet Claude Code gets no Update but the version, the file it runs and 
   await assert.rejects(()=>fx.manager.install("claude"),{message:`Trebell Code does not update the Claude Code at ${real}, installed by WinGet: run \`winget upgrade Anthropic.ClaudeCode\` to update it. Nothing was installed.`});
   assert.deepEqual(fx.calls.slice(before).map(call=>call.args.join(" ")),["--version"],"only its version was read");
   // The newest already, or a registry that does not answer: nothing to say.
-  const another=machine(root,{path:folder,latest:{"@anthropic-ai/claude-code":"2.1.300"},answer:(command,args)=>command!=="claude"?missing(command):args[0]==="--version"?answered("2.1.300 (Claude Code)\n"):answered(JSON.stringify({loggedIn:true}))});
+  const another=machine(root,{path:folder,latest:{"@anthropic-ai/claude-code":"2.1.300"},answer:(command,args)=>!isClaude(command)?missing(command):args[0]==="--version"?answered("2.1.300 (Claude Code)\n"):answered(JSON.stringify({loggedIn:true}))});
   assert.deepEqual(statusOf(await another.manager.snapshot({refresh:true}),"claude").update.message,null);
-  const offline=machine(root,{path:folder,answer:(command,args)=>command!=="claude"?missing(command):args[0]==="--version"?answered("2.1.300 (Claude Code)\n"):answered(JSON.stringify({loggedIn:true}))});
+  const offline=machine(root,{path:folder,answer:(command,args)=>!isClaude(command)?missing(command):args[0]==="--version"?answered("2.1.300 (Claude Code)\n"):answered(JSON.stringify({loggedIn:true}))});
   const unknown=statusOf(await offline.manager.snapshot({refresh:true}),"claude").update;
   assert.deepEqual([unknown.latest,unknown.newer,unknown.message],[null,false,null]);
 });

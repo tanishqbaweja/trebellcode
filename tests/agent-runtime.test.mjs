@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { remoteCodexHomeSetup } from "../src/environment-app-server.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
@@ -159,6 +159,28 @@ test("Windows runtime discovery includes current installer locations even when P
   assert.ok(cursorCandidates.some(path=>path.endsWith(".cursor\\bin\\cursor-agent.exe")));
   assert.ok(cursorCandidates.some(path=>path.endsWith("AppData\\Local\\Programs\\cursor\\resources\\app\\bin\\cursor-agent.exe")));
   assert.deepEqual(runtimeExecutableCandidates("grok",{env,platform:"linux"}),[]);
+});
+
+// WinGet keeps Claude Code's claude.exe in its package folder and runs it from its Links folder, through a claude.cmd that only forwards
+// to it where it makes no link. Claude Code's sessions start their executable without cmd.exe, so a bare claude finds no claude.cmd:
+// the profile runs the package's claude.exe, from WinGet's folder (per user or for the machine) or behind the launcher PATH names.
+test("a Claude Code installed with WinGet runs its package's claude.exe, found in WinGet's folder or behind the launcher on PATH",{skip:process.platform!=="win32"&&"Windows paths"},async t=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-claude-winget-"));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250}));
+  const packageFolder=["WinGet","Packages","Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe"];
+  const env={USERPROFILE:join(root,"user"),LOCALAPPDATA:join(root,"local"),APPDATA:join(root,"roaming"),ProgramFiles:join(root,"programs"),PATH:join(root,"empty"),PATHEXT:".COM;.EXE;.BAT;.CMD",TREBELL_HOME:join(root,"trebell")};
+  const candidates=runtimeExecutableCandidates("claude",{env,platform:"win32"});
+  assert.deepEqual(candidates.slice(-2),[join(env.LOCALAPPDATA,"Microsoft",...packageFolder,"claude.exe"),join(env.ProgramFiles,...packageFolder,"claude.exe")],"after the native installer's and npm's");
+  const claude=()=>new AgentRuntimeManager({state:{settings:()=>({})},env,platform:"win32"}).executable({id:"claude-default",kind:"claude",environment:{}});
+  assert.equal(claude(),"claude","nothing installed");
+  const machine=join(env.ProgramFiles,...packageFolder,"claude.exe");await mkdir(dirname(machine),{recursive:true});await writeFile(machine,"MZ");
+  assert.equal(claude(),machine,"WinGet's machine-wide package");
+  await rm(machine);
+  // Only PATH names it: WinGet's Links folder, whose claude.cmd forwards to a package folder under LOCALAPPDATA's value.
+  const links=join(root,"links"),packaged=join(root,"elsewhere",...packageFolder,"claude.exe");
+  await mkdir(links,{recursive:true});await mkdir(dirname(packaged),{recursive:true});await writeFile(packaged,"MZ");
+  await writeFile(join(links,"claude.cmd"),`@echo off\r\n"%WINGET_ROOT%\\${packageFolder.join("\\")}\\claude.exe" %*\r\n`);
+  env.PATH=links+";"+env.PATH;env.WINGET_ROOT=join(root,"elsewhere");
+  assert.equal(claude(),packaged,"the program behind WinGet's launcher");
 });
 
 const CURSOR_LAUNCHER_FIXTURE=String.raw`

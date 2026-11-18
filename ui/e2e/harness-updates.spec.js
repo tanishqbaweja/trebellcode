@@ -179,7 +179,8 @@ test("a WinGet Claude Code offers no Update, and says the release, the file Treb
   const root=mkdtempSync(join(tmpdir(),"trebell-e2e-harness-updates-winget-")),restore=await settled(page,request);
   try{
     const folder=join(root,"AppData","Local","Microsoft","WinGet","Packages","Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe"),claude=write(join(folder,"claude.exe"));
-    const fx=machine(root,{path:folder,latest:{"@anthropic-ai/claude-code":"2.1.320"},answer:(command,args)=>command==="claude"?answered(args[0]==="--version"?"2.1.300 (Claude Code)\n":JSON.stringify({loggedIn:true})):missing(command)});
+    // The profile runs the package's claude.exe by its path, which WinGet's folder holds whatever PATH says.
+    const fx=machine(root,{path:folder,latest:{"@anthropic-ai/claude-code":"2.1.320"},answer:(command,args)=>command==="claude"||command===claude?answered(args[0]==="--version"?"2.1.300 (Claude Code)\n":JSON.stringify({loggedIn:true})):missing(command)});
     const pressed=[];await serve(page,fx.manager,pressed);
     await openHarnesses(page);
     const row=harnessRow(page,"Claude Code");

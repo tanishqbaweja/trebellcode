@@ -26,7 +26,10 @@ test("an OpenCode only PATH names runs the opencode.exe behind npm's exact launc
   // A launcher that sets anything up first stays the one that runs.
   await writeFile(shim,npmShim("node_modules\\opencode-ai\\bin\\opencode.exe").replace("SETLOCAL\r\n","SETLOCAL\r\nSET OPENCODE_CONFIG=%~dp0opencode.json\r\n"),"utf8");
   assert.equal(manager.executable(instance),"opencode");
-  // And another harness's launchers are not looked up.
-  await file(join(folder,"claude.cmd"),npmShim("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"));await file(join(folder,"node_modules","@anthropic-ai","claude-code","bin","claude.exe"));
-  assert.equal(manager.executable({id:"claude-default",kind:"claude",environment:{}}),"claude");
+  // Claude Code's are too, since its sessions start their executable without cmd.exe (a bare claude finds no claude.cmd); another
+  // harness's launchers are not looked up.
+  const claude=await file(join(folder,"node_modules","@anthropic-ai","claude-code","bin","claude.exe"));await file(join(folder,"claude.cmd"),npmShim("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"));
+  assert.equal(manager.executable({id:"claude-default",kind:"claude",environment:{}}),claude);
+  await file(join(folder,"grok.cmd"),npmShim("node_modules\\@xai-official\\grok\\bin\\grok.exe"));await file(join(folder,"node_modules","@xai-official","grok","bin","grok.exe"));
+  assert.equal(manager.executable({id:"grok-default",kind:"grok",environment:{}}),"grok");
 });
