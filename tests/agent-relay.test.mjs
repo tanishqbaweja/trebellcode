@@ -874,6 +874,27 @@ test("an ACP thread records the model its session runs and starts in the compose
   }
 });
 
+// A Cursor below Full access leaves the repository's own .cursor/cli.json out only when its CLI knows the option (agent-runtime-manager
+// acpArgs), so a thread's launch, and a relaunch for another access level, carries the version the status check read.
+test("an ACP thread's launch arguments are chosen with the harness version its status check read",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-acp-launch-version-")),fixture=join(root,"fake-acp.mjs"),recorded=join(root,"prompts.jsonl");
+  await writeFile(fixture,FAKE_ACP_AGENT,"utf8");
+  const env={...process.env,TREBELL_HOME:join(root,"home")},threadStore=new AgentThreadStore(env);
+  const runtimeManager=fakeAcpRuntimeManager(fixture,recorded),launches=[];
+  runtimeManager.probe=async()=>({id:FAKE_GROK_INSTANCE.id,name:"Grok Build",available:true,authenticated:true,version:"2026.09.26-dd393fe"});
+  runtimeManager.acpArgs=(_instance,mode,_cwd,options={})=>{launches.push({mode,version:options.version});return [fixture,recorded]};
+  const server=createServer((_req,res)=>{res.writeHead(404);res.end()}),relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:{},state:memoryThreadState(),version:"test"});
+  const port=await listen(server),ws=await connect("ws://127.0.0.1:"+port+"/api/agent/ws"),rpc=request(ws);
+  try{
+    await rpc("thread/start",{cwd:root,permissionProfile:"supervised",approvalPolicy:"on-request",sandbox:"workspace-write"});
+    assert.ok(launches.length>=1);
+    for(const launch of launches)assert.equal(launch.version,"2026.09.26-dd393fe",JSON.stringify(launches));
+  }finally{
+    try{ws.close()}catch{}
+    await relay.close();await new Promise(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250});
+  }
+});
+
 test("after a harness switch the relay refuses a turn for the previous harness's thread and keeps its model",async()=>{
   // The live tour: the UI still showed an OpenCode thread after switching to Cursor, and its next message reached that thread with
   // Cursor's model, which was then saved as the OpenCode thread's model.

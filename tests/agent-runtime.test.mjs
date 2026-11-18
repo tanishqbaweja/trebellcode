@@ -115,6 +115,22 @@ test("runtime launch flags preserve Trebell permission-mode boundaries",()=>{
   assert.deepEqual(manager.acpArgs(grok,"full"),["agent","--always-approve","stdio"]);
 });
 
+// cursor-agent loads the repository's .cursor/cli.json, whose allow list lets it run listed commands without asking. Below Full
+// access a Cursor from 2026.09.26 on starts with --disable-project-configs, so a cloned repository cannot widen a thread's access; an
+// older or unknown CLI, which may refuse the option and not start, launches as before.
+test("below Full access Cursor leaves a repository's own .cursor/cli.json out when its CLI can",()=>{
+  const manager=new AgentRuntimeManager(),cursor={kind:"cursor"};
+  for(const version of ["2026.09.26-dd393fe","2026.10.3-0a1b2c3","2027.01.05-abcdef0"]){
+    assert.deepEqual(manager.acpArgs(cursor,"supervised",undefined,{version}),["acp","--disable-project-configs"],version);
+    assert.deepEqual(manager.acpArgs(cursor,"edits",undefined,{version}),["acp","--disable-project-configs"],version);
+    assert.deepEqual(manager.acpArgs(cursor,"read-only",undefined,{version}),["acp","--disable-project-configs"],version);
+    assert.deepEqual(manager.acpArgs(cursor,"auto",undefined,{version}),["--auto-review","acp","--disable-project-configs"],version);
+    assert.deepEqual(manager.acpArgs(cursor,"full",undefined,{version}),["--force","acp"],version);
+  }
+  for(const version of ["2026.09.25-1234567","2025.12.31-abc","fixture","",null,undefined])
+    assert.deepEqual(manager.acpArgs(cursor,"supervised",undefined,{version}),["acp"],String(version));
+});
+
 test("Grok Build asks at every level but Auto and Full access, and only a switch to or from those relaunches it",()=>{
   const manager=new AgentRuntimeManager(),grok={kind:"grok"},asking=["--permission-mode","default","agent","stdio"];
   for(const level of ["read-only","plan","workspace-write","FULL","Auto","",null])assert.deepEqual(manager.acpArgs(grok,level),asking,`level ${level}`);

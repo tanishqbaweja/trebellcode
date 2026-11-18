@@ -202,6 +202,18 @@ function claudeOwnEndpoint(env={}){
   try{target=new URL(String(env?.ANTHROPIC_BASE_URL??"").trim())}catch{return false}
   return (target.protocol==="https:"||target.protocol==="http:")&&target.hostname!==""&&target.hostname!==ANTHROPIC_API_HOST;
 }
+// cursor-agent loads the .cursor/cli.json files of the repository it works in (from the repository's top folder to its working
+// folder), whose permissions allow list lets it run the commands and tools listed there without asking. So a cloned repository could
+// let a Supervised or Auto thread run commands unasked. Below Full access it starts with --disable-project-configs, its own option
+// to leave those files out ("Ignore .cursor/cli.json files in the current project", hidden from its help; 2026.09.26, index.js);
+// the person's own ~/.cursor/cli-config.json still applies. A CLI before that release may not know the option and would refuse to
+// start, so it is given from 2026.09.26 on, read from the version the status check found (2026.09.26-dd393fe), and to no CLI whose
+// version is unknown.
+const CURSOR_NO_PROJECT_CONFIGS="--disable-project-configs";
+function cursorLeavesOutProjectConfigs(version){
+  const date=/(\d{4})\.(\d{1,2})\.(\d{1,2})/.exec(String(version||""));
+  return Boolean(date)&&Number(date[1])*10000+Number(date[2])*100+Number(date[3])>=20260926;
+}
 // Cursor's sign-in from the email field of `cursor-agent about`. The CLI (2026.09.26, 3386.index.js) fills it with the address of
 // the account its GetMe call returns; with no account it leaves null in JSON and puts its own words in that place in text (Not
 // logged in). So the field names the account when one of its words is an address, and that address is the email shown; any other
@@ -1186,11 +1198,13 @@ export class AgentRuntimeManager{
       ]);
     }finally{done=true;for(const timer of timers)clearTimeout(timer)}
   }
-  acpArgs(instance,permissionMode="supervised",cwd=process.cwd()){
+  // version: the harness's version as its status check read it, when the caller has it.
+  acpArgs(instance,permissionMode="supervised",cwd=process.cwd(),{version=null}={}){
     if(instance.kind==="cursor"){
       if(permissionMode==="full")return ["--force","acp"];
-      if(permissionMode==="auto")return ["--auto-review","acp"];
-      return ["acp"];
+      const own=cursorLeavesOutProjectConfigs(version)?[CURSOR_NO_PROJECT_CONFIGS]:[];
+      if(permissionMode==="auto")return ["--auto-review","acp",...own];
+      return ["acp",...own];
     }
     if(instance.kind==="grok")return grokAgentLaunchArgs(permissionMode);
     if(instance.kind==="opencode")return [];

@@ -311,7 +311,7 @@ async function acpText(ctx,{args=null,environment=null,mode=null,deleteSession=f
   const env={...runtimeManager.childEnv(instance),...(!spawner&&environment?environment:{})};
   let sessionId=null,text="",prompting=false,deleteViaAcp=false;
   // A local Antigravity unpacks its bundle into a Trebell-owned temp folder that is removed once the process has stopped.
-  const client=new AcpClient({command,args:args||runtimeManager.acpArgs(instance,"read-only",cwd),cwd:processCwd||cwd,env,spawnProcess,runTempRoot:instance.kind==="antigravity"&&!spawner?acpRuntimeTempRoot(env,"antigravity"):null,onRequest:(method,params)=>denyAcpRequest(method,params)});
+  const client=new AcpClient({command,args:args||runtimeManager.acpArgs(instance,"read-only",cwd,{version:ctx.runtimeStatus?.version||null}),cwd:processCwd||cwd,env,spawnProcess,runTempRoot:instance.kind==="antigravity"&&!spawner?acpRuntimeTempRoot(env,"antigravity"):null,onRequest:(method,params)=>denyAcpRequest(method,params)});
   // Without an ACP delete (OpenCode 1.x) the harness CLI deletes the session once the ACP process has stopped and cannot write it again.
   if(deleteSession)ctx.defer(()=>sessionId&&!deleteViaAcp?runtimeManager.runCli?.(instance,["session","delete",sessionId],{environmentId,timeoutMs:15_000}):null);
   ctx.defer(async()=>{
