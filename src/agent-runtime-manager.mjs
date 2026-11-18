@@ -6,11 +6,11 @@ import { dirname, join, posix, resolve, win32 } from "node:path";
 import spawn from "cross-spawn";
 import { codexBin, codexHome, trebellHome } from "./paths.mjs";
 import { codexDefaultHome, planCodexHomes, prepareCodexHome } from "./codex-home-layout.mjs";
-import { localHomePath } from "./local-home-path.mjs";
+import { localHomePath, placedHomeFolder } from "./local-home-path.mjs";
 import { readAgentRuntimeUsage } from "./agent-usage-limits.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactSecretText, withoutSecretEnvironment } from "./secret-redactor.mjs";
-import { buildRuntimeEnvironment, isHarnessCredentialName, normalizeApprovedEnvironmentKeys, runtimeEnvironmentKeys } from "./runtime-environment.mjs";
+import { buildRuntimeEnvironment, isHarnessCredentialName, normalizeApprovedEnvironmentKeys, runtimeEnvironmentKeys, withPlacedHomeFolders } from "./runtime-environment.mjs";
 import { HARNESS_API_KEY, HARNESS_KEY_VARIABLES, HARNESS_SIGN_IN, harnessApiKeyProfileRefusal, harnessAuthMethod, harnessKeyEnvironment, harnessKeyMissingMessage, harnessRemoteKeyMessage, harnessTakesApiKey, normalizeHarnessAuthMethod } from "./harness-auth.mjs";
 import { MODEL_PROVIDERS, ProviderManager } from "./provider-manager.mjs";
 import { installAntigravityRuntime, readAntigravityInstall } from "./antigravity-runtime-installer.mjs";
@@ -89,9 +89,6 @@ const INSTALLABLE_PACKAGES=Object.freeze({
   // in place.
   opencode:"opencode-ai",
 });
-// The variables that name a harness's home folder, which its processes get with a leading ~ placed under the home folder
-// (AgentRuntimeManager childEnv).
-const HOME_VARIABLES=new Set(["CODEX_HOME","CLAUDE_CONFIG_DIR","GROK_HOME"]);
 // The harnesses Trebell updates through whatever installed the binary a profile runs, or says how to.
 const UPDATABLE=new Set(["codex","claude","opencode","grok"]);
 // Those whose npm package needs no version, so one in npm's prefix whose install never finished can be installed there again
@@ -759,13 +756,9 @@ export class AgentRuntimeManager{
     if(harnessAuthMethod(instance)!==HARNESS_API_KEY||!this.processSpawner(instance,environmentId))return null;
     return harnessRemoteKeyMessage(RUNTIMES[instance.kind]?.name||instance.kind,instance.kind);
   }
-  // A home folder as a profile gives it, a leading ~ placed under the home folder (local-home-path), as a Codex home's is: Codex,
-  // Claude Code and Grok Build take their home variable as a folder's path and expand no ~ in it. One under a user this machine does
-  // not have stays as typed.
-  #placedHome(value){
-    const typed=String(value??"");if(!typed.trim().startsWith("~"))return typed;
-    const placed=localHomePath(typed,{platform:this.platform});return placed.error?typed:placed.path;
-  }
+  // A home folder as a profile gives it, a leading ~ placed under the home folder (local-home-path placedHomeFolder), as a Codex home's
+  // is.
+  #placedHome(value){return placedHomeFolder(value,{platform:this.platform})}
   // The environment a harness's processes run with: the baseline, its own non-secret names and the profile's approved names and
   // variables (runtime-environment.mjs), with no credential of any kind (a last guard, whatever a profile saved before), plus, only
   // for a profile set to an API key, its own vendor's key in the variable its CLI reads. key false leaves that key out too (an
@@ -774,7 +767,7 @@ export class AgentRuntimeManager{
   childEnv(instance,{key=true,version=null}={}){
     const kind=instance?.kind,env=buildRuntimeEnvironment(kind,{parent:this.env,approved:instance?.approvedEnvironmentKeys,overrides:instance?.environment,platform:this.platform});
     if(kind!=="native")for(const name of Object.keys(env))if(isHarnessCredentialName(name)&&name.toUpperCase()!=="OPENCODE_SERVER_PASSWORD")delete env[name];
-    for(const name of Object.keys(env))if(HOME_VARIABLES.has(name.toUpperCase()))env[name]=this.#placedHome(env[name]);
+    withPlacedHomeFolders(env,{platform:this.platform});
     const keys=key&&kind!=="native"?this.harnessKeys(instance).env:{};
     if(kind==="codex"){
       const layout=planCodexHomes(this.codexHomeConfig(instance));

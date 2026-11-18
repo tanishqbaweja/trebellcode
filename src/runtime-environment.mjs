@@ -1,4 +1,5 @@
 import { isSecretEnvironmentName } from "./secret-redactor.mjs";
+import { placedHomeFolder } from "./local-home-path.mjs";
 
 const BASELINE_KEYS=Object.freeze([
   "PATH","PATHEXT","SystemRoot","WINDIR","COMSPEC","TEMP","TMP","TMPDIR",
@@ -46,6 +47,15 @@ const RUNTIME_KEYS=Object.freeze({
   antigravity:Object.freeze([]),
   muse:Object.freeze(["MUSE_CHANNEL"]),
 });
+// The variables that name a harness's home folder, as Codex, Claude Code and Grok Build read them.
+const HARNESS_HOME_VARIABLES=new Set(["CODEX_HOME","CLAUDE_CONFIG_DIR","GROK_HOME"]);
+// env with each harness home variable it holds, whatever the case of its name, placed on this machine (placedHomeFolder). Every
+// process a harness profile runs here gets its home this way, Codex's app-server as much as its checks and its sign-in, so all of them
+// run in the folder Trebell plans the profile's homes in.
+export function withPlacedHomeFolders(env,{platform=process.platform}={}){
+  for(const name of Object.keys(env))if(HARNESS_HOME_VARIABLES.has(name.toUpperCase()))env[name]=placedHomeFolder(env[name],{platform});
+  return env;
+}
 
 // Trebell's own lock on an OpenCode server (the password it starts one with, or the one a profile's own server asks for): no
 // provider's credential, so it passes where its name is listed.

@@ -71,21 +71,21 @@ function placedHome(typed){
 }
 
 // The home Codex runs in for a profile whose Settings name none (defaultHome below): the CODEX_HOME of the profile's own variables,
-// which its processes get (runtime-environment.mjs), placed as a home typed in Settings is; else the CODEX_HOME of Trebell's own
-// environment, as it is; else ~/.codex. The homes Trebell plans for the profile (which profiles continue its threads, its shadow
-// home's shared home, who updates its Codex, where it signs in) are then the home its Codex runs in. On Windows the variable's name is
-// read in any case, as Windows reads it.
+// which its processes get (runtime-environment.mjs), else the CODEX_HOME of Trebell's own environment, each placed as its processes
+// get it (a leading ~ under the home folder, withPlacedHomeFolders); else ~/.codex. The homes Trebell plans for the profile (which
+// profiles continue its threads, its shadow home's shared home, who updates its Codex, where it signs in) are then the home its Codex
+// runs in. On Windows the variable's name is read in any case, as Windows reads it.
 export function codexDefaultHome({environment=null,parent=process.env,platform=process.platform}={}){
   const own=Object.entries(environment||{}).find(([name])=>platform==="win32"?name.toUpperCase()==="CODEX_HOME":name==="CODEX_HOME");
+  const placed=value=>{const at=localHomePath(value,{platform});return at.error?String(value).trim():at.path};
   // An empty CODEX_HOME is no home to Codex, which then runs in ~/.codex.
-  if(!own)return String(parent?.CODEX_HOME||"").trim()||join(homedir(),".codex");
+  if(!own){const inherited=String(parent?.CODEX_HOME||"").trim();return inherited?placed(inherited):join(homedir(),".codex")}
   if(!isGiven(own[1]))return join(homedir(),".codex");
-  const placed=localHomePath(own[1],{platform});
-  return placed.error?String(own[1]).trim():placed.path;
+  return placed(own[1]);
 }
 
 // Where a Codex profile's homes are, read from its settings without touching the disk. defaultHome is the home Codex uses when the
-// profile names none (CODEX_HOME of Trebell's environment, else ~/.codex), taken as it is, as Codex takes it.
+// profile names none (codexDefaultHome), taken as it is, as Codex takes it.
 // mode: "direct" (one home) or "authOverlay" (a shadow home over the shared one); effectiveHomePath: the CODEX_HOME Codex runs with,
 // null to leave Codex on its default; continuationKey: profiles with one shared home continue each other's threads; error: only
 // when a home names a user this machine does not have.

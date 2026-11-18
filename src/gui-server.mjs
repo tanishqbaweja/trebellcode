@@ -85,7 +85,7 @@ import { CODEX_GOAL_CONTINUATION_GRACE_MS, createCodexGoalContinuations } from "
 import { codexMessageAsTyped } from "./codex-goal-start.mjs";
 import { resolveRecipeExecution } from "./recipes.mjs";
 import { runProjectHooks, verificationHookSteps } from "./project-hooks.mjs";
-import { buildRuntimeEnvironment } from "./runtime-environment.mjs";
+import { buildRuntimeEnvironment, withPlacedHomeFolders } from "./runtime-environment.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { generateTextWithHarness, HARNESS_TEXT_TIMEOUT_MS } from "./harness-text-generation.mjs";
 import { conventionalSubject, gitTextStyleNote } from "./git-text-style.mjs";
@@ -291,14 +291,17 @@ export function apiKeyLabel(providerName){
   const name=String(providerName||"Provider").trim();
   return /\bAPI$/i.test(name)?name+" key":name+" API key";
 }
+// The app-server's home variables are placed as the profile's other processes get them (AgentRuntimeManager childEnv): with no home set
+// in Settings, a CODEX_HOME of ~/... in the profile's own variables or in Trebell's is the folder under the home folder that Trebell
+// plans the profile's homes in, checks its sign-in in and signs it in to, not a folder named ~ beside wherever Codex runs.
 export function codexAppServerEnvironment({env=process.env,runtimeInstance=null,runtimeHome=null,platform=process.platform}={}){
   return {
-    ...buildRuntimeEnvironment("codex",{
+    ...withPlacedHomeFolders(buildRuntimeEnvironment("codex",{
       parent:env,
       approved:runtimeInstance?.approvedEnvironmentKeys,
       overrides:runtimeInstance?.environment,
       platform,
-    }),
+    }),{platform}),
     ...(runtimeHome?{CODEX_HOME:runtimeHome}:{}),
   };
 }

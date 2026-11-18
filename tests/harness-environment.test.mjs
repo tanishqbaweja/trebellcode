@@ -10,6 +10,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { codexAppServerEnvironment } from "../src/gui-server.mjs";
+import { planCodexHomes } from "../src/codex-home-layout.mjs";
 import { remoteEnvironmentCommand } from "../src/environment-manager.mjs";
 import { buildRuntimeEnvironment, GROK_BUILD_ENVIRONMENT_KEYS, TOOLCHAIN_ENVIRONMENT_KEYS } from "../src/runtime-environment.mjs";
 
@@ -191,4 +192,23 @@ test("a leading ~ in a profile's executable path, its home and its home variable
   assert.equal(manager.executable(opencode),under(".opencode","bin","opencode"));
   const ssh=new AgentRuntimeManager({state:{settings:()=>({activeEnvironmentId:"ssh-1"})},platform:process.platform,env:parentWith({}),environments:{get:id=>id==="ssh-1"?{id,type:"ssh",cwd:"/srv"}:null}});
   assert.equal(ssh.executable(opencode),"~/.opencode/bin/opencode","the host's own shell places it");
+});
+
+// With no home set in Settings, a Codex profile runs in the CODEX_HOME of its own variables, else in Trebell's. Given as ~/..., that is
+// one folder under the home folder for all of it: the app-server that runs the profile's chats, its Git text and its model list; the
+// processes childEnv starts (its account check, its sign-in terminal); and the homes Trebell plans for it (which profiles continue its
+// threads, which home its update and its sign-in check read).
+test("a CODEX_HOME of ~/... is the same folder under the home folder for a Codex profile's app-server, its other processes and its planned homes",()=>{
+  const platform=process.platform;
+  const cases=[
+    ["the profile's own variable",{id:"codex-env",kind:"codex",environment:{CODEX_HOME:"~/codex-env"}},parentWith({}),join(homedir(),"codex-env")],
+    ["Trebell's own environment's",{id:"codex-inherited",kind:"codex",environment:{}},parentWith({CODEX_HOME:"~/codex-inherited"}),join(homedir(),"codex-inherited")],
+  ];
+  for(const [shows,instance,parent,folder] of cases){
+    const manager=new AgentRuntimeManager({state:{settings:()=>({})},platform,env:parent});
+    // What startAppServer gives it: the planned home it runs in, none in this one-home layout.
+    const plan=planCodexHomes(manager.codexHomeConfig(instance));
+    const appServer=codexAppServerEnvironment({env:parent,platform,runtimeInstance:instance,runtimeHome:plan.effectiveHomePath||null});
+    assert.deepEqual([appServer.CODEX_HOME,manager.childEnv(instance).CODEX_HOME,plan.sharedHomePath,manager.continuationKey(instance)],[folder,folder,folder,"codex:home:"+folder],shows);
+  }
 });

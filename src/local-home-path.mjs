@@ -38,3 +38,11 @@ export function localHomePath(value,{platform=process.platform,home=homedir(),us
   if(!found)return {path:raw,error:`Trebell could not find the home folder of the user ${name} on this machine, so it cannot use ${raw}.`};
   return {path:named[2]?path.join(found,named[2]):found};
 }
+
+// A home folder as a profile or Trebell's environment gives it to a harness, a leading ~ placed under the home folder as localHomePath
+// places it: Codex, Claude Code and Grok Build take their home variable as a folder's path and expand no ~ in it. Any other value, and
+// one under a user this machine does not have, stays as given.
+export function placedHomeFolder(value,{platform=process.platform}={}){
+  const given=String(value??"");if(!given.trim().startsWith("~"))return given;
+  const placed=localHomePath(given,{platform});return placed.error?given:placed.path;
+}
