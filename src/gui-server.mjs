@@ -432,8 +432,6 @@ function knownModelProvider(providerId){
   return Object.prototype.hasOwnProperty.call(MODEL_PROVIDERS,String(providerId||"").trim().toLowerCase());
 }
 
-// The Codex requests that start a turn in their thread: a restore of the thread's files waits for none of them, and refuses while one
-// is on its way.
 // Whether a Codex turn's error is a usage or rate limit, as the window's codexErrorNotice reads it: the variant Codex names it by
 // (usageLimitExceeded, rateLimitExceeded), or retries that ran out on HTTP 429.
 function codexUsageLimitError(error){
@@ -443,6 +441,8 @@ function codexUsageLimitError(error){
 // The notifications of Codex at work on a turn (its items, their deltas and output, the turn's plan and diff), unlike those about the
 // thread or its usage: what keeps a retry watch waiting (watchCodexRetry).
 const CODEX_TURN_WORK=/^(?:item\/|turn\/(?:plan|diff)\/)/;
+// The Codex requests that start a turn in their thread: a restore of the thread's files waits for none of them, and refuses while one
+// is on its way.
 const CODEX_TURN_START_METHODS=new Set(["turn/start","review/start","thread/compact/start","thread/queue/start"]);
 // Requests the server answers by starting the thread's next turn itself (its own turn/start to Codex): verification's next step and
 // its repair. Edit from here counts them as turn starts.
@@ -1856,8 +1856,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // The threads a read or resume found running a turn it did not name, whose start no window saw (noteCodexTurnResumed).
   const codexUnnamedTurns=new Set();
   // A thread's own app-server that died (it had served, nothing stopped or released it): how it ended, what it said of why (reason,
-  // codexStopReason), whether a turn ran on it, and all of that in the thread's words (message, codexAppServerExitText), by thread. Each resume of the thread names it (trebellAppServerExit) until the
-  // thread's next turn starts, so the app can say once, in the thread, what happened, however often it reconnects.
+  // codexStopReason), whether a turn ran on it, and all of that in the thread's words (message, codexAppServerExitText), by
+  // thread. Each resume of the thread names it (trebellAppServerExit) until the thread's next turn starts, so the app can say once,
+  // in the thread, what happened, however often it reconnects.
   const codexAppServerExits=new Map();
   function noteCodexAppServerExit(server,code,signal){
     if(closing||server.stopping||!server.readyAt||codexAppServers.get(server.poolKey)!==server)return;

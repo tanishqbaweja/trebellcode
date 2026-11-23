@@ -3166,8 +3166,8 @@ export default function App(){
   // (heldQueues). One goes at a time: none starts while one of the queue is on its way (localQueueStartRef), whatever the queue's
   // order meanwhile. One marked on its way that no send of this window has (a copy of the queue from before its send ended) may have
   // gone already: it waits for the person, marked to retry as one a reload left (hydratePersistedQueue), and is never started a second
-  // time by itself. A message
-  // another window holds for its automatic compaction (heldElsewhere) is on its way there, and nothing of this queue starts here
+  // time by itself. A message another window holds for its automatic compaction (heldElsewhere) is on its way there, and nothing of
+  // this queue starts here
   // meanwhile: this window reads the thread's queue again now, as each of its turns starts or ends, and at the end of the hold it read
   // last, which that window renews while it lives. The message leaves this window's queue once it has left the thread's (before its
   // turn starts), and is left to retry once a read finds nothing holds it there; this window writes nothing of it.
@@ -4036,7 +4036,8 @@ export default function App(){
     // The composer's note goes with the view it was about: another thread shown, or this one opening after all, ends it; the thread
     // shown opening again (a reconnect) keeps a note about its failed send or about another thread that did not open.
     activeThreadRef.current=openedThread;setComposerAlert(current=>current&&(previousThreadId!==thread.id||(current.kind==="open"&&current.threadId===String(thread.id)))?null:current);pendingThreadScrollRestoreRef.current=null;pendingHistoryPrependRef.current=null;stopHistoryAnchorSettle();setHistoryHold(conversationScrollRef.current,0);followConversationEndRef.current=threadScrollPositionsRef.current.get(thread.id)?.atEnd??true;if(!reopeningCurrentThread)shownWelcomeRef.current=null;if(!preserveSection&&sectionRef.current===from&&!openRunRef.current?.pageAsked)setSection("chat");setMessages([]);setTurnOrder({threadId:thread.id,ids:[]});setTurnActivity(emptyTurnActivity(thread.id));liveItemRowsRef.current.clear();liveTurnKeyRef.current=resumedRunning&&resumedTurnId?turnInfoKey(thread.id,resumedTurnId):null;liveSendRef.current=null;setHistoryPage({threadId:thread.id,nextCursor:null,paginated:false,loading:false});setThreadFind(CLOSED_FIND);setEvents([]);setGuardianDenials([]);setGuardianBusy("");resetAssistantStream();setWorktreeSetup(null);setTokenUsage(threadTelemetryRef.current[thread.id]?.tokenUsage||openedThread.tokenUsage||null);setRunning(resumedRunning);setActiveTurnId(resumedTurnId);setActiveThread(openedThread);setThreads(previous=>{const existing=previous.findIndex(item=>item.id===openedThread.id);if(existing>=0)return previous.map(item=>item.id===openedThread.id?{...item,...openedThread}:item);return [openedThread,...previous].slice(0,100)});setQueueMode(useNativeQueue?"unknown":"local");setQueued(useNativeQueue?[]:restoredLocalQueue);persistThreadWorkspaceContext(openedThread,openedThread.cwd,{archived:false,projectless},{strict:true}).catch(error=>showActionError(error,"Could not save thread workspace context"));
-    // A hold a Stop put on its queue holds it again after a reload or a restart, with the follow-ups it shows (holdQueue).
+    // A hold a Stop or a usage limit put on its queue holds it again after a reload or a restart, with the follow-ups it shows
+    // (holdQueue).
     if(!useNativeQueue&&savedMeta.trebellQueueHeld&&!holdKnownRef.current.has(String(thread.id)))holdQueue(thread.id,savedMeta.trebellQueueHeld,{saved:true});
     // The turn that still runs (resumedTurnId) gets back on its live card the MCP progress and the diff it had, those sent while the
     // thread was not shown among them; its stored steps go in front of the diff (seedLiveRows).
