@@ -1029,6 +1029,52 @@ test("a thread's own Codex app-server that never answers initialize is stopped, 
   }
 });
 
+// The stand-in above, with a helper of its own: a turn asked to "Start a helper" starts a thread on the same app-server, as a task
+// delegated from the thread and a subagent Codex starts both run in the thread's app-server, and that thread's turn runs until it is
+// interrupted.
+const FAKE_CODEX_HELPER_APP_SERVER=FAKE_CODEX_WS_APP_SERVER
+  .replace("if(message.method===\"thread/resume\")loaded.add(threadId);",String.raw`if(message.method==="thread/resume")loaded.add(threadId);
+  if(message.method==="turn/interrupt"&&String(threadId).startsWith("helper-")&&loaded.has(threadId)){ws.send(JSON.stringify({id:message.id,result:{}}));ws.send(JSON.stringify({method:"turn/completed",params:{threadId,turn:{id:"helper-turn",status:"interrupted",items:[]}}}));return}
+  if(message.method==="turn/start"&&loaded.has(threadId)&&message.params.input?.[0]?.text==="Start a helper"){
+    const helper="helper-"+threadId;loaded.add(helper);
+    ws.send(JSON.stringify({id:message.id,result:{turn:{id:"turn-"+process.pid,status:"inProgress",items:[]}}}));
+    ws.send(JSON.stringify({method:"thread/started",params:{thread:{id:helper,cwd:process.cwd(),status:{type:"active"},turns:[]}}}));
+    ws.send(JSON.stringify({method:"turn/started",params:{threadId:helper,turn:{id:"helper-turn",status:"inProgress",items:[]}}}));
+    ws.send(JSON.stringify({method:"turn/completed",params:{threadId,turn:{id:"turn-"+process.pid,status:"completed",items:[]}}}));
+    return;
+  }`);
+
+// A task delegated from a thread, and a subagent Codex starts, run in the thread's own app-server. Leaving the thread released that
+// app-server whatever ran there, so the helper's turn ended with it. The app-server stays while a turn of another thread runs on it,
+// and stops once that turn has ended.
+test("leaving a Codex thread keeps its app-server while a helper thread's turn runs there, and stops it once that turn ends",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env,starts}=await fakeCodexHome("trebell-codex-thread-helper-",{script:FAKE_CODEX_HELPER_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null,socket=null;
+  const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env});
+    socket=await codexSocket(gui);await socket.connect();
+    assert.ok(!(await socket.ask("thread/resume",{threadId:"thread-lead"})).error);
+    assert.ok(!(await socket.ask("turn/start",{threadId:"thread-lead",input:[{type:"text",text:"Start a helper"}]})).error);
+    const [,shared]=await starts();assert.ok(shared,"the thread runs on an app-server of its own");
+    // The lead thread's turn has ended and its helper's runs on: the app leaves the lead thread.
+    assert.ok(!(await socket.ask("thread/unsubscribe",{threadId:"thread-lead"})).error);
+    await new Promise(resolve=>setTimeout(resolve,2000));
+    assert.equal(alive(shared.pid),true,"the app-server stays while the helper's turn runs on it");
+    const stopped=await socket.ask("turn/interrupt",{threadId:"helper-thread-lead",turnId:"helper-turn"});
+    assert.ok(!stopped.error,"the helper's turn is still there to stop: "+JSON.stringify(stopped.error));
+    assert.ok(await waitFor(()=>!alive(shared.pid),UNDER_LOAD_MS),"the app-server stops once the helper's turn has ended");
+    assert.equal((await starts()).length,2,"the catalog's and the thread's, started once");
+    assert.equal(socket.closed(),null,"the app's socket stays open through it");
+  }finally{
+    try{socket?.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
 test("linking a URL that is not a pull request is refused plainly",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-not-a-pr-"));
   const env={...process.env,TREBELL_HOME:home,TREBELL_HISTORY_DISABLE_CLAUDE:"1",OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",GEMINI_API_KEY:"",GOOGLE_API_KEY:""};

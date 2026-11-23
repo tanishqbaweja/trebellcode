@@ -1186,7 +1186,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(codexThreadReleases.size)await Promise.allSettled([...codexThreadReleases.values()]);
     const keys=[...codexAppServers.keys()].filter(key=>!keepGitText||!key.startsWith("git-text:")),servers=keys.map(key=>codexAppServers.get(key));
     for(const key of keys)codexAppServers.delete(key);
-    codexThreadServerKeys.clear();codexThreadReleases.clear();codexSessionApprovals.clear();
+    codexThreadServerKeys.clear();codexThreadReleases.clear();codexSessionApprovals.clear();codexHeldReleases.clear();
     await Promise.all(servers.map(server=>stopAppServer(server)));
   }
   // The Codex app-servers these profiles run (a thread's, a thread start's, the catalog's) stop, whether a profile is the active one or
@@ -1202,7 +1202,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(passing.length)await Promise.allSettled(passing);
     const keys=[...codexAppServers.keys()].filter(key=>!key.startsWith("git-text:")&&ids.has(String(codexAppServers.get(key)?.runtimeInstanceId||"")));
     const servers=keys.map(key=>codexAppServers.get(key)),stopped=new Set(keys);
-    for(const key of keys)codexAppServers.delete(key);
+    for(const key of keys){codexAppServers.delete(key);codexHeldReleases.delete(key)}
     for(const [threadId,key] of [...codexThreadServerKeys])if(stopped.has(key)){codexThreadServerKeys.delete(threadId);codexSessionApprovals.end(threadId)}
     if(servers.includes(appServer)){appServer={logs:[],idle:true};appServerStart=null}
     await Promise.all(servers.map(server=>stopAppServer(server)));
@@ -1226,7 +1226,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // threads went to it and failed until Trebell restarted; the next one starts a fresh app-server. The catalog's has its own restart.
   function retireCodexAppServer({key,url}){
     const server=codexAppServers.get(key);if(!server||server.targetUrl!==url||server===appServer)return;
-    codexAppServers.delete(key);
+    codexAppServers.delete(key);codexHeldReleases.delete(key);
     for(const [threadId,threadKey] of [...codexThreadServerKeys])if(threadKey===key){codexThreadServerKeys.delete(threadId);codexSessionApprovals.end(threadId);noteCodexTurnEnded(threadId)}
     void stopAppServer(server).catch(()=>{});
   }
@@ -1236,11 +1236,23 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     codexSessionApprovals.end(id);
     const releasing=(async()=>{
       const key=codexThreadServerKeys.get(id);codexThreadServerKeys.delete(id);if(!key)return;
-      const server=codexAppServers.get(key);codexAppServers.delete(key);codexAppServerStarts.delete(key);
-      if(server)await stopAppServer(server);
+      await releaseCodexServerKey(key);
     })();
     codexThreadReleases.set(id,releasing);
     try{return await releasing}finally{if(codexThreadReleases.get(id)===releasing)codexThreadReleases.delete(id)}
+  }
+  // A thread's app-server serves other threads too: a task delegated from the thread, and the subagents Codex starts, run in it. A
+  // release (the thread left, archived or deleted) stopped it whatever ran there, which ended the turns of those threads. It waits
+  // while a turn of another thread runs on it (codexHeldReleases), and the end of the last such turn stops it (noteCodexTurnEnded).
+  // The threads still on it start a fresh app-server with their next request, as after any release.
+  const codexHeldReleases=new Set();
+  async function releaseCodexServerKey(key){
+    const sharing=[...codexThreadServerKeys].filter(([,threadKey])=>threadKey===key).map(([threadId])=>threadId);
+    if(sharing.some(threadId=>codexRunningTurns.has(threadId))){codexHeldReleases.add(key);return}
+    codexHeldReleases.delete(key);
+    for(const threadId of sharing){codexThreadServerKeys.delete(threadId);codexSessionApprovals.end(threadId)}
+    const server=codexAppServers.get(key);codexAppServers.delete(key);codexAppServerStarts.delete(key);
+    if(server)await stopAppServer(server);
   }
   // The catalog app-server answers the Codex transport's requests that name no thread (initialize, thread/list, model/list,
   // account/read), the Codex model catalog and Codex history import. No other runtime uses it, and Git text starts its own. So it
@@ -1791,7 +1803,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   function noteCodexAppServerExit(server,code,signal){
     if(closing||server.stopping||!server.readyAt||codexAppServers.get(server.poolKey)!==server)return;
     const at=Date.now();
-    for(const [threadId,key] of codexThreadServerKeys){
+    for(const [threadId,key] of [...codexThreadServerKeys]){
       if(key!==server.poolKey)continue;
       codexAppServerExits.delete(threadId);codexAppServerExits.set(threadId,{id:randomUUID(),code:Number.isInteger(code)?code:null,signal:signal||null,at,turnRunning:codexRunningTurns.has(threadId)});
       noteCodexTurnEnded(threadId);codexSessionApprovals.end(threadId);
@@ -1815,7 +1827,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   function noteCodexTurnEnded(threadId,turnId=null){
     const id=String(threadId||""),turns=codexRunningTurns.get(id);codexUnnamedTurns.delete(id);if(!turns)return;
     if(turnId)turns.delete(String(turnId));else turns.clear();
-    if(!turns.size)codexRunningTurns.delete(id);
+    if(turns.size)return;
+    codexRunningTurns.delete(id);
+    // An app-server whose release waited for this turn stops now, unless a turn of another thread still runs on it.
+    const key=codexThreadServerKeys.get(id);if(key&&codexHeldReleases.has(key))void releaseCodexServerKey(key).catch(()=>{});
   }
   // A turn runs in the thread now, in any window: a relay harness's (Trebell Native, Claude Code, the ACP harnesses) or a Codex turn
   // that runs or whose start is on its way.
@@ -3610,7 +3625,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(existing&&(mock||(!existing.error&&existing.child&&!childEnded(existing.child))))server=existing;
       else{
         server=await ensureCodexAppServer(instance.id,{environmentId,ownerKey:`thread:${threadId}`});
-        codexThreadServerKeys.set(threadId,server.poolKey);
+        // A thread that comes back to its app-server while that app-server's release waits on another thread's turn keeps it.
+        codexThreadServerKeys.set(threadId,server.poolKey);codexHeldReleases.delete(server.poolKey);
       }
     }else server=await catalogAppServer();
     if(server?.error)throw new Error(server.error);
