@@ -1045,6 +1045,7 @@ test("a thread's own Codex app-server that dies is named with what it wrote of w
     const notice=(await second.ask("thread/resume",{threadId:"thread-why"})).result.trebellAppServerExit;
     assert.equal(notice?.code,1,JSON.stringify(notice));
     assert.equal(notice.reason,"could not write the rollout file: the disk is full");
+    assert.equal(notice.message,'The Codex app-server running this thread exited with code 1 after it wrote "could not write the rollout file: the disk is full". Trebell started it again.',"in the thread's words");
   }finally{
     for(const socket of sockets)try{socket.ws.terminate()}catch{}
     AgentRuntimeManager.prototype.probe=originalProbe;

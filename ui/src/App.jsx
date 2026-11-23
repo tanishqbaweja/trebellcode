@@ -488,11 +488,6 @@ function upsertEvent(events,event){return events.some(item=>item.id===event.id)?
 const compactingRow=threadId=>({id:"context-compact-"+threadId,kind:"contextCompaction",title:"Compacting context",status:"running",raw:{},turnId:null,waited:false});
 // Whether the live card still lists a turn's steps: the turn that ended last, until the next one starts or a message is sent.
 const showsTurn=(events,turnId)=>events.some(event=>event.fromItem&&event.turnId===turnId);
-// What became of a thread's own Codex app-server that died, as the server noted it (trebellAppServerExit), with what it said of why.
-function appServerExitText(exit){
-  const how=exit?.signal?"was stopped by "+exit.signal:Number.isInteger(exit?.code)?"exited with code "+exit.code:"exited";
-  return "The Codex app-server running this thread "+how+(exit?.reason?` after it wrote "${exit.reason}"`:"")+(exit?.turnRunning?", so the turn that was running ended":"")+". Trebell started it again.";
-}
 function historyFromThread(thread,checkpointByTurn={},goalObjective=null){
   return historyFromTurns(thread?.turns||[],checkpointByTurn,goalObjective);
 }
@@ -4047,7 +4042,7 @@ export default function App(){
     if(liveReply?.text)showLiveReply(thread.id,resumedTurnId,liveReply);
     // A send of this thread that failed while another view was shown gives its draft and its note back here (dispatchSend).
     // A thread whose own Codex app-server died says so, in one row: its resumes name the death until its next turn, under one id.
-    const appServerExit=resumed?.trebellAppServerExit;if(appServerExit?.id)setEvents(prev=>upsertEvent(prev,{id:"app-server-exit-"+appServerExit.id,kind:"error",title:appServerExitText(appServerExit),status:"done",raw:appServerExit}));
+    const appServerExit=resumed?.trebellAppServerExit;if(appServerExit?.id)setEvents(prev=>upsertEvent(prev,{id:"app-server-exit-"+appServerExit.id,kind:"error",title:appServerExit.message,status:"done",raw:appServerExit}));
     const failedSend=turnNotesRef.current.takeFailedSend(thread.id);if(failedSend){restoreSentDraft(failedSend.draft);if(failedSend.alert)setComposerAlert(failedSend.alert)}
     if(restoredLocalQueue.some(item=>item.recoveredUncertainDispatch))updateThreadMeta(openedThread.id,{trebellQueue:persistedQueueItems(restoredLocalQueue)},{strict:true}).catch(error=>showActionError(error,"Recovered an uncertain queued follow-up, but could not save its retry state"));
     if(projectless){setProjectlessMode(true);setGeneralEnvironmentId(savedMeta.environmentId??threadEnvironmentId??null);setCurrentProject(null);setProjectPath(openedThread.cwd||projectPath);setGitInfo(null);setWorkspaceMode("current")}

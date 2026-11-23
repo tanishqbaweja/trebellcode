@@ -22,3 +22,10 @@ export function codexStopReason(stderr,{maxChars=300}={}){
   const said=line.replace(/^Error:\s*/,"");
   return said.length>maxChars?said.slice(0,maxChars-3)+"...":said;
 }
+
+// What became of a thread's own Codex app-server that died, in the thread's words: how it ended, what it wrote of why, and the turn that
+// ended with it. The window shows it as it is (trebellAppServerExit's message).
+export function codexAppServerExitText({code=null,signal=null,reason=null,turnRunning=false}={}){
+  const how=signal?"was stopped by "+signal:Number.isInteger(code)?"exited with code "+code:"exited";
+  return "The Codex app-server running this thread "+how+(reason?` after it wrote "${reason}"`:"")+(turnRunning?", so the turn that was running ended":"")+". Trebell started it again.";
+}

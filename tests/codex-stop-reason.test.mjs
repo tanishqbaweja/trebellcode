@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { codexStopReason } from "../src/codex-stop-reason.mjs";
+import { codexAppServerExitText, codexStopReason } from "../src/codex-stop-reason.mjs";
 import * as gui from "../src/gui-server.mjs";
 
 const logs=(...texts)=>texts.map((text,at)=>({at,stream:"stderr",text}));
@@ -21,4 +21,13 @@ test("a Codex app-server's stop reason is the line that says what failed, past s
 test("an app-server that exited before it was ready is named with the line that says what failed",()=>{
   const exited=text=>({child:{exitCode:1,signalCode:null},environment:null,logs:[{at:1,stream:"stderr",text},{at:2,stream:"stderr",text:"app-server exited code=1 signal=null\n"}]});
   assert.equal(gui.appServerStartError(exited("Error: failed to load config.toml: unknown field `modle`\n    at load (config.js:4:1)\nexit code 1\n"),"Codex"),"Codex app-server profile 'Codex' exited before it was ready: failed to load config.toml: unknown field `modle`");
+});
+
+// The thread says what became of its own app-server in the server's words (trebellAppServerExit's message): how it ended, what it
+// wrote of why, and the turn that ended with it.
+test("a thread's Codex app-server that died is worded with how it ended, what it wrote of why and the turn that ended with it",()=>{
+  assert.equal(codexAppServerExitText({signal:"SIGKILL",turnRunning:true}),"The Codex app-server running this thread was stopped by SIGKILL, so the turn that was running ended. Trebell started it again.");
+  assert.equal(codexAppServerExitText({code:1,reason:"could not write the rollout file: the disk is full",turnRunning:true}),'The Codex app-server running this thread exited with code 1 after it wrote "could not write the rollout file: the disk is full", so the turn that was running ended. Trebell started it again.');
+  assert.equal(codexAppServerExitText({code:0}),"The Codex app-server running this thread exited with code 0. Trebell started it again.");
+  assert.equal(codexAppServerExitText(),"The Codex app-server running this thread exited. Trebell started it again.");
 });

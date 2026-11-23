@@ -67,7 +67,7 @@ import { codexGoalRecord, codexGoalSetParams, codexGoalStatus } from "./codex-go
 import { recordCodexBudgetEvidence, recordCodexChildAgentEvidence } from "./codex-budget-evidence.mjs";
 import { recordCodexRecoveryItemEvidence, staleCodexRecoveryState } from "./codex-recovery-evidence.mjs";
 import { RESTART_CONTINUATION_PROMPT, recentContinuations } from "./restart-continuation.mjs";
-import { codexStopReason } from "./codex-stop-reason.mjs";
+import { codexAppServerExitText, codexStopReason } from "./codex-stop-reason.mjs";
 import { withCodexContextPieces } from "./codex-additional-context.mjs";
 import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
 import { continuityAdditionalContext, continuitySnapshot, normalizeContinuityNotes } from "./continuity-state.mjs";
@@ -1856,7 +1856,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // The threads a read or resume found running a turn it did not name, whose start no window saw (noteCodexTurnResumed).
   const codexUnnamedTurns=new Set();
   // A thread's own app-server that died (it had served, nothing stopped or released it): how it ended, what it said of why (reason,
-  // codexStopReason), and whether a turn ran on it, by thread. Each resume of the thread names it (trebellAppServerExit) until the
+  // codexStopReason), whether a turn ran on it, and all of that in the thread's words (message, codexAppServerExitText), by thread. Each resume of the thread names it (trebellAppServerExit) until the
   // thread's next turn starts, so the app can say once, in the thread, what happened, however often it reconnects.
   const codexAppServerExits=new Map();
   function noteCodexAppServerExit(server,code,signal){
@@ -1864,12 +1864,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const at=Date.now(),reason=codexStopReason(server.logs),exits=[];
     for(const [threadId,key] of [...codexThreadServerKeys]){
       if(key!==server.poolKey)continue;
-      const exit={id:randomUUID(),code:Number.isInteger(code)?code:null,signal:signal||null,...(reason?{reason}:{}),at,turnRunning:codexRunningTurns.has(threadId)};exits.push(exit);
+      const exit={id:randomUUID(),code:Number.isInteger(code)?code:null,signal:signal||null,...(reason?{reason}:{}),at,turnRunning:codexRunningTurns.has(threadId)};exit.message=codexAppServerExitText(exit);exits.push(exit);
       codexAppServerExits.delete(threadId);codexAppServerExits.set(threadId,exit);
       noteCodexTurnEnded(threadId);codexSessionApprovals.end(threadId);
     }
     // What it wrote last can come after its exit, until its output closes.
-    server.child?.once("close",()=>{const said=codexStopReason(server.logs);if(said)for(const exit of exits)exit.reason=said});
+    server.child?.once("close",()=>{const said=codexStopReason(server.logs);if(said)for(const exit of exits){exit.reason=said;exit.message=codexAppServerExitText(exit)}});
     while(codexAppServerExits.size>200)codexAppServerExits.delete(codexAppServerExits.keys().next().value);
   }
   function noteCodexTurnStarted(threadId,turnId){
