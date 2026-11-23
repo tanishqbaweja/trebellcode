@@ -257,12 +257,12 @@ test("an MCP registration Claude Code answers with an error is done, and the pro
 // Trebell Code has no such pane, and the turn waited until Stop with nothing said. It fails now, naming the mod and what to do, and
 // the process ends, so the next message starts Claude Code again. A pane that asks for nothing changes nothing.
 test("a Claude Code mod waiting for input in its terminal pane fails the turn by its name and ends the process, and a passive pane does not",{timeout:30000},async()=>{
-  const pane=focus=>({type:"system",subtype:"ui_panes",panes:[{id:"blast-radius",title:"Blast Radius",plugin:"blast-radius",rows:10}],shown_id:"blast-radius",focused_id:null,focus_requested_id:focus});
+  const pane=focus=>({type:"system",subtype:"ui_panes",panes:[{id:"guard-pane",title:"Push guard",plugin:"push-guard",rows:8}],shown_id:"guard-pane",focused_id:null,focus_requested_id:focus});
   const {sdk,calls}=scriptedClaudeSdk({turn:({message,emit,signal,index})=>{
-    if(index===0&&message.message.content.some(part=>part.text==="Check the blast radius")){
+    if(index===0&&message.message.content.some(part=>part.text==="Push the release branch")){
       // The mod holds the turn's tool call and asks for its pane.
       emit({type:"assistant",message:{id:"m1",role:"assistant",content:[{type:"tool_use",id:"call-1",name:"Bash",input:{command:"git push"}}]},parent_tool_use_id:null,uuid:"a1"});
-      emit(pane("blast-radius"));
+      emit(pane("guard-pane"));
       return new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
     }
     // A pane that only shows itself.
@@ -273,8 +273,8 @@ test("a Claude Code mod waiting for input in its terminal pane fails the turn by
   const updates=[],claude=new ClaudeAgentSession({cwd:process.cwd(),sdk,permissionMode:"full",onUpdate:({update})=>updates.push(update),onPermission:async()=>"accept"});
   try{
     await claude.start({});
-    await assert.rejects(claude.prompt([{type:"text",text:"Check the blast radius"}]),error=>{
-      assert.equal(error.message,'The Claude Code mod "blast-radius" is waiting for input in its terminal pane, which Trebell Code cannot show, so Trebell ended the turn. Turn the mod off for sessions Trebell Code runs, or run this task in the Claude Code terminal.');
+    await assert.rejects(claude.prompt([{type:"text",text:"Push the release branch"}]),error=>{
+      assert.equal(error.message,'The Claude Code mod "push-guard" is waiting for input in its terminal pane, which Trebell Code cannot show, so Trebell ended the turn. Turn the mod off for sessions Trebell Code runs, or run this task in the Claude Code terminal.');
       assert.equal(error.code,"CLAUDE_MOD_WAITING");
       return true;
     });
