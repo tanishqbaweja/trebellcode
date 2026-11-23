@@ -862,7 +862,6 @@ function formQuestions(params){
   }));
 }
 
-// The turn's retry row while a Native request waits for the network to come back: what failed, and when it is sent again.
 // Why a turn its ACP harness ended early failed, in plain words: cut at the model's output limit (max_tokens), at the harness's limit
 // of model requests for one turn (max_turn_requests), or refused (refusal, after which ACP leaves the message out of the agent's next
 // turn). Such a turn read as completed, and a reply cut short read as a whole answer. Null for any other stop reason.
@@ -873,6 +872,7 @@ export function earlyStopFailure(stopReason,label="The agent"){
   return null;
 }
 
+// The turn's retry row while a Native request waits for the network to come back: what failed, and when it is sent again.
 export function nativeNetworkWaitMessage(data={}){
   const seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000)),detail=String(data?.detail||data?.message||"").replace(/\s+/g," ").trim();
   return `Waiting for the network${detail?` (${detail})`:""}. Trying again in ${seconds} s.`;
