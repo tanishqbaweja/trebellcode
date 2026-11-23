@@ -1808,8 +1808,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(await turnEnds(threadId,stopConfirmMs))return;
     const still=lastTurnOf(threadId);if(still?.id===watch.turnId&&still.status==="inProgress")forceEndTurn(threadId,watch.turnId,{status:"failed",message});
   }
-  // The reply a running turn has written so far goes into its stored turn as it streams, at most every liveReplySaveMs (the thread
-  // store's keepLiveReply): it lived only here until the turn ended, so a Trebell that stopped meanwhile lost it. The next start keeps
+  // The reply a running turn has written so far goes into its live record as it streams, at most every liveReplySaveMs (the thread
+  // store's keepLiveTurn): it lived only here until the turn ended, so a Trebell that stopped meanwhile lost it. The next start keeps
   // it in the turn (reconcileRestart), and the turn's own end stores its reply in its place.
   const liveReplySaves=new Map();
   function saveLiveReply(threadId,turnId,session){
@@ -1818,7 +1818,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     save.session=session;if(save.timer)return;
     save.timer=setTimeout(()=>{
       save.timer=null;if(liveReplySaves.get(threadId)!==save)return;
-      try{threadStore.keepLiveReply(threadId,turnId,save.session?.__assistant)}catch(error){log("Could not keep a turn's reply so far: "+(error?.message||String(error)))}
+      keepLiveTurn(threadId,turnId,save.session);
     },liveReplySaveMs);
     save.timer.unref?.();
   }
@@ -1826,14 +1826,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const save=liveReplySaves.get(threadId);if(!save||(turnId&&save.turnId!==turnId))return;
     clearTimeout(save.timer);liveReplySaves.delete(threadId);
   }
-  // The turns whose message the harness has not taken in yet, by thread (the thread store's delivered): a restart continuation sends
-  // such a message again as it was. The harness's own word that it has it (a prompt's onDelivered) or its first work on the turn says
-  // it took it.
+  // The turns whose message the harness has not taken in yet, by thread (the turn's delivered): a restart continuation sends such a
+  // message again as it was. The harness's own word that it has it (a prompt's onDelivered) or its first work on the turn says it took
+  // it, which the turn's live record keeps from then on (keepLiveTurn).
   const undelivered=new Map();
   function awaitDelivery(threadId,turnId){undelivered.set(String(threadId),turnId);return ()=>markDelivered(threadId,turnId)}
   function markDelivered(threadId,turnId){
     const id=String(threadId);if(undelivered.get(id)!==turnId)return;undelivered.delete(id);
-    try{threadStore.markDelivered(id,turnId)}catch(error){log("Could not note a delivered message: "+(error?.message||String(error)))}
+    keepLiveTurn(id,turnId,sessions.get(id));
+  }
+  // The turn's live record as it stands: its reply so far, and whether its message reached the harness.
+  function keepLiveTurn(threadId,turnId,session){
+    if(!threadStore.keepLiveTurn?.(threadId,turnId,{reply:session?.__assistant,delivered:undelivered.get(String(threadId))!==turnId}))log("Could not keep a running turn's record for a restart");
   }
   // resend: what sends the turn once more when the harness turned out not to have the conversation (claudeLostSessionResend);
   // that second send settles without one. generation: the relay's sessions the turn began in (a close or reset ends them).
@@ -1858,7 +1862,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const leftForRestart=cut=>{
       if(!closing||!cut||stoppedTurns.get(session)===turn.id||!state?.settings?.().continueThreadsAfterRestart)return false;
       const stored=lastTurnOf(thread.id);if(stored?.id!==turn.id||stored.status!=="inProgress")return false;
-      endLiveReply(thread.id,turn.id);threadStore.keepLiveReply(thread.id,turn.id,session.__assistant);
+      endLiveReply(thread.id,turn.id);keepLiveTurn(thread.id,turn.id,session);
       return true;
     };
     // A turn the retry watch stopped fails with why (stopStalledRetry), whatever its harness ended it with.

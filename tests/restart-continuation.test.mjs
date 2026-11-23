@@ -35,7 +35,7 @@ test("a turn Trebell's quit cuts off with restart continuation on is left for th
   const stored=after.get(started.thread.id).turns.find(entry=>entry.id===turn.id);
   assert.equal(stored.status,"interrupted");
   assert.deepEqual(stored.items.filter(item=>item.type==="agentMessage").map(item=>item.text),["Half of the plan"],"with what the harness wrote before the quit");
-  assert.equal(stored.liveReply,undefined);
+  assert.equal(after.liveTurn(started.thread.id),null,"the live record is taken in");
 });
 
 // With continuation off the quit ends the turn as before: the next start finds nothing to continue.
@@ -65,7 +65,7 @@ test("the reply a turn streams is kept as it streams, and a crash leaves it in t
   await said;await new Promise(resolve=>setTimeout(resolve,500));
   // What a crash leaves: the stored thread, read as the next start reads it.
   const crashed=nextStart(fx);
-  assert.equal(crashed.get(started.thread.id).turns.find(entry=>entry.id===turn.id).liveReply,"Read the grammar. Now the lexer.");
+  assert.deepEqual(crashed.liveTurn(started.thread.id),{turnId:turn.id,delivered:true,reply:"Read the grammar. Now the lexer."});
   assert.deepEqual(crashed.reconcileRestart({continueAfterRestart:true}).map(item=>item.turnId),[turn.id]);
   const stored=crashed.get(started.thread.id).turns.find(entry=>entry.id===turn.id);
   assert.deepEqual(stored.items.filter(item=>item.type==="agentMessage").map(item=>[item.id,item.text]),[[`assistant-${turn.id}-restart1`,"Read the grammar. Now the lexer."]]);
@@ -108,10 +108,11 @@ test("restart continuation says the turn was cut off, and sends a message the ha
   const fx=await scriptedAcp(t,{...cursorSetup,prompts:[{steps:[chunk("Checked the lexer.")]},{steps:[chunk("Planned it.")]}]});
   const store=nextStart(fx);
   const taken=store.create({runtime:"cursor",cwd:fx.root,providerSessionId:"cursor-session",name:"Taken"}),takenTurn=store.addTurn(taken.id,{inputText:"Check the lexer",delivered:false});
-  store.markDelivered(taken.id,takenTurn.id);
+  store.keepLiveTurn(taken.id,takenTurn.id,{delivered:true});
   const unsent=store.create({runtime:"cursor",cwd:fx.root,providerSessionId:"cursor-session",name:"Unsent"}),unsentTurn=store.addTurn(unsent.id,{inputText:"Plan the parser rework",delivered:false});
-  assert.equal(store.get(taken.id).turns[0].delivered,true);assert.equal(store.get(unsent.id).turns[0].delivered,false);
+  assert.equal(store.liveTurn(taken.id)?.delivered,true,"the taken message's turn says so in its live record");assert.equal(store.liveTurn(unsent.id),null);
   assert.deepEqual(store.reconcileRestart({continueAfterRestart:true}).map(item=>item.turnId).sort(),[takenTurn.id,unsentTurn.id].sort());
+  assert.equal(store.get(taken.id).turns[0].delivered,true,"which the next start keeps in the turn");assert.equal(store.get(unsent.id).turns[0].delivered,false);
   const {ws,next,threadStore}=await acpRelay(t,"cursor",fx,{state:continuationState(true)});
   const ended=new Set(),both=next(message=>{if(message.method==="turn/completed")ended.add(message.params.turn.id);return ended.size===2},30_000);
   ws.send(JSON.stringify({method:"initialized"}));
@@ -122,7 +123,7 @@ test("restart continuation says the turn was cut off, and sends a message the ha
   assert.deepEqual(requests,[["Plan the parser rework"],[RESTART_CONTINUATION_PROMPT]],"the taken message's turn is continued with the words, and the unsent message goes as it was: "+JSON.stringify(sent));
   assert.ok(sent.flat().every(text=>!text.includes("Continue where you left off.")));
   for(const [thread,turn] of [[taken,takenTurn],[unsent,unsentTurn]])assert.equal(threadStore.get(thread.id).turns.find(entry=>entry.id===turn.id).status,"completed");
-  assert.equal(threadStore.get(unsent.id).turns.find(entry=>entry.id===unsentTurn.id).delivered,true,"and its delivery is noted again");
+  for(const thread of [taken,unsent])assert.equal(threadStore.liveTurn(thread.id),null,"a turn's live record ends with it");
 });
 
 // A turn's message counts as taken in once the harness says so, or once it works on the turn, so a turn cut off later is continued.
@@ -133,6 +134,7 @@ test("a turn's message counts as taken in once the harness works on the turn",{t
   const said=next(message=>message.method==="item/agentMessage/delta");
   const {turn}=await rpc("turn/start",{threadId:started.thread.id,input:[{type:"text",text:"Plan the parser rework"}]});
   assert.equal(threadStore.get(started.thread.id).turns.find(entry=>entry.id===turn.id).delivered,false,"not before the harness has it");
+  assert.equal(threadStore.liveTurn(started.thread.id),null);
   await said;
-  assert.equal(threadStore.get(started.thread.id).turns.find(entry=>entry.id===turn.id).delivered,true);
+  assert.equal(threadStore.liveTurn(started.thread.id)?.delivered,true,"the turn's live record says the harness has it");
 });
