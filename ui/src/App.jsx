@@ -1447,6 +1447,10 @@ export default function App(){
   // Stop reads "Stopping…" until the turn has ended. The turn notes keep the turns a Stop was sent for until they end, for a
   // thread left and opened again meanwhile (openThread).
   const stopKeyRef=useRef(null); const [stoppingThreadId,setStoppingThreadId]=useState(null);
+  // The threads whose Stop the harness did not carry out in time (turn/interrupt's answer says unanswered): their Stop is Force stop,
+  // which ends the turn and closes the harness's session (turn/forceStop), also after the thread is left and opened again, until the
+  // turn ends.
+  const [stopsUnanswered,setStopsUnanswered]=useState(()=>new Set()),stopUnanswered=(id,on)=>setStopsUnanswered(now=>{if(now.has(id)===on)return now;const next=new Set(now);next[on?"add":"delete"](id);return next});
   // Counts the Muse Code compactions the window began and ended waiting for, each of a thread (compactionWaitersRef): they run in no
   // turn, and the header's Stop of the thread shown is its compaction's own while it runs (stop()).
   const [,setCompactionStops]=useState(0);
@@ -3262,8 +3266,9 @@ export default function App(){
     turnNotesRef.current.notify(message);
     const isCurrent=notificationIsActive(threadId);
     // A request the harness retried got through once its turn goes on: an item of the turn, or its reply or thought streaming. The
-    // person's own message (a steer sent while the harness still waits) is not the harness going on.
-    if(p.turnId!=null&&String(message.method||"").startsWith("item/")&&p.item?.type!=="userMessage")settleRetry(threadId,p.turnId,"recovered",isCurrent);
+    // person's own message (a steer sent while the harness still waits) is not the harness going on, nor is the reply the relay keeps as
+    // a turn ends, which a turn stopped or failed while it waited ends with too (its reply's deltas came before it when it went on).
+    if(p.turnId!=null&&String(message.method||"").startsWith("item/")&&p.item?.type!=="userMessage"&&!(message.method==="item/completed"&&p.item?.type==="agentMessage"))settleRetry(threadId,p.turnId,"recovered",isCurrent);
     if(message.method==="serverRequest/resolved"){
       // Request ids restart on every socket: only the request of this id from the socket that resolved it goes.
       const resolved={requestId:p.requestId,threadId:p.threadId||null,client};
@@ -3399,7 +3404,7 @@ export default function App(){
       const codexFailure=agentRuntime==="codex"?codexTurnFailure(p.turn):null,codexGoalContinues=agentRuntime==="codex"&&isCurrent&&goal?.status==="active";
       // A retry the turn was still on when it ended: a turn that completed got its request through, any other one stopped retrying.
       settleRetry(threadId,completedTurnId,outcomeStatus==="completed"||!outcomeStatus?"recovered":"stopped",isCurrent);
-      if(threadId&&p.turn?.error?.usageLimit)holdQueue(threadId,"limit");
+      if(threadId){if(p.turn?.error?.usageLimit)holdQueue(threadId,"limit");stopUnanswered(String(threadId),false)}
       if(isCurrent){
         // own: the live card shows this turn, and no send has cleared it since for another turn (liveSendRef): a stopped turn whose end
         // comes after the next send began takes none of that send's rows, while the send's own turn takes them, also one that ends
@@ -4724,6 +4729,7 @@ export default function App(){
     // leaves the compaction running: a second Stop of one already stopped stops nothing more.
     const compaction=!running&&threadId?compactionWaitersRef.current.get(threadId):null;
     if(compaction?.turnless){if(rpc)await rpc.request("turn/interrupt",{threadId});return}
+    if(stopsUnanswered.has(threadId)){await rpc?.request("turn/forceStop",{threadId,turnId:activeTurnId});return}
     // One Stop per turn: pressed again while it is on its way (a double click, the shortcut twice), it sends nothing more.
     const stopKey=activeTurnId?threadId+"\0"+activeTurnId:pendingSend;
     if(stopKey&&stopKeyRef.current===stopKey)return;
@@ -4745,8 +4751,11 @@ export default function App(){
     if(pendingSend)pendingSend.stopped=true;
     const interruptNow=Boolean(turnId&&(!pendingSend||pendingSend.startedTurnId===String(turnId))||pendingSend?.requested&&agentRuntime!=="codex");if(pendingSend&&interruptNow)pendingSend.interrupted=true;
     const sentKey=rpc&&threadId&&interruptNow&&turnId?threadId+"\0"+turnId:null;if(sentKey)turnNotesRef.current.stopSent(threadId,turnId);
-    try{if(rpc&&threadId&&interruptNow)await rpc.request("turn/interrupt",{threadId,...(turnId?{turnId}:{})})}
+    let answer=null;
+    try{if(rpc&&threadId&&interruptNow)answer=await rpc.request("turn/interrupt",{threadId,...(turnId?{turnId}:{})})}
     catch(error){if(sentKey)turnNotesRef.current.stopFailed(threadId,turnId);if(stopKeyRef.current===stopKey){stopKeyRef.current=null;setStoppingThreadId(null);holdQueue(threadId,false)}throw error}
+    // The harness has not ended the turn it was asked to stop: the turn still runs, and its Stop is Force stop from here.
+    if(answer?.unanswered){if(sentKey)turnNotesRef.current.stopFailed(threadId,turnId);if(stopKeyRef.current===stopKey){stopKeyRef.current=null;setStoppingThreadId(null);stopUnanswered(threadId,true)}return}
     // A send stopped before its turn started runs on until it ends: its turn/completed, or the send ending without a turn.
     const ended=!pendingSend;
     if(runtimeCapabilities.nativeQueue&&queueMode==="native"){if(ended){setRunning(false);setActiveTurnId(null)}await loadNativeQueue(rpc,threadId);return}
@@ -5409,7 +5418,7 @@ export default function App(){
   const projectsPageRemoved=useLatestCallback(project=>{removedProjectIdsRef.current.add(project?.id);setProjectRecords(previous=>previous.filter(item=>item.id!==project?.id));setPaletteProjects(previous=>previous.filter(item=>item.id!==project?.id));setCurrentProject(current=>current&&current.id===project?.id?null:current)});
   // Retry's outcome (the list, or the error again) shows in the sidebar itself.
   const sidebarRetryThreads=useLatestCallback(()=>loadThreads(rpcRef.current).then(()=>undefined));
-  const stopping=running&&stoppingThreadId!=null&&stoppingThreadId===String(activeThread?.id||"");
+  const stopping=running&&stoppingThreadId!=null&&stoppingThreadId===String(activeThread?.id||""),forceable=running&&stopsUnanswered.has(String(activeThread?.id||""));
   const runningSidebarIds=useMemo(()=>runningThreadIds(displayThreads,{activeThreadId:activeThread?.id,activeRunning:running,turnStates:threadTurnStates}),[displayThreads,activeThread?.id,running,threadTurnStates]);
   // The tasks whose turns run ({title,runtime,open}), the open thread's first, from every listed thread whatever the search shows:
   // Settings asks before a switch takes the open one off the screen, and a switch that crosses Codex waits for those on the side the
@@ -5531,7 +5540,7 @@ export default function App(){
               {headerScript&&projectControlsShown&&<button ref={scriptButtonRef} className={"header-control script-control"+(headerRunning?" running":"")} data-fold="script" data-running={headerRunning||undefined} onClick={runHeaderScript} aria-label={headerScript.name} title={headerRunning?headerScript.name+" is running · Show its terminal":headerScript.command}>{headerRunning?<span className="script-running-dot" aria-hidden="true"/>:<Play size={13}/>}<span>{headerScript.name}</span></button>}
               {headerScript&&projectControlsShown&&headerRunning&&<button ref={scriptStopRef} className="header-control icon-only script-stop-control" data-fold="script" onClick={()=>runUserAction(stopHeaderScript,"Could not stop the project action")} aria-label={"Stop "+headerScript.name} title={"Stop "+headerScript.name}><CircleStop size={14}/></button>}
               {activeThread?.id&&!openingShown&&gitInfo?.isGit&&<button className="header-control review-control" data-fold="review" onClick={reviewFromHeader} disabled={running} aria-label="Review" title={reviewHint}><ShieldCheck size={14}/><span>Review</span></button>}
-              {(running||shownCompaction?.turnless)&&!openingShown&&<button className={"header-control stop-control"+(stopping?" stopping":"")} disabled={stopping} onClick={()=>runUserAction(stop,"Could not stop turn")} aria-label={stopping?"Stopping":"Stop"} title={!running?"Stop the context compaction":stopping?"Stopping the running turn…":"Stop the running turn"}><CircleStop size={14}/><span>{stopping?"Stopping…":"Stop"}</span></button>}
+              {(running||shownCompaction?.turnless)&&!openingShown&&<button className={"header-control stop-control"+(stopping?" stopping":"")} disabled={stopping} onClick={()=>runUserAction(stop,"Could not stop turn")} aria-label={stopping?"Stopping":forceable?"Force stop":"Stop"} title={!running?"Stop the context compaction":stopping?"Stopping the running turn…":forceable?"End the turn and close "+agentRuntimeLabel+"'s session":"Stop the running turn"}><CircleStop size={14}/><span>{stopping?"Stopping…":forceable?"Force stop":"Stop"}</span></button>}
               <button data-testid="terminal-toggle" className={"header-control icon-only terminal-control "+(panel==="terminal"?"active":"")} data-fold="terminal" onClick={toggleTerminalPanel} aria-label="Toggle terminal" title="Toggle terminal"><PanelBottom size={16}/></button>
               {activeThread?.id&&!openingShown&&<button className={"header-control icon-only goal-control "+(rightPanelOpen&&rightPanelTab==="goal"?"active":"")} data-fold="goal" onClick={()=>openRightPanel("goal")} aria-label="Thread goal" title={goal?.objective||"Set thread goal"}><Target size={15}/></button>}
               <button data-testid="right-panel-toggle" className={"header-control icon-only panel-control "+(rightPanelOpen?"active":"")} onClick={toggleRightPanel} aria-label={panelToggleLabel[0]} title={panelToggleLabel[1]}><PanelRight size={16}/>{recordingMark}</button>

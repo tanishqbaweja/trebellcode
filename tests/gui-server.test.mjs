@@ -869,7 +869,7 @@ async function codexSocket(gui){
     throw new Error(method+" not answered");
   };
   const connect=async()=>{await ask("initialize",{clientInfo:{name:"test",version:"0"}});ws.send(JSON.stringify({method:"initialized",params:{}}))};
-  return {ws,ask,connect,closed:()=>closed};
+  return {ws,ask,connect,closed:()=>closed,seen};
 }
 
 // Each thread runs on an app-server of its own. One that dies is told to the browser at once, as the catalog's death is: the app connects
@@ -939,6 +939,85 @@ test("a thread's own Codex app-server that dies is named, with its exit, on the 
     assert.equal((await third.ask("thread/resume",{threadId:"thread-left"})).result.trebellAppServerExit,undefined);
   }finally{
     for(const opened of sockets)try{opened.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
+// The stand-in above, as a Codex that never carries out a Stop: turn/interrupt goes unanswered, and the turn runs on.
+const FAKE_CODEX_DEAF_APP_SERVER=FAKE_CODEX_WS_APP_SERVER
+  .replace("if(message.method===\"thread/resume\")loaded.add(threadId);",String.raw`if(message.method==="thread/resume")loaded.add(threadId);
+  if(message.method==="turn/interrupt"&&loaded.has(threadId))return;`);
+
+// A Stop Codex never answers left the window on Stopping for good, with no way to end the turn but a restart. It is answered as
+// unanswered once the wait is over, the turn's row saying so, and Force stop ends the turn as Codex would say it and stops the
+// thread's app-server; the window connects again, and the thread's next turn runs on a fresh one.
+test("a Stop Codex never answers is answered as unanswered, and Force stop ends the turn and stops the thread's app-server",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env,starts}=await fakeCodexHome("trebell-codex-force-stop-",{script:FAKE_CODEX_DEAF_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null;const sockets=[];
+  const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env,stopConfirmMs:700});
+    const first=await codexSocket(gui);sockets.push(first);await first.connect();
+    assert.ok(!(await first.ask("thread/resume",{threadId:"thread-deaf"})).error);
+    const turn=(await first.ask("turn/start",{threadId:"thread-deaf",input:[{type:"text",text:"one"}]})).result.turn;
+    const [,threadServer]=await starts();assert.ok(threadServer,"the thread runs on an app-server of its own");
+    const asked=Date.now(),stopped=await first.ask("turn/interrupt",{threadId:"thread-deaf",turnId:turn.id});
+    assert.deepEqual(stopped.result,{unanswered:true});assert.ok(Date.now()-asked>=600,"the Stop waited for Codex first");
+    const forced=await first.ask("turn/forceStop",{threadId:"thread-deaf",turnId:turn.id});
+    assert.deepEqual(forced.result,{ok:true,ended:true});
+    const notice=first.seen.find(message=>message.method==="error"&&message.params?.waiting===true);
+    assert.deepEqual(notice?.params,{threadId:"thread-deaf",turnId:turn.id,willRetry:true,waiting:true,message:"Codex has not stopped this turn 1 second after Stop. Force stop ends the turn and closes Codex's session; your next message starts it again."},"the turn's row says the Stop went unanswered");
+    assert.ok(await waitFor(()=>first.seen.some(message=>message.method==="turn/completed"&&message.params?.turn?.id===turn.id&&message.params.turn.status==="interrupted"),UNDER_LOAD_MS),"the turn ends as Codex would say it");
+    assert.ok(await waitFor(()=>!alive(threadServer.pid),UNDER_LOAD_MS),"the thread's app-server is stopped");
+    assert.ok(await waitFor(()=>first.closed(),UNDER_LOAD_MS),"the app's connection closes, as at the app-server's death, so it connects again");
+    const second=await codexSocket(gui);sockets.push(second);await second.connect();
+    const resumed=await second.ask("thread/resume",{threadId:"thread-deaf"});
+    assert.ok(!resumed.error,JSON.stringify(resumed.error));
+    assert.equal(resumed.result.trebellAppServerExit,undefined,"a Force stop is no death to report");
+    assert.ok(!(await second.ask("turn/start",{threadId:"thread-deaf",input:[{type:"text",text:"two"}]})).error,"the thread's next turn runs");
+    assert.equal((await starts()).length,3,"the catalog's, the stopped one and a fresh one");
+  }finally{
+    for(const socket of sockets)try{socket.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
+// The stand-in above, as a Codex that announces a retry of its request and never goes on: asked to "Retry and stall", it sends its
+// error with willRetry and nothing more, and a Stop ends the turn interrupted.
+const FAKE_CODEX_STALLING_APP_SERVER=FAKE_CODEX_WS_APP_SERVER
+  .replace("if(message.method===\"thread/resume\")loaded.add(threadId);",String.raw`if(message.method==="thread/resume")loaded.add(threadId);
+  if(message.method==="turn/start"&&loaded.has(threadId)&&message.params.input?.[0]?.text==="Retry and stall"){
+    const turnId="turn-"+process.pid;
+    ws.send(JSON.stringify({id:message.id,result:{turn:{id:turnId,status:"inProgress",items:[]}}}));
+    ws.send(JSON.stringify({method:"turn/started",params:{threadId,turn:{id:turnId,status:"inProgress",items:[]}}}));
+    ws.send(JSON.stringify({method:"error",params:{threadId,turnId,willRetry:true,error:{message:"Reconnecting... 1/5",additionalDetails:"stream disconnected before completion",codexErrorInfo:{responseStreamDisconnected:{httpStatusCode:null}}}}}));
+    return;
+  }
+  if(message.method==="turn/interrupt"&&loaded.has(threadId)){ws.send(JSON.stringify({id:message.id,result:{}}));ws.send(JSON.stringify({method:"turn/completed",params:{threadId,turn:{id:message.params.turnId,status:"interrupted",items:[]}}}));return}`);
+
+// Codex can announce a retry of its request and then never go on, and the turn read Retrying until Stop. A turn that hears nothing more
+// of Codex's work for the watch's limit is stopped, and its end reads failed with the retry's reason.
+test("a Codex turn that announces a retry and then hears nothing for the watch's limit is stopped and fails with the retry's reason",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env}=await fakeCodexHome("trebell-codex-retry-watch-",{script:FAKE_CODEX_STALLING_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null,socket=null;
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env,retryStallMs:800,stopConfirmMs:5000});
+    socket=await codexSocket(gui);await socket.connect();
+    assert.ok(!(await socket.ask("thread/resume",{threadId:"thread-stall"})).error);
+    const started=Date.now(),turn=(await socket.ask("turn/start",{threadId:"thread-stall",input:[{type:"text",text:"Retry and stall"}]})).result.turn;
+    assert.ok(await waitFor(()=>socket.seen.some(message=>message.method==="turn/completed"),UNDER_LOAD_MS),"the turn ends");
+    const ended=socket.seen.find(message=>message.method==="turn/completed").params.turn;
+    assert.ok(Date.now()-started>=800,"not before the watch's limit");
+    assert.deepEqual([ended.id,ended.status,ended.error?.message],[turn.id,"failed","Codex said it would send its request again and then sent nothing for 1 minute, so Trebell stopped the turn. Its last retry: stream disconnected before completion"]);
+    assert.equal(socket.closed(),null,"Codex ended the turn itself, so its app-server goes on");
+  }finally{
+    try{socket?.ws.terminate()}catch{}
     AgentRuntimeManager.prototype.probe=originalProbe;
     if(gui)await gui.close();
     await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});

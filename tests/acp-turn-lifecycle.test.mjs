@@ -69,3 +69,51 @@ test("only Antigravity's prompts have a silence limit unless one is given",()=>{
   for(const runtime of ["cursor","grok","opencode"])assert.equal(new AcpAgentSession({runtime,command:runtime}).promptSilenceMs,null,runtime);
   assert.equal(new AcpAgentSession({runtime:"cursor",command:"cursor",promptSilenceMs:5000}).promptSilenceMs,5000);
 });
+
+// A Stop the harness never carries out (Cursor's and Antigravity's prompts have no time limit) left the window on Stopping for good:
+// the relay answered it at once and the turn ran on. The Stop is answered once the turn has ended, or, when it has not within the
+// limit, as unanswered, with the turn's row saying so; Force stop then ends the turn stopped, with its reply so far, and closes the
+// session, so the next message starts the harness again.
+test("a Stop the harness never carries out is answered as unanswered, and Force stop ends the turn and closes its session",{timeout:60000},async t=>{
+  const fx=await scriptedAcp(t,{...cursorSetup,prompts:[{steps:[chunk("Half of the plan")],hang:true}]});
+  const {rpc,next,threadStore}=await acpRelay(t,"cursor",fx,{stopConfirmMs:600});
+  const started=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"}),threadId=started.thread.id;
+  const said=next(message=>message.method==="item/agentMessage/delta");
+  const {turn}=await rpc("turn/start",{threadId,input:[{type:"text",text:"Plan the parser rework"}]});
+  await said;
+  const notice=next(message=>message.method==="error"&&message.params.waiting===true);
+  const asked=Date.now(),stopped=await rpc("turn/interrupt",{threadId,turnId:turn.id});
+  assert.deepEqual(stopped,{ok:true,unanswered:true});
+  assert.ok(Date.now()-asked>=500,"the Stop waited for the turn to end first");
+  assert.deepEqual((await notice).params,{threadId,turnId:turn.id,willRetry:true,waiting:true,message:"Cursor has not stopped this turn 1 second after Stop. Force stop ends the turn and closes Cursor's session; your next message starts it again."});
+  assert.equal(threadStore.get(threadId).turns.find(entry=>entry.id===turn.id).status,"inProgress","the turn still runs");
+  const ended=next(message=>message.method==="turn/completed");
+  assert.deepEqual(await rpc("turn/forceStop",{threadId,turnId:turn.id}),{ok:true,ended:true});
+  assert.equal((await ended).params.turn.status,"cancelled");
+  const stored=threadStore.get(threadId).turns.find(entry=>entry.id===turn.id);
+  assert.equal(stored.status,"cancelled");
+  assert.deepEqual(stored.items.filter(item=>item.type==="agentMessage").map(item=>item.text),["Half of the plan"],"with its reply so far");
+  assert.deepEqual(await rpc("turn/forceStop",{threadId,turnId:turn.id}),{ok:true,ended:false},"a turn that has ended is left as it is");
+  // The next message starts Cursor again.
+  const before=(await fx.log()).filter(entry=>entry.method==="initialize").length;
+  await rpc("turn/start",{threadId,input:[{type:"text",text:"Plan it again"}]});
+  for(let wait=0;wait<200&&(await fx.log()).filter(entry=>entry.method==="session/prompt").length<2;wait++)await new Promise(resolve=>setTimeout(resolve,50));
+  const log=await fx.log();
+  assert.equal(log.filter(entry=>entry.method==="initialize").length,before+1,"a fresh Cursor process");
+  assert.equal(log.filter(entry=>entry.method==="session/prompt").length,2);
+});
+
+// A Stop the harness carries out is answered once the turn has ended, not before.
+test("a Stop the harness carries out is answered once the stopped turn has ended",{timeout:60000},async t=>{
+  const fx=await scriptedAcp(t,{...cursorSetup,prompts:[{steps:[chunk("Working."),{wait:800}],stopReason:"cancelled"}]});
+  const {rpc,next}=await acpRelay(t,"cursor",fx,{stopConfirmMs:10_000});
+  const started=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"}),threadId=started.thread.id;
+  const said=next(message=>message.method==="item/agentMessage/delta");
+  const {turn}=await rpc("turn/start",{threadId,input:[{type:"text",text:"Plan the parser rework"}]});
+  await said;
+  let completedAt=0;const ended=next(message=>message.method==="turn/completed").then(message=>{completedAt=Date.now();return message});
+  assert.deepEqual(await rpc("turn/interrupt",{threadId,turnId:turn.id}),{ok:true});
+  const answeredAt=Date.now();
+  assert.equal((await ended).params.turn.status,"cancelled");
+  assert.ok(completedAt>0&&completedAt<=answeredAt,"the turn had ended when the Stop was answered");
+});

@@ -15,6 +15,7 @@ import { attachmentName, linkedFileLine, PROMPT_AUDIO_PATH, PROMPT_IMAGE_PATH, P
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
+import { retryNotice } from "./retry-notice.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
 import { resolveWindowsCommandShim } from "./windows-command-shim.mjs";
@@ -43,6 +44,8 @@ export const CLAUDE_BACKGROUND_WORK_BLOCKS_CHANGE="Changing the model or setting
 // on the refused message ends the process, and the work with it (rewindConversation closes it), and gives the message back to send.
 export const CLAUDE_PLAN_STUCK="Claude Code could not leave the Plan mode Claude switched to, and restarting it would end the background agents or commands it is still running. Wait for them to finish, then send the message again. To end them now, choose Edit from here on this message and send it again.";
 export const CLAUDE_USAGE_LIMIT_HINT="Claude Code has used up its usage allowance. Try the message again when it resets.";
+// What failed, by the error kind of Claude Code's api_retry message (the SDK's SDKAssistantMessageError), in the retry row's words.
+const CLAUDE_RETRY_REASONS={rate_limit:"The API is limiting how fast requests come in",overloaded:"The API is overloaded",server_error:"The API had a server error",unknown:"The API request failed"};
 // A Claude Code mod that waits for input in its terminal pane, which Trebell Code cannot show (#paneAsksForInput).
 export const claudeModWaitingMessage=mod=>`The Claude Code mod "${mod}" is waiting for input in its terminal pane, which Trebell Code cannot show, so Trebell ended the turn. Turn the mod off for sessions Trebell Code runs, or run this task in the Claude Code terminal.`;
 const CLAUDE_THREAD_TOO_LONG="Claude Code ended the turn: this thread has grown past the model's context window. Compact it with /compact, or continue in a new thread.";
@@ -1347,6 +1350,7 @@ export class ClaudeAgentSession{
     if(type==="system"&&(subtype==="model_refusal_fallback"||(subtype==="informational"&&message.level!=="info"))){this.#notice(live,message);return}
     if(type==="system"&&subtype==="commands_changed"){if(Array.isArray(message.commands))this.#publishInventory({commands:message.commands});return}
     if(type==="system"&&subtype==="ui_panes"){this.#paneAsksForInput(live,message);return}
+    if(type==="system"&&subtype==="api_retry"){this.#apiRetry(live,message);return}
     if(type==="system"&&subtype==="background_tasks_changed"){this.#backgroundTasks(live,message);return}
     if(type==="rate_limit_event"){this.#windowEvent(message);return}
     if(type==="tool_progress"){
@@ -1413,6 +1417,16 @@ export class ClaudeAgentSession{
     turn.modWaiting=plainText(pane?.plugin)||plainText(pane?.title)||asked;
     this.#finishTurn(turn);
     live.stopped=true;void this.#closeLive(live);
+  }
+  // Claude Code sends a failed API request again by itself (its api_retry message): the turn goes on, and its retry row says what
+  // failed and when it is sent again, as every harness that retries does (retry-notice.mjs). Without it the turn showed nothing while it
+  // waited, and the relay's retry watch had no row to watch.
+  #apiRetry(live,message){
+    if(!this.#liveTurn(live))return;
+    const status=Number(message.error_status)||null,waited=Number(message.no_response?.waited_ms)||0;
+    const said=waited?`The API sent no answer within ${Math.round(waited/1000)} s`:`${CLAUDE_RETRY_REASONS[message.error]||"The API request failed"}${status?` (HTTP ${status})`:""}`;
+    const attempt=Math.max(1,Math.floor(Number(message.attempt)||1)),most=Math.floor(Number(message.max_retries)||0);
+    this.#emit({sessionUpdate:"runtime_error",willRetry:true,retryDelayMs:Math.max(0,Number(message.retry_delay_ms)||0),message:retryNotice({reason:said,sender:"Claude Code",seconds:(Number(message.retry_delay_ms)||0)/1000,which:most>=attempt?`retry ${attempt} of ${most}`:`retry ${attempt}`})});
   }
   // Root token streaming: text and thinking deltas as they arrive; the per-block assistant snapshots then add only what the
   // stream did not already show.

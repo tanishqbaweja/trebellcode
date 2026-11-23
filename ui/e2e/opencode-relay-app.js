@@ -37,7 +37,7 @@ export async function send(page,text){
 }
 export const stopButton=page=>page.getByRole("button",{name:"Stop",exact:true});
 
-async function relayApp(page,{root,version,instance,childEnv},run,context){
+async function relayApp(page,{root,version,instance,childEnv,relayOptions={}},run,context){
   const threadStore=new AgentThreadStore({...process.env,TREBELL_HOME:join(root,"home")});
   const seed=threadStore.create({runtime:"opencode",cwd:root,providerSessionId:"",model:MODEL,name:"Theme check"});
   const runtimeManager={
@@ -47,7 +47,7 @@ async function relayApp(page,{root,version,instance,childEnv},run,context){
   };
   const meta=new Map([[seed.id,{projectless:true,environmentId:null}]]);
   const state={settings:()=>({activeEnvironmentId:null,continueThreadsAfterRestart:false}),threadMeta:id=>meta.get(id)||{},updateThreadMeta:(id,patch)=>{const next={...(meta.get(id)||{}),...patch};meta.set(id,next);return next},recordUsage:()=>{}};
-  const server=createServer((_req,res)=>{res.writeHead(404);res.end()}),relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:null,state,version:"fixture"});
+  const server=createServer((_req,res)=>{res.writeHead(404);res.end()}),relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:null,state,version:"fixture",...relayOptions});
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const port=server.address().port;
   try{
@@ -78,10 +78,10 @@ export async function openCode1App(page,onPrompt,run){
   finally{await fake.close();await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})}
 }
 
-// fakeOptions go to the fake OpenCode 2 server (heartbeatMs, say).
-export async function openCode2App(page,onPrompt,run,fakeOptions={}){
+// fakeOptions go to the fake OpenCode 2 server (heartbeatMs, say), relayOptions to the relay (stopConfirmMs, say).
+export async function openCode2App(page,onPrompt,run,fakeOptions={},relayOptions={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-opencode2-app-"));await writeFakeOpenCode2Serve(root);
   const fake=await startFakeOpenCode2({...fakeOptions,onPrompt:turn=>onPrompt({...turn,fake})});
-  try{await relayApp(page,{root,version:"2.0.24",instance:{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true},childEnv:{...process.env,FAKE_OPENCODE2_URL:fake.url}},run,{fake})}
+  try{await relayApp(page,{root,version:"2.0.24",instance:{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true},childEnv:{...process.env,FAKE_OPENCODE2_URL:fake.url},relayOptions},run,{fake})}
   finally{await fake.close();await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})}
 }

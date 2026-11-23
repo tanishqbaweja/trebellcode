@@ -36,7 +36,7 @@ import { HARNESS_KEY_VARIABLES, harnessAuthMethod } from "./harness-auth.mjs";
 import { migrateHarnessSecrets } from "./legacy-harness-key-migration.mjs";
 import { AgentThreadStore } from "./agent-thread-store.mjs";
 import { importClaudeHistory, publicHistoryCandidate, scanLocalAgentHistory } from "./agent-history-import.mjs";
-import { agentPermissionModeFromStart, attachAgentRelay } from "./agent-relay.mjs";
+import { agentPermissionModeFromStart, attachAgentRelay, retryStallMessage, stopUnansweredMessage } from "./agent-relay.mjs";
 import { nativeProviderTurn as sharedNativeProviderTurn } from "./native-provider-turn.mjs";
 import { nativeDefaultModel } from "./native-configuration.mjs";
 import { CodexAppServerClient } from "./codex-app-server-client.mjs";
@@ -440,6 +440,9 @@ function codexUsageLimitError(error){
   const info=error?.codexErrorInfo,variant=typeof info==="string"?info:info&&typeof info==="object"?Object.keys(info)[0]:null;
   return variant==="usageLimitExceeded"||variant==="rateLimitExceeded"||info?.responseTooManyFailedAttempts?.httpStatusCode===429;
 }
+// The notifications of Codex at work on a turn (its items, their deltas and output, the turn's plan and diff), unlike those about the
+// thread or its usage: what keeps a retry watch waiting (watchCodexRetry).
+const CODEX_TURN_WORK=/^(?:item\/|turn\/(?:plan|diff)\/)/;
 const CODEX_TURN_START_METHODS=new Set(["turn/start","review/start","thread/compact/start","thread/queue/start"]);
 // Requests the server answers by starting the thread's next turn itself (its own turn/start to Codex): verification's next step and
 // its repair. Edit from here counts them as turn starts.
@@ -626,7 +629,9 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
 // harnessRun: the process runner of the harness checks (AgentRuntimeManager's runFn), which a test gives to count what they start.
 // pathRefresh: Settings' own listing of the harnesses reads PATH again where installers write it (path-refresh.mjs), in env itself: the
 // desktop app's server, whose env is its own process's, asks for it; a mock or offline server never reads the machine's.
-export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,pathRefresh=false}={}){
+// stopConfirmMs: how long a Stop waits for the stopped turn to end before it is answered as unanswered, which offers Force stop.
+// retryStallMs: how long a Codex turn that announced a retry may hear nothing more of Codex's work (watchCodexRetry).
+export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,pathRefresh=false,stopConfirmMs=15_000,retryStallMs=15*60_000}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
   const fetchImpl=offlineE2E?offlineE2eFetch(fetchFn):fetchFn;
@@ -1261,6 +1266,49 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     for(const threadId of sharing){codexThreadServerKeys.delete(threadId);codexSessionApprovals.end(threadId)}
     const server=codexAppServers.get(key);codexAppServers.delete(key);codexAppServerStarts.delete(key);
     if(server)await stopAppServer(server);
+  }
+  // Force stop of a Codex turn whose Stop Codex never confirmed: the turn ends here, as Codex would say it (turn/completed,
+  // interrupted), and the thread's own app-server stops, as a hung one is stopped, which ends the turn in Codex too. The windows'
+  // connections to it then close as at its death, so each connects again and reopens the thread on a fresh app-server. An app-server
+  // that also runs another thread's turn (a delegated task, a subagent) is left to that turn: only this turn ends.
+  // failure: the turn ends failed with that error instead (the retry watch's).
+  async function forceStopCodexTurn(threadId,turnId,{failure=null}={}){
+    const key=codexThreadServerKeys.get(threadId),server=key?codexAppServers.get(key):null;
+    const turn=turnId||[...(codexRunningTurns.get(threadId)||[])].at(-1)||null;if(!turn)return {ok:true,ended:false};
+    const shared=[...codexThreadServerKeys].some(([other,otherKey])=>other!==threadId&&otherKey===key&&codexRunningTurns.has(other));
+    noteCodexTurnEnded(threadId);clearCodexRecovery(threadId,failure?"failed":"interrupted");codexSessionApprovals.end(threadId);clearCodexRetryWatch(threadId);
+    relay.broadcast("turn/completed",{threadId,turn:{id:turn,status:failure?"failed":"interrupted",items:[],error:failure}});
+    relay.broadcast("thread/status/changed",{threadId,status:{type:"idle"}});
+    // The answer goes before the app-server's stop closes the windows' connections.
+    if(server&&server!==appServer&&!shared){codexHeldReleases.delete(key);void stopAppServer(server).catch(()=>{})}
+    return {ok:true,ended:true};
+  }
+  // The retry watch for Codex, as the agent relay keeps it for its harnesses: Codex can announce a retry of the turn's request (its error
+  // with willRetry) and then never go on, and the turn read Retrying until Stop. A turn that hears nothing more of Codex's work for
+  // retryStallMs past the retry is stopped as Stop stops it, through a window that follows the thread, and its end reads failed with
+  // the retry's reason (retryStallMessage); one Codex does not end within stopConfirmMs ends here (forceStopCodexTurn). Only what a window
+  // follows is watched: with no window left, Codex's work cannot be seen, so the watch ends.
+  const codexRetryWatches=new Map(),codexStalledTurns=new Map();
+  function watchCodexRetry(threadId,turnId,retry,window){
+    clearCodexRetryWatch(threadId);
+    const watch={turnId,retry,window,heardAt:Date.now(),timer:null};
+    const check=()=>{
+      if(codexRetryWatches.get(threadId)!==watch)return;
+      if(!watch.window?.connected?.()){codexRetryWatches.delete(threadId);return}
+      const quiet=Date.now()-watch.heardAt;
+      if(quiet<retryStallMs){watch.timer=setTimeout(check,retryStallMs-quiet);watch.timer.unref?.();return}
+      codexRetryWatches.delete(threadId);void stopStalledCodexRetry(threadId,watch).catch(()=>{});
+    };
+    watch.timer=setTimeout(check,retryStallMs);watch.timer.unref?.();codexRetryWatches.set(threadId,watch);
+  }
+  function clearCodexRetryWatch(threadId){const watch=codexRetryWatches.get(threadId);if(watch){clearTimeout(watch.timer);codexRetryWatches.delete(threadId)}}
+  function heardFromCodex(threadId,window){const watch=codexRetryWatches.get(threadId);if(watch){watch.heardAt=Date.now();watch.window=window}}
+  async function stopStalledCodexRetry(threadId,watch){
+    if(!codexRunningTurns.get(threadId)?.has(watch.turnId))return;
+    const message=retryStallMessage("Codex",watch.retry,retryStallMs);codexStalledTurns.set(watch.turnId,message);
+    let timer=null;const late=new Promise(resolve=>{timer=setTimeout(resolve,stopConfirmMs);timer.unref?.()});
+    await Promise.race([watch.window.requestUpstream("turn/interrupt",{threadId,turnId:watch.turnId},{routeMessage:{method:"turn/interrupt",params:{threadId}},timeoutMs:Math.max(1000,stopConfirmMs)}).catch(()=>{}),late]).finally(()=>clearTimeout(timer));
+    if(codexRunningTurns.get(threadId)?.has(watch.turnId)){codexStalledTurns.delete(watch.turnId);await forceStopCodexTurn(threadId,watch.turnId,{failure:{message}})}
   }
   // The catalog app-server answers the Codex transport's requests that name no thread (initialize, thread/list, model/list,
   // account/read), the Codex model catalog and Codex history import. No other runtime uses it, and Git text starts its own. So it
@@ -3692,6 +3740,20 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     },
     handleRequest:async (message,{requestUpstream,connected})=>{
       const params=message.params||{},threadId=params.threadId?String(params.threadId):"";
+      // Codex answers a Stop once it has stopped the turn. One it has not answered within stopConfirmMs is answered as unanswered, so
+      // the window offers Force stop (turn/forceStop) instead of reading Stopping for good; Codex's own answer still ends the turn.
+      if(message.method==="turn/interrupt"&&threadId){
+        const answer=requestUpstream("turn/interrupt",params,{routeMessage:message,timeoutMs:10*60_000}),late=Symbol("late");answer.catch(()=>{});
+        let timer=null;const outcome=await Promise.race([answer,new Promise(resolve=>{timer=setTimeout(()=>resolve(late),stopConfirmMs);timer.unref?.()})]).finally(()=>clearTimeout(timer));
+        if(outcome!==late)return {handled:true,result:outcome};
+        // The turn's row says so too, as a wait (it settles once the turn ends).
+        relay.broadcast("error",{threadId,turnId:params.turnId??null,willRetry:true,waiting:true,message:stopUnansweredMessage("Codex",stopConfirmMs)});
+        return {handled:true,result:{unanswered:true}};
+      }
+      if(message.method==="turn/forceStop"){
+        if(!threadId)throw Object.assign(new Error("threadId is required"),{code:-32602});
+        return {handled:true,result:await forceStopCodexTurn(threadId,params.turnId?String(params.turnId):null)};
+      }
       // A window that reads the thread or its goal can make the pause of a goal Codex starts no next turn for, should the windows that
       // saw its turn end go (codexGoalContinuations); its read of the goal makes one owed first, so it reads the goal as it ends up.
       if(threadId&&(message.method==="thread/resume"||message.method==="thread/read"||message.method==="thread/goal/get"))codexGoalContinuations.follow(threadId,{requestUpstream,connected});
@@ -3758,9 +3820,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const params=message.params||{},threadId=params.threadId?String(params.threadId):"";
       if(message.method==="thread/started"&&params.thread){const listed=codexListedThread(params.thread);return listed===params.thread?message:{...message,params:{...params,thread:listed}}}
       if(!threadId)return message;
-      // A turn a usage limit ended says so (usageLimit), as the agent relay's turns do, so the window holds the follow-ups queued
-      // behind it instead of sending each into the same limit.
-      if(message.method==="turn/completed"){const ended=params.turn;if(ended?.status==="failed"&&codexUsageLimitError(ended.error))message={...message,params:{...params,turn:{...ended,error:{...ended.error,usageLimit:true}}}}}
+      // The retry watch (watchCodexRetry): a retry starts it, Codex's work on the turn keeps it waiting, and a turn it stopped ends failed.
+      if(message.method==="error"&&params.willRetry===true&&params.turnId)watchCodexRetry(threadId,String(params.turnId),String(params.error?.additionalDetails||params.error?.message||params.message||"").trim(),{requestUpstream,connected});
+      else if(CODEX_TURN_WORK.test(String(message.method||"")))heardFromCodex(threadId,{requestUpstream,connected});
+      if(message.method==="turn/completed"){
+        const turnId=String(params.turn?.id||params.turnId||""),stalled=codexStalledTurns.get(turnId);clearCodexRetryWatch(threadId);
+        if(stalled!==undefined){codexStalledTurns.delete(turnId);if(params.turn&&params.turn.status!=="completed")message={...message,params:{...params,turn:{...params.turn,status:"failed",error:{message:stalled}}}}}
+        // A turn a usage limit ended says so (usageLimit), as the agent relay's turns do, so the window holds the follow-ups queued
+        // behind it instead of sending each into the same limit.
+        const ended=message.params.turn;if(ended?.status==="failed"&&codexUsageLimitError(ended.error))message={...message,params:{...message.params,turn:{...ended,error:{...ended.error,usageLimit:true}}}};
+      }
       // A goal Trebell is writing reaches the windows as it ends up (setCodexGoal), not through the steps Codex says it took.
       if((message.method==="thread/goal/updated"||message.method==="thread/goal/cleared")&&codexGoalWrites.has(threadId))return false;
       if(message.method==="thread/goal/updated"&&params.goal)return {...message,params:{...params,goal:mirrorCodexGoal(threadId,params.goal)}};

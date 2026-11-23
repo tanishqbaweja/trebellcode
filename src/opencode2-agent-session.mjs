@@ -456,7 +456,9 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(this.activePrompt){this.activePrompt.cancelled=true;this.activePrompt.settle?.()}
     for(const pending of this.forms.values())pending.controller.abort();this.forms.clear();
     this.eventAbort.abort();
-    if(this.client&&this.sessionId)await this.client.session.interrupt({sessionID:this.sessionId}).catch(()=>{});
+    // A stop OpenCode does not answer in time is let go (INTERRUPT_MS): one that never answers (the Stop that Force stop ends) kept the
+    // close waiting for good, and OpenCode's server running.
+    if(this.client&&this.sessionId){let timer=null;await Promise.race([this.client.session.interrupt({sessionID:this.sessionId}).catch(()=>{}),new Promise(resolve=>{timer=setTimeout(resolve,INTERRUPT_MS);timer.unref?.()})]).finally(()=>clearTimeout(timer))}
     this.server?.close?.();
     await Promise.race([this.eventTask||Promise.resolve(),new Promise(resolve=>setTimeout(resolve,1000))]).catch(()=>{});
   }

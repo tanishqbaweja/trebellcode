@@ -1,9 +1,9 @@
 import { test,expect } from "@playwright/test";
 import { openCode2App,send,shots,stopButton } from "./opencode-relay-app.js";
 
-// A turn's life as a person sees it on a harness that does not do as asked: a usage limit that the follow-ups queued behind the turn
-// would each run into. The real relay, OpenCode 2 session and @opencode/client run against a fake OpenCode 2 server
-// (tests/fixtures/fake-opencode2-server.mjs).
+// A turn's life as a person sees it on a harness that does not do as asked: a Stop OpenCode never carries out, and a usage limit that
+// the follow-ups queued behind the turn would each run into. The real relay, OpenCode 2 session and @opencode/client run against a
+// fake OpenCode 2 server (tests/fixtures/fake-opencode2-server.mjs).
 const QUOTA="You have reached your OpenCode Go usage limit for this 5-hour window.";
 // A reply as the conversation shows it, streaming or done.
 const said=(page,text)=>page.getByText(text,{exact:true});
@@ -12,6 +12,39 @@ const reply=(emit,sessionID,id,words,{done=true}={})=>{
   emit({type:"session.text.delta",data:{sessionID,assistantMessageID:id,delta:words}});
   if(done)emit({type:"session.execution.succeeded",data:{sessionID}});
 };
+
+// OpenCode 2 waits on the answer to its interrupt, with no time limit: one that never comes left the window on Stopping for good. The
+// row says the Stop went unanswered, and the Stop becomes Force stop, which ends the turn stopped, with what it wrote, and closes the
+// session; the next message starts OpenCode again.
+test("a Stop OpenCode never carries out offers Force stop, which ends the turn stopped and leaves the next message to run",async({page})=>{
+  test.setTimeout(90_000);
+  let turns=0;
+  await openCode2App(page,({sessionID,emit})=>{
+    turns++;emit({type:"session.execution.started",data:{sessionID}});
+    reply(emit,sessionID,"msg_a"+turns,turns===1?"Reading the parser first.":"Refactored it this time.",{done:turns>1});
+  },async()=>{
+    await send(page,"Refactor the parser");
+    await expect(said(page,"Reading the parser first.")).toBeVisible({timeout:20_000});
+    await stopButton(page).click();
+    const stopping=page.getByRole("button",{name:"Stopping",exact:true}),force=page.getByRole("button",{name:"Force stop",exact:true});
+    await expect(stopping).toBeVisible();await expect(stopping).toBeDisabled();
+    await expect(force).toBeVisible({timeout:15_000});await expect(force).toBeEnabled();
+    await expect(force).toHaveAttribute("title","End the turn and close OpenCode's session");
+    const notice=page.locator(".tool-event.kind-retry");await expect(notice).toHaveCount(1);
+    await expect(notice.locator("summary strong")).toHaveText("OpenCode has not stopped this turn 2 seconds after Stop. Force stop ends the turn and closes OpenCode's session; your next message starts it again.");
+    await expect(notice.locator("summary em")).toHaveText("waiting");
+    await shots(page,"turn-lifecycle-force-stop-offered",()=>expect(force).toBeVisible());
+    await force.click();
+    await expect(force).toHaveCount(0,{timeout:10_000});await expect(stopping).toHaveCount(0);await expect(stopButton(page)).toHaveCount(0);
+    await expect(page.getByTestId("turn-outcome").last()).toHaveText(/^stopped/);
+    await expect(notice.locator("summary strong")).toHaveText("Stopped while waiting");
+    await expect(said(page,"Reading the parser first."),"the turn keeps what it wrote").toBeVisible();
+    await shots(page,"turn-lifecycle-force-stopped",()=>expect(stopButton(page)).toHaveCount(0));
+    await send(page,"Refactor the parser again");
+    await expect(said(page,"Refactored it this time.")).toBeVisible({timeout:20_000});
+    expect(turns).toBe(2);
+  },{routes:{"POST /api/session/ses_main/interrupt":()=>{}}},{stopConfirmMs:1500});
+});
 
 // Each follow-up queued behind a turn that a usage limit ended ran into the same limit as it started. The queue holds, saying why, until
 // the thread runs a turn again: the person sends once the limit has reset, and the queue goes on after that turn.

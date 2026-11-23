@@ -872,6 +872,18 @@ export function earlyStopFailure(stopReason,label="The agent"){
   return null;
 }
 
+// The turn's row when a harness has not ended a turn it was asked to stop (turn/interrupt's unanswered): what Force stop does.
+export function stopUnansweredMessage(label="The agent",waitedMs=15_000){
+  const seconds=Math.max(1,Math.round(Number(waitedMs)/1000));
+  return `${label} has not stopped this turn ${seconds} second${seconds===1?"":"s"} after Stop. Force stop ends the turn and closes ${label}'s session; your next message starts it again.`;
+}
+
+// Why a turn the retry watch stopped failed: its harness announced a retry of its request and then sent nothing for the watch's limit.
+export function retryStallMessage(label="The agent",retry="",stallMs=15*60_000){
+  const minutes=Math.max(1,Math.round(Number(stallMs)/60_000)),last=String(retry||"").replace(/\s+/g," ").trim();
+  return `${label} said it would send its request again and then sent nothing for ${minutes} minute${minutes===1?"":"s"}, so Trebell stopped the turn.${last?` Its last retry: ${last}`:""}`;
+}
+
 // The turn's retry row while a Native request waits for the network to come back: what failed, and when it is sent again.
 export function nativeNetworkWaitMessage(data={}){
   const seconds=Math.max(1,Math.round(Number(data?.delayMs||0)/1000)),detail=String(data?.detail||data?.message||"").replace(/\s+/g," ").trim();
@@ -890,7 +902,7 @@ export function nativeRateLimitWaitMessage(data={},providerId=null){
 }
 
 // claudeSdk: the Claude Agent SDK the relay's Claude Code sessions drive, when not the installed one (tests pass a scripted one).
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000}={}){
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000}={}){
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -1099,7 +1111,19 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const stopped=threadStore.addItem(threadId,turnId,ended);if(stopped)emit("item/completed",{threadId,turnId,item:stopped,completedAtMs:Date.now()});
       }
     }
-    return threadStore.finishTurn(threadId,turnId,{status,error});
+    const finished=threadStore.finishTurn(threadId,turnId,{status,error});clearRetryWatch(threadId);
+    const waits=turnEndWaits.get(String(threadId));if(waits){turnEndWaits.delete(String(threadId));for(const ended of waits)ended(true)}
+    return finished;
+  }
+  // The waits for a thread's turn to end (turnEnds), by thread: finishTurn ends them.
+  const turnEndWaits=new Map();
+  // True once the thread's running turn has ended, false if it has not within ms.
+  function turnEnds(threadId,ms){
+    return new Promise(resolve=>{
+      const id=String(threadId);let waits=turnEndWaits.get(id);if(!waits)turnEndWaits.set(id,waits=new Set());
+      const timer=setTimeout(()=>{waits.delete(done);if(!waits.size&&turnEndWaits.get(id)===waits)turnEndWaits.delete(id);resolve(false)},ms);timer.unref?.();
+      const done=ended=>{clearTimeout(timer);resolve(ended)};waits.add(done);
+    });
   }
   // A harness's thinking streams as one Codex-shaped reasoning item per run of thought chunks; the run ends at the reply's text,
   // a tool call, a thought of another message or the turn's end, and
@@ -1736,6 +1760,54 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("item/notSent",{threadId:thread.id,turnId:turn.id,itemId,notSent});
     }
   }
+  // A turn's reply, stored with it and sent to the open window as the turn ends.
+  function keepTurnReply(threadId,turnId,text){
+    const assistant=String(text||"").trim();if(!assistant)return;
+    const item={type:"agentMessage",id:`assistant-${turnId}`,text:assistant,phase:null,memoryCitation:null,delivery:null,questions:null};
+    threadStore.addItem(threadId,turnId,item);emit("item/completed",{threadId,turnId,item,completedAtMs:Date.now()});
+  }
+  // The turns Force stop ended (turn/forceStop), by id: what their prompts settle with later is not theirs to say.
+  const forceEnded=new Set();
+  // Ends a running turn here, whatever its harness does: the session closes, as archiving the thread closes it (its harness process ends,
+  // with whatever it still ran, and the next message starts the harness again), and the turn ends with what it wrote so far as its
+  // reply: stopped (Force stop), or failed with message.
+  function forceEndTurn(threadId,turnId,{status="cancelled",message=null}={}){
+    forceEnded.add(turnId);stalledTurns.delete(turnId);endFailureWait(threadId);
+    const session=sessions.get(threadId);if(session){sessions.delete(threadId);void closeThreadSession(session,threadId).catch(()=>{})}
+    cancelThreadRequests(threadId,{stop:true});
+    settleToolWrites(threadId);endNativeDraft(session,threadId,turnId);endReasoning(threadId,turnId);endLiveReply(threadId,turnId);
+    keepTurnReply(threadId,turnId,session?.__assistant);if(session)session.__assistant="";
+    const completed=finishTurn(threadId,turnId,{status,error:message?{message}:null});
+    if(message)emit("error",{threadId,turnId,message});
+    emit("turn/completed",{threadId,turn:completed});emit("thread/status/changed",{threadId,status:threadMetadata(threadId)?.status||{type:"idle"}});
+  }
+  // The retry watch: a harness can announce a retry of its turn's request (its retry row, a runtime_error with willRetry) and then never
+  // go on, and the turn read Retrying until the person pressed Stop. A turn that hears nothing more of its harness's work (TURN_WORK_UPDATES)
+  // for retryStallMs past the retry's own wait is stopped as Stop stops it and fails with the retry's reason (retryStallMessage); one
+  // the harness does not end within stopConfirmMs then ends here (forceEndTurn). Each new retry starts the watch again, and the turn's end
+  // ends it. Trebell Native's waits for the network and its provider are its own and have no end by design: they are no harness retry.
+  const retryWatches=new Map(),stalledTurns=new Map();
+  function watchRetry(threadId,turnId,retry,delayMs=0){
+    const id=String(threadId);clearRetryWatch(id);
+    const watch={turnId,retry,limit:retryStallMs+Math.max(0,Number(delayMs)||0),heardAt:Date.now(),timer:null};
+    const check=()=>{
+      if(retryWatches.get(id)!==watch)return;
+      const quiet=Date.now()-watch.heardAt;
+      if(quiet<watch.limit){watch.timer=setTimeout(check,watch.limit-quiet);watch.timer.unref?.();return}
+      retryWatches.delete(id);void stopStalledRetry(id,watch).catch(error=>log(error?.stack||String(error)));
+    };
+    watch.timer=setTimeout(check,watch.limit);watch.timer.unref?.();retryWatches.set(id,watch);
+  }
+  function clearRetryWatch(threadId){const watch=retryWatches.get(String(threadId));if(watch){clearTimeout(watch.timer);retryWatches.delete(String(threadId))}}
+  function heardFrom(threadId){const watch=retryWatches.get(String(threadId));if(watch)watch.heardAt=Date.now()}
+  async function stopStalledRetry(threadId,watch){
+    const running=lastTurnOf(threadId);if(running?.id!==watch.turnId||running.status!=="inProgress")return;
+    const message=retryStallMessage(runtimeHarnessLabel(peekThread(threadId)?.runtime),watch.retry,retryStallMs);
+    stalledTurns.set(watch.turnId,message);
+    sessions.get(threadId)?.cancel();cancelThreadRequests(threadId,{stop:true});
+    if(await turnEnds(threadId,stopConfirmMs))return;
+    const still=lastTurnOf(threadId);if(still?.id===watch.turnId&&still.status==="inProgress")forceEndTurn(threadId,watch.turnId,{status:"failed",message});
+  }
   // The reply a running turn has written so far goes into its stored turn as it streams, at most every liveReplySaveMs (the thread
   // store's keepLiveReply): it lived only here until the turn ended, so a Trebell that stopped meanwhile lost it. The next start keeps
   // it in the turn (reconcileRestart), and the turn's own end stores its reply in its place.
@@ -1778,7 +1850,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       threadStore.updateTurn(thread.id,turn.id,{modelTurns:Math.max(0,Math.floor(count))});
     };
     // The turn's reply, stored with it and sent to the open window as it ended.
-    const keepReply=text=>{const assistant=String(text||"").trim();if(assistant){const item={type:"agentMessage",id:`assistant-${turn.id}`,text:assistant,phase:null,memoryCitation:null,delivery:null,questions:null};threadStore.addItem(thread.id,turn.id,item);emit("item/completed",{threadId:thread.id,turnId:turn.id,item,completedAtMs:Date.now()})}};
+    const keepReply=text=>keepTurnReply(thread.id,turn.id,text);
     // A turn that Trebell's quit cut off (the relay closing its session while the turn ran) stays in progress with its reply so far
     // when restart continuation is on, as a crash leaves it, so the next start continues it (the thread store's reconcileRestart).
     // Ending it as its closed session ended it, stopped or failed, left continuation to follow a crash alone. A turn the person
@@ -1789,8 +1861,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       endLiveReply(thread.id,turn.id);threadStore.keepLiveReply(thread.id,turn.id,session.__assistant);
       return true;
     };
+    // A turn the retry watch stopped fails with why (stopStalledRetry), whatever its harness ended it with.
+    const endStalled=()=>{
+      const message=stalledTurns.get(turn.id);if(message===undefined)return false;stalledTurns.delete(turn.id);
+      endLiveReply(thread.id,turn.id);settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);endReasoning(thread.id,turn.id);
+      keepReply(session.__assistant);session.__assistant="";
+      const completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message}});
+      emit("error",{threadId:thread.id,turnId:turn.id,message});emit("turn/completed",{threadId:thread.id,turn:completed});
+      return true;
+    };
     const settlement=promptPromise.then(result=>{
-      if(leftForRestart(result?.stopReason==="cancelled"))return;
+      if(forceEnded.delete(turn.id)||leftForRestart(result?.stopReason==="cancelled")||endStalled())return;
       endLiveReply(thread.id,turn.id);
       settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);
       endReasoning(thread.id,turn.id);persistUsage(result);persistModelTurns(result?.raw?.modelTurns);
@@ -1804,7 +1885,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("turn/completed",{threadId:thread.id,turn:completed});emit("thread/status/changed",{threadId:thread.id,status:threadMetadata(thread.id)?.status||{type:"idle"}});
       if(status==="completed"&&thread.runtime==="native")queueMicrotask(()=>void autoStartNextNativeQueue(thread.id,context));
     }).catch(error=>{
-      if(leftForRestart(true))return;
+      if(forceEnded.delete(turn.id)||leftForRestart(true)||endStalled())return;
       if(resend&&isHarnessSessionLost(error))return settlePrompt({thread,turn,session,promptPromise:resend(error),model,context,generation});
       endLiveReply(thread.id,turn.id);
       settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);
@@ -1965,8 +2046,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // A harness that names its own turn (params.turnKey, Muse Code's) keeps a tool row of a turn that ended in that turn (harnessTurnId).
     const keyedTurn=params?.turnKey&&lastTurn.id?harnessTurnId(threadId,String(params.turnKey),lastTurn.id):null;
     const turnId=keyedTurn&&(type==="tool_call"||type==="tool_call_update")?keyedTurn:lastTurn.id||null;
-    // The harness at work on the turn has its message.
-    if(turnId&&lastTurn.status==="inProgress"&&TURN_WORK_UPDATES.has(type))markDelivered(threadId,turnId);
+    // The harness at work on the turn has its message, and is alive for the retry watch.
+    if(turnId&&lastTurn.status==="inProgress"&&TURN_WORK_UPDATES.has(type)){markDelivered(threadId,turnId);heardFrom(threadId)}
     if(type==="tool_call"||type==="tool_call_update"){endReasoning(threadId);if(!SETTLED_TOOL_KINDS.has(update.kind)){const live=sessions.get(threadId);if(live)keepSession(live)}}
     if(type==="agent_message_chunk"){
       const session=sessions.get(threadId),text=agentTextAfterToolCall(session,update.content?.type==="text"?update.content.text||"":"");
@@ -2062,6 +2143,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A harness retrying the turn's request itself (Muse Code's turn/retryScheduled) has not stopped: the turn goes on, and its retry
       // row says so, as Native's wait for the network does.
       emit("error",{threadId,turnId,willRetry:true,message:update.message||"Retrying the turn's request."});
+      if(turnId&&lastTurn.status==="inProgress")watchRetry(threadId,turnId,update.message,update.retryDelayMs);
     }else if(type==="runtime_error"){
       // A dead ACP process leaves the thread: the next turn starts the harness again and resumes the conversation, and its open
       // approval or question cards are withdrawn.
@@ -2668,7 +2750,23 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // OpenCode and Trebell Native as for the ACP harnesses. A Native
       // turn ends only once the tool it runs returns, and a tool waiting on its approval returns only once that is answered.
       cancelThreadRequests(params.threadId,{stop:true});
+      // The Stop is answered once the stopped turn has ended, or, when it has not within stopConfirmMs, with unanswered: a harness can
+      // leave a stopped turn running for good (a Cursor or Antigravity prompt has no time limit, and OpenCode 2 waits on the answer to
+      // its interrupt), which left the window on Stopping with nothing to do. Force stop (turn/forceStop) then ends the turn.
+      // The turn's row says so too, as a wait (it settles once the turn ends).
+      if(running?.id&&running.status==="inProgress"&&!await turnEnds(params.threadId,stopConfirmMs)){
+        const label=runtimeHarnessLabel(peekThread(String(params.threadId))?.runtime);
+        emit("error",{threadId:params.threadId,turnId:running.id,willRetry:true,waiting:true,message:stopUnansweredMessage(label,stopConfirmMs)});
+        return {ok:true,unanswered:true};
+      }
       return {ok:true};
+    }
+    if(method==="turn/forceStop"){
+      const threadId=String(params.threadId||""),running=lastTurnOf(threadId);
+      if(!running?.id||running.status!=="inProgress"||(params.turnId&&String(params.turnId)!==String(running.id)))return {ok:true,ended:false};
+      // The turn ends stopped and its session closes (forceEndTurn): the next message starts the harness again.
+      forceEndTurn(threadId,running.id);
+      return {ok:true,ended:true};
     }
     if(method==="turn/steer"){
       const thread=threadStore.get(params.threadId);if(!thread)throw new Error("Thread not found");

@@ -254,3 +254,14 @@ test("an answer OpenCode 2 refuses is declined with OpenCode's reason, which the
     ended(fake);assert.equal((await turn).stopReason,"end_turn");
   }finally{await session.close()}
 });
+
+// A stop OpenCode never answers kept close() waiting for good, and OpenCode's server running: Force stop closes the session of a turn
+// whose Stop OpenCode never carried out, and the close lets that interrupt go after its wait.
+test("an OpenCode 2 session closes although OpenCode never answers its interrupt",{timeout:60_000},async()=>{
+  const fake=fakeOpenCode2({overrides:{"session.interrupt":()=>new Promise(()=>{})}});
+  const {session}=await startedSession(fake);
+  const asked=Date.now();
+  await session.close();
+  assert.ok(Date.now()-asked<20_000,"the close did not wait for good");
+  assert.equal(fake.called("session.interrupt").length,1,"OpenCode was asked to stop first");
+});
