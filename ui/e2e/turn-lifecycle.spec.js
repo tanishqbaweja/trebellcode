@@ -29,7 +29,7 @@ test("a Stop OpenCode never carries out offers Force stop, which ends the turn s
     const stopping=page.getByRole("button",{name:"Stopping",exact:true}),force=page.getByRole("button",{name:"Force stop",exact:true});
     await expect(stopping).toBeVisible();await expect(stopping).toBeDisabled();
     await expect(force).toBeVisible({timeout:15_000});await expect(force).toBeEnabled();
-    await expect(force).toHaveAttribute("title","End the turn and close OpenCode's session");
+    await expect(force).toHaveAttribute("title","End the turn and close its session");
     const notice=page.locator(".tool-event.kind-retry");await expect(notice).toHaveCount(1);
     await expect(notice.locator("summary strong")).toHaveText("OpenCode has not stopped this turn 2 seconds after Stop. Force stop ends the turn and closes OpenCode's session; your next message starts it again.");
     await expect(notice.locator("summary em")).toHaveText("waiting");
