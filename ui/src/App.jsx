@@ -488,10 +488,10 @@ function upsertEvent(events,event){return events.some(item=>item.id===event.id)?
 const compactingRow=threadId=>({id:"context-compact-"+threadId,kind:"contextCompaction",title:"Compacting context",status:"running",raw:{},turnId:null,waited:false});
 // Whether the live card still lists a turn's steps: the turn that ended last, until the next one starts or a message is sent.
 const showsTurn=(events,turnId)=>events.some(event=>event.fromItem&&event.turnId===turnId);
-// What became of a thread's own Codex app-server that died, as the server noted it (trebellAppServerExit).
+// What became of a thread's own Codex app-server that died, as the server noted it (trebellAppServerExit), with what it said of why.
 function appServerExitText(exit){
   const how=exit?.signal?"was stopped by "+exit.signal:Number.isInteger(exit?.code)?"exited with code "+exit.code:"exited";
-  return "The Codex app-server running this thread "+how+(exit?.turnRunning?", so the turn that was running ended":"")+". Trebell started it again.";
+  return "The Codex app-server running this thread "+how+(exit?.reason?` after it wrote "${exit.reason}"`:"")+(exit?.turnRunning?", so the turn that was running ended":"")+". Trebell started it again.";
 }
 function historyFromThread(thread,checkpointByTurn={},goalObjective=null){
   return historyFromTurns(thread?.turns||[],checkpointByTurn,goalObjective);

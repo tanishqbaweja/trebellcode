@@ -296,3 +296,16 @@ test("a thread's own Codex app-server that dies is named in the thread once the 
     await page.screenshot({animations:"disabled",path:SHOTS+"R3-app-server-exit-once-after-second-reconnect.png"});
   }finally{await fixture.close()}
 });
+
+// A death named only by its exit code said nothing of why: the row says what the app-server wrote of it too (the server's reason).
+test("a thread's own Codex app-server that dies is named with what it wrote of why",async({page})=>{
+  test.setTimeout(90_000);
+  const fixture=await startFixture(page);
+  try{
+    fixture.exit={id:"exit-why",code:1,signal:null,reason:"could not write the rollout file: the disk is full",at:Date.now(),turnRunning:true};
+    await runningTurn(page,fixture);
+    await expect.poll(()=>fixture.restarted[0]?.requests.filter(message=>message.method==="thread/resume").length||0,{timeout:20_000}).toBe(1);
+    await expect(page.getByText('The Codex app-server running this thread exited with code 1 after it wrote "could not write the rollout file: the disk is full", so the turn that was running ended. Trebell started it again.',{exact:true})).toHaveCount(1,{timeout:10_000});
+    await page.screenshot({animations:"disabled",path:SHOTS+"R3-app-server-exit-says-why.png"});
+  }finally{await fixture.close()}
+});

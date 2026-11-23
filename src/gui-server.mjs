@@ -67,6 +67,7 @@ import { codexGoalRecord, codexGoalSetParams, codexGoalStatus } from "./codex-go
 import { recordCodexBudgetEvidence, recordCodexChildAgentEvidence } from "./codex-budget-evidence.mjs";
 import { recordCodexRecoveryItemEvidence, staleCodexRecoveryState } from "./codex-recovery-evidence.mjs";
 import { RESTART_CONTINUATION_PROMPT, recentContinuations } from "./restart-continuation.mjs";
+import { codexStopReason } from "./codex-stop-reason.mjs";
 import { withCodexContextPieces } from "./codex-additional-context.mjs";
 import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
 import { continuityAdditionalContext, continuitySnapshot, normalizeContinuityNotes } from "./continuity-state.mjs";
@@ -380,7 +381,7 @@ async function startAppServer({appPort,env=process.env,mock=false,environments=n
   return { child, logs, targetUrl:`ws://127.0.0.1:${appPort}`, readyUrl:`http://127.0.0.1:${appPort}/readyz`, environment:null, appPort, runtimeInstanceId:runtimeInstance?.id||"codex-default",runtimeHome,sharedRuntimeHome:homes.sharedHomePath,continuationKey:homes.continuationKey,wsToken:auth.token };
 }
 
-// Why an app-server did not become ready: once it has exited, the last thing it wrote (codex says why it could not listen).
+// Why an app-server did not become ready: once it has exited, what it wrote of why (codexStopReason: codex says why it could not listen).
 export function appServerStartError(server,name){
   const child=server?.child,exited=Boolean(child&&(child.exitCode!==null||child.signalCode!==null));
   if(!exited)return `Codex app-server profile '${name}' did not become ready`;
@@ -389,7 +390,7 @@ export function appServerStartError(server,name){
   // token as --ws-token-sha256, environment-app-server.mjs) is named with that environment, where it is to be updated.
   const flag=lines.map(line=>/unexpected argument '(--ws-auth|--ws-token-sha256)'/.exec(line)?.[1]).find(Boolean),remote=server.environment;
   if(flag)return `Codex app-server profile '${name}' exited before it was ready${remote?` in the ${remote.type==="wsl"?"WSL":"SSH"} environment '${remote.name}'`:""}: this Codex has no ${flag}, which Trebell Code starts each Codex app-server with so that only Trebell Code can connect to it. Update Codex${remote?` in '${remote.name}'`:""} (npm install -g @openai/codex), then try again.`;
-  const said=String(lines.at(-1)||"").replace(/^Error:\s*/,"").slice(0,300);
+  const said=codexStopReason(server.logs)||"";
   return `Codex app-server profile '${name}' exited before it was ready`+(said?": "+said:"");
 }
 
@@ -1800,18 +1801,21 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const codexTurnUsage=createCodexTurnUsage();
   // The threads a read or resume found running a turn it did not name, whose start no window saw (noteCodexTurnResumed).
   const codexUnnamedTurns=new Set();
-  // A thread's own app-server that died (it had served, nothing stopped or released it): how it ended, and whether a turn ran on it, by
-  // thread. Each resume of the thread names it (trebellAppServerExit) until the thread's next turn starts, so the app can say once, in
-  // the thread, what happened, however often it reconnects.
+  // A thread's own app-server that died (it had served, nothing stopped or released it): how it ended, what it said of why (reason,
+  // codexStopReason), and whether a turn ran on it, by thread. Each resume of the thread names it (trebellAppServerExit) until the
+  // thread's next turn starts, so the app can say once, in the thread, what happened, however often it reconnects.
   const codexAppServerExits=new Map();
   function noteCodexAppServerExit(server,code,signal){
     if(closing||server.stopping||!server.readyAt||codexAppServers.get(server.poolKey)!==server)return;
-    const at=Date.now();
+    const at=Date.now(),reason=codexStopReason(server.logs),exits=[];
     for(const [threadId,key] of [...codexThreadServerKeys]){
       if(key!==server.poolKey)continue;
-      codexAppServerExits.delete(threadId);codexAppServerExits.set(threadId,{id:randomUUID(),code:Number.isInteger(code)?code:null,signal:signal||null,at,turnRunning:codexRunningTurns.has(threadId)});
+      const exit={id:randomUUID(),code:Number.isInteger(code)?code:null,signal:signal||null,...(reason?{reason}:{}),at,turnRunning:codexRunningTurns.has(threadId)};exits.push(exit);
+      codexAppServerExits.delete(threadId);codexAppServerExits.set(threadId,exit);
       noteCodexTurnEnded(threadId);codexSessionApprovals.end(threadId);
     }
+    // What it wrote last can come after its exit, until its output closes.
+    server.child?.once("close",()=>{const said=codexStopReason(server.logs);if(said)for(const exit of exits)exit.reason=said});
     while(codexAppServerExits.size>200)codexAppServerExits.delete(codexAppServerExits.keys().next().value);
   }
   function noteCodexTurnStarted(threadId,turnId){

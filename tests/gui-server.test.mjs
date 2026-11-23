@@ -945,6 +945,35 @@ test("a thread's own Codex app-server that dies is named, with its exit, on the 
   }
 });
 
+// The stand-in above, as a Codex that fails in the middle of a turn: asked to "Write the rollout", it says why on stderr, as Codex does,
+// and its launcher adds its own stack frame and exit summary, and it exits.
+const FAKE_CODEX_FAILING_APP_SERVER=FAKE_CODEX_WS_APP_SERVER
+  .replace("if(message.method===\"thread/resume\")loaded.add(threadId);",String.raw`if(message.method==="thread/resume")loaded.add(threadId);
+  if(message.method==="turn/start"&&message.params.input?.[0]?.text==="Write the rollout"){process.stderr.write("Error: could not write the rollout file: the disk is full\n    at write (codex.js:40:7)\nThe launcher stopped with exit code 1\n",()=>process.exit(1));return}`);
+
+// A thread's own app-server that died mid-thread was named only by its exit code. Its resume says what it wrote of why as well.
+test("a thread's own Codex app-server that dies is named with what it wrote of why",{skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env}=await fakeCodexHome("trebell-codex-thread-why-",{script:FAKE_CODEX_FAILING_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null;const sockets=[];
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env});
+    const first=await codexSocket(gui);sockets.push(first);await first.connect();
+    assert.ok(!(await first.ask("thread/resume",{threadId:"thread-why"})).error);
+    first.ws.send(JSON.stringify({id:99,method:"turn/start",params:{threadId:"thread-why",input:[{type:"text",text:"Write the rollout"}]}}));
+    assert.ok(await waitFor(()=>first.closed(),UNDER_LOAD_MS),"the app's socket closes when the thread's app-server dies");
+    const second=await codexSocket(gui);sockets.push(second);await second.connect();
+    const notice=(await second.ask("thread/resume",{threadId:"thread-why"})).result.trebellAppServerExit;
+    assert.equal(notice?.code,1,JSON.stringify(notice));
+    assert.equal(notice.reason,"could not write the rollout file: the disk is full");
+  }finally{
+    for(const socket of sockets)try{socket.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
 // The stand-in above, once the file "broken" exists beside its record: a start records itself and exits with why, as a codex that
 // cannot start does (removed, upgraded half-way, crashing on start).
 const FAKE_CODEX_BREAKABLE_APP_SERVER=FAKE_CODEX_WS_APP_SERVER
