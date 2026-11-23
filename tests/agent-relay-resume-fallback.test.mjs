@@ -13,6 +13,7 @@ import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { attachAgentRelay, claudePersistedTurns } from "../src/agent-relay.mjs";
 import { openCodeMessageId } from "../src/opencode-agent-session.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
+import { RESTART_CONTINUATION_PROMPT } from "../src/restart-continuation.mjs";
 
 // Cleanups run newest first, so a harness and the relay stop before their folder goes (Windows keeps a running process's folder busy).
 const cleanups=new WeakMap();
@@ -686,7 +687,7 @@ test("restart recovery of a lost conversation hands the fresh session the interr
   const [prompt]=(await fx.requests()).filter(entry=>entry.method==="session/prompt");
   assert.equal(prompt.params.sessionId,"fresh-1");
   assert.ok(prompt.params.prompt[0].text.includes("[turn 2 · user]\nFix the refresh bug"),"the interrupted turn's message is handed over");
-  assert.deepEqual(prompt.params.prompt[1],{type:"text",text:"Continue where you left off."});
+  assert.deepEqual(prompt.params.prompt[1],{type:"text",text:RESTART_CONTINUATION_PROMPT});
   assert.deepEqual(threadStore.get(saved.id).turns.at(-1).items.map(item=>item.type),["userMessage","sessionHandoff","agentMessage"]);
 });
 

@@ -66,6 +66,7 @@ import { codexStartingModel, withConfiguredCodexServiceTier } from "./codex-mode
 import { codexGoalRecord, codexGoalSetParams, codexGoalStatus } from "./codex-goal.mjs";
 import { recordCodexBudgetEvidence, recordCodexChildAgentEvidence } from "./codex-budget-evidence.mjs";
 import { recordCodexRecoveryItemEvidence, staleCodexRecoveryState } from "./codex-recovery-evidence.mjs";
+import { RESTART_CONTINUATION_PROMPT, recentContinuations } from "./restart-continuation.mjs";
 import { withCodexContextPieces } from "./codex-additional-context.mjs";
 import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
 import { continuityAdditionalContext, continuitySnapshot, normalizeContinuityNotes } from "./continuity-state.mjs";
@@ -678,7 +679,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   for(const [threadId,meta] of Object.entries(state.listThreadMeta())){
     const recovery=meta?.restartRecovery;
     if(recovery?.runtime!=="codex"||recovery?.status!=="active"||!recovery.turnId||recovery.bootId===bootId)continue;
-    state.updateThreadMeta(threadId,{restartRecovery:staleCodexRecoveryState(recovery,{continueAfterRestart:Boolean(state.settings().continueThreadsAfterRestart)})});
+    state.updateThreadMeta(threadId,{restartRecovery:staleCodexRecoveryState(recovery,{continueAfterRestart:Boolean(state.settings().continueThreadsAfterRestart),continuations:meta.restartContinuations})});
   }
   let selectedAgentRuntime=normalizeAgentRuntime(state.settings().agentRuntime);
   if(state.settings().agentRuntime!==selectedAgentRuntime) state.updateSettings({agentRuntime:selectedAgentRuntime,agentRuntimeInstanceId:`${selectedAgentRuntime}-default`});
@@ -1766,6 +1767,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const runtimeContext={
       ...(params.additionalContext||{}),
       "trebell.runtime":{kind:"application",value:runtimeInstructions({harness:"Codex",model:params.model||codexThreadModels.get(threadId)||null})},
+      // Codex's restart continuation is a turn with no message, which goes on from where the cut-off turn stopped: it is told the turn
+      // was cut off and to check what its commands did before it repeats anything (restart-continuation.mjs).
+      ...(params.turnTrigger==="trebell-restart-continuation"?{"trebell.restart_continuation":{kind:"application",value:RESTART_CONTINUATION_PROMPT}}:{}),
     };
     const goalContext=goalAdditionalContext(runtimeContext,durableCodexGoal(threadId));
     let additionalContext=continuityAdditionalContext(goalContext,durableCodexContinuity(threadId));
@@ -1850,7 +1854,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const timing={id:String(current.turnId),startedAt:Math.floor(Number(current.startedAt)/1000),durationMs:Math.max(0,finishedAt-Number(current.startedAt)),status};
       codexTurnTimings=[...codexTurnTimings.filter(item=>String(item?.id||item?.turnId||"")!==timing.id),timing].slice(-500);
     }
-    state.updateThreadMeta(threadId,{active:false,codexTurnTimings,restartRecovery:current?{...current,bootId,status,finishedAt,...(message?{message}:{})}:undefined});
+    state.updateThreadMeta(threadId,{active:false,codexTurnTimings,restartRecovery:current?{...current,bootId,status,finishedAt,...(message?{message}:{})}:undefined,restartContinuations:undefined});
   }
   function codexRecoverySnapshot(){
     const enabled=Boolean(state.settings().continueThreadsAfterRestart);
@@ -3774,6 +3778,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
       if(message?.method==="turn/start"){
         const threadId=message.params?.threadId,model=message.params?.model;
+        // Each restart continuation is counted with the thread, so a Trebell that keeps stopping as it continues a turn stops
+        // continuing it (staleCodexRecoveryState); a turn that ends clears the count (clearCodexRecovery).
+        if(threadId&&message.params?.turnTrigger==="trebell-restart-continuation")state.updateThreadMeta(threadId,{restartContinuations:[...recentContinuations(state.threadMeta(threadId)?.restartContinuations),Date.now()]});
         if(threadId){
           const permissionPatch=codexPermissionProfilePatch(message.params||{});
           if(Object.keys(permissionPatch).length){state.updateThreadMeta(threadId,permissionPatch);codexSessionApprovals.turnStarted(threadId,permissionPatch.permissionProfile)}

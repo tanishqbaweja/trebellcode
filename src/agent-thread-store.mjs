@@ -3,6 +3,7 @@ import { boundDiagnosticText, boundDiagnosticValue } from "./diagnostic-bounds.m
 import { redactSecretText, redactSecretValue } from "./secret-redactor.mjs";
 import { isToolCallItem } from "./goal-state.mjs";
 import { SqliteAgentThreadStore, threadFromRow } from "./sqlite-agent-thread-store.mjs";
+import { RESTART_LOOP_MESSAGE, recentContinuations, restartLoop } from "./restart-continuation.mjs";
 
 function clone(value){return JSON.parse(JSON.stringify(value))}
 // How long a turn ran up to nowMs: to the millisecond from startedAtMs, which a turn started since keeps beside its start in seconds, so
@@ -14,6 +15,15 @@ function turnDurationMs(turn,nowMs){
 }
 const TERMINAL_TOOL_STATUSES=new Set(["completed","failed","cancelled","canceled","rejected","declined","skipped","notRun"]);
 const REASONING_PART_LIMIT=64*1024;
+// The longest live reply a running turn keeps (keepLiveReply): its start and its end, as a long reasoning part keeps them.
+const LIVE_REPLY_CHARS=256*1024;
+// A turn a restart cut off keeps the reply its harness had written (liveReply) as a reply item of its own: a turn cut off again while
+// it went on keeps each, in order. The continuation's own reply then goes under the turn's usual id.
+function keepCutReply(turn){
+  const text=String(turn.liveReply||"").trim();delete turn.liveReply;if(!text)return;
+  const items=Array.isArray(turn.items)?turn.items:[],cut=items.filter(item=>String(item?.id||"").startsWith(`assistant-${turn.id}-restart`)).length;
+  turn.items=[...items,{type:"agentMessage",id:`assistant-${turn.id}-restart${cut+1}`,text,phase:null,memoryCitation:null,delivery:null,questions:null}];
+}
 // How much parsed history the store keeps: the 2 threads used last, at most 32 M characters of their stored JSON, each dropped after
 // 50 s to a minute unused (slackMs, see #armCacheTimer).
 const THREAD_CACHE=Object.freeze({entries:2,chars:32*1024*1024,idleMs:60_000,slackMs:10_000});
@@ -206,10 +216,19 @@ export class AgentThreadStore{
       if(!stale)continue;
       changed.push(thread);
       const recoverySafety=activeTurn?interruptedTurnRecoverySafety(activeTurn):{safe:true,uncertainTools:[]};
-      if(activeTurn&&continueAfterRestart&&thread.providerSessionId&&recoverySafety.safe){
+      // The continuations of this turn that started before this restart, kept with the thread across the restarts they count.
+      const continuations=activeTurn&&thread.recovery?.turnId===activeTurn.id?recentContinuations(thread.recovery.continuations,nowMs):[];
+      // What the harness wrote of the turn before Trebell stopped (the relay's live reply) stays in the turn as a reply of its own,
+      // apart from the reply its continuation writes.
+      if(activeTurn)keepCutReply(activeTurn);
+      if(activeTurn&&continueAfterRestart&&thread.providerSessionId&&recoverySafety.safe&&restartLoop(continuations,nowMs)){
+        activeTurn.status="interrupted";activeTurn.completedAt=now;activeTurn.durationMs=turnDurationMs(activeTurn,nowMs);
+        activeTurn.error={message:RESTART_LOOP_MESSAGE};
+        thread.status={type:"systemError"};thread.recovery={pending:false,blocked:true,turnId:activeTurn.id,createdAt:now,reason:"restart_loop",message:RESTART_LOOP_MESSAGE,uncertainTools:[],continuations};
+      }else if(activeTurn&&continueAfterRestart&&thread.providerSessionId&&recoverySafety.safe){
         activeTurn.status="interrupted";activeTurn.completedAt=now;activeTurn.durationMs=turnDurationMs(activeTurn,nowMs);
         activeTurn.error={message:"Trebell restarted while this turn was running. Recovery is queued."};
-        thread.status={type:"idle"};thread.recovery={pending:true,turnId:activeTurn.id,createdAt:now};recoverable.push({threadId:thread.id,turnId:activeTurn.id,runtime:thread.runtime});
+        thread.status={type:"idle"};thread.recovery={pending:true,turnId:activeTurn.id,createdAt:now,continuations};recoverable.push({threadId:thread.id,turnId:activeTurn.id,runtime:thread.runtime});
       }else if(activeTurn&&continueAfterRestart&&thread.providerSessionId&&!recoverySafety.safe){
         activeTurn.status="interrupted";activeTurn.completedAt=now;activeTurn.durationMs=turnDurationMs(activeTurn,nowMs);
         activeTurn.error={message:recoverySafety.message};
@@ -272,9 +291,11 @@ export class AgentThreadStore{
   // inputFiles: the files the message went with ({type,path,name}, agent-relay fileInputs), kept after its text. model (the name the
   // window gave it, modelLabel) and permissionProfile: what the message was sent with, which the reopened thread names over its
   // replies as the live window did.
-  addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,permissionProfile=null}={}){
+  // delivered false: the harness has not taken the message in yet (markDelivered says when it has), so a restart continuation sends it
+  // again as it was rather than asking the harness to go on with a message it never had.
+  addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,permissionProfile=null,delivered=null}={}){
     const current=this.peek(threadId);if(!current)return null;
-    const turn={id,status,startedAt,startedAtMs,...(model?{model:String(model)}:{}),...(modelLabel?{modelLabel:String(modelLabel)}:{}),...(permissionProfile?{permissionProfile:String(permissionProfile)}:{}),completedAt:null,durationMs:null,error:null,items:[
+    const turn={id,status,startedAt,startedAtMs,...(model?{model:String(model)}:{}),...(modelLabel?{modelLabel:String(modelLabel)}:{}),...(permissionProfile?{permissionProfile:String(permissionProfile)}:{}),...(delivered===false?{delivered:false}:{}),completedAt:null,durationMs:null,error:null,items:[
       ...(inputText?[{type:"userMessage",id:`user-${id}`,clientId:null,content:[{type:"text",text:redactSecretText(inputText,{environment:this.env})},...inputFiles]}]:[]),
       ...items,
     ]};
@@ -287,8 +308,20 @@ export class AgentThreadStore{
   restartTurn(threadId,turnId){
     const found=this.#turnOf(threadId,turnId);if(!found)return null;
     const turn={...found.turn,status:"inProgress",completedAt:null,durationMs:null,error:null},thread={...found.thread,status:{type:"active",activeFlags:[]}};
-    if(thread.recovery)thread.recovery={...thread.recovery,pending:false,startedAt:Math.floor(Date.now()/1000)};
+    // Each continuation's start is counted with the thread (reconcileRestart's restart loop).
+    if(thread.recovery)thread.recovery={...thread.recovery,pending:false,startedAt:Math.floor(Date.now()/1000),continuations:[...recentContinuations(thread.recovery.continuations),Date.now()]};
     thread.updatedAt=Math.floor(Date.now()/1000);this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
+  }
+  // The harness took the turn's message in (addTurn's delivered).
+  markDelivered(threadId,turnId){
+    const found=this.#turnOf(threadId,turnId);if(!found||found.turn.delivered!==false)return null;
+    this.#persistTurn(found.thread,{...found.turn,delivered:true},{searchUnchanged:true});return true;
+  }
+  // The reply a running turn has written so far, kept as it streams (liveReply), so a Trebell that stops while the turn runs keeps it:
+  // the next start puts it in the turn (reconcileRestart). Search goes by the turn's items, which this leaves as they are.
+  keepLiveReply(threadId,turnId,text){
+    const found=this.#turnOf(threadId,turnId),reply=String(text||"");if(!found||found.turn.status!=="inProgress"||!reply.trim()||found.turn.liveReply===reply)return null;
+    this.#persistTurn(found.thread,{...found.turn,liveReply:boundDiagnosticText(reply,LIVE_REPLY_CHARS)},{searchUnchanged:true});return true;
   }
   addItem(threadId,turnId,item){
     const found=this.#turnOf(threadId,turnId);if(!found)return null;
@@ -302,6 +335,8 @@ export class AgentThreadStore{
     const found=this.#turnOf(threadId,turnId);if(!found)return null;
     const nowMs=Date.now(),completedAt=Math.floor(nowMs/1000),turn={...found.turn,status,error,completedAt};
     turn.durationMs=turnDurationMs(turn,nowMs);
+    // The turn's end stores its reply (the relay's keepReply): the copy kept while it streamed goes.
+    delete turn.liveReply;
     const thread={...found.thread,status:status==="failed"?{type:"systemError"}:{type:"idle"}};delete thread.recovery;thread.updatedAt=completedAt;this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
   }
   rename(id,name){return this.update(id,{name:String(name||"").trim()||null})}

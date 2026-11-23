@@ -10,6 +10,7 @@ import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { NATIVE_PROMPT_PROVENANCE } from "../src/native-request-metrics.mjs";
 import { openCodeMessageId, openCodeSessionRules } from "../src/opencode-agent-session.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
+import { RESTART_CONTINUATION_PROMPT } from "../src/restart-continuation.mjs";
 import { nativeRuleRefusal,policyRefusalWords,refusalCallIds } from "../src/agent-relay.mjs";
 import { museApprovalToolCall } from "../src/muse-agent-session.mjs";
 import { museItemRow } from "../src/muse-rows.mjs";
@@ -1087,7 +1088,7 @@ test("the relay fences Trebell Native's working context on the OpenAI Responses 
   }
 });
 
-// Restart recovery builds its own "Continue where you left off." prompt with the durable continuity context, so it must
+// Restart recovery builds its own continuation prompt (RESTART_CONTINUATION_PROMPT) with the durable continuity context, so it must
 // pick the same per-runtime envelope as turn/start.
 test("restart recovery continues an ACP harness turn inside the fenced envelope",async()=>{
   const root=await mkdtemp(join(tmpdir(),"trebell-acp-recovery-")),fixture=join(root,"fake-acp.mjs"),recorded=join(root,"prompts.jsonl");
@@ -1109,7 +1110,7 @@ test("restart recovery continues an ACP harness turn inside the fenced envelope"
     assert.ok(prompt[0].text.startsWith("<trebell_context>\n"));
     assert.match(prompt[0].text,/\n\[application context · trebell\.continuity\]\nPersistent Trebell continuity state\n/);
     assert.ok(prompt[0].text.endsWith("\n</trebell_context>\n\nUser request:\n"));
-    assert.deepEqual(prompt[1],{type:"text",text:"Continue where you left off."});
+    assert.deepEqual(prompt[1],{type:"text",text:RESTART_CONTINUATION_PROMPT});
   }finally{
     try{ws.close()}catch{}
     await relay.close();await new Promise(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250});
@@ -1163,7 +1164,7 @@ test("restart recovery fences Trebell Native's working context on the OpenAI Res
     const settled=await completed;
     assert.equal(settled.threadId,thread.id);assert.equal(settled.turn.id,interrupted.id);assert.equal(settled.turn.status,"completed");
     const user=requests[0].findLast(message=>message.role==="user");
-    assertFencedNativeUser(user,"Continue where you left off.","openai recovery");
+    assertFencedNativeUser(user,RESTART_CONTINUATION_PROMPT,"openai recovery");
     assert.match(user.content[0].text,/\n\[application context · trebell\.continuity\]\nPersistent Trebell continuity state\n/);
   }finally{
     try{ws.close()}catch{}
@@ -1254,7 +1255,7 @@ test("restart recovery fences Trebell Native's working context for a provider of
     assert.equal(settled.turn.id,interrupted.id);assert.equal(settled.turn.status,"completed");
     assert.equal(requests[0].provider,"hcnsec");
     const user=requests[0].messages.findLast(message=>message.role==="user");
-    assertFencedNativeUser(user,"Continue where you left off.","restart recovery");
+    assertFencedNativeUser(user,RESTART_CONTINUATION_PROMPT,"restart recovery");
     assert.match(user.content[0].text,/\n\[application context · trebell\.continuity\]\nPersistent Trebell continuity state\n/);
   }finally{
     try{ws.close()}catch{}

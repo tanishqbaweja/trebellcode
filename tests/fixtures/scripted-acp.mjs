@@ -60,7 +60,7 @@ function memoryState(){
   return {settings:()=>({activeEnvironmentId:null}),threadMeta:id=>meta.get(id)||{},updateThreadMeta:(id,patch)=>{const next={...(meta.get(id)||{}),...patch};meta.set(id,next);return next}};
 }
 // rpc asks the relay as the app does; next waits for the first message from the relay that matches. relayOptions go to the relay as
-// they are (its log, its journal).
+// they are (its log, its journal, its state). relay is the relay itself, for a test that closes it as Trebell's quit does.
 export async function acpRelay(t,kind,fx,relayOptions={}){
   const threadStore=new AgentThreadStore({...process.env,TREBELL_HOME:join(fx.root,"home")});
   const server=createServer((_req,res)=>{res.writeHead(404);res.end()}),relay=attachAgentRelay(server,{runtimeManager:scenarioRuntimeManager(kind,fx),threadStore,terminals:{},state:memoryState(),version:"test",...relayOptions});
@@ -77,5 +77,5 @@ export async function acpRelay(t,kind,fx,relayOptions={}){
     const onMessage=raw=>{const message=JSON.parse(String(raw));if(!predicate(message))return;clearTimeout(timer);ws.off("message",onMessage);resolve(message)};
     ws.on("message",onMessage);
   });
-  return {ws,rpc,next,threadStore};
+  return {ws,rpc,next,threadStore,relay};
 }

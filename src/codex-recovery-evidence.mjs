@@ -1,4 +1,5 @@
 import { isToolCallItem } from "./goal-state.mjs";
+import { RESTART_LOOP_MESSAGE, restartLoop } from "./restart-continuation.mjs";
 
 const MAX_UNCERTAIN_ITEMS=100;
 
@@ -25,10 +26,13 @@ export function recordCodexRecoveryItemEvidence(state,message={}){
   state.updateThreadMeta(threadId,{restartRecovery:{...recovery,uncertainTools:next}});return true;
 }
 
-export function staleCodexRecoveryState(recovery,{continueAfterRestart=false,detectedAt=Date.now()}={}){
+// continuations: the starts of the thread's restart continuations kept (gui-server's restartContinuations): a turn whose continuations
+// keep ending in another restart is blocked rather than continued again.
+export function staleCodexRecoveryState(recovery,{continueAfterRestart=false,detectedAt=Date.now(),continuations=[]}={}){
   if(!recovery||recovery.runtime!=="codex"||recovery.status!=="active"||!recovery.turnId)return recovery;
   if(!continueAfterRestart)return {...recovery,status:"interrupted",detectedAt,message:"Codex work was interrupted by a Trebell restart. Send a new message to continue."};
   const uncertainTools=Array.isArray(recovery.uncertainTools)?recovery.uncertainTools:[];
+  if(restartLoop(continuations,detectedAt))return {...recovery,status:"blocked",blocked:true,reason:"restart_loop",detectedAt,message:RESTART_LOOP_MESSAGE,uncertainTools};
   if(uncertainTools.length)return {...recovery,status:"blocked",blocked:true,reason:"uncertain_tool_action",detectedAt,message:"Automatic Codex restart continuation was blocked because a tool or action was still unresolved when Trebell stopped. Inspect its real-world state before repeating it.",uncertainTools};
   return {...recovery,status:"pending",blocked:false,detectedAt,uncertainTools:[]};
 }

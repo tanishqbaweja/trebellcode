@@ -59,6 +59,7 @@ import { APPROVAL_CUT_OFF, APPROVAL_SESSION_CLOSED, APPROVAL_STOPPED, approvalHa
 import { compareSectionOrder, sectionMovePlacement, sectionRanks, threadSectionId, withSectionPlace } from "./thread-section-order.mjs";
 import { trebellHome } from "./paths.mjs";
 import { userResponseTimeout } from "./user-response-timeout.mjs";
+import { RESTART_CONTINUATION_PROMPT } from "./restart-continuation.mjs";
 import { dirname, join } from "node:path";
 
 const IMAGE_MIME={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp",".bmp":"image/bmp"};
@@ -93,6 +94,8 @@ function textOfInput(input=[]){return input.filter(item=>item?.type==="text").ma
 // input: a thread opened again names them under the message, as its bubble did when it was sent. Only text reaches the model from
 // a stored message (native-agent-session itemText), so what the model reads of a thread is as before.
 const FILE_INPUTS=new Set(["localImage","localAudio","mention"]);
+// The updates of a harness at work on a turn (its reply, its thinking, its tool calls, its plan), unlike those about its session.
+const TURN_WORK_UPDATES=new Set(["agent_message_chunk","agent_thought_chunk","tool_call","tool_call_update","plan"]);
 function fileInputs(input=[]){return (Array.isArray(input)?input:[]).filter(item=>FILE_INPUTS.has(item?.type)&&item.path).map(item=>({type:item.type,...(item.name?{name:String(item.name)}:{}),path:String(item.path)}))}
 // A new thread is listed by its first message until it is renamed (the message's text, else its first image), as Codex lists
 // its own threads.
@@ -887,7 +890,7 @@ export function nativeRateLimitWaitMessage(data={},providerId=null){
 }
 
 // claudeSdk: the Claude Agent SDK the relay's Claude Code sessions drive, when not the installed one (tests pass a scripted one).
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000}={}){
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000}={}){
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -1645,6 +1648,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // The prompt options that tell when the prompt carrying a waiting handoff reached the harness.
   function handoffDelivery(threadId,turnId,pending){return pending?{onDelivered:()=>deliverHistoryHandoff(threadId,turnId,pending.history)}:{}}
+  // A prompt's onDelivered: the history handoff's (handoffDelivery), and delivered, the turn's own (awaitDelivery), when it has one.
+  function deliveryOptions(handoff,delivered){
+    if(typeof delivered!=="function")return handoff;
+    const told=handoff?.onDelivered;return {...handoff,onDelivered:()=>{delivered();told?.()}};
+  }
   // The row a turn keeps when its prompt handed a thread's earlier messages to a fresh session, live and after a reload: what
   // happened, in Trebell's words. It is not a failure.
   function sessionHandoffItem(turnId,handoff,history){
@@ -1664,7 +1672,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // session starts a fresh conversation and the turn goes there once more, with the earlier messages handed over and whatever was
   // steered into the turn meanwhile after its own message (the error's steered). The thread keeps each user message once, and the
   // second send never sends again.
-  function claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId=null}){
+  function claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId=null,delivered=null}){
     if(!(session instanceof ClaudeAgentSession))return null;
     return async error=>{
       const previousSessionId=error?.sessionId||session.sessionId||thread.providerSessionId||"",started=await session.startFresh(),sessionId=started.session.sessionId;
@@ -1673,7 +1681,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       beginHistoryHandoff(thread,{previousSessionId,sessionId,reason:error?.message});
       const pending=pendingHistoryHandoff(thread.id,turn.id,{excludeTurnId});
       const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{home:documentHome});
-      return session.prompt([...prompt,...(Array.isArray(error?.steered)?error.steered:[]).flat()],{...promptOptions,messageId:randomUUID(),...handoffDelivery(thread.id,turn.id,pending)});
+      return session.prompt([...prompt,...(Array.isArray(error?.steered)?error.steered:[]).flat()],{...promptOptions,messageId:randomUUID(),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)});
     };
   }
 
@@ -1728,6 +1736,33 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("item/notSent",{threadId:thread.id,turnId:turn.id,itemId,notSent});
     }
   }
+  // The reply a running turn has written so far goes into its stored turn as it streams, at most every liveReplySaveMs (the thread
+  // store's keepLiveReply): it lived only here until the turn ended, so a Trebell that stopped meanwhile lost it. The next start keeps
+  // it in the turn (reconcileRestart), and the turn's own end stores its reply in its place.
+  const liveReplySaves=new Map();
+  function saveLiveReply(threadId,turnId,session){
+    let save=liveReplySaves.get(threadId);
+    if(save?.turnId!==turnId){endLiveReply(threadId);save={turnId,session,timer:null};liveReplySaves.set(threadId,save)}
+    save.session=session;if(save.timer)return;
+    save.timer=setTimeout(()=>{
+      save.timer=null;if(liveReplySaves.get(threadId)!==save)return;
+      try{threadStore.keepLiveReply(threadId,turnId,save.session?.__assistant)}catch(error){log("Could not keep a turn's reply so far: "+(error?.message||String(error)))}
+    },liveReplySaveMs);
+    save.timer.unref?.();
+  }
+  function endLiveReply(threadId,turnId=null){
+    const save=liveReplySaves.get(threadId);if(!save||(turnId&&save.turnId!==turnId))return;
+    clearTimeout(save.timer);liveReplySaves.delete(threadId);
+  }
+  // The turns whose message the harness has not taken in yet, by thread (the thread store's delivered): a restart continuation sends
+  // such a message again as it was. The harness's own word that it has it (a prompt's onDelivered) or its first work on the turn says
+  // it took it.
+  const undelivered=new Map();
+  function awaitDelivery(threadId,turnId){undelivered.set(String(threadId),turnId);return ()=>markDelivered(threadId,turnId)}
+  function markDelivered(threadId,turnId){
+    const id=String(threadId);if(undelivered.get(id)!==turnId)return;undelivered.delete(id);
+    try{threadStore.markDelivered(id,turnId)}catch(error){log("Could not note a delivered message: "+(error?.message||String(error)))}
+  }
   // resend: what sends the turn once more when the harness turned out not to have the conversation (claudeLostSessionResend);
   // that second send settles without one. generation: the relay's sessions the turn began in (a close or reset ends them).
   function settlePrompt({thread,turn,session,promptPromise,model=null,context=null,resend=null,generation=sessionGeneration}){
@@ -1744,7 +1779,19 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     };
     // The turn's reply, stored with it and sent to the open window as it ended.
     const keepReply=text=>{const assistant=String(text||"").trim();if(assistant){const item={type:"agentMessage",id:`assistant-${turn.id}`,text:assistant,phase:null,memoryCitation:null,delivery:null,questions:null};threadStore.addItem(thread.id,turn.id,item);emit("item/completed",{threadId:thread.id,turnId:turn.id,item,completedAtMs:Date.now()})}};
+    // A turn that Trebell's quit cut off (the relay closing its session while the turn ran) stays in progress with its reply so far
+    // when restart continuation is on, as a crash leaves it, so the next start continues it (the thread store's reconcileRestart).
+    // Ending it as its closed session ended it, stopped or failed, left continuation to follow a crash alone. A turn the person
+    // stopped, and one that ended by itself as Trebell quit, end as they did.
+    const leftForRestart=cut=>{
+      if(!closing||!cut||stoppedTurns.get(session)===turn.id||!state?.settings?.().continueThreadsAfterRestart)return false;
+      const stored=lastTurnOf(thread.id);if(stored?.id!==turn.id||stored.status!=="inProgress")return false;
+      endLiveReply(thread.id,turn.id);threadStore.keepLiveReply(thread.id,turn.id,session.__assistant);
+      return true;
+    };
     const settlement=promptPromise.then(result=>{
+      if(leftForRestart(result?.stopReason==="cancelled"))return;
+      endLiveReply(thread.id,turn.id);
       settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);
       endReasoning(thread.id,turn.id);persistUsage(result);persistModelTurns(result?.raw?.modelTurns);
       const providerMessageId=result?.providerMessageId||result?.userMessageId||null;
@@ -1757,7 +1804,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("turn/completed",{threadId:thread.id,turn:completed});emit("thread/status/changed",{threadId:thread.id,status:threadMetadata(thread.id)?.status||{type:"idle"}});
       if(status==="completed"&&thread.runtime==="native")queueMicrotask(()=>void autoStartNextNativeQueue(thread.id,context));
     }).catch(error=>{
+      if(leftForRestart(true))return;
       if(resend&&isHarnessSessionLost(error))return settlePrompt({thread,turn,session,promptPromise:resend(error),model,context,generation});
+      endLiveReply(thread.id,turn.id);
       settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);
       endReasoning(thread.id,turn.id);
       if(error?.code==="CLAUDE_REWIND_REJECTED"){
@@ -1798,7 +1847,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       endFailureWait(threadId);failureWaits.set(threadId,wait);
       void harnessFailureMessage(harness,error).then(message=>wait.end(message),()=>wait.end());
       return ended;
-    }).finally(()=>{clearLiveToolOutput(thread.id);recoveryInFlight.delete(thread.id);if(sessions.get(thread.id)===session)sessionUsed.set(session,Date.now())});
+    }).finally(()=>{clearLiveToolOutput(thread.id);recoveryInFlight.delete(thread.id);if(undelivered.get(String(thread.id))===turn.id)undelivered.delete(String(thread.id));if(sessions.get(thread.id)===session)sessionUsed.set(session,Date.now())});
     promptSettlements.add(settlement);
     void settlement.finally(()=>promptSettlements.delete(settlement)).catch(error=>log(error?.stack||String(error)));
     return settlement;
@@ -1834,13 +1883,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(!turn)throw new Error("Interrupted turn was not found");
         if(session instanceof NativeAgentSession)session.__liveTurnId=turn.id;
         session.__assistant="";session.__usage=null;emit("turn/started",{threadId:thread.id,turn});emit("thread/status/changed",{threadId:thread.id,status:{type:"active",activeFlags:[]}});
-        // A conversation the harness lost goes on in a fresh session that is handed the interrupted turn's message too, since
-        // the prompt only says to continue.
-        const continueText="Continue where you left off.",input=[{type:"text",text:continueText}];
-        const durable=await withDurableContext(thread.id,{},continueText),pending=pendingHistoryHandoff(thread.id,turn.id);
-        const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context});
-        const promptOptions={messageId:randomUUID(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...handoffDelivery(thread.id,turn.id,pending)};
-        settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions})});
+        // A message the harness never took in (the turn's delivered) is sent again as it was: asked to continue, the harness would go
+        // on from the message before it. Any other turn is continued with words that say it was cut off part way
+        // (RESTART_CONTINUATION_PROMPT). A conversation the harness lost goes on in a fresh session that is handed the interrupted
+        // turn's message too, unless that message is the request.
+        const unsent=turn.delivered===false?turn.items?.find(item=>item?.type==="userMessage"&&Array.isArray(item.content)&&item.content.length):null;
+        const input=unsent?unsent.content.map(part=>({...part})):[{type:"text",text:RESTART_CONTINUATION_PROMPT}];
+        const durable=await withDurableContext(thread.id,{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,unsent?{excludeTurnId:turn.id}:{});
+        const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{remote:threadRunsRemote(thread),home:documentHome});
+        const delivered=unsent?awaitDelivery(thread.id,turn.id):null;
+        const promptOptions={messageId:randomUUID(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
+        settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:unsent?turn.id:null,delivered})});
       }catch(error){
         // The open window says what the turn stores, so the error reads the same live and after a reload.
         const message=`Could not continue after restart: ${error.message}`;
@@ -1909,6 +1962,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // A harness that names its own turn (params.turnKey, Muse Code's) keeps a tool row of a turn that ended in that turn (harnessTurnId).
     const keyedTurn=params?.turnKey&&lastTurn.id?harnessTurnId(threadId,String(params.turnKey),lastTurn.id):null;
     const turnId=keyedTurn&&(type==="tool_call"||type==="tool_call_update")?keyedTurn:lastTurn.id||null;
+    // The harness at work on the turn has its message.
+    if(turnId&&lastTurn.status==="inProgress"&&TURN_WORK_UPDATES.has(type))markDelivered(threadId,turnId);
     if(type==="tool_call"||type==="tool_call_update"){endReasoning(threadId);if(!SETTLED_TOOL_KINDS.has(update.kind)){const live=sessions.get(threadId);if(live)keepSession(live)}}
     if(type==="agent_message_chunk"){
       const session=sessions.get(threadId),text=agentTextAfterToolCall(session,update.content?.type==="text"?update.content.text||"":"");
@@ -1922,6 +1977,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(text&&turnId)emit("item/agentMessage/delta",{threadId,turnId,delta:text});
       }
       if(session)session.__assistant=(session.__assistant||"")+text;
+      if(session&&text&&turnId&&lastTurn.status==="inProgress")saveLiveReply(threadId,turnId,session);
     }else if(type==="agent_thought_chunk"){
       const text=update.content?.type==="text"?String(update.content.text||""):"";
       if(text&&turnId&&lastTurn.status==="inProgress")appendReasoning(threadId,turnId,text,update.messageId?String(update.messageId):null);
@@ -2563,7 +2619,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(session instanceof MuseAgentSession&&session.takeOverWake())await wakeSettlements.get(session)?.catch(()=>{});
       // The turn keeps the model and the mode the window sent it with (none for one Trebell starts itself, a queued follow-up), which
       // the thread opened again names over its replies, as the window that sent it did.
-      const turn=threadStore.addTurn(thread.id,{inputText:textOfInput(params.input),inputFiles:fileInputs(params.input),status:"inProgress",model:typeof params.model==="string"?params.model:null,modelLabel:typeof params.modelLabel==="string"?params.modelLabel.slice(0,120):null,permissionProfile:permissionPatch.permissionProfile||null});session.__assistant="";
+      // Until the harness takes the message in, the turn says so (delivered), for a restart continuation to send it again. Trebell
+      // Native's conversation is the thread itself, which holds the message from here.
+      const native=session instanceof NativeAgentSession;
+      const turn=threadStore.addTurn(thread.id,{inputText:textOfInput(params.input),inputFiles:fileInputs(params.input),status:"inProgress",model:typeof params.model==="string"?params.model:null,modelLabel:typeof params.modelLabel==="string"?params.modelLabel.slice(0,120):null,permissionProfile:permissionPatch.permissionProfile||null,...(native?{}:{delivered:false})});session.__assistant="";
+      const delivered=native?null:awaitDelivery(thread.id,turn.id);
       if(session instanceof NativeAgentSession)session.__liveTurnId=turn.id;
       // The stored message is the redacted one: a secret pasted into the first message never reaches the thread list.
       // The window takes it at once (thread/preview/updated), so the thread's header and its sidebar row read it while its first turn
@@ -2583,13 +2643,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{parts:messageParts});
       const selectedAgent=Object.prototype.hasOwnProperty.call(params,"agent")?(params.agent||null):(thread.agent||null);
       if(selectedAgent!==thread.agent)threadStore.update(thread.id,{agent:selectedAgent});
-      const promptOptions={messageId:randomUUID(),agent:selectedAgent,...handoffDelivery(thread.id,turn.id,pending)};
+      const promptOptions={messageId:randomUUID(),agent:selectedAgent,...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
       if(session instanceof NativeAgentSession&&Array.isArray(params.toolAllowlist)&&params.toolAllowlist.length)promptOptions.toolAllowlist=params.toolAllowlist.map(item=>String(item||"").trim()).filter(Boolean).slice(0,100);
       // The shared per-message ceilings, lowered by what an active goal has left (native-configuration.mjs).
       if(session instanceof NativeAgentSession)Object.assign(promptOptions,nativePromptBudgets(turnGoal));
       // A thread deleted meanwhile has no turn left to end.
       if(send?.stopped){if(!threadStore.get(thread.id))throw stoppedBeforeTurn();return {turn:endStoppedTurn(thread.id,turn.id)}}
-      settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:params.model||thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:turn.id})});
+      settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:params.model||thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:turn.id,delivered})});
       return {turn};
     }
     if(method==="turn/interrupt"){
