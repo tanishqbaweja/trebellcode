@@ -4984,29 +4984,14 @@ export default function App(){
   }
   // The modal that asks has loaded its module, which verifies (B11), so this import is already there.
   async function verifyMcpUser(request){return (await loadMcpElicitationModal()).verifyMcpUser({agentRuntime,rpc,workspaceEnvironmentId},request)}
-  // The name goes to the transport there is once the dialog closes; with none (the harness went away meanwhile) the rename names the
-  // harness, as the title's tooltip does. It names the thread it was asked for, even when another view is open by then.
-  async function renameThread(){if(!rpc||!activeThread)return;const name=await askText("Rename thread",titleOf(activeThread));if(!name?.trim())return;const client=rpcRef.current;if(!client?.isConnected())throw new Error(agentRuntimeLabel+" is not connected.");await client.request("thread/name/set",{threadId:activeThread.id,name:name.trim()});setActiveThread(prev=>prev?.id===activeThread.id?{...prev,name:name.trim()}:prev);setThreads(prev=>prev.map(t=>t.id===activeThread.id?{...t,name:name.trim()}:t))}
-  async function shareThread(){const text=messages.filter(m=>m.role==="user"||m.role==="assistant").map(m=>(m.role==="user"?"You":"Trebell Code")+": "+m.text).join("\n\n");if(text&&!await writeClipboardText(text))throw new Error("Could not copy conversation.")}
+  // Rename and Share from the header run in turn-support.js (renameThread, shareThread), as the person's other actions around a turn do.
+  function renameThread(){return whenLoaded("rename",turnSupport,loadTurnSupport,support=>support.renameThread({...turnDeps(),askText,setActiveThread,titleOf}))}
+  function shareThread(){return whenLoaded("share",turnSupport,loadTurnSupport,support=>support.shareThread(messages))}
   // A review on its way (the first click of a double click, or Enter pressed twice) is the one a second press waits for, as an
   // action's run is: the second starts nothing.
   const reviewStartsRef=useRef(new Set());
-  async function startReview(){
-    if(!rpc||!activeThread?.id)throw new Error("Start or open a thread before reviewing.");
-    // A review is a turn, and no turn starts while a thread opens (sends wait the same way) or while another one runs.
-    if(openingThreadRef.current)throw new Error("Wait for the thread to finish opening before reviewing.");
-    if(running)throw new Error("Wait for the running turn to finish before reviewing.");
-    const threadId=activeThread.id,starting=reviewStartsRef.current;if(starting.has(threadId))return;
-    let result;try{starting.add(threadId);result=await rpc.request("review/start",{threadId,target:{type:"uncommittedChanges"}})}finally{starting.delete(threadId)}
-    // A review runs only as the turn the harness started for it: an answer without one started nothing. Its step comes into view
-    // as a sent message does, in the thread it was started for: another thread or a new task shown by then is left as it is (as
-    // turn-support.js adoptAutomaticTurn leaves it), and the review's thread shows its running turn when it is opened again.
-    if(!result?.turn?.id)throw new Error(agentRuntimeLabel+" did not start a review.");
-    if(activeThreadRef.current?.id!==threadId)return result;
-    followConversationEnd();setRunning(true);setActiveTurnId(result.turn.id);
-    setEvents(prev=>[...prev,{id:"review-"+Date.now(),kind:"tool",title:"Reviewing uncommitted changes",status:"running",raw:result}]);
-    return result;
-  }
+  // Review from the header runs in turn-support.js (startReview), as the person's other actions around a turn do.
+  function startReview(){return whenLoaded("review",turnSupport,loadTurnSupport,support=>support.startReview({...turnDeps(),openingThreadRef,reviewStartsRef}))}
   // An action that runs already is not started again: its terminal is shown (the server answers the same for a run it knows of). A
   // run on its way (the first click of a double click, or the key pressed twice) is the one a second press waits for. starting holds
   // the presses counted at the last press that asked for the run on its way: its answer asks for the terminal's keyboard as of them,

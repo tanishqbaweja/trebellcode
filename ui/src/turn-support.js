@@ -6,6 +6,7 @@
 // a desktop SnapShot attached. Nothing on the first screen or in opening and reading a thread needs it, so App loads this module at
 // idle after the first paint (B11). Each function takes what it reads of App's render as deps, as App's own functions read it.
 import { api } from "./api.js";
+import { writeClipboardText } from "./clipboard.js";
 import { codexGoalLine, codexGoalsMissing } from "./codex-turn-options.js";
 import { parseCodexGoalCommand } from "./codex-goal-command.js";
 import { repositoryFocusPaths } from "./context-focus.js";
@@ -743,6 +744,39 @@ export async function sendQueuedNow(deps,item){
 }
 // Edit from here: asked once, then the conversation (and, in a worktree of its own, the files) goes back to the message, which comes
 // back to the composer to edit (edit-from-here.js, loaded once the person has said yes).
+// The header's Rename: the name goes to the transport there is once the dialog closes; with none (the harness went away meanwhile) the
+// rename names the harness, as the title's tooltip does. It names the thread it was asked for, even when another view is open by then.
+export async function renameThread({rpc,rpcRef,activeThread,askText,agentRuntimeLabel,setActiveThread,setThreads,titleOf}){
+  if(!rpc||!activeThread)return;
+  const name=await askText("Rename thread",titleOf(activeThread));if(!name?.trim())return;
+  const client=rpcRef.current;if(!client?.isConnected())throw new Error(agentRuntimeLabel+" is not connected.");
+  await client.request("thread/name/set",{threadId:activeThread.id,name:name.trim()});
+  setActiveThread(prev=>prev?.id===activeThread.id?{...prev,name:name.trim()}:prev);setThreads(prev=>prev.map(t=>t.id===activeThread.id?{...t,name:name.trim()}:t));
+}
+// The header's Share: the conversation's messages, as text, on the clipboard.
+export async function shareThread(messages){
+  const text=messages.filter(m=>m.role==="user"||m.role==="assistant").map(m=>(m.role==="user"?"You":"Trebell Code")+": "+m.text).join("\n\n");
+  if(text&&!await writeClipboardText(text))throw new Error("Could not copy conversation.");
+}
+// A review of the uncommitted changes, from the header, which runs as a turn of the harness: none starts while a thread opens or a turn
+// runs, and a review on its way in the thread (reviewStartsRef: the first click of a double click, or Enter pressed twice) is the one a
+// second press waits for, as an action's run is, so the second starts nothing.
+export async function startReview({rpc,activeThread,activeThreadRef,openingThreadRef,reviewStartsRef,running,agentRuntimeLabel,followConversationEnd,setRunning,setActiveTurnId,setEvents}){
+  if(!rpc||!activeThread?.id)throw new Error("Start or open a thread before reviewing.");
+  // A review is a turn, and no turn starts while a thread opens (sends wait the same way) or while another one runs.
+  if(openingThreadRef.current)throw new Error("Wait for the thread to finish opening before reviewing.");
+  if(running)throw new Error("Wait for the running turn to finish before reviewing.");
+  const threadId=activeThread.id,starting=reviewStartsRef.current;if(starting.has(threadId))return;
+  let result;try{starting.add(threadId);result=await rpc.request("review/start",{threadId,target:{type:"uncommittedChanges"}})}finally{starting.delete(threadId)}
+  // A review runs only as the turn the harness started for it: an answer without one started nothing. Its step comes into view
+  // as a sent message does, in the thread it was started for: another thread or a new task shown by then is left as it is (as
+  // adoptAutomaticTurn leaves it), and the review's thread shows its running turn when it is opened again.
+  if(!result?.turn?.id)throw new Error(agentRuntimeLabel+" did not start a review.");
+  if(activeThreadRef.current?.id!==threadId)return result;
+  followConversationEnd();setRunning(true);setActiveTurnId(result.turn.id);
+  setEvents(prev=>[...prev,{id:"review-"+Date.now(),kind:"tool",title:"Reviewing uncommitted changes",status:"running",raw:result}]);
+  return result;
+}
 export async function editFromHere(deps,message){
   const {activeThread,activeThreadRef,askConfirm,currentProject,editFromHereAskingRef,focusComposerAt,projectPath,reloadActiveThread,rpc,rpcRef,running,runtimeCapabilities,setAttachments,setPrompt,showActionError,turnRunsNow}=deps;
   if(!runtimeCapabilities.rewind||!rpc||!activeThread?.id||!message.turnId)return;
