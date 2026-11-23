@@ -62,6 +62,25 @@ test("terminal manager can await a dedicated command PTY",{timeout:20000},async(
   }finally{await terminals.shutdown();}
 });
 
+// node-pty on Windows reports a terminal's exit only once the console's output has stayed idle for a second after its program exited;
+// the worker gives each terminal a tenth of a second instead (windows-pty-exit.mjs), so a finished command, as a project action or a
+// worktree's setup, is known to have ended well within that second of its last output. Elsewhere the exit comes with the program's.
+test("a command terminal's exit is reported well within a second of its last output",{timeout:20000},async()=>{
+  const terminals=new TerminalManager({persist:false}),heard=[],listener=id=>heard.push({id,at:performance.now()});
+  terminals.on("output",listener);
+  try{
+    const marker="trebell-exit-"+Date.now();
+    const shell=process.platform==="win32"?(process.env.COMSPEC||"cmd.exe"):(process.env.SHELL||"/bin/bash");
+    const args=process.platform==="win32"?["/d","/s","/c",`echo ${marker} & exit /b 0`]:["-lc",`printf '${marker}\\n'; exit 0`];
+    const session=await terminals.create({cwd:process.cwd(),shell,args,name:"Exit test"});
+    const completion=await terminals.waitForExit(session.id,{timeoutMs:10000}),exitedAt=performance.now();
+    assert.equal(completion.exitCode,0);
+    const last=heard.filter(item=>item.id===session.id).at(-1);
+    assert.ok(last,"its output was heard");
+    assert.ok(exitedAt-last.at<900,`its exit was reported ${Math.round(exitedAt-last.at)} ms after its last output`);
+  }finally{terminals.off("output",listener);await terminals.shutdown();}
+});
+
 test("exact terminal environments do not re-inherit secrets from the terminal worker",{timeout:20000},async()=>{
   const secret="terminal-worker-secret-"+Date.now(),env={...process.env,TERMINAL_PRIVATE_SECRET:secret};
   const terminals=new TerminalManager({env,persist:false});
