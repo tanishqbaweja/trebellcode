@@ -1836,7 +1836,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A provider that refused a Native turn is said in plain words with its reason, never its raw body (plainProviderFailure). One it
       // reported inside its stream has no HTTP status, so its type (code) says what happened, and the thread's provider is named.
       const streamed=session instanceof NativeAgentSession&&error&&!Number(error.status)?{provider:MODEL_PROVIDERS[threadMetadata(thread.id)?.providerMeta?.modelProvider||state?.settings?.().modelProvider]?.name||null,code:error.code,serverFailure:error.serverFailure}:null;
-      const fail=said=>{const message=plainProviderFailure(said,said===error?.message?streamed:null),completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message}});emit("error",{threadId:thread.id,turnId:turn.id,message});emit("turn/completed",{threadId:thread.id,turn:completed})};
+      // A turn a usage limit ended says so (usageLimit), kept with it and sent with its error, so the window holds the follow-ups queued
+      // behind it instead of sending each into the same limit.
+      const limit=error?.usageLimit===true?{usageLimit:true}:{};
+      const fail=said=>{const message=plainProviderFailure(said,said===error?.message?streamed:null),completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message,...limit}});emit("error",{threadId:thread.id,turnId:turn.id,message,...limit});emit("turn/completed",{threadId:thread.id,turn:completed})};
       // A turn its harness failed asks the harness again before it ends (harnessFailureMessage); one the person stopped did not fail.
       const harness=sessionHarnesses.get(session);
       if(stoppedTurns.get(session)===turn.id||!failedWhereItRuns(harness,error,generation,session))return fail(error.message);

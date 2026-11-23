@@ -1206,7 +1206,8 @@ export class ClaudeAgentSession{
       // A process that failed to authenticate keeps its stale credentials: the next prompt starts a fresh one. The kept capability probe
       // goes too, which would show the account and its plan usage for up to five minutes more.
       if(turn.authFailure){if(live)void this.#closeLive(live);this.capabilities?.drop?.(this.#probeInput(null))}
-      return turn.reject(Object.assign(new Error(failure),{raw,...failedIds}));
+      // A usage limit the evidence agrees with says so (usageLimit), as the other harnesses' do.
+      return turn.reject(Object.assign(new Error(failure),{raw,...failedIds,...(limitReached?{usageLimit:true}:{})}));
     }
     // Claude Code repeats a notice that ended the prompt (a hook dropped it) as the result's text, which is no answer.
     if(!turn.emittedText&&result.result&&!turn.notices.has(noticeKey(result.result)))this.#emitText(turn,String(result.result),null);

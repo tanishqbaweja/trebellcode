@@ -434,6 +434,12 @@ function knownModelProvider(providerId){
 
 // The Codex requests that start a turn in their thread: a restore of the thread's files waits for none of them, and refuses while one
 // is on its way.
+// Whether a Codex turn's error is a usage or rate limit, as the window's codexErrorNotice reads it: the variant Codex names it by
+// (usageLimitExceeded, rateLimitExceeded), or retries that ran out on HTTP 429.
+function codexUsageLimitError(error){
+  const info=error?.codexErrorInfo,variant=typeof info==="string"?info:info&&typeof info==="object"?Object.keys(info)[0]:null;
+  return variant==="usageLimitExceeded"||variant==="rateLimitExceeded"||info?.responseTooManyFailedAttempts?.httpStatusCode===429;
+}
 const CODEX_TURN_START_METHODS=new Set(["turn/start","review/start","thread/compact/start","thread/queue/start"]);
 // Requests the server answers by starting the thread's next turn itself (its own turn/start to Codex): verification's next step and
 // its repair. Edit from here counts them as turn starts.
@@ -3752,6 +3758,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const params=message.params||{},threadId=params.threadId?String(params.threadId):"";
       if(message.method==="thread/started"&&params.thread){const listed=codexListedThread(params.thread);return listed===params.thread?message:{...message,params:{...params,thread:listed}}}
       if(!threadId)return message;
+      // A turn a usage limit ended says so (usageLimit), as the agent relay's turns do, so the window holds the follow-ups queued
+      // behind it instead of sending each into the same limit.
+      if(message.method==="turn/completed"){const ended=params.turn;if(ended?.status==="failed"&&codexUsageLimitError(ended.error))message={...message,params:{...params,turn:{...ended,error:{...ended.error,usageLimit:true}}}}}
       // A goal Trebell is writing reaches the windows as it ends up (setCodexGoal), not through the steps Codex says it took.
       if((message.method==="thread/goal/updated"||message.method==="thread/goal/cleared")&&codexGoalWrites.has(threadId))return false;
       if(message.method==="thread/goal/updated"&&params.goal)return {...message,params:{...params,goal:mirrorCodexGoal(threadId,params.goal)}};

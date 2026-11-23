@@ -1363,15 +1363,16 @@ export default function App(){
   // in), landed (its history shows)}. Until it lands the sidebar and the header name it; openingCover turns on once it has taken
   // longer than OPENING_COVER_DELAY_MS.
   const [running,setRunning]=useState(false); const [submitting,setSubmitting]=useState(false); const [opening,setOpening]=useState(null); const [openingCover,setOpeningCover]=useState(false); const [queued,setQueued]=useState([]); const [queueMode,setQueueMode]=useState("unknown"); const [queuedEditId,setQueuedEditId]=useState(null);
-  // The threads whose local queue a Stop holds (stop()): nothing in it starts by itself, and its follow-ups say so, until the thread
-  // runs a turn again (startTurn) or the Stop fails. The hold is saved with the thread's queue (trebellQueueHeld), so the thread opened
-  // after a reload or a restart reads it held too (openThreadInternal, saved: it comes from there); a thread whose hold this window has
-  // set or ended (holdKnownRef) keeps this window's. localQueueStartRef: the follow-ups of Trebell's queue on their way in this window,
-  // from the queue or Send now, until what became of each is written.
-  const localQueueStartRef=useRef(new Set());const [heldQueues,setHeldQueues]=useState(()=>new Set()),heldQueuesRef=useRef(heldQueues),holdKnownRef=useRef(new Set());
+  // The threads whose local queue a Stop holds (stop(), held true), or a turn that ended on a usage limit ("limit"), which each queued
+  // follow-up would run into too: nothing in it starts by itself, and its follow-ups say why, until the thread runs a turn again
+  // (startTurn) or the Stop fails. The hold is saved with the thread's queue (trebellQueueHeld), so the thread opened after a reload or
+  // a restart reads it held too (openThreadInternal, saved: it comes from there); a thread whose hold this window has set or ended
+  // (holdKnownRef) keeps this window's. localQueueStartRef: the follow-ups of Trebell's queue on their way in this window, from the
+  // queue or Send now, until what became of each is written.
+  const localQueueStartRef=useRef(new Set());const [heldQueues,setHeldQueues]=useState(()=>new Map()),heldQueuesRef=useRef(heldQueues),holdKnownRef=useRef(new Set());
   const holdQueue=(threadId,held,{saved=false}={})=>{
-    const id=String(threadId);holdKnownRef.current.add(id);if(heldQueuesRef.current.has(id)===held)return;
-    const next=new Set(heldQueuesRef.current);if(held)next.add(id);else next.delete(id);heldQueuesRef.current=next;setHeldQueues(next);
+    const id=String(threadId);holdKnownRef.current.add(id);if((heldQueuesRef.current.get(id)||false)===held)return;
+    const next=new Map(heldQueuesRef.current);if(held)next.set(id,held);else next.delete(id);heldQueuesRef.current=next;setHeldQueues(next);
     if(threadId&&!saved)api("/api/thread-meta",{method:"POST",body:{threadId:id,patch:{trebellQueueHeld:held}}}).catch(error=>showActionError(error,"Could not save the hold on the queued follow-ups"));
   };
   // The composer's draft set aside while a queued follow-up is edited there (editQueued): it comes back once the edit ends.
@@ -3062,7 +3063,7 @@ export default function App(){
         projectOpen:Boolean(projectPath&&!projectlessMode),
         threadOpen:Boolean(activeThread?.id),
         running:Boolean(running),
-        // Follow-ups a Stop holds (heldQueues) go as the oldest is sent now, as while a turn runs.
+        // Follow-ups a Stop or a usage limit holds (heldQueues) go as the oldest is sent now, as while a turn runs.
         queueHeld:Boolean(queued.length&&heldQueues.has(String(activeThread?.id||null))),
         // The app's own text questions and confirmations (askText, askConfirm) are <dialog>s outside React's state: one open covers
         // the app too, so Ctrl+N does not open New task behind a rename that then lands there.
@@ -3159,10 +3160,11 @@ export default function App(){
     setAttachments(current=>restoreQueuedDraft({attachments:current,queued:aside,maxAttachments:MAX_COMPOSER_ATTACHMENTS}).attachments);
     setContextChips(current=>restoreQueuedDraft({contextChips:current,queued:aside,maxAttachments:MAX_COMPOSER_ATTACHMENTS}).contextChips);
   },[queuedEditId,queueEditDraft,queued]);
-  // A follow-up being edited holds the local queue, so it goes as saved, and so does a Stop (heldQueues), unless it fails. One goes at
-  // a time: none starts while one of the queue is on its way (localQueueStartRef), whatever the queue's order meanwhile. One marked on
-  // its way that no send of this window has (a copy of the queue from before its send ended) may have gone already: it waits for the
-  // person, marked to retry as one a reload left (hydratePersistedQueue), and is never started a second time by itself. A message
+  // A follow-up being edited holds the local queue, so it goes as saved, and so do a Stop, unless it fails, and a usage limit
+  // (heldQueues). One goes at a time: none starts while one of the queue is on its way (localQueueStartRef), whatever the queue's
+  // order meanwhile. One marked on its way that no send of this window has (a copy of the queue from before its send ended) may have
+  // gone already: it waits for the person, marked to retry as one a reload left (hydratePersistedQueue), and is never started a second
+  // time by itself. A message
   // another window holds for its automatic compaction (heldElsewhere) is on its way there, and nothing of this queue starts here
   // meanwhile: this window reads the thread's queue again now, as each of its turns starts or ends, and at the end of the hold it read
   // last, which that window renews while it lives. The message leaves this window's queue once it has left the thread's (before its
@@ -3397,6 +3399,7 @@ export default function App(){
       const codexFailure=agentRuntime==="codex"?codexTurnFailure(p.turn):null,codexGoalContinues=agentRuntime==="codex"&&isCurrent&&goal?.status==="active";
       // A retry the turn was still on when it ended: a turn that completed got its request through, any other one stopped retrying.
       settleRetry(threadId,completedTurnId,outcomeStatus==="completed"||!outcomeStatus?"recovered":"stopped",isCurrent);
+      if(threadId&&p.turn?.error?.usageLimit)holdQueue(threadId,"limit");
       if(isCurrent){
         // own: the live card shows this turn, and no send has cleared it since for another turn (liveSendRef): a stopped turn whose end
         // comes after the next send began takes none of that send's rows, while the send's own turn takes them, also one that ends
@@ -3647,6 +3650,7 @@ export default function App(){
         return;
       }
       settleRetry(threadId,p.turnId??null,"stopped",isCurrent);
+      if(threadId&&p.usageLimit)holdQueue(threadId,"limit");
       // Only the compaction's own error ends the wait for it: one of the turn it runs in, or any of the thread's while that turn is not
       // named yet. One that runs in no turn (Muse Code's) ends with its request's answer, so a message failing meanwhile leaves it.
       const compaction=threadId?compactionWaitersRef.current.get(String(threadId)):null;
@@ -4029,7 +4033,7 @@ export default function App(){
     // shown opening again (a reconnect) keeps a note about its failed send or about another thread that did not open.
     activeThreadRef.current=openedThread;setComposerAlert(current=>current&&(previousThreadId!==thread.id||(current.kind==="open"&&current.threadId===String(thread.id)))?null:current);pendingThreadScrollRestoreRef.current=null;pendingHistoryPrependRef.current=null;stopHistoryAnchorSettle();setHistoryHold(conversationScrollRef.current,0);followConversationEndRef.current=threadScrollPositionsRef.current.get(thread.id)?.atEnd??true;if(!reopeningCurrentThread)shownWelcomeRef.current=null;if(!preserveSection&&sectionRef.current===from&&!openRunRef.current?.pageAsked)setSection("chat");setMessages([]);setTurnOrder({threadId:thread.id,ids:[]});setTurnActivity(emptyTurnActivity(thread.id));liveItemRowsRef.current.clear();liveTurnKeyRef.current=resumedRunning&&resumedTurnId?turnInfoKey(thread.id,resumedTurnId):null;liveSendRef.current=null;setHistoryPage({threadId:thread.id,nextCursor:null,paginated:false,loading:false});setThreadFind(CLOSED_FIND);setEvents([]);setGuardianDenials([]);setGuardianBusy("");resetAssistantStream();setWorktreeSetup(null);setTokenUsage(threadTelemetryRef.current[thread.id]?.tokenUsage||openedThread.tokenUsage||null);setRunning(resumedRunning);setActiveTurnId(resumedTurnId);setActiveThread(openedThread);setThreads(previous=>{const existing=previous.findIndex(item=>item.id===openedThread.id);if(existing>=0)return previous.map(item=>item.id===openedThread.id?{...item,...openedThread}:item);return [openedThread,...previous].slice(0,100)});setQueueMode(useNativeQueue?"unknown":"local");setQueued(useNativeQueue?[]:restoredLocalQueue);persistThreadWorkspaceContext(openedThread,openedThread.cwd,{archived:false,projectless},{strict:true}).catch(error=>showActionError(error,"Could not save thread workspace context"));
     // A hold a Stop put on its queue holds it again after a reload or a restart, with the follow-ups it shows (holdQueue).
-    if(!useNativeQueue&&savedMeta.trebellQueueHeld&&!holdKnownRef.current.has(String(thread.id)))holdQueue(thread.id,true,{saved:true});
+    if(!useNativeQueue&&savedMeta.trebellQueueHeld&&!holdKnownRef.current.has(String(thread.id)))holdQueue(thread.id,savedMeta.trebellQueueHeld,{saved:true});
     // The turn that still runs (resumedTurnId) gets back on its live card the MCP progress and the diff it had, those sent while the
     // thread was not shown among them; its stored steps go in front of the diff (seedLiveRows).
     for(const [id,value] of liveExtrasRef.current.get(turnInfoKey(thread.id,resumedTurnId))||[])if(id){mcpProgressRef.current.set(id,value);activityTimelineRef.current?.setMcpProgress(id,value)}else setEvents(prev=>upsertEvent(prev,value));
@@ -5223,8 +5227,8 @@ export default function App(){
   // The header's branch, Open in and script belong to the project before the click: a thread of another workspace takes them away
   // while its opening state covers the conversation, as it does the open thread's own controls.
   const projectControlsShown=!(openingShown&&(crumbProjectless!==projectlessMode||!sameWorkspacePath(crumbPath,projectPath)));
-  // The shown thread's queue a Stop holds: its follow-ups say so, as nothing in it starts by itself.
-  const queueHeld=heldQueues.has(String(activeThread?.id||null));
+  // The shown thread's queue a Stop or a usage limit holds: its follow-ups say so, as nothing in it starts by itself.
+  const queueHeld=heldQueues.get(String(activeThread?.id||null));
   const providerLabel=modelProviderLabel(provider);
   const agentRuntimeLabel=AGENT_RUNTIME_LABELS[agentRuntime]||agentRuntime;
   // Why a follow-up cannot go now on a harness that cannot steer: Send now's title, and the shortcut's note (sendQueuedNow). It says
@@ -5563,7 +5567,7 @@ export default function App(){
                   does nothing, so the second click never lands on the next follow-up's button, which comes up in its place once the first
                   takes this one out or moves it. A follow-up on its way reads as being sent, its buttons off (queuedOnItsWay). Its buttons
                   pressed from the keyboard keep the keyboard (pressQueued): Edit in the composer, the others in the queue. */}
-              {queued.map((item,index)=>{const sending=!item.native&&Boolean(item.dispatchingAt),held=sending&&Boolean(item.heldBy),sendingTitle=sending?(held?"This message is already on its way":"This follow-up is already being sent"):undefined;return <div className={"queued-message"+(queuedEditId===item.id?" editing":"")} key={item.id}><span title={sending?(held?(item.heldBy===WINDOW_KEY?"This message waits for the context compaction to end: it is sent then, and comes back to the composer if it cannot be.":"This message is on its way in another window, which sends it once the context compaction has ended."):"This follow-up is being sent: it leaves the queue once it has gone, and stays here if it cannot be sent."):queueHeld&&!item.native&&!item.autoStartFailed?"A Stop holds the queue: it goes on once this thread runs a turn again. Send now sends this follow-up now.":undefined}>{item.native?`Queued in ${agentRuntimeLabel}`:sending?"Sending…":item.autoStartFailed?"Queued · retry needed":queueHeld?"Queued · held after Stop":"Queued"}{queuedEditId===item.id?" · editing"+(queueEditDraft?" · your draft returns after":""):""}</span><p>{item.text}</p><div className="queued-message-actions" onClick={event=>{if(event.target.closest("button"))ignorePressRest(!event.detail)}}><button disabled={sending||(running&&!runtimeCapabilities.steering)||queuedEditId===item.id} title={sendingTitle||(queuedEditId===item.id?"Save the edit with Enter, or press Escape, before sending it":running&&!runtimeCapabilities.steering?cannotSteerReason:undefined)} onClick={event=>pressQueued(event,item,index,0,()=>sendQueuedNow(item),"Could not send queued follow-up")}>Send now</button><button onClick={event=>pressQueued(event,item,index,1,()=>editQueued(item),"Could not edit queued follow-up")} disabled={sending||Boolean(queuedEditId)||item.editable===false} title={sendingTitle||(queuedEditId&&queuedEditId!==item.id?"Save the follow-up you are editing, or press Escape, first":undefined)}>{queuedEditId===item.id?"Editing…":"Edit"}</button><button aria-label="Move queued follow-up up" title="Move up" disabled={sending||index===0} onClick={event=>pressQueued(event,item,index,2,()=>moveQueued(item,-1),"Could not reorder queued follow-up")}>↑</button><button aria-label="Move queued follow-up down" title="Move down" disabled={sending||index===queued.length-1} onClick={event=>pressQueued(event,item,index,3,()=>moveQueued(item,1),"Could not reorder queued follow-up")}>↓</button><button disabled={sending} title={sendingTitle} onClick={event=>pressQueued(event,item,index,4,()=>removeQueued(item),"Could not remove queued follow-up")}>Remove</button></div></div>})}
+              {queued.map((item,index)=>{const sending=!item.native&&Boolean(item.dispatchingAt),held=sending&&Boolean(item.heldBy),sendingTitle=sending?(held?"This message is already on its way":"This follow-up is already being sent"):undefined;return <div className={"queued-message"+(queuedEditId===item.id?" editing":"")} key={item.id}><span title={sending?(held?(item.heldBy===WINDOW_KEY?"This message waits for the context compaction to end: it is sent then, and comes back to the composer if it cannot be.":"This message is on its way in another window, which sends it once the context compaction has ended."):"This follow-up is being sent: it leaves the queue once it has gone, and stays here if it cannot be sent."):queueHeld&&!item.native&&!item.autoStartFailed?(queueHeld==="limit"?"A usage limit":"A Stop")+" holds the queue: it goes on once this thread runs a turn again. Send now sends this follow-up now.":undefined}>{item.native?`Queued in ${agentRuntimeLabel}`:sending?"Sending…":item.autoStartFailed?"Queued · retry needed":queueHeld?"Queued · held after "+(queueHeld==="limit"?"a usage limit":"Stop"):"Queued"}{queuedEditId===item.id?" · editing"+(queueEditDraft?" · your draft returns after":""):""}</span><p>{item.text}</p><div className="queued-message-actions" onClick={event=>{if(event.target.closest("button"))ignorePressRest(!event.detail)}}><button disabled={sending||(running&&!runtimeCapabilities.steering)||queuedEditId===item.id} title={sendingTitle||(queuedEditId===item.id?"Save the edit with Enter, or press Escape, before sending it":running&&!runtimeCapabilities.steering?cannotSteerReason:undefined)} onClick={event=>pressQueued(event,item,index,0,()=>sendQueuedNow(item),"Could not send queued follow-up")}>Send now</button><button onClick={event=>pressQueued(event,item,index,1,()=>editQueued(item),"Could not edit queued follow-up")} disabled={sending||Boolean(queuedEditId)||item.editable===false} title={sendingTitle||(queuedEditId&&queuedEditId!==item.id?"Save the follow-up you are editing, or press Escape, first":undefined)}>{queuedEditId===item.id?"Editing…":"Edit"}</button><button aria-label="Move queued follow-up up" title="Move up" disabled={sending||index===0} onClick={event=>pressQueued(event,item,index,2,()=>moveQueued(item,-1),"Could not reorder queued follow-up")}>↑</button><button aria-label="Move queued follow-up down" title="Move down" disabled={sending||index===queued.length-1} onClick={event=>pressQueued(event,item,index,3,()=>moveQueued(item,1),"Could not reorder queued follow-up")}>↓</button><button disabled={sending} title={sendingTitle} onClick={event=>pressQueued(event,item,index,4,()=>removeQueued(item),"Could not remove queued follow-up")}>Remove</button></div></div>})}
               {!messages.length&&!events.length&&!storeCardTurnIds(shownTurnActivity).length&&!guardianDenials.length&&!approvals.length&&!queued.length&&!worktreeSetup&&<div className="welcome">
                 <div className="welcome-mark"><img src="/trebell-code-icon.svg" alt="" aria-hidden="true"/></div>
                 <h1>{projectlessMode?"What do you want to think through?":"What do you want to build?"}</h1>

@@ -285,3 +285,19 @@ test("a Claude Code mod waiting for input in its terminal pane fails the turn by
     assert.equal(calls.length,2,"the next message started Claude Code again");
   }finally{await claude.close()}
 });
+
+// A turn a usage limit ended says so (usageLimit), so the window holds the follow-ups queued behind it instead of sending each into the
+// same limit; a turn that failed otherwise says nothing of the kind.
+test("a Claude Code turn that a usage limit ended says so, and one that failed otherwise does not",{timeout:30000},async()=>{
+  const resetsAt=Math.floor(Date.now()/1000)+90*60;
+  const {sdk}=scriptedClaudeSdk({turn:({message,emit,index})=>{
+    if(index===0)emit({type:"rate_limit_event",rate_limit_info:{status:"rejected",rateLimitType:"five_hour",resetsAt}});
+    emit(claudeResult(message,{is_error:true,terminal_reason:"api_error",api_error_status:index===0?429:500,result:"failed"}));
+  }});
+  const claude=new ClaudeAgentSession({cwd:process.cwd(),sdk,permissionMode:"full",onUpdate:()=>{},onPermission:async()=>"accept"});
+  try{
+    await claude.start({});
+    await assert.rejects(claude.prompt([{type:"text",text:"Refactor the parser"}]),error=>{assert.equal(error.usageLimit,true,error.message);return true});
+    await assert.rejects(claude.prompt([{type:"text",text:"Try once more"}]),error=>{assert.equal(error.usageLimit,undefined,error.message);return true});
+  }finally{await claude.close()}
+});
