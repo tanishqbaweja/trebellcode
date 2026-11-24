@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import { EventEmitter } from "node:events";
 import { createRequire, syncBuiltinESMExports } from "node:module";
-import { WebSocket } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import { codexHistoryImportStatus, createGuiServer, offlineE2eFetch, requestAbortController } from "../src/gui-server.mjs";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { remoteCodexHomeSetup } from "../src/environment-app-server.mjs";
@@ -985,6 +985,36 @@ test("a Stop Codex never answers is answered as unanswered, and Force stop ends 
     if(gui)await gui.close();
     await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
   }
+});
+
+// The window's Codex messages go to Codex one at a time, in order. A Stop waited for Codex's answer, up to stopConfirmMs, in that line,
+// so what the window sent after it (an approval's answer, another thread opened or read, a message to another thread) waited behind a
+// Stop Codex did not answer. The Stop goes to Codex in its place and its answer is waited for apart.
+test("a Stop Codex does not answer holds none of the window's next Codex requests",{timeout:60_000},async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-codex-stop-apart-"));const env={...process.env,TREBELL_HOME:home,TREBELL_HISTORY_DISABLE_CLAUDE:"1"};
+  const [port,appPort]=await Promise.all([freePort(),freePort()]),received=[];
+  // A stand-in for Codex that answers everything but the Stop.
+  const standIn=new WebSocketServer({port:appPort,host:"127.0.0.1"});
+  standIn.on("connection",socket=>{socket.on("message",raw=>{
+    const message=JSON.parse(String(raw));received.push(message.method);if(message.id==null||message.method==="turn/interrupt")return;
+    socket.send(JSON.stringify({id:message.id,result:message.method==="thread/read"?{thread:{id:message.params?.threadId,turns:[]}}:{}}));
+  })});
+  const gui=await createGuiServer({port,appPort,mock:true,env,stopConfirmMs:3000});
+  const ws=new WebSocket(gui.url.replace(/^http/,"ws")+"/api/codex/ws");
+  try{
+    await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
+    const answers=new Map();ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.id!=null&&!message.method)answers.set(message.id,message)});
+    const answered=async id=>{for(let wait=0;wait<2000&&!answers.has(id);wait++)await new Promise(resolve=>setTimeout(resolve,10));return answers.get(id)};
+    ws.send(JSON.stringify({id:1,method:"initialize",params:{clientInfo:{name:"test",version:"0"}}}));await answered(1);
+    ws.send(JSON.stringify({method:"initialized",params:{}}));
+    ws.send(JSON.stringify({id:2,method:"turn/interrupt",params:{threadId:"thread-stuck",turnId:"turn-stuck"}}));
+    ws.send(JSON.stringify({id:3,method:"thread/read",params:{threadId:"thread-other"}}));
+    const read=await answered(3),order=[...answers.keys()];
+    assert.deepEqual(read?.result?.thread?.id,"thread-other","the other thread's read is answered");
+    assert.equal(answers.has(2),false,"before the Stop is: "+JSON.stringify(order));
+    assert.ok(received.indexOf("turn/interrupt")<received.indexOf("thread/read"),"the Stop reached Codex in its place, first");
+    assert.deepEqual((await answered(2))?.result,{unanswered:true},"the Stop is still answered as unanswered once the wait is over");
+  }finally{try{ws.terminate()}catch{}await gui.close();standIn.close();await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:100})}
 });
 
 // The stand-in above, as a Codex that announces a retry of its request and never goes on: asked to "Retry and stall", it sends its

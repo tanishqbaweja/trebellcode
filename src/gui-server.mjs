@@ -3770,17 +3770,23 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       codexApprovalAllowances.delete(params);
       if(!message?.error&&allowsSession(method,message?.result))pending.allowance.add(pending.kind);
     },
-    handleRequest:async (message,{requestUpstream,connected})=>{
+    handleRequest:async (message,{requestUpstream,sendUpstream,connected})=>{
       const params=message.params||{},threadId=params.threadId?String(params.threadId):"";
       // Codex answers a Stop once it has stopped the turn. One it has not answered within stopConfirmMs is answered as unanswered, so
-      // the window offers Force stop (turn/forceStop) instead of reading Stopping for good; Codex's own answer still ends the turn.
+      // the window offers Force stop (turn/forceStop) instead of reading Stopping for good; Codex's own answer still ends the turn. The
+      // Stop goes to Codex in its place among the window's messages, and its answer is waited for apart from them (later), so the
+      // window's next messages do not wait behind it.
       if(message.method==="turn/interrupt"&&threadId){
-        const answer=requestUpstream("turn/interrupt",params,{routeMessage:message,timeoutMs:10*60_000}),late=Symbol("late");answer.catch(()=>{});
-        let timer=null;const outcome=await Promise.race([answer,new Promise(resolve=>{timer=setTimeout(()=>resolve(late),stopConfirmMs);timer.unref?.()})]).finally(()=>clearTimeout(timer));
-        if(outcome!==late)return {handled:true,result:outcome};
-        // The turn's row says so too, as a wait (it settles once the turn ends).
-        relay.broadcast("error",{threadId,turnId:params.turnId??null,willRetry:true,waiting:true,message:stopUnansweredMessage("Codex",stopConfirmMs)});
-        return {handled:true,result:{unanswered:true}};
+        const {answer}=await sendUpstream("turn/interrupt",params,{routeMessage:message,timeoutMs:10*60_000});answer.catch(()=>{});
+        const later=(async()=>{
+          const late=Symbol("late");let timer=null;
+          const outcome=await Promise.race([answer,new Promise(resolve=>{timer=setTimeout(()=>resolve(late),stopConfirmMs);timer.unref?.()})]).finally(()=>clearTimeout(timer));
+          if(outcome!==late)return outcome;
+          // The turn's row says so too, as a wait (it settles once the turn ends).
+          relay.broadcast("error",{threadId,turnId:params.turnId??null,willRetry:true,waiting:true,message:stopUnansweredMessage("Codex",stopConfirmMs)});
+          return {unanswered:true};
+        })();
+        return {handled:true,later};
       }
       if(message.method==="turn/forceStop"){
         if(!threadId)throw Object.assign(new Error("threadId is required"),{code:-32602});

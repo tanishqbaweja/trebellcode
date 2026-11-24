@@ -248,7 +248,10 @@ export function attachCodexRelay(httpServer, {
         await record.usable;
         return record;
       };
-      const requestUpstream=async(method,params={},options={})=>{
+      // A request of the relay's own to the app-server: sendUpstream settles once it has gone, with its answer to wait for apart
+      // ({answer}), so a handleRequest in the window's queue holds that queue only until the request is sent; requestUpstream settles with
+      // the answer.
+      const sendUpstream=async(method,params={},options={})=>{
         const routeMessage=options.routeMessage||{method,params};
         const route=await routeFor(routeMessage),record=await ensureUpstream(route);
         const id=`trebell-internal-${record.key}-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
@@ -263,8 +266,9 @@ export function attachCodexRelay(httpServer, {
           if(transformed)outbound=transformed;
         }
         record.socket.send(JSON.stringify(outbound));
-        return result;
+        return {answer:result};
       };
+      const requestUpstream=async(method,params={},options={})=>(await sendUpstream(method,params,options)).answer;
       const forward=async(message,raw,isBinary=false)=>{
         if(isBinary){const record=await ensureUpstream(await baseTarget());record.socket.send(raw,{binary:true});return}
         if(message&&Object.prototype.hasOwnProperty.call(message,"id")&&!message.method){
@@ -282,8 +286,12 @@ export function attachCodexRelay(httpServer, {
         try{onClientMessage(message,{primaryKey:context.primaryKey})}catch{}
         if(message?.method&&Object.prototype.hasOwnProperty.call(message,"id")&&handleRequest){
           try{
-            const handled=await handleRequest(message,{request,primaryKey:context.primaryKey,resolveTarget:routeFor,requestUpstream,connected:()=>!context.closed});
+            const handled=await handleRequest(message,{request,primaryKey:context.primaryKey,resolveTarget:routeFor,requestUpstream,sendUpstream,connected:()=>!context.closed});
             if(handled?.handled){
+              // An answer that comes later (later: a promise of the result) goes to the window once it settles, while the window's next
+              // messages go on: a Stop that waited on Codex in this queue held the window's approval answers, its opening of other
+              // threads and its sends to them.
+              if(handled.later){void Promise.resolve(handled.later).then(result=>sendBrowser({id:message.id,result:result??null}),error=>sendBrowser({id:message.id,error:errorPayload(error)}));return}
               if(handled.error)sendBrowser({id:message.id,error:handled.error});else sendBrowser({id:message.id,result:handled.result??null});
               return;
             }
