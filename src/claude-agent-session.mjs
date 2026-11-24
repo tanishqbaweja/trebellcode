@@ -62,6 +62,8 @@ export const CLAUDE_MCP_REGISTRATION_TIMED_OUT=`Claude Code did not finish conne
 // How long a steer holds its message, counted from the steer, while the root turn's foreground subagents move to the background:
 // Trebell's own 8 s. Claude Code moves them at once when it can, and the person's message waits no longer than that when it cannot.
 const STEER_HOLD_MS=8_000;
+// Why a call Claude Code reports did not run was a message sent into the turn or Stop (its non_execution_kind), not a refusal.
+const CUT_OFF_KINDS=new Set(["interrupted","cancelled"]);
 // How each line of a Stop hook's message begins in Claude Code's notice of it (its hook's name, then "says: ").
 const STOP_HOOK_LEAD="Stop says: ";
 // How a background task's end is reported (a task_notification's status).
@@ -1411,11 +1413,15 @@ export class ClaudeAgentSession{
     const tool=this.tools.get(block.tool_use_id)||{title:"Tool",kind:"other",rawInput:{}};this.tools.delete(block.tool_use_id);
     if(tool.kind==="execute")this.#workEnded(live||this.live);
     const notAllowed=this.refusedCalls.get(block.tool_use_id);this.refusedCalls.delete(block.tool_use_id);
+    // Claude Code's own word on why a call did not run (tool_result_meta's non_execution_kind); a call a message sent into the turn
+    // (a steer) or Stop cut off did not fail, and its row reads stopped (stopped), as the relay ends a stopped turn's calls.
+    const unrun=Array.isArray(meta)?meta.find(item=>item?.id===block.tool_use_id&&item.non_execution_kind)?.non_execution_kind:undefined;
+    const stopped=Boolean(block.is_error)&&CUT_OFF_KINDS.has(unrun);
     // A TodoWrite that failed shows, as the call it is, once it ends. A subagent's row opens to its report as written (textOutput).
     const todo=this.todoCalls.delete(block.tool_use_id),subagent=this.subagentCalls.delete(block.tool_use_id);
     const output=subagent?claudeSubagentReport(structured,toolResultText(block.content)):toolResultText(block.content);
-    if(!todo||block.is_error)this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:output,...(subagent?{textOutput:true}:{}),...(notAllowed&&block.is_error?{notAllowed}:{})});
-    const ran=!block.is_error&&!(Array.isArray(meta)&&meta.some(item=>item?.id===block.tool_use_id&&item.non_execution_kind));
+    if(!todo||(block.is_error&&!stopped))this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:output,...(subagent?{textOutput:true}:{}),...(stopped?{stopped:true}:{}),...(notAllowed&&block.is_error?{notAllowed}:{})});
+    const ran=!block.is_error&&!unrun;
     // A wake-up Claude scheduled is kept by the process it scheduled it in (#scheduleIdle), until it fires; one that ended the loop
     // instead (stop) leaves none.
     if(this.wakeupCalls.has(block.tool_use_id)){

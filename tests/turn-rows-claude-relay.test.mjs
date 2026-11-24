@@ -160,3 +160,36 @@ test("the end of a turn Claude started for a Monitor's line says it only answere
   assert.deepEqual(completions().map(message=>[message.params.turn.status,message.params.progressWake??null]),[["completed",null],["completed",true],["completed",null]]);
   assert.ok(progress&&report);
 });
+
+// A message sent into a running Claude Code turn (a steer) cuts off the calls still running, which Claude Code reports failed, with its
+// own word that they did not run (tool_result_meta's non_execution_kind): such a call reads stopped, as Stop's do, while a call that
+// failed on its own still reads failed.
+test("a Claude Code call a steer cut off reads stopped, live and after a reload, and one that failed on its own still reads failed",{timeout:60000},async t=>{
+  let first=null,steered=null;
+  const call=(id,command)=>({type:"assistant",uuid:"a-"+id,parent_tool_use_id:null,message:{id:"m-"+id,content:[{type:"tool_use",id,name:"Bash",input:{command}}]}});
+  const {sdk}=scriptedClaudeSdk({turn:({message,index,emit})=>{
+    if(index===0){
+      first=message;
+      emit(call("toolu_lint","npm run lint"));
+      emit({type:"user",uuid:"u-lint",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_lint",is_error:true,content:"Exit code 1\n2 lint errors"}]}});
+      emit(call("toolu_tests","npm test"));
+      return new Promise(resolve=>{steered=resolve});
+    }
+    // The steer: Claude Code cuts off the running test command and takes the message up.
+    emit({type:"user",uuid:"u-tests",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_tests",is_error:true,content:"[Request interrupted by user for tool use]"}]},tool_result_meta:[{id:"toolu_tests",non_execution_kind:"interrupted"}]});
+    emit({type:"result",subtype:"error_during_execution",is_error:true,terminal_reason:"aborted_tools",errors:[],user_message_uuid:first.uuid,total_cost_usd:0,usage:{input_tokens:3,output_tokens:1}});
+    emit({type:"assistant",uuid:"a-reply",parent_tool_use_id:null,message:{id:"m-reply",content:[{type:"text",text:"Skipped the tests, as you asked."}]}});
+    emit(claudeResult(message,{result:"Skipped the tests, as you asked."}));
+    steered();
+  }});
+  const run=await claudeRelay(t,sdk);
+  const turn=(await run.rpc("turn/start",{threadId:run.thread.id,input:[{type:"text",text:"Lint and test the change"}]})).turn;
+  await run.waitFor(message=>message.method==="item/started"&&message.params.item?.id==="toolu_tests");
+  const ended=run.waitFor(message=>message.method==="turn/completed"&&message.params.turn?.id===turn.id);
+  await run.rpc("turn/steer",{threadId:run.thread.id,input:[{type:"text",text:"Skip the tests"}]});
+  assert.equal((await ended).params.turn.status,"completed","the turn went on");
+  const live=activityRow((await run.waitFor(message=>message.method==="item/completed"&&message.params.item?.id==="toolu_tests")).params.item);
+  assert.equal(live.status,"stopped");
+  assert.equal(storedRow(activityRow(storedCall(run,turn.id,"toolu_tests"),{turnId:turn.id})).status,"stopped","not failed after a reload");
+  assert.equal(activityRow(storedCall(run,turn.id,"toolu_lint"),{turnId:turn.id}).status,"failed","a call that failed on its own");
+});

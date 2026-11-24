@@ -983,9 +983,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   const refusedUpdate=(key,update)=>{const notAllowed=declinedToolCalls.get(key);return notAllowed===undefined?nativeRuleRefusal(update,()=>state?.settings?.()?.policyRules):notAllowed?{...update,notAllowed}:{...update,declined:true}};
   // A call of a turn the person stopped that its harness then reports failed was cut off by the Stop: it reads stopped, or not run when
   // the Stop answered its card (Native ends both as failed: "This operation was aborted", "Tool execution was not approved.").
-  // One whose card a close answered, which its harness then reports failed or rejected, did not run either (closedCards).
-  const stoppedUpdate=(threadId,turnId,item,session)=>{
+  // One whose card a close answered, which its harness then reports failed or rejected, did not run either (closedCards). One its harness
+  // says a message sent into the turn cut off (Claude Code's steer: update.stopped) reads stopped as well, while its turn runs on.
+  const stoppedUpdate=(threadId,turnId,item,session,update=null)=>{
     const closed=item.status==="failed"?closedCards.get(threadId+":"+String(item.id)):undefined;if(closed)return notRunCall(item,closed);
+    if(item.status==="failed"&&update?.stopped===true)return {...item,status:"stopped",refusal:undefined};
     if(item.status!=="failed"||!turnId||stoppedTurns.get(session)!==turnId)return item;
     return stoppedCards.has(threadId+":"+String(item.id))?notRunCall(item,APPROVAL_STOPPED):{...item,status:"stopped",refusal:undefined};
   };
@@ -2131,7 +2133,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A Native call that failed only because the close cut off its approval did not run: its row reads not run and says why.
       if(item.type==="dynamicToolCall"&&item.status==="failed"&&item.rawOutput?.error===APPROVAL_CUT_OFF){item.status="notRun";item.rawOutput=APPROVAL_CUT_OFF}
       const callTurnId=turnId&&toolUpdateTurn(threadId,String(update.toolCallId||""),turnId);if(turnId&&!callTurnId)return;
-      Object.assign(item,stoppedUpdate(threadId,callTurnId,item,source||sessions.get(threadId)));
+      Object.assign(item,stoppedUpdate(threadId,callTurnId,item,source||sessions.get(threadId),update));
       if(callTurnId){if(lifecycle.terminal)writeToolItem(threadId,String(update.toolCallId||""),callTurnId,item,{done:true});else deferToolItem(threadId,String(update.toolCallId||""),callTurnId,item)}
       // A call that did not run printed nothing: its harness's words for the refusal are no output of it (notRunCall).
       if(lifecycle.outputDelta&&item.status!=="notRun")emit("item/commandExecution/outputDelta",{threadId,turnId:callTurnId,itemId:item.id,delta:lifecycle.outputDelta});
