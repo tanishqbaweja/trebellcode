@@ -154,6 +154,31 @@ function toolKind(name){
   return "other";
 }
 function toolTitle(block){return toolKind(block?.name)==="execute"&&typeof block?.input?.command==="string"&&block.input.command.trim()?block.input.command:String(block?.name||"Tool")}
+// What Claude Code adds to a subagent's report for the model that asked for it, which the subagent's row leaves out: a note of the
+// tools the subagent used (<tools-used-before-summary>) before it, a hand-back frame that says the report follows and indents each of
+// its lines two spaces, and after it a line naming the agent to send a message to (agentId) and the run's totals (<usage>). A
+// subagent that worked in a worktree of its own has it named after that line, which stays.
+const TOOLS_USED_NOTE=/^\s*<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>\s*/;
+const HAND_BACK_LEAD="[Subagent hand-back] ",HAND_BACK_END="The report follows:",HAND_BACK_INDENT="  ";
+const RUN_TOTALS=/\n?<usage>[^<]*<\/usage>\s*$/;
+const AGENT_LINE=/^agentId: (\S+) \(use SendMessage with to: '\1'.*\)$/,WORKTREE_LINE=/^worktree(?:Path|Branch): /;
+// A subagent's report as its row shows it. A finished subagent's structured result (the Agent tool's output, the result's only one)
+// holds the report as Claude Code got it, before any of that was added; otherwise the result's text is read without it.
+export function claudeSubagentReport(structured,text){
+  if(structured&&typeof structured==="object"&&structured.status==="completed"&&Array.isArray(structured.content)){
+    const report=structured.content.map(block=>block?.type==="text"?String(block.text||""):"").filter(Boolean).join("\n");
+    const worktree=["worktreePath","worktreeBranch"].flatMap(key=>{const value=filled(structured,key);return value?[`${key}: ${value}`]:[]});
+    if(report)return [report,...worktree].join("\n");
+  }
+  const lines=String(text??"").replace(TOOLS_USED_NOTE,"").replace(RUN_TOTALS,"").split("\n");
+  let end=lines.length;
+  while(end>0&&WORKTREE_LINE.test(lines[end-1]))end--;
+  if(end>0&&AGENT_LINE.test(lines[end-1]))lines.splice(end-1,1);
+  const frame=lines.findIndex(line=>line.startsWith(HAND_BACK_LEAD)&&line.trimEnd().endsWith(HAND_BACK_END));
+  if(frame<0)return lines.join("\n");
+  lines.splice(frame,1);
+  return lines.map(line=>line.startsWith(HAND_BACK_INDENT)?line.slice(HAND_BACK_INDENT.length):line).join("\n");
+}
 // A tool result's content as text: a string as it is, the text blocks of a list one per line, anything else as JSON.
 function toolResultText(content){
   if(content===null||content===undefined)return "";
@@ -734,8 +759,9 @@ export class ClaudeAgentSession{
     // taskCalls: the task tool calls without a result yet, by id, and todoCalls the TodoWrite calls; taskLists: each Claude session's
     // task list, by its id.
     this.taskCalls=new Map();this.todoCalls=new Set();this.taskLists=new Map();
-    // wakeupCalls: the ScheduleWakeup calls without a result yet, by id, with their input (#toolResult notes when each fires).
-    this.wakeupCalls=new Map();
+    // wakeupCalls: the ScheduleWakeup calls without a result yet, by id, with their input (#toolResult notes when each fires);
+    // subagentCalls: the Agent and Task calls without a result yet, whose rows show the subagent's report (claudeSubagentReport).
+    this.wakeupCalls=new Map();this.subagentCalls=new Set();
     // contextWindows: Claude Code's window for each model it ran (getContextUsage), asked once. meter: what the context meter last
     // showed (the total, its cost and the context, with the turns the total and the cost are of), and request the latest root
     // request's usage as its stream reports it.
@@ -1354,6 +1380,7 @@ export class ClaudeAgentSession{
     if(live&&CLAUDE_SUBAGENT_TOOLS.has(String(block.name))&&block.input?.run_in_background!==true)live.foregroundSubagents.add(block.id);
     if(CLAUDE_TASK_TOOLS.has(String(block.name)))this.taskCalls.set(block.id,{name:String(block.name),input:block.input});
     if(block.name===SCHEDULE_WAKEUP)this.wakeupCalls.set(block.id,block.input);
+    if(CLAUDE_SUBAGENT_TOOLS.has(String(block.name)))this.subagentCalls.add(block.id);
     // The root's TodoWrite list is the thread's plan; a subagent's is its own. Either edits no
     // file and is no step of the turn unless it failed (#toolResult), as with Muse Code's to-do list.
     if(block.name==="TodoWrite"){this.todoCalls.add(block.id);if(live)this.#emit({sessionUpdate:"plan",entries:claudeTodoEntries(block.input)});return}
@@ -1382,9 +1409,10 @@ export class ClaudeAgentSession{
     const tool=this.tools.get(block.tool_use_id)||{title:"Tool",kind:"other",rawInput:{}};this.tools.delete(block.tool_use_id);
     if(tool.kind==="execute")this.#workEnded(live||this.live);
     const notAllowed=this.refusedCalls.get(block.tool_use_id);this.refusedCalls.delete(block.tool_use_id);
-    // A TodoWrite that failed shows, as the call it is, once it ends.
-    const todo=this.todoCalls.delete(block.tool_use_id);
-    if(!todo||block.is_error)this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:toolResultText(block.content),...(notAllowed&&block.is_error?{notAllowed}:{})});
+    // A TodoWrite that failed shows, as the call it is, once it ends. A subagent's row opens to its report as written (textOutput).
+    const todo=this.todoCalls.delete(block.tool_use_id),subagent=this.subagentCalls.delete(block.tool_use_id);
+    const output=subagent?claudeSubagentReport(structured,toolResultText(block.content)):toolResultText(block.content);
+    if(!todo||block.is_error)this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:output,...(subagent?{textOutput:true}:{}),...(notAllowed&&block.is_error?{notAllowed}:{})});
     const ran=!block.is_error&&!(Array.isArray(meta)&&meta.some(item=>item?.id===block.tool_use_id&&item.non_execution_kind));
     // A wake-up Claude scheduled is kept by the process it scheduled it in (#scheduleIdle), until it fires; one that ended the loop
     // instead (stop) leaves none.
