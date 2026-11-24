@@ -64,6 +64,17 @@ export const CLAUDE_MCP_REGISTRATION_TIMED_OUT=`Claude Code did not finish conne
 const STEER_HOLD_MS=8_000;
 // The tools that run a subagent (Agent, called Task before).
 const CLAUDE_SUBAGENT_TOOLS=new Set(["Agent","Task"]);
+// The tool Claude schedules its own next turn with (/loop pacing itself), and the bounds Claude Code keeps its delay within, in seconds.
+const SCHEDULE_WAKEUP="ScheduleWakeup",WAKEUP_DELAY_BOUNDS=Object.freeze([60,3600]);
+// When a wake-up Claude scheduled fires (epoch ms): its result's scheduledFor, else its call's delay from now; null for a call that
+// ended the loop instead (stop).
+function wakeupTime(input,result,now=Date.now()){
+  if(result?.stopped===true||input?.stop===true)return null;
+  const at=Number(result?.scheduledFor);
+  if(Number.isFinite(at)&&at>0)return at;
+  const delay=Number(input?.delaySeconds),[least,most]=WAKEUP_DELAY_BOUNDS;
+  return Number.isFinite(delay)?now+Math.min(most,Math.max(least,delay))*1000:null;
+}
 // Claude Code's task tools (on by default where the model supports them, or with CLAUDE_CODE_ENABLE_TODO_TOOLS=1): their results keep
 // one task list per Claude session, the root's and its subagents' alike, shown as the thread's plan as a TodoWrite list is.
 const CLAUDE_TASK_TOOLS=new Set(["TaskCreate","TaskUpdate","TaskList"]);
@@ -721,6 +732,8 @@ export class ClaudeAgentSession{
     // taskCalls: the task tool calls without a result yet, by id, and todoCalls the TodoWrite calls; taskLists: each Claude session's
     // task list, by its id.
     this.taskCalls=new Map();this.todoCalls=new Set();this.taskLists=new Map();
+    // wakeupCalls: the ScheduleWakeup calls without a result yet, by id, with their input (#toolResult notes when each fires).
+    this.wakeupCalls=new Map();
     // contextWindows: Claude Code's window for each model it ran (getContextUsage), asked once. meter: what the context meter last
     // showed (the total, its cost and the context, with the turns the total and the cost are of), and request the latest root
     // request's usage as its stream reports it.
@@ -1195,6 +1208,10 @@ export class ClaudeAgentSession{
     const since=Date.now();
     const tick=()=>{
       if(this.live!==live||live.closed||(this.turn&&!this.turn.settled))return;
+      // A wake-up Claude scheduled (ScheduleWakeup, as /loop paces itself, up to an hour ahead) is no background task, and lives only in
+      // the process: it keeps the process until it fires and an idle window after, which a turn it starts ends anew.
+      const wakeLeft=live.wakeAt?live.wakeAt-Date.now():0;
+      if(wakeLeft>0&&Date.now()-since<CLAUDE_MAX_IDLE_PIN_MS){this.idleTimer=setTimeout(tick,wakeLeft+this.idleReleaseMs);this.idleTimer.unref?.();return}
       // Background work pins the process for up to eight hours (CLAUDE_MAX_IDLE_PIN_MS).
       if(live.backgroundTasks.size&&Date.now()-since<CLAUDE_MAX_IDLE_PIN_MS){this.idleTimer=setTimeout(tick,this.idleReleaseMs);this.idleTimer.unref?.();return}
       void this.#closeLive(live);
@@ -1328,6 +1345,7 @@ export class ClaudeAgentSession{
     if(tool.kind==="execute")this.#watchWork(live||this.live);
     if(live&&CLAUDE_SUBAGENT_TOOLS.has(String(block.name))&&block.input?.run_in_background!==true)live.foregroundSubagents.add(block.id);
     if(CLAUDE_TASK_TOOLS.has(String(block.name)))this.taskCalls.set(block.id,{name:String(block.name),input:block.input});
+    if(block.name===SCHEDULE_WAKEUP)this.wakeupCalls.set(block.id,block.input);
     // The root's TodoWrite list is the thread's plan; a subagent's is its own. Either edits no
     // file and is no step of the turn unless it failed (#toolResult), as with Muse Code's to-do list.
     if(block.name==="TodoWrite"){this.todoCalls.add(block.id);if(live)this.#emit({sessionUpdate:"plan",entries:claudeTodoEntries(block.input)});return}
@@ -1359,10 +1377,16 @@ export class ClaudeAgentSession{
     // A TodoWrite that failed shows, as the call it is, once it ends.
     const todo=this.todoCalls.delete(block.tool_use_id);
     if(!todo||block.is_error)this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:toolResultText(block.content),...(notAllowed&&block.is_error?{notAllowed}:{})});
+    const ran=!block.is_error&&!(Array.isArray(meta)&&meta.some(item=>item?.id===block.tool_use_id&&item.non_execution_kind));
+    // A wake-up Claude scheduled is kept by the process it scheduled it in (#scheduleIdle), until it fires; one that ended the loop
+    // instead (stop) leaves none.
+    if(this.wakeupCalls.has(block.tool_use_id)){
+      const input=this.wakeupCalls.get(block.tool_use_id);this.wakeupCalls.delete(block.tool_use_id);
+      if(ran&&live)live.wakeAt=wakeupTime(input,structured);
+    }
     // A task tool call that failed, or that never ran (cancelled), changed no task.
     const call=this.taskCalls.get(block.tool_use_id);if(!call)return;
     this.taskCalls.delete(block.tool_use_id);
-    const ran=!block.is_error&&!(Array.isArray(meta)&&meta.some(item=>item?.id===block.tool_use_id&&item.non_execution_kind));
     if(ran)this.#applyTaskCall(call,structured!==undefined?structured:toolResultText(block.content));
   }
   // A task tool call that went through changes its Claude session's list, which goes to the thread whole, as its plan. For a session
