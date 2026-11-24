@@ -3426,7 +3426,9 @@ export default function App(){
         // and they go with it when another turn takes the live card.
         const compacting=compactionWaitersRef.current.get(owner)?.turnless,turn=String(completedTurnId);
         setRunning(false);setActiveTurnId(null);setEvents(prev=>{const first=prev.findIndex(e=>e.turnId===turn),done=prev.map((e,at)=>compacting&&e.kind==="contextCompaction"&&!e.turnId?e:settledRow(e.turnId||!own||e.after?e:{...e,turnId:turn,notice:first<0||at<first?1:2},{keepPast:true}));return codexFailure?upsertEvent(done,{id:"codex-error-"+(completedTurnId||threadId),kind:"error",title:codexFailure.title,status:"done",raw:p.turn?.error||{},turnId:completedTurnId?String(completedTurnId):null}):done});loadThreads(rpcRef.current,{strict:true}).catch(error=>showActionError(error,"Turn completed, but the thread list could not refresh"));
-        if(codexFailure)desktopNotify("Trebell Code error",codexFailure.message);else if(!codexGoalContinues)desktopNotify("Trebell Code finished",titleOf(activeThreadRef.current)+" is ready for review.");
+        // A turn that only answered the progress of background work still running (progressWake: each line of a Claude Code Monitor
+        // wakes Claude) finished nothing, and sends no alert: a Monitor's 50 lines sent 50.
+        if(codexFailure)desktopNotify("Trebell Code error",codexFailure.message);else if(!codexGoalContinues&&!p.progressWake)desktopNotify("Trebell Code finished",titleOf(activeThreadRef.current)+" is ready for review.");
       }else if(threadId&&backgroundThreadsRef.current.has(threadId)){
         backgroundThreadsRef.current.delete(threadId);loadThreads(rpcRef.current,{strict:true}).catch(error=>showActionError(error,"Background task completed, but the thread list could not refresh"));const thread=threads.find(item=>item.id===threadId);desktopNotify("Background task finished",(thread?titleOf(thread):"A background Trebell task")+" is ready for review.");
       }

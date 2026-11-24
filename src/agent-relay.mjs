@@ -1929,7 +1929,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(result?.stopReason==="cancelled")markNotTaken(thread,turn,result.notTaken);
       const early=result?.stopReason==="cancelled"?null:earlyStopFailure(result?.stopReason,runtimeHarnessLabel(thread.runtime));
       const status=result?.stopReason==="cancelled"?"cancelled":early?"failed":"completed";const completed=finishTurn(thread.id,turn.id,{status,error:early?{message:early}:null});
-      emit("turn/completed",{threadId:thread.id,turn:completed});emit("thread/status/changed",{threadId:thread.id,status:threadMetadata(thread.id)?.status||{type:"idle"}});
+      // A turn that only answered the progress of background work still running (a Claude Code Monitor's line wakes Claude, each one) is
+      // no finish the window announces (progressWake).
+      emit("turn/completed",{threadId:thread.id,turn:completed,...(result?.progressWake===true?{progressWake:true}:{})});emit("thread/status/changed",{threadId:thread.id,status:threadMetadata(thread.id)?.status||{type:"idle"}});
       if(status==="completed"&&thread.runtime==="native")queueMicrotask(()=>void autoStartNextNativeQueue(thread.id,context));
     }).catch(error=>{
       if(forceEnded.delete(turn.id)||leftForRestart(true)||endStalled())return;

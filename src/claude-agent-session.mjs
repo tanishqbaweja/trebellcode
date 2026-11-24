@@ -62,6 +62,8 @@ export const CLAUDE_MCP_REGISTRATION_TIMED_OUT=`Claude Code did not finish conne
 // How long a steer holds its message, counted from the steer, while the root turn's foreground subagents move to the background:
 // Trebell's own 8 s. Claude Code moves them at once when it can, and the person's message waits no longer than that when it cannot.
 const STEER_HOLD_MS=8_000;
+// How a background task's end is reported (a task_notification's status).
+const TASK_ENDS=new Set(["completed","failed","stopped"]);
 // The tools that run a subagent (Agent, called Task before).
 const CLAUDE_SUBAGENT_TOOLS=new Set(["Agent","Task"]);
 // The tool Claude schedules its own next turn with (/loop pacing itself), and the bounds Claude Code keeps its delay within, in seconds.
@@ -1237,8 +1239,11 @@ export class ClaudeAgentSession{
     };
   }
   // Output Claude produces on its own while no prompt runs (a background task or agent finished): a turn of its own.
+  // workEnded: background work ended since the last such turn began (its end can be what woke Claude), or ends while this one runs
+  // (#workEnds); a turn without it, while the work still runs, only answered its progress (#finishTurn's progressWake).
   #beginWakeTurn(live){
     const turn=this.#newTurn({live,wake:true});
+    turn.workEnded=live.workEnded===true;live.workEnded=false;
     this.turn=turn;clearTimeout(this.idleTimer);
     turn.promise.catch(()=>{});
     try{this.onWakeTurn?.(turn.promise)}catch{}
@@ -1305,7 +1310,10 @@ export class ClaudeAgentSession{
     }
     // Claude Code repeats a notice that ended the prompt (a hook dropped it) as the result's text, which is no answer.
     if(!turn.emittedText&&result.result&&!turn.notices.has(noticeKey(result.result)))this.#emitText(turn,String(result.result),null);
-    return turn.resolve({stopReason:"end_turn",...ids,raw,...used});
+    // A turn Claude started itself while its background work runs on, and that no end of that work set off, answered the work's progress
+    // (a Monitor's line wakes Claude, each one): nothing finished, which the window need not announce (progressWake).
+    const progressWake=turn.wake&&!turn.workEnded&&Boolean(live?.backgroundTasks.size);
+    return turn.resolve({stopReason:"end_turn",...ids,raw,...used,...(progressWake?{progressWake:true}:{})});
   }
 
   // The messages steered into a stopped turn that Claude Code never took, each as {messageId, parts}: those its interrupt said it still
@@ -1450,6 +1458,8 @@ export class ClaudeAgentSession{
     if(type==="system"&&subtype==="ui_panes"){this.#paneAsksForInput(live,message);return}
     if(type==="system"&&subtype==="api_retry"){this.#apiRetry(live,message);return}
     if(type==="system"&&subtype==="background_tasks_changed"){this.#backgroundTasks(live,message);return}
+    // A background task's end (its task_notification: completed, failed or stopped), which wakes Claude to report it.
+    if(type==="system"&&subtype==="task_notification"){if(TASK_ENDS.has(message.status)&&!message.ambient&&!message.skip_transcript)this.#workEnds(live);return}
     // An MCP server confirmed that what a link it asked the person to open was for is done (#elicitation's url mode), as an ACP
     // harness's elicitation/complete says.
     if(type==="system"&&subtype==="elicitation_complete"){this.#emit({sessionUpdate:"elicitation_complete",elicitationId:message.elicitation_id||null});return}
@@ -1653,11 +1663,18 @@ export class ClaudeAgentSession{
   #backgroundTasks(live,message){
     const next=new Map();
     for(const task of Array.isArray(message.tasks)?message.tasks:[])if(task?.task_id&&!task.ambient)next.set(task.task_id,task);
-    for(const [id,task] of live.backgroundTasks)if(!next.has(id))this.#taskRow(live,id,task,"completed");
+    let ended=false;
+    for(const [id,task] of live.backgroundTasks)if(!next.has(id)){ended=true;this.#taskRow(live,id,task,"completed")}
+    if(ended)this.#workEnds(live);
     let started=false;
     for(const [id,task] of next)if(!live.backgroundTasks.has(id)){started=true;this.#taskRow(live,id,task,"in_progress")}
     live.backgroundTasks=next;
     if(started)this.#watchWork(live);else this.#workEnded(live);
+  }
+  // Background work of the process ended: what Claude says next (a turn of its own) reports an end, not only work's progress.
+  #workEnds(live){
+    live.workEnded=true;
+    const turn=this.#liveTurn(live);if(turn)turn.workEnded=true;
   }
   #taskRow(live,id,task,status){
     const title=task.description||task.task_type||"Background task";

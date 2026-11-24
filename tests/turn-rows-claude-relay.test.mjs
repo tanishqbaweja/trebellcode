@@ -136,3 +136,27 @@ test("a Claude Code command whose card waited as its task was archived reads not
   const ends=run.seen.filter(message=>message.method==="item/completed"&&message.params.item?.id==="toolu_closed").map(message=>activityRow(message.params.item).status);
   assert.deepEqual([...new Set(ends)],["notRun"],"every end the window was sent reads not run: "+ends.join(", "));
 });
+
+// Each line of a Claude Code Monitor wakes Claude for a turn of its own: the relay says such a turn only answered the progress of work
+// still running (progressWake), so the window sends no "finished" alert for it; the person's own turn and the one that reports the
+// work's end say nothing of the kind.
+test("the end of a turn Claude started for a Monitor's line says it only answered progress, and the person's turn and the report do not",{timeout:60000},async t=>{
+  let send=null;
+  const {sdk}=scriptedClaudeSdk({turn:({message,emit})=>{send=emit;emit({type:"system",subtype:"background_tasks_changed",tasks:[{task_id:"monitor-1",task_type:"local_bash",description:"Watch the build log"}],uuid:"b-1",session_id:"s"});emit(claudeResult(message))}});
+  const run=await claudeRelay(t,sdk);
+  const completions=()=>run.seen.filter(message=>message.method==="turn/completed");
+  await run.rpc("turn/start",{threadId:run.thread.id,input:[{type:"text",text:"Watch the build log"}]});
+  await run.waitFor(message=>message.method==="turn/completed");
+  const wake=async(text,before=[])=>{
+    const count=completions().length;
+    for(const frame of before)send(frame);
+    send({type:"assistant",uuid:"a-"+count,parent_tool_use_id:null,message:{id:"m-"+count,content:[{type:"text",text}]}});
+    send({type:"result",subtype:"success",is_error:false,result:text,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1}});
+    for(let round=0;round<400&&completions().length===count;round++)await new Promise(resolve=>setTimeout(resolve,10));
+    return completions()[count];
+  };
+  const progress=await wake("The build is at 50%.");
+  const report=await wake("The build finished.",[{type:"system",subtype:"background_tasks_changed",tasks:[],uuid:"b-2",session_id:"s"}]);
+  assert.deepEqual(completions().map(message=>[message.params.turn.status,message.params.progressWake??null]),[["completed",null],["completed",true],["completed",null]]);
+  assert.ok(progress&&report);
+});
