@@ -4,7 +4,10 @@
 //   runs on is saved or removed, so none goes on serving a thread on the sign-in or key the person moved off; the active profile's
 //   change stops only its own (its catalog starts again), never another profile's thread's;
 // - no Codex home of Trebell's own for a key keeps a copy of the OpenAI key once its profile is removed, or the key is, nor of the
-//   key before once another is saved.
+//   key before once another is saved;
+// - while an install of Codex runs, which holds each start of a Codex app-server at the start gate until it ends, a change of a
+//   profile's sign-in, of the OpenAI key or of the active profile answers without waiting for it: a start that waits there on what
+//   the profile had before ends, and Codex starts once the install has ended on what the profile has then.
 // The stand-in answers `codex login --with-api-key` (writing its home's auth.json, as Codex does), `codex logout` (deleting it) and
 // `codex app-server` (a WebSocket that answers every request), and logs each call with its CODEX_HOME. Fixture keys, fresh folders.
 import test from "node:test";
@@ -20,7 +23,7 @@ import { WebSocket } from "ws";
 import { createGuiServer, offlineE2eFetch } from "../src/gui-server.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { ProviderManager } from "../src/provider-manager.mjs";
-import { codexApiKeyHome } from "../src/agent-runtime-manager.mjs";
+import { AgentRuntimeManager, codexApiKeyHome } from "../src/agent-runtime-manager.mjs";
 
 const require=createRequire(import.meta.url);
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -222,4 +225,87 @@ test("what the move of Antigravity's old key said on its row ends once the Gemin
   const again=await fixture(t,{profiles:[{id:"antigravity-default",kind:"antigravity",displayName:"Antigravity",enabled:true,environment:{},auth:"api-key"}],settings:{antigravityKeyNote:note}});
   assert.equal((await again.post("/api/agent-runtime-auth",{action:"method",runtime:"antigravity",instanceId:"antigravity-default",method:"sign-in"})).status,200);
   assert.equal((await again.settingsNow()).antigravityKeyNote??null,null);
+});
+
+// An install of Codex on its way, as Settings' Update starts one: its plan waits for end(), as a slow download would, and then fails,
+// which ends the install as any end does. While it runs, the start gate holds each start of a Codex app-server (AgentRuntimeManager
+// harnessStart); reached() counts the Codex starts that have come to the gate.
+async function codexInstallOnItsWay(fx){
+  const {installPlan,harnessStart}=AgentRuntimeManager.prototype,asked=[];
+  let planned=false,finish=null,ended=null;const finished=new Promise(resolve=>{finish=resolve});
+  AgentRuntimeManager.prototype.installPlan=async function(kind,...rest){
+    if(kind!=="codex")return installPlan.call(this,kind,...rest);
+    planned=true;await finished;throw new Error("The test's install of Codex ended.");
+  };
+  AgentRuntimeManager.prototype.harnessStart=function(kind,...rest){asked.push(kind);return harnessStart.call(this,kind,...rest)};
+  const answer=fx.post("/api/agent-runtimes",{action:"install",runtime:"codex"});
+  const end=()=>ended||=(async()=>{finish();try{return await answer}finally{Object.assign(AgentRuntimeManager.prototype,{installPlan,harnessStart})}})();
+  if(!await waitFor(()=>planned)){await end();assert.fail("the install of Codex did not start")}
+  return {reached:()=>asked.filter(kind=>kind==="codex").length,end};
+}
+// Settings' answer to a change made while that install runs. The install ends only once the test ends it, so an answer that waited
+// for it would not come within this.
+async function answeredWhileInstalling(answer){
+  const settled=await Promise.race([answer,sleep(10_000).then(()=>null)]);
+  assert.ok(settled,"Settings answered while the install of Codex still ran");
+  return settled;
+}
+// A Codex request whose app-server's start waits at the gate, once its start has come there: its answer, which comes later.
+async function waitingRequest(fx,install,method,params){
+  const reached=install.reached(),answer=fx.codexRequest(method,params);answer.catch(()=>{});
+  assert.ok(await waitFor(()=>install.reached()>reached),method+"'s app-server start waits at the gate");
+  return {answer};
+}
+const ENDED=/Codex was restarted while its app-server was starting/;
+
+test("while an install of Codex runs, a change of a Codex profile's sign-in or of the OpenAI key answers at once, and no Codex starts on what it had before",{timeout:120_000},async t=>{
+  const NEW="sk-fixture-openai-routes-new";
+  const fx=await fixture(t,{profiles:[{id:"codex-b",kind:"codex",displayName:"Codex B",enabled:true,environment:{}}],threads:{"thread-b":"codex-b"},fetchFn:openAiModels});
+  const install=await codexInstallOnItsWay(fx);
+  try{
+    // Thread B's app-server waits on Codex B's own sign-in, and Settings moves Codex B to its key.
+    const {answer:onSignIn}=await waitingRequest(fx,install,"thread/read",{threadId:"thread-b"});
+    assert.equal((await answeredWhileInstalling(fx.post("/api/agent-runtime-auth",{action:"method",runtime:"codex",instanceId:"codex-b",method:"api-key"}))).status,200);
+    await assert.rejects(onSignIn,ENDED,"the start on the sign-in before ends");
+    // The catalog's app-server, the first Codex profile's with Native active, waits on Codex's own sign-in, and its editor saves it
+    // on its key.
+    const {answer:catalog}=await waitingRequest(fx,install,"initialize",{clientInfo:{name:"key-routes",version:"1"}});
+    const saved=await answeredWhileInstalling(fx.post("/api/agent-runtimes",{action:"upsert",instance:{id:"codex-default",kind:"codex",displayName:"Codex",enabled:true,environment:{},auth:"api-key"}}));
+    assert.equal(saved.status,200);assert.equal(saved.body.instance.auth,"api-key");
+    await assert.rejects(catalog,ENDED);
+    // Thread B's app-server waits again, now on the OpenAI key, and another key is saved.
+    const {answer:onKey}=await waitingRequest(fx,install,"thread/read",{threadId:"thread-b"});
+    const keyed=await answeredWhileInstalling(fx.post("/api/providers",{provider:"openai",apiKey:NEW,select:false}));
+    assert.equal(keyed.status,200,JSON.stringify(keyed.body));
+    await assert.rejects(onKey,ENDED,"the start on the key before ends");
+    assert.equal((await install.end()).status,400,"the install ends");
+    // Thread B's next request starts Codex B on the key saved now, the only Codex app-server that ran.
+    assert.equal((await fx.codexRequest("thread/read",{threadId:"thread-b"})).thread.id,"thread-b");
+    assert.deepEqual(serversOf(await fx.calls()).map(entry=>resolve(entry.home)),[resolve(fx.keyHome("codex-b"))]);
+    assert.equal(JSON.parse(await readFile(join(fx.keyHome("codex-b"),"auth.json"),"utf8")).OPENAI_API_KEY,NEW);
+  }finally{await install.end()}
+});
+
+test("while an install of Codex runs, a switch of the active Codex profile and a change of its sign-in answer at once, and its catalog starts once the install ends, on the sign-in it has then",{timeout:120_000},async t=>{
+  const fx=await fixture(t,{profiles:[{id:"codex-a",kind:"codex",displayName:"Codex A",enabled:true,environment:{}},{id:"codex-b",kind:"codex",displayName:"Codex B",enabled:true,environment:{}}],
+    settings:{agentRuntime:"codex",agentRuntimeInstanceId:"codex-a"}});
+  assert.equal((await fetch(fx.gui.url+"/api/bootstrap").then(response=>response.json())).appServerReady,true,"Codex A's catalog is ready");
+  assert.equal(serversOf(await fx.calls(),fx.env.CODEX_HOME).length,1,"on its own sign-in");
+  const install=await codexInstallOnItsWay(fx);
+  try{
+    // The switch stops Codex A's catalog and starts Codex B's, which waits at the gate: its answer says Codex is not ready yet, and why
+    // it lists no models.
+    const reached=install.reached();
+    const switched=await answeredWhileInstalling(fx.post("/api/agent-runtimes",{action:"select",runtime:"codex",instanceId:"codex-b"}));
+    assert.equal(switched.status,200,JSON.stringify(switched.body));
+    assert.equal(switched.body.bootstrap.appServerReady,false);
+    assert.match(switched.body.catalog.error,/Codex is being installed or updated/);
+    assert.ok(install.reached()>reached,"Codex B's catalog waits at the gate");
+    // Settings moves Codex B, now the active profile, to its key: the catalog start on its own sign-in ends, and one on the key waits.
+    assert.equal((await answeredWhileInstalling(fx.post("/api/agent-runtime-auth",{action:"method",runtime:"codex",instanceId:"codex-b",method:"api-key"}))).status,200);
+    assert.equal((await install.end()).status,400,"the install ends");
+    assert.ok(await waitFor(async()=>serversOf(await fx.calls(),fx.keyHome("codex-b")).length===1),"Codex B's catalog runs on its key once the install has ended");
+    assert.equal((await fetch(fx.gui.url+"/api/bootstrap").then(response=>response.json())).appServerReady,true);
+    assert.equal(serversOf(await fx.calls(),fx.env.CODEX_HOME).length,1,"none ran on Codex B's own sign-in, which it had when its catalog's start began to wait");
+  }finally{await install.end()}
 });

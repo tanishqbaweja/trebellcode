@@ -1102,14 +1102,38 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // again reopens the thread with several requests, and again at each retry. For CODEX_THREAD_START_RETRY_MS its failure answers
   // them, and the first request after that launches Codex once more.
   const CODEX_THREAD_START_RETRY_MS=10_000;
+  // A Codex app-server's start on its way (codexAppServerStarts, by pool key) is tracked from before it waits at the start gate, where
+  // an install or update of Codex on its way holds it until the install ends, up to ten minutes (AgentRuntimeManager harnessStart). It
+  // keeps the runtime profile it read (instanceId); held resolves once an install holds it at the gate, and passed says it has gone
+  // through. A change of its profile's sign-in, or a restart, ends a start that has not gone through (end, endCodexStarts): it stops
+  // waiting at once and is refused, so it never starts Codex with the sign-in it read before the change, and what changed it answers
+  // without waiting out the install.
+  function trackedCodexStart(instanceId){
+    let refuse=null,hold=null;const ending=new Promise((resolve,reject)=>{refuse=reject});ending.catch(()=>{});
+    const start={instanceId,passed:false,ended:false,promise:null,held:new Promise(resolve=>{hold=resolve})};
+    // Resolves with the release the gate gives (gate, harnessStart's answer) once it lets the start through. A start ended before
+    // then gives that release back as it comes.
+    start.through=async(gate,held)=>{
+      if(held)hold();
+      let release=null;
+      try{release=await Promise.race([gate,ending])}catch(error){gate.then(given=>given(),()=>{});throw error}
+      if(start.ended){release();throw codexStartEnded()}
+      start.passed=true;return release;
+    };
+    start.end=()=>{if(start.passed||start.ended)return false;start.ended=true;refuse(codexStartEnded());return true};
+    return start;
+  }
+  const codexStartEnded=()=>new Error("Codex was restarted while its app-server was starting.");
   // within: a start of Codex the caller holds that this app-server's start is part of (AgentRuntimeManager harnessStart), Git text's.
-  async function ensureCodexAppServer(instanceId=null,{environmentId=state.settings().activeEnvironmentId||null,preferredPort=null,ownerKey="catalog",within=null}={}){
+  // onStart: given the start (trackedCodexStart) this call makes or joins, which the catalog keeps.
+  async function ensureCodexAppServer(instanceId=null,{environmentId=state.settings().activeEnvironmentId||null,preferredPort=null,ownerKey="catalog",within=null,onStart=null}={}){
     const instance=codexInstance(instanceId);if(!instance)throw new Error("Codex runtime profile was not found");
     const key=codexPoolKey(ownerKey,instance.id,environmentId);const current=codexAppServers.get(key);
     if(current&&(mock||(!current.error&&current.child&&!childEnded(current.child))))return current;
     if(current?.error&&current.failedAt&&String(ownerKey).startsWith("thread:")&&Date.now()-current.failedAt<CODEX_THREAD_START_RETRY_MS)return current;
-    if(codexAppServerStarts.has(key))return codexAppServerStarts.get(key);
-    const starting=(async()=>{
+    const joined=codexAppServerStarts.get(key);if(joined){onStart?.(joined);return joined.promise}
+    const start=trackedCodexStart(instance.id);
+    start.promise=(async()=>{
       if(current){await stopAppServer(current);codexAppServers.delete(key)}
       if(preferredPort&&!mock&&!await tcpPortFree(preferredPort))throw new Error(`The Codex app-server port ${preferredPort} (TREBELL_APP_SERVER_PORT or --app-port) is in use by another program`);
       // A profile on an API key runs on this machine only, and signs in to its home with the key before Codex starts (with no key
@@ -1118,8 +1142,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(refusal)throw new Error(refusal);
       const targetPort=preferredPort||await freeTcpPort();
       // Codex starts once an install or update of it on its way has ended, and an install waits for this start
-      // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds.
-      const release=await agentRuntimes.harnessStart("codex",{within});
+      // (AgentRuntimeManager harnessStart): on Windows neither can replace or start a binary the other holds. A start part of
+      // another (within) is not held.
+      const held=!within&&Boolean(agentRuntimes.waitForInstall("codex"));
+      const release=await start.through(agentRuntimes.harnessStart("codex",{within}),held);
       try{
         const command=agentRuntimes.executable(instance,{environmentId});
         const started=await startAppServer({appPort:targetPort,env,mock,environments,environmentId,runtimeInstance:instance,runtimeEnvironmentNames:agentRuntimes.childEnvironmentKeys(instance),command,homeConfig:agentRuntimes.codexHomeConfig(instance),beforeSpawn:()=>agentRuntimes.codexApiKeyLogin(instance,{command})});
@@ -1131,8 +1157,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return started;
       }finally{release()}
     })();
-    codexAppServerStarts.set(key,starting);
-    try{return await starting}finally{codexAppServerStarts.delete(key)}
+    codexAppServerStarts.set(key,start);onStart?.(start);
+    try{return await start.promise}finally{if(codexAppServerStarts.get(key)===start)codexAppServerStarts.delete(key)}
+  }
+  // Ends the starts on their way that match and have not gone through the start gate (trackedCodexStart end), but Git text's, which
+  // end with their request: the next request starts Codex again with what its profile has then. A catalog start so ended is no
+  // longer the catalog's start, so the catalog starts again with the next request that needs it.
+  function endCodexStarts(match){
+    for(const [key,start] of [...codexAppServerStarts]){
+      if(key.startsWith("git-text:")||!match(start)||!start.end())continue;
+      codexAppServerStarts.delete(key);
+      if(appServerStart&&catalogStarts.get(appServerStart)===start)appServerStart=null;
+    }
   }
   // A private app-server for one-shot Git text: no relay connection shares it, so its ephemeral thread is never announced
   // to the UI or recorded in thread metadata, and stopping it afterwards leaves nothing behind. A profile or environment
@@ -1155,11 +1191,15 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   // The Codex app-servers these profiles run (a thread's, a thread start's, the catalog's) stop, whether a profile is the active one or
   // not: each keeps the sign-in or key it started with, so one whose profile's method changed, or whose OpenAI key was saved or removed,
-  // would go on serving its threads on the one before. A start on its way ends first. The next request starts the profile's Codex on
-  // what it has now. Git text's own app-servers end with their request (stopCodexAppServers keepGitText). Answers how many stopped.
+  // would go on serving its threads on the one before. A start of theirs on its way that has not gone through the start gate ends
+  // (endCodexStarts), as an install of Codex can hold it there for minutes; one that has gone through is waited for, which its own
+  // limits bound, and stops too. The next request starts the profile's Codex on what it has now. Git text's own app-servers end with
+  // their request (stopCodexAppServers keepGitText). Answers how many stopped.
   async function stopCodexProfileServers(instanceIds){
     const ids=new Set([...instanceIds||[]].map(String));if(!ids.size)return 0;
-    if(codexAppServerStarts.size)await Promise.allSettled([...codexAppServerStarts.values()]);
+    endCodexStarts(start=>ids.has(start.instanceId));
+    const passing=[...codexAppServerStarts].filter(([key,start])=>!key.startsWith("git-text:")&&ids.has(start.instanceId)).map(([,start])=>start.promise);
+    if(passing.length)await Promise.allSettled(passing);
     const keys=[...codexAppServers.keys()].filter(key=>!key.startsWith("git-text:")&&ids.has(String(codexAppServers.get(key)?.runtimeInstanceId||"")));
     const servers=keys.map(key=>codexAppServers.get(key)),stopped=new Set(keys);
     for(const key of keys)codexAppServers.delete(key);
@@ -1170,13 +1210,15 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   // A key or sign-in method of these profiles changed: their Codex app-servers stop (stopCodexProfileServers, a catalog start on its
   // way included, as restartAppServer stops one) and, with Codex the active harness, the catalog starts again at once when it was one
-  // of them. Another Codex profile's threads go on, on the sign-in or key they have (restartAppServer would stop every one).
+  // of them. Another Codex profile's threads go on, on the sign-in or key they have (restartAppServer would stop every one). A catalog
+  // start an install of Codex holds at the start gate is not waited for (catalogUnlessHeld): another profile's goes on waiting there,
+  // and the one started again starts once the install has ended.
   async function restartCodexProfileServers(instanceIds){
     const ids=[...instanceIds||[]].map(String);if(!ids.length)return 0;
     let stopped=await stopCodexProfileServers(ids);
-    if(appServerStart){await appServerStart.catch(()=>{});stopped+=await stopCodexProfileServers(ids)}
+    if(appServerStart&&await catalogUnlessHeld(appServerStart))stopped+=await stopCodexProfileServers(ids);
     if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null}
-    if(appServer.idle&&(mock||agentRuntimes.activeRuntime()==="codex"))await catalogAppServer();
+    if(appServer.idle&&(mock||agentRuntimes.activeRuntime()==="codex"))await catalogUnlessHeld(catalogAppServer());
     return stopped;
   }
   async function releaseCodexThreadServer(threadId){
@@ -1197,6 +1239,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // app-server and its console host, 48-80 MB, about 0.9 s to answer). Until then appServer holds only the runtime log the other
   // services write to. Mock mode's catalog is a stub with no process, so it is there from the start as before.
   let appServer={logs:[],idle:true},appServerStart=null,closing=false;
+  // The start (trackedCodexStart) behind each start of the catalog, by its promise.
+  const catalogStarts=new WeakMap();
   const catalogInstanceId=()=>agentRuntimes.activeRuntime()==="codex"?agentRuntimes.activeInstance().id:null;
   function catalogAppServer(){
     if(closing)return Promise.reject(new Error("Trebell is shutting down"));
@@ -1205,9 +1249,22 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(appServerStart&&!appServer.error&&!(child&&(child.exitCode!==null||child.signalCode!==null)))return appServerStart;
     // A start that throws (no Codex profile, a Codex home it cannot prepare) leaves a server that says why, as one that never became
     // ready does. A restart replaces the start, and one it replaced does not overwrite what replaced it.
-    const start=appServerStart=ensureCodexAppServer(catalogInstanceId(),{preferredPort:appPort,ownerKey:"catalog"})
+    let tracked=null;
+    const start=appServerStart=ensureCodexAppServer(catalogInstanceId(),{preferredPort:appPort,ownerKey:"catalog",onStart:made=>{tracked=made}})
       .catch(error=>({child:null,logs:[],targetUrl:null,readyUrl:null,environment:null,appPort,error:error instanceof Error?error.message:String(error)}))
       .then(server=>{if(appServerStart===start){if(appServer.idle)server.logs.unshift(...appServer.logs.slice(-250));appServer=server}return server});
+    if(tracked)catalogStarts.set(start,tracked);
+    return start;
+  }
+  // What an answer of Trebell's own waits for of a start of the catalog (catalogAppServer): its server, or null at once while an
+  // install or update of Codex holds the start at the start gate, which can last ten minutes. The catalog then starts once the
+  // install has ended, and Settings, the bootstrap and the model list answer meanwhile.
+  async function catalogUnlessHeld(start){
+    const tracked=start?catalogStarts.get(start):null;
+    if(tracked&&!tracked.ended){
+      await Promise.race([start,tracked.held]);
+      if(!tracked.passed&&!tracked.ended&&agentRuntimes.waitForInstall("codex"))return null;
+    }
     return start;
   }
   if(mock)await catalogAppServer();else if(agentRuntimes.activeRuntime()==="codex")catalogAppServer().catch(()=>{});
@@ -1229,8 +1286,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return mock || providers.hasKey(providerId);
   }
   async function bootstrapPayload(req,{agentSnapshot=null}={}){
-    // Codex is ready once its catalog is, so a Codex bootstrap waits for the boot the server no longer waits for.
-    if(selectedAgentRuntime==="codex")await catalogAppServer().catch(()=>{});
+    // Codex is ready once its catalog is, so a Codex bootstrap waits for the boot the server no longer waits for, though not for an
+    // install of Codex that holds the catalog's start (catalogUnlessHeld): until that has ended, Codex is said not ready.
+    if(selectedAgentRuntime==="codex")await catalogUnlessHeld(catalogAppServer()).catch(()=>{});
     const appReady=mock || await appServerReady(appServer,appPort);
     const activeAgentInstance=agentRuntimes.activeInstance();
     const activeAgentStatus=agentSnapshot?.statuses?.find(item=>item.id===activeAgentInstance?.id)
@@ -1782,10 +1840,14 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
 
   async function restartAppServer(){
-    // A catalog still starting is stopped too: the first stop takes it once it has spawned, and the second one a start that spawned after.
-    await stopCodexAppServers({keepGitText:true});await appServerStart;await stopCodexAppServers({keepGitText:true});
+    // A start on its way that has not gone through the start gate ends (endCodexStarts), as the app-servers but Git text's stop: an
+    // install of Codex can hold it there for minutes, and it would start with the profile and environment from before. A catalog still
+    // starting is stopped too: the first stop takes it once it has spawned, and the second one a start that spawned after. Neither a
+    // catalog start nor the one started again is waited for while an install holds it at the gate (catalogUnlessHeld).
+    endCodexStarts(()=>true);
+    await stopCodexAppServers({keepGitText:true});await catalogUnlessHeld(appServerStart);await stopCodexAppServers({keepGitText:true});
     appServer={logs:[],idle:true};appServerStart=null;
-    if(mock||agentRuntimes.activeRuntime()==="codex")await catalogAppServer();
+    if(mock||agentRuntimes.activeRuntime()==="codex")await catalogUnlessHeld(catalogAppServer());
     return appServer;
   }
 
@@ -1854,7 +1916,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   async function codexNativeModelCatalog(){
     const instance=agentRuntimes.activeRuntime()==="codex"?agentRuntimes.activeInstance():codexInstance();
     if(!instance)throw new Error("Codex runtime profile was not found");
-    const server=await catalogAppServer();
+    // An install of Codex that holds the catalog's start is not waited out (catalogUnlessHeld): the list says why it has no models.
+    const server=await catalogUnlessHeld(catalogAppServer());
+    if(!server)throw new Error("Codex is being installed or updated. Its models are listed once that has finished.");
     if(!server?.targetUrl||server.error)throw new Error(server?.error||"Codex app-server is unavailable");
     if(!mock&&!await waitForAppServer(server,server.appPort||appPort,15_000))throw new Error("Codex app-server is not ready");
     const client=new CodexAppServerClient(server.targetUrl,{clientVersion:TREBELL_VERSION,token:server.wsToken});
