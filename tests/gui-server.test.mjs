@@ -987,6 +987,35 @@ test("a Stop Codex never answers is answered as unanswered, and Force stop ends 
   }
 });
 
+// Force stop named a turn and ended it whatever the thread ran: one that came once its turn had ended (Codex's answer to the Stop
+// crossing it), or that named another turn, ended that turn again in every window and stopped the thread's app-server. It ends
+// nothing when the thread runs no turn, or not the one named, and the app-server goes on; the running turn's own Force stop ends it.
+test("Force stop of a Codex turn that is not running ends nothing and leaves the thread's app-server running",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env,starts}=await fakeCodexHome("trebell-codex-force-idle-",{script:FAKE_CODEX_DEAF_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null,socket=null;
+  const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env,stopConfirmMs:700});
+    socket=await codexSocket(gui);await socket.connect();
+    assert.ok(!(await socket.ask("thread/resume",{threadId:"thread-deaf"})).error);
+    const [,threadServer]=await starts();assert.ok(threadServer,"the thread runs on an app-server of its own");
+    assert.deepEqual((await socket.ask("turn/forceStop",{threadId:"thread-deaf",turnId:"turn-gone"})).result,{ok:true,ended:false},"no turn runs");
+    const turn=(await socket.ask("turn/start",{threadId:"thread-deaf",input:[{type:"text",text:"one"}]})).result.turn;
+    assert.deepEqual((await socket.ask("turn/forceStop",{threadId:"thread-deaf",turnId:"turn-earlier"})).result,{ok:true,ended:false},"a turn runs, but not the one named");
+    await new Promise(resolve=>setTimeout(resolve,1000));
+    assert.equal(alive(threadServer.pid),true,"the thread's app-server goes on");
+    assert.equal(socket.closed(),null,"and the app's connection to it");
+    assert.equal(socket.seen.some(message=>message.method==="turn/completed"),false,"no turn reads ended");
+    assert.deepEqual((await socket.ask("turn/forceStop",{threadId:"thread-deaf",turnId:turn.id})).result,{ok:true,ended:true},"the running turn's own Force stop ends it");
+  }finally{
+    try{socket?.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
 // The window's Codex messages go to Codex one at a time, in order. A Stop waited for Codex's answer, up to stopConfirmMs, in that line,
 // so what the window sent after it (an approval's answer, another thread opened or read, a message to another thread) waited behind a
 // Stop Codex did not answer. The Stop goes to Codex in its place and its answer is waited for apart.

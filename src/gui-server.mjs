@@ -1278,7 +1278,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // failure: the turn ends failed with that error instead (the retry watch's).
   async function forceStopCodexTurn(threadId,turnId,{failure=null}={}){
     const key=codexThreadServerKeys.get(threadId),server=key?codexAppServers.get(key):null;
-    const turn=turnId||[...(codexRunningTurns.get(threadId)||[])].at(-1)||null;if(!turn)return {ok:true,ended:false};
+    // Only a turn that still runs ends: the one named, when the thread runs it (or runs a turn whose id no window saw, which a read
+    // found running), else the thread's last. A Force stop that comes once its turn has ended, or names another turn, ended that
+    // turn again and stopped the thread's app-server; now it ends nothing, and the app-server goes on.
+    const running=codexRunningTurns.get(threadId),named=turnId?String(turnId):null;
+    const turn=named?(running?.has(named)||codexUnnamedTurns.has(threadId)?named:null):[...(running||[])].at(-1)||null;if(!turn)return {ok:true,ended:false};
     const shared=[...codexThreadServerKeys].some(([other,otherKey])=>other!==threadId&&otherKey===key&&codexRunningTurns.has(other));
     noteCodexTurnEnded(threadId);clearCodexRecovery(threadId,failure?"failed":"interrupted");codexSessionApprovals.end(threadId);clearCodexRetryWatch(threadId);
     relay.broadcast("turn/completed",{threadId,turn:{id:turn,status:failure?"failed":"interrupted",items:[],error:failure}});
