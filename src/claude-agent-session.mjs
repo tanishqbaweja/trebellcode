@@ -62,6 +62,8 @@ export const CLAUDE_MCP_REGISTRATION_TIMED_OUT=`Claude Code did not finish conne
 // How long a steer holds its message, counted from the steer, while the root turn's foreground subagents move to the background:
 // Trebell's own 8 s. Claude Code moves them at once when it can, and the person's message waits no longer than that when it cannot.
 const STEER_HOLD_MS=8_000;
+// How each line of a Stop hook's message begins in Claude Code's notice of it (its hook's name, then "says: ").
+const STOP_HOOK_LEAD="Stop says: ";
 // How a background task's end is reported (a task_notification's status).
 const TASK_ENDS=new Set(["completed","failed","stopped"]);
 // The tools that run a subagent (Agent, called Task before).
@@ -1679,8 +1681,11 @@ export class ClaudeAgentSession{
   #liveTurn(live){return this.turn&&this.turn.live===live&&!this.turn.settled?this.turn:null}
   // Claude Code's own notice (a hook's reason for dropping the prompt, a switch to the fallback model after a refusal), shown as a
   // finished row of its turn, as the usage-limit notice is; the result's text that repeats it is no answer.
+  // A Stop hook's message (Claude Code begins each of its lines "Stop says: ", as it does a hook's) comes at the end of every turn the
+  // hook runs for, so it would add the same row to each: it shows only when the hook kept the turn from going on (prevent_continuation).
   #notice(live,message){
     const turn=this.#liveTurn(live),text=plainText(message.content);if(!turn||!text)return;
+    if(message.subtype==="informational"&&text.startsWith(STOP_HOOK_LEAD)&&message.prevent_continuation!==true)return;
     turn.notices.add(noticeKey(text));
     this.#emit({sessionUpdate:"tool_call",toolCallId:`claude-notice:${message.uuid||randomUUID()}`,title:text,kind:"other",status:"completed",rawInput:{},rawOutput:message});
   }

@@ -90,3 +90,20 @@ test("Compact whose compaction failed rejects with Claude Code's reason, which t
   assert.equal((await ask(claude,"Carry on")).stopReason,"end_turn");
   assert.equal(text(claude),"Still working on the audit.");
 });
+
+// A Stop hook runs at the end of every turn, and Claude Code says its message as a notice each time ("Stop says: ..."): the same row
+// after every turn. It shows only when the hook kept the turn from going on; another hook's words still show as before.
+test("a Stop hook's message adds no row to every turn, unless the hook kept the turn from going on",async()=>{
+  const {sdk}=scriptedClaudeSdk({turn:({message,index,emit})=>{
+    emit(reply("r"+index,"Formatted the changed files."));
+    if(index<2)emit(systemFrame("informational",{content:"Stop says: lint passed (3 files)\nStop says: 0 warnings",level:"notice",uuid:"stop-"+index}));
+    if(index===2)emit(systemFrame("informational",{content:"Stop says: tests failed, so the turn stops here",level:"notice",prevent_continuation:true,uuid:"stop-blocked"}));
+    emit(systemFrame("informational",{content:"PostToolUse says: formatted 3 files",level:"notice",uuid:"post-"+index}));
+    emit(claudeResult(message,{result:"Formatted the changed files."}));
+  }});
+  const claude=session(sdk);await claude.start();
+  for(const words of ["Format the files","Format them again","And once more"])assert.equal((await ask(claude,words)).stopReason,"end_turn");
+  assert.deepEqual(notices(claude).map(update=>update.title),["PostToolUse says: formatted 3 files","PostToolUse says: formatted 3 files","Stop says: tests failed, so the turn stops here","PostToolUse says: formatted 3 files"]);
+  assert.equal(text(claude),"Formatted the changed files.".repeat(3),"each turn's answer as it came");
+  await claude.close();
+});
