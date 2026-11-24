@@ -2156,6 +2156,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("thread/tokenUsage/updated",{threadId,turnId,tokenUsage});
     }else if(type==="diff"){
       emit("turn/diff/updated",{threadId,turnId,diff:update.diff||[]});
+    }else if(type==="claude_session_renewed"){
+      // A new Claude Code conversation whose first start stalled opened again under an id of its own: the thread goes by that id, which
+      // the next session of it resumes.
+      if(update.sessionId)threadStore.update(threadId,{providerSessionId:String(update.sessionId)},{touch:false});
     }else if(type==="claude_fork_materialized"){
       const current=threadMetadata(threadId)?.providerMeta||{};const next={...current};delete next.claudeFork;delete next.claudeRewindBackup;
       threadStore.update(threadId,{providerMeta:next});

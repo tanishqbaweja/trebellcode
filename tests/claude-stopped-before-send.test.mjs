@@ -79,3 +79,41 @@ test("a new Claude Code conversation whose only message was stopped while Claude
   assert.deepEqual([turn.status,turn.providerMessageId??null,turn.providerUserMessageId??null],["cancelled",null,null],"no ids of a message no transcript holds");
   assert.equal(claudePersistedTurns({...after,turns:[turn]}),false,"so it is no turn Claude Code recorded");
 });
+
+// A new conversation whose first Claude Code does not finish connecting the thread's MCP servers in time opens once more under an id of
+// its own (the first may already name a transcript the stalled process started): the thread goes by that id, so after a restart its
+// next message resumes the conversation the message went to.
+test("a new Claude Code conversation whose first start stalled goes on under an id of its own, which the thread keeps after a restart",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-claude-renewed-")),relays=[];
+  t.after(async()=>{for(const relay of relays.reverse())await relay.close().catch(()=>{});await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100})});
+  const env={...process.env,TREBELL_HOME:join(root,"home")},journal={record:()=>{},list:()=>[]},transcripts=new Set();
+  const {sdk:scripted,calls}=scriptedClaudeSdk({
+    turn:({message,options,emit})=>{transcripts.add(options.sessionId||options.resume);emit(claudeResult(message))},
+    control:{setMcpServers:(servers,call)=>call.index===0?new Promise(()=>{}):{added:Object.keys(servers),removed:[],errors:{}}},
+  });
+  const sdk={...scripted,getSessionInfo:async id=>transcripts.has(id)?{sessionId:id}:undefined};
+  const first=new AgentThreadStore(env),original="eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const thread=first.create({runtime:"claude",cwd:root,providerSessionId:original,model:"claude-test",providerMeta:{runtimeInstanceId:CLAUDE.id,permissionProfile:"supervised"}});
+  first.update(thread.id,{runtimeInstanceId:CLAUDE.id});
+  const before=await startRelay({threadStore:first,sdk,journal});relays.push(before);
+  // The wait for the turn's end keeps a real deadline; only the 2 minutes Claude Code has to connect the servers are run at once.
+  const completed=before.next(message=>message.method==="turn/completed");
+  t.mock.timers.enable({apis:["setTimeout"]});
+  await before.rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"Run the linter"}]});
+  await until(()=>calls[0]?.log.length===1);
+  t.mock.timers.tick(120_000);
+  assert.equal((await completed).params.turn.status,"completed","the message went to the next Claude Code");
+  t.mock.timers.reset();
+  const renewed=calls[1]?.options.sessionId;
+  assert.ok(renewed&&renewed!==original,"an id of its own");
+  assert.deepEqual(calls.map(call=>call.inputs.length),[0,1]);
+  assert.equal(first.get(thread.id).providerSessionId,renewed,"the thread goes by it");
+  await before.close();
+  // A restart: the next message resumes the conversation its first message went to, with nothing said lost or handed over.
+  const threadStore=new AgentThreadStore(env),relay=await startRelay({threadStore,sdk,journal});relays.push(relay);
+  const next=relay.next(message=>message.method==="turn/completed");
+  await relay.rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"Run the tests"}]});
+  assert.equal((await next).params.turn.status,"completed");
+  assert.equal(calls.at(-1).options.resume,renewed);
+  assert.deepEqual(threadStore.get(thread.id).turns.at(-1).items.filter(item=>item.type==="sessionHandoff"),[],"no conversation said lost");
+});

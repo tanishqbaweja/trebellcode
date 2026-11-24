@@ -131,18 +131,27 @@ test("a resumed conversation whose MCP registration stalls opens once more after
   await claude.close();
 });
 
-test("a stalled MCP registration on a new conversation, or a second stall, fails the prompt saying what Claude Code did not finish",async t=>{
+test("a second stall of an MCP registration, on a new conversation or a resumed one, fails the prompt saying what Claude Code did not finish",async t=>{
   t.mock.timers.enable({apis:["setTimeout"]});
   const stalled={control:{setMcpServers:()=>new Promise(()=>{})}};
-  // A new conversation's id may already name a transcript the stalled process started, so it is not opened under it again.
-  const {sdk,calls}=scriptedClaudeSdk(stalled),fresh=new ClaudeAgentSession({cwd:"/repo",sdk,onUpdate:()=>{},mcpServers:{"Workspace tools":WORKSPACE}});
+  // A new conversation's id may already name a transcript the stalled process started, so it opens once more under an id of its own,
+  // which the thread is told; a second stall there fails the prompt.
+  const {sdk,calls}=scriptedClaudeSdk(stalled),updates=[],fresh=new ClaudeAgentSession({cwd:"/repo",sdk,onUpdate:({update})=>updates.push(update),mcpServers:{"Workspace tools":WORKSPACE}});
   await fresh.start();
+  const firstId=fresh.sessionId;
   const first=fresh.prompt([{type:"text",text:"hi"}]).then(()=>null,error=>error);
   await until(()=>calls[0]?.log.length===1);
   t.mock.timers.tick(120_000);
+  await until(()=>calls[1]?.log.length===1);
+  assert.equal(calls[0].closed,true,"the stalled process is closed first");
+  assert.equal(calls[0].options.sessionId,firstId);
+  assert.notEqual(fresh.sessionId,firstId,"the next opens under an id of its own");
+  assert.deepEqual([calls[1].options.sessionId,calls[1].options.resume],[fresh.sessionId,undefined],"still a new conversation");
+  assert.deepEqual(updates.filter(update=>update.sessionUpdate==="claude_session_renewed"),[{sessionUpdate:"claude_session_renewed",sessionId:fresh.sessionId}]);
+  t.mock.timers.tick(120_000);
   const failure=await first;
   assert.equal(failure?.message,TIMED_OUT);
-  assert.equal(calls.length,1);assert.equal(calls[0].closed,true);assert.equal(calls[0].inputs.length,0);
+  assert.equal(calls.length,2,"exactly one more try");assert.ok(calls.every(call=>call.closed&&!call.inputs.length));
   await fresh.close();
   // A resumed one that stalls twice stops after its one reopen.
   const {sdk:base,calls:resumedCalls}=scriptedClaudeSdk({...stalled,spawn:true});
@@ -301,4 +310,64 @@ test("Claude Code that exits while it registers the servers ends the prompt as i
   assert.equal(calls[0].inputs.length,0);
   assert.deepEqual([outcome.providerMessageId??null,outcome.userMessageId??null],[null,null],"no ids of a message Claude Code never got");
   await stopped.close();
+});
+
+// Claude Code connects the MCP servers it loads from the person's own settings in the background unless MCP_CONNECTION_NONBLOCKING is
+// false: a resumed conversation's first request could go out before they connected, and Claude Code then told the model they had
+// disconnected. A query that resumes a conversation waits for them; a new one, which has no earlier tools to lose, does not.
+test("a query that resumes a conversation waits for Claude Code's own MCP servers, unless the person set that themselves, and a new one does not",async()=>{
+  const waits=call=>[call.options.resume??null,call.options.env.MCP_CONNECTION_NONBLOCKING];
+  // A new conversation: its first query creates it, and the next process of it resumes it.
+  {
+    const {sdk,calls}=scriptedClaudeSdk(),claude=new ClaudeAgentSession({cwd:"/repo",env:{PATH:"/usr/bin"},sdk,onUpdate:()=>{}});
+    await claude.start();await claude.prompt([{type:"text",text:"one"}]);
+    claude.setPermissionMode("auto");await claude.prompt([{type:"text",text:"two"}]);
+    assert.deepEqual(calls.map(waits),[[null,undefined],[claude.sessionId,"0"]]);
+    await claude.close();
+  }
+  // A conversation resumed after a restart, and a fork of another thread's.
+  {
+    const {sdk:base,calls}=scriptedClaudeSdk(),claude=new ClaudeAgentSession({cwd:"/repo",env:{PATH:"/usr/bin"},sdk:{...base,getSessionInfo:async()=>({sessionId:SOURCE})},onUpdate:()=>{}});
+    await claude.start({providerSessionId:SOURCE});await claude.prompt([{type:"text",text:"Continue"}]);
+    assert.deepEqual(calls.map(waits),[[SOURCE,"0"]]);
+    await claude.close();
+    const {sdk,calls:forked}=scriptedClaudeSdk(),fork=new ClaudeAgentSession({cwd:"/repo",env:{PATH:"/usr/bin"},sdk,forkFromSessionId:SOURCE,onUpdate:()=>{}});
+    await fork.start();await fork.prompt([{type:"text",text:"Go on from there"}]);
+    assert.deepEqual([forked[0].options.forkSession,...waits(forked[0])],[true,SOURCE,"0"]);
+    await fork.close();
+  }
+  // The person's own setting stays as they set it, whatever the case of its name.
+  {
+    const {sdk:base,calls}=scriptedClaudeSdk(),claude=new ClaudeAgentSession({cwd:"/repo",env:{PATH:"/usr/bin",mcp_connection_nonblocking:"true"},sdk:{...base,getSessionInfo:async()=>({sessionId:SOURCE})},onUpdate:()=>{}});
+    await claude.start({providerSessionId:SOURCE});await claude.prompt([{type:"text",text:"Continue"}]);
+    assert.deepEqual([calls[0].options.env.MCP_CONNECTION_NONBLOCKING,calls[0].options.env.mcp_connection_nonblocking],[undefined,"true"]);
+    await claude.close();
+  }
+});
+
+test("a new conversation whose MCP registration stalls once opens again under an id of its own, and the prompt goes there",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const {sdk,calls}=scriptedClaudeSdk({control:{setMcpServers:(servers,call)=>call.index===0?new Promise(()=>{}):{added:Object.keys(servers),removed:[],errors:{}}}});
+  const updates=[],claude=new ClaudeAgentSession({cwd:"/repo",sdk,onUpdate:({update})=>updates.push(update),mcpServers:{"Workspace tools":WORKSPACE}});
+  await claude.start();
+  const firstId=claude.sessionId,prompting=claude.prompt([{type:"text",text:"hi"}]);
+  await until(()=>calls[0]?.log.length===1);
+  t.mock.timers.tick(119_999);await tick();
+  assert.equal(calls.length,1,"Claude Code has 2 minutes to connect them");
+  t.mock.timers.tick(1);
+  const result=await prompting;
+  assert.equal(result.stopReason,"end_turn");
+  assert.deepEqual(calls.map(call=>call.inputs.length),[0,1],"the stalled process never took the prompt");
+  assert.deepEqual(calls.map(call=>call.options.sessionId),[firstId,claude.sessionId]);assert.notEqual(claude.sessionId,firstId);
+  assert.deepEqual(updates.filter(update=>update.sessionUpdate==="claude_session_renewed").map(update=>update.sessionId),[claude.sessionId],"the thread is told the id it goes by");
+  // A fork does not: its id is the one its source's copy is made under.
+  const {sdk:stalling,calls:forked}=scriptedClaudeSdk({control:{setMcpServers:()=>new Promise(()=>{})}});
+  const fork=new ClaudeAgentSession({cwd:"/repo",sdk:stalling,forkFromSessionId:SOURCE,onUpdate:()=>{},mcpServers:{"Workspace tools":WORKSPACE}});
+  await fork.start();
+  const failing=fork.prompt([{type:"text",text:"Go on"}]).then(()=>null,error=>error);
+  await until(()=>forked[0]?.log.length===1);
+  t.mock.timers.tick(120_000);
+  assert.equal((await failing)?.message,TIMED_OUT);
+  assert.equal(forked.length,1);
+  await claude.close();await fork.close();
 });

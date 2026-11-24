@@ -101,6 +101,10 @@ function hasUuidForm(value){
 }
 // What Claude Code prints, and exits on, when it is asked to resume a session it has no transcript for.
 const CLAUDE_NO_CONVERSATION=/No conversation found with session ID/i;
+// Claude Code's setting for whether its first request waits for the MCP servers it connects (#launchLive).
+const MCP_NONBLOCKING_VARIABLE="MCP_CONNECTION_NONBLOCKING";
+// Whether an environment names a variable, whatever the case of its name, as Windows compares names.
+function hasVariable(env,name){return Object.keys(env||{}).some(key=>key.toUpperCase()===name)}
 
 function sdkPermissionMode(mode,collaborationMode="default"){
   if(collaborationMode==="plan")return "plan";
@@ -1019,12 +1023,17 @@ export class ClaudeAgentSession{
       ...(this.autoCompactWindow?{autoCompactWindow:this.autoCompactWindow}:{}),
       ...(allowRules.length?{permissions:{allow:allowRules}}:{}),
     };
+    // Claude Code connects the MCP servers it loads itself (from the person's own settings) in the background unless
+    // MCP_CONNECTION_NONBLOCKING is false, so a resumed conversation's first request could go out before they connected, and Claude Code
+    // then told the model they had disconnected. A query that resumes a conversation (a fork resumes its source) waits for them, unless
+    // the person set the variable themselves.
+    const resumes=Boolean(fork)||this.startedOnce,waitsForServers=resumes&&!hasVariable(this.env,MCP_NONBLOCKING_VARIABLE);
     const options={
       cwd:this.cwd,
       ...(sdkModel(this.model)?{model:sdkModel(this.model)}:{}),
       // A Windows .cmd shim cannot be spawned directly; the SDK runs a native binary or a .js entry itself.
       pathToClaudeCodeExecutable:this.spawnProcess?this.command:resolveWindowsCommandShim(this.command,{allowScripts:true}),
-      env:{...this.env,CLAUDE_AGENT_SDK_CLIENT_APP:`trebell-code/${this.version}`},
+      env:{...this.env,...(waitsForServers?{[MCP_NONBLOCKING_VARIABLE]:"0"}:{}),CLAUDE_AGENT_SDK_CLIENT_APP:`trebell-code/${this.version}`},
       ...policy,
       canUseTool:(toolName,toolInput,toolOptions)=>this.#canUseTool(toolName,toolInput,toolOptions,holder.live),
       ...(this.onElicitation?{onElicitation:(request,requestOptions)=>this.#elicitation(request,requestOptions)}:{}),
@@ -1059,20 +1068,29 @@ export class ClaudeAgentSession{
     if(await this.#sendMcpServers(live))return live;
     return this.#afterRegistrationStall(live,runtime,key,{reopen,opening});
   }
-  // A process that did not answer the registration in time is closed, and the SDK's close is given a little time to end it. A resumed
-  // conversation then opens once more, and only once the stalled process has exited, so two Claude Codes never resume one transcript
-  // at once; a new one does not, since its id may already name a transcript the closed process started. Stop or close meanwhile opens
-  // nothing: the closed process is the prompt's answer, which ends it as Stop asked.
+  // A process that did not answer the registration in time is closed, and the SDK's close is given a little time to end it. The
+  // conversation then opens once more: a resumed one only once the stalled process has exited, so two Claude Codes never resume one
+  // transcript at once; a new one (no fork) under an id of its own, since the first may already name a transcript the closed process
+  // started, which the thread then goes by (claude_session_renewed). A machine slow to start Claude Code so gets a second try before
+  // the person is asked to send the message again. Stop or close meanwhile opens nothing: the closed process is the prompt's answer,
+  // which ends it as Stop asked.
   async #afterRegistrationStall(live,runtime,key,{reopen,opening}){
     await this.#closeLive(live);
     await withTimeout(Promise.resolve().then(()=>runtime.return()),CLAUDE_CLOSE_TIMEOUT_MS).catch(()=>{});
     const halted=()=>Boolean(opening?.stopped||live.stopped||this.closed);
     if(halted())return live;
-    const gone=reopen&&Boolean(live.resumed)&&await this.#confirmExit(live.proc);
+    const fresh=reopen&&!live.resumed&&!live.fork&&!this.pendingFork&&!this.startedOnce;
+    // One that outlasts the close is killed either way; only a resumed conversation must see it gone.
+    const exited=reopen&&(live.resumed||fresh)?await this.#confirmExit(live.proc):false;
+    const gone=live.resumed?exited:fresh;
     if(halted())return live;
     if(!gone)throw new Error(CLAUDE_MCP_REGISTRATION_TIMED_OUT);
+    if(fresh){
+      this.sessionId=randomUUID();
+      this.#emit({sessionUpdate:"claude_session_renewed",sessionId:this.sessionId});
+    }
     // Still within the start the first open counted (#openLive).
-    return this.#launchLive(key,{reopen:false,opening});
+    return this.#launchLive(fresh?this.#queryKey():key,{reopen:false,opening});
   }
   // Starts each Claude Code of a query (this machine's, or a remote one through spawnProcess) and notes when it exits.
   #spawner(proc){
