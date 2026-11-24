@@ -20,7 +20,8 @@ const GRACE_MS=2000;
 // The console's output is read until the console host closes it, as ClosePseudoConsole asks, so the terminal's exit comes once the
 // programs on it have ended (a Stop answers then, not while a program still runs its shutdown hook), and node-pty's reader for it (a
 // worker thread, which stays until it is disposed) goes after that exit. Marked closed (consoleClosed), the console keeps node-pty's
-// own second of idle output before that exit, where a terminal whose program ends by itself waits a tenth of one (windows-pty-exit.mjs).
+// own second of idle output before that exit, where a terminal whose program ends by itself waits a tenth of one, and at least a
+// quarter of a second from the program's exit (windows-pty-exit.mjs).
 // The input pipe is closed too: once the shell has gone node-pty no longer closes the console, and its console host stayed until the
 // worker exited.
 function closeConsole(term){
@@ -92,7 +93,8 @@ async function handle(msg){
       });
       // When its shell started (it starts within the spawn), so that a later process that gets its pid is not taken for it.
       Object.assign(term,{startedFrom,startedTo:Date.now(),endsTree:Boolean(msg.endsTree)});
-      // On Windows its exit is reported once its console's output has been idle a tenth of a second, not node-pty's second.
+      // On Windows its exit is reported once its console's output has been idle a tenth of a second, and no sooner than a quarter of
+      // a second after its program's exit, not node-pty's second.
       if(process.platform==="win32")shortenWindowsExitWait(term);
       sessions.set(msg.id,term);
       term.onData(data=>send({type:"output",id:msg.id,data}));

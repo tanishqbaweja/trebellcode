@@ -63,8 +63,9 @@ test("terminal manager can await a dedicated command PTY",{timeout:20000},async(
 });
 
 // node-pty on Windows reports a terminal's exit only once the console's output has stayed idle for a second after its program exited;
-// the worker gives each terminal a tenth of a second instead (windows-pty-exit.mjs), so a finished command, as a project action or a
-// worktree's setup, is known to have ended well within that second of its last output. Elsewhere the exit comes with the program's.
+// the worker gives each terminal a tenth of a second instead, ending no sooner than a quarter of a second after the exit
+// (windows-pty-exit.mjs), so a finished command, as a project action or a worktree's setup, is known to have ended well within that
+// second of its last output. Elsewhere the exit comes with the program's.
 test("a command terminal's exit is reported well within a second of its last output",{timeout:20000},async()=>{
   const terminals=new TerminalManager({persist:false}),heard=[],listener=id=>heard.push({id,at:performance.now()});
   terminals.on("output",listener);

@@ -1,17 +1,18 @@
-// A Windows terminal's exit is reported once its console's output has stayed idle a tenth of a second after its program exited, not
-// node-pty's second (shortenWindowsExitWait). A stand-in for node-pty 1.1.0's Windows agent runs on a clock of the test's own, whose
-// timers fire only when the test says: no terminal is started.
+// A Windows terminal's exit is reported once its console's output has stayed idle a tenth of a second after its program exited, and no
+// sooner than a quarter of a second after that exit, not node-pty's second (shortenWindowsExitWait). A stand-in for node-pty 1.1.0's
+// Windows agent runs on a clock of the test's own, whose timers fire only when the test says: no terminal is started.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EXIT_IDLE_MS, shortenWindowsExitWait } from "../src/windows-pty-exit.mjs";
+import { EXIT_IDLE_MS, EXIT_MIN_MS, shortenWindowsExitWait } from "../src/windows-pty-exit.mjs";
 
 // Timers that wait for the test: fire("timeout") runs the timeouts set so far, fire("turn") the callbacks set for the event loop's next
-// turn; pending lists what waits, in the order it was set, a timeout by its milliseconds.
+// turn; pending lists what waits, in the order it was set, a timeout by its milliseconds. Its time stands still, at what at(ms) sets.
 function testClock(){
-  const pending=new Map();let next=1;
+  const pending=new Map();let next=1,time=0;
   const add=(kind,fn,ms=null)=>{const id=next++;pending.set(id,{kind,fn,ms});return id};
   return {
-    timers:{setTimeout:(fn,ms)=>add("timeout",fn,ms),clearTimeout:id=>{pending.delete(id)},setImmediate:fn=>add("turn",fn)},
+    timers:{setTimeout:(fn,ms)=>add("timeout",fn,ms),clearTimeout:id=>{pending.delete(id)},setImmediate:fn=>add("turn",fn),now:()=>time},
+    at(ms){time=ms},
     fire(kind){for(const [id,entry] of [...pending])if(entry.kind===kind){pending.delete(id);entry.fn()}},
     get pending(){return [...pending.values()].map(entry=>entry.kind==="timeout"?entry.ms:"turn")},
   };
@@ -40,12 +41,15 @@ function terminal(agentOptions){
   return {clock,term,agent:term._agent,installed:shortenWindowsExitWait(term,{timers:clock.timers})};
 }
 
-test("a terminal's program that exits is reported ended once its output has been idle a tenth of a second, not node-pty's second",()=>{
+test("a terminal's program that exits is reported ended once its output has been idle a tenth of a second, and no sooner than a quarter of a second after its exit, not node-pty's second",()=>{
   const {clock,agent,installed}=terminal();
   agent._$onProcessExit(0);
-  assert.deepEqual(clock.pending,[EXIT_IDLE_MS],"the window from the program's exit, where node-pty waits a second");
-  agent.output();
-  assert.deepEqual(clock.pending,[EXIT_IDLE_MS],"output that follows the exit starts the window again, and only one waits");
+  assert.deepEqual(clock.pending,[EXIT_MIN_MS],"the window from the program's exit runs a quarter of a second, where node-pty waits a second");
+  // A machine under load gave a program's last output up to 119 ms after its exit.
+  clock.at(119);agent.output();
+  assert.deepEqual(clock.pending,[EXIT_MIN_MS-119],"output soon after the exit starts the window again, which still ends a quarter of a second after the exit, and only one waits");
+  clock.at(EXIT_MIN_MS-20);agent.output();
+  assert.deepEqual(clock.pending,[EXIT_IDLE_MS],"output near the end of that quarter of a second starts a window of a tenth of a second, which ends after it");
   clock.fire("timeout");
   assert.deepEqual([clock.pending,agent.closes],[["turn"],0],"the window's end waits one more turn, for output already in the pipe");
   clock.fire("turn");
@@ -56,9 +60,9 @@ test("a terminal's program that exits is reported ended once its output has been
 test("output a held-up event loop reads after the window ended keeps the pipe open, and a window of its own waits",()=>{
   const {clock,agent}=terminal();
   agent._$onProcessExit(0);
-  clock.fire("timeout");
+  clock.at(EXIT_MIN_MS);clock.fire("timeout");
   // The event loop was held up past the window, so output waiting in the pipe is read in the turn before the close's.
-  agent.output();
+  clock.at(EXIT_MIN_MS+30);agent.output();
   clock.fire("turn");
   assert.deepEqual([agent.closes,clock.pending],[0,[EXIT_IDLE_MS]],"the window that ended does not close the pipe, and a new one waits");
   clock.fire("timeout");clock.fire("turn");
