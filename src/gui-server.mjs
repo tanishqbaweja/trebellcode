@@ -439,8 +439,12 @@ function codexUsageLimitError(error){
   return variant==="usageLimitExceeded"||variant==="rateLimitExceeded"||info?.responseTooManyFailedAttempts?.httpStatusCode===429;
 }
 // The notifications of Codex at work on a turn (its items, their deltas and output, the turn's plan and diff), unlike those about the
-// thread or its usage: what keeps a retry watch waiting (watchCodexRetry).
+// thread or its usage: the first after a retry ends the retry watch (watchCodexRetry). An item of the person's own message (a steer)
+// is no work of Codex's.
 const CODEX_TURN_WORK=/^(?:item\/|turn\/(?:plan|diff)\/)/;
+// The items of a Codex turn that are calls it waits on until they complete (a command, a file change, a tool's or an agent's call, a
+// search, an image), unlike its own words and thinking.
+const CODEX_CALL_ITEMS=new Set(["commandExecution","fileChange","mcpToolCall","dynamicToolCall","collabAgentToolCall","webSearch","imageGeneration"]);
 // The Codex requests that start a turn in their thread: a restore of the thread's files waits for none of them, and refuses while one
 // is on its way.
 const CODEX_TURN_START_METHODS=new Set(["turn/start","review/start","thread/compact/start","thread/queue/start"]);
@@ -1284,10 +1288,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return {ok:true,ended:true};
   }
   // The retry watch for Codex, as the agent relay keeps it for its harnesses: Codex can announce a retry of the turn's request (its error
-  // with willRetry) and then never go on, and the turn read Retrying until Stop. A turn that hears nothing more of Codex's work for
+  // with willRetry) and then never go on, and the turn read Retrying until Stop. A turn that hears nothing more of Codex for
   // retryStallMs past the retry is stopped as Stop stops it, through a window that follows the thread, and its end reads failed with
-  // the retry's reason (retryStallMessage); one Codex does not end within stopConfirmMs ends here (forceStopCodexTurn). Only what a window
-  // follows is watched: with no window left, Codex's work cannot be seen, so the watch ends.
+  // the retry's reason (retryStallMessage); one Codex does not end within stopConfirmMs ends here (forceStopCodexTurn). Codex's first
+  // sign of work after the retry (CODEX_TURN_WORK, or a request of the person) says the request got through and ends the watch, so a
+  // turn that then waits for the person's approval is not stopped. While the turn waits on the person or on a call it started before
+  // the retry (codexTurnWaits), the clock stands still, and it starts again once that wait ends. Only what a window follows is watched:
+  // with no window left, Codex's work cannot be seen, so the watch ends.
   const codexRetryWatches=new Map(),codexStalledTurns=new Map();
   function watchCodexRetry(threadId,turnId,retry,window){
     clearCodexRetryWatch(threadId);
@@ -1295,6 +1302,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const check=()=>{
       if(codexRetryWatches.get(threadId)!==watch)return;
       if(!watch.window?.connected?.()){codexRetryWatches.delete(threadId);return}
+      if(codexTurnWaits.has(threadId))watch.heardAt=Date.now();
       const quiet=Date.now()-watch.heardAt;
       if(quiet<retryStallMs){watch.timer=setTimeout(check,retryStallMs-quiet);watch.timer.unref?.();return}
       codexRetryWatches.delete(threadId);void stopStalledCodexRetry(threadId,watch).catch(()=>{});
@@ -1302,7 +1310,30 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     watch.timer=setTimeout(check,retryStallMs);watch.timer.unref?.();codexRetryWatches.set(threadId,watch);
   }
   function clearCodexRetryWatch(threadId){const watch=codexRetryWatches.get(threadId);if(watch){clearTimeout(watch.timer);codexRetryWatches.delete(threadId)}}
-  function heardFromCodex(threadId,window){const watch=codexRetryWatches.get(threadId);if(watch){watch.heardAt=Date.now();watch.window=window}}
+  // What each Codex thread's turn waits on, for its retry watch: the requests Codex asked of the person that it has not resolved yet (by
+  // app-server and request id) and the calls of the turn that started and have not completed (by item id). The turn's end lets them go
+  // (noteCodexTurnEnded).
+  const codexTurnWaits=new Map();
+  function noteCodexTurnWait(threadId,key,waiting){
+    const id=String(threadId||"");if(!id)return;
+    let waits=codexTurnWaits.get(id);
+    if(waiting){if(!waits)codexTurnWaits.set(id,waits=new Set());waits.add(key);return}
+    if(!waits?.delete(key))return;
+    if(!waits.size)codexTurnWaits.delete(id);
+    // A wait that ended starts the retry watch's clock again.
+    const watch=codexRetryWatches.get(id);if(watch)watch.heardAt=Date.now();
+  }
+  // Codex's messages as they reach the relay, for codexTurnWaits: a request of the person, which is also Codex at work on the turn and
+  // ends its retry watch, until Codex says it is resolved (serverRequest/resolved, also when it settles it itself as the turn ends), and
+  // a call from its start to its end.
+  function noteCodexTurnWaits(message,targetKey){
+    const params=message?.params||{};
+    if(message?.method&&message.id!=null){
+      const threadId=approvalThreadId(params);if(!threadId)return;
+      clearCodexRetryWatch(threadId);noteCodexTurnWait(threadId,`request\0${targetKey}\0${message.id}`,true);
+    }else if(message?.method==="serverRequest/resolved")noteCodexTurnWait(params.threadId,`request\0${targetKey}\0${params.requestId}`,false);
+    else if((message?.method==="item/started"||message?.method==="item/completed")&&CODEX_CALL_ITEMS.has(params.item?.type)&&params.item.id!=null)noteCodexTurnWait(params.threadId,`call\0${params.item.id}`,message.method==="item/started");
+  }
   async function stopStalledCodexRetry(threadId,watch){
     if(!codexRunningTurns.get(threadId)?.has(watch.turnId))return;
     const message=retryStallMessage("Codex",watch.retry,retryStallMs);codexStalledTurns.set(watch.turnId,message);
@@ -1888,7 +1919,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     codexUnnamedTurns.delete(id);codexUnnamedTurns.add(id);while(codexUnnamedTurns.size>500)codexUnnamedTurns.delete(codexUnnamedTurns.values().next().value);
   }
   function noteCodexTurnEnded(threadId,turnId=null){
-    const id=String(threadId||""),turns=codexRunningTurns.get(id);codexUnnamedTurns.delete(id);if(!turns)return;
+    const id=String(threadId||""),turns=codexRunningTurns.get(id);codexUnnamedTurns.delete(id);codexTurnWaits.delete(id);if(!turns)return;
     if(turnId)turns.delete(String(turnId));else turns.clear();
     if(turns.size)return;
     codexRunningTurns.delete(id);
@@ -3821,9 +3852,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const params=message.params||{},threadId=params.threadId?String(params.threadId):"";
       if(message.method==="thread/started"&&params.thread){const listed=codexListedThread(params.thread);return listed===params.thread?message:{...message,params:{...params,thread:listed}}}
       if(!threadId)return message;
-      // The retry watch (watchCodexRetry): a retry starts it, Codex's work on the turn keeps it waiting, and a turn it stopped ends failed.
+      // The retry watch (watchCodexRetry): a retry starts it, Codex's first work on the turn after it ends it, and a turn it stopped ends
+      // failed.
       if(message.method==="error"&&params.willRetry===true&&params.turnId)watchCodexRetry(threadId,String(params.turnId),String(params.error?.additionalDetails||params.error?.message||params.message||"").trim(),{requestUpstream,connected});
-      else if(CODEX_TURN_WORK.test(String(message.method||"")))heardFromCodex(threadId,{requestUpstream,connected});
+      else if(CODEX_TURN_WORK.test(String(message.method||""))&&params.item?.type!=="userMessage")clearCodexRetryWatch(threadId);
       if(message.method==="turn/completed"){
         const turnId=String(params.turn?.id||params.turnId||""),stalled=codexStalledTurns.get(turnId);clearCodexRetryWatch(threadId);
         if(stalled!==undefined){codexStalledTurns.delete(turnId);if(params.turn&&params.turn.status!=="completed")message={...message,params:{...params,turn:{...params.turn,status:"failed",error:{message:stalled}}}}}
@@ -3875,6 +3907,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     },
     onServerMessage:(message,route)=>{
       const params=message?.params||{};
+      noteCodexTurnWaits(message,route?.targetKey);
       recordCodexBudgetEvidence(state,message);
       recordCodexRecoveryItemEvidence(state,message);
       noteCodexFileChanges(message);

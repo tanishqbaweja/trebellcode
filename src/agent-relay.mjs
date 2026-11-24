@@ -926,8 +926,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The approvals, questions, forms and app tool calls a harness asked of the person, until they are answered. They wait here, not with
   // the socket that showed them: a window that reloads or loses its socket leaves them waiting, and they are asked again, under the same
   // id, of another window still open or of the next one to connect (a pending approval stays with its thread for the next window). An
-  // app tool call waits that way only until a window has been given it (see the socket's close).
-  const pendingServer=new Map();let nextServerId=1;
+  // app tool call waits that way only until a window has been given it (see the socket's close). Each one that goes (answered,
+  // withdrawn or ended with its turn) ends a wait of its thread's turn, which starts the retry watch's clock again (waitEnded).
+  const pendingServer=new (class extends Map{delete(key){const pending=super.get(key),had=super.delete(key);if(had&&pending?.threadId)waitEnded(pending.threadId);return had}})();let nextServerId=1;
   const isOpen=context=>Boolean(context)&&context.ws.readyState===context.ws.OPEN;
   const openContext=preferred=>isOpen(preferred)?preferred:[...socketContexts].reverse().find(isOpen)||null;
   function askAgain(context){
@@ -1782,16 +1783,21 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     emit("turn/completed",{threadId,turn:completed});emit("thread/status/changed",{threadId,status:threadMetadata(threadId)?.status||{type:"idle"}});
   }
   // The retry watch: a harness can announce a retry of its turn's request (its retry row, a runtime_error with willRetry) and then never
-  // go on, and the turn read Retrying until the person pressed Stop. A turn that hears nothing more of its harness's work (TURN_WORK_UPDATES)
-  // for retryStallMs past the retry's own wait is stopped as Stop stops it and fails with the retry's reason (retryStallMessage); one
-  // the harness does not end within stopConfirmMs then ends here (forceEndTurn). Each new retry starts the watch again, and the turn's end
-  // ends it. Trebell Native's waits for the network and its provider are its own and have no end by design: they are no harness retry.
+  // go on, and the turn read Retrying until the person pressed Stop. A turn that hears nothing more of its harness for retryStallMs past
+  // the retry's own wait is stopped as Stop stops it and fails with the retry's reason (retryStallMessage); one the harness does not end
+  // within stopConfirmMs then ends here (forceEndTurn). The harness's first sign of work after the retry (TURN_WORK_UPDATES, or a
+  // request of the person) says the request got through and ends the watch: the watch stayed on for the rest of the turn, and stopped a
+  // turn that went on to wait for the person's approval past the limit. While the turn waits on the person (an approval, a question or
+  // a form) or on a tool call it started before the retry, the clock stands still, and it starts again once the person's wait ends (a
+  // call's end is work). Each new retry starts the watch again, and the turn's end ends it. Trebell Native's waits for the network and
+  // its provider are its own and have no end by design: they are no harness retry.
   const retryWatches=new Map(),stalledTurns=new Map();
   function watchRetry(threadId,turnId,retry,delayMs=0){
     const id=String(threadId);clearRetryWatch(id);
     const watch={turnId,retry,limit:retryStallMs+Math.max(0,Number(delayMs)||0),heardAt:Date.now(),timer:null};
     const check=()=>{
       if(retryWatches.get(id)!==watch)return;
+      if(turnWaits(id,watch.turnId))watch.heardAt=Date.now();
       const quiet=Date.now()-watch.heardAt;
       if(quiet<watch.limit){watch.timer=setTimeout(check,watch.limit-quiet);watch.timer.unref?.();return}
       retryWatches.delete(id);void stopStalledRetry(id,watch).catch(error=>log(error?.stack||String(error)));
@@ -1799,7 +1805,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     watch.timer=setTimeout(check,watch.limit);watch.timer.unref?.();retryWatches.set(id,watch);
   }
   function clearRetryWatch(threadId){const watch=retryWatches.get(String(threadId));if(watch){clearTimeout(watch.timer);retryWatches.delete(String(threadId))}}
-  function heardFrom(threadId){const watch=retryWatches.get(String(threadId));if(watch)watch.heardAt=Date.now()}
+  // The harness at work on the turn after its retry: the request got through, and the watch ends.
+  function heardFrom(threadId){clearRetryWatch(threadId)}
+  // A wait of the thread's turn on the person that ended: the watch's clock starts again from here.
+  function waitEnded(threadId){const watch=retryWatches.get(String(threadId));if(watch)watch.heardAt=Date.now()}
+  // Whether the thread's turn waits: on the person (an approval, a question or a form: waitsOn) or on a tool call of the turn that has not
+  // ended (toolWrites holds each from its start to its end).
+  function turnWaits(threadId,turnId){return waitsOn(threadId)||[...(toolWrites.get(threadId)?.values()||[])].some(call=>call.turnId===turnId)}
   async function stopStalledRetry(threadId,watch){
     const running=lastTurnOf(threadId);if(running?.id!==watch.turnId||running.status!=="inProgress")return;
     const message=retryStallMessage(runtimeHarnessLabel(peekThread(threadId)?.runtime),watch.retry,retryStallMs);
@@ -2050,7 +2062,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // A harness that names its own turn (params.turnKey, Muse Code's) keeps a tool row of a turn that ended in that turn (harnessTurnId).
     const keyedTurn=params?.turnKey&&lastTurn.id?harnessTurnId(threadId,String(params.turnKey),lastTurn.id):null;
     const turnId=keyedTurn&&(type==="tool_call"||type==="tool_call_update")?keyedTurn:lastTurn.id||null;
-    // The harness at work on the turn has its message, and is alive for the retry watch.
+    // The harness at work on the turn has its message, and a retry it announced got through (the retry watch ends).
     if(turnId&&lastTurn.status==="inProgress"&&TURN_WORK_UPDATES.has(type)){markDelivered(threadId,turnId);heardFrom(threadId)}
     if(type==="tool_call"||type==="tool_call_update"){endReasoning(threadId);if(!SETTLED_TOOL_KINDS.has(update.kind)){const live=sessions.get(threadId);if(live)keepSession(live)}}
     if(type==="agent_message_chunk"){
@@ -2920,6 +2932,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             // of the waits it holds is not.
             const timer=method!=="item/tool/call"?null:setTimeout(()=>{const pending=pendingServer.get(id);pendingServer.delete(id);reject(userResponseTimeout(method));if(isOpen(pending?.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:pending.threadId}}))},5*60_000);
             pendingServer.set(id,{resolve,reject,timer,method,params,threadId:owner?String(owner):null,holder,runless:Boolean(runless)});
+            // A request of the turn's is its harness at work on it: a retry it announced got through (the retry watch, heardFrom).
+            if(owner&&!runless)heardFrom(owner);
             holder?.ws.send(JSON.stringify({id,method,params}));
             if(signal?.aborted)withdrawServerRequest(id);else signal?.addEventListener?.("abort",()=>withdrawServerRequest(id),{once:true});
           });

@@ -38,8 +38,12 @@ async function claudeRelay(t,turn,relayOptions){
   const until=async(check,ms=20_000)=>{for(const end=Date.now()+ms;Date.now()<end;await new Promise(resolve=>setTimeout(resolve,20))){const found=check();if(found)return found}throw new Error("timed out")};
   const thread=threadStore.create({runtime:"claude",cwd:root,providerSessionId:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",model:"claude-test",providerMeta:{runtimeInstanceId:CLAUDE.id,permissionProfile:"full"}});
   threadStore.update(thread.id,{runtimeInstanceId:CLAUDE.id});
-  return {rpc,seen,until,threadStore,threadId:thread.id};
+  // The window's answer to a request the relay asked of it (an approval card).
+  const answer=(id,result)=>ws.send(JSON.stringify({id,result}));
+  return {rpc,seen,until,threadStore,threadId:thread.id,answer};
 }
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const approvalCard=seen=>seen.find(message=>message.id!=null&&message.method==="item/tool/requestApproval");
 
 // Claude Code sending a failed request again by itself showed nothing, and a turn whose harness announced a retry and then never went on
 // read Retrying until Stop. Its row says what failed and when it goes again; the turn that then hears nothing for the limit is stopped and
@@ -75,4 +79,65 @@ test("a turn whose harness goes on working after a retry is not stopped by the r
   await rpc("turn/start",{threadId,input:[{type:"text",text:"Migrate the schema"}]});
   const ended=(await until(()=>seen.find(message=>message.method==="turn/completed"))).params.turn;
   assert.equal(ended.status,"completed","the turn ran past the limit, its harness at work");
+});
+
+// The watch stayed on for the rest of a turn once a retry started it, and Claude Code's work only started its clock again: a turn that got
+// past its retry and then waited on the person's approval card past the limit was stopped and failed as stalled. The first work after
+// the retry ends the watch.
+test("a turn that goes on after a retry and then waits on the person's approval past the watch's limit is not stopped",{timeout:60_000},async t=>{
+  const {rpc,seen,until,threadId,answer}=await claudeRelay(t,async({message,emit,options,signal})=>{
+    emit(RETRY);
+    await sleep(150);
+    emit({type:"assistant",uuid:"a1",parent_tool_use_id:null,message:{id:"m1",role:"assistant",content:[{type:"text",text:"The request went through. Running the tests next."}]}});
+    emit({type:"assistant",uuid:"a2",parent_tool_use_id:null,message:{id:"m2",role:"assistant",content:[{type:"tool_use",id:"toolu_1",name:"Bash",input:{command:"npm test"}}]}});
+    const decision=await options.canUseTool("Bash",{command:"npm test"},{signal,toolUseID:"toolu_1"});
+    emit({type:"user",uuid:"u1",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_1",content:"ok"}]}});
+    emit(claudeResult(message));
+    return decision;
+  },{retryStallMs:700,stopConfirmMs:600});
+  await rpc("turn/start",{threadId,input:[{type:"text",text:"Run the tests"}]});
+  const card=await until(()=>approvalCard(seen));
+  // The person is away from the card for three times the watch's limit, its own wait for the retry included.
+  await sleep(3*1100);
+  assert.equal(seen.find(message=>message.method==="turn/completed"),undefined,"the turn waiting on the person is not stopped");
+  answer(card.id,{decision:"accept"});
+  const ended=(await until(()=>seen.find(message=>message.method==="turn/completed"))).params.turn;
+  assert.deepEqual([ended.status,ended.error],["completed",null],"and it ends as its harness ends it");
+});
+
+// A retry that comes while the turn already waits on the person (a subagent's request, say, retried while an approval card is open)
+// does not count that wait: the clock stands still while the card waits, and starts again once it is answered, so a harness that then
+// sends nothing more for the limit is still stopped.
+test("the watch's clock stands still while the turn waits on the person, and starts again once the wait ends",{timeout:60_000},async t=>{
+  let cardShown=null;const shown=new Promise(resolve=>{cardShown=resolve});
+  const {rpc,seen,until,threadId,answer}=await claudeRelay(t,async({emit,options,signal})=>{
+    const asked=options.canUseTool("Bash",{command:"npm test"},{signal,toolUseID:"toolu_1"});
+    await shown;emit(RETRY);
+    await asked;
+    return new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
+  },{retryStallMs:700,stopConfirmMs:600});
+  await rpc("turn/start",{threadId,input:[{type:"text",text:"Run the tests"}]});
+  const card=await until(()=>approvalCard(seen));cardShown();
+  await until(()=>seen.find(message=>message.method==="error"&&message.params.willRetry===true));
+  await sleep(3*1100);
+  assert.equal(seen.find(message=>message.method==="turn/completed"),undefined,"not while the card waits");
+  const answeredAt=Date.now();answer(card.id,{decision:"accept"});
+  const ended=(await until(()=>seen.find(message=>message.method==="turn/completed"))).params.turn;
+  assert.ok(Date.now()-answeredAt>=1100,"the limit past the retry's own wait counts from the answer");
+  assert.deepEqual([ended.status,ended.error?.message],["failed",retryStallMessage("Claude Code",NOTICE,700)]);
+});
+
+// A tool call the turn started before the retry that has not ended (a command that prints nothing for a while, a subagent at work) is
+// no stall either: the clock stands still while it runs, and its end is the harness at work.
+test("the watch's clock stands still while a tool call the turn started runs",{timeout:60_000},async t=>{
+  const {rpc,seen,until,threadId}=await claudeRelay(t,async({message,emit})=>{
+    emit({type:"assistant",uuid:"a1",parent_tool_use_id:null,message:{id:"m1",role:"assistant",content:[{type:"tool_use",id:"toolu_1",name:"Bash",input:{command:"npm run build"}}]}});
+    emit(RETRY);
+    await sleep(3*1100);
+    emit({type:"user",uuid:"u1",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_1",content:"built"}]}});
+    emit(claudeResult(message));
+  },{retryStallMs:700,stopConfirmMs:600});
+  await rpc("turn/start",{threadId,input:[{type:"text",text:"Build it"}]});
+  const ended=(await until(()=>seen.find(message=>message.method==="turn/completed"))).params.turn;
+  assert.deepEqual([ended.status,ended.error],["completed",null],"the turn ran past the limit while its command ran");
 });

@@ -1024,6 +1024,75 @@ test("a Codex turn that announces a retry and then hears nothing for the watch's
   }
 });
 
+// The stand-in above, as a Codex whose turn asks the person: asked to "Retry, then ask", it announces a retry, goes on with a command and
+// asks for its approval; asked to "Ask, then retry", it asks first and announces the retry while the card waits, and then sends nothing.
+// Once the approval is answered it says the request is resolved, and the first turn ends; a Stop ends the second one interrupted.
+const FAKE_CODEX_ASKING_APP_SERVER=FAKE_CODEX_WS_APP_SERVER
+  .replace("const message=JSON.parse(String(raw));if(message.id==null||!message.method)return;",String.raw`const message=JSON.parse(String(raw));
+  if(message.id===77&&!message.method){
+    ws.send(JSON.stringify({method:"serverRequest/resolved",params:{threadId:"thread-asks",requestId:77}}));
+    ws.send(JSON.stringify({method:"item/completed",params:{threadId:"thread-asks",turnId:"turn-asks",item:{type:"commandExecution",id:"call-1",command:"npm test",status:"completed"}}}));
+    ws.send(JSON.stringify({method:"turn/completed",params:{threadId:"thread-asks",turn:{id:"turn-asks",status:"completed",items:[]}}}));
+    return;
+  }
+  if(message.id===78&&!message.method){ws.send(JSON.stringify({method:"serverRequest/resolved",params:{threadId:"thread-waits",requestId:78}}));return}
+  if(message.id==null||!message.method)return;`)
+  .replace("if(message.method===\"thread/resume\")loaded.add(threadId);",String.raw`if(message.method==="thread/resume")loaded.add(threadId);
+  const said=message.params?.input?.[0]?.text,turnId=threadId==="thread-asks"?"turn-asks":"turn-waits";
+  const retry=()=>ws.send(JSON.stringify({method:"error",params:{threadId,turnId,willRetry:true,error:{message:"Reconnecting... 1/5",additionalDetails:"stream disconnected before completion",codexErrorInfo:{responseStreamDisconnected:{httpStatusCode:null}}}}}));
+  const ask=id=>ws.send(JSON.stringify({id,method:"item/commandExecution/requestApproval",params:{threadId,turnId,itemId:"call-1",command:"npm test",cwd:process.cwd()}}));
+  if(message.method==="turn/start"&&loaded.has(threadId)&&(said==="Retry, then ask"||said==="Ask, then retry")){
+    ws.send(JSON.stringify({id:message.id,result:{turn:{id:turnId,status:"inProgress",items:[]}}}));
+    ws.send(JSON.stringify({method:"turn/started",params:{threadId,turn:{id:turnId,status:"inProgress",items:[]}}}));
+    if(said==="Retry, then ask"){
+      retry();
+      ws.send(JSON.stringify({method:"item/started",params:{threadId,turnId,item:{type:"commandExecution",id:"call-1",command:"npm test",status:"inProgress"}}}));
+      ask(77);
+    }else{ask(78);setTimeout(retry,300)}
+    return;
+  }
+  if(message.method==="turn/interrupt"&&threadId==="thread-waits"){ws.send(JSON.stringify({id:message.id,result:{}}));ws.send(JSON.stringify({method:"turn/completed",params:{threadId,turn:{id:turnId,status:"interrupted",items:[]}}}));return}`);
+
+// The watch stayed on for the rest of a Codex turn once a retry started it, and Codex's approval requests were no sign of work: a turn that
+// got past its retry and then waited on the person's approval past the limit was stopped and failed as stalled. The first work after the
+// retry ends the watch; a retry that comes while the turn waits on the person does not count that wait, and the clock starts again once
+// Codex says the request is resolved.
+test("a Codex turn that goes on after a retry and waits on the person past the watch's limit is not stopped, and the wait does not count",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env}=await fakeCodexHome("trebell-codex-retry-asks-",{script:FAKE_CODEX_ASKING_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null,socket=null;
+  const ended=threadId=>socket.seen.find(message=>message.method==="turn/completed"&&message.params?.threadId===threadId);
+  const card=threadId=>socket.seen.find(message=>message.method==="item/commandExecution/requestApproval"&&message.params?.threadId===threadId);
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env,retryStallMs:800,stopConfirmMs:5000});
+    socket=await codexSocket(gui);await socket.connect();
+    // Retry, then work, then the person's approval card, left waiting for three times the limit.
+    assert.ok(!(await socket.ask("thread/resume",{threadId:"thread-asks"})).error);
+    assert.ok(!(await socket.ask("turn/start",{threadId:"thread-asks",input:[{type:"text",text:"Retry, then ask"}]})).error);
+    assert.ok(await waitFor(()=>card("thread-asks"),UNDER_LOAD_MS),"the approval card is shown");
+    await new Promise(resolve=>setTimeout(resolve,3*800));
+    assert.equal(ended("thread-asks"),undefined,"the turn waiting on the person is not stopped");
+    socket.ws.send(JSON.stringify({id:card("thread-asks").id,result:{decision:"accept"}}));
+    assert.ok(await waitFor(()=>ended("thread-asks"),UNDER_LOAD_MS),"the turn ends");
+    assert.equal(ended("thread-asks").params.turn.status,"completed","as Codex ends it");
+    // The card first, then the retry, while the card waits for three times the limit.
+    assert.ok(!(await socket.ask("thread/resume",{threadId:"thread-waits"})).error);
+    assert.ok(!(await socket.ask("turn/start",{threadId:"thread-waits",input:[{type:"text",text:"Ask, then retry"}]})).error);
+    assert.ok(await waitFor(()=>socket.seen.some(message=>message.method==="error"&&message.params?.threadId==="thread-waits"&&message.params.willRetry===true),UNDER_LOAD_MS));
+    await new Promise(resolve=>setTimeout(resolve,3*800));
+    assert.equal(ended("thread-waits"),undefined,"not while the card waits");
+    const answeredAt=Date.now();socket.ws.send(JSON.stringify({id:card("thread-waits").id,result:{decision:"accept"}}));
+    assert.ok(await waitFor(()=>ended("thread-waits"),UNDER_LOAD_MS),"a turn that sends nothing after the answer is still stopped");
+    assert.ok(Date.now()-answeredAt>=800,"the limit counts from the answer");
+    assert.deepEqual([ended("thread-waits").params.turn.status,ended("thread-waits").params.turn.error?.message],["failed","Codex said it would send its request again and then sent nothing for 1 minute, so Trebell stopped the turn. Its last retry: stream disconnected before completion"]);
+  }finally{
+    try{socket?.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
 // The stand-in above, as a Codex that fails in the middle of a turn: asked to "Write the rollout", it says why on stderr, as Codex does,
 // and its launcher adds its own stack frame and exit summary, and it exits.
 const FAKE_CODEX_FAILING_APP_SERVER=FAKE_CODEX_WS_APP_SERVER
