@@ -260,3 +260,76 @@ test("the relay puts a request Claude Code forwards in Full access to the window
   assert.equal(completed.params.turn.status,"completed");
   assert.deepEqual(decisions.map(decision=>decision.behavior),["allow"]);
 });
+
+// A relay with a scripted Claude Code whose turn is turn(...), and the window that asks: the thread it started in Full access.
+async function claudeWindow(t,turn){
+  const root=await mkdtemp(join(tmpdir(),"trebell-claude-withdrawn-"));
+  const {sdk}=scriptedClaudeSdk({turn});
+  const instance={id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true};
+  const runtimeManager={
+    instances:()=>[{...instance}],activeInstance:()=>({...instance}),activeRuntime:()=>"claude",compatibleInstanceIds:()=>[instance.id],
+    probe:async()=>({id:instance.id,name:"Claude Code",available:true,authenticated:true,version:"fixture"}),
+    runtimeCwd:cwd=>cwd,processSpawner:()=>null,remoteIo:()=>null,childEnv:()=>({...process.env}),executable:()=>"claude",
+  };
+  const meta=new Map(),state={settings:()=>({activeEnvironmentId:null}),threadMeta:id=>meta.get(id)||{},updateThreadMeta:(id,patch)=>{const next={...(meta.get(id)||{}),...patch};meta.set(id,next);return next}};
+  const server=createServer((_req,res)=>{res.writeHead(404);res.end()});
+  const relay=attachAgentRelay(server,{runtimeManager,threadStore:new AgentThreadStore({...process.env,TREBELL_HOME:join(root,"home")}),terminals:{},state,version:"test",claudeSdk:sdk});
+  const window=client("ws://127.0.0.1:"+await listen(server)+"/api/agent/ws");
+  t.after(async()=>{try{window.ws.close()}catch{}await relay.close();await new Promise(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})});
+  await window.opened;
+  const {thread}=await window.rpc("thread/start",{cwd:root,model:"claude-test",permissionProfile:"full"});
+  return {window,thread};
+}
+
+// Claude Code takes back a request it no longer needs (its control_cancel_request, as when a hook of the person's answered it), which
+// the SDK says by aborting the request's own signal: the card or question leaves the window then, instead of waiting for an answer
+// nothing would read.
+test("an approval or a question Claude Code withdraws leaves the window, and the turn goes on",async t=>{
+  const withdraw={approval:new AbortController(),question:new AbortController()},decisions=[];
+  const {window,thread}=await claudeWindow(t,async({message,options,emit})=>{
+    decisions.push(await options.canUseTool("Bash",PUBLISH,{toolUseID:"publish-1",signal:withdraw.approval.signal,matchedAskRule:PUBLISH_RULE,suggestions:[]}));
+    decisions.push(await options.canUseTool("AskUserQuestion",{questions:[{question:"Which tag?",header:"Tag",options:[{label:"next"},{label:"latest"}],multiSelect:false}]},{toolUseID:"ask-1",signal:withdraw.question.signal}));
+    emit({type:"assistant",uuid:"reply-1",parent_tool_use_id:null,message:{id:"m-1",content:[{type:"text",text:"A hook decided both."}]}});
+    emit(claudeResult(message,{result:"A hook decided both."}));
+  });
+  await window.rpc("turn/start",{threadId:thread.id,model:"claude-test",input:[{type:"text",text:"publish the package"}],permissionProfile:"full"});
+  const card=await window.next(message=>message.method==="item/tool/requestApproval");
+  withdraw.approval.abort();
+  const cardGone=await window.next(message=>message.method==="serverRequest/resolved"&&message.params?.requestId===card.id);
+  assert.equal(cardGone.params.threadId,thread.id,"the card leaves the window that showed it");
+  const question=await window.next(message=>message.method==="item/tool/requestUserInput");
+  withdraw.question.abort();
+  await window.next(message=>message.method==="serverRequest/resolved"&&message.params?.requestId===question.id);
+  const completed=await window.next(message=>message.method==="turn/completed"&&message.params?.threadId===thread.id);
+  assert.equal(completed.params.turn.status,"completed");
+  assert.deepEqual(decisions.map(decision=>decision.behavior),["deny","deny"],"nobody answered either: neither was allowed");
+});
+
+// An MCP server's question Claude Code hands on (onElicitation) reaches the window on the card for MCP requests, under the server's
+// own name, as Native's and the ACP harnesses' do. One that only asks to go on offers Allow session, which the session then answers
+// itself; one Claude Code withdraws leaves the window, answered as dismissed.
+test("an MCP server's question in a Claude Code thread reaches the window's card, and Allow session holds for the rest of the session",async t=>{
+  const consent={serverName:"desktop-control",message:"Allow clicking Save in the Export dialog?",mode:"form",requestedSchema:{type:"object",properties:{}}};
+  const withdraw=new AbortController(),answers=[];
+  const {window,thread}=await claudeWindow(t,async({message,options,emit,signal})=>{
+    answers.push(await options.onElicitation(consent,{signal,requestId:"req-1"}));
+    answers.push(await options.onElicitation(consent,{signal,requestId:"req-2"}));
+    answers.push(await options.onElicitation({...consent,message:"Allow typing into the Export dialog?"},{signal:withdraw.signal,requestId:"req-3"}));
+    emit({type:"assistant",uuid:"reply-1",parent_tool_use_id:null,message:{id:"m-1",content:[{type:"text",text:"Saved the export."}]}});
+    emit(claudeResult(message,{result:"Saved the export."}));
+  });
+  await window.rpc("turn/start",{threadId:thread.id,model:"claude-test",input:[{type:"text",text:"save the export"}],permissionProfile:"full"});
+  const asked=await window.next(message=>message.method==="mcpServer/elicitation/request");
+  assert.equal(asked.params.threadId,thread.id);
+  assert.equal(asked.params.serverName,"desktop-control","the server's own name");
+  assert.equal(asked.params.message,consent.message);
+  assert.deepEqual(asked.params._meta,{trebell_source:"claude",persist:["session"]},"Allow session is offered");
+  window.answer(asked,{action:"accept",content:null,_meta:{persist:"session"}});
+  const withdrawn=await window.next(message=>message.method==="mcpServer/elicitation/request"&&message.id!==asked.id);
+  assert.equal(withdrawn.params.message,"Allow typing into the Export dialog?","the same question was not asked again");
+  withdraw.abort();
+  await window.next(message=>message.method==="serverRequest/resolved"&&message.params?.requestId===withdrawn.id);
+  const completed=await window.next(message=>message.method==="turn/completed"&&message.params?.threadId===thread.id);
+  assert.equal(completed.params.turn.status,"completed");
+  assert.deepEqual(answers,[{action:"accept",content:{}},{action:"accept",content:{}},{action:"cancel"}]);
+});

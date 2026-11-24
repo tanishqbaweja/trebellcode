@@ -454,6 +454,17 @@ function permissionRuleText(rule){
   return content?`${name}(${content})`:name;
 }
 
+// An MCP server's questions (elicitations) Trebell's card can show: a form, and a link to open. The answers an MCP server takes.
+const ELICITATION_MODES=new Set(["form","url"]),ELICITATION_ACTIONS=new Set(["accept","decline","cancel"]);
+const plainObject=value=>Boolean(value)&&typeof value==="object"&&!Array.isArray(value);
+// Whether a form asks for nothing to be filled in: its schema names no field, so the server only asks to go on.
+function asksNothing(schema){return !plainObject(schema?.properties)||Object.keys(schema.properties).length===0}
+// Whether the card's answer asks for an Allow to hold for the rest of the session (its _meta.persist, as the card gives it).
+function allowsForSession(answer){
+  const persist=answer?._meta?.persist;
+  return persist==="session"||(Array.isArray(persist)&&persist.includes("session"));
+}
+
 // Usage windows (the SDK's SDKRateLimitInfo, sent in a rate_limit_event).
 // A window's type, as the turn keeps its windows by it.
 const windowType=info=>info?.rateLimitType||"unknown";
@@ -632,8 +643,11 @@ const INVENTORY_MACHINE=1,INVENTORY_WORKSPACE=2,INVENTORY_LIVE=3;
 export class ClaudeAgentSession{
   // Each rewind's pending fork, mapped to the conversation it left (restored when Claude Code rejects the fork).
   #rewindOrigins;
-  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid),treeDelayMs=CLAUDE_TREE_DELAY_MS,launchGate=null}={}){
+  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onElicitation=null,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid),treeDelayMs=CLAUDE_TREE_DELAY_MS,launchGate=null}={}){
     this.command=command;this.cwd=cwd;this.env=env;this.permissionMode=normalizePermissionMode(mode);this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;this.version=version;this.spawnProcess=spawnProcess;
+    // Who shows an MCP server's question to the person (#elicitation); without one, Claude Code declines every such question itself.
+    // elicitationGrants: the questions the person allowed for the rest of this session, by server and words, for every process of it.
+    this.onElicitation=typeof onElicitation==="function"?onElicitation:null;this.elicitationGrants=new Set();
     // How a Claude Code on this machine is started (node's spawn; tests pass their own), and how Stop lists the processes it started
     // on Windows (#commandTree).
     this.spawnChild=spawnChild;this.platform=platform;this.listProcesses=listProcesses;this.endProcess=endProcess;this.treeDelayMs=treeDelayMs;
@@ -1013,6 +1027,7 @@ export class ClaudeAgentSession{
       env:{...this.env,CLAUDE_AGENT_SDK_CLIENT_APP:`trebell-code/${this.version}`},
       ...policy,
       canUseTool:(toolName,toolInput,toolOptions)=>this.#canUseTool(toolName,toolInput,toolOptions,holder.live),
+      ...(this.onElicitation?{onElicitation:(request,requestOptions)=>this.#elicitation(request,requestOptions)}:{}),
       enableFileCheckpointing:true,
       settingSources:["user","project","local"],
       systemPrompt:{type:"preset",preset:"claude_code",append:runtimeInstructions({harness:"Claude Code"})},
@@ -1352,6 +1367,9 @@ export class ClaudeAgentSession{
     if(type==="system"&&subtype==="ui_panes"){this.#paneAsksForInput(live,message);return}
     if(type==="system"&&subtype==="api_retry"){this.#apiRetry(live,message);return}
     if(type==="system"&&subtype==="background_tasks_changed"){this.#backgroundTasks(live,message);return}
+    // An MCP server confirmed that what a link it asked the person to open was for is done (#elicitation's url mode), as an ACP
+    // harness's elicitation/complete says.
+    if(type==="system"&&subtype==="elicitation_complete"){this.#emit({sessionUpdate:"elicitation_complete",elicitationId:message.elicitation_id||null});return}
     if(type==="rate_limit_event"){this.#windowEvent(message);return}
     if(type==="tool_progress"){
       const id=message.tool_use_id||message.toolUseID||message.uuid,tool=this.tools.get(id);
@@ -1589,6 +1607,31 @@ export class ClaudeAgentSession{
     this.#emit({sessionUpdate:"tool_call",toolCallId:["usage-limit",turn.id,said].join(":"),title:claudeUsagePauseNotice(info),kind:"other",status:"completed",rawInput:{},rawOutput:info});
   }
 
+  // An MCP server's question that no hook of the person's answered (an elicitation): Trebell's card for MCP requests shows it, as it
+  // shows Codex's, the ACP harnesses' and Native's. A form asks for the fields its schema names; one that names none asks the person to
+  // let the server go on, which they can allow for the rest of this session (Allow session): Claude Code drops the choice an answer
+  // carries, so the session keeps it, by the server and its words, and answers that question itself from then on. A link (url mode) is
+  // shown to open. A question the card cannot show, or that nobody answered (Stop, a closed session, Claude Code withdrawing it), is
+  // dismissed (cancel), never refused (decline), so the server may ask another way.
+  async #elicitation(request,{signal=null}={}){
+    if(signal?.aborted)return {action:"cancel"};
+    const mode=request?.mode==null?"form":String(request.mode);
+    if(!ELICITATION_MODES.has(mode))return {action:"cancel"};
+    const serverName=String(request?.serverName||"").trim()||"MCP server",message=String(request?.message||"");
+    const schema=mode==="form"&&plainObject(request.requestedSchema)?request.requestedSchema:null;
+    const grant=mode==="form"&&asksNothing(schema)?JSON.stringify([serverName,message]):null;
+    if(grant&&this.elicitationGrants.has(grant))return {action:"accept",content:{}};
+    const params=mode==="url"
+      ?{mode,message,url:String(request.url||""),...(request.elicitationId?{elicitationId:String(request.elicitationId)}:{})}
+      :{mode,message,...(schema?{requestedSchema:schema}:{})};
+    let answer=null;
+    try{answer=await untilAborted(this.onElicitation({serverName,params,sessionGrant:Boolean(grant),...(signal?{signal}:{})}),signal,null)}catch{answer=null}
+    const action=ELICITATION_ACTIONS.has(answer?.action)?answer.action:"cancel";
+    if(action!=="accept")return {action};
+    if(mode==="url")return {action};
+    if(grant&&allowsForSession(answer))this.elicitationGrants.add(grant);
+    return {action,content:plainObject(answer.content)?answer.content:{}};
+  }
   // Whether a call only reads one of the thread's attached files: Read of that file, or a Grep kept to it (its path names that file;
   // a folder of them is no attached file).
   #readsAttachedFile(toolName,input){
@@ -1605,13 +1648,16 @@ export class ClaudeAgentSession{
     if(decision?.behavior==="allow"&&toolKind(toolName)==="execute"&&live)this.#watchWork(live);
     return decision;
   }
+  // The SDK aborts a request's signal when Claude Code withdraws it (its control_cancel_request: a hook of the person's answered it, or
+  // it no longer needs the answer) and when its query closes. The relay is given that signal with each card, so the card leaves the
+  // window with the request instead of waiting for an answer nothing reads.
   async #decideTool(toolName,input,options={}){
-    const toolUseID=options?.toolUseID;
+    const toolUseID=options?.toolUseID,signal=options?.signal||null;
     if(toolName==="AskUserQuestion"){
       const questions=Array.isArray(input?.questions)?input.questions:[];
       let answers=null;
       if(this.onQuestion&&questions.length){
-        try{answers=await untilAborted(this.onQuestion({toolName,input,options}),options?.signal,null)}catch{answers=null}
+        try{answers=await untilAborted(this.onQuestion({toolName,input,options,signal}),signal,null)}catch{answers=null}
       }
       const mapped=options?.signal?.aborted?null:claudeQuestionAnswers(questions,answers);
       if(!mapped)return {behavior:"deny",message:CLAUDE_QUESTIONS_UNANSWERED,toolUseID};
@@ -1664,7 +1710,8 @@ export class ClaudeAgentSession{
         options:choices,
         ...(askUser?{askUser:true}:{}),
         ...(once?{approvalOptions:CLAUDE_ONCE_OPTIONS.map(option=>({...option}))}:{}),
-      }),options?.signal,"cancel")||"decline";
+        ...(signal?{signal}:{}),
+      }),signal,"cancel")||"decline";
     }catch{decision="decline"}
     // A request decided once is never granted for the session, whatever the answer asks.
     if(once&&decision==="acceptForSession")decision="accept";

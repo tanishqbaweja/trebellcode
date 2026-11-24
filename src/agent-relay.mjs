@@ -958,12 +958,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(isOpen(pending.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:owner}}));
     }
   }
-  // One approval or question its harness withdrew, having settled it itself (Muse Code's approval/resolved, its reviewer's decision
-  // among them, and userInput/settled): answered as cancelled and taken off the screen, as cancelThreadRequests takes a thread's.
+  // One approval, question or form its harness withdrew, having settled it itself (Muse Code's approval/resolved, its reviewer's
+  // decision among them, and userInput/settled; Claude Code's cancel of a request a hook answered): answered as cancelled and taken off
+  // the screen, as cancelThreadRequests takes a thread's.
+  const WITHDRAWN_ANSWERS={"item/tool/requestUserInput":{answers:{}},"mcpServer/elicitation/request":{action:"cancel"}};
   function withdrawServerRequest(id){
     const pending=pendingServer.get(id);if(!pending)return;
     pendingServer.delete(id);clearTimeout(pending.timer);
-    pending.resolve(pending.method==="item/tool/requestUserInput"?{answers:{}}:{decision:"cancel"});
+    pending.resolve(Object.prototype.hasOwnProperty.call(WITHDRAWN_ANSWERS,pending.method)?{...WITHDRAWN_ANSWERS[pending.method]}:{decision:"cancel"});
     if(isOpen(pending.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:pending.threadId}}));
   }
   const recoveryInFlight=new Set();
@@ -1595,8 +1597,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // A Claude Code thread on this machine reads the files its earlier messages carried, and their extracted text, at every access level
     // as it reads a new message's (ClaudeAgentSession.addThread), also in a session that starts after a restart, a reopen or a fork. A
     // thread in a remote environment keeps its attachments on that host, inside its workspace.
+    // An MCP server's question Claude Code hands on goes to the window's card for MCP requests under the server's own name. One that asks
+    // only to go on offers Allow session (persist), which the session itself remembers; the card leaves the window when Claude Code
+    // withdraws the question (signal).
+    const claudeElicitation=({serverName,params,sessionGrant=false,signal=null})=>context.serverRequest("mcpServer/elicitation/request",{
+      ...params,threadId:thread.id,serverName,_meta:{trebell_source:"claude",...(sessionGrant?{persist:["session"]}:{})},
+    },thread.id,signal);
     const claudeSession=()=>{
-      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
+      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
       if(!remoteIo)session.addThread(threadStore.get(thread.id)||thread,{home:documentHome});
       return session;
     };

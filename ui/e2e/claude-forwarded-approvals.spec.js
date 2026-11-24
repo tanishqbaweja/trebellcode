@@ -137,3 +137,30 @@ test("a Claude Code request in a Full access thread whose Claude Code runs in Su
     await expect(card).toHaveCount(0);
   }finally{await harness.close()}
 });
+
+// Claude Code takes back a request it no longer needs, as when a hook of the person's answered it: the SDK aborts that request's own
+// signal, and the card leaves the window then, rather than wait on screen for an answer nothing would read.
+test("a Claude Code approval card leaves the window once Claude Code withdraws the request, and the turn goes on",async({page})=>{
+  test.setTimeout(90_000);
+  await page.setViewportSize({width:1280,height:800});
+  const withdraw=new AbortController(),decisions=[];
+  const harness=await startClaudeRelay({turn:async({message,options,emit})=>{
+    const decision=await options.canUseTool("Bash",{command:"npm publish --tag next"},{toolUseID:"tool-withdrawn",signal:withdraw.signal,title:"Claude wants to run npm publish --tag next",matchedAskRule:PUBLISH_RULE,suggestions:[]});
+    decisions.push(decision.behavior);
+    for(const frame of claudeReply(message,"The release hook published the package."))emit(frame);
+  }});
+  try{
+    harness.seedThread("Hook release");
+    await routeClaudeApp(page,harness,{permissionMode:"full"});
+    await page.goto("/");await openThread(page,"Hook release");
+    const card=page.locator(".inline-approval .approval-card");
+    await send(page,"Publish the package");
+    await expect(card).toBeVisible({timeout:15_000});
+    await expect(card.locator(".card-title strong")).toHaveText("Command needs approval");
+    withdraw.abort();
+    await expect(card).toHaveCount(0,{timeout:15_000});
+    await expect(page.getByText("The release hook published the package.",{exact:true})).toBeVisible({timeout:15_000});
+    expect(decisions,"nobody allowed it in the window").toEqual(["deny"]);
+    await page.screenshot({animations:"disabled",path:`${auditDir}claude-withdrawn-approval-dark-1280x800.png`});
+  }finally{await harness.close()}
+});
