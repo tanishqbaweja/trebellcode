@@ -4,7 +4,7 @@
 // account answer reads as signed out, rule by rule. Claude Code is scripted through the SDK's query: nothing is started.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { capabilityReadOptions, readClaudeCodeCapabilities } from "../src/claude-capabilities.mjs";
+import { capabilityReadOptions, createClaudeCapabilitiesCache, readClaudeCodeCapabilities } from "../src/claude-capabilities.mjs";
 import { adminMcpFilePath, adminMcpFilePresent } from "../src/claude-managed-mcp.mjs";
 
 // answer: the initialize answer; usage(args): the plan usage read; close(): the runtime's close. runs: each read's prompt and options.
@@ -196,4 +196,24 @@ test("Claude Code's input ends when a read fails, also while Claude Code is wait
   await assert.rejects(read({query:failing}),/exited with code 1/);
   await waiting;
   assert.equal(offered,0);
+});
+
+// A router set in the env block of Claude Code's settings (settingsBaseUrl, which the runtime manager reads for a profile on this
+// machine) is the endpoint Claude Code runs with, over its environment's, and an account answer does not show a sign-in there: one
+// with no sign-in through it is not signed out, and the cache keeps it as it keeps any answer.
+test("an account answer through the endpoint Claude Code's settings set is not signed out, and settings that set Anthropic's own leave it signed out",async()=>{
+  const nobody={tokenSource:"none",apiProvider:"firstParty"};
+  const {query}=scriptedClaude({answer:{models:[],commands:[],agents:[],account:nobody}});
+  assert.equal((await read({query,env:{},withPlanUsage:false,settingsBaseUrl:"https://router.example/v1"})).signedOut,false);
+  assert.equal((await read({query,env:{ANTHROPIC_BASE_URL:"https://proxy.example"},withPlanUsage:false,settingsBaseUrl:"https://api.anthropic.com"})).signedOut,true,"the settings' endpoint over the environment's");
+  assert.equal((await read({query,env:{},withPlanUsage:false})).signedOut,true);
+  // Kept for five minutes through the router; asked again at once without it, as a signed-out answer is.
+  let probes=0;
+  const cache=createClaudeCapabilitiesCache({probe:async()=>{probes++;return {models:[],commands:[],agents:[],account:nobody,usage:null,usageError:null,checkedAt:new Date().toISOString()}}});
+  const input={command:"claude",cwd:null,env:{CLAUDE_CONFIG_DIR:"/home/a/.claude"},spawnProcess:null,scope:""};
+  await cache.load({...input,settingsBaseUrl:"https://router.example/v1"});await cache.load({...input,settingsBaseUrl:"https://router.example/v1"});
+  assert.equal(probes,1,"kept");
+  cache.clear();
+  await cache.load(input);await cache.load(input);
+  assert.equal(probes,3,"a signed-out answer is asked again");
 });

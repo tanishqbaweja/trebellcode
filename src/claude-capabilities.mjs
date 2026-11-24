@@ -115,20 +115,21 @@ const isObject=value=>value!==null&&typeof value==="object";
 // The read's answer: the initialize answer's lists (an empty one where a list is missing), its account object or null, whether
 // that account reads as signed out (what the Usage card says in place of a plan without limits, readClaudeUsageLimits), the usage
 // part and when it was read.
-function capabilityAnswer(hello,env,usagePart){
+function capabilityAnswer(hello,env,usagePart,settingsBaseUrl=null){
   const answer={};
   for(const name of ANSWER_LISTS)answer[name]=Array.isArray(hello?.[name])?hello[name]:[];
   answer.commands=claudeSlashCommands(answer.commands);
   answer.account=isObject(hello?.account)?hello.account:null;
-  answer.signedOut=claudeAnsweredSignedOut(answer.account,env);
+  answer.signedOut=claudeAnsweredSignedOut(answer.account,env,settingsBaseUrl);
   return Object.assign(answer,usagePart,{checkedAt:new Date().toISOString()});
 }
 
 // One read. query stands in for the SDK's (tests and specs) and managedMcpExists for the look for the administrator's file
 // (tests). Only a Claude Code started on this machine reads this machine's managed-mcp.json: one started elsewhere is not looked
 // at and keeps strict MCP mode. Whatever happens, the read ends its input, aborts and closes what it started (a close that
-// throws is ignored). Input keys that are not the read's (the cache's scope) are ignored.
-export async function readClaudeCodeCapabilities({command,cwd=null,env={},spawnProcess=null,withPlanUsage=true,query=null,timeoutMs=CLAUDE_CAPABILITIES_TIMEOUT_MS,managedMcpExists=undefined}={}){
+// throws is ignored). Input keys that are not the read's (the cache's scope) are ignored. settingsBaseUrl: the API endpoint the env
+// block of Claude Code's settings sets, which decides with the account whether it answered signed out.
+export async function readClaudeCodeCapabilities({command,cwd=null,env={},spawnProcess=null,withPlanUsage=true,query=null,timeoutMs=CLAUDE_CAPABILITIES_TIMEOUT_MS,managedMcpExists=undefined,settingsBaseUrl=null}={}){
   const start=typeof query==="function"?query:(await loadAgentSdk()).query;
   const adminMcpFile=spawnProcess?false:await adminMcpFilePresent({exists:managedMcpExists});
   const controller=new AbortController();
@@ -138,7 +139,7 @@ export async function readClaudeCodeCapabilities({command,cwd=null,env={},spawnP
   try{
     session=start({prompt:noMessage(over),options:capabilityReadOptions({command,cwd,env,spawnProcess,abortController:controller,adminMcpFile})});
     const hello=await withinLimit(session.initializationResult(),timeoutMs,"Claude Code did not report its capabilities in time.");
-    return capabilityAnswer(hello,env,await planUsagePart(session,withPlanUsage));
+    return capabilityAnswer(hello,env,await planUsagePart(session,withPlanUsage),settingsBaseUrl);
   }finally{
     endInput();
     controller.abort();
@@ -155,16 +156,18 @@ const OTHER_SIGN_IN=[
   account=>Boolean(account.email),
   account=>Boolean(account.subscriptionType),
 ];
-// ANTHROPIC_BASE_URL naming an http(s) host other than Anthropic's own API: a sign-in there does not show in the account either.
-function customEndpointIn(env){
+// ANTHROPIC_BASE_URL naming an http(s) host other than Anthropic's own API: a sign-in there does not show in the account either. The
+// one the env block of Claude Code's settings sets (settingsBaseUrl) is the one it runs with, over its environment's.
+function customEndpointIn(env,settingsBaseUrl=null){
+  const named=typeof settingsBaseUrl==="string"?settingsBaseUrl:env?.ANTHROPIC_BASE_URL;
   let url;
-  try{url=new URL(String(env?.ANTHROPIC_BASE_URL||"").trim())}catch{return false}
+  try{url=new URL(String(named||"").trim())}catch{return false}
   return (url.protocol==="https:"||url.protocol==="http:")&&url.hostname!=="api.anthropic.com";
 }
 // Claude Code answers signed out with tokenSource "none" and none of the signs above, unless the read went to an endpoint of its own.
-function claudeAnsweredSignedOut(account,env){
+function claudeAnsweredSignedOut(account,env,settingsBaseUrl=null){
   if(!isObject(account)||account.tokenSource!=="none")return false;
-  return !OTHER_SIGN_IN.some(shows=>shows(account))&&!customEndpointIn(env);
+  return !OTHER_SIGN_IN.some(shows=>shows(account))&&!customEndpointIn(env,settingsBaseUrl);
 }
 // How a probe's Claude Code signs in, as its launch's environment says: on the ANTHROPIC_API_KEY it has (a fingerprint of it, never
 // the key), or on the person's own login when it has none (a profile on Sign in never has one, AgentRuntimeManager.childEnv).
@@ -174,9 +177,9 @@ function signInOf(env){
 }
 // A probe is reused only when it read what it was asked for from a signed-in account: one whose usage
 // read failed (what the Usage card says it could not read) and one Claude answered signed out are asked again next time.
-function keptClaudeProbe(value,env){
+function keptClaudeProbe(value,env,settingsBaseUrl=null){
   if(value?.usageError||(value?.usage&&claudeUsageResponseToLimits(value.usage).unavailable?.reason==="probeFailed"))return false;
-  return !claudeAnsweredSignedOut(value?.account,env);
+  return !claudeAnsweredSignedOut(value?.account,env,settingsBaseUrl);
 }
 
 // One cache per Claude home, executable, working folder and environment (scope names a remote one): each holds the latest
@@ -204,7 +207,7 @@ export function createClaudeCapabilitiesCache({probe=readClaudeCodeCapabilities,
       if(!fresh&&current(entry))return Promise.resolve(entry.value);
       const previous=entry?.value?{value:entry.value,at:entry.at,ttl:entry.ttl}:null;
       // A probe that was running when its answers were dropped (drop) is not kept, nor does its failure put back what it was to replace.
-      const pending=probe(input).then(value=>{const dropped=entries.get(key)?.dropped===pending;entries.set(key,{value,at:now(),ttl:keptClaudeProbe(value,input.env)&&!dropped?ttlMs:0});return value},error=>{const held=entries.get(key);if(held?.pending===pending){if(previous&&held.dropped!==pending)entries.set(key,previous);else entries.delete(key)}throw error});
+      const pending=probe(input).then(value=>{const dropped=entries.get(key)?.dropped===pending;entries.set(key,{value,at:now(),ttl:keptClaudeProbe(value,input.env,input.settingsBaseUrl)&&!dropped?ttlMs:0});return value},error=>{const held=entries.get(key);if(held?.pending===pending){if(previous&&held.dropped!==pending)entries.set(key,previous);else entries.delete(key)}throw error});
       entries.set(key,{...(entry||{}),pending});
       return pending;
     },

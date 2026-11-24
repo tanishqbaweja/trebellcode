@@ -18,7 +18,7 @@ import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_REA
 import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./opencode-agent-session.mjs";
 import { resolveWindowsCommandShim, windowsCommandShimTarget } from "./windows-command-shim.mjs";
 import { commandOnPath } from "./command-on-path.mjs";
-import { CLAUDE_RELEASE_CHANNELS, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, shownCommand, updaterChannelRelease } from "./harness-install-plan.mjs";
+import { CLAUDE_RELEASE_CHANNELS, claudeSettingsBaseUrl, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, shownCommand, updaterChannelRelease } from "./harness-install-plan.mjs";
 import { codexAccountStatus, readCodexAccount } from "./codex-account-probe.mjs";
 import { remoteCodexHomeSetup } from "./environment-app-server.mjs";
 import { claudeCapabilities, claudeModelCatalog } from "./claude-capabilities.mjs";
@@ -1207,10 +1207,19 @@ export class AgentRuntimeManager{
   // the profile's environment (childEnv): those of the profile's Claude home (its CLAUDE_CONFIG_DIR, else .claude in the home folder
   // that environment names), then this machine's managed settings.
   #claudeUpdateChannel(instance){
+    return claudeUpdateChannel({configDir:this.#claudeConfigDir(instance),managedFolder:this.claudeManagedFolder,platform:this.platform});
+  }
+  // A profile's Claude home on this machine: its CLAUDE_CONFIG_DIR, else .claude in the home folder its environment (childEnv) names.
+  #claudeConfigDir(instance){
     const env=this.childEnv(instance,{key:false}),windows=this.platform==="win32";
     const named=name=>String(Object.entries(env).find(([key])=>windows?key.toUpperCase()===name:key===name)?.[1]||"").trim();
-    const configDir=named("CLAUDE_CONFIG_DIR")||join((windows?named("USERPROFILE")||named("HOME"):named("HOME"))||homedir(),".claude");
-    return claudeUpdateChannel({configDir,managedFolder:this.claudeManagedFolder,platform:this.platform});
+    return named("CLAUDE_CONFIG_DIR")||join((windows?named("USERPROFILE")||named("HOME"):named("HOME"))||homedir(),".claude");
+  }
+  // The API endpoint a Claude Code profile on this machine runs with as the env block of its settings sets it (claudeSettingsBaseUrl),
+  // which Claude Code applies over the environment it is started with; null when its settings name none. A router or gateway is often
+  // set there, as Claude Code's own switches to other providers are.
+  #claudeSettingsBaseUrl(instance){
+    return claudeSettingsBaseUrl({configDir:this.#claudeConfigDir(instance),managedFolder:this.claudeManagedFolder,platform:this.platform});
   }
   // Settings' listing starts the read of a profile's newest release before its status check when an earlier check in this run read
   // the version the profile runs here (which also names an OpenCode's package, by its line); any other starts after its check.
@@ -1513,8 +1522,8 @@ export class AgentRuntimeManager{
       // A CLI that answers in words: its exit code says.
       else authenticated=auth.ok;
       // A profile here that runs through a router or gateway has no Claude sign-in for `claude auth status` to find: the endpoint
-      // holds its credentials, which only a session can check.
-      const endpoint=authenticated===false&&!this.processSpawner(instance,environmentId)&&claudeOwnEndpoint(this.childEnv(instance));
+      // holds its credentials, which only a session can check. Its ANTHROPIC_BASE_URL is the one its settings set, over its environment's.
+      const endpoint=authenticated===false&&!this.processSpawner(instance,environmentId)&&claudeOwnEndpoint(this.#claudeEndpointEnv(instance));
       if(endpoint){authenticated=null;account={...(account||{}),type:CLAUDE_OWN_ENDPOINT.type,label:CLAUDE_OWN_ENDPOINT.label};message=CLAUDE_OWN_ENDPOINT.message}
       else if(authenticated===false)message=signInNeeded("claude");
       else if(authenticated==null)message="Claude Code is installed, but Trebell could not verify its authentication status.";
@@ -1773,10 +1782,17 @@ export class AgentRuntimeManager{
     return {...antigravitySeedCatalog(),source:"manifest",...(failure?{error:failure}:{})};
   }
   // Claude Code's no-prompt capability probe (models, commands, agents, account and plan usage), run where the profile runs and
-  // shared for five minutes.
+  // shared for five minutes. One on this machine is told the endpoint its settings set (settingsBaseUrl), which an account answer
+  // through a router does not show.
   claudeCapabilities(instance,{environmentId=undefined,cwd=null,withPlanUsage=true,fresh=false,maxAgeMs=undefined}={}){
     const profile=this.activeEnvironment(environmentId),spawnProcess=this.processSpawner(instance,environmentId);
-    return this.claudeCapabilitiesCache.load({command:this.executable(instance,{environmentId}),cwd,env:this.#statusEnv(this.childEnv(instance)),spawnProcess,scope:spawnProcess?String(profile?.id||""):"",withPlanUsage},{fresh,maxAgeMs});
+    const settingsBaseUrl=spawnProcess?null:this.#claudeSettingsBaseUrl(instance);
+    return this.claudeCapabilitiesCache.load({command:this.executable(instance,{environmentId}),cwd,env:this.#statusEnv(this.childEnv(instance)),spawnProcess,scope:spawnProcess?String(profile?.id||""):"",withPlanUsage,...(settingsBaseUrl!=null?{settingsBaseUrl}:{})},{fresh,maxAgeMs});
+  }
+  // The environment Claude Code takes its API endpoint from: the profile's, with the ANTHROPIC_BASE_URL its settings set over it.
+  #claudeEndpointEnv(instance){
+    const env=this.childEnv(instance),named=this.#claudeSettingsBaseUrl(instance);
+    return named==null?env:{...env,ANTHROPIC_BASE_URL:named};
   }
   // The probes kept for this profile where it runs (every folder's) go, so the next read asks Claude Code again.
   dropClaudeCapabilities(instance,{environmentId=undefined}={}){

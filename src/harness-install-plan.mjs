@@ -312,12 +312,11 @@ export function manualUpdateRefusal({name,binary,by=null,command=null}){
 export const CODEX_RELEASE_CHANNEL="https://releases.openai.com/codex/channels/latest";
 export const CLAUDE_RELEASE_CHANNELS=Object.freeze({latest:"https://downloads.claude.ai/claude-code-releases/latest",stable:"https://downloads.claude.ai/claude-code-releases/stable"});
 export const CLAUDE_RELEASE_CHANNEL=CLAUDE_RELEASE_CHANNELS.latest;
-// The channel `claude update` installs from for a Claude home: the autoUpdatesChannel its settings name, "latest" or "stable". Claude
-// Code layers its settings: the home's own settings.json (configDir) first, then the settings an administrator manages for the whole
-// machine in managedFolder, its managed-settings.json and then each .json file in its managed-settings.d folder in the order of their
-// names, so a later file that names a channel wins. A file that is not there, that cannot be read or parsed, or that names any other
-// value names none, and with none named the channel is latest. read and list stand in for reading a file's text and a folder's names.
-export function claudeUpdateChannel({configDir=null,managedFolder=null,platform=process.platform,read=path=>readFileSync(path,"utf8"),list=path=>readdirSync(path)}={}){
+// Claude Code layers its settings: the home's own settings.json (configDir) first, then the settings an administrator manages for the
+// whole machine in managedFolder, its managed-settings.json and then each .json file in its managed-settings.d folder in the order of
+// their names, so a later file that names a setting wins. Each file's settings, in that order; a file that is not there, or that cannot
+// be read or parsed, gives none. read and list stand in for reading a file's text and a folder's names.
+function claudeSettingsLayers({configDir=null,managedFolder=null,platform=process.platform,read=path=>readFileSync(path,"utf8"),list=path=>readdirSync(path)}={}){
   const paths=platform==="win32"?win32:posix,files=[];
   if(configDir)files.push(paths.join(String(configDir),"settings.json"));
   if(managedFolder){
@@ -325,12 +324,30 @@ export function claudeUpdateChannel({configDir=null,managedFolder=null,platform=
     let names=[];try{names=[...list(dropIns)].map(String).filter(name=>name.endsWith(".json")&&!name.startsWith(".")).sort()}catch{}
     files.push(paths.join(String(managedFolder),"managed-settings.json"),...names.map(name=>paths.join(dropIns,name)));
   }
+  const layers=[];
+  for(const file of files){try{layers.push(JSON.parse(String(read(file)).replace(/^\uFEFF/,"")))}catch{}}
+  return layers;
+}
+// The channel `claude update` installs from for a Claude home: the autoUpdatesChannel its settings name (claudeSettingsLayers),
+// "latest" or "stable". A file that names any other value names none, and with none named the channel is latest.
+export function claudeUpdateChannel(options={}){
   let channel="latest";
-  for(const file of files){
-    let named;try{named=JSON.parse(String(read(file)).replace(/^\uFEFF/,""))?.autoUpdatesChannel}catch{continue}
+  for(const settings of claudeSettingsLayers(options)){
+    const named=settings?.autoUpdatesChannel;
     if(Object.hasOwn(CLAUDE_RELEASE_CHANNELS,named))channel=named;
   }
   return channel;
+}
+// The API endpoint the env block of a Claude home's settings sets for Claude Code (its ANTHROPIC_BASE_URL, which Claude Code applies
+// over its own environment), or null when none names one (claudeSettingsLayers). Only that variable is read from the block: never a
+// credential set beside it.
+export function claudeSettingsBaseUrl(options={}){
+  let named=null;
+  for(const settings of claudeSettingsLayers(options)){
+    const value=settings?.env&&typeof settings.env==="object"?settings.env.ANTHROPIC_BASE_URL:undefined;
+    if(typeof value==="string")named=value;
+  }
+  return named;
 }
 // The newest release a harness's own updater installs (codex, claude), from its channel, or null when it could not be read. channel:
 // Claude Code's (claudeUpdateChannel). timeoutMs: Trebell's own 3 s, as for npm's registry; Codex's channel answers some 60 KB, its

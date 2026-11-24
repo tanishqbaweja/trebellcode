@@ -428,6 +428,42 @@ test("a Claude Code profile with a custom API endpoint keeps its answer for a mi
   assert.deepEqual(fx.calls.map(call=>call.args),["--version","auth status","auth status"],"a minute on it is read again");
 });
 
+// A router or gateway set in the env block of Claude Code's settings.json (where its own switches to Bedrock and Vertex go) is the endpoint
+// Claude Code runs with, over its environment's: such a profile reads as running through its own endpoint, as one with the variable
+// in its environment does, not as signed out and unavailable, which refused its threads. Only that variable is read from the block.
+test("a Claude Code profile whose settings set a custom API endpoint is not called signed out, and one whose settings set Anthropic's own is",async t=>{
+  const signedOut=args=>args[0]==="auth"?{...exited(1,""),stdout:JSON.stringify({loggedIn:false,authMethod:"none",apiProvider:"firstParty"})}:answered("2.1.326 (Claude Code)\n");
+  const CUSTOM="Claude Code sends its requests to this profile's own API endpoint, which holds the credentials. A session checks them when it starts.";
+  const ADVICE="Claude Code has no account signed in. Run `claude auth login`, then try again.";
+  const settings=async(folder,env,name="settings.json")=>{await mkdir(folder,{recursive:true});await writeFile(join(folder,name),JSON.stringify({env}))};
+  // The person's own Claude home, under their home folder: a token beside the endpoint stays unread.
+  {
+    const fx=await localHarness(t,"claude",signedOut);
+    await settings(join(fx.home,".claude"),{ANTHROPIC_BASE_URL:"https://router.example/v1",ANTHROPIC_AUTH_TOKEN:"router-token-5d1e"});
+    const status=await fx.manager.probe("claude");
+    assert.deepEqual([status.available,status.authenticated,status.message],[true,null,CUSTOM]);
+    assert.deepEqual([status.account.type,status.account.label],["ownEndpoint","Own API endpoint"]);
+    assert.doesNotMatch(JSON.stringify(status),/router-token-5d1e/,"nothing but the endpoint is read");
+  }
+  // A profile's own Claude home (its homePath), and the machine's managed settings, which win over it.
+  {
+    const fx=await localHarness(t,"claude",signedOut);
+    const work=join(fx.home,"claude-work"),managed=join(fx.home,"managed"),[profile]=fx.state.settings().agentRuntimeInstances;
+    fx.state.updateSettings({agentRuntimeInstances:[{...profile,homePath:work}]});fx.manager.claudeManagedFolder=managed;
+    await settings(work,{ANTHROPIC_BASE_URL:"https://router.example/v1"});
+    assert.equal((await fx.manager.probe("claude",{fresh:true})).message,CUSTOM,"the profile's own Claude home");
+    await settings(managed,{ANTHROPIC_BASE_URL:"https://api.anthropic.com"},"managed-settings.json");
+    assert.equal((await fx.manager.probe("claude",{fresh:true})).message,ADVICE,"an administrator's Anthropic endpoint over the profile's router");
+  }
+  // Settings that send Claude Code to Anthropic's own API win over a router in its environment.
+  {
+    const fx=await localHarness(t,"claude",signedOut,{env:{ANTHROPIC_BASE_URL:"https://proxy.example"}});
+    await settings(join(fx.home,".claude"),{ANTHROPIC_BASE_URL:"https://api.anthropic.com"});
+    const status=await fx.manager.probe("claude");
+    assert.deepEqual([status.available,status.authenticated,status.message],[false,false,ADVICE]);
+  }
+});
+
 // The relay over its socket, as a window speaks to it: rpc requests, and a send settled as turn/completed reports it.
 async function startRelay(t,options){
   const server=createServer((_req,res)=>{res.writeHead(404);res.end()}),relay=attachAgentRelay(server,{version:"test",...options});

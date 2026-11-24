@@ -4,12 +4,12 @@
 // the old account for up to five minutes more. Stubbed CLI runs and a scripted SDK only: no Claude Code is started or signed in.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { ClaudeAgentSession } from "../src/claude-agent-session.mjs";
-import { createClaudeCapabilitiesCache } from "../src/claude-capabilities.mjs";
+import { createClaudeCapabilitiesCache, readClaudeCodeCapabilities } from "../src/claude-capabilities.mjs";
 import { scriptedClaudeSdk } from "./fixtures/scripted-claude-sdk.mjs";
 
 const SIGNED_IN={email:"person@example.test",subscriptionType:"max",tokenSource:"claude.ai"};
@@ -142,4 +142,20 @@ test("a Claude turn a usage limit ended drops the session's kept probes, so the 
   await assert.rejects(()=>claude.prompt([{type:"text",text:"Hello again"}]),/529/);
   assert.ok(cache.peek(machine),"an overloaded API is no reason to read the plan again");
   await claude.close();
+});
+
+// A profile whose Claude Code runs through a router its settings set: the Usage card's read is told that endpoint, so the account
+// Claude Code answers with (no sign-in of its own) is not shown as signed out.
+test("the Usage card of a Claude Code profile whose settings set a router reads through it, not as signed out",async t=>{
+  const home=mkdtempSync(join(tmpdir(),"trebell-claude-router-"));t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const binary=join(home,"claude");writeFileSync(binary,"claude build 1");
+  mkdirSync(join(home,".claude"),{recursive:true});
+  writeFileSync(join(home,".claude","settings.json"),JSON.stringify({env:{ANTHROPIC_BASE_URL:"https://router.example/v1"}}));
+  const settings={agentRuntime:"claude",agentRuntimeInstances:[{id:"claude-default",kind:"claude",binaryPath:binary,environment:{}}]};
+  const query=()=>({initializationResult:async()=>({models:[],commands:[],agents:[],account:{tokenSource:"none",apiProvider:"firstParty"}}),usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET:async()=>({session:{},rate_limits_available:false,rate_limits:null}),close(){}});
+  const told=[],cache=createClaudeCapabilitiesCache({probe:input=>{told.push(input.settingsBaseUrl??null);return readClaudeCodeCapabilities({...input,query,managedMcpExists:()=>false})}});
+  const manager=new AgentRuntimeManager({state:{settings:()=>settings},platform:"linux",env:{PATH:"/usr/bin",HOME:home,TREBELL_HOME:join(home,"trebell")},runFn:async()=>({ok:false,code:1,error:null,stdout:"",stderr:""}),claudeCapabilitiesCache:cache,claudeManagedFolder:join(home,"managed")});
+  const card=await manager.usageLimits("claude");
+  assert.deepEqual(told,["https://router.example/v1"],"the read was told the settings' endpoint");
+  assert.notEqual(card.unavailable?.reason,"signedOut",JSON.stringify(card));
 });

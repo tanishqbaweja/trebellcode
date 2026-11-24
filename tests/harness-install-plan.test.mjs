@@ -19,7 +19,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
-import { CLAUDE_RELEASE_CHANNEL, CLAUDE_RELEASE_CHANNELS, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmRecordedVersion, shownCommand, updaterChannelRelease } from "../src/harness-install-plan.mjs";
+import { CLAUDE_RELEASE_CHANNEL, CLAUDE_RELEASE_CHANNELS, claudeSettingsBaseUrl, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmRecordedVersion, shownCommand, updaterChannelRelease } from "../src/harness-install-plan.mjs";
 
 // The npm package each harness ships as.
 const NPM_PACKAGE={claude:"@anthropic-ai/claude-code",codex:"@openai/codex",grok:"@xai-official/grok",opencode:"opencode-ai"};
@@ -342,6 +342,24 @@ test("the channel `claude update` installs from is the one Claude Code's setting
   assert.equal(channelOf({[machineWide]:naming("latest"),[dropIns+"/10-channel.json"]:naming("stable"),[dropIns+"/20-model.json"]:JSON.stringify({model:"opus"})},{[dropIns]:["20-model.json","10-channel.json"]}),"stable","a managed-settings.d file over managed-settings.json");
   assert.equal(channelOf({[dropIns+"/10-a.json"]:naming("stable"),[dropIns+"/20-b.json"]:naming("latest")},{[dropIns]:["20-b.json","10-a.json"]}),"latest","the later name wins, whatever order the folder lists them in");
   assert.equal(channelOf({[own]:naming("stable"),[machineWide]:naming("beta"),[dropIns+"/.old.json"]:naming("latest"),[dropIns+"/notes.txt"]:naming("latest"),[dropIns+"/broken.json"]:"{\"autoUpdatesChannel\":"},{[dropIns]:[".old.json","notes.txt","broken.json"]}),"stable","a value Claude Code does not know, a hidden file, a file of another kind and one that does not parse name none");
+});
+
+// The API endpoint the env block of Claude Code's settings sets (a router or gateway, as its switches to Bedrock and Vertex are set
+// there), layered as Claude Code layers its settings: the last file that names one wins. Nothing else of the block is read.
+test("the API endpoint Claude Code's settings set is the last one their files name, and only it is read from their env block",()=>{
+  const home="/home/ada/.claude",managed="/etc/claude-code",own=home+"/settings.json",machineWide=managed+"/managed-settings.json",dropIns=managed+"/managed-settings.d";
+  const gone=path=>Object.assign(new Error(`ENOENT: no such file or directory, '${path}'`),{code:"ENOENT"});
+  const endpointOf=(files,folders={})=>claudeSettingsBaseUrl({configDir:home,managedFolder:managed,platform:"linux",
+    read:path=>{if(!(path in files))throw gone(path);return files[path]},list:path=>{if(!(path in folders))throw gone(path);return folders[path]}});
+  const setting=(url,extra={})=>JSON.stringify({env:{ANTHROPIC_BASE_URL:url,...extra}});
+  assert.equal(endpointOf({}),null,"no settings name one");
+  assert.equal(endpointOf({[own]:setting("https://router.example/v1",{ANTHROPIC_AUTH_TOKEN:"router-token"})}),"https://router.example/v1");
+  assert.equal(endpointOf({[own]:"﻿"+setting("https://router.example/v1")}),"https://router.example/v1","in a file saved with a byte order mark");
+  assert.equal(endpointOf({[own]:setting("https://router.example/v1"),[machineWide]:setting("https://gateway.corp.example")}),"https://gateway.corp.example","an administrator's over the person's");
+  assert.equal(endpointOf({[own]:setting("https://router.example/v1"),[machineWide]:JSON.stringify({env:{HTTPS_PROXY:"http://proxy.corp:8080"}})}),"https://router.example/v1","managed settings that name none leave it");
+  assert.equal(endpointOf({[dropIns+"/10-a.json"]:setting("https://a.example"),[dropIns+"/20-b.json"]:setting("https://b.example")},{[dropIns]:["20-b.json","10-a.json"]}),"https://b.example","the later file wins");
+  assert.equal(endpointOf({[own]:setting("https://router.example/v1"),[machineWide]:JSON.stringify({env:{ANTHROPIC_BASE_URL:42}}),[dropIns+"/broken.json"]:"{\"env\":"},{[dropIns]:["broken.json"]}),"https://router.example/v1","a value that is no text, and a file that does not parse, name none");
+  assert.equal(endpointOf({[own]:setting("")}),"","an empty value is named, and names no endpoint of its own");
 });
 
 // A profile whose Claude Code follows its stable channel is offered that channel's release, which `claude update` installs, so after
