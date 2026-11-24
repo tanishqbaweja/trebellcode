@@ -1279,8 +1279,10 @@ export class ClaudeAgentSession{
     const failure=claudeResultFailure(result,{knownCause:evidence,explainedError:turn.apiErrorText})||compactFailed;
     if(failure){
       // A process that failed to authenticate keeps its stale credentials: the next prompt starts a fresh one. The kept capability probe
-      // goes too, which would show the account and its plan usage for up to five minutes more.
+      // goes too, which would show the account and its plan usage for up to five minutes more. So does it after a turn a usage limit
+      // ended: the Usage card then reads the plan's usage again at once, and agrees with the error the person just read.
       if(turn.authFailure){if(live)void this.#closeLive(live);this.capabilities?.drop?.(this.#probeInput(null))}
+      else if(limitReached)this.capabilities?.drop?.(this.#probeInput(null));
       // A usage limit the evidence agrees with says so (usageLimit), as the other harnesses' do.
       return turn.reject(Object.assign(new Error(failure),{raw,...used,...failedIds,...(limitReached?{usageLimit:true}:{})}));
     }

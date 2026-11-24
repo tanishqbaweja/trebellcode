@@ -114,3 +114,32 @@ test("a Claude turn that failed to authenticate drops the session's kept probes,
   assert.deepEqual([cache.peek(machine),cache.peek({...machine,cwd:process.cwd()})],[null,null],"both forgotten");
   await claude.close();
 });
+
+// A turn a usage limit ended left the kept probe's plan usage in place: the Usage card showed the windows from before the limit for up
+// to five minutes, beside the turn's error saying the allowance is used up. The session drops its probes then too; a turn that failed
+// for another reason keeps them.
+test("a Claude turn a usage limit ended drops the session's kept probes, so the Usage card reads the plan again, and another failure keeps them",async()=>{
+  const {cache,probes}=countedCache();
+  const env={CLAUDE_CONFIG_DIR:"/home/a/.claude"},machine={command:"claude",cwd:null,env,spawnProcess:null,scope:""};
+  await cache.load(machine);
+  const resetsAt=Math.floor(Date.now()/1000)+2*3600;
+  const {sdk}=scriptedClaudeSdk({turn:({message,index,emit})=>{
+    if(index===0){
+      // Claude Code refuses the used-up window and ends the turn on it.
+      emit({type:"rate_limit_event",rate_limit_info:{status:"rejected",rateLimitType:"five_hour",resetsAt},uuid:"limit-1",session_id:"s"});
+      return emit({type:"result",subtype:"success",is_error:true,terminal_reason:"blocking_limit",result:"",user_message_uuid:message.uuid,total_cost_usd:0,usage:{input_tokens:0,output_tokens:0}});
+    }
+    emit({type:"result",subtype:"success",is_error:true,terminal_reason:"api_error",api_error_status:529,result:"API Error: 529 Overloaded",user_message_uuid:message.uuid,total_cost_usd:0,usage:{input_tokens:0,output_tokens:0}});
+  }});
+  const claude=new ClaudeAgentSession({command:"claude",cwd:process.cwd(),env,sdk,capabilities:cache,onUpdate:()=>{}});
+  await claude.start();
+  for(let round=0;round<20&&probes.length<2;round++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(probes.length,2,"the folder's own probe ran as the session started");
+  await assert.rejects(()=>claude.prompt([{type:"text",text:"Hello"}]),/used up its five-hour allowance/);
+  assert.deepEqual([cache.peek(machine),cache.peek({...machine,cwd:process.cwd()})],[null,null],"both forgotten");
+  await cache.load(machine);
+  assert.equal(probes.length,3,"the next Usage read asks Claude Code again");
+  await assert.rejects(()=>claude.prompt([{type:"text",text:"Hello again"}]),/529/);
+  assert.ok(cache.peek(machine),"an overloaded API is no reason to read the plan again");
+  await claude.close();
+});
