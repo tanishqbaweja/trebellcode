@@ -77,13 +77,23 @@ test("a question the card cannot show, or that Claude Code withdraws, is dismiss
   const gone=new AbortController();gone.abort();
   assert.deepEqual(await elicit(FORM,gone.signal),{action:"cancel"});
   assert.equal(asked.length,0);
-  // Withdrawn while the card waits: the card is told (its signal), and the server gets a dismissal.
+  // Withdrawn while the card waits: the server gets a dismissal, and the card is told (its signal), so it leaves the window.
   const withdrawn=new AbortController(),waiting=elicit(CONSENT,withdrawn.signal);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(asked.length,1);assert.equal(asked[0].signal,withdrawn.signal,"the card leaves the window with it");
+  assert.equal(asked.length,1);assert.equal(asked[0].signal.aborted,false);
   withdrawn.abort();
   assert.deepEqual(await waiting,{action:"cancel"});
-  await session.close();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(asked[0].signal.aborted,true,"the card leaves the window with it");
+  // Closing the session ends what it waits on too (the SDK aborts every request's signal as its query closes), but that card is the
+  // relay's to answer, saying why: its signal is left alone.
+  const closing=new AbortController(),held=elicit(FORM,closing.signal);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(asked.length,2);
+  await session.close();closing.abort();
+  assert.deepEqual(await held,{action:"cancel"});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(asked[1].signal.aborted,false);
 });
 
 test("without a card to show them, Claude Code is given no handler, and a server's confirmed link ends with a row",async()=>{

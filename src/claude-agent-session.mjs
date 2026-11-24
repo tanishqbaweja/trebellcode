@@ -1036,7 +1036,7 @@ export class ClaudeAgentSession{
       env:{...this.env,...(waitsForServers?{[MCP_NONBLOCKING_VARIABLE]:"0"}:{}),CLAUDE_AGENT_SDK_CLIENT_APP:`trebell-code/${this.version}`},
       ...policy,
       canUseTool:(toolName,toolInput,toolOptions)=>this.#canUseTool(toolName,toolInput,toolOptions,holder.live),
-      ...(this.onElicitation?{onElicitation:(request,requestOptions)=>this.#elicitation(request,requestOptions)}:{}),
+      ...(this.onElicitation?{onElicitation:(request,requestOptions)=>this.#elicitation(request,requestOptions,holder.live)}:{}),
       enableFileCheckpointing:true,
       settingSources:["user","project","local"],
       systemPrompt:{type:"preset",preset:"claude_code",append:runtimeInstructions({harness:"Claude Code"})},
@@ -1631,7 +1631,7 @@ export class ClaudeAgentSession{
   // carries, so the session keeps it, by the server and its words, and answers that question itself from then on. A link (url mode) is
   // shown to open. A question the card cannot show, or that nobody answered (Stop, a closed session, Claude Code withdrawing it), is
   // dismissed (cancel), never refused (decline), so the server may ask another way.
-  async #elicitation(request,{signal=null}={}){
+  async #elicitation(request,{signal=null}={},live=null){
     if(signal?.aborted)return {action:"cancel"};
     const mode=request?.mode==null?"form":String(request.mode);
     if(!ELICITATION_MODES.has(mode))return {action:"cancel"};
@@ -1643,7 +1643,8 @@ export class ClaudeAgentSession{
       ?{mode,message,url:String(request.url||""),...(request.elicitationId?{elicitationId:String(request.elicitationId)}:{})}
       :{mode,message,...(schema?{requestedSchema:schema}:{})};
     let answer=null;
-    try{answer=await untilAborted(this.onElicitation({serverName,params,sessionGrant:Boolean(grant),...(signal?{signal}:{})}),signal,null)}catch{answer=null}
+    const withdrawn=this.#cardSignal(signal,live);
+    try{answer=await untilAborted(this.onElicitation({serverName,params,sessionGrant:Boolean(grant),...(withdrawn?{signal:withdrawn}:{})}),signal,null)}catch{answer=null}
     const action=ELICITATION_ACTIONS.has(answer?.action)?answer.action:"cancel";
     if(action!=="accept")return {action};
     if(mode==="url")return {action};
@@ -1662,20 +1663,29 @@ export class ClaudeAgentSession{
   async #canUseTool(toolName,input,options={},live=null){
     const turn=this.turn&&!this.turn.settled?this.turn:null;
     if(live?.stopped||(turn?.cancelRequested&&(!live||turn.live===live)))return {behavior:"deny",message:CLAUDE_CALL_AFTER_STOP,interrupt:true,toolUseID:options?.toolUseID};
-    const decision=await this.#decideTool(toolName,input,options);
+    const decision=await this.#decideTool(toolName,input,options,live);
     if(decision?.behavior==="allow"&&toolKind(toolName)==="execute"&&live)this.#watchWork(live);
     return decision;
   }
-  // The SDK aborts a request's signal when Claude Code withdraws it (its control_cancel_request: a hook of the person's answered it, or
-  // it no longer needs the answer) and when its query closes. The relay is given that signal with each card, so the card leaves the
-  // window with the request instead of waiting for an answer nothing reads.
-  async #decideTool(toolName,input,options={}){
-    const toolUseID=options?.toolUseID,signal=options?.signal||null;
+  // The signal the relay is given with a card, a question or a form (cardSignal), so it leaves the window once Claude Code withdraws the
+  // request (its control_cancel_request: a hook of the person's answered it, or it no longer needs the answer), instead of waiting for an
+  // answer nothing reads. The SDK aborts a request's own signal for that, and also as its query closes: Stop, Trebell closing the session
+  // (the relay answers those cards itself, saying why: cancelThreadRequests) or the process ending. Such an abort is not passed on: only
+  // one while this process stays open, checked again once what set it off has run, by when a process that ended is closed here.
+  #cardSignal(signal,live){
+    if(!signal)return null;
+    const card=new AbortController(),open=()=>Boolean(live)&&!live.closed&&!live.stopped&&!this.closed;
+    const pass=()=>{if(open())setImmediate(()=>{if(open())card.abort()})};
+    if(signal.aborted)pass();else signal.addEventListener("abort",pass,{once:true});
+    return card.signal;
+  }
+  async #decideTool(toolName,input,options={},live=null){
+    const toolUseID=options?.toolUseID,signal=options?.signal||null,withdrawn=this.#cardSignal(signal,live);
     if(toolName==="AskUserQuestion"){
       const questions=Array.isArray(input?.questions)?input.questions:[];
       let answers=null;
       if(this.onQuestion&&questions.length){
-        try{answers=await untilAborted(this.onQuestion({toolName,input,options,signal}),signal,null)}catch{answers=null}
+        try{answers=await untilAborted(this.onQuestion({toolName,input,options,...(withdrawn?{signal:withdrawn}:{})}),signal,null)}catch{answers=null}
       }
       const mapped=options?.signal?.aborted?null:claudeQuestionAnswers(questions,answers);
       if(!mapped)return {behavior:"deny",message:CLAUDE_QUESTIONS_UNANSWERED,toolUseID};
@@ -1728,7 +1738,7 @@ export class ClaudeAgentSession{
         options:choices,
         ...(askUser?{askUser:true}:{}),
         ...(once?{approvalOptions:CLAUDE_ONCE_OPTIONS.map(option=>({...option}))}:{}),
-        ...(signal?{signal}:{}),
+        ...(withdrawn?{signal:withdrawn}:{}),
       }),signal,"cancel")||"decline";
     }catch{decision="decline"}
     // A request decided once is never granted for the session, whatever the answer asks.
