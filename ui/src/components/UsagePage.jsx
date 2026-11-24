@@ -218,6 +218,9 @@ export default function UsagePage({settings={},rpc=null,rpcStatus="disconnected"
   // The page speaks for recorded usage it has rows for, or for an answer to the period and environments now selected with nothing
   // newer loading. Otherwise (loading, or a failed read) the totals read "—" and no card says the period is empty.
   const records=data.records||[];
+  // A turn can have a record for each model it used (a Claude Code turn whose subagent ran on another model has two): turns are counted
+  // once each, by their thread and turn, and a record that names no turn counts as one of its own.
+  const recordedTurns=new Set(records.map(record=>record.turnId?JSON.stringify([record.threadId,record.turnId]):JSON.stringify(["record",record.id]))).size;
   // Clear local history clears every turn Trebell holds, not only the shown period's and environments' (storedTurns counts them
   // all), so it is offered while any is held.
   const held=records.length||data.storedTurns;
@@ -261,7 +264,7 @@ export default function UsagePage({settings={},rpc=null,rpcStatus="disconnected"
       {runtimeUsage.error&&<div className="usage-warning"><CircleAlert size={14}/><span>{runtimeUsage.error}</span></div>}
     </section>}
     <div className="usage-summary">
-      <div><span>Total tokens</span><strong className={usageKnown?undefined:"usage-stat-muted"}>{usageKnown?formatTokens(data.total?.totalTokens):"—"}</strong><small>{usageKnown?`${records.length} recorded turn${records.length===1?"":"s"}`:usagePending}</small></div>
+      <div><span>Total tokens</span><strong className={usageKnown?undefined:"usage-stat-muted"}>{usageKnown?formatTokens(data.total?.totalTokens):"—"}</strong><small>{usageKnown?`${recordedTurns} recorded turn${recordedTurns===1?"":"s"}`:usagePending}</small></div>
       <div><span>Input</span><strong className={usageKnown?undefined:"usage-stat-muted"}>{usageKnown?formatTokens(computed.input.input):"—"}</strong><small>{usageKnown?`${formatTokens(computed.input.cacheRead)} cache read · ${formatTokens(computed.input.cacheWrite)} cache write`:usagePending}</small></div>
       <div><span>Output</span><strong className={usageKnown?undefined:"usage-stat-muted"}>{usageKnown?formatTokens(data.total?.outputTokens):"—"}</strong><small title={usageKnown?reasoning.title:undefined}>{usageKnown?reasoning.text:usagePending}</small></div>
       <div><span>Cost</span><strong className={usageKnown&&(computed.known||computed.estimated||!records.length)?undefined:"usage-stat-muted"} title={!usageKnown||computed.known||computed.estimated||!records.length?undefined:"No recorded turn reported or estimated a cost"}>{!usageKnown?"—":computed.known||computed.estimated?`$${computed.cost.toFixed(computed.cost<1?4:2)}`:records.length?"—":"$0.00"}</strong><small>{usageKnown?`${computed.known} provider · ${computed.estimated} estimated`:usagePending}</small></div>

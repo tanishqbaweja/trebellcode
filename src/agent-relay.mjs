@@ -16,7 +16,7 @@ import { remoteEnvironmentImage, unreadableAttachment, withPromptAudioPath, with
 import { attachmentLine } from "./attachment-line.mjs";
 import { extractedDocumentText } from "./document-text.mjs";
 import { NativeAttachedFiles } from "./native-attached-files.mjs";
-import { ClaudeAgentSession } from "./claude-agent-session.mjs";
+import { ClaudeAgentSession, claudeTurnUsageRows } from "./claude-agent-session.mjs";
 import { MUSE_COMPACTION_STOPPED, MuseAgentSession } from "./muse-agent-session.mjs";
 import { NOT_APPROVED_TEXT } from "./muse-rows.mjs";
 import { NativeAgentSession, nativeCompactionMessage, nativeMessagesFromThread } from "./native-agent-session.mjs";
@@ -1873,11 +1873,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // that second send settles without one. generation: the relay's sessions the turn began in (a close or reset ends them).
   function settlePrompt({thread,turn,session,promptPromise,model=null,context=null,resend=null,generation=sessionGeneration}){
     // A turn is filed under the model that ran it where its result says (Claude Code's modelUsage: Plan mode with Haiku picked runs
-    // Sonnet), else under the model the thread asked for.
-    const persistUsage=result=>{
-      const usage=usageFromPromptResult(result,session.__usage);if(!usage)return;const current=threadMetadata(thread.id)||thread;
-      const ran=turnModelFromUsage(session,result?.raw?.modelUsage);
-      state?.recordUsage?.({runtime:current.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),model:ran||current.model||model||null,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:turn.id,usage:usage.usage,cost:usage.cost,at:usage.at||Date.now()});
+    // Sonnet), else under the model the thread asked for. A Claude Code turn that says what it used of each model (usageByModel: its
+    // subagents', its compaction's and its other calls' models beside the main loop's, which its result's own usage leaves out) gets a
+    // record for each, the one it used most under the turn's own record, so each model's tokens and cost are on the Usage page. A turn
+    // that failed is recorded from what its failure carries.
+    const persistUsage=(result,failure=null)=>{
+      const current=threadMetadata(thread.id)||thread,raw=result?.raw||failure?.raw||null;
+      const ran=turnModelFromUsage(session,raw?.modelUsage);
+      const record=fields=>state?.recordUsage?.({runtime:current.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:turn.id,at:Date.now(),...fields});
+      const rows=claudeTurnUsageRows(result?.usageByModel||failure?.usageByModel,raw?.total_cost_usd);
+      if(rows.length){const runtime=current.runtime||runtimeManager.activeRuntime();rows.forEach((row,index)=>record({...(index?{id:`${runtime}:${thread.id}:${turn.id}:${row.model}`}:{}),model:row.model,usage:row.usage,cost:row.cost}));return}
+      const usage=usageFromPromptResult(result,session.__usage);if(!usage)return;
+      record({model:ran||current.model||model||null,usage:usage.usage,cost:usage.cost,at:usage.at||Date.now()});
     };
     const persistModelTurns=value=>{
       if(thread.runtime!=="native")return;const count=Number(value);if(!Number.isFinite(count)||count<0)return;
@@ -1946,7 +1953,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       }
       // A Claude Code turn that failed after its prompt reached the transcript keeps its ids, so a later turn can be edited.
       if(error?.providerMessageId||error?.userMessageId)threadStore.updateTurn(thread.id,turn.id,{...(error.providerMessageId?{providerMessageId:error.providerMessageId}:{}),...(error.userMessageId?{providerUserMessageId:error.userMessageId}:{})});
-      persistUsage(null);persistModelTurns(error?.nativeModelTurns);
+      persistUsage(null,error);persistModelTurns(error?.nativeModelTurns);
       // A turn that failed keeps what its harness wrote before the failure as its reply, as a turn that completes keeps its reply, so the
       // thread shows it under the failed pill after the next message and opened again; a window that opens the thread while the turn
       // waits to end has it there, not as the turn's reply so far as well (trebellLiveReply). A Cursor turn that ended in Cursor's

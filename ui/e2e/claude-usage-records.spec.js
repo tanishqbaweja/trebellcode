@@ -72,3 +72,52 @@ test("a Claude turn that fails after Claude compacted on its own counts only its
     }
   }finally{await harness.close()}
 });
+
+// A Claude turn whose subagent ran on Haiku: Claude Code's result counts only the main loop's Opus tokens, while its per-model totals
+// count both models. The Usage page shows a row for each model with what it used and cost, and the Models card lists both.
+test("a Claude turn whose subagent ran on another model shows each model's tokens and cost on the Usage page",async({page})=>{
+  test.setTimeout(90_000);
+  await page.setViewportSize({width:1280,height:800});
+  const totals=(input,output,cost)=>({inputTokens:input,outputTokens:output,cacheReadInputTokens:0,cacheCreationInputTokens:0,webSearchRequests:0,costUSD:cost,contextWindow:200_000,maxOutputTokens:32_000});
+  const harness=await startClaudeRelay({turn:async({message,emit})=>{
+    emit({type:"assistant",uuid:randomUUID(),parent_tool_use_id:null,message:{id:"msg-subagent-1",content:[{type:"text",text:"The subagent counted three packages."}]}});
+    emit({type:"result",subtype:"success",is_error:false,result:"The subagent counted three packages.",user_message_uuid:message.uuid,total_cost_usd:0.0525,usage:{input_tokens:12_000,output_tokens:400},
+      modelUsage:{"claude-opus-5-5":totals(12_000,400,0.05),"claude-haiku-5-5":totals(48_000,1_500,0.0025)}});
+  }});
+  try{
+    harness.seedThread("Package count",{permissionProfile:"supervised"});
+    await routeClaudeApp(page,harness,{permissionMode:"supervised"});
+    await page.route(/\/api\/usage(?:\?.*)?$/,route=>{
+      const url=new URL(route.request().url());
+      return json(route,harness.state.usage({days:Number(url.searchParams.get("days")||30),limit:Number(url.searchParams.get("limit")||1000)}));
+    });
+    await page.route(/\/api\/environments$/,route=>json(route,{profiles:[],activeEnvironmentId:null,activeEnvironment:null}));
+    await page.route(/\/api\/agent-runtime-usage(?:\?.*)?$/,route=>json(route,{runtime:"claude",instanceId:"claude-default",environmentId:null,checkedAt:new Date().toISOString(),windows:[]}));
+    await page.goto("/");await openThread(page,"Package count");
+    await send(page,"Have a subagent count the packages");
+    await expect(page.getByText("The subagent counted three packages.",{exact:true})).toBeVisible({timeout:15_000});
+    await expect(page.getByRole("button",{name:"Stop",exact:true})).toHaveCount(0,{timeout:15_000});
+
+    await page.getByRole("button",{name:"Usage",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Usage",level:2})).toBeVisible();
+    const rows=page.locator(".usage-recent .usage-table > div:not(.usage-table-head)"),cells=row=>row.locator("span");
+    await expect(rows).toHaveCount(2,{timeout:15_000});
+    const opus=rows.filter({hasText:"claude-opus-5-5"}),haiku=rows.filter({hasText:"claude-haiku-5-5"});
+    await expect(cells(opus).nth(4)).toHaveText("12.4K");await expect(cells(opus).nth(5)).toHaveText("$0.0500");
+    await expect(cells(haiku).nth(4)).toHaveText("49.5K");await expect(cells(haiku).nth(5)).toHaveText("$0.0025");
+    // The subagent's tokens count in the total, which the main loop's own usage left out, and the cost is the turn's whole: one turn,
+    // whatever the number of its models.
+    await expect(page.locator(".usage-summary > div").first().locator("strong")).toHaveText("61.9K");
+    await expect(page.locator(".usage-summary > div").first().locator("small")).toHaveText("1 recorded turn");
+    await expect(page.locator(".usage-summary > div").nth(3).locator("strong")).toHaveText("$0.0525");
+    const models=page.locator(".usage-models > div");
+    await expect(models).toHaveCount(2);
+    await expect(models.locator("strong")).toHaveText(["claude-haiku-5-5","claude-opus-5-5"]);
+    await expect(models.locator("small")).toHaveText(["Claude Code · 1 turn","Claude Code · 1 turn"]);
+    for(const mode of ["dark","light"]){
+      if(mode==="light"){await page.locator("[data-testid=appearance-toggle]:visible").first().click();await expect(page.locator("html")).toHaveAttribute("data-mode","light")}
+      await page.locator(".usage-recent").scrollIntoViewIfNeeded();
+      await page.screenshot({animations:"disabled",path:`${auditDir}claude-usage-subagent-models-${mode}-1280x800.png`});
+    }
+  }finally{await harness.close()}
+});
