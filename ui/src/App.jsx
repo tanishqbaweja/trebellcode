@@ -1310,8 +1310,9 @@ export default function App(){
   // a turn starts there or that turn ends: the rows of no turn on the card are that send's, its context among them.
   const [turnActivity,setTurnActivity]=useState(()=>emptyTurnActivity(null));const turnActivityRef=useRef(turnActivity);turnActivityRef.current=turnActivity;const liveItemRowsRef=useRef(new Map());const liveTurnKeyRef=useRef(null);const liveSendRef=useRef(null);
   // retryRowsRef: the live list's retry rows still retrying (retryActivityRow), by thread and row (retryRowKey), since turn ids are
-  // only unique inside a thread; each is settled once its turn goes on or ends.
-  const retryRowsRef=useRef(new Set());
+  // only unique inside a thread; each is settled once its turn goes on or ends, but for a Stop's wait (true: the relay's
+  // stopUnanswered), which only its turn's end settles.
+  const retryRowsRef=useRef(new Map());
   // Whether the live turn's block shows (ActivityTimeline says so), for the conversation column's class with-agent-block (shell.css).
   const [agentBlockShown,setAgentBlockShown]=useState(false);
   // Whether a composer menu that opens upward shows (Composer says so), for the workspace shell's class with-composer-menu.
@@ -1447,8 +1448,9 @@ export default function App(){
   // turn ends.
   const [stopsUnanswered,setStopsUnanswered]=useState({}),stopUnanswered=(id,on)=>setStopsUnanswered(now=>!now[id]===!on?now:{...now,[id]:on});
   // A Stop the harness has not carried out (its turn/interrupt answered unanswered): the turn still runs, so the Stop is no longer on
-  // its way (key, the Stop's own), and the thread's Stop is Force stop from here.
-  const stopNotCarriedOut=(threadId,turnId,key)=>{turnNotesRef.current.stopFailed(threadId,turnId);if(stopKeyRef.current===key){stopKeyRef.current=null;setStoppingThreadId(null)}stopUnanswered(threadId,true)};
+  // its way (key, the Stop's own), and the thread's Stop is Force stop from here. An answer that comes once the Stop's turn has ended
+  // (the turn notes no longer hold its Stop) offers nothing: Force stop then stayed on for the thread's next turn.
+  const stopNotCarriedOut=(threadId,turnId,key)=>{const runs=!turnId||turnNotesRef.current.stopWasSent(threadId,turnId);turnNotesRef.current.stopFailed(threadId,turnId);if(stopKeyRef.current===key){stopKeyRef.current=null;setStoppingThreadId(null)}if(runs)stopUnanswered(threadId,true)};
   // Counts the Muse Code compactions the window began and ended waiting for, each of a thread (compactionWaitersRef): they run in no
   // turn, and the header's Stop of the thread shown is its compaction's own while it runs (stop()).
   const [,setCompactionStops]=useState(0);
@@ -1641,9 +1643,11 @@ export default function App(){
   },[events,running]);
   // A turn whose harness retried its request goes on (outcome "recovered") or ends still retrying ("stopped"): the thread's current
   // activity is no longer the retry, and the turn's retry row says what became of it (settledRetryRows), as does a row of the thread
-  // whose notice named no turn. Only the open thread's list holds retry rows (isCurrent).
+  // whose notice named no turn. Only the open thread's list holds retry rows (isCurrent). A turn that goes on (ended false) leaves the
+  // row of a Stop its harness has not carried out as it is: that row read "Answered after a wait" while Force stop was still offered.
   function retryRowKey(threadId,turnId){return String(threadId||activeThreadRef.current?.id||"")+"\0"+retryRowId(turnId,threadId)}
-  function settleRetry(threadId,turnId,outcome,isCurrent){
+  function settleRetry(threadId,turnId,outcome,isCurrent,ended=true){
+    if(!ended&&turnId!=null&&retryRowsRef.current.get(retryRowKey(threadId,turnId)))return;
     if(threadId&&threadTelemetryRef.current[threadId]?.currentActivity?.kind==="retry")updateThreadTelemetry(threadId,current=>current.currentActivity?.kind==="retry"?{currentActivity:null}:{});
     const ofTurn=turnId!=null&&retryRowsRef.current.delete(retryRowKey(threadId,turnId)),ofThread=retryRowsRef.current.delete(retryRowKey(threadId,null));
     if((ofTurn||ofThread)&&isCurrent)setEvents(prev=>settledRetryRows(prev,{turnId,outcome}));
@@ -3266,7 +3270,7 @@ export default function App(){
     // A request the harness retried got through once its turn goes on: an item of the turn, or its reply or thought streaming. The
     // person's own message (a steer sent while the harness still waits) is not the harness going on, nor is the reply the relay keeps as
     // a turn ends, which a turn stopped or failed while it waited ends with too (its reply's deltas came before it when it went on).
-    if(p.turnId!=null&&String(message.method||"").startsWith("item/")&&p.item?.type!=="userMessage"&&!(message.method==="item/completed"&&p.item?.type==="agentMessage"))settleRetry(threadId,p.turnId,"recovered",isCurrent);
+    if(p.turnId!=null&&String(message.method||"").startsWith("item/")&&p.item?.type!=="userMessage"&&!(message.method==="item/completed"&&p.item?.type==="agentMessage"))settleRetry(threadId,p.turnId,"recovered",isCurrent,false);
     if(message.method==="serverRequest/resolved"){
       // Request ids restart on every socket: only the request of this id from the socket that resolved it goes.
       const resolved={requestId:p.requestId,threadId:p.threadId||null,client};
@@ -3335,6 +3339,9 @@ export default function App(){
       if(clockKey)setTurnInfo(prev=>{const known=turnStartedAgain(prev[clockKey]);return known===prev[clockKey]?prev:{...prev,[clockKey]:known}});
       // A new turn is not the last one's error: the thread reads as working, and as failed again only if this turn fails.
       updateThreadTelemetry(threadId,{turnId:id||null,turnStartedAtMs:p.turn?.startedAt?Number(p.turn.startedAt)*1000:receivedAt,lastActivityAt:Date.now(),lastError:null});markThreadTurn(threadId,true);
+      // An earlier turn's Stop that went unanswered is no Stop of this one: its answer can reach the window after that turn ended, and
+      // Force stop then stayed on for the thread's next turn.
+      if(threadId)stopUnanswered(String(threadId),false);
       // The turn of a send Stop was pressed for before its turn started: from here Codex can interrupt it, whether turn/start has
       // answered (a queued turn, which is through now) or not yet.
       const starting=pendingSendsRef.current.get(String(threadId||""));
@@ -3649,7 +3656,7 @@ export default function App(){
         // the retry is its current activity, not an error it ended with, and its one row reads as retrying until the turn goes on.
         const row=retryActivityRow(notice,{turnId:p.turnId??null,threadId,raw:p}),at=Date.now();
         updateThreadTelemetry(threadId,current=>({currentActivity:current.currentActivity?.id===row.id?{...current.currentActivity,title:row.title}:{id:row.id,kind:row.kind,title:row.title,startedAtMs:at},lastActivityAt:at}));
-        if(isCurrent){retryRowsRef.current.add(retryRowKey(threadId,p.turnId??null));setEvents(prev=>upsertEvent(prev,row))}
+        if(isCurrent){retryRowsRef.current.set(retryRowKey(threadId,p.turnId??null),p.stopUnanswered===true);setEvents(prev=>upsertEvent(prev,row))}
         return;
       }
       settleRetry(threadId,p.turnId??null,"stopped",isCurrent);

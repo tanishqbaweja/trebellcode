@@ -3786,8 +3786,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const late=Symbol("late");let timer=null;
           const outcome=await Promise.race([answer,new Promise(resolve=>{timer=setTimeout(()=>resolve(late),stopConfirmMs);timer.unref?.()})]).finally(()=>clearTimeout(timer));
           if(outcome!==late)return outcome;
-          // The turn's row says so too, as a wait (it settles once the turn ends).
-          relay.broadcast("error",{threadId,turnId:params.turnId??null,willRetry:true,waiting:true,message:stopUnansweredMessage("Codex",stopConfirmMs)});
+          // The turn's row says so too, as a wait that only the turn's end settles (stopUnanswered).
+          relay.broadcast("error",{threadId,turnId:params.turnId??null,willRetry:true,waiting:true,stopUnanswered:true,message:stopUnansweredMessage("Codex",stopConfirmMs)});
           return {unanswered:true};
         })();
         return {handled:true,later};

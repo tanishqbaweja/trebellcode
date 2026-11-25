@@ -969,7 +969,7 @@ test("a Stop Codex never answers is answered as unanswered, and Force stop ends 
     const forced=await first.ask("turn/forceStop",{threadId:"thread-deaf",turnId:turn.id});
     assert.deepEqual(forced.result,{ok:true,ended:true});
     const notice=first.seen.find(message=>message.method==="error"&&message.params?.waiting===true);
-    assert.deepEqual(notice?.params,{threadId:"thread-deaf",turnId:turn.id,willRetry:true,waiting:true,message:"Codex has not stopped this turn 1 second after Stop. Force stop ends the turn and closes Codex's session; your next message starts it again."},"the turn's row says the Stop went unanswered");
+    assert.deepEqual(notice?.params,{threadId:"thread-deaf",turnId:turn.id,willRetry:true,waiting:true,stopUnanswered:true,message:"Codex has not stopped this turn 1 second after Stop. Force stop ends the turn and closes Codex's session; your next message starts it again."},"the turn's row says the Stop went unanswered");
     assert.ok(await waitFor(()=>first.seen.some(message=>message.method==="turn/completed"&&message.params?.turn?.id===turn.id&&message.params.turn.status==="interrupted"),UNDER_LOAD_MS),"the turn ends as Codex would say it");
     assert.ok(await waitFor(()=>!alive(threadServer.pid),UNDER_LOAD_MS),"the thread's app-server is stopped");
     assert.ok(await waitFor(()=>first.closed(),UNDER_LOAD_MS),"the app's connection closes, as at the app-server's death, so it connects again");

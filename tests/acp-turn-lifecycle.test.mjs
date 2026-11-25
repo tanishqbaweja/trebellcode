@@ -85,7 +85,7 @@ test("a Stop the harness never carries out is answered as unanswered, and Force 
   const asked=Date.now(),stopped=await rpc("turn/interrupt",{threadId,turnId:turn.id});
   assert.deepEqual(stopped,{ok:true,unanswered:true});
   assert.ok(Date.now()-asked>=500,"the Stop waited for the turn to end first");
-  assert.deepEqual((await notice).params,{threadId,turnId:turn.id,willRetry:true,waiting:true,message:"Cursor has not stopped this turn 1 second after Stop. Force stop ends the turn and closes Cursor's session; your next message starts it again."});
+  assert.deepEqual((await notice).params,{threadId,turnId:turn.id,willRetry:true,waiting:true,stopUnanswered:true,message:"Cursor has not stopped this turn 1 second after Stop. Force stop ends the turn and closes Cursor's session; your next message starts it again."});
   assert.equal(threadStore.get(threadId).turns.find(entry=>entry.id===turn.id).status,"inProgress","the turn still runs");
   const ended=next(message=>message.method==="turn/completed");
   assert.deepEqual(await rpc("turn/forceStop",{threadId,turnId:turn.id}),{ok:true,ended:true});

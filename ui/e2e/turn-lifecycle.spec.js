@@ -74,3 +74,67 @@ test("follow-ups queued behind a turn a usage limit ended stay queued and held u
     await expect(queued).toHaveCount(0);
   });
 });
+
+// The row of a Stop OpenCode leaves unanswered is a wait that only the turn's end settles: the reply going on meanwhile is no answer to
+// the Stop, and the row read "Answered after a wait" while Force stop was still offered.
+test("the row of a Stop OpenCode leaves unanswered keeps waiting while the turn's reply goes on, until the turn ends",async({page})=>{
+  test.setTimeout(90_000);
+  let more=()=>{};
+  await openCode2App(page,({sessionID,emit})=>{
+    emit({type:"session.execution.started",data:{sessionID}});
+    reply(emit,sessionID,"msg_a1","Reading the parser first.",{done:false});
+    more=()=>emit({type:"session.text.delta",data:{sessionID,assistantMessageID:"msg_a1",delta:" Then the lexer."}});
+  },async()=>{
+    await send(page,"Refactor the parser");
+    await expect(said(page,"Reading the parser first.")).toBeVisible({timeout:20_000});
+    await stopButton(page).click();
+    const force=page.getByRole("button",{name:"Force stop",exact:true}),notice=page.locator(".tool-event.kind-retry");
+    const words="OpenCode has not stopped this turn 2 seconds after Stop. Force stop ends the turn and closes OpenCode's session; your next message starts it again.";
+    await expect(force).toBeVisible({timeout:15_000});
+    await expect(notice.locator("summary strong")).toHaveText(words);
+    more();
+    await expect(said(page,"Reading the parser first. Then the lexer.")).toBeVisible({timeout:10_000});
+    await expect(notice.locator("summary strong"),"the reply going on is no answer to the Stop").toHaveText(words);
+    await expect(notice.locator("summary em")).toHaveText("waiting");
+    await expect(force).toBeEnabled();
+    await force.click();
+    await expect(notice.locator("summary strong")).toHaveText("Stopped while waiting",{timeout:10_000});
+  },{routes:{"POST /api/session/ses_main/interrupt":()=>{}}},{stopConfirmMs:1500});
+});
+
+// The answer to a Stop can reach the window after its turn has ended (the harness ended the turn just as the wait for it was over). Force
+// stop then stayed on, and the thread's next turn read Force stop from its start, whose press closes the session without asking the
+// harness to stop first.
+test("a Stop answered unanswered after its turn ended leaves no Force stop for the thread's next turn",async({page})=>{
+  test.setTimeout(90_000);
+  let turns=0,end=()=>{};
+  // The relay's answer to the Stop waits here until the window has the turn's end.
+  const held={id:null,answer:null};
+  await page.routeWebSocket(/\/api\/agent\/ws/,ws=>{
+    const server=ws.connectToServer();
+    ws.onMessage(message=>{let parsed=null;try{parsed=JSON.parse(String(message))}catch{}if(parsed?.method==="turn/interrupt")held.id=parsed.id;server.send(message)});
+    server.onMessage(message=>{
+      let parsed=null;try{parsed=JSON.parse(String(message))}catch{}
+      if(held.id!=null&&parsed?.id===held.id&&!parsed.method){held.answer=()=>ws.send(message);return}
+      ws.send(message);
+      if(parsed?.method==="turn/completed"&&held.answer){held.answer();held.answer=null}
+    });
+  });
+  await openCode2App(page,({sessionID,emit})=>{
+    turns++;emit({type:"session.execution.started",data:{sessionID}});
+    reply(emit,sessionID,"msg_a"+turns,turns===1?"Reading the parser first.":"Refactoring it now.",{done:false});
+    if(turns===1)end=()=>emit({type:"session.execution.interrupted",data:{sessionID,reason:"interrupt"}});
+  },async()=>{
+    await send(page,"Refactor the parser");
+    await expect(said(page,"Reading the parser first.")).toBeVisible({timeout:20_000});
+    await stopButton(page).click();
+    await expect.poll(()=>held.answer!==null,{timeout:15_000}).toBe(true);
+    end();
+    await expect(page.getByTestId("turn-outcome").last()).toHaveText(/^stopped/,{timeout:10_000});
+    await expect.poll(()=>held.answer,{timeout:10_000}).toBe(null);
+    await send(page,"Refactor the parser again");
+    await expect(said(page,"Refactoring it now.")).toBeVisible({timeout:20_000});
+    await expect(stopButton(page),"the next turn's Stop asks the harness to stop").toBeVisible();
+    await expect(page.getByRole("button",{name:"Force stop",exact:true})).toHaveCount(0);
+  },{routes:{"POST /api/session/ses_main/interrupt":()=>{}}},{stopConfirmMs:1500});
+});

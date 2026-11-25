@@ -2769,10 +2769,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // The Stop is answered once the stopped turn has ended, or, when it has not within stopConfirmMs, with unanswered: a harness can
       // leave a stopped turn running for good (a Cursor or Antigravity prompt has no time limit, and OpenCode 2 waits on the answer to
       // its interrupt), which left the window on Stopping with nothing to do. Force stop (turn/forceStop) then ends the turn.
-      // The turn's row says so too, as a wait (it settles once the turn ends).
+      // The turn's row says so too, as a wait that only the turn's end settles (stopUnanswered): the harness going on with the turn is
+      // no answer to the Stop.
       if(running?.id&&running.status==="inProgress"&&!await turnEnds(params.threadId,stopConfirmMs)){
         const label=runtimeHarnessLabel(peekThread(String(params.threadId))?.runtime);
-        emit("error",{threadId:params.threadId,turnId:running.id,willRetry:true,waiting:true,message:stopUnansweredMessage(label,stopConfirmMs)});
+        emit("error",{threadId:params.threadId,turnId:running.id,willRetry:true,waiting:true,stopUnanswered:true,message:stopUnansweredMessage(label,stopConfirmMs)});
         return {ok:true,unanswered:true};
       }
       return {ok:true};
