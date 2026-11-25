@@ -103,8 +103,8 @@ test("a turn is continued after a restart three times within five minutes at mos
 
 // Restart continuation sent a bare "Continue where you left off.", which read as an order to redo the last step, and sent it also for a
 // message the harness had never taken in, which then went on from the message before it. A message the harness took in goes on with
-// words that say the turn was cut off and to check what its commands did; one it never took in is sent again as it was.
-test("restart continuation says the turn was cut off, and sends a message the harness never took in again as it was",{timeout:60000},async t=>{
+// words that say the turn was cut off and to check what its commands did; one it never took in is sent again, as the thread keeps it.
+test("restart continuation says the turn was cut off, and sends a message the harness never took in again as the thread keeps it",{timeout:60000},async t=>{
   const fx=await scriptedAcp(t,{...cursorSetup,prompts:[{steps:[chunk("Checked the lexer.")]},{steps:[chunk("Planned it.")]}]});
   const store=nextStart(fx);
   const taken=store.create({runtime:"cursor",cwd:fx.root,providerSessionId:"cursor-session",name:"Taken"}),takenTurn=store.addTurn(taken.id,{inputText:"Check the lexer",delivered:false});
@@ -120,7 +120,7 @@ test("restart continuation says the turn was cut off, and sends a message the ha
   const sent=await promptTexts(fx);
   assert.equal(sent.length,2);
   const requests=sent.map(parts=>parts.filter(text=>text===RESTART_CONTINUATION_PROMPT||text==="Plan the parser rework")).sort();
-  assert.deepEqual(requests,[["Plan the parser rework"],[RESTART_CONTINUATION_PROMPT]],"the taken message's turn is continued with the words, and the unsent message goes as it was: "+JSON.stringify(sent));
+  assert.deepEqual(requests,[["Plan the parser rework"],[RESTART_CONTINUATION_PROMPT]],"the taken message's turn is continued with the words, and the unsent message goes again: "+JSON.stringify(sent));
   assert.ok(sent.flat().every(text=>!text.includes("Continue where you left off.")));
   for(const [thread,turn] of [[taken,takenTurn],[unsent,unsentTurn]])assert.equal(threadStore.get(thread.id).turns.find(entry=>entry.id===turn.id).status,"completed");
   for(const thread of [taken,unsent])assert.equal(threadStore.liveTurn(thread.id),null,"a turn's live record ends with it");

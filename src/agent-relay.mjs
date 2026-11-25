@@ -1840,8 +1840,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     clearTimeout(save.timer);liveReplySaves.delete(threadId);
   }
   // The turns whose message the harness has not taken in yet, by thread (the turn's delivered): a restart continuation sends such a
-  // message again as it was. The harness's own word that it has it (a prompt's onDelivered) or its first work on the turn says it took
-  // it, which the turn's live record keeps from then on (keepLiveTurn).
+  // message again, as the thread keeps it. The harness's own word that it has it (a prompt's onDelivered) or its first work on the turn
+  // says it took it, which the turn's live record keeps from then on (keepLiveTurn).
   const undelivered=new Map();
   function awaitDelivery(threadId,turnId){undelivered.set(String(threadId),turnId);return ()=>markDelivered(threadId,turnId)}
   function markDelivered(threadId,turnId){
@@ -1990,10 +1990,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(!turn)throw new Error("Interrupted turn was not found");
         if(session instanceof NativeAgentSession)session.__liveTurnId=turn.id;
         session.__assistant="";session.__usage=null;emit("turn/started",{threadId:thread.id,turn});emit("thread/status/changed",{threadId:thread.id,status:{type:"active",activeFlags:[]}});
-        // A message the harness never took in (the turn's delivered) is sent again as it was: asked to continue, the harness would go
-        // on from the message before it. Any other turn is continued with words that say it was cut off part way
-        // (RESTART_CONTINUATION_PROMPT). A conversation the harness lost goes on in a fresh session that is handed the interrupted
-        // turn's message too, unless that message is the request.
+        // A message the harness never took in (the turn's delivered) is sent again: asked to continue, the harness would go on from the
+        // message before it. It goes as the thread keeps it, not quite as it was sent: its text with any secret in it redacted, the files
+        // it went with and the thread's own context, but not the context the window sent with it. Nothing keeps that past a restart: the
+        // stored thread holds no secret, and the turn's live record holds only its reply so far. Any other turn is continued with words
+        // that say it was cut off part way (RESTART_CONTINUATION_PROMPT). A conversation the harness lost goes on in a fresh session that
+        // is handed the interrupted turn's message too, unless that message is the request.
         const unsent=turn.delivered===false?turn.items?.find(item=>item?.type==="userMessage"&&Array.isArray(item.content)&&item.content.length):null;
         const input=unsent?unsent.content.map(part=>({...part})):[{type:"text",text:RESTART_CONTINUATION_PROMPT}];
         const durable=await withDurableContext(thread.id,{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,unsent?{excludeTurnId:turn.id}:{});

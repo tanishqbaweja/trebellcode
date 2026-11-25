@@ -295,7 +295,7 @@ export class AgentThreadStore{
   // window gave it, modelLabel) and permissionProfile: what the message was sent with, which the reopened thread names over its
   // replies as the live window did.
   // delivered false: the harness has not taken the message in yet (keepLiveTurn says when it has), so a restart continuation sends it
-  // again as it was rather than asking the harness to go on with a message it never had.
+  // again as stored here (its text redacted, and its files) rather than asking the harness to go on with a message it never had.
   addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,permissionProfile=null,delivered=null}={}){
     const current=this.peek(threadId);if(!current)return null;
     const turn={id,status,startedAt,startedAtMs,...(model?{model:String(model)}:{}),...(modelLabel?{modelLabel:String(modelLabel)}:{}),...(permissionProfile?{permissionProfile:String(permissionProfile)}:{}),...(delivered===false?{delivered:false}:{}),completedAt:null,durationMs:null,error:null,items:[
