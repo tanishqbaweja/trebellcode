@@ -1238,14 +1238,19 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(appServer.idle&&(mock||agentRuntimes.activeRuntime()==="codex"))await catalogUnlessHeld(catalogAppServer());
     return stopped;
   }
-  // A thread's app-server the relay found hung (its connection never opened, or it never answered its initialize: codex-relay
+  // A thread's app-server the relay found hung (its connection never opened, or it never answered its initialize, in time: codex-relay
   // retireTarget) leaves the pool and stops. It stayed there while its process lived and answered /readyz, so every request for its
   // threads went to it and failed until Trebell restarted; the next one starts a fresh app-server. The catalog's has its own restart.
+  // One that still runs a turn of one of its threads (a task delegated from the thread, a subagent) is spared as a release spares it
+  // (codexHeldReleases): stopping it ended those turns, and it stops once the last of them has ended. Answers whether it stopped it.
   function retireCodexAppServer({key,url}){
-    const server=codexAppServers.get(key);if(!server||server.targetUrl!==url||server===appServer)return;
+    const server=codexAppServers.get(key);if(!server||server.targetUrl!==url||server===appServer)return true;
+    const sharing=[...codexThreadServerKeys].filter(([,threadKey])=>threadKey===key).map(([threadId])=>threadId);
+    if(sharing.some(threadId=>codexRunningTurns.has(threadId))){codexHeldReleases.add(key);return false}
     codexAppServers.delete(key);codexHeldReleases.delete(key);
-    for(const [threadId,threadKey] of [...codexThreadServerKeys])if(threadKey===key){codexThreadServerKeys.delete(threadId);codexSessionApprovals.end(threadId);noteCodexTurnEnded(threadId)}
+    for(const threadId of sharing){codexThreadServerKeys.delete(threadId);codexSessionApprovals.end(threadId);noteCodexTurnEnded(threadId)}
     void stopAppServer(server).catch(()=>{});
+    return true;
   }
   async function releaseCodexThreadServer(threadId){
     const id=String(threadId||"").trim();if(!id)return;
