@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
@@ -137,4 +138,38 @@ test("a turn's message counts as taken in once the harness works on the turn",{t
   assert.equal(threadStore.liveTurn(started.thread.id),null);
   await said;
   assert.equal(threadStore.liveTurn(started.thread.id)?.delivered,true,"the turn's live record says the harness has it");
+});
+
+// A live record's write whose rename failed (Windows refuses a rename onto a file another program holds open) left its .tmp beside the
+// record. A failed write takes it away.
+test("a live record's write that fails leaves no .tmp behind",async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-live-tmp-"));
+  try{
+    const store=new AgentThreadStore({...process.env,TREBELL_HOME:home});
+    const thread=store.create({runtime:"cursor",cwd:home,providerSessionId:"cursor-session"}),turn=store.addTurn(thread.id,{inputText:"Plan the parser rework",delivered:false});
+    // A folder where the record goes refuses the rename onto it.
+    const folder=join(home,"live-turns"),record=join(folder,thread.id+".json");await mkdir(record,{recursive:true});
+    assert.equal(store.keepLiveTurn(thread.id,turn.id,{reply:"Half of the plan",delivered:true}),false,"the write fails");
+    assert.deepEqual(await readdir(folder),[thread.id+".json"],"and leaves nothing of its own");
+    await rm(record,{recursive:true,force:true});
+    assert.equal(store.keepLiveTurn(thread.id,turn.id,{reply:"Half of the plan",delivered:true}),true);
+    assert.deepEqual(await readdir(folder),[thread.id+".json"]);
+  }finally{await rm(home,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
+});
+
+// A thread deleted while its turn ran kept its live record: the turn's end, which drops it, found no thread to end. The delete drops it,
+// and a save on its way for the deleted thread writes nothing.
+test("a thread's delete drops its live record, and a save for it on its way writes nothing",async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-live-delete-"));
+  try{
+    const store=new AgentThreadStore({...process.env,TREBELL_HOME:home});
+    const thread=store.create({runtime:"cursor",cwd:home,providerSessionId:"cursor-session"}),turn=store.addTurn(thread.id,{inputText:"Plan the parser rework",delivered:false});
+    const record=join(home,"live-turns",thread.id+".json");
+    assert.equal(store.keepLiveTurn(thread.id,turn.id,{reply:"Half of the plan",delivered:true}),true);assert.equal(existsSync(record),true);
+    assert.equal(store.delete(thread.id),true);
+    assert.equal(existsSync(record),false,"the record goes with its thread");
+    store.keepLiveTurn(thread.id,turn.id,{reply:"Half of the plan, and more",delivered:true});
+    assert.equal(existsSync(record),false,"a save that comes after the delete writes nothing");
+    assert.equal(new AgentThreadStore({...process.env,TREBELL_HOME:home}).liveTurn(thread.id),null);
+  }finally{await rm(home,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
 });

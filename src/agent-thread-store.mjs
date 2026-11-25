@@ -286,7 +286,7 @@ export class AgentThreadStore{
     const current=this.peek(id);if(!current)return null;
     const thread={...current,...patch,...(touch?{updatedAt:Math.floor(Date.now()/1000)}:{})};this.#persistThread(thread,{replaceTurns:Object.prototype.hasOwnProperty.call(patch,"turns")});this.#cacheMetadata(thread);return clone(thread);
   }
-  delete(id){this.#forget(id);const before=this.data.threads.length;this.data.threads=this.data.threads.filter(thread=>thread.id!==id);if(this.data.threads.length!==before)this.storage.delete(id);return before!==this.data.threads.length}
+  delete(id){this.#forget(id);this.dropLiveTurn(id);const before=this.data.threads.length;this.data.threads=this.data.threads.filter(thread=>thread.id!==id);if(this.data.threads.length!==before)this.storage.delete(id);return before!==this.data.threads.length}
   // The thread and its turn turnId, from the shared copy; a write changes neither.
   #turnOf(threadId,turnId){
     const thread=this.peek(threadId),turn=thread?.turns?.find(item=>item.id===turnId);return turn?{thread,turn}:null;
@@ -318,11 +318,15 @@ export class AgentThreadStore{
   // A running turn's live record: the reply its harness has written so far (reply) and whether its harness took its message in
   // (delivered), so a Trebell that stops while the turn runs keeps them, and the next start puts them in the turn (reconcileRestart).
   // It is a small file of the thread's own beside the store, written whole each time: a turn's streaming opens no sqlite connection and
-  // reads none of the stored thread for it. The turn's end drops it (finishTurn).
+  // reads none of the stored thread for it. The turn's end drops it (finishTurn), as does the thread's delete. A write that fails takes
+  // its .tmp away, which a rename the system refused (Windows refuses one onto a file another program holds open) left beside the record,
+  // and a save on its way for a thread deleted meanwhile writes nothing: neither outlived its thread.
   #liveTurnPath(threadId){return join(dirname(this.path),"live-turns",String(threadId).replace(/[^\w.-]/g,"_")+".json")}
   keepLiveTurn(threadId,turnId,{reply="",delivered=false}={}){
+    if(!this.data.threads.some(thread=>thread.id===String(threadId)))return true;
     const path=this.#liveTurnPath(threadId),record={turnId,delivered:delivered===true,reply:redactSecretText(boundDiagnosticText(String(reply||""),LIVE_REPLY_CHARS),{environment:this.env})};
-    try{mkdirSync(dirname(path),{recursive:true});writeFileSync(path+".tmp",JSON.stringify(record));renameSync(path+".tmp",path);return true}catch{return false}
+    try{mkdirSync(dirname(path),{recursive:true});writeFileSync(path+".tmp",JSON.stringify(record));renameSync(path+".tmp",path);return true}
+    catch{try{rmSync(path+".tmp",{force:true})}catch{}return false}
   }
   liveTurn(threadId){try{return JSON.parse(readFileSync(this.#liveTurnPath(threadId),"utf8"))}catch{return null}}
   dropLiveTurn(threadId){try{rmSync(this.#liveTurnPath(threadId),{force:true})}catch{}}
