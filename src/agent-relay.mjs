@@ -1753,8 +1753,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // in its queue behind a command): each one's item says so, kept and after a reload, and the window is told (item/notSent), which
   // gives the message back to send again.
   function markNotTaken(thread,turn,notTaken){
+    if(!Array.isArray(notTaken)||!notTaken.length)return;
     const label=runtimeHarnessLabel(thread.runtime),stored=threadStore.get(thread.id)?.turns?.find(entry=>entry.id===turn.id);
-    for(const {messageId} of Array.isArray(notTaken)?notTaken:[]){
+    for(const {messageId} of notTaken){
       const itemId=`steer-${messageId}`,item=stored?.items?.find(entry=>entry.id===itemId);if(!item)continue;
       const notSent=`Not sent: ${label} had not taken this message in when the turn was stopped.`;
       threadStore.addItem(thread.id,turn.id,{...item,notSent});
@@ -1878,16 +1879,22 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       return true;
     };
     // A turn the retry watch stopped fails with why (stopStalledRetry), whatever its harness ended it with.
-    const endStalled=()=>{
+    // notTaken: the messages steered into the turn that its harness never took in (a stopped prompt's), marked not sent first.
+    const endStalled=(notTaken=null)=>{
       const message=stalledTurns.get(turn.id);if(message===undefined)return false;stalledTurns.delete(turn.id);
       endLiveReply(thread.id,turn.id);settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);endReasoning(thread.id,turn.id);
-      keepReply(session.__assistant);session.__assistant="";
+      keepReply(session.__assistant);session.__assistant="";markNotTaken(thread,turn,notTaken);
       const completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message}});
       emit("error",{threadId:thread.id,turnId:turn.id,message});emit("turn/completed",{threadId:thread.id,turn:completed});
       return true;
     };
     const settlement=promptPromise.then(result=>{
-      if(forceEnded.delete(turn.id)||leftForRestart(result?.stopReason==="cancelled")||endStalled())return;
+      // A message steered into the turn that its harness never took in is marked not sent whatever ended the turn: a turn Force stop
+      // ended before its prompt settled (Claude Code's own Stop can take longer than the wait before Force stop is offered) lost it
+      // without a word, as did one the retry watch stopped.
+      const notTaken=result?.stopReason==="cancelled"?result.notTaken:null;
+      if(forceEnded.delete(turn.id)){markNotTaken(thread,turn,notTaken);return}
+      if(leftForRestart(result?.stopReason==="cancelled")||endStalled(notTaken))return;
       endLiveReply(thread.id,turn.id);
       settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);
       endReasoning(thread.id,turn.id);persistUsage(result);persistModelTurns(result?.raw?.modelTurns);
