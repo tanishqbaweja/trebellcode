@@ -742,8 +742,6 @@ export async function sendQueuedNow(deps,item){
     }
   }finally{onItsWay.delete(item.id)}
 }
-// Edit from here: asked once, then the conversation (and, in a worktree of its own, the files) goes back to the message, which comes
-// back to the composer to edit (edit-from-here.js, loaded once the person has said yes).
 // The header's Rename: the name goes to the transport there is once the dialog closes; with none (the harness went away meanwhile) the
 // rename names the harness, as the title's tooltip does. It names the thread it was asked for, even when another view is open by then.
 export async function renameThread({rpc,rpcRef,activeThread,askText,agentRuntimeLabel,setActiveThread,setThreads,titleOf}){
@@ -777,6 +775,8 @@ export async function startReview({rpc,activeThread,activeThreadRef,openingThrea
   setEvents(prev=>[...prev,{id:"review-"+Date.now(),kind:"tool",title:"Reviewing uncommitted changes",status:"running",raw:result}]);
   return result;
 }
+// Edit from here: asked once, then the conversation (and, in a worktree of its own, the files) goes back to the message, which comes
+// back to the composer to edit (edit-from-here.js, loaded once the person has said yes).
 export async function editFromHere(deps,message){
   const {activeThread,activeThreadRef,askConfirm,currentProject,editFromHereAskingRef,focusComposerAt,projectPath,reloadActiveThread,rpc,rpcRef,running,runtimeCapabilities,setAttachments,setPrompt,showActionError,turnRunsNow}=deps;
   if(!runtimeCapabilities.rewind||!rpc||!activeThread?.id||!message.turnId)return;
