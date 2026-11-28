@@ -1815,10 +1815,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function heardFrom(threadId){clearRetryWatch(threadId)}
   // A wait of the thread's turn on the person that ended: the watch's clock starts again from here.
   function waitEnded(threadId){const watch=retryWatches.get(String(threadId));if(watch)watch.heardAt=Date.now()}
-  // Whether the thread's turn waits on the person: an approval, a question or a form of the thread's not answered yet (personWait).
+  // Whether the thread's turn waits on the person: an approval, a question or a form of its own not answered yet (personWait).
   function turnWaits(threadId){const id=String(threadId||"");return [...pendingServer.values()].some(pending=>pending.threadId===id&&personWait(pending))}
-  // A request of a thread's that waits on the person (PERSON_REQUESTS), unlike an app tool call the window runs, which is a call.
-  function personWait(pending){return Boolean(pending?.threadId)&&PERSON_REQUESTS.has(pending.method)}
+  // A request of a thread's turn that waits on the person (PERSON_REQUESTS), unlike an app tool call the window runs, which is a call.
+  // One no turn owns (runless: a Muse Code workflow child's approval, which outlives its turn and which Stop leaves waiting) is no wait
+  // of the turn's: it stood the clock still for as long as its card waited, so a turn that showed a retry meanwhile and then heard
+  // nothing was never stopped.
+  function personWait(pending){return Boolean(pending?.threadId)&&!pending.runless&&PERSON_REQUESTS.has(pending.method)}
   async function stopStalledRetry(threadId,watch){
     const running=lastTurnOf(threadId);if(running?.id!==watch.turnId||running.status!=="inProgress")return;
     const message=retryStallMessage(runtimeHarnessLabel(peekThread(threadId)?.runtime),watch.retry,retryStallMs);

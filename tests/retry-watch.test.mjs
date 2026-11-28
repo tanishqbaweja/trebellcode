@@ -1,14 +1,16 @@
-// The relay's retry watch, on Claude Code driven through its scripted SDK: Claude Code's api_retry is the turn's retry row, and a turn
-// that shows a retry and then hears nothing of its harness's work for the watch's limit is stopped and fails with the retry's reason.
+// The relay's retry watch, on Claude Code driven through its scripted SDK (and on Muse Code's stand-in for a request no turn owns):
+// Claude Code's api_retry is the turn's retry row, and a turn that shows a retry and then hears nothing of its harness's work for the
+// watch's limit is stopped and fails with the retry's reason.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { attachAgentRelay, retryStallMessage } from "../src/agent-relay.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
+import { eventually, museRelay } from "./fixtures/muse/relay-harness.mjs";
 import { claudeResult, scriptedClaudeSdk } from "./fixtures/scripted-claude-sdk.mjs";
 
 const CLAUDE={id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true};
@@ -147,4 +149,28 @@ test("a turn that shows a retry while its subagent's call is open and then hears
   const why=retryStallMessage("Claude Code",NOTICE,700);
   assert.deepEqual([ended.id,ended.status,ended.error?.message],[turn.id,"failed",why]);
   assert.deepEqual([threadStore.get(threadId).turns.at(-1).status,threadStore.get(threadId).turns.at(-1).error?.message],["failed",why]);
+});
+
+// A Muse Code workflow child's approval belongs to no turn (runless: Stop leaves it waiting, and it outlives the turn), yet it stood the
+// clock still as the turn's own wait would: a turn that showed a retry while such a card waited, and then heard nothing, was never
+// stopped. Only the waits of the turn's own stand the clock still.
+test("a workflow child's approval card, which no turn owns, does not stand the watch's clock still",{timeout:120_000},async()=>{
+  const holds=await mkdtemp(join(tmpdir(),"trebell-retry-watch-holds-")),childAsks=join(holds,"child-asks");
+  // The turn's retry is never followed by its reply (the hold's file never comes), and the child asks once its file is there.
+  const relay=await museRelay("trebell-retry-watch-muse-",{environment:{MUSE_FAKE_RETRY_HOLD:join(holds,"never"),MUSE_FAKE_CHILD_ASK_HOLD:childAsks},relayOptions:{retryStallMs:1500,stopConfirmMs:600}});
+  try{
+    const {thread}=await relay.rpc("thread/start",{cwd:relay.root,model:"muse-wonder-1.0"});
+    await relay.rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"Please retry"}]});
+    await eventually(()=>relay.notifications.some(item=>item.method==="error"&&item.params.threadId===thread.id&&item.params.willRetry===true),"the retry row");
+    const retriedAt=Date.now();await writeFile(childAsks,"1");
+    await eventually(()=>relay.requests.some(request=>request.method==="item/tool/requestApproval"),"the child's card");
+    const card=relay.requests.find(request=>request.method==="item/tool/requestApproval");
+    assert.equal(card.params.reason,"Asked by a Muse Code workflow agent.","a workflow child asks");
+    await relay.completed(thread.id,1);
+    assert.ok(Date.now()-retriedAt>=1400,"not before the watch's limit");
+    const row=relay.notifications.find(item=>item.method==="error"&&item.params.threadId===thread.id&&item.params.willRetry===true);
+    const ended=relay.threadStore.get(thread.id).turns.at(-1);
+    assert.deepEqual([ended.status,ended.error?.message],["failed",retryStallMessage("Muse Code",row.params.message,1500)],"the turn is stopped though the child's card waits");
+    assert.equal(relay.notifications.some(item=>item.method==="serverRequest/resolved"&&item.params.requestId===card.id),false,"and the card still waits for the person");
+  }finally{await relay.close();await rm(holds,{recursive:true,force:true,maxRetries:5,retryDelay:100})}
 });
