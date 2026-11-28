@@ -218,6 +218,11 @@ export default function UsagePage({settings={},rpc=null,rpcStatus="disconnected"
   const codexSummary=codex.usage?.summary||null;
   const threadUsage=codex.usage?.threadUsage||null;
   const resetCredits=codex.rateLimits?.rateLimitResetCredits||null;
+  // A Codex whose model provider takes no OpenAI sign-in (Codex's account/read says requiresOpenaiAuth false: an API-key or local
+  // provider) spends none of a stored ChatGPT sign-in's limits, so the card shows none of that account's as this Codex's. The plan is
+  // the one the usage read names, as OpenAI has it now; the sign-in's keeps the plan from before a change until it is renewed, and
+  // "unknown" names none.
+  const ownProvider=codex.account?.requiresOpenaiAuth===false,plan=[codex.rateLimits?.rateLimits?.planType,codex.account?.account?.planType].find(type=>type&&type!=="unknown");
   const showLiveCodex=agentRuntime==="codex"&&rpcStatus==="connected"&&(selectedEnvironments.length===0||selectedEnvironments.includes(activeEnvironmentKey));
   const showLiveRuntime=SUBSCRIPTION_RUNTIMES.includes(agentRuntime)&&(selectedEnvironments.length===0||selectedEnvironments.includes(activeEnvironmentKey));
   // The page speaks for recorded usage it has rows for, or for an answer to the period and environments now selected with nothing
@@ -246,7 +251,8 @@ export default function UsagePage({settings={},rpc=null,rpcStatus="disconnected"
     {error&&<div className="inline-error" role="alert">{error}</div>}
     {environmentError&&<div className="inline-error" role="alert">{environmentError}</div>}
     {showLiveCodex&&<section className="capability-card codex-account-usage" data-testid="codex-account-usage">
-      <div className="capability-card-head"><span><Sparkles size={15}/><strong>Codex account & limits</strong></span><em>{activeEnvironmentName} · {codex.account?.account?.planType||codex.rateLimits?.rateLimits?.planType||"live"}</em></div>
+      <div className="capability-card-head"><span><Sparkles size={15}/><strong>Codex account & limits</strong></span><em>{activeEnvironmentName} · {ownProvider?"own model provider":plan||"live"}</em></div>
+      {ownProvider?<p>This Codex's model provider takes no OpenAI sign-in, so ChatGPT plan limits do not apply to it.</p>:<>
       {codex.account?.account?.email&&<p className="codex-account-line">{codex.account.account.email}</p>}
       {codex.rateLimits?.ordinaryUsageAllowed===false&&<div className="usage-warning"><CircleAlert size={14}/><span>Ordinary included usage is currently blocked by the account backend.</span></div>}
       {codexLimits.length>0?<div className="codex-limit-grid">{codexLimits.map(({id,label,snapshot})=><div className="codex-limit-card" key={id}>
@@ -268,6 +274,7 @@ export default function UsagePage({settings={},rpc=null,rpcStatus="disconnected"
       {codex.messages?.featureEnabled&&codex.messages.messages?.length>0&&<div className="workspace-messages"><strong>Workspace messages</strong>{codex.messages.messages.map(message=><div key={message.messageId}><span>{String(message.messageType||"notice").replaceAll("_"," ")}</span><p>{message.messageBody}</p></div>)}</div>}
       {codex.notice&&<p className="provider-note">{codex.notice}</p>}
       {Object.values(codex.errors).length>0&&<details className="capability-details"><summary>Unavailable Codex account data</summary><pre>{Object.entries(codex.errors).map(([key,value])=>failureText(CODEX_READS[key]||"Could not load "+key,value)).join("\n")}</pre></details>}
+      </>}
     </section>}
     {showLiveRuntime&&<section className="capability-card codex-account-usage" data-testid="runtime-account-usage">
       <div className="capability-card-head"><span><Sparkles size={15}/><strong>{runtimeLabel(agentRuntime)} subscription limits</strong></span><em>{activeEnvironmentName}{runtimeUsage.data?.account?.email?" · "+runtimeUsage.data.account.email:""}{/* Windows a harness reported with a turn (Muse Code's) say when that was, not live, and nothing before a report. */}{runtimeUsage.data?.observedAt?" · observed "+new Date(runtimeUsage.data.observedAt).toLocaleString():["notObserved","apiKey"].includes(runtimeUsage.data?.unavailable?.reason)?"":" · live"}</em></div>

@@ -296,7 +296,7 @@ async function startCodex(threads,{answers={},older=[]}={}){
       else if(m==="mcpServerStatus/list")result={data:[]};
       else if(m==="plugin/list")result={marketplaces:[]};
       else if(m==="app/installed")result={apps:[]};
-      else if(m==="account/read")result={account:{type:"chatgpt",email:"fixture@example.com",planType:"plus"},requiresOpenaiAuth:false};
+      else if(m==="account/read")result={account:{type:"chatgpt",email:"fixture@example.com",planType:"plus"},requiresOpenaiAuth:true};
       else if(m==="account/rateLimits/read")result={rateLimits:{}};
       else if(m==="config/read")result={config:{},layers:[]};
       else if(m==="thread/unsubscribe")result={status:"unsubscribed"};

@@ -21,7 +21,7 @@ test("Usage page refreshes native Codex account and quota updates live",async({p
       else if(message.method==="thread/list")result={data:[],nextCursor:null};
       else if(message.method==="threadSection/list")result={data:[],nextCursor:null};
       else if(message.method==="skills/list")result={data:[]};
-      else if(message.method==="account/read")result={account,requiresOpenaiAuth:false};
+      else if(message.method==="account/read")result={account,requiresOpenaiAuth:true};
       else if(message.method==="account/rateLimits/read"){
         if(failRateLimits){ws.send(JSON.stringify({id:message.id,error:{code:-32000,message:"Deliberate rate-limit refresh failure"}}));return}
         result={rateLimits:{limitId:"main",limitName:"Coding quota",primary:{usedPercent,resetsAt:Math.floor(Date.now()/1000)+3600}}};
@@ -109,7 +109,7 @@ async function startUsageFixture(control){
         control.rateReads=(control.rateReads||0)+1;
         if(control.rateLimits==="fail")return fail("Deliberate rate-limit read failure");
         const spent=control.rateLimits==="spent";
-        return send({result:control.rateLimits==="none"?{rateLimits:null}:{rateLimits:{limitId:"main",limitName:"Coding quota",primary:{usedPercent:spent?0:30,resetsAt:Math.floor(Date.now()/1000)+3600}},rateLimitResetCredits:{availableCount:spent?0:1,credits:spent?[]:[{id:"credit-1",status:"available"}]}}});
+        return send({result:control.rateLimits==="none"?{rateLimits:null}:{rateLimits:{limitId:"main",limitName:"Coding quota",...(control.planType?{planType:control.planType}:{}),primary:{usedPercent:spent?0:30,resetsAt:Math.floor(Date.now()/1000)+3600}},rateLimitResetCredits:{availableCount:spent?0:1,credits:spent?[]:[{id:"credit-1",status:"available"}]}}});
       }
       if(message.method==="account/rateLimitResetCredit/consume"){
         control.consumes=(control.consumes||0)+1;
@@ -122,7 +122,7 @@ async function startUsageFixture(control){
       let result={};
       if(message.method==="initialize")result={userAgent:"usage-fixture"};
       else if(message.method==="thread/list"||message.method==="threadSection/list"||message.method==="skills/list")result={data:[],nextCursor:null};
-      else if(message.method==="account/read")result={account:{type:"chatgpt",email:"usage@example.com",planType:"plus"},requiresOpenaiAuth:false};
+      else if(message.method==="account/read")result={account:control.account||{type:"chatgpt",email:"usage@example.com",planType:"plus"},requiresOpenaiAuth:control.requiresOpenaiAuth??true};
       else if(message.method==="account/usage/read")result={summary:{lifetimeTokens:1000,currentStreakDays:1,peakDailyTokens:1000,longestRunningTurnSec:30},threadUsage:null};
       else if(message.method==="account/workspaceMessages/read")result={featureEnabled:false,messages:[]};
       send({result});
@@ -624,4 +624,27 @@ test("Enter on Refresh keeps the keyboard on it while the page reads and after, 
     await answer();await expect(refresh).toHaveText("Refresh");
     await page.waitForTimeout(300);expect(reads-before,"Enter held reads once").toBe(1);
   }finally{for(const route of held.splice(0))await usage(route);await fixture.close()}
+});
+
+// The plan beside the limits is the one Codex's usage read names, as OpenAI has it now: the sign-in keeps the plan from before a change
+// until it is renewed. A Codex whose model provider takes no OpenAI sign-in (Codex's account/read says so) spends none of a stored
+// ChatGPT sign-in's limits, so the card shows none of that account's.
+test("Codex's card names the plan the usage read gives, and shows no ChatGPT limits for a model provider that takes no sign-in",async({page})=>{
+  test.setTimeout(40_000);
+  const control={planType:"plus",account:{type:"chatgpt",email:"usage@example.com",planType:"pro"}};const fixture=await startUsageFixture(control);
+  try{
+    await page.setViewportSize({width:1280,height:800});
+    await openUsage(page,fixture.wsUrl,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(emptyUsage)}));
+    const card=page.getByTestId("codex-account-usage"),plan=card.locator(".capability-card-head em");
+    await expect(card).toContainText("70% left");await expect(plan).toHaveText("Local machine · plus");
+    await expect(card).toContainText("usage@example.com");await expect(card.getByRole("button",{name:/Use reset credit/})).toHaveCount(1);
+    // Codex runs a model provider of its own now: the sign-in is still stored, and Codex still answers its limits, but none apply.
+    control.requiresOpenaiAuth=false;
+    await page.locator(".usage-toolbar").getByRole("button",{name:"Refresh",exact:true}).click();
+    await expect(plan).toHaveText("Local machine · own model provider");
+    await expect(card).toContainText("This Codex's model provider takes no OpenAI sign-in, so ChatGPT plan limits do not apply to it.");
+    await expect(card).not.toContainText("% left");await expect(card).not.toContainText("usage@example.com");
+    await expect(card.getByRole("button",{name:/Use reset credit/})).toHaveCount(0);
+    await page.screenshot({animations:"disabled",path:auditDir+"usage-codex-own-provider-1280x800.png"});
+  }finally{await fixture.close()}
 });
