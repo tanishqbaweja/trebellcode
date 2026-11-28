@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 import { parseCodexHistoryPrefix, scanCodexHistory } from "../src/agent-history-import.mjs";
 
 // Conversation history offers the person's own Codex sessions for import, each named after what the person asked for. The rollouts
@@ -33,8 +34,8 @@ const DAY_IN_MINUTES=24*60;
 const minutesBefore=minutes=>new Date(CLOCK-minutes*60_000);
 // A throwaway Codex home. put() writes one rollout where Codex keeps it, sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl, created
 // minutesAgo minutes before CLOCK (Codex names a rollout by when it began, so a newer one sorts first by name) and last written then
-// too, or lastWrittenMinutesAgo for a session the person came back to; list() runs the history scan on that home, with Trebell's
-// own data in a folder of its own.
+// too, or lastWrittenMinutesAgo for a session the person came back to; compressed, as Codex keeps its older sessions, it is
+// rollout-<time>-<id>.jsonl.zst. list() runs the history scan on that home, with Trebell's own data in a folder of its own.
 async function codexHomeFor(t,label){
   const base=await mkdtemp(join(tmpdir(),`trebell-${label}-`));
   t.after(()=>rm(base,{recursive:true,force:true,maxRetries:20,retryDelay:250}));
@@ -42,13 +43,14 @@ async function codexHomeFor(t,label){
   await mkdir(project);
   return {
     project,
-    async put({id,minutesAgo,lastWrittenMinutesAgo=minutesAgo,records}){
+    async put({id,minutesAgo,lastWrittenMinutesAgo=minutesAgo,records,compressed=false}){
       const stamp=minutesBefore(minutesAgo).toISOString().slice(0,19).replaceAll(":","-");
       const folder=join(dataFolder,"sessions",...stamp.slice(0,10).split("-"));
       await mkdir(folder,{recursive:true});
-      const file=join(folder,`rollout-${stamp}-${id}.jsonl`),written=minutesBefore(lastWrittenMinutesAgo);
-      await writeFile(file,jsonLines(...records));
+      const file=join(folder,`rollout-${stamp}-${id}.jsonl${compressed?".zst":""}`),written=minutesBefore(lastWrittenMinutesAgo);
+      await writeFile(file,compressed?zstdCompressSync(Buffer.from(jsonLines(...records))):jsonLines(...records));
       await utimes(file,written,written);
+      return file;
     },
     list:maxSessions=>scanCodexHistory({env:{...process.env,TREBELL_HOME:join(base,"trebell-data")},sourceHome:dataFolder,maxSessions}),
   };
@@ -213,4 +215,30 @@ test("an imported Codex session is named after the request, not the setup Codex 
     assert.equal(session?.title,name,situation);
     assert.equal(session?.preview,name,situation);
   }
+});
+
+test("the person's sessions Codex compressed are listed with the rest, Codex's own among them are left out, and each keeps its id",async t=>{
+  const home=await codexHomeFor(t,"codex-compressed");
+  // Codex keeps its newest session as it writes it and compresses the older ones, its own helpers' too.
+  await home.put({id:"mine-new",minutesAgo:5,records:[record.meta({id:"mine-new",cwd:home.project,source:"cli"}),record.turn(home.project),record.ask("Add a gift card option")]});
+  await home.put({id:"helper-old",minutesAgo:DAY_IN_MINUTES,compressed:true,records:[record.meta({id:"helper-old",cwd:home.project,source:{subagent:"review"}}),record.ask("Review the basket")]});
+  // A long first line (the instructions Codex keeps in session_meta) takes more than one piece of what zstd gives back.
+  const instructions="Follow the conventions in this repository and explain each change. ".repeat(600);
+  await home.put({id:"mine-old",minutesAgo:2*DAY_IN_MINUTES,compressed:true,records:[record.meta({id:"mine-old",cwd:home.project,source:"vscode",instructions}),record.turn(home.project),record.ask("Show the stock count on each book card"),record.answer("Done. ".repeat(4000))]});
+  await home.put({id:"mine-older",minutesAgo:3*DAY_IN_MINUTES,compressed:true,records:[record.meta({id:"mine-older",cwd:home.project,source:"exec"}),record.ask("Fix the price rounding in the basket")]});
+  const listed=await home.list(60);
+  assert.deepEqual(listed.map(session=>`${session.providerSessionId}: ${session.title}`),[
+    "mine-new: Add a gift card option",
+    "mine-old: Show the stock count on each book card",
+    "mine-older: Fix the price rounding in the basket",
+  ]);
+  const old=listed.find(session=>session.providerSessionId==="mine-old");
+  assert.match(old.sourcePath,/\.jsonl\.zst$/,"the import forks from the compressed rollout, which Codex reads itself");
+  assert.equal(old.model,"gpt-5-codex");
+  // The same rollout under its name before Codex compressed it is the same session, so one imported before reads as imported after.
+  const plain=parseCodexHistoryPrefix(jsonLines(record.meta({id:"mine-old",cwd:home.project,source:"vscode"}),record.ask("Show the stock count on each book card")),{path:old.sourcePath.replace(/\.zst$/,"")});
+  assert.equal(plain.id,old.id);
+  // Both names there at once, while Codex compresses it: listed once.
+  await home.put({id:"mine-older",minutesAgo:3*DAY_IN_MINUTES,records:[record.meta({id:"mine-older",cwd:home.project,source:"exec"}),record.ask("Fix the price rounding in the basket")]});
+  assert.deepEqual((await home.list(60)).map(session=>session.providerSessionId),["mine-new","mine-old","mine-older"]);
 });

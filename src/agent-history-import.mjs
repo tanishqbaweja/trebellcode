@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { open, readdir, stat } from "node:fs/promises";
+import * as zlib from "node:zlib";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { codexHome } from "./paths.mjs";
@@ -37,8 +38,43 @@ async function directoryExists(path){
   if(!path)return false;
   try{return (await stat(path)).isDirectory()}catch{return false}
 }
-// The newest .jsonl files under root, up to limit of those accept(path) takes (true; false skips one; null, a spent budget, ends the walk).
-async function collectJsonl(root,{limit=MAX_CODEX_SCAN_FILES,depth=5,accept=null}={}){
+// Codex compresses the rollouts of its older sessions with zstd (rollout-<time>-<id>.jsonl.zst), and reads them back itself when a
+// thread is forked from one, as the import does. Node's zlib reads zstd from Node 22.15 and 23.8 on (Electron 45's Node 24 among them);
+// a Node without it leaves those rollouts out of the scan, as before.
+const unzstd=typeof zlib.createZstdDecompress==="function"?zlib.createZstdDecompress:null;
+const COMPRESSED_ROLLOUT=".jsonl.zst";
+function rolloutName(name){
+  const lower=String(name).toLowerCase();
+  return lower.endsWith(".jsonl")||Boolean(unzstd)&&lower.endsWith(COMPRESSED_ROLLOUT);
+}
+// A rollout's text from its start, piece by piece, at most maxBytes of it in all: a .jsonl file as it is, in pieces of at most
+// CODEX_META_READ_BYTES, and a .jsonl.zst one as zstd gives it back. A reader that stops early stops the reading and the decompression.
+async function* rolloutPieces(path,maxBytes){
+  let left=maxBytes;
+  if(String(path).toLowerCase().endsWith(COMPRESSED_ROLLOUT)){
+    if(!unzstd)return;
+    const source=createReadStream(path),text=unzstd();
+    source.once("error",error=>text.destroy(error));source.pipe(text);
+    try{
+      for await(const piece of text){
+        for(let at=0;at<piece.length&&left>0;){const part=piece.subarray(at,at+Math.min(CODEX_META_READ_BYTES,left));at+=part.length;left-=part.length;yield part}
+        if(left<=0)return;
+      }
+    }finally{source.destroy();text.destroy()}
+    return;
+  }
+  const handle=await open(path,"r");
+  try{
+    for(let offset=0;left>0;){
+      const size=Math.min(CODEX_META_READ_BYTES,left),buffer=Buffer.alloc(size);
+      const {bytesRead}=await handle.read(buffer,0,size,offset);if(!bytesRead)return;
+      offset+=bytesRead;left-=bytesRead;yield buffer.subarray(0,bytesRead);
+    }
+  }finally{await handle.close()}
+}
+// The newest rollouts (.jsonl, and .jsonl.zst) under root, up to limit of those accept(path) takes (true; false skips one; null, a
+// spent budget, ends the walk).
+async function collectRollouts(root,{limit=MAX_CODEX_SCAN_FILES,depth=5,accept=null}={}){
   const result=[];let spent=false;
   async function walk(dir,remainingDepth){
     if(spent||result.length>=limit||remainingDepth<0)return;
@@ -48,7 +84,7 @@ async function collectJsonl(root,{limit=MAX_CODEX_SCAN_FILES,depth=5,accept=null
       if(spent||result.length>=limit)break;
       const path=join(dir,entry.name);
       if(entry.isDirectory())await walk(path,remainingDepth-1);
-      else if(entry.isFile()&&entry.name.toLowerCase().endsWith(".jsonl")){
+      else if(entry.isFile()&&rolloutName(entry.name)){
         const taken=accept?await accept(path):true;
         if(taken===null)spent=true;else if(taken)result.push(path);
       }
@@ -58,35 +94,31 @@ async function collectJsonl(root,{limit=MAX_CODEX_SCAN_FILES,depth=5,accept=null
   return result;
 }
 // Whether a rollout is one of the person's own sessions, from its first session_meta (codexSubagentSource), read piece by piece up to
-// MAX_CODEX_SCAN_BYTES from the scan's budget: false for Codex's own or a file with no session_meta there, null once the budget is spent.
+// MAX_CODEX_SCAN_BYTES from the scan's budget: false for Codex's own, a file with no session_meta there or one that cannot be read,
+// null once the budget is spent. A compressed rollout counts the text it gives back.
 async function codexOwnRollout(path,budget){
   if(budget.files<=0||budget.bytes<=0)return null;
   budget.files--;
-  let handle;try{handle=await open(path,"r")}catch{return false}
+  const decoder=new TextDecoder(),reach=Math.min(MAX_CODEX_SCAN_BYTES,budget.bytes);let rest="",read=0;
+  const verdict=line=>{
+    let record;try{record=JSON.parse(line)}catch{return undefined}
+    return record?.type==="session_meta"?!codexSubagentSource(record.payload?.source):undefined;
+  };
   try{
-    const decoder=new TextDecoder();let rest="",offset=0;
-    const verdict=line=>{
-      let record;try{record=JSON.parse(line)}catch{return undefined}
-      return record?.type==="session_meta"?!codexSubagentSource(record.payload?.source):undefined;
-    };
-    while(offset<MAX_CODEX_SCAN_BYTES){
-      if(budget.bytes<=0)return null;
-      const size=Math.min(CODEX_META_READ_BYTES,MAX_CODEX_SCAN_BYTES-offset,budget.bytes),buffer=Buffer.alloc(size);
-      const {bytesRead}=await handle.read(buffer,0,size,offset);budget.bytes-=bytesRead;
-      if(!bytesRead)return verdict(rest+decoder.decode())??false;
-      offset+=bytesRead;rest+=decoder.decode(buffer.subarray(0,bytesRead),{stream:true});
+    for await(const piece of rolloutPieces(path,reach)){
+      budget.bytes-=piece.length;read+=piece.length;rest+=decoder.decode(piece,{stream:true});
       const lines=rest.split("\n");rest=lines.pop();
       for(const line of lines){const own=verdict(line.trim());if(own!==undefined)return own}
     }
-    return false;
-  }finally{await handle.close()}
+  }catch{return false}
+  // A rollout that ended before the reach: its last line decides. Otherwise the scan's bound for one rollout was reached, or the budget.
+  if(read<reach)return verdict(rest+decoder.decode())??false;
+  return reach<MAX_CODEX_SCAN_BYTES?null:false;
 }
 async function readPrefix(path,maxBytes=MAX_CODEX_SCAN_BYTES){
-  const handle=await open(path,"r");
-  try{
-    const buffer=Buffer.alloc(maxBytes);const {bytesRead}=await handle.read(buffer,0,maxBytes,0);
-    return buffer.subarray(0,bytesRead).toString("utf8");
-  }finally{await handle.close()}
+  const pieces=[];
+  for await(const piece of rolloutPieces(path,maxBytes))pieces.push(piece);
+  return Buffer.concat(pieces).toString("utf8");
 }
 function codexText(value){
   if(typeof value==="string")return value.trim();
@@ -183,7 +215,8 @@ export function parseCodexHistoryPrefix(text,{path="",updatedAt=0,createdAt=0}={
   if(!sessionId||!cwd)return null;
   const title=(request||"Imported Codex session").replace(/\s+/g," ").trim().slice(0,160);
   return {
-    id:stableId("codex",path||sessionId),
+    // Codex compresses a rollout where it lies, so the session keeps its id (and reads as already imported) under either name.
+    id:stableId("codex",String(path||"").replace(/\.zst$/i,"")||sessionId),
     source:"codex",
     providerSessionId:sessionId,
     cwd,
@@ -203,14 +236,15 @@ export async function scanCodexHistory({env=process.env,sourceHome=null,excludeH
   // Only the person's own sessions count toward the rollouts read: newer child-agent, review, guardian and compaction sessions,
   // however many, are passed over first.
   const budget={files:MAX_CODEX_CLASSIFIED_FILES,bytes:MAX_CODEX_CLASSIFIED_BYTES};
-  const paths=await collectJsonl(sessionsRoot,{accept:path=>codexOwnRollout(path,budget)});
+  const paths=await collectRollouts(sessionsRoot,{accept:path=>codexOwnRollout(path,budget)});
   const candidates=[];
   for(const path of paths){
     if(candidates.length>=maxSessions)break;
     try{
       const info=await stat(path);if(!info.isFile())continue;
       const parsed=parseCodexHistoryPrefix(await readPrefix(path),{path,updatedAt:info.mtimeMs,createdAt:info.birthtimeMs});
-      if(parsed&&await directoryExists(parsed.cwd))candidates.push(parsed);
+      // A rollout Codex is compressing can be there under both names for a moment: it is listed once.
+      if(parsed&&!candidates.some(candidate=>candidate.id===parsed.id)&&await directoryExists(parsed.cwd))candidates.push(parsed);
     }catch{}
   }
   return candidates.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)).slice(0,maxSessions);

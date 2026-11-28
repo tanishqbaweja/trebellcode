@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { zstdCompressSync } from "node:zlib";
 import { WebSocketServer } from "ws";
 import { publicHistoryCandidate,scanLocalAgentHistory } from "../../src/agent-history-import.mjs";
 import { attachCodexRelay } from "../../src/codex-relay.mjs";
@@ -144,5 +145,37 @@ test("Conversation history still lists a person's Codex sessions behind more new
     await expect(rows.getByRole("button",{name:"Import",exact:true})).toHaveCount(3);
     await history.scrollIntoViewIfNeeded();
     await page.screenshot({animations:"disabled",path:`${auditDir}codex-history-import-behind-subagents-dark-1280x800.png`});
+  }finally{await fixture.close();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})}
+});
+
+// Codex compresses the rollouts of its older sessions (rollout-<time>-<id>.jsonl.zst): the person's among them are listed with the
+// rest, newest first and named after what was asked, and Codex's own among them are not.
+test("Conversation history lists a person's older Codex sessions that Codex compressed",async({page})=>{
+  test.setTimeout(45_000);
+  const root=await mkdtemp(join(tmpdir(),"trebell-codex-history-compressed-")),workspace=join(root,"workspace");await mkdir(workspace,{recursive:true});
+  const home=join(root,"codex-home"),now=Date.now(),fixture=await startToolsFixture();
+  const write=async(day,id,source,request,minutesAgo,compressed)=>{
+    const folder=join(home,"sessions","2026","10",day);await mkdir(folder,{recursive:true});
+    const text=[
+      {timestamp:`2026-10-${day}T12:00:00Z`,type:"session_meta",payload:{id,cwd:workspace,source}},
+      {type:"turn_context",payload:{cwd:workspace,model:"gpt-test"}},
+      {type:"event_msg",payload:{type:"user_message",message:request}},
+    ].map(record=>JSON.stringify(record)).join("\n");
+    const path=join(folder,`rollout-2026-10-${day}T12-00-00-${id}.jsonl${compressed?".zst":""}`);
+    await writeFile(path,compressed?zstdCompressSync(Buffer.from(text)):text);const at=new Date(now-minutesAgo*60_000);await utimes(path,at,at);
+  };
+  try{
+    await write("27","own-new","cli","Add the gift card option",5,false);
+    await write("26","review-old",{subagent:"review"},"Review the basket changes",60,true);
+    await write("25","own-old","vscode","Show the stock count on each book card",120,true);
+    await write("24","own-older","exec","Fix the price rounding in the basket",180,true);
+    await routeCodexWindow(page,{fixture,root,workspace,codexHome:home});
+    const history=await scanHistory(page),rows=history.locator(".history-import-list>div");
+    await expect(rows.locator("strong")).toHaveText(["Add the gift card option","Show the stock count on each book card","Fix the price rounding in the basket"]);
+    await expect(history.locator(".capability-card-head em")).toHaveText("3");
+    await expect(history).not.toContainText("Review the basket changes");
+    await expect(rows.getByRole("button",{name:"Import",exact:true})).toHaveCount(3);
+    await history.scrollIntoViewIfNeeded();
+    await page.screenshot({animations:"disabled",path:`${auditDir}codex-history-import-compressed-dark-1280x800.png`});
   }finally{await fixture.close();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})}
 });
