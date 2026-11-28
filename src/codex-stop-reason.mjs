@@ -23,6 +23,26 @@ export function codexStopReason(stderr,{maxChars=300}={}){
   return said.length>maxChars?said.slice(0,maxChars-3)+"...":said;
 }
 
+// Why one of the person's hooks stopped a Codex turn, from Codex's hook/completed for its run (status "stopped"): the event it ran on,
+// whose hook it is (its source) and what it said when it stopped the turn (its "stop" entries), so the turn does not end without a
+// word of why. A source the person would not look under by name is given as Codex names it.
+const HOOK_OWNERS={user:"Your",project:"The project's",plugin:"A plugin's"};
+export function codexHookStopText(run,{maxChars=600}={}){
+  const event=String(run?.eventName||"").trim(),source=String(run?.source||"").trim();
+  const said=(Array.isArray(run?.entries)?run.entries:[]).filter(entry=>entry?.kind==="stop").map(entry=>String(entry.text??"").replace(/\s+/g," ").trim()).filter(Boolean).join(" ");
+  const owner=HOOK_OWNERS[source]||"A",named=source&&!HOOK_OWNERS[source]&&source!=="unknown"?" ("+source.replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase()+")":"";
+  const text=owner+(event?" "+event[0].toUpperCase()+event.slice(1):"")+" hook"+named+" stopped this turn"+(said?": "+said:".");
+  return text.length>maxChars?text.slice(0,maxChars-3)+"...":text;
+}
+
+// An MCP server Codex could not start for a thread (its mcpServer/startupStatus/updated, status "failed"), in the thread's words:
+// which server, Codex's error, and that its tools are missing, so the person is not left guessing why the agent never used them.
+export function codexMcpStartFailureText({name=null,error=null,failureReason=null}={}){
+  const server=String(name??"").trim(),said=String(error??"").replace(/\s+/g," ").trim().replace(/\.+$/,"").slice(0,400);
+  const why=failureReason==="reauthenticationRequired"?"it needs you to sign in to it again"+(said?" ("+said+")":""):said;
+  return (server?`The MCP server "${server}"`:"An MCP server")+" did not start"+(why?": "+why:"")+". Its tools are not available in this thread.";
+}
+
 // What became of a thread's own Codex app-server that died, in the thread's words: how it ended, what it wrote of why, and the turn that
 // ended with it. The window shows it as it is (trebellAppServerExit's message).
 export function codexAppServerExitText({code=null,signal=null,reason=null,turnRunning=false}={}){

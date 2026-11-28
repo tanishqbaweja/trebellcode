@@ -3648,6 +3648,8 @@ export default function App(){
         });
       }
     }
+    // What the server says the thread should show of a harness's notice, in its own words (an MCP server Codex could not start).
+    else if(p.trebellThreadNotice&&isCurrent)errorRow("thread-notice",p.trebellThreadNotice,p);
     else if(message.method==="error"){
       // Codex sends {error:{message, codexErrorInfo, additionalDetails}, willRetry, turnId};
       // other harnesses send {message}.

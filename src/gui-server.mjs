@@ -67,7 +67,7 @@ import { codexGoalRecord, codexGoalSetParams, codexGoalStatus } from "./codex-go
 import { recordCodexBudgetEvidence, recordCodexChildAgentEvidence } from "./codex-budget-evidence.mjs";
 import { recordCodexRecoveryItemEvidence, staleCodexRecoveryState } from "./codex-recovery-evidence.mjs";
 import { RESTART_CONTINUATION_PROMPT, recentContinuations } from "./restart-continuation.mjs";
-import { codexAppServerExitText, codexStopReason } from "./codex-stop-reason.mjs";
+import { codexAppServerExitText, codexHookStopText, codexMcpStartFailureText, codexStopReason } from "./codex-stop-reason.mjs";
 import { withCodexContextPieces } from "./codex-additional-context.mjs";
 import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
 import { continuityAdditionalContext, continuitySnapshot, normalizeContinuityNotes } from "./continuity-state.mjs";
@@ -1324,6 +1324,15 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // never stopped; Codex's work on the call ends the watch anyway. Only what a window follows is watched: with no window left, Codex's
   // work cannot be seen, so the watch ends.
   const codexRetryWatches=new Map(),codexStalledTurns=new Map();
+  // Why a hook of the person's stopped a Codex turn (codexHookStopText), by thread and turn, from Codex's hook/completed for a run that
+  // stopped: a run of a thread's hook names no turn, and stops the one the thread runs. The 500 newest are kept.
+  const codexHookStops=new Map();
+  function noteCodexHookStop(params){
+    const threadId=String(params?.threadId||""),running=codexRunningTurns.get(threadId);if(!threadId||params?.run?.status!=="stopped")return;
+    const turnId=params.turnId?String(params.turnId):running?.size===1?[...running][0]:"";if(!turnId)return;
+    const key=codexTurnKey(threadId,turnId);codexHookStops.delete(key);codexHookStops.set(key,codexHookStopText(params.run));
+    while(codexHookStops.size>500)codexHookStops.delete(codexHookStops.keys().next().value);
+  }
   function watchCodexRetry(threadId,turnId,retry,window){
     clearCodexRetryWatch(threadId);
     const watch={turnId,retry,window,heardAt:Date.now(),timer:null};
@@ -3896,6 +3905,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const params=message.params||{},threadId=params.threadId?String(params.threadId):"";
       if(message.method==="thread/started"&&params.thread){const listed=codexListedThread(params.thread);return listed===params.thread?message:{...message,params:{...params,thread:listed}}}
       if(!threadId)return message;
+      // An MCP server Codex could not start for the thread: the thread says so (trebellThreadNotice), not only the Harness tools page,
+      // and only while that is open.
+      if(message.method==="mcpServer/startupStatus/updated"&&params.status==="failed")return {...message,params:{...params,trebellThreadNotice:codexMcpStartFailureText(params)}};
       // The retry watch (watchCodexRetry): a retry starts it, Codex's first work on the turn after it ends it, and a turn it stopped ends
       // failed.
       if(message.method==="error"&&params.willRetry===true&&params.turnId)watchCodexRetry(threadId,String(params.turnId),String(params.error?.additionalDetails||params.error?.message||params.message||"").trim(),{requestUpstream,connected});
@@ -3903,6 +3915,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(message.method==="turn/completed"){
         const turnId=String(params.turn?.id||params.turnId||""),stalled=codexStalledTurns.get(turnId);clearCodexRetryWatch(threadId);
         if(stalled!==undefined){codexStalledTurns.delete(turnId);if(params.turn&&params.turn.status!=="completed")message={...message,params:{...params,turn:{...params.turn,status:"failed",error:{message:stalled}}}}}
+        // A turn one of the person's hooks stopped ends with the hook's words for why (codexHookStops), which Codex's own end of it
+        // leaves out: the thread shows them where it says the turn was stopped, or where a turn with no reply ends. Each window's copy
+        // of the end gets them, so they are kept past it.
+        const hookStop=codexHookStops.get(codexTurnKey(threadId,turnId)),stopped=message.params.turn;
+        if(hookStop&&stopped&&!stopped.error)message={...message,params:{...message.params,turn:{...stopped,error:{message:hookStop}}}};
         // A turn a usage limit ended says so (usageLimit), as the agent relay's turns do, so the window holds the follow-ups queued
         // behind it instead of sending each into the same limit.
         const ended=message.params.turn;if(ended?.status==="failed"&&codexUsageLimitError(ended.error))message={...message,params:{...message.params,turn:{...ended,error:{...ended.error,usageLimit:true}}}};
@@ -3993,6 +4010,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(message.result.thread.status?.type!=="active")noteCodexTurnEnded(answeredThreadId);else noteCodexTurnResumed(answeredThreadId,message.result.thread);
       }
       if(message?.method==="thread/status/changed"&&params.threadId&&params.status&&params.status.type!=="active")noteCodexTurnEnded(params.threadId);
+      if(message?.method==="hook/completed")noteCodexHookStop(params);
       if(message?.method==="model/rerouted"&&params.threadId&&params.turnId&&params.toModel){
         const key=codexTurnKey(params.threadId,params.turnId);codexReroutedTurns.delete(key);codexReroutedTurns.set(key,String(params.toModel));
         while(codexReroutedTurns.size>500)codexReroutedTurns.delete(codexReroutedTurns.keys().next().value);

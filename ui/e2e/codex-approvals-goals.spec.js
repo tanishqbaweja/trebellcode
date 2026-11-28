@@ -501,3 +501,24 @@ test("in Full access an app's tool call runs without a card, and the browser's a
     await expect(prompt).toHaveCount(0);
   }finally{await harness.close()}
 });
+
+// A turn one of the person's hooks stopped says which hook and why where the thread says it stopped, and an MCP server Codex could not
+// start for the thread says so in the thread, not only on the Harness tools page while that is open.
+test("a Codex turn a hook stopped says which hook and why, and an MCP server that did not start says so in the thread",async({page})=>{
+  test.setTimeout(90_000);
+  const harness=await startHarness(page,"Release hooks");const {codex,thread,cwd}=harness;
+  try{
+    const composer=page.getByTestId("composer");
+    await composer.click();await page.keyboard.type("Commit the release notes.",{delay:8});await page.keyboard.press("Enter");
+    await expect.poll(()=>codex.turns.length).toBe(1);const turn=codex.turns[0];
+    codex.notify("mcpServer/startupStatus/updated",{threadId:thread.id,name:"linear",status:"failed",error:"connection refused",failureReason:null});
+    const notice=page.getByText('The MCP server "linear" did not start: connection refused. Its tools are not available in this thread.');
+    await expect(notice).toBeVisible();
+    await shoot(page,"mcp-server-did-not-start",()=>expect(notice).toBeVisible());
+    codex.notify("hook/completed",{threadId:thread.id,turnId:turn.id,run:{id:"hook-run-1",eventName:"userPromptSubmit",source:"project",status:"stopped",handlerType:"command",executionMode:"sync",scope:"turn",sourcePath:join(cwd,".codex","hooks.json"),displayOrder:0,startedAt:1,completedAt:2,durationMs:40,statusMessage:null,entries:[{kind:"stop",text:"Commit messages must name a ticket."}]}});
+    turn.status="interrupted";codex.notify("turn/completed",{threadId:thread.id,turn:{id:turn.id,status:"interrupted",items:[],error:null}});
+    const end=page.getByTestId("turn-outcome-row").filter({hasText:"stopped"});
+    await expect(end).toContainText("The project's UserPromptSubmit hook stopped this turn: Commit messages must name a ticket.");
+    await shoot(page,"hook-stopped-turn",()=>expect(end).toBeVisible());
+  }finally{await harness.close()}
+});
