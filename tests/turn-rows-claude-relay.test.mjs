@@ -23,12 +23,12 @@ const runtimeManager={
 const aborted=signal=>new Promise(resolve=>{if(signal.aborted)resolve();else signal.addEventListener("abort",resolve,{once:true})});
 const slowCall=id=>({type:"assistant",uuid:"a-"+id,parent_tool_use_id:null,message:{id:"m-"+id,model:"claude-haiku-5-5",usage:{input_tokens:900,output_tokens:20},content:[{type:"tool_use",id,name:"Bash",input:{command:"node slow.js",description:"Run slow.js"}}]}});
 
-async function claudeRelay(t,sdk,{records=[]}={}){
+async function claudeRelay(t,sdk,{records=[],journal=null}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-turn-rows-claude-"));
   const env={...process.env,TREBELL_HOME:join(root,"home")},threadStore=new AgentThreadStore(env);
   const state={settings:()=>({activeEnvironmentId:null}),threadMeta:()=>({}),updateThreadMeta:(_id,patch)=>patch,recordUsage:record=>records.push(record)};
   const server=createServer((_req,res)=>{res.writeHead(404);res.end()});
-  const relay=attachAgentRelay(server,{runtimeManager,threadStore,state,terminals:{},version:"test",claudeSdk:sdk});
+  const relay=attachAgentRelay(server,{runtimeManager,threadStore,state,terminals:{},version:"test",claudeSdk:sdk,journal});
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const ws=new WebSocket(`ws://127.0.0.1:${server.address().port}/api/agent/ws`);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
   let id=0;const seen=[],waiters=[],pending=new Map();
@@ -192,4 +192,33 @@ test("a Claude Code call a steer cut off reads stopped, live and after a reload,
   assert.equal(live.status,"stopped");
   assert.equal(storedRow(activityRow(storedCall(run,turn.id,"toolu_tests"),{turnId:turn.id})).status,"stopped","not failed after a reload");
   assert.equal(activityRow(storedCall(run,turn.id,"toolu_lint"),{turnId:turn.id}).status,"failed","a call that failed on its own");
+});
+
+// Claude Code takes back a card it no longer needs (its control_cancel_request: a hook of the person's allowed the call) and runs the
+// call: nobody declined it, so a command that then fails on its own reads failed with its own output, as an allowed one does, not as
+// not approved, and its permission record says the card was withdrawn, not that it was cancelled.
+test("a Claude Code command whose card Claude Code withdrew, which then ran and failed, reads failed, live and after a reload, not declined",{timeout:60000},async t=>{
+  const withdraw=new AbortController(),traces=[];let ranHook=null;const hookRan=new Promise(resolve=>{ranHook=resolve});
+  const {sdk}=scriptedClaudeSdk({turn:async({message,emit,call})=>{
+    emit(slowCall("toolu_hooked"));
+    await call.options.canUseTool("Bash",{command:"node slow.js"},{toolUseID:"toolu_hooked",signal:withdraw.signal,suggestions:[]});
+    // The hook allowed it: Claude Code runs the command, which fails on its own a while later.
+    await hookRan;
+    emit({type:"user",uuid:"u-hooked",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_hooked",is_error:true,content:"Error: slow.js timed out"}]}});
+    emit(claudeResult(message,{result:"slow.js timed out."}));
+  }});
+  const run=await claudeRelay(t,sdk,{journal:{record:entry=>traces.push(entry)}});
+  const turn=(await run.rpc("turn/start",{threadId:run.thread.id,input:[{type:"text",text:"Run node slow.js"}]})).turn;
+  const card=await run.waitFor(message=>message.method==="item/tool/requestApproval");
+  const ended=run.waitFor(message=>message.method==="turn/completed"&&message.params.turn?.id===turn.id);
+  withdraw.abort();
+  await run.waitFor(message=>message.method==="serverRequest/resolved"&&message.params.requestId===card.id);
+  ranHook();
+  assert.equal((await ended).params.turn.status,"completed");
+  const ends=run.seen.filter(message=>message.method==="item/completed"&&message.params.item?.id==="toolu_hooked").map(message=>activityRow(message.params.item));
+  assert.ok(ends.length>=1);
+  for(const row of ends)assert.deepEqual([row.status,row.output],["failed","Error: slow.js timed out"],"live");
+  const stored=activityRow(storedCall(run,turn.id,"toolu_hooked"),{turnId:turn.id});
+  assert.deepEqual([storedRow(stored).status,stored.output],["failed","Error: slow.js timed out"],"after a reload");
+  assert.deepEqual(traces.filter(entry=>entry.name==="permission.resolved").map(entry=>[entry.status,entry.data?.decision]),[["withdrawn","withdrawn"]]);
 });

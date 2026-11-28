@@ -960,12 +960,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // One approval, question or form its harness withdrew, having settled it itself (Muse Code's approval/resolved, its reviewer's
   // decision among them, and userInput/settled; Claude Code's cancel of a request a hook answered): answered as cancelled and taken off
-  // the screen, as cancelThreadRequests takes a thread's.
+  // the screen, as cancelThreadRequests takes a thread's. An approval's answer says it was withdrawn (withdrawn): nobody declined its
+  // call, which the harness settled itself and may well have run (permission).
   const WITHDRAWN_ANSWERS={"item/tool/requestUserInput":{answers:{}},"mcpServer/elicitation/request":{action:"cancel"}};
   function withdrawServerRequest(id){
     const pending=pendingServer.get(id);if(!pending)return;
     pendingServer.delete(id);clearTimeout(pending.timer);
-    pending.resolve(Object.prototype.hasOwnProperty.call(WITHDRAWN_ANSWERS,pending.method)?{...WITHDRAWN_ANSWERS[pending.method]}:{decision:"cancel"});
+    pending.resolve(Object.prototype.hasOwnProperty.call(WITHDRAWN_ANSWERS,pending.method)?{...WITHDRAWN_ANSWERS[pending.method]}:{decision:"cancel",withdrawn:true});
     if(isOpen(pending.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:pending.threadId}}));
   }
   const recoveryInFlight=new Set();
@@ -3014,9 +3015,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             // An ACP harness's own choices (approvalOptions) are shown as the card's buttons; each answers with its decision.
             const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card?.reason||agentApprovalReason(params),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
               ...(card?.title?{trebellTitle:card.title}:{}),...(card?.command?{command:card.command}:{}),...(card?.notice?{trebellNotice:card.notice}:{})},thread.id,signal,{runless}),decision=result?.decision||"decline";
-            journal?.record?.({...traceBase,name:"permission.resolved",status:decision,data:{...traceData,decision,policyDecision:POLICY_CONFIRM}});
+            // A card its harness withdrew (withdrawServerRequest) was answered by nobody: the harness settled the call itself (a hook of the
+            // person's allowed it, Muse Code's reviewer decided it), so the call is not declined, and its record says withdrawn, not
+            // cancel, which reads as a refusal (continuity-state.mjs, verification-continuation.mjs). One that then fails failed on its own.
+            const withdrawn=result?.withdrawn===true;
+            journal?.record?.({...traceBase,name:"permission.resolved",status:withdrawn?"withdrawn":decision,data:{...traceData,decision:withdrawn?"withdrawn":decision,policyDecision:POLICY_CONFIRM}});
             // A card a close of the session answered was declined by nobody: its call reads not run (stoppedUpdate, finishTurn).
-            if(/^(?:decline|cancel|reject)/i.test(String(decision))&&!refusalCallIds(params.toolCall).some(id=>closedCards.has(thread.id+":"+id)))declineCallIds(thread.id,params.toolCall);return decision;
+            if(!withdrawn&&/^(?:decline|cancel|reject)/i.test(String(decision))&&!refusalCallIds(params.toolCall).some(id=>closedCards.has(thread.id+":"+id)))declineCallIds(thread.id,params.toolCall);return decision;
           }catch(error){
             journal?.record?.({...traceBase,name:"permission.resolved",status:"error",data:{...traceData,message:error?.message||String(error)}});throw error;
           }finally{for(const id of waiting)markAwaitingApproval(thread.id,id,false)}
