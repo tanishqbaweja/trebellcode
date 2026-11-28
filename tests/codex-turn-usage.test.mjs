@@ -192,3 +192,35 @@ test("The Usage record of a Codex turn holds all its model requests, once, whate
     try{first?.close()}catch{}try{second?.close()}catch{}await gui.close();await upstream.close();await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250});
   }
 });
+
+test("A turn Codex rerouted to another model is filed under the model that ran it, and the thread's next turn under the one it asked for",async()=>{
+  const threadId="codex-reroute-thread";
+  const home=await mkdtemp(join(tmpdir(),"trebell-codex-reroute-")),[port,appPort]=await Promise.all([freePort(),freePort()]),upstream=await fakeCodexAppServer(appPort,{replay:()=>null});
+  const gui=await createGuiServer({port,appPort,mock:true,env:{...process.env,TREBELL_HOME:home}});let socket;
+  const record=async turnId=>(await fetch(gui.url+"/api/usage?days=1").then(response=>response.json())).records.find(item=>item.turnId===turnId)||null;
+  try{
+    await fetch(gui.url+"/api/thread-meta",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId,patch:{runtime:"codex",runtimeInstanceId:"codex-default",environmentId:null,cwd:home,active:false}})});
+    socket=await connect(gui.url.replace(/^http/,"ws")+"/api/codex/ws");const window=rpcClient(socket);
+    await window("thread/read",{threadId});
+    const r1=request(9_000,400),r2=request(9_600,700),r3=request(10_400,300);
+    // The person picked gpt-6-luna; Codex ran the turn on gpt-6-astra, and says so as the turn starts.
+    const turn1=(await window("turn/start",{threadId,model:"gpt-6-luna",input:[{type:"text",text:"Audit the login flow"}]})).turn.id;
+    upstream.notify("turn/started",{threadId,turn:{id:turn1,status:"inProgress",items:[]}});
+    upstream.notify("model/rerouted",{threadId,turnId:turn1,fromModel:"gpt-6-luna",toModel:"gpt-6-astra",reason:"highRiskCyberActivity"});
+    upstream.notify("thread/tokenUsage/updated",{threadId,turnId:turn1,tokenUsage:update(r1,r1)});
+    upstream.notify("thread/tokenUsage/updated",{threadId,turnId:turn1,tokenUsage:update(add(r1,r2),r2)});
+    upstream.notify("turn/completed",{threadId,turn:{id:turn1,status:"completed",items:[]}});await window("config/read",{});
+    assert.equal((await record(turn1))?.model,"gpt-6-astra","the rerouted turn is counted under the model that ran it");
+    assert.deepEqual((await record(turn1))?.usage,add(r1,r2));
+    // Codex says nothing of a reroute for the next turn: it ran on the model it asked for.
+    const turn2=(await window("turn/start",{threadId,model:"gpt-6-luna",input:[{type:"text",text:"Now the tests"}]})).turn.id;
+    upstream.notify("turn/started",{threadId,turn:{id:turn2,status:"inProgress",items:[]}});
+    upstream.notify("thread/tokenUsage/updated",{threadId,turnId:turn2,tokenUsage:update(add(r1,r2,r3),r3)});
+    upstream.notify("turn/completed",{threadId,turn:{id:turn2,status:"completed",items:[]}});await window("config/read",{});
+    assert.equal((await record(turn2))?.model,"gpt-6-luna");
+    const usage=await fetch(gui.url+"/api/usage?days=1").then(response=>response.json());
+    assert.deepEqual(Object.keys(usage.models).sort(),["gpt-6-astra","gpt-6-luna"],"the Usage page groups each turn under its own model");
+  }finally{
+    try{socket?.close()}catch{}await gui.close();await upstream.close();await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250});
+  }
+});

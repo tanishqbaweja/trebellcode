@@ -689,6 +689,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // Settings' Antigravity sign-in that runs, whichever window asked: one at a time (/api/agent-runtime-auth).
   let antigravitySignIn=null;
   const codexThreadModels=new Map();
+  // The model Codex ran a turn on when it rerouted the turn to another model than the one asked for (model/rerouted), by thread and
+  // turn: the turn's usage is filed under the model that ran it, which the Usage page counts and prices it by. The 500 newest are kept.
+  const codexReroutedTurns=new Map(),codexTurnKey=(threadId,turnId)=>String(threadId)+"\0"+String(turnId);
   // As state: one sqlite connection for the agent threads, closed in close(). The server is the only writer of them.
   const agentThreads=new AgentThreadStore(env,{keepConnection:true});
   agentThreads.reconcileRestart({continueAfterRestart:Boolean(state.settings().continueThreadsAfterRestart)});
@@ -3990,6 +3993,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(message.result.thread.status?.type!=="active")noteCodexTurnEnded(answeredThreadId);else noteCodexTurnResumed(answeredThreadId,message.result.thread);
       }
       if(message?.method==="thread/status/changed"&&params.threadId&&params.status&&params.status.type!=="active")noteCodexTurnEnded(params.threadId);
+      if(message?.method==="model/rerouted"&&params.threadId&&params.turnId&&params.toModel){
+        const key=codexTurnKey(params.threadId,params.turnId);codexReroutedTurns.delete(key);codexReroutedTurns.set(key,String(params.toModel));
+        while(codexReroutedTurns.size>500)codexReroutedTurns.delete(codexReroutedTurns.keys().next().value);
+      }
       // A turn's record holds every model request it made so far. Codex's token usage carries no cost (total, last and the context
       // window only), so the record has none, and the Usage page prices the tokens of a model whose price is set.
       if(message?.method==="thread/tokenUsage/updated"&&params.threadId&&params.turnId){
@@ -3997,7 +4004,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(codexUnnamedTurns.delete(String(params.threadId))&&!codexRunningTurns.get(String(params.threadId))?.has(String(params.turnId)))noteCodexTurnStarted(params.threadId,params.turnId);
         const usage=codexTurnUsage.update({threadId:params.threadId,turnId:params.turnId,tokenUsage:params.tokenUsage,running:Boolean(codexRunningTurns.get(String(params.threadId))?.has(String(params.turnId)))});
         const meta=usage?state.threadMeta(params.threadId):null;
-        if(usage)state.recordUsage({runtime:"codex",provider:codexRuntimeProvider(params.threadId),model:codexThreadModels.get(params.threadId)||null,environmentId:meta?.environmentId??state.settings().activeEnvironmentId??null,threadId:params.threadId,turnId:params.turnId,usage,cost:null,at:Date.now()});
+        if(usage)state.recordUsage({runtime:"codex",provider:codexRuntimeProvider(params.threadId),model:codexReroutedTurns.get(codexTurnKey(params.threadId,params.turnId))||codexThreadModels.get(params.threadId)||null,environmentId:meta?.environmentId??state.settings().activeEnvironmentId??null,threadId:params.threadId,turnId:params.turnId,usage,cost:null,at:Date.now()});
       }
     },
   });
