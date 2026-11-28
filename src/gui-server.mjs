@@ -1241,16 +1241,30 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // A thread's app-server the relay found hung (its connection never opened, or it never answered its initialize, in time: codex-relay
   // retireTarget) leaves the pool and stops. It stayed there while its process lived and answered /readyz, so every request for its
   // threads went to it and failed until Trebell restarted; the next one starts a fresh app-server. The catalog's has its own restart.
-  // One that still runs a turn of one of its threads (a task delegated from the thread, a subagent) is spared as a release spares it
-  // (codexHeldReleases): stopping it ended those turns, and it stops once the last of them has ended. Answers whether it stopped it.
-  function retireCodexAppServer({key,url}){
+  // One that runs another thread's turn that Codex is seen going on with (a task delegated from the thread, a subagent: Codex sent
+  // something of it since the request began to wait, codexThreadsHeard) is spared as a release spares it (codexHeldReleases): stopping
+  // it ended that turn, and it stops once the last such turn has ended. The turn of the thread whose request found it hung spares
+  // nothing, nor does a turn Codex sends nothing of: sparing it for any turn that read running kept a thread's own app-server that hung
+  // mid-turn for that very turn, so each request of the thread, its Stop among them, waited and failed until Trebell restarted.
+  // threadId: the thread of the request whose connection found it hung; since: when that connection began to wait. Answers whether it
+  // stopped it.
+  function retireCodexAppServer({key,url,threadId=null,since=Date.now()}){
     const server=codexAppServers.get(key);if(!server||server.targetUrl!==url||server===appServer)return true;
-    const sharing=[...codexThreadServerKeys].filter(([,threadKey])=>threadKey===key).map(([threadId])=>threadId);
-    if(sharing.some(threadId=>codexRunningTurns.has(threadId))){codexHeldReleases.add(key);return false}
+    const sharing=[...codexThreadServerKeys].filter(([,threadKey])=>threadKey===key).map(([id])=>id),asking=String(threadId||"");
+    const goesOn=id=>{const heard=codexThreadsHeard.get(id);return id!==asking&&codexRunningTurns.has(id)&&heard?.key===key&&heard.at>=since};
+    if(sharing.some(goesOn)){codexHeldReleases.add(key);return false}
     codexAppServers.delete(key);codexHeldReleases.delete(key);
-    for(const threadId of sharing){codexThreadServerKeys.delete(threadId);codexSessionApprovals.end(threadId);noteCodexTurnEnded(threadId)}
+    for(const id of sharing){codexThreadServerKeys.delete(id);codexSessionApprovals.end(id);noteCodexTurnEnded(id)}
     void stopAppServer(server).catch(()=>{});
     return true;
+  }
+  // When Codex last sent something about each thread (a notification or a request naming it), and from which app-server: a hung
+  // app-server is spared only for another thread's turn Codex is seen going on with (retireCodexAppServer). The oldest go past 500.
+  const codexThreadsHeard=new Map();
+  function noteCodexThreadHeard(threadId,key){
+    const id=String(threadId||"");if(!id||!key)return;
+    codexThreadsHeard.delete(id);codexThreadsHeard.set(id,{key,at:Date.now()});
+    while(codexThreadsHeard.size>500)codexThreadsHeard.delete(codexThreadsHeard.keys().next().value);
   }
   async function releaseCodexThreadServer(threadId){
     const id=String(threadId||"").trim();if(!id)return;
@@ -3923,6 +3937,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     onServerMessage:(message,route)=>{
       const params=message?.params||{};
       noteCodexTurnWaits(message,route?.targetKey);
+      if(message?.method)noteCodexThreadHeard(approvalThreadId(params),route?.targetKey);
       recordCodexBudgetEvidence(state,message);
       recordCodexRecoveryItemEvidence(state,message);
       noteCodexFileChanges(message);

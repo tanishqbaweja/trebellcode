@@ -4,7 +4,7 @@ import { WebSocket, WebSocketServer } from "ws";
 // How long a routed app-server (a thread's) has to open its connection and to answer its initialize.
 const ROUTED_WAIT_MS=12_000;
 export const UNANSWERED_APP_SERVER=`The Codex app-server for this thread did not answer within ${ROUTED_WAIT_MS/1000} seconds, so Trebell stopped it. Try again: Trebell starts a new one.`;
-// The same, for one the server leaves running while a turn runs on it (retireTarget answers false).
+// The same, for one the server leaves running while another thread's turn goes on there (retireTarget answers false).
 export const UNANSWERED_BUSY_APP_SERVER=`The Codex app-server for this thread did not answer within ${ROUTED_WAIT_MS/1000} seconds. A turn still runs on it, so Trebell stops it once that turn has ended. Try again then.`;
 // The error of a routed app-server that did not answer in time (unanswered), which alone retires it.
 const unansweredError=()=>Object.assign(new Error(UNANSWERED_APP_SERVER),{unanswered:true});
@@ -54,9 +54,10 @@ export function attachCodexRelay(httpServer, {
   // (url, {key, url}) => the token the app-server at that address takes (codex --ws-auth), sent as Authorization: Bearer <token> when
   // the relay connects to it, or null for one that takes none. The route names the pool entry the connection is for (its key).
   upstreamToken = () => null,
-  // ({key, url}) => whether it stopped it: a routed app-server (a thread's) whose connection never opened, or that never answered its
-  // initialize, in time is hung. The relay drops its connection, and the server stops using it, so the next request starts a fresh
-  // one, unless a turn still runs on it (false): then it stops once that turn has ended.
+  // ({key, url, threadId, since}) => whether it stopped it: a routed app-server (a thread's) whose connection never opened, or that never
+  // answered its initialize, in time is hung. The relay drops its connection, and the server stops using it, so the next request starts
+  // a fresh one, unless another thread's turn that is seen to go on runs there (false): then it stops once that turn has ended. threadId
+  // is the thread of the request the connection was opened for, and since is when it began to wait.
   retireTarget = () => true,
   path = "/api/codex/ws",
   enabled = () => true,
@@ -115,10 +116,12 @@ export function attachCodexRelay(httpServer, {
         const resolved=typeof targetUrl==="function"?await targetUrl(message,context):targetUrl;
         return {key:"default",url:resolved};
       };
+      // A routed target names the thread of the message it is for (threadId), which a connection opened for it tells retireTarget.
       const routeFor=async(message=null)=>{
         const routed=resolveTarget?await resolveTarget(message,{request,url:new URL(request.url||"/","http://127.0.0.1"),primaryKey:context.primaryKey}):null;
-        if(typeof routed==="string")return {key:routed,url:routed};
-        if(routed?.url)return {key:String(routed.key||routed.url),url:String(routed.url)};
+        const threadId=String(message?.params?.threadId||message?.params?._trebellThreadId||"")||null;
+        if(typeof routed==="string")return {key:routed,url:routed,threadId};
+        if(routed?.url)return {key:String(routed.key||routed.url),url:String(routed.url),threadId};
         return baseTarget(message);
       };
       const closeClient=(code=1000,reason="")=>{
@@ -146,13 +149,14 @@ export function attachCodexRelay(httpServer, {
       // A routed connection that failed to open or to initialize goes (dropped: its close is no death of the app-server), and the next
       // request opens a fresh one: kept, uninitialized, its thread failed at every request until Trebell restarted. Only an app-server
       // that never answered (the open or the initialize timed out: unanswered) is hung, and the server retires it (retireTarget), so the
-      // next request for its thread starts a fresh one, unless a turn still runs on it. A failed open or an initialize answered with an
-      // error retired it too, and ended the turns other threads ran there. Answers the error for the requests waiting on the connection.
+      // next request for its thread starts a fresh one, unless another thread's turn goes on there. A failed open or an initialize answered
+      // with an error retired it too, and ended the turns other threads ran there. Answers the error for the requests waiting on the
+      // connection.
       const drop=(record,error)=>{
         if(context.upstreams.get(record.key)===record)context.upstreams.delete(record.key);
         record.dropped=true;let said=error;
         if(error?.unanswered){
-          let stopped=true;try{stopped=retireTarget({key:record.key,url:record.url})!==false}catch(failure){log("Codex retire hook failed: "+failure.message)}
+          let stopped=true;try{stopped=retireTarget({key:record.key,url:record.url,threadId:record.threadId,since:record.since})!==false}catch(failure){log("Codex retire hook failed: "+failure.message)}
           log(`Codex app-server ${record.key} did not answer; ${stopped?"Trebell stopped it":"a turn still runs on it"}`);
           if(!stopped)said=Object.assign(new Error(UNANSWERED_BUSY_APP_SERVER),{unanswered:true});
         }
@@ -172,7 +176,7 @@ export function attachCodexRelay(httpServer, {
         if(record){await record.usable;return record}
         const token=upstreamToken(route.url,route);
         const upstream=new WebSocket(route.url,{headers:{"User-Agent":TREBELL_USER_AGENT,"x-trebell-client":TREBELL_USER_AGENT,...(token?{Authorization:`Bearer ${token}`}:{})}});
-        record={key:route.key,url:route.url,socket:upstream,internalPending:new Map(),forwardedRequests:new Map(),autoHandledRequests:new Set(),initialized:false,ready:null};
+        record={key:route.key,url:route.url,threadId:route.threadId||null,since:Date.now(),socket:upstream,internalPending:new Map(),forwardedRequests:new Map(),autoHandledRequests:new Set(),initialized:false,ready:null};
         context.upstreams.set(route.key,record);
         record.ready=new Promise((resolve,reject)=>{
           const timer=setTimeout(()=>reject(unansweredError()),ROUTED_WAIT_MS);

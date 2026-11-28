@@ -1377,17 +1377,21 @@ test("a thread's own Codex app-server whose connection is refused is not stopped
   }
 });
 
-// The helper stand-in above, whose initialize goes unanswered while the file "silent" exists beside its record, as the silent one's.
+// The helper stand-in above, whose initialize goes unanswered while the file "silent" exists beside its record, as the silent one's, and
+// whose helper's turn is at work until it is interrupted: its reply streams to the window that started it.
 const FAKE_CODEX_HELPER_SILENT_APP_SERVER=FAKE_CODEX_HELPER_APP_SERVER
   .replace('import { appendFileSync } from "node:fs";',String.raw`import { appendFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";`)
   .replace("const message=JSON.parse(String(raw));if(message.id==null||!message.method)return;",String.raw`const message=JSON.parse(String(raw));if(message.id==null||!message.method)return;
   if(message.method==="initialize"){if(existsSync(join(dirname(record),"silent")))return;ws.initialized=true}
-  else if(!ws.initialized){ws.send(JSON.stringify({id:message.id,error:{code:-32002,message:"Not initialized"}}));return}`);
+  else if(!ws.initialized){ws.send(JSON.stringify({id:message.id,error:{code:-32002,message:"Not initialized"}}));return}`)
+  .replace('if(message.method==="turn/interrupt"&&String(threadId).startsWith("helper-")&&loaded.has(threadId)){','$&clearInterval(globalThis.helperAtWork);')
+  .replace('ws.send(JSON.stringify({method:"turn/started",params:{threadId:helper,turn:{id:"helper-turn",status:"inProgress",items:[]}}}));',String.raw`$&
+    globalThis.helperAtWork=setInterval(()=>ws.send(JSON.stringify({method:"item/agentMessage/delta",params:{threadId:helper,turnId:"helper-turn",itemId:"helper-reply",delta:"."}})),200);`);
 
 // A thread's app-server that did not answer a new connection's initialize in time was stopped, whatever ran there: a helper thread's
-// turn on it (a task delegated from the thread, a subagent) ended with it. It is spared while a turn runs on it, as a release spares it,
-// the request is told so, and it stops once that turn has ended.
+// turn on it (a task delegated from the thread, a subagent) ended with it. It is spared while another thread's turn that Codex is seen
+// going on with runs on it, as a release spares it, the request is told so, and it stops once that turn has ended.
 test("a thread's own Codex app-server that does not answer a new connection while a helper's turn runs there is left to that turn",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
   const {home,env,starts}=await fakeCodexHome("trebell-codex-thread-busy-",{script:FAKE_CODEX_HELPER_SILENT_APP_SERVER});
   const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
@@ -1399,10 +1403,10 @@ test("a thread's own Codex app-server that does not answer a new connection whil
     assert.ok(!(await first.ask("thread/resume",{threadId:"thread-lead"})).error);
     assert.ok(!(await first.ask("turn/start",{threadId:"thread-lead",input:[{type:"text",text:"Start a helper"}]})).error);
     const [,shared]=await starts();assert.ok(shared,"the thread runs on an app-server of its own");
-    // Another window opens the helper thread, and the app-server does not answer its connection.
+    // Another window opens the thread while the helper's turn goes on, and the app-server does not answer its connection.
     const second=await codexSocket(gui);sockets.push(second);await second.connect();
     await writeFile(join(home,"silent"),"1");
-    const refused=await second.ask("thread/resume",{threadId:"helper-thread-lead"});
+    const refused=await second.ask("thread/resume",{threadId:"thread-lead"});
     assert.match(String(refused.error?.message),/^The Codex app-server for this thread did not answer within 12 seconds\. A turn still runs on it, so Trebell stops it once that turn has ended\./,"the request is told why: "+JSON.stringify(refused));
     await new Promise(resolve=>setTimeout(resolve,1000));
     assert.equal(alive(shared.pid),true,"the app-server stays while the helper's turn runs on it");
@@ -1412,6 +1416,91 @@ test("a thread's own Codex app-server that does not answer a new connection whil
     assert.ok(!stopped.error,"the helper's turn is still there to stop: "+JSON.stringify(stopped.error));
     assert.ok(await waitFor(()=>!alive(shared.pid),UNDER_LOAD_MS),"the app-server stops once the helper's turn has ended");
     assert.equal((await starts()).length,2,"the catalog's and the thread's, started once");
+  }finally{
+    for(const socket of sockets)try{socket.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
+// A stand-in above as an app-server that hangs: once the file "hung" beside its record names its pid, it answers nothing more, a new
+// connection's initialize included.
+const hangingCodex=script=>script
+  .replace('import { appendFileSync } from "node:fs";',String.raw`import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";`)
+  .replace("const message=JSON.parse(String(raw));if(message.id==null||!message.method)return;",String.raw`$&
+  const hung=join(dirname(record),"hung");if(existsSync(hung)&&readFileSync(hung,"utf8").trim()===String(process.pid))return;`);
+// The first stand-in, as one that hangs and as Codex is about a Stop: it answers a Stop once the turn it names has stopped, so a Stop
+// of a turn the process does not run goes unanswered.
+const FAKE_CODEX_HANGING_APP_SERVER=hangingCodex(FAKE_CODEX_WS_APP_SERVER)
+  .replace('message:"thread not found: "+threadId}}));return}',String.raw`$&
+  if(message.method==="turn/interrupt"&&message.params?.turnId!=="turn-"+process.pid)return;`);
+
+// A thread's own app-server that hung mid-turn was spared for that very turn: after a reload, or another window opening the thread, each
+// of the thread's requests waited 12 seconds and failed with "A turn still runs on it", the hung process was never stopped, and Stop
+// failed the same way, so Force stop was never offered: the thread was stuck until Trebell restarted. The thread's own turn spares
+// nothing: the hung app-server stops, the thread's next request reaches a fresh one, and a Stop goes to Codex, which leaves a Stop of
+// a turn it no longer runs unanswered, so Force stop is offered.
+test("a thread's own Codex app-server that hangs mid-turn is stopped after a reload, the thread's next request reaches a fresh one, and Stop offers Force stop",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env,starts}=await fakeCodexHome("trebell-codex-thread-hung-",{script:FAKE_CODEX_HANGING_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null;const sockets=[];
+  const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env,stopConfirmMs:700});
+    const first=await codexSocket(gui);sockets.push(first);await first.connect();
+    assert.ok(!(await first.ask("thread/resume",{threadId:"thread-hung"})).error);
+    const turn=(await first.ask("turn/start",{threadId:"thread-hung",input:[{type:"text",text:"one"}]})).result.turn;
+    const [,threadServer]=await starts();assert.ok(threadServer,"the thread runs on an app-server of its own");
+    // The window reloads: the new window connects and the old one goes, while the thread's app-server hangs with the turn on it.
+    const second=await codexSocket(gui);sockets.push(second);await second.connect();
+    await writeFile(join(home,"hung"),String(threadServer.pid));
+    first.ws.terminate();
+    const refused=await second.ask("thread/resume",{threadId:"thread-hung"});
+    assert.match(String(refused.error?.message),/^The Codex app-server for this thread did not answer within 12 seconds, so Trebell stopped it\. Try again/,"the request is told why: "+JSON.stringify(refused));
+    assert.ok(await waitFor(()=>!alive(threadServer.pid),UNDER_LOAD_MS),"the hung app-server is stopped");
+    const resumed=await second.ask("thread/resume",{threadId:"thread-hung"});
+    assert.ok(!resumed.error,"the thread's next request reaches a fresh app-server: "+JSON.stringify(resumed.error));
+    assert.equal((await starts()).length,3,"the catalog's, the hung one and a fresh one");
+    const stopped=await second.ask("turn/interrupt",{threadId:"thread-hung",turnId:turn.id});
+    assert.deepEqual(stopped.result,{unanswered:true},"Stop offers Force stop: "+JSON.stringify(stopped));
+    assert.equal(second.closed(),null,"the window's socket stays open through it");
+  }finally{
+    for(const socket of sockets)try{socket.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
+// The helper stand-in above, as one that hangs.
+const FAKE_CODEX_HELPER_HUNG_APP_SERVER=hangingCodex(FAKE_CODEX_HELPER_APP_SERVER);
+
+// Another thread's turn spares a hung app-server only while Codex is seen going on with it: a helper's turn Codex sends nothing of while
+// the request waits is no sign that the app-server still works, and sparing the app-server for it left the thread stuck for as long as
+// that turn read running, which on a hung app-server is for good. The app-server stops, and the thread's next request reaches a fresh one.
+test("a thread's own Codex app-server that hangs while a helper's turn there is heard no more is stopped, and the thread's next request reaches a fresh one",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env,starts}=await fakeCodexHome("trebell-codex-thread-helper-hung-",{script:FAKE_CODEX_HELPER_HUNG_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null;const sockets=[];
+  const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env});
+    const first=await codexSocket(gui);sockets.push(first);await first.connect();
+    assert.ok(!(await first.ask("thread/resume",{threadId:"thread-lead"})).error);
+    assert.ok(!(await first.ask("turn/start",{threadId:"thread-lead",input:[{type:"text",text:"Start a helper"}]})).error);
+    assert.ok(await waitFor(()=>first.seen.some(message=>message.method==="turn/started"&&message.params?.threadId==="helper-thread-lead"),UNDER_LOAD_MS),"the helper's turn runs");
+    const [,shared]=await starts();assert.ok(shared,"the thread runs on an app-server of its own");
+    // The app-server hangs with the helper's turn on it, and another window opens the thread.
+    await writeFile(join(home,"hung"),String(shared.pid));
+    const second=await codexSocket(gui);sockets.push(second);await second.connect();
+    const refused=await second.ask("thread/resume",{threadId:"thread-lead"});
+    assert.match(String(refused.error?.message),/^The Codex app-server for this thread did not answer within 12 seconds, so Trebell stopped it\. Try again/,"the request is told why: "+JSON.stringify(refused));
+    assert.ok(await waitFor(()=>!alive(shared.pid),UNDER_LOAD_MS),"the hung app-server is stopped");
+    const resumed=await second.ask("thread/resume",{threadId:"thread-lead"});
+    assert.ok(!resumed.error,"the thread's next request reaches a fresh app-server: "+JSON.stringify(resumed.error));
+    assert.equal((await starts()).length,3,"the catalog's, the hung one and a fresh one");
   }finally{
     for(const socket of sockets)try{socket.ws.terminate()}catch{}
     AgentRuntimeManager.prototype.probe=originalProbe;
