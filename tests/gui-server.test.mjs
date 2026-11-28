@@ -1047,13 +1047,15 @@ test("a Stop Codex does not answer holds none of the window's next Codex request
 });
 
 // The stand-in above, as a Codex that announces a retry of its request and never goes on: asked to "Retry and stall", it sends its
-// error with willRetry and nothing more, and a Stop ends the turn interrupted.
+// error with willRetry and nothing more, and a Stop ends the turn interrupted. Asked to "Delegate, then retry and stall", it first
+// starts a subagent's call of the turn, which stays open, and then does the same.
 const FAKE_CODEX_STALLING_APP_SERVER=FAKE_CODEX_WS_APP_SERVER
   .replace("if(message.method===\"thread/resume\")loaded.add(threadId);",String.raw`if(message.method==="thread/resume")loaded.add(threadId);
-  if(message.method==="turn/start"&&loaded.has(threadId)&&message.params.input?.[0]?.text==="Retry and stall"){
+  if(message.method==="turn/start"&&loaded.has(threadId)&&["Retry and stall","Delegate, then retry and stall"].includes(message.params.input?.[0]?.text)){
     const turnId="turn-"+process.pid;
     ws.send(JSON.stringify({id:message.id,result:{turn:{id:turnId,status:"inProgress",items:[]}}}));
     ws.send(JSON.stringify({method:"turn/started",params:{threadId,turn:{id:turnId,status:"inProgress",items:[]}}}));
+    if(message.params.input[0].text!=="Retry and stall")ws.send(JSON.stringify({method:"item/started",params:{threadId,turnId,item:{type:"collabAgentToolCall",id:"call-agent",tool:"spawnAgent",status:"inProgress"}}}));
     ws.send(JSON.stringify({method:"error",params:{threadId,turnId,willRetry:true,error:{message:"Reconnecting... 1/5",additionalDetails:"stream disconnected before completion",codexErrorInfo:{responseStreamDisconnected:{httpStatusCode:null}}}}}));
     return;
   }
@@ -1075,6 +1077,32 @@ test("a Codex turn that announces a retry and then hears nothing for the watch's
     assert.ok(Date.now()-started>=800,"not before the watch's limit");
     assert.deepEqual([ended.id,ended.status,ended.error?.message],[turn.id,"failed","Codex said it would send its request again and then sent nothing for 1 minute, so Trebell stopped the turn. Its last retry: stream disconnected before completion"]);
     assert.equal(socket.closed(),null,"Codex ended the turn itself, so its app-server goes on");
+  }finally{
+    try{socket?.ws.terminate()}catch{}
+    AgentRuntimeManager.prototype.probe=originalProbe;
+    if(gui)await gui.close();
+    await rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
+// A call of the turn's that had not completed (Codex's call items, from their start to their end) stood the clock still for as long as
+// it stayed open, with no limit: a retry Codex announced while a subagent's call of the turn ran, and then silence, was never stopped.
+// Only the person's waits stand the clock still.
+test("a Codex turn that announces a retry while its subagent's call is open and then hears nothing is still stopped",{timeout:120_000,skip:/\s/.test(tmpdir())&&"the Codex launcher path is passed through a shell"},async()=>{
+  const {home,env}=await fakeCodexHome("trebell-codex-retry-call-",{script:FAKE_CODEX_STALLING_APP_SERVER});
+  const originalProbe=AgentRuntimeManager.prototype.probe;AgentRuntimeManager.prototype.probe=availableProbe;
+  let gui=null,socket=null;
+  try{
+    gui=await createGuiServer({port:await freePort(),mock:false,env,retryStallMs:800,stopConfirmMs:5000});
+    socket=await codexSocket(gui);await socket.connect();
+    assert.ok(!(await socket.ask("thread/resume",{threadId:"thread-delegates"})).error);
+    const started=Date.now(),turn=(await socket.ask("turn/start",{threadId:"thread-delegates",input:[{type:"text",text:"Delegate, then retry and stall"}]})).result.turn;
+    assert.ok(await waitFor(()=>socket.seen.some(message=>message.method==="item/started"&&message.params?.item?.id==="call-agent"),UNDER_LOAD_MS),"the subagent's call is open");
+    assert.ok(await waitFor(()=>socket.seen.some(message=>message.method==="turn/completed"),UNDER_LOAD_MS),"the turn ends");
+    const ended=socket.seen.find(message=>message.method==="turn/completed").params.turn;
+    assert.ok(Date.now()-started>=800,"not before the watch's limit");
+    assert.equal(socket.seen.some(message=>message.method==="item/completed"&&message.params?.item?.id==="call-agent"),false,"while the call was still open");
+    assert.deepEqual([ended.id,ended.status,ended.error?.message],[turn.id,"failed","Codex said it would send its request again and then sent nothing for 1 minute, so Trebell stopped the turn. Its last retry: stream disconnected before completion"]);
   }finally{
     try{socket?.ws.terminate()}catch{}
     AgentRuntimeManager.prototype.probe=originalProbe;

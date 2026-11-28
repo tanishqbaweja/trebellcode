@@ -127,17 +127,24 @@ test("the watch's clock stands still while the turn waits on the person, and sta
   assert.deepEqual([ended.status,ended.error?.message],["failed",retryStallMessage("Claude Code",NOTICE,700)]);
 });
 
-// A tool call the turn started before the retry that has not ended (a command that prints nothing for a while, a subagent at work) is
-// no stall either: the clock stands still while it runs, and its end is the harness at work.
-test("the watch's clock stands still while a tool call the turn started runs",{timeout:60_000},async t=>{
-  const {rpc,seen,until,threadId}=await claudeRelay(t,async({message,emit})=>{
-    emit({type:"assistant",uuid:"a1",parent_tool_use_id:null,message:{id:"m1",role:"assistant",content:[{type:"tool_use",id:"toolu_1",name:"Bash",input:{command:"npm run build"}}]}});
+// A call of the turn's that had not ended stood the clock still for as long as it stayed open, with no limit: a retry shown while the
+// turn's subagent ran (OpenCode shows a subagent's retry on its parent's turn, whose call to the subagent stays open) and then silence
+// was never stopped. Only the person's waits stand the clock still; work on the call after the retry ends the watch, as any work does.
+test("a turn that shows a retry while its subagent's call is open and then hears nothing is still stopped after the watch's limit",{timeout:60_000},async t=>{
+  const {rpc,seen,until,threadStore,threadId}=await claudeRelay(t,({emit,signal})=>{
+    // The turn hands work to a subagent, whose Task call stays open while it runs, a retry shows, and then nothing more comes.
+    emit({type:"assistant",uuid:"a1",parent_tool_use_id:null,message:{id:"m1",role:"assistant",content:[{type:"tool_use",id:"toolu_task",name:"Task",input:{description:"Survey the parser",prompt:"Read the parser",subagent_type:"general-purpose"}}]}});
     emit(RETRY);
-    await sleep(3*1100);
-    emit({type:"user",uuid:"u1",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_1",content:"built"}]}});
-    emit(claudeResult(message));
+    return new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
   },{retryStallMs:700,stopConfirmMs:600});
-  await rpc("turn/start",{threadId,input:[{type:"text",text:"Build it"}]});
+  const started=Date.now();
+  const {turn}=await rpc("turn/start",{threadId,input:[{type:"text",text:"Survey the parser with a subagent"}]});
+  const call=await until(()=>seen.find(message=>message.method==="item/started"&&message.params.item?.id==="toolu_task"));
+  assert.equal(call.params.item.status,"inProgress","the subagent's call is open");
+  await until(()=>seen.find(message=>message.method==="error"&&message.params.willRetry===true));
   const ended=(await until(()=>seen.find(message=>message.method==="turn/completed"))).params.turn;
-  assert.deepEqual([ended.status,ended.error],["completed",null],"the turn ran past the limit while its command ran");
+  assert.ok(Date.now()-started>=1100,"not before the limit past the retry's own wait");
+  const why=retryStallMessage("Claude Code",NOTICE,700);
+  assert.deepEqual([ended.id,ended.status,ended.error?.message],[turn.id,"failed",why]);
+  assert.deepEqual([threadStore.get(threadId).turns.at(-1).status,threadStore.get(threadId).turns.at(-1).error?.message],["failed",why]);
 });

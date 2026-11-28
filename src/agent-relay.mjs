@@ -96,6 +96,8 @@ function textOfInput(input=[]){return input.filter(item=>item?.type==="text").ma
 const FILE_INPUTS=new Set(["localImage","localAudio","mention"]);
 // The updates of a harness at work on a turn (its reply, its thinking, its tool calls, its plan), unlike those about its session.
 const TURN_WORK_UPDATES=new Set(["agent_message_chunk","agent_thought_chunk","tool_call","tool_call_update","plan"]);
+// The requests that wait on the person (an approval card, a question, a form), unlike an app tool call the window runs for the harness.
+const PERSON_REQUESTS=new Set(["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request"]);
 function fileInputs(input=[]){return (Array.isArray(input)?input:[]).filter(item=>FILE_INPUTS.has(item?.type)&&item.path).map(item=>({type:item.type,...(item.name?{name:String(item.name)}:{}),path:String(item.path)}))}
 // A new thread is listed by its first message until it is renamed (the message's text, else its first image), as Codex lists
 // its own threads.
@@ -926,9 +928,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The approvals, questions, forms and app tool calls a harness asked of the person, until they are answered. They wait here, not with
   // the socket that showed them: a window that reloads or loses its socket leaves them waiting, and they are asked again, under the same
   // id, of another window still open or of the next one to connect (a pending approval stays with its thread for the next window). An
-  // app tool call waits that way only until a window has been given it (see the socket's close). Each one that goes (answered,
-  // withdrawn or ended with its turn) ends a wait of its thread's turn, which starts the retry watch's clock again (waitEnded).
-  const pendingServer=new (class extends Map{delete(key){const pending=super.get(key),had=super.delete(key);if(had&&pending?.threadId)waitEnded(pending.threadId);return had}})();let nextServerId=1;
+  // app tool call waits that way only until a window has been given it (see the socket's close). Each wait of a turn on the person
+  // (personWait) that goes (answered, withdrawn or ended with its turn) starts the retry watch's clock again (waitEnded).
+  const pendingServer=new (class extends Map{delete(key){const pending=super.get(key),had=super.delete(key);if(had&&personWait(pending))waitEnded(pending.threadId);return had}})();let nextServerId=1;
   const isOpen=context=>Boolean(context)&&context.ws.readyState===context.ws.OPEN;
   const openContext=preferred=>isOpen(preferred)?preferred:[...socketContexts].reverse().find(isOpen)||null;
   function askAgain(context){
@@ -1789,16 +1791,19 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // within stopConfirmMs then ends here (forceEndTurn). The harness's first sign of work after the retry (TURN_WORK_UPDATES, or a
   // request of the person) says the request got through and ends the watch: the watch stayed on for the rest of the turn, and stopped a
   // turn that went on to wait for the person's approval past the limit. While the turn waits on the person (an approval, a question or
-  // a form) or on a tool call it started before the retry, the clock stands still, and it starts again once the person's wait ends (a
-  // call's end is work). Each new retry starts the watch again, and the turn's end ends it. Trebell Native's waits for the network and
-  // its provider are its own and have no end by design: they are no harness retry.
+  // a form: turnWaits), the clock stands still, and it starts again once that wait ends. A call of the turn's that is still open does
+  // not hold it: the clock stood still for as long as any call was open, with no limit, so a turn that showed a retry while its
+  // subagent's call ran (OpenCode shows a subagent's retry on its parent's turn, whose call stays open) and then heard nothing was never
+  // stopped. Work on the call ends the watch, as the first work after a retry does. Each new retry starts the watch again, and the
+  // turn's end ends it. Trebell Native's waits for the network and its provider are its own and have no end by design: they are no
+  // harness retry.
   const retryWatches=new Map(),stalledTurns=new Map();
   function watchRetry(threadId,turnId,retry,delayMs=0){
     const id=String(threadId);clearRetryWatch(id);
     const watch={turnId,retry,limit:retryStallMs+Math.max(0,Number(delayMs)||0),heardAt:Date.now(),timer:null};
     const check=()=>{
       if(retryWatches.get(id)!==watch)return;
-      if(turnWaits(id,watch.turnId))watch.heardAt=Date.now();
+      if(turnWaits(id))watch.heardAt=Date.now();
       const quiet=Date.now()-watch.heardAt;
       if(quiet<watch.limit){watch.timer=setTimeout(check,watch.limit-quiet);watch.timer.unref?.();return}
       retryWatches.delete(id);void stopStalledRetry(id,watch).catch(error=>log(error?.stack||String(error)));
@@ -1810,9 +1815,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function heardFrom(threadId){clearRetryWatch(threadId)}
   // A wait of the thread's turn on the person that ended: the watch's clock starts again from here.
   function waitEnded(threadId){const watch=retryWatches.get(String(threadId));if(watch)watch.heardAt=Date.now()}
-  // Whether the thread's turn waits: on the person (an approval, a question or a form: waitsOn) or on a tool call of the turn that has not
-  // ended (toolWrites holds each from its start to its end).
-  function turnWaits(threadId,turnId){return waitsOn(threadId)||[...(toolWrites.get(threadId)?.values()||[])].some(call=>call.turnId===turnId)}
+  // Whether the thread's turn waits on the person: an approval, a question or a form of the thread's not answered yet (personWait).
+  function turnWaits(threadId){const id=String(threadId||"");return [...pendingServer.values()].some(pending=>pending.threadId===id&&personWait(pending))}
+  // A request of a thread's that waits on the person (PERSON_REQUESTS), unlike an app tool call the window runs, which is a call.
+  function personWait(pending){return Boolean(pending?.threadId)&&PERSON_REQUESTS.has(pending.method)}
   async function stopStalledRetry(threadId,watch){
     const running=lastTurnOf(threadId);if(running?.id!==watch.turnId||running.status!=="inProgress")return;
     const message=retryStallMessage(runtimeHarnessLabel(peekThread(threadId)?.runtime),watch.retry,retryStallMs);
