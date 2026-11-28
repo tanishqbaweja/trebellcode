@@ -1285,6 +1285,8 @@ export default function App(){
   const [messages,setMessages]=useState([]); const [events,setEvents]=useState([]);
   // An error row in the turn activity (kind error, status done), its id made unique by the time.
   const errorRow=(id,title,raw={})=>setEvents(prev=>[...prev,{id:id+"-"+Date.now(),kind:"error",title,status:"done",raw}]);
+  // The one row of its kind (id) saying why a send did not start: a second refusal of that kind replaces the first.
+  const refusalRow=(id,title,raw={})=>setEvents(prev=>[...prev.filter(item=>item.id!==id),{id,kind:"error",title,status:"done",raw}]);
   // The anchor row of an older page landing now: its virtual chunk mounts with the page, so the anchor is placed exactly.
   const [historyAnchorItemId,setHistoryAnchorItemId]=useState(null);
   const assistantTextRef=useRef("");const commandOutputRef=useRef(new Map());const mcpProgressRef=useRef(new Map());const activityTimelineRef=useRef(null);
@@ -4556,12 +4558,12 @@ export default function App(){
     const keepDraft=()=>restoreSentDraft({text:visiblePrompt});
     if(text.startsWith("/")){const special=await handleSpecial(text,keepDraft);if(special)return}
     // Nothing new is sent while a harness switch is pending: the server may already run the new harness behind the current transport.
-    if(runtimeSwitchRef.current){keepDraft();const label=agentRuntimeName(runtimeSwitchRef.current.to);setEvents(prev=>[...prev.filter(item=>item.id!=="runtime-switching"),{id:"runtime-switching",kind:"error",title:`Trebell is switching to ${label}. Your draft was kept; send it again once ${label} is ready.`,status:"done",raw:{}}]);return}
+    if(runtimeSwitchRef.current){keepDraft();const label=agentRuntimeName(runtimeSwitchRef.current.to);refusalRow("runtime-switching",`Trebell is switching to ${label}. Your draft was kept; send it again once ${label} is ready.`);return}
     // Never route a prompt elsewhere while the harness transport is down: keep the draft until it reconnects.
-    if(!bootstrap.mock&&(!rpc||rpcStatus!=="connected")){keepDraft();setEvents(prev=>[...prev.filter(item=>item.id!=="transport-reconnecting"),{id:"transport-reconnecting",kind:"error",title:`${agentRuntimeLabel} is ${transportConnectedRef.current?"reconnecting":"not connected yet"}. Your draft was kept; send it again once ${agentRuntimeLabel} is connected.`,status:"done",raw:{}}]);return}
+    if(!bootstrap.mock&&(!rpc||rpcStatus!=="connected")){keepDraft();refusalRow("transport-reconnecting",`${agentRuntimeLabel} is ${transportConnectedRef.current?"reconnecting":"not connected yet"}. Your draft was kept; send it again once ${agentRuntimeLabel} is connected.`);return}
     // A started thread continues only on the harness that owns it.
     const threadOwner=threadOwnerElsewhere(activeThreadRef.current,threadMeta[activeThreadRef.current?.id],agentRuntime);
-    if(threadOwner){keepDraft();const label=agentRuntimeName(threadOwner);setEvents(prev=>[...prev.filter(item=>item.id!=="thread-owned-elsewhere"),{id:"thread-owned-elsewhere",kind:"error",title:`This chat belongs to ${label}. Your draft was kept; open the chat from the sidebar to continue it in ${label}.`,status:"done",raw:{}}]);return}
+    if(threadOwner){keepDraft();const label=agentRuntimeName(threadOwner);refusalRow("thread-owned-elsewhere",`This chat belongs to ${label}. Your draft was kept; open the chat from the sidebar to continue it in ${label}.`);return}
     if(runtimeCapabilities.videoAttachments===false&&attachments.some(isVideoAttachment)){keepDraft();errorRow("video-unsupported",agentRuntimeLabel+" does not accept video attachments");return}
     // A follow-up's edit, a follow-up queued or one steered that does not go comes back before what was typed on meanwhile, with its
     // files and context (restoreSentDraft).
@@ -4602,7 +4604,7 @@ export default function App(){
       // A catalog that lists models, none of them chosen (Native on a provider that names no default), asks for one (askForModel).
       if(modelsRef.current.length&&!modelsLoadingRef.current&&initialLoaded){askForModel();return}
       const reason=modelsLoadingRef.current||!initialLoaded?`${agentRuntimeLabel} models are still loading`:modelError?`${agentRuntimeLabel} has no usable model: ${modelError}`:`No ${agentRuntimeLabel} model is available`;
-      setEvents(prev=>[...prev.filter(item=>item.id!=="model-unavailable"),{id:"model-unavailable",kind:"error",title:reason+". Your draft was kept; send it again once a model is selected.",status:"done",raw:{model:model||null}}]);return;
+      refusalRow("model-unavailable",reason+". Your draft was kept; send it again once a model is selected.",{model:model||null});return;
     }
     try{await waitForActiveClone()}catch(error){keepDraft();errorRow("clone-wait",error.message);return}
     const fanned=await sendModelFanout(text);if(fanned){if(fanned==="kept")keepDraft();return}
