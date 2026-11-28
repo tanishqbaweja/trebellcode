@@ -475,3 +475,29 @@ test("a Codex goal Codex ends itself tells the desktop with the goal's line, and
     await shoot(page,"goal-ended-told",()=>expect(status).toHaveText("budget limited"));
   }finally{await harness.close()}
 });
+
+// Full access asks the person nothing, but Codex's policy "never" also had Codex refuse, unseen, the prompts an app or Codex's browser
+// puts to the person. Codex now gets the policy that lets those through: an app's tool call that wants approval runs, as Full access
+// allows any action, and the browser's access prompt is the person's to answer on its card.
+test("in Full access an app's tool call runs without a card, and the browser's access prompt shows its card",async({page})=>{
+  test.setTimeout(90_000);
+  const harness=await startHarness(page,"Release browser check");const {codex,thread}=harness;
+  try{
+    const composer=page.getByTestId("composer"),prompt=page.getByTestId("mcp-elicitation");
+    await page.locator("select.permission-picker").filter({has:page.locator('option[value="full"]')}).selectOption("full");
+    await composer.click();await page.keyboard.type("Open the release page and check the changelog.",{delay:8});await page.keyboard.press("Enter");
+    await expect.poll(()=>codex.turns.length).toBe(1);
+    expect(codex.sent("turn/start")[0].approvalPolicy).toEqual({granular:{sandbox_approval:false,rules:false,request_permissions:false,skill_approval:false,mcp_elicitations:true}});
+    const turnId=codex.turns[0].id;
+    const call=codex.ask("mcpServer/elicitation/request",{threadId:thread.id,turnId,serverName:"codex_apps",mode:"form",message:"Allow Linear to create an issue?",requestedSchema:{type:"object",properties:{}},_meta:{codex_approval_kind:"mcp_tool_call",connector_name:"Linear",tool_name:"create_issue",tool_title:"Create issue"}});
+    await expect.poll(()=>call.answers()).toEqual([{action:"accept",content:null,_meta:null}]);
+    await expect(prompt).toHaveCount(0);
+    const access=codex.ask("mcpServer/elicitation/request",{threadId:thread.id,turnId,serverName:"browser",mode:"form",message:"Allow Codex to use example.com?",requestedSchema:{type:"object",properties:{approval:{type:"string",enum:["once","always"]}},required:["approval"]}});
+    await expect(prompt).toHaveCount(1);await expect(prompt).toContainText("Allow Codex to use example.com?");
+    // The card is a modal, over the header's theme toggle: one screenshot, in the mode the app is in.
+    await page.screenshot({animations:"disabled",path:`${auditDir}codex-approvals-goals-full-access-browser-prompt-dark-1280x800.png`});
+    await prompt.locator("select").selectOption("once");await prompt.getByRole("button",{name:"Submit",exact:true}).click();
+    await expect.poll(()=>access.answers()).toEqual([{action:"accept",content:{approval:"once"},_meta:null}]);
+    await expect(prompt).toHaveCount(0);
+  }finally{await harness.close()}
+});

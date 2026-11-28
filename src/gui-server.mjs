@@ -81,7 +81,7 @@ import { normalizeBrowserVerificationReceipt } from "./browser-verification-evid
 import { delegationContextValue, delegationGoalPatch, delegationPolicies } from "./delegation-state.mjs";
 import { executeDelegation } from "./delegation-executor.mjs";
 import { cleanupDelegationWorktree, createDelegationWorktree } from "./delegation-worktree.mjs";
-import { codexFileChanges, resolveCodexApprovalByPolicy, workspaceFilePath } from "./codex-policy-adapter.mjs";
+import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, isCodexToolCallApproval, resolveCodexApprovalByPolicy, withCodexFullAccessPolicy, workspaceFilePath } from "./codex-policy-adapter.mjs";
 import { allowsSession, approvalThreadId, createCodexSessionApprovals, sessionApprovalKind, sessionApprovalResult } from "./codex-session-approvals.mjs";
 import { CODEX_GOAL_CONTINUATION_GRACE_MS, createCodexGoalContinuations } from "./codex-goal-continuation.mjs";
 import { codexMessageAsTyped } from "./codex-goal-start.mjs";
@@ -1778,9 +1778,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       },
     });
   }
+  // The access level a Codex request names, also as it goes to Codex: Full access's granular policy reads as its "never".
   function codexPermissionProfilePatch(params={}){
     const hasPolicy=Object.prototype.hasOwnProperty.call(params,"permissionProfile")||Object.prototype.hasOwnProperty.call(params,"approvalPolicy")||Object.prototype.hasOwnProperty.call(params,"sandbox")||Object.prototype.hasOwnProperty.call(params,"sandboxPolicy");
-    return hasPolicy?{permissionProfile:agentPermissionModeFromStart(params)}:{};
+    return hasPolicy?{permissionProfile:agentPermissionModeFromStart({...params,approvalPolicy:codexApprovalPolicyName(params.approvalPolicy)})}:{};
   }
   function withCodexRepositoryTools(message){
     if(message?.method!=="thread/start")return message;
@@ -1868,7 +1869,17 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return {handled:true,result:resolved.result};
   }
   async function resolveCodexServerRequest(message){
-    return await resolveCodexRepositoryTool(message)||resolveCodexServerApproval(message);
+    return await resolveCodexRepositoryTool(message)||resolveCodexFullAccessToolCall(message)||resolveCodexServerApproval(message);
+  }
+  // In Full access Codex asks nothing but the prompts it lets through (codex-policy-adapter.mjs), and among them whether to run a call
+  // of an app's or MCP server's tool that wants approval: Full access allows that call once, as the policy "never" ran it without asking.
+  // Every other prompt (an app's or the browser's access, a form, a link, a verification) is the person's to answer, in the window.
+  function resolveCodexFullAccessToolCall(message){
+    if(!isCodexToolCallApproval(message))return null;
+    const params=message.params||{},threadId=approvalThreadId(params)||null,meta=threadId?state.threadMeta(threadId):null;
+    if(meta?.permissionProfile!=="full")return null;
+    eventJournal.record({runtime:"codex",provider:codexRuntimeProvider(threadId),environmentId:meta?.environmentId??state.settings().activeEnvironmentId??null,threadId,turnId:params.turnId||null,category:"policy",name:"permission.resolved",status:"accept",data:{method:message.method,profile:"full",kind:"mcpToolCall",server:params.serverName||null,tool:params._meta?.tool_name||null}});
+    return {handled:true,result:CODEX_TOOL_CALL_ALLOWED_ONCE};
   }
   async function withCodexGoalContext(message){
     if(message?.method!=="turn/start")return message;
@@ -1896,9 +1907,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return {...message,params:{...params,additionalContext}};
   }
   // Every turn Codex starts through the relay, the window's and the server's own (verification, delegation), gets its context
-  // here, split last so that Codex, which cuts a long value's middle out, takes each value whole.
+  // here, split last so that Codex, which cuts a long value's middle out, takes each value whole. Each request that names Full access
+  // names it with the policy that still lets an app's, an MCP server's and the browser's prompts through (withCodexFullAccessPolicy).
   async function transformCodexClientMessage(message){
-    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(message)));
+    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(withCodexFullAccessPolicy(message))));
   }
   // The Codex turns each thread runs, as the relay sees them pass (turn/started, or a turn-start's answer, until turn/completed, or a
   // read of the thread that finds it idle), and the threads whose files Edit from here is restoring: the restore refuses a thread that

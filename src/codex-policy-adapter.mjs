@@ -84,4 +84,34 @@ export function resolveCodexApprovalByPolicy(message,context={}){
   return {handled:true,policy,result:codexApprovalResponse(message,policy.decision)};
 }
 
+// Codex's approval policy for Full access. Its "never" also has Codex refuse, before Trebell ever sees them, the prompts that an app,
+// an MCP server or Codex's browser puts to the person (MCP elicitations): the browser could not ask to use a new site, and nothing
+// said why. This one asks for nothing that "never" does not ask for, and lets those prompts through.
+const ASKS_OTHER_THAN_PROMPTS=["sandbox_approval","rules","request_permissions","skill_approval"];
+export const CODEX_FULL_ACCESS_APPROVAL_POLICY=Object.freeze({granular:Object.freeze({...Object.fromEntries(ASKS_OTHER_THAN_PROMPTS.map(key=>[key,false])),mcp_elicitations:true})});
+
+// A request to Codex as it goes to Codex: the window and Trebell's own requests (verification, delegation) name Full access by
+// "never", which goes as CODEX_FULL_ACCESS_APPROVAL_POLICY.
+export function withCodexFullAccessPolicy(message){
+  const params=message?.params;
+  if(!params||typeof params!=="object"||params.approvalPolicy!=="never")return message;
+  return {...message,params:{...params,approvalPolicy:CODEX_FULL_ACCESS_APPROVAL_POLICY}};
+}
+
+// Codex's approval policy by the name Trebell reads an access level from (agentPermissionModeFromStart): a granular policy that asks
+// for nothing but those prompts is Full access's "never", and one that asks for more asks as "on-request" does.
+export function codexApprovalPolicyName(policy){
+  const granular=policy&&typeof policy==="object"?policy.granular:null;
+  if(!granular||typeof granular!=="object")return policy;
+  return ASKS_OTHER_THAN_PROMPTS.some(key=>granular[key]===true)?"on-request":"never";
+}
+
+// Codex asking whether to run one call of an app's or MCP server's tool (a form whose metadata names it an MCP tool call), which
+// Full access answers for the person as any other approval: it allows that call once.
+export function isCodexToolCallApproval(message){
+  const params=message?.params;
+  return message?.method==="mcpServer/elicitation/request"&&["form","openai/form","openaiForm"].includes(String(params?.mode||""))&&params?._meta?.codex_approval_kind==="mcp_tool_call";
+}
+export const CODEX_TOOL_CALL_ALLOWED_ONCE=Object.freeze({action:"accept",content:null,_meta:null});
+
 export { POLICY_ALLOW, POLICY_CONFIRM, POLICY_REJECT };
