@@ -34,7 +34,20 @@ function codexWindow({running=false,goal=null,endAfterMs=20,turnEnds=true,stopFa
 test("a new Codex goal's first turn asks for the work toward it, and the Goal panel keeps the objective as written",async()=>{
   const app=codexWindow();
   assert.equal(await runSlashCommand(app.deps,"/goal Make the login tests pass"),true);
-  assert.deepEqual(app.log,[["startTurn",{text:"Make the login tests pass",inputText:"Begin work on the goal: Make the login tests pass",goalPatch:{objective:"Make the login tests pass",status:"active"},goalResume:false}]]);
+  assert.deepEqual(app.log,[["startTurn",{text:"Make the login tests pass",inputText:"The goal is set; do not call create_goal. Begin: Make the login tests pass",goalPatch:{objective:"Make the login tests pass",status:"active"},goalResume:false}]]);
+});
+
+test("/goal with an objective longer than Codex takes is refused before anything is stopped, made or sent, and says both numbers",async()=>{
+  const app=codexWindow({running:true,goal:{objective:"Old goal",status:"active"}});
+  assert.equal(await runSlashCommand(app.deps,"/goal "+"x".repeat(4001)),"kept");
+  assert.deepEqual(app.log,[],"no turn stopped, no goal read or set, no turn started");
+  assert.deepEqual(app.alerts,[{kind:"send",text:"Could not set the goal: This goal is 4,001 characters long, and Codex takes a goal of at most 4,000. Shorten it and send it again. Your draft is kept."}]);
+  // Codex counts characters, not UTF-16 units: 4,000 characters go, also ones that take two units each.
+  for(const objective of ["x".repeat(4000),"\u{1F680}".repeat(4000)]){
+    const fits=codexWindow();
+    assert.equal(await runSlashCommand(fits.deps,"/goal "+objective),true);
+    assert.deepEqual(fits.steps(),["startTurn"]);assert.equal(fits.log[0][1].goalPatch.objective,objective);assert.deepEqual(fits.alerts,[]);
+  }
 });
 
 test("/goal with an objective sent while a turn runs stops that turn and sets and starts the goal once it has ended",async()=>{

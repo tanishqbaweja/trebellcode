@@ -9,7 +9,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runSlashCommand } from "../ui/src/turn-support.js";
 import { historyFromItemEntries, historyFromTurns } from "../ui/src/thread-history.js";
-import { CODEX_GOAL_LEAD_IN, codexGoalFirstMessage, codexMessageAsTyped } from "../src/codex-goal-start.mjs";
+import { CODEX_GOAL_LEAD_IN, codexMessageAsTyped } from "../src/codex-goal-start.mjs";
+import { codexGoalFirstMessage } from "../ui/src/codex-goal-command.js";
 import { startCodexGui, until } from "./fixtures/codex-gui-fake.mjs";
 
 const OBJECTIVE="Ship the release notes";
@@ -25,8 +26,15 @@ const shownInHistory=(text,checkpoints={})=>[
 ];
 
 test("a goal's first message to Codex is an instruction to begin, then the objective",()=>{
-  assert.equal(CODEX_GOAL_LEAD_IN,"Begin work on the goal: ");
-  assert.equal(codexGoalFirstMessage(OBJECTIVE),"Begin work on the goal: Ship the release notes");
+  // The goal is set before this turn starts: the instruction says so, and not to call Codex's create_goal tool, which Codex refuses
+  // while a goal is set.
+  assert.equal(CODEX_GOAL_LEAD_IN,"The goal is set; do not call create_goal. Begin: ");
+  assert.equal(codexGoalFirstMessage(OBJECTIVE),"The goal is set; do not call create_goal. Begin: Ship the release notes");
+  // It keeps an instruction's shape, so a later release can take it off as it takes off the earlier ones.
+  assert.ok(CODEX_GOAL_LEAD_IN.length<=64&&CODEX_GOAL_LEAD_IN.endsWith(": ")&&!/[\r\n]/.test(CODEX_GOAL_LEAD_IN));
+  assert.equal(codexMessageAsTyped(codexGoalFirstMessage(OBJECTIVE).replace(CODEX_GOAL_LEAD_IN,"An instruction of the same shape: "),OBJECTIVE),OBJECTIVE);
+  // The instruction the release before sent is an earlier one now: it comes off before what the person typed.
+  assert.equal(codexMessageAsTyped("Begin work on the goal: "+OBJECTIVE,OBJECTIVE),OBJECTIVE);
 });
 
 test("a new Codex goal's first turn sends Codex the instruction, while the message and its checkpoint keep the objective",async()=>{

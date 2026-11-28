@@ -63,7 +63,7 @@ import { REPOSITORY_TOOL_DEFINITIONS, invokeRepositoryTool, parseRepositoryToolA
 import { EventJournal, NOISY_METHOD } from "./event-journal.mjs";
 import { enrichGoal, goalAdditionalContext, goalBudgetGate, normalizeGoal } from "./goal-state.mjs";
 import { codexStartingModel, withConfiguredCodexServiceTier } from "./codex-model-catalog.mjs";
-import { codexGoalRecord, codexGoalSetParams, codexGoalStatus } from "./codex-goal.mjs";
+import { codexGoalObjectiveTooLong, codexGoalRecord, codexGoalSetParams, codexGoalStatus } from "./codex-goal.mjs";
 import { recordCodexBudgetEvidence, recordCodexChildAgentEvidence } from "./codex-budget-evidence.mjs";
 import { recordCodexRecoveryItemEvidence, staleCodexRecoveryState } from "./codex-recovery-evidence.mjs";
 import { RESTART_CONTINUATION_PROMPT, recentContinuations } from "./restart-continuation.mjs";
@@ -1508,6 +1508,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return ()=>{const left=(codexGoalWrites.get(threadId)||1)-1;if(left>0)codexGoalWrites.set(threadId,left);else codexGoalWrites.delete(threadId)};
   }
   async function setCodexGoal(threadId,patch,requestUpstream){
+    // An objective longer than Codex takes is refused before anything goes to Codex (codexGoalObjectiveTooLong).
+    const tooLong=Object.prototype.hasOwnProperty.call(patch||{},"objective")?codexGoalObjectiveTooLong(patch.objective):"";
+    if(tooLong)throw Object.assign(new Error(tooLong),{code:-32602});
     const written=codexGoalWriting(threadId);let cleared=false;
     try{
       const route=codexGoalRoute(threadId),current=(await requestUpstream("thread/goal/get",{threadId},route))?.goal||null;

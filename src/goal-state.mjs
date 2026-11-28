@@ -2,6 +2,15 @@ const STATUSES=new Set(["active","paused","complete"]);
 const NON_TOOL_ITEM_TYPES=new Set(["usermessage","agentmessage","reasoning","reasoningmessage","plan","image","localimage"]);
 
 function text(value,max){return String(value??"").trim().slice(0,max)}
+// A goal's objective, at most GOAL_OBJECTIVE_MAX_CHARS characters as Codex counts them (each Unicode character once, a pair of UTF-16
+// units as one): a goal Codex holds is never cut in Trebell's record of it, and a cut never splits a character. Only Trebell's own
+// record of something longer is cut (a delegated task's goal); an objective the person sets for Codex is refused instead
+// (codex-goal.mjs, codexGoalObjectiveTooLong).
+export const GOAL_OBJECTIVE_MAX_CHARS=4000;
+function objectiveText(value){
+  const whole=String(value??"").trim();if(whole.length<=GOAL_OBJECTIVE_MAX_CHARS)return whole;
+  const characters=[...whole];return characters.length<=GOAL_OBJECTIVE_MAX_CHARS?whole:characters.slice(0,GOAL_OBJECTIVE_MAX_CHARS).join("");
+}
 function list(value,{limit=20,max=1200}={}){
   const source=Array.isArray(value)?value:typeof value==="string"?value.split(/\r?\n/):[];
   return source.map(item=>text(item,max)).filter(Boolean).slice(0,limit);
@@ -73,7 +82,7 @@ function toolCallsFromTurns(turns=[]){
 }
 
 export function normalizeGoal({threadId,previous=null,patch={},now=Date.now()}={}){
-  const prior=previous&&typeof previous==="object"?previous:{},objective=Object.prototype.hasOwnProperty.call(patch,"objective")?text(patch.objective,4000):text(prior.objective,4000);
+  const prior=previous&&typeof previous==="object"?previous:{},objective=Object.prototype.hasOwnProperty.call(patch,"objective")?objectiveText(patch.objective):objectiveText(prior.objective);
   if(!objective)throw new Error("Goal objective is required");
   const requestedStatus=Object.prototype.hasOwnProperty.call(patch,"status")?String(patch.status||"").trim().toLowerCase():String(prior.status||"active").toLowerCase(),status=STATUSES.has(requestedStatus)?requestedStatus:"active";
   const createdAt=Number(prior.createdAt)||now;

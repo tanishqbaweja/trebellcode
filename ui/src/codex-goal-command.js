@@ -4,6 +4,13 @@
 // Only a send needs it (turn-support.js imports it, and that loads at idle after the first paint), so it is a module of its own
 // rather than a part of codex-turn-options.js, which the app's first script carries (bundle budget B11).
 
+import { CODEX_GOAL_LEAD_IN } from "../../src/codex-goal-start.mjs";
+
+// The text of a goal's first turn, as Codex gets it: the instruction to begin (codex-goal-start.mjs), then the objective.
+export function codexGoalFirstMessage(objective){
+  return CODEX_GOAL_LEAD_IN+objective;
+}
+
 // The arguments that are actions of their own, in lower case.
 const GOAL_ACTIONS=new Set(["clear","pause","resume"]);
 

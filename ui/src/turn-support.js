@@ -8,7 +8,7 @@
 import { api } from "./api.js";
 import { writeClipboardText } from "./clipboard.js";
 import { codexGoalLine, codexGoalsMissing } from "./codex-turn-options.js";
-import { parseCodexGoalCommand } from "./codex-goal-command.js";
+import { codexGoalFirstMessage, parseCodexGoalCommand } from "./codex-goal-command.js";
 import { repositoryFocusPaths } from "./context-focus.js";
 import { contextTaskAnchor, contextTaskText } from "./context-task.js";
 import { repositoryContextDeliveryPacket, repositoryContextEntries } from "./context-provenance.js";
@@ -27,7 +27,6 @@ import { nativeTurnContextOptions } from "../../src/native-configuration.mjs";
 import { harnessThreadOptions, harnessTurnOptions } from "./harness-turn-options.js";
 import { queuedSubmissionDraft, queuedSubmissionNeedsToolExpansion } from "./native-queue.js";
 import { browserVerificationReceipt } from "../../src/browser-verification-evidence.mjs";
-import { codexGoalFirstMessage } from "../../src/codex-goal-start.mjs";
 
 export { repositoryContextEntries } from "./context-provenance.js";
 
@@ -222,6 +221,10 @@ async function runCodexGoalCommand(deps,command){
   const note=(title,kind="tool")=>setEvents(prev=>[...prev,{id:"goal-command-"+Date.now()+"-"+Math.random().toString(36).slice(2,6),kind,title,status:"done",raw:{}}]);
   try{
     if(command?.type==="set"){
+      // Codex takes a goal of at most 4,000 characters, as it counts them: a longer one is refused here, before anything is stopped,
+      // made or sent, and said as the command's other refusals are (the server refuses it too, codexGoalObjectiveTooLong).
+      const length=[...command.objective].length;
+      if(length>4000)throw new Error(`This goal is ${length.toLocaleString("en-US")} characters long, and Codex takes a goal of at most 4,000. Shorten it and send it again.`);
       if(running&&threadId)await stopForGoal(deps,threadId,{waitForEnd:true,compacting:compactionTurn(deps,goal?.status)});
       // Codex gets the objective behind an instruction to begin (codex-goal-start.mjs); the message, its checkpoint and the goal
       // keep the objective as typed.

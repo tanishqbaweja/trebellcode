@@ -1,10 +1,19 @@
-import { normalizeGoal } from "./goal-state.mjs";
+import { GOAL_OBJECTIVE_MAX_CHARS, normalizeGoal } from "./goal-state.mjs";
 
 // Codex threads use Codex's own goal (thread/goal/get, set, clear): Codex owns the
 // objective, status and token budget and keeps working toward an active goal across turns. Trebell keeps its own
 // guidance (completion conditions, constraints, validation expectations) and extra budgets next to Codex's goal.
 
 export const CODEX_GOAL_STATUSES=Object.freeze(["active","paused","blocked","usageLimited","budgetLimited","complete"]);
+
+// Codex refuses a goal's objective of more than 4,000 characters, counted as it counts them (each Unicode character once). A longer
+// one the person sets is refused before anything reaches Codex, with both numbers, rather than cut to fit: a goal cut short is not
+// the goal the person set, while the first turn would still carry it whole. "" for one Codex takes.
+export function codexGoalObjectiveTooLong(objective){
+  const length=[...String(objective??"").trim()].length;
+  return length>GOAL_OBJECTIVE_MAX_CHARS?`This goal is ${length.toLocaleString("en-US")} characters long, and Codex takes a goal of at most ${GOAL_OBJECTIVE_MAX_CHARS.toLocaleString("en-US")}. Shorten it and set it again.`:"";
+}
+
 // The statuses a user sets; blocked, usageLimited and budgetLimited are Codex's own outcomes.
 const USER_STATUSES=new Set(["active","paused","complete"]);
 const STATUS_BY_KEY=new Map(CODEX_GOAL_STATUSES.map(status=>[status.toLowerCase(),status]));

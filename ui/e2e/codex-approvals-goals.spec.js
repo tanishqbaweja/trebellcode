@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { createGuiServer } from "../../src/gui-server.mjs";
 import { e2eHome,keepThreadMeta } from "./test-home.js";
-import { CODEX_GOAL_LEAD_IN,codexGoalFirstMessage } from "../../src/codex-goal-start.mjs";
+import { CODEX_GOAL_LEAD_IN } from "../../src/codex-goal-start.mjs";
+import { codexGoalFirstMessage } from "../src/codex-goal-command.js";
 
 // Codex approvals and goals as a person meets them, with the app talking to a Trebell server of the test's own whose Codex relay
 // reaches a fake Codex app-server: "Allow session" answers the thread's later commands without asking, a file change's card names
@@ -520,5 +521,22 @@ test("a Codex turn a hook stopped says which hook and why, and an MCP server tha
     const end=page.getByTestId("turn-outcome-row").filter({hasText:"stopped"});
     await expect(end).toContainText("The project's UserPromptSubmit hook stopped this turn: Commit messages must name a ticket.");
     await shoot(page,"hook-stopped-turn",()=>expect(end).toBeVisible());
+  }finally{await harness.close()}
+});
+
+// Codex takes a goal of at most 4,000 characters. A longer one is refused before anything is stopped, made or sent, with both numbers,
+// and the draft stays: a goal cut short to fit would not be the goal the person set.
+test("/goal with an objective longer than Codex takes is refused before anything is sent, and the draft is kept",async({page})=>{
+  test.setTimeout(60_000);
+  const harness=await startHarness(page,"Release long goal");const {codex}=harness;
+  try{
+    const composer=page.getByTestId("composer"),draft="/goal "+"Ship every release note. ".repeat(170).trim();
+    const asked=codex.requests.length;
+    await composer.fill(draft);await composer.press("Enter");
+    const alert=page.getByTestId("composer-alert");
+    await expect(alert).toContainText("Could not set the goal: This goal is 4,249 characters long, and Codex takes a goal of at most 4,000. Shorten it and send it again. Your draft is kept.");
+    await expect(composer).toHaveValue(draft);
+    expect(codex.requests.slice(asked).map(request=>request.method).filter(method=>/^(thread\/goal\/|turn\/)/.test(method))).toEqual([]);expect(codex.turns).toEqual([]);
+    await shoot(page,"goal-too-long",()=>expect(alert).toBeVisible());
   }finally{await harness.close()}
 });
