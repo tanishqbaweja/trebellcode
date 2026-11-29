@@ -131,9 +131,30 @@ function errorText(error){
 // limit, whose failure says where to check it. An empty balance is provider.quota too, with HTTP 402, and never resets, so OpenCode's
 // own message (where to add credit) stands alone.
 export const OPENCODE_USAGE_LIMIT_HINT="See Usage for your OpenCode limits.";
+// OpenCode 2's claude-agent provider reports a Claude plan that ran out as provider.unknown, in Claude's own words ("You've hit your
+// weekly limit"), with the time the limit resets at their end ("Resets at <ISO time>."). That is a usage limit too, of Claude's plan,
+// which OpenCode's Usage does not show: its failure says when it resets instead. claudePlanLimit gives Claude's words without the
+// reset, and the reset as an ISO time (null when none is given, or none Date reads), or null for any other message.
+const CLAUDE_PLAN_LIMIT=/^you['’]ve hit your\b[^\n]*?\blimit\b/i,LIMIT_RESETS_AT=/\s*\bresets at (\S+?)\.?\s*$/i;
+export function claudePlanLimit(message){
+  const said=String(message??"").trim();if(!CLAUDE_PLAN_LIMIT.test(said))return null;
+  const reset=LIMIT_RESETS_AT.exec(said),when=reset?new Date(reset[1]):null,known=when&&!Number.isNaN(when.getTime());
+  return {said:(known?said.slice(0,reset.index):said).replace(/[\s.]+$/,""),resetAt:known?when.toISOString():null};
+}
+const RESET_SHOWN=Object.freeze({weekday:"short",year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+function claudePlanLimitText({said,resetAt}){
+  return `${said}. Try the message again once Claude's limit resets${resetAt?`, on ${new Date(resetAt).toLocaleString(undefined,RESET_SHOWN)}`:""}.`;
+}
+// Whether a failure OpenCode reports is a usage limit: OpenCode's quota stop or rate limit, or a Claude plan's (claudePlanLimit).
+function isUsageLimit(error,claude=claudePlanLimit(error?.message)){
+  const type=String(error?.type||"");
+  return (type==="provider.quota"&&Number(error?.status)!==402)||type==="provider.rate-limit"||claude!==null;
+}
+// A failure of OpenCode's as the turn ends with it: its text, whether it is a usage limit, and when a Claude plan's limit resets.
 function executionFailure(error){
-  const type=String(error?.type||""),usageLimit=(type==="provider.quota"&&Number(error?.status)!==402)||type==="provider.rate-limit";
+  const claude=claudePlanLimit(error?.message),usageLimit=isUsageLimit(error,claude);
   if(!usageLimit)return {text:errorText(error),usageLimit};
+  if(claude)return {text:claudePlanLimitText(claude),usageLimit,resetAt:claude.resetAt};
   const said=String(openCodeReason(String(error?.message||"").trim(),error)).replace(/[\s.]+$/,"");
   return {text:`${said||"OpenCode reached a usage limit"}. ${OPENCODE_USAGE_LIMIT_HINT}`,usageLimit};
 }
@@ -367,7 +388,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
       await turn.completion;
       if(turn.stopError)throw turn.stopError;
       if(turn.cancelled)return {stopReason:"cancelled",providerMessageId:null,assistantMessageId:turn.assistantMessageId,raw:accepted===STOPPED?null:accepted};
-      if(turn.error)throw Object.assign(new Error(turn.error),turn.usageLimit?{usageLimit:true}:{});
+      if(turn.error)throw Object.assign(new Error(turn.error),turn.usageLimit?{usageLimit:true,...(turn.resetAt?{resetAt:turn.resetAt}:{})}:{});
       // Only the messages since the turn's own count: OpenCode's newest assistant message may be an earlier turn's.
       const since=await this.#turnHistory(turn).catch(()=>null)||[];
       const user=since.findLast(item=>item?.type==="user"),assistant=since.findLast(item=>item?.type==="assistant");
@@ -620,7 +641,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     const outcome=String(since?.findLast(item=>item?.type==="idle")?.outcome||"");
     if(outcome==="failed"){
       const error=since.findLast(item=>item?.type==="assistant")?.error,failure=error?executionFailure(error):{text:FAILED_WITHOUT_REASON,usageLimit:false};
-      turn.error=failure.text;turn.usageLimit=failure.usageLimit;
+      turn.error=failure.text;turn.usageLimit=failure.usageLimit;turn.resetAt=failure.resetAt||null;
     }else if(!outcome)turn.stopError=new Error(RUN_LOST);
     else if(outcome!=="succeeded")turn.cancelled=true;
     turn.settle?.();
@@ -665,7 +686,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     // A question whose answer OpenCode refused fails with the message the session cancelled it with, and its row says it in the person's words.
     if(event.type==="session.tool.failed"){const id=String(data.id),call=this.#toolCall(id),failure=errorText(data.error),refused=this.refusedAnswers.get(failure);this.toolCalls.delete(id);this.refusedAnswers.delete(failure);this.#toolRow("tool_call_update",id,call,{status:"failed",rawOutput:refused||questionRow(call,null,failure),...exitCodeOf(call,data.metadata)});return}
     if(event.type==="session.execution.succeeded"&&turn&&sessionID===this.sessionId){turn.settle?.();return}
-    if(event.type==="session.execution.failed"&&turn&&sessionID===this.sessionId){const failure=executionFailure(data.error);turn.error=failure.text;turn.usageLimit=failure.usageLimit;turn.settle?.();return}
+    if(event.type==="session.execution.failed"&&turn&&sessionID===this.sessionId){const failure=executionFailure(data.error);turn.error=failure.text;turn.usageLimit=failure.usageLimit;turn.resetAt=failure.resetAt||null;turn.settle?.();return}
     if(event.type==="session.execution.interrupted"&&turn&&sessionID===this.sessionId){turn.cancelled=true;turn.settle?.();return}
   }
   #toolCall(id){
@@ -682,13 +703,17 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
   }
   // A retry OpenCode schedules for this turn's request, or a subagent's, shows while Trebell waits for it (openCodeRetryNotice); one that
   // is hours away, or past OPENCODE_RETRY_LIMITS, ends the turn with the provider's reason (openCodeRetryStop), as OpenCode 1.x's does.
+  // A retry of a request a usage limit refused ends the turn as a usage limit, so the messages queued behind it wait for the limit, as
+  // a turn that limit failed does; a Claude plan's limit is said in Claude's words, without the reset time OpenCode's wait names.
   #retry(event,sessionID){
     const turn=this.activePrompt;if(!turn||turn.done||turn.cancelled||turn.stopError)return;
     // OpenCode 2 counts the first request as attempt 1, so its first retry is attempt 2; the wait runs from when it was scheduled.
     const data=event?.data||{},own=sessionID===this.sessionId,retry=Math.max(1,Math.floor(Number(data.attempt)||0)-1),created=Number(event?.created)||Date.now();
-    const reason=openCodeRetryStop({type:"retry",attempt:retry,next:Number(data.at),message:data.error},{now:created,model:own?this.model:null});
-    if(!reason){this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",willRetry:true,message:openCodeRetryNotice({message:data.error,model:own?this.model:null,retry,waitMs:Number(data.at)-created,subagent:!own})}});return}
-    turn.stopError=new Error(own?reason:`A subagent's model request failed: ${reason}`);turn.settle?.();
+    const claude=claudePlanLimit(data.error?.message),error=claude?{...data.error,message:claude.said}:data.error;
+    const reason=openCodeRetryStop({type:"retry",attempt:retry,next:Number(data.at),message:error},{now:created,model:own?this.model:null});
+    if(!reason){this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",willRetry:true,message:openCodeRetryNotice({message:error,model:own?this.model:null,retry,waitMs:Number(data.at)-created,subagent:!own})}});return}
+    const limit=isUsageLimit(data.error,claude)?{usageLimit:true,...(claude?.resetAt?{resetAt:claude.resetAt}:{})}:{};
+    turn.stopError=Object.assign(new Error(own?reason:`A subagent's model request failed: ${reason}`),limit);turn.settle?.();
     for(const id of own?[this.sessionId]:[sessionID,this.sessionId])void Promise.resolve(this.client?.session?.interrupt?.({sessionID:id})).catch(()=>{});
   }
   // A form of this session or a subagent's goes to the question dialog (onQuestion) and is answered with what the person chose. One the

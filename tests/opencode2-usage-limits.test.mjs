@@ -35,3 +35,49 @@ test("an OpenCode 2 empty balance (HTTP 402) and other failures keep OpenCode's 
   const auth=await failedWith({type:"provider.auth",status:401,message:"Invalid API key"});
   assert.equal(auth.message,"Invalid API key");assert.equal(auth.usageLimit,undefined);
 });
+
+// OpenCode 2's claude-agent provider reports a Claude plan that ran out as provider.unknown, in Claude's own words, with the time the
+// limit resets at their end.
+const local=iso=>new Date(iso).toLocaleString(undefined,{weekday:"short",year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+test("a Claude plan's limit that OpenCode 2 reports as an unknown provider error fails the turn as a usage limit, saying when it resets",async()=>{
+  const weekly=await failedWith({type:"provider.unknown",message:"You've hit your weekly limit. Resets at 2026-11-03T05:00:00.000Z."});
+  assert.equal(weekly.message,`You've hit your weekly limit. Try the message again once Claude's limit resets, on ${local("2026-11-03T05:00:00.000Z")}.`);
+  assert.equal(weekly.usageLimit,true);assert.equal(weekly.resetAt,"2026-11-03T05:00:00.000Z");
+  // Without a reset time Claude's words stand as they are.
+  const unstated=await failedWith({type:"provider.unknown",message:"You\u2019ve hit your Opus limit"});
+  assert.equal(unstated.message,"You\u2019ve hit your Opus limit. Try the message again once Claude's limit resets.");
+  assert.equal(unstated.usageLimit,true);assert.equal(unstated.resetAt,undefined);
+  // Any other unknown error is no usage limit.
+  const other=await failedWith({type:"provider.unknown",message:"You've hit a snag: the model is unavailable"});
+  assert.equal(other.message,"You've hit a snag: the model is unavailable");assert.equal(other.usageLimit,undefined);
+});
+
+// A retry OpenCode 2 schedules, by its own count (attempt 2 is the first retry), at a time from when it was scheduled.
+async function retriedWith(error,waitMs){
+  const fake=fakeOpenCode2Client(),updates=[],session=new OpenCode2AgentSession({cwd:"/repo",serverUrl:"http://127.0.0.1:9",loadClient:fake.loadClient,onUpdate:params=>updates.push(params.update)});
+  await session.start({});
+  try{
+    const turn=session.prompt([{type:"text",text:"Hello"}]);
+    await eventually(()=>fake.called("session.prompt").length===1);
+    const created=Date.now();
+    fake.emit({type:"session.retry.scheduled",created,data:{sessionID:"ses_main",assistantMessageID:"msg_a1",attempt:2,at:created+waitMs,error}});
+    if(waitMs<=60_000){await eventually(()=>updates.some(update=>update.sessionUpdate==="runtime_error"));fake.emit({type:"session.execution.succeeded",data:{sessionID:"ses_main"}})}
+    const ended=await turn.then(result=>result,failure=>failure);
+    return {ended,notices:updates.filter(update=>update.sessionUpdate==="runtime_error").map(update=>update.message)};
+  }finally{await session.close()}
+}
+
+test("an OpenCode 2 retry of a request a usage limit refused, which Trebell will not wait for, ends the turn as a usage limit; a Claude plan's in Claude's words",async()=>{
+  const claude=await retriedWith({type:"provider.unknown",message:"You've hit your weekly limit. Resets at 2026-11-03T05:00:00.000Z."},5*3_600_000);
+  assert.equal(claude.ended.message,"You've hit your weekly limit. OpenCode would retry opencode/big-pickle only in about 5 hours, so Trebell stopped the turn. Try again later or choose another model.");
+  assert.equal(claude.ended.usageLimit,true);assert.equal(claude.ended.resetAt,"2026-11-03T05:00:00.000Z");
+  const quota=await retriedWith({type:"provider.quota",status:429,message:"Monthly budget exhausted"},3*3_600_000);
+  assert.equal(quota.ended.usageLimit,true);assert.match(quota.ended.message,/^Monthly budget exhausted\. OpenCode would retry opencode\/big-pickle only in about 3 hours/);
+  // A retry far away for any other reason ends the turn as before, with no usage limit.
+  const overloaded=await retriedWith({type:"provider.unknown",status:529,message:"Overloaded"},3*3_600_000);
+  assert.equal(overloaded.ended.usageLimit,undefined);assert.match(overloaded.ended.message,/^Overloaded\. OpenCode would retry/);
+  // A retry Trebell waits for says Claude's words too, and the turn goes on.
+  const soon=await retriedWith({type:"provider.unknown",message:"You've hit your weekly limit. Resets at 2026-11-03T05:00:00.000Z."},30_000);
+  assert.equal(soon.ended.stopReason,"end_turn");
+  assert.match(soon.notices[0],/^You've hit your weekly limit\. OpenCode sends the request to opencode\/big-pickle again in \d+ s, as retry 1\.$/);
+});
