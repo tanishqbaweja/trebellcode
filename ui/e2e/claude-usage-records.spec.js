@@ -74,7 +74,8 @@ test("a Claude turn that fails after Claude compacted on its own counts only its
 });
 
 // A Claude turn whose subagent ran on Haiku: Claude Code's result counts only the main loop's Opus tokens, while its per-model totals
-// count both models. The Usage page shows a row for each model with what it used and cost, and the Models card lists both.
+// count both models. Recent turns shows the turn as one row that lists both models, the one it used most first, with what each used and
+// cost on hover and what the turn used and cost in all, and the Models card lists both.
 test("a Claude turn whose subagent ran on another model shows each model's tokens and cost on the Usage page",async({page})=>{
   test.setTimeout(90_000);
   await page.setViewportSize({width:1280,height:800});
@@ -100,11 +101,12 @@ test("a Claude turn whose subagent ran on another model shows each model's token
 
     await page.getByRole("button",{name:"Usage",exact:true}).click();
     await expect(page.getByRole("heading",{name:"Usage",level:2})).toBeVisible();
-    const rows=page.locator(".usage-recent .usage-table > div:not(.usage-table-head)"),cells=row=>row.locator("span");
-    await expect(rows).toHaveCount(2,{timeout:15_000});
-    const opus=rows.filter({hasText:"claude-opus-5-5"}),haiku=rows.filter({hasText:"claude-haiku-5-5"});
-    await expect(cells(opus).nth(4)).toHaveText("12.4K");await expect(cells(opus).nth(5)).toHaveText("$0.0500");
-    await expect(cells(haiku).nth(4)).toHaveText("49.5K");await expect(cells(haiku).nth(5)).toHaveText("$0.0025");
+    const rows=page.locator(".usage-recent .usage-table > div:not(.usage-table-head)"),cells=rows.first().locator("span");
+    await expect(rows).toHaveCount(1,{timeout:15_000});
+    await expect(cells.nth(3)).toHaveText("claude-opus-5-5, claude-haiku-5-5");
+    await expect(cells.nth(3)).toHaveAttribute("title","claude-opus-5-5: 12.4K tokens · $0.0500\nclaude-haiku-5-5: 49.5K tokens · $0.0025");
+    await expect(cells.nth(4)).toHaveText("61.9K");await expect(cells.nth(5)).toHaveText("$0.0525");
+    await expect(page.locator(".usage-recent .capability-card-head em"),"the card counts turns").toHaveText("1");
     // The subagent's tokens count in the total, which the main loop's own usage left out, and the cost is the turn's whole: one turn,
     // whatever the number of its models.
     await expect(page.locator(".usage-summary > div").first().locator("strong")).toHaveText("61.9K");
@@ -120,4 +122,49 @@ test("a Claude turn whose subagent ran on another model shows each model's token
       await page.screenshot({animations:"disabled",path:`${auditDir}claude-usage-subagent-models-${mode}-1280x800.png`});
     }
   }finally{await harness.close()}
+});
+
+// Recent turns has a row for each turn, newest first, however many models it used: a turn's records go together by their thread and
+// turn, the model of its own record first, and a record that names no turn is a turn of its own. A row reads its newest record's time,
+// its cost is estimated when any model's is and none only when no model has one, and the card lists the newest 100 turns, as its count
+// says, while the totals count every turn.
+test("Recent turns shows each turn once with its models, its cost estimated when any model's is, and only the newest 100 turns",async({page,request})=>{
+  test.setTimeout(60_000);
+  await page.setViewportSize({width:1280,height:800});
+  // The mock server keeps settings between tests: the page opens as a fresh one does.
+  await request.post("/api/settings",{data:{onboardingComplete:true,appearance:"dark",appearanceMode:"dark",environmentThemeSelections:{},panelAnimationMs:0,agentRuntime:"codex",modelProvider:"openai"}});
+  const at=Date.now()-60_000,usage=(input,output)=>({totalTokens:input+output,inputTokens:input,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:output,reasoningOutputTokens:0});
+  const claude=(turnId,model,minutesAgo,tokens,cost,own=false)=>({id:own?`claude:thread-1:${turnId}`:`claude:thread-1:${turnId}:${model}`,runtime:"claude",provider:"claude-default",model,environmentId:null,threadId:"thread-1",turnId,at:at-minutesAgo*60_000,usage:usage(...tokens),cost});
+  const records=[
+    // The subagent's record, a minute after the turn's own: Haiku has a price saved in Settings, which estimates its cost.
+    claude("turn-2","claude-haiku-5-5",0,[20_000,1_000],null),
+    claude("turn-2","claude-opus-5-5",1,[10_000,500],{amount:0.05,currency:"USD"},true),
+    // Neither model of this turn has a cost.
+    claude("turn-1","claude-sonnet-5-5",2,[3_000,200],null,true),
+    claude("turn-1","claude-sonnet-4-5",2,[1_000,100],null),
+    {id:"usage-no-turn",runtime:"codex",provider:"openai",model:"test/coding-fast",environmentId:null,at:at-3*60_000,usage:usage(1_200,300),cost:{amount:0.0123,currency:"USD"}},
+    // 100 older Codex turns, of one model each.
+    ...Array.from({length:100},(_,index)=>({id:`codex:thread-2:turn-${index}`,runtime:"codex",provider:"openai",model:"test/coding-fast",environmentId:null,threadId:"thread-2",turnId:`turn-${index}`,at:at-(10+index)*60_000,usage:usage(100,10),cost:null})),
+  ];
+  await page.route(/\/api\/state$/,async route=>{const response=await route.fetch(),state=await response.json();await route.fulfill({response,json:{...state,settings:{...state.settings,customModels:[{id:"claude-haiku-5-5",runtime:"claude",inputPrice:1,outputPrice:5}]}}})});
+  await page.route(/\/api\/usage(?:\?.*)?$/,route=>json(route,{records,total:{},models:{},runtimes:{},daily:{},storedTurns:records.length}));
+  await page.goto("/");await page.getByRole("button",{name:"Usage",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Usage",level:2})).toBeVisible();
+  const rows=page.locator(".usage-recent .usage-table > div:not(.usage-table-head)"),cells=index=>rows.nth(index).locator("span");
+  await expect(rows).toHaveCount(100,{timeout:15_000});
+  await expect(page.locator(".usage-recent .capability-card-head em")).toHaveText("100");
+  await expect(page.locator(".usage-summary > div").first().locator("small")).toHaveText("103 recorded turns");
+  const time=async minutesAgo=>page.evaluate(value=>new Date(value).toLocaleString(),at-minutesAgo*60_000);
+  await expect(cells(0).nth(0)).toHaveAttribute("title",await time(0));
+  await expect(cells(0).nth(2)).toHaveText("Claude Code");
+  await expect(cells(0).nth(3)).toHaveText("claude-opus-5-5, claude-haiku-5-5");
+  await expect(cells(0).nth(3)).toHaveAttribute("title","claude-opus-5-5: 10.5K tokens · $0.0500\nclaude-haiku-5-5: 21.0K tokens · ≈$0.0250");
+  await expect(cells(0).nth(4)).toHaveText("31.5K");await expect(cells(0).nth(5)).toHaveText("≈$0.0750");
+  await expect(cells(1).nth(3)).toHaveText("claude-sonnet-5-5, claude-sonnet-4-5");
+  await expect(cells(1).nth(4)).toHaveText("4.3K");await expect(cells(1).nth(5)).toHaveText("—");
+  await expect(cells(2).nth(2)).toHaveText("Codex");await expect(cells(2).nth(3)).toHaveText("test/coding-fast");await expect(cells(2).nth(5)).toHaveText("$0.0123");
+  // The last row is the 97th older turn: the three after it are past the newest 100.
+  await expect(cells(99).nth(0)).toHaveAttribute("title",await time(106));
+  await page.locator(".usage-recent").scrollIntoViewIfNeeded();
+  await page.screenshot({animations:"disabled",path:`${auditDir}usage-recent-turns-grouped-1280x800.png`});
 });
