@@ -69,3 +69,32 @@ test("in Full access an app's tool call is allowed once without a card, while th
     await sleep(100);assert.equal(asked().length,2,"the Full access tool call never reached the window");
   }finally{await fixture.close()}
 });
+
+// A sub-agent Codex spawns (spawn_agent) runs in a thread of its own, which Trebell recorded with no access level, so its prompts were
+// answered as a Supervised thread's: in Full access a call of an app's tool it made showed a card, where "never" had run it unasked.
+// A thread with no access level of its own is answered by the one of the thread that spawned it, a sub-agent's sub-agent's too.
+test("a Codex sub-agent's app tool call is answered by the access level of the thread that spawned it",async()=>{
+  const fixture=await startCodexGui("trebell-full-access-subagent-"),{upstream}=fixture;
+  try{
+    await fixture.thread("full-parent");await fixture.thread("supervised-parent");
+    const window=await fixture.window();await window.request("initialize",{clientInfo:{name:"full-access-subagent"}});
+    await window.request("turn/start",{threadId:"full-parent",input:[],...FULL});await window.request("turn/start",{threadId:"supervised-parent",input:[],...SUPERVISED});
+    // Codex says each sub-agent's thread has started, naming the thread that spawned it.
+    const subAgent=(id,parentThreadId)=>({id,parentThreadId,cwd:fixture.home,source:{subAgent:{thread_spawn:{parent_thread_id:parentThreadId,depth:1}}},agentNickname:"Helper",agentRole:"worker",name:null,preview:"",ephemeral:false,createdAt:1,updatedAt:1,status:{type:"active",activeFlags:[]},turns:[]});
+    for(const [id,parent] of [["full-child","full-parent"],["full-grandchild","full-child"],["supervised-child","supervised-parent"]])upstream.notify("thread/started",{thread:subAgent(id,parent)});
+    assert.ok(await until(()=>window.notifications("thread/started").length===3),"the window hears of the three");
+    const asked=()=>window.requests("mcpServer/elicitation/request");
+    for(const threadId of ["full-child","full-grandchild"]){
+      const call=upstream.ask("mcpServer/elicitation/request",toolCall(threadId,threadId+"-turn"));
+      assert.ok(await until(()=>call.answers().length===1),"Trebell answers the tool call of "+threadId);
+      assert.deepEqual(call.answers()[0].result,{action:"accept",content:null,_meta:null},"allowed once, as in its parent");
+    }
+    // A Supervised thread's sub-agent asks the person, as its parent would, and so does the browser's access prompt in Full access.
+    upstream.ask("mcpServer/elicitation/request",toolCall("supervised-child","supervised-turn"));
+    assert.ok(await until(()=>asked().length===1),"the Supervised sub-agent's tool call reaches the window");
+    assert.equal(asked()[0].params.threadId,"supervised-child");
+    upstream.ask("mcpServer/elicitation/request",browserAccess("full-child","full-child-turn"));
+    assert.ok(await until(()=>asked().length===2),"the Full access sub-agent's browser prompt reaches the window");
+    await sleep(100);assert.deepEqual(asked().map(request=>request.params.threadId),["supervised-child","full-child"],"no Full access tool call reached the window");
+  }finally{await fixture.close()}
+});

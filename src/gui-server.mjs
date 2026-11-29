@@ -1852,8 +1852,17 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(message?.method==="applyPatchApproval")return codexFileChanges(params.fileChanges);
     return message?.method==="item/fileChange/requestApproval"?codexFileChangeItems.get(fileChangeKey(params.threadId,params.turnId,params.itemId))||[]:[];
   }
+  // The access level a request of a thread is answered by: the thread's own, or for a thread with none of its own, a sub-agent Codex
+  // spawned (spawn_agent), the one of the thread that spawned it (parentThreadId, up to the first that has one), as Codex runs a
+  // sub-agent under its parent's approval policy. Such a thread was asked about as if Supervised: in Full access a call of an app's
+  // tool showed its card, where "never" had run it unasked.
+  function codexThreadAccess(threadId){
+    let meta=threadId?state.threadMeta(threadId):null;
+    for(let depth=0;meta&&!meta.permissionProfile&&meta.parentThreadId&&depth<8;depth++)meta=state.threadMeta(meta.parentThreadId);
+    return meta?.permissionProfile||null;
+  }
   function resolveCodexServerApproval(message){
-    const params=message?.params||{},threadId=approvalThreadId(params)||null,meta=threadId?state.threadMeta(threadId):{},profile=meta?.permissionProfile||"supervised";
+    const params=message?.params||{},threadId=approvalThreadId(params)||null,meta=threadId?state.threadMeta(threadId):{},profile=codexThreadAccess(threadId)||"supervised";
     const resolved=resolveCodexApprovalByPolicy(message,{
       profile,workspace:meta?.cwd||null,
       rules:Array.isArray(state.settings().policyRules)?state.settings().policyRules:[],
@@ -1892,7 +1901,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   function resolveCodexFullAccessToolCall(message){
     if(!isCodexToolCallApproval(message))return null;
     const params=message.params||{},threadId=approvalThreadId(params)||null,meta=threadId?state.threadMeta(threadId):null;
-    if(meta?.permissionProfile!=="full")return null;
+    if(codexThreadAccess(threadId)!=="full")return null;
     eventJournal.record({runtime:"codex",provider:codexRuntimeProvider(threadId),environmentId:meta?.environmentId??state.settings().activeEnvironmentId??null,threadId,turnId:params.turnId||null,category:"policy",name:"permission.resolved",status:"accept",data:{method:message.method,profile:"full",kind:"mcpToolCall",server:params.serverName||null,tool:params._meta?.tool_name||null}});
     return {handled:true,result:CODEX_TOOL_CALL_ALLOWED_ONCE};
   }
@@ -3990,8 +3999,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(startedThread.model)codexThreadModels.set(startedThread.id,startedThread.model);
         const routedServer=route?.targetKey?codexAppServers.get(route.targetKey):null;
         if(routedServer)codexThreadServerKeys.set(startedThread.id,routedServer.poolKey);
-        const ephemeral=Boolean(route?.requestParams?.ephemeral);
-        state.updateThreadMeta(startedThread.id,{cwd:startedThread.cwd||null,runtime:"codex",runtimeInstanceId:routedServer?.runtimeInstanceId||agentRuntimes.activeInstance().id,environmentId:routedServer?.environmentId??state.settings().activeEnvironmentId??null,deletedAt:null,active:false,ephemeral,catalogHidden:ephemeral,...codexPermissionProfilePatch(route?.requestParams||{})});
+        // A sub-agent Codex spawned names the thread that spawned it, whose access level its requests are answered by (codexThreadAccess).
+        const ephemeral=Boolean(route?.requestParams?.ephemeral),parent=startedThread.parentThreadId?{parentThreadId:String(startedThread.parentThreadId)}:{};
+        state.updateThreadMeta(startedThread.id,{cwd:startedThread.cwd||null,runtime:"codex",runtimeInstanceId:routedServer?.runtimeInstanceId||agentRuntimes.activeInstance().id,environmentId:routedServer?.environmentId??state.settings().activeEnvironmentId??null,deletedAt:null,active:false,ephemeral,catalogHidden:ephemeral,...parent,...codexPermissionProfilePatch(route?.requestParams||{})});
       }
       if(message?.method==="thread/deleted"&&params.threadId){
         codexThreadModels.delete(params.threadId);noteCodexTurnEnded(params.threadId);codexAppServerExits.delete(String(params.threadId));const meta=state.threadMeta(params.threadId);state.removeThreadMeta(params.threadId);
