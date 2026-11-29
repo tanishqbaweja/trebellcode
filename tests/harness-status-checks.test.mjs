@@ -436,9 +436,11 @@ test("a Claude Code profile whose settings set a custom API endpoint is not call
   const CUSTOM="Claude Code sends its requests to this profile's own API endpoint, which holds the credentials. A session checks them when it starts.";
   const ADVICE="Claude Code has no account signed in. Run `claude auth login`, then try again.";
   const settings=async(folder,env,name="settings.json")=>{await mkdir(folder,{recursive:true});await writeFile(join(folder,name),JSON.stringify({env}))};
+  // Each block reads the machine's managed settings from a folder of its own temporary home (claudeManagedFolder), never from this
+  // machine's folder for them, whose endpoint would win over what the block sets.
   // The person's own Claude home, under their home folder: a token beside the endpoint stays unread.
   {
-    const fx=await localHarness(t,"claude",signedOut);
+    const fx=await localHarness(t,"claude",signedOut);fx.manager.claudeManagedFolder=join(fx.home,"managed");
     await settings(join(fx.home,".claude"),{ANTHROPIC_BASE_URL:"https://router.example/v1",ANTHROPIC_AUTH_TOKEN:"router-token-5d1e"});
     const status=await fx.manager.probe("claude");
     assert.deepEqual([status.available,status.authenticated,status.message],[true,null,CUSTOM]);
@@ -457,7 +459,7 @@ test("a Claude Code profile whose settings set a custom API endpoint is not call
   }
   // Settings that send Claude Code to Anthropic's own API win over a router in its environment.
   {
-    const fx=await localHarness(t,"claude",signedOut,{env:{ANTHROPIC_BASE_URL:"https://proxy.example"}});
+    const fx=await localHarness(t,"claude",signedOut,{env:{ANTHROPIC_BASE_URL:"https://proxy.example"}});fx.manager.claudeManagedFolder=join(fx.home,"managed");
     await settings(join(fx.home,".claude"),{ANTHROPIC_BASE_URL:"https://api.anthropic.com"});
     const status=await fx.manager.probe("claude");
     assert.deepEqual([status.available,status.authenticated,status.message],[false,false,ADVICE]);
