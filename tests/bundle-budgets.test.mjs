@@ -199,7 +199,15 @@ import { buildUi, bundleReport } from "../scripts/perf/lib/bundle.mjs";
 // lane's check that keeps a Monitor's progress turns from alerting is paid for there by a wrapper of App's taken out.
 // Both lanes, built on bases with the same 0.1 KB of headroom, had spent it: merged on land-218 the lazy chunks measure 818.6 / 273.1 KB
 // (the first bundle 617.7 / 201.3), the two lanes' measured growth together, so their gzip limit rises by that 0.1 to 273.1 KB.
-const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:273.1}};
+// Then (land-218, lane F5, 2026-11-28) the Codex fixes: the thread's word that an MCP server Codex could not start and the new
+// instruction of a Codex goal's first turn went into the first bundle, with one helper for the send's four refusal rows in place of
+// four copies, and the goal's first message moved out of it (codex-goal-command.js): the first bundle went from 617.7 / 201.3 to
+// 617.4 / 201.3 KB. The /goal length check and that first message (turn-support.js), the Usage page's plan from Codex's usage read
+// and its note for a Codex whose model provider takes no OpenAI sign-in, and the first bundle's new name in the import lines of the
+// lazy chunks took the lazy chunks from 817.8 / 272.8 to 818.2 / 273.1 KB, 0.3 KB gzip over their limit. Writing the Usage page's
+// repeated parts once each took raw bytes off but none of the gzip, so it was left out: the gzip limit rises by the measured 0.3 (on
+// land-218, after the Claude Code lane, to 273.4 KB); the raw limits and the CSS stay.
+const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:273.4}};
 const repoRoot=fileURLToPath(new URL("../",import.meta.url)),buildDir=join(repoRoot,".trebell-budgets"),outDir=join(buildDir,"ui-dist");
 
 test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
