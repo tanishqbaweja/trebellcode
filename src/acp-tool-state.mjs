@@ -60,9 +60,41 @@ export function acpDiffChanges(content){
   }));
 }
 
+// ---- Grok Build's MCP calls
+// Grok calls a tool of an MCP server (the ones Trebell gives it, its repository tools among them) through its own use_tool tool: the
+// call is marked so in its _meta ("x.ai/tool" named use_tool) and its input is {tool_name: "<server>__<tool>", tool_input: the tool's
+// arguments}, which later frames carry as {variant: "UseTool", ...}. Its result comes wrapped as {type: "MCP", output: {OkayOutput:
+// text}} or {output: {Error: text}}, which Grok can still report as completed. The row shows the call as Trebell shows an MCP tool's
+// call of Native's: the server as its namespace, the tool's own name and arguments and the text it answered with, and a call the
+// tool answered with an error as failed.
+const GROK_TOOL_META="x.ai/tool",GROK_MCP_SEPARATOR="__";
+function grokMcpTool(merged){
+  const input=merged?.rawInput;
+  if(merged?._meta?.[GROK_TOOL_META]?.name!=="use_tool"&&input?.variant!=="UseTool")return null;
+  const name=typeof input?.tool_name==="string"?input.tool_name:"",at=name.indexOf(GROK_MCP_SEPARATOR);
+  if(at<=0||at+GROK_MCP_SEPARATOR.length>=name.length)return null;
+  const args=input.tool_input&&typeof input.tool_input==="object"&&!Array.isArray(input.tool_input)?input.tool_input:{};
+  return {server:name.slice(0,at),tool:name.slice(at+GROK_MCP_SEPARATOR.length),args};
+}
+const wrappedText=value=>typeof value==="string"?value:JSON.stringify(value);
+function grokMcpResult(raw){
+  if(!raw||typeof raw!=="object"||raw.type!=="MCP"||!raw.output||typeof raw.output!=="object")return null;
+  if(Object.hasOwn(raw.output,"Error"))return {text:wrappedText(raw.output.Error),failed:true};
+  if(Object.hasOwn(raw.output,"OkayOutput"))return {text:wrappedText(raw.output.OkayOutput),failed:raw.is_error===true};
+  return null;
+}
+function grokMcpFrame(frame){
+  const call=grokMcpTool(frame),result=grokMcpResult(frame.rawOutput);
+  if(!call&&!result)return frame;
+  const unwrapped={...frame};
+  if(call)Object.assign(unwrapped,{namespace:call.server,tool:call.tool,title:`${call.server} / ${call.tool}`,rawInput:call.args});
+  if(result){unwrapped.rawOutput=result.text;if(result.failed&&unwrapped.status==="completed")unwrapped.status="failed"}
+  return unwrapped;
+}
+
 // Adds the normalized fields to a merged tool frame. Plain-string rawOutput is left to the relay.
-export function acpToolFrame(merged){
-  const frame={...merged};
+export function acpToolFrame(state){
+  const merged=grokMcpFrame(state),frame={...merged};
   if(typeof merged.rawOutput!=="string"){
     const text=acpToolOutputText(merged.rawOutput);
     if(text!=null)frame.aggregatedOutput=text.slice(0,OUTPUT_LIMIT);

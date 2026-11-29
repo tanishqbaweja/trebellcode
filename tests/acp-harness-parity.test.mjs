@@ -21,7 +21,8 @@ import { antigravityModelCatalog, antigravitySeedCatalog, cursorEffortOption, cu
 import { grokUsageResponseToLimits } from "../src/agent-usage-limits.mjs";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
-import { attachAgentRelay, contextualAgentPrompt } from "../src/agent-relay.mjs";
+import { agentToolLifecycle, attachAgentRelay, contextualAgentPrompt } from "../src/agent-relay.mjs";
+import { activityRow } from "../ui/src/activity-item.js";
 import { supportedModelServiceTiers } from "../src/model-service-tier.mjs";
 import { configuredModelOptions, modelOptionSettingsWith, supportedModelOptions } from "../src/model-options.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
@@ -242,6 +243,39 @@ test("tool updates merge into the tool's state and carry each harness's output, 
   assert.equal(frame.aggregatedOutput,"ok\r\n");assert.equal(frame.exitCode,0);
   assert.deepEqual(frame.changes,[{path:"a.js",kind:"update",oldText:"x",newText:"y"},{path:"b.js",kind:"add",newText:"new"}]);
   assert.equal(acpToolFrame({rawOutput:{output:[104,105],exit_code:2}}).aggregatedOutput,"hi");
+});
+
+// Grok Build calls an MCP server's tool through its own use_tool tool, as Grok 1.0.77 sends it: the server and tool in one name
+// ("<server>__<tool>"), the tool's arguments inside its input, and the tool's answer wrapped in {type: "MCP", output}.
+test("a Grok Build MCP call shows the server, the tool's own name, arguments and answer, and an answer that is an error as failed",()=>{
+  const meta={"x.ai/tool":{version:1,name:"use_tool",kind:"use_tool"}};
+  const grokCall=(toolCallId,name,toolInput,completion)=>{
+    const rawInput={tool_name:name,tool_input:toolInput},frames=[];let state;
+    for(const update of [
+      {toolCallId,title:"use_tool",rawInput,_meta:meta},
+      {toolCallId,kind:"other",title:name,rawInput:{variant:"UseTool",...rawInput},_meta:meta},
+      {toolCallId,...completion},
+    ]){state=mergeAcpToolUpdate(state,update);frames.push(acpToolFrame(state))}
+    return frames;
+  };
+  const answer=JSON.stringify({symbols:[{name:"parseNumber",path:"src/lexer.js",line:12}]});
+  const found=grokCall("call-1","trebell_repository__search_symbols",{query:"parseNumber"},{status:"completed",rawOutput:{type:"MCP",tool_name:"search_symbols",server_name:"trebell_repository",output:{OkayOutput:answer}}});
+  // From its first frame the call names its server and tool, with the arguments the tool got.
+  for(const frame of found)assert.deepEqual([frame.title,frame.namespace,frame.tool,frame.rawInput],["trebell_repository / search_symbols","trebell_repository","search_symbols",{query:"parseNumber"}]);
+  assert.deepEqual([found.at(-1).status,found.at(-1).rawOutput],["completed",answer]);
+  const row=frame=>activityRow(agentToolLifecycle(frame).item);
+  // The window names the call as it names Native's call of the same tool, and Trebell's own repository tools answer with text, which
+  // the open row shows as written.
+  assert.deepEqual((({kind,title,status,output})=>({kind,title,status,output}))(row(found.at(-1))),{kind:"dynamicToolCall",title:"Looked for parseNumber",status:"done",output:answer});
+  // A tool that answered with an error failed, also when Grok reports the call completed.
+  const failed=grokCall("call-2","pencil__browser",{action:"load-page"},{status:"completed",rawOutput:{type:"MCP",tool_name:"browser",server_name:"pencil",output:{Error:"Page not found"},is_error:true}});
+  assert.deepEqual([failed.at(-1).title,failed.at(-1).status,failed.at(-1).rawOutput,failed.at(-1).rawInput],["pencil / browser","failed","Page not found",{action:"load-page"}]);
+  assert.deepEqual([row(failed.at(-1)).title,row(failed.at(-1)).status],["pencil / browser","failed"]);
+  const reported=grokCall("call-3","pencil__browser",{action:"load-page"},{status:"failed",rawOutput:{type:"MCP",tool_name:"browser",server_name:"pencil",output:{Error:"Page not found"},is_error:true}});
+  assert.deepEqual([reported.at(-1).status,reported.at(-1).rawOutput],["failed","Page not found"]);
+  // Grok's other tools keep their frames as they are.
+  const bash=acpToolFrame(mergeAcpToolUpdate(undefined,{toolCallId:"call-4",title:"npm test",kind:"execute",status:"completed",rawInput:{command:"npm test"},rawOutput:{output_for_prompt:"ok",exit_code:0}}));
+  assert.deepEqual([bash.title,bash.namespace,bash.rawInput,bash.aggregatedOutput,bash.exitCode],["npm test",undefined,{command:"npm test"},"ok",0]);
 });
 
 test("Antigravity unpacks into a Trebell-owned run folder that is removed, and dead runs are swept",async t=>{
