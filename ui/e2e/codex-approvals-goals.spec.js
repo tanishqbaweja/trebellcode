@@ -573,3 +573,27 @@ test("/goal with an objective longer than Codex takes is refused before anything
     await shoot(page,"goal-too-long",()=>expect(alert).toBeVisible());
   }finally{await harness.close()}
 });
+
+// The Goal panel's Objective takes what the person pastes whole. Its box cut a longer objective to 4,000 UTF-16 units without a word,
+// so Set goal never got to refuse it, and cut an objective of emoji at 2,000 characters, half of what Codex takes. One longer than
+// Codex takes is refused at Set goal, with both numbers, and stays in the box as it was pasted; one Codex takes goes whole.
+test("the Goal panel keeps a pasted objective whole: Set goal refuses one longer than Codex takes, and sends one of emoji whole",async({page})=>{
+  test.setTimeout(60_000);
+  const harness=await startHarness(page,"Release goal panel");const {codex}=harness;
+  try{
+    await page.getByRole("button",{name:"Thread goal",exact:true}).click();
+    const panel=page.getByTestId("goal-panel"),objective=panel.getByLabel("Objective",{exact:true}),setGoal=panel.getByRole("button",{name:"Set goal",exact:true});
+    const alert=panel.locator(".goal-actions>.inline-error"),tooLong="Ship every release note. ".repeat(170).trim();
+    await objective.fill(tooLong);await expect(objective).toHaveValue(tooLong);
+    await setGoal.click();
+    await expect(alert).toHaveText("This goal is 4,249 characters long, and Codex takes a goal of at most 4,000. Shorten it and set it again.");
+    await expect(objective).toHaveValue(tooLong);expect(codex.sent("thread/goal/set")).toEqual([]);
+    await shoot(page,"goal-panel-too-long",()=>expect(alert).toBeVisible());
+    // 2,500 rockets: 5,000 UTF-16 units, but 2,500 characters as Codex counts them, so Codex gets the goal whole.
+    const rockets="🚀".repeat(2500);
+    await objective.fill(rockets);await expect(objective).toHaveValue(rockets);
+    await setGoal.click();
+    await expect.poll(()=>codex.sent("thread/goal/set").map(params=>params.objective)).toEqual([rockets]);
+    await expect(panel.locator(".goal-status")).toHaveText("active");await expect(alert).toHaveCount(0);
+  }finally{await harness.close()}
+});
