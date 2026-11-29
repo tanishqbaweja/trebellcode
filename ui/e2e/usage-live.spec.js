@@ -648,3 +648,24 @@ test("Codex's card names the plan the usage read gives, and shows no ChatGPT lim
     await page.screenshot({animations:"disabled",path:auditDir+"usage-codex-own-provider-1280x800.png"});
   }finally{await fixture.close()}
 });
+
+// The Tools page's Account & usage keeps the same rule: the plan beside it is the one the usage read names, and a Codex whose model
+// provider takes no OpenAI sign-in shows none of the stored ChatGPT sign-in's account, plan, usage or limits as its own.
+test("the Tools page's Account & usage names the plan the usage read gives, and nothing of a ChatGPT sign-in for a model provider that takes none",async({page})=>{
+  test.setTimeout(40_000);
+  const control={planType:"plus",account:{type:"chatgpt",email:"usage@example.com",planType:"pro"}};const fixture=await startUsageFixture(control);
+  try{
+    await page.setViewportSize({width:1280,height:800});
+    await openUsage(page,fixture.wsUrl,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(emptyUsage)}));
+    await page.getByRole("button",{name:"Tools",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Harness capabilities",level:2})).toBeVisible();
+    const card=page.locator(".capability-card").filter({has:page.getByText("Account & usage",{exact:true})}).first(),rows=card.locator(".capability-kv>div");
+    await expect(rows).toHaveText(["Authenticationchatgpt","Accountusage@example.com","Planplus",/^Lifetime tokens1\D?000$/,"Active streak1 days","Primary usage30%"]);
+    // Codex runs a model provider of its own now: the sign-in is still stored, and Codex still answers its limits, but none apply.
+    control.requiresOpenaiAuth=false;
+    await page.locator(".capabilities-toolbar").getByRole("button",{name:"Refresh",exact:true}).click();
+    await expect(rows).toHaveText(["AuthenticationExternal provider"]);
+    await expect(card).not.toContainText("usage@example.com");await expect(card).not.toContainText("plus");await expect(card).not.toContainText("%");
+    await card.scrollIntoViewIfNeeded();await page.screenshot({animations:"disabled",path:auditDir+"tools-codex-own-provider-1280x800.png"});
+  }finally{await fixture.close()}
+});

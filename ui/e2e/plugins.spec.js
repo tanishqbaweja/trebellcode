@@ -47,7 +47,7 @@ test("Codex plugin discovery exposes native search, details, skill contents and 
       else if(message.method==="hooks/list")result={data:[{cwd:process.cwd(),hooks:[{name:"session-check",event:"beforeTurn"}]}]};
       else if(message.method==="permissionProfile/list"||message.method==="plugin/share/list")result={data:[]};
       else if(message.method==="modelProvider/capabilities/read")result={namespaceTools:true,webSearch:true,imageGeneration:false};
-      else if(message.method==="account/read")result={account,requiresOpenaiAuth:false};
+      else if(message.method==="account/read")result={account,requiresOpenaiAuth:true};
       else if(message.method==="account/rateLimits/read")result={rateLimits:{primary:{usedPercent:rateUsed}}};
       else if(message.method==="account/usage/read")result={};
       else if(message.method==="config/read")result={config:{},layers:[]};

@@ -663,6 +663,11 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
     }catch(error){setError("skills/extraRoots/set",failureText("Could not apply the runtime skill roots",error))}
     finally{setBusy("")}
   }
+  // A Codex whose model provider takes no OpenAI sign-in (account/read's requiresOpenaiAuth false) spends none of a stored ChatGPT
+  // sign-in's limits, so, as on the Usage page, Account & usage shows none of that account's. The plan is the one the usage read
+  // names, as OpenAI has it now: the sign-in keeps the plan from before a change until it is renewed, and "unknown" names none.
+  const ownProvider=data.account?.requiresOpenaiAuth===false,signIn=!ownProvider&&data.account?.account,limits=!ownProvider&&data.rateLimits?.rateLimits,usage=!ownProvider&&data.usage?.summary;
+  const plan=[limits?.planType,signIn?.planType].find(type=>type&&type!=="unknown");
 
   return <>
     {!connected&&<div className="empty-state capabilities-empty-state"><Wrench size={24}/><strong>Codex harness is not connected</strong><span>Capabilities will appear when app-server is ready.</span></div>}
@@ -672,13 +677,13 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
     <div className="capability-grid">
       <Section title="Account & usage" icon={Sparkles}>
         {data.account?<div className="capability-kv">
-          <div><span>Authentication</span><strong>{data.account.account?.type|| (data.account.requiresOpenaiAuth?"Sign-in required":"External provider")}</strong></div>
-          {data.account.account?.email&&<div><span>Account</span><strong>{data.account.account.email}</strong></div>}
-          {data.account.account?.planType&&<div><span>Plan</span><strong>{data.account.account.planType}</strong></div>}
-          {data.usage?.summary?.lifetimeTokens!=null&&<div><span>Lifetime tokens</span><strong>{Number(data.usage.summary.lifetimeTokens).toLocaleString()}</strong></div>}
-          {data.usage?.summary?.currentStreakDays!=null&&<div><span>Active streak</span><strong>{String(data.usage.summary.currentStreakDays)} days</strong></div>}
-          {data.rateLimits?.rateLimits?.primary&&<div><span>Primary usage</span><strong>{Math.round(Number(data.rateLimits.rateLimits.primary.usedPercent)||0)}%</strong></div>}
-          {data.rateLimits?.rateLimits?.secondary&&<div><span>Secondary usage</span><strong>{Math.round(Number(data.rateLimits.rateLimits.secondary.usedPercent)||0)}%</strong></div>}
+          <div><span>Authentication</span><strong>{signIn?.type|| (data.account.requiresOpenaiAuth?"Sign-in required":"External provider")}</strong></div>
+          {signIn?.email&&<div><span>Account</span><strong>{signIn.email}</strong></div>}
+          {plan&&<div><span>Plan</span><strong>{plan}</strong></div>}
+          {usage?.lifetimeTokens!=null&&<div><span>Lifetime tokens</span><strong>{Number(usage.lifetimeTokens).toLocaleString()}</strong></div>}
+          {usage?.currentStreakDays!=null&&<div><span>Active streak</span><strong>{String(usage.currentStreakDays)} days</strong></div>}
+          {limits?.primary&&<div><span>Primary usage</span><strong>{Math.round(Number(limits.primary.usedPercent)||0)}%</strong></div>}
+          {limits?.secondary&&<div><span>Secondary usage</span><strong>{Math.round(Number(limits.secondary.usedPercent)||0)}%</strong></div>}
         </div>:<EmptyState loaded loading={loading} error={errors["account/read"]} pending="Loading account…">Codex did not return account metadata for this inference route.</EmptyState>}
         {authRecovery&&<p className="capability-status">{authRecovery.active?"Recovering":"Recovered"} {authRecovery.provider} authentication{authRecovery.message?": "+authRecovery.message:""}</p>}
         <ErrorLine value={errors["account/read"]}/><ErrorLine value={errors["account/rateLimits/read"]}/><ErrorLine value={errors["account/usage/read"]}/>

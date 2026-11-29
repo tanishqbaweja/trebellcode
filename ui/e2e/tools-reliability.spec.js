@@ -267,7 +267,7 @@ async function startHeldMcpFixture({threads=[]}={}){
       else if(message.method==="plugin/list"){control.listReads++;result={marketplaces:control.marketplaces}}
       else if(message.method==="app/installed")result={apps:[]};
       else if(message.method==="modelProvider/capabilities/read")result={namespaceTools:true,webSearch:true,imageGeneration:false};
-      else if(message.method==="account/read")result={account:{type:"chatgpt",email:"fixture@example.com",planType:"plus"},requiresOpenaiAuth:false};
+      else if(message.method==="account/read")result={account:{type:"chatgpt",email:"fixture@example.com",planType:"plus"},requiresOpenaiAuth:true};
       else if(message.method==="account/rateLimits/read")result={rateLimits:{}};
       else if(message.method==="account/usage/read")result={summary:{}};
       else if(message.method==="config/read")result={config:control.config,layers:[]};
