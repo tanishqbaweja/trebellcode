@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { acpToolFrame } from "./acp-tool-state.mjs";
 import { linkedFileLine } from "./prompt-attachments.mjs";
+import { providerStatusFailure } from "./provider-failure-words.mjs";
 import { retryNotice, retryReason } from "./retry-notice.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { museAnswerPayload, museCardButtons, museDecisionChoices, museDecisionToSend, museDialogQuestions } from "./muse-asking.mjs";
@@ -251,6 +252,18 @@ export function museRetryNotice(params={}){
   const waits=typeof retryDelayMs==="number"&&Number.isFinite(retryDelayMs)&&retryDelayMs>=0;
   if(!text(turnId)||!counted||!waits||!retryReason(text(reason)))return null;
   return retryNotice({reason:text(reason),sender:"Muse Code",seconds:retryDelayMs/1000,which:`try ${nextAttempt} of ${maxAttempts}`});
+}
+// turn/modelRetryScheduled: newer Muse builds send this one when a model request failed over HTTP, and send it again by themselves as
+// they do a turn/retryScheduled one. It names how the request failed instead of a reason: the HTTP status (httpStatus), said as Trebell
+// says a provider's failed answer (providerStatusFailure), else the kind of failure (errorKind, an identifier such as "rateLimited",
+// said in words). Its retry row reads as turn/retryScheduled's; null for a notice Trebell cannot read, as there.
+export function museModelRetryNotice(params={}){
+  const {reason,httpStatus,errorKind}=params||{};
+  const kind=text(errorKind).replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[_-]+/g," ").toLowerCase().trim();
+  const failed=retryReason(text(reason))?text(reason)
+    :Number.isInteger(httpStatus)&&httpStatus>=100&&httpStatus<=599?providerStatusFailure(httpStatus)
+    :kind?`The model request failed (${kind})`:"The model request failed";
+  return museRetryNotice({...params,reason:failed});
 }
 const requirementKey=requirement=>JSON.stringify(requirement??null);
 // What an approval's card shows: its stage and Muse's choices for it.
@@ -909,7 +922,7 @@ export class MuseAgentSession{
     const turnId=text(params.turnId),ours=!elsewhere(turn,turnId);
     if(method==="session/tokenUsage"&&ours)return void this.#tokenUsage(turn,params);
     if(method==="session/todoListChanged")return void this.#todos(turn,params);
-    if(method==="turn/retryScheduled"&&ours)return void this.#retryScheduled(params);
+    if((method==="turn/retryScheduled"||method==="turn/modelRetryScheduled")&&ours)return void this.#retryScheduled(method,params);
     if(method==="turn/completed"&&turnId===turn.turnId)return this.#completed(turn,params);
     // A turn this one took in ending does not end this one; its own does.
     if(method==="turn/completed"&&turn.joined.has(turnId))return void this.#joinedCompleted(turn,turnId,params);
@@ -981,11 +994,12 @@ export class MuseAgentSession{
     if(!Array.isArray(params.items))return this.#skipped("session/todoListChanged","it names no todo list");
     this.#emit(turn,{sessionUpdate:"plan",entries:museTodoPlan(params.items)});
   }
-  // Muse retrying the turn's model request: the turn's retry row, as Native's wait for the network shows, and the turn goes on.
-  #retryScheduled(params){
-    const message=museRetryNotice(params);
+  // Muse retrying the turn's model request (turn/retryScheduled, or turn/modelRetryScheduled for one that failed over HTTP): the turn's
+  // retry row, as Native's wait for the network shows, and the turn goes on.
+  #retryScheduled(method,params){
+    const model=method==="turn/modelRetryScheduled",message=model?museModelRetryNotice(params):museRetryNotice(params);
     if(message)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",willRetry:true,message}});
-    else this.#skipped("turn/retryScheduled","it names no readable attempt, delay or reason");
+    else this.#skipped(method,model?"it names no readable attempt or delay":"it names no readable attempt, delay or reason");
   }
   // An informational notice Trebell cannot read is skipped with a log line, and the session goes on.
   #skipped(method,reason){this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"protocol_warning",dropped:true,method,reason,message:`Trebell skipped Muse Code's ${method}: ${reason}.`}})}

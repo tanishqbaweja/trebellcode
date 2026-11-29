@@ -145,6 +145,29 @@ test("turn/retryScheduled is the turn's retry row, and the turn goes on; one Tre
   await fixture.session.close();
 });
 
+// Newer Muse builds send turn/modelRetryScheduled for a model request that failed over HTTP: how it failed (its HTTP status, or the kind
+// of failure), not a reason.
+test("turn/modelRetryScheduled, Muse's retry of a model request that failed over HTTP, is the turn's retry row too, said from its status or kind of failure",async()=>{
+  const fixture=await startSession();
+  const {running,turnId,sid}=await runningTurn(fixture);
+  const retried=extra=>fixture.muse.notify("turn/modelRetryScheduled",{sessionId:sid,viewCursor:"v",sourceRange:{first:{id:"record-2"},last:{id:"record-2"}},turnId,attempt:1,nextAttempt:2,maxAttempts:10,retryDelayMs:1000,...extra});
+  retried({errorKind:"server",httpStatus:504});
+  retried({attempt:2,nextAttempt:3,errorKind:"rateLimited",retryDelayMs:60_000});
+  retried({attempt:3,nextAttempt:4});
+  retried({attempt:4,nextAttempt:5,retryDelayMs:-1});
+  fixture.muse.write(itemFrame("item/completed",sid,{itemId:"say",kind:"agentMessage",turnId,revision:1,status:"completed",text:"Done after a retry."}));
+  complete(fixture,turnId);
+  assert.equal((await running).stopReason,"end_turn","the retries did not end the turn");
+  assert.deepEqual(fixture.updates.filter(update=>update.sessionUpdate==="runtime_error").map(update=>[update.willRetry,update.message]),[
+    [true,"The model provider cannot be reached right now (HTTP 504). Muse Code sends the request again in 1 s, as try 2 of 10."],
+    [true,"The model request failed (rate limited). Muse Code sends the request again in 60 s, as try 3 of 10."],
+    [true,"The model request failed. Muse Code sends the request again in 1 s, as try 4 of 10."],
+  ]);
+  assert.deepEqual(fixture.updates.filter(update=>update.dropped).map(update=>update.message),["Trebell skipped Muse Code's turn/modelRetryScheduled: it names no readable attempt or delay."]);
+  assert.equal(fixture.session.dead,false);
+  await fixture.session.close();
+});
+
 test("a delivery gap (view/gap) fails the running turn and leaves the session dead, its host stopped; one while idle says so once",async()=>{
   const fixture=await startSession();
   const {running,turnId,sid}=await runningTurn(fixture);
