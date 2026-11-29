@@ -13,6 +13,11 @@ const MONITOR={task_id:"monitor-1",task_type:"local_bash",description:"Watch the
 const OTHER={task_id:"shell-2",task_type:"local_bash",description:"Run the slow tests"};
 const tasks=(...list)=>({type:"system",subtype:"background_tasks_changed",tasks:list,uuid:"tasks-"+list.length,session_id:"s"});
 const ended=task=>({type:"system",subtype:"task_notification",task_id:task.task_id,status:"completed",output_file:"",summary:`${task.description} ended`,uuid:"end-"+task.task_id,session_id:"s"});
+// Claude's ScheduleWakeup call and Claude Code's answer to it: the wake-up fires delaySeconds from now.
+const wakeup=(id,delaySeconds)=>[
+  {type:"assistant",uuid:"a-"+id,parent_tool_use_id:null,message:{id:"m-"+id,content:[{type:"tool_use",id,name:"ScheduleWakeup",input:{delaySeconds,reason:"The build takes a while",prompt:"/loop check the build"}}]}},
+  {type:"user",uuid:"u-"+id,parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:id,content:"Wakeup scheduled."}]},tool_use_result:{scheduledFor:Date.now()+delaySeconds*1000,clampedDelaySeconds:delaySeconds,wasClamped:false}},
+];
 
 // A session whose first turn starts background work (running), and wake(text) that has Claude say something on its own afterwards.
 async function watching(...running){
@@ -60,4 +65,19 @@ test("an end of one of two background tasks is reported, and one that ends while
   alone.send(ended(MONITOR));
   assert.equal((await alone.wake("The build finished.")).progressWake,undefined);
   await alone.claude.close();
+});
+
+// A wake-up Claude scheduled (ScheduleWakeup, as /loop paces itself) can fire while a Monitor runs on: the turn it starts is Claude's own
+// next step, not an answer to a line of the Monitor, and its end is announced. The wake-up is spent with it, so the next line is progress.
+test("the turn that starts once a wake-up Claude scheduled is due is no progress wake, though a Monitor runs on, and the next line's is",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-11-28T10:00:00Z")});
+  const {claude,wake}=await watching(MONITOR);
+  // Claude answers a line of the Monitor and schedules its own look at the build in 10 minutes.
+  assert.equal((await wake("The build is at 20%; I will look again in 10 minutes.",wakeup("wake-1",10*60))).progressWake,true);
+  t.mock.timers.tick(9*60_000);
+  assert.equal((await wake("The build is at 40%.")).progressWake,true,"a line before the wake-up is due");
+  t.mock.timers.tick(60_000);
+  assert.equal((await wake("Ten minutes on, the build is at 70%.")).progressWake,undefined,"the wake-up's own turn");
+  assert.equal((await wake("The build is at 90%.")).progressWake,true,"the wake-up is spent");
+  await claude.close();
 });

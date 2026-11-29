@@ -1270,10 +1270,13 @@ export class ClaudeAgentSession{
   }
   // Output Claude produces on its own while no prompt runs (a background task or agent finished): a turn of its own.
   // workEnded: background work ended since the last such turn began (its end can be what woke Claude), or ends while this one runs
-  // (#workEnds); a turn without it, while the work still runs, only answered its progress (#finishTurn's progressWake).
+  // (#workEnds); a turn without it, while the work still runs, only answered its progress (#finishTurn's progressWake). scheduled: it
+  // began once a wake-up Claude scheduled was due (ScheduleWakeup, live.wakeAt), so it is that wake-up's turn, Claude's own next step
+  // and no answer to the progress of work running meanwhile; the wake-up is spent with it, and the work's next line is progress again.
   #beginWakeTurn(live){
     const turn=this.#newTurn({live,wake:true});
     turn.workEnded=live.workEnded===true;live.workEnded=false;
+    turn.scheduled=Boolean(live.wakeAt)&&live.wakeAt<=Date.now();if(turn.scheduled)live.wakeAt=null;
     this.turn=turn;clearTimeout(this.idleTimer);
     turn.promise.catch(()=>{});
     try{this.onWakeTurn?.(turn.promise)}catch{}
@@ -1340,9 +1343,10 @@ export class ClaudeAgentSession{
     }
     // Claude Code repeats a notice that ended the prompt (a hook dropped it) as the result's text, which is no answer.
     if(!turn.emittedText&&result.result&&!turn.notices.has(noticeKey(result.result)))this.#emitText(turn,String(result.result),null);
-    // A turn Claude started itself while its background work runs on, and that no end of that work set off, answered the work's progress
-    // (a Monitor's line wakes Claude, each one): nothing finished, which the window need not announce (progressWake).
-    const progressWake=turn.wake&&!turn.workEnded&&Boolean(live?.backgroundTasks.size);
+    // A turn Claude started itself while its background work runs on, and that neither an end of that work nor a wake-up Claude scheduled
+    // set off, answered the work's progress (a Monitor's line wakes Claude, each one): nothing finished, which the window need not
+    // announce (progressWake).
+    const progressWake=turn.wake&&!turn.workEnded&&!turn.scheduled&&Boolean(live?.backgroundTasks.size);
     return turn.resolve({stopReason:"end_turn",...ids,raw,...used,...(progressWake?{progressWake:true}:{})});
   }
 
