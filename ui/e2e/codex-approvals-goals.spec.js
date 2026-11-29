@@ -18,9 +18,10 @@ async function freePort(){const server=createServer();await new Promise((resolve
 
 // The fake Codex: it lists the test's thread, keeps goals as Codex does (a notification after each change), starts a turn for
 // turn/start and ends it on turn/interrupt, and sends server requests as Codex does (ask), keeping every answer it gets back and
-// when each request came (sentAt).
+// when each request came (sentAt). thread/start makes a new thread as Codex does, thread/started ahead of the answer, with what
+// Codex says of the thread as it starts it (startNotices: [method, params] each, sent ahead of the answer or right after it).
 async function fakeCodex(thread){
-  const http=createServer(),wss=new WebSocketServer({noServer:true}),sockets=new Set(),requests=[],answers=new Map(),goals=new Map(),turns=[];let nextId=7000;
+  const http=createServer(),wss=new WebSocketServer({noServer:true}),sockets=new Set(),requests=[],answers=new Map(),goals=new Map(),turns=[],startNotices={before:[],after:[]};let nextId=7000,threadsStarted=0;
   http.on("upgrade",(req,socket,head)=>wss.handleUpgrade(req,socket,head,ws=>wss.emit("connection",ws,req)));
   const send=value=>{for(const ws of sockets)if(ws.readyState===1)ws.send(JSON.stringify(value))};
   const notify=(method,params)=>send({method,params});
@@ -48,6 +49,11 @@ async function fakeCodex(thread){
         goals.set(params.threadId,goal);notify("thread/goal/updated",{threadId:params.threadId,goal});return reply({goal});
       }
       if(message.method==="thread/goal/clear"){const cleared=goals.delete(params.threadId);if(cleared)notify("thread/goal/cleared",{threadId:params.threadId});return reply({cleared})}
+      if(message.method==="thread/start"){
+        const created={id:"codex-new-thread-"+(++threadsStarted),name:null,preview:"",cwd:params.cwd||thread.cwd,createdAt:now,updatedAt:now,turns:[],status:{type:"idle"}};
+        const say=notes=>{for(const [method,note] of notes)notify(method,{threadId:created.id,...note})};
+        notify("thread/started",{thread:created});say(startNotices.before);reply({thread:created});say(startNotices.after);return;
+      }
       if(message.method==="turn/start"){
         const turn={id:"codex-turn-"+(turns.length+1),threadId:params.threadId,status:"inProgress",input:params.input||[]};turns.push(turn);
         reply({turn:{id:turn.id,status:"inProgress",items:[],startedAt:now}});notify("turn/started",{threadId:turn.threadId,turn:{id:turn.id,status:"inProgress",items:[]}});return;
@@ -66,7 +72,7 @@ async function fakeCodex(thread){
   });
   const port=await freePort();await new Promise((resolve,reject)=>http.listen(port,"127.0.0.1",resolve).once("error",reject));
   return {
-    port,requests,turns,goals,notify,startCompaction,
+    port,requests,turns,goals,notify,startCompaction,startNotices,
     sent:method=>requests.filter(item=>item.method===method).map(item=>item.params||{}),
     sentAt:method=>requests.filter(item=>item.method===method).map(item=>({at:item.at,params:item.params||{}})),
     ask(method,params){const id=nextId++;send({id,method,params});return {id,answers:()=>answers.get(String(id))||[]}},
@@ -521,6 +527,33 @@ test("a Codex turn a hook stopped says which hook and why, and an MCP server tha
     const end=page.getByTestId("turn-outcome-row").filter({hasText:"stopped"});
     await expect(end).toContainText("The project's UserPromptSubmit hook stopped this turn: Commit messages must name a ticket.");
     await shoot(page,"hook-stopped-turn",()=>expect(end).toBeVisible());
+  }finally{await harness.close()}
+});
+
+// Codex starts a thread's MCP servers as it starts the thread, and one that cannot start fails within moments: for a new thread that
+// is before the thread shows (ahead of thread/start's answer, or right after it while Trebell saves the thread), and the notice was
+// dropped. The new thread says it once it shows. A notice for a thread that is not shown waits for that thread to be opened.
+test("an MCP server that fails as a new thread starts is said in that thread, and one for a thread not shown once it is opened",async({page})=>{
+  test.setTimeout(90_000);
+  const harness=await startHarness(page,"Release kept notices");const {codex,thread}=harness;
+  try{
+    const said=name=>page.getByText(`The MCP server "${name}" did not start: connection refused. Its tools are not available in this thread.`,{exact:true});
+    const failed=name=>["mcpServer/startupStatus/updated",{name,status:"failed",error:"connection refused",failureReason:null}];
+    codex.startNotices.before.push(failed("github"));codex.startNotices.after.push(failed("linear"));
+    await page.getByRole("button",{name:"New thread",exact:true}).first().click();
+    const composer=page.getByTestId("composer");await expect(composer).toBeFocused();
+    await page.keyboard.type("Check the release notes.",{delay:8});await page.keyboard.press("Enter");
+    await expect.poll(()=>codex.turns.length,{timeout:15_000}).toBe(1);
+    expect(codex.turns[0].threadId).toBe("codex-new-thread-1");
+    await expect(said("github")).toBeVisible();await expect(said("linear")).toBeVisible();
+    await shoot(page,"mcp-server-did-not-start-new-thread",()=>expect(said("linear")).toBeVisible());
+    codex.completeTurn(codex.turns[0],"The release notes are checked.");await expect(page.getByText("The release notes are checked.")).toBeVisible();
+    // The thread the test opened first is not shown now: what Codex says of it waits until the person opens it, and only there.
+    codex.notify("mcpServer/startupStatus/updated",{threadId:thread.id,name:"jira",status:"failed",error:"connection refused",failureReason:null});
+    await page.waitForTimeout(500);await expect(said("jira")).toHaveCount(0);
+    await openThread(page,"Release kept notices");
+    await expect(said("jira")).toBeVisible();
+    await expect(said("github")).toHaveCount(0);await expect(said("linear")).toHaveCount(0);
   }finally{await harness.close()}
 });
 

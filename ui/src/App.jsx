@@ -175,6 +175,10 @@ const loadIdleParts=()=>idlePartsLoad||=import("./idle-parts.js").then(module=>i
 // A press of Load earlier messages or Load these turns made before the chunk has come waits for it (loadEarlierMessages in App), as
 // does one of what turn-support.js or thread-actions.js does (pressWaits, by what was pressed and in which view: whenLoaded in App).
 let earlierPageWait=null;const pressWaits={};
+// The notices the server words for a thread (trebellThreadNotice) that come while another view is shown, kept with their thread
+// until it shows (showKeptNotices in App): a new thread's MCP server fails as Codex starts it, before thread/start has answered and
+// the thread shows, and the notice was dropped. The newest 50 are kept.
+let keptNotices=[];
 // load: what a part drawn before the chunk is in waits for (the chunk itself, or the idle load for the Cite button).
 const idlePart=(name,load=loadIdleParts)=>lazy(()=>idleParts?{then:resolve=>resolve({default:idleParts[name]})}:load().then(parts=>({default:parts[name]})));
 const ReplyCiteButton=idlePart("ReplyCiteButton",()=>idleReached.then(loadIdleParts)),ThreadFindBar=idlePart("ThreadFindBar"),RuntimeSurface=idlePart("RuntimeSurface"),ThreadHistoryPage=idlePart("ThreadHistoryPage");
@@ -1289,6 +1293,9 @@ export default function App(){
   const errorRow=(id,title,raw={})=>setEvents(prev=>[...prev,{id:id+"-"+Date.now(),kind:"error",title,status:"done",raw}]);
   // The one row of its kind (id) saying why a send did not start: a second refusal of that kind replaces the first.
   const refusalRow=(id,title,raw={})=>setEvents(prev=>[...prev.filter(item=>item.id!==id),{id,kind:"error",title,status:"done",raw}]);
+  // The notices kept for a thread while it was not shown (keptNotices) show in it as it shows (the thread a send made, or one
+  // opened), each as the row it would have been, and leave the list.
+  const showKeptNotices=threadId=>{keptNotices=keptNotices.filter((p,index)=>p.threadId!==threadId||void errorRow("thread-notice-"+index,p.trebellThreadNotice,p))};
   // The anchor row of an older page landing now: its virtual chunk mounts with the page, so the anchor is placed exactly.
   const [historyAnchorItemId,setHistoryAnchorItemId]=useState(null);
   const assistantTextRef=useRef("");const commandOutputRef=useRef(new Map());const mcpProgressRef=useRef(new Map());const activityTimelineRef=useRef(null);
@@ -3652,8 +3659,9 @@ export default function App(){
         });
       }
     }
-    // What the server says the thread should show of a harness's notice, in its own words (an MCP server Codex could not start).
-    else if(p.trebellThreadNotice&&isCurrent)errorRow("thread-notice",p.trebellThreadNotice,p);
+    // What the server says the thread should show of a harness's notice, in its own words (an MCP server Codex could not start). One
+    // for a thread not shown waits for that thread to show (keptNotices).
+    else if(p.trebellThreadNotice){if(isCurrent)errorRow("thread-notice",p.trebellThreadNotice,p);else keptNotices=[...keptNotices.slice(-49),p]}
     else if(message.method==="error"){
       // Codex sends {error:{message, codexErrorInfo, additionalDetails}, willRetry, turnId};
       // other harnesses send {message}.
@@ -4062,6 +4070,8 @@ export default function App(){
     // A send of this thread that failed while another view was shown gives its draft and its note back here (dispatchSend).
     // A thread whose own Codex app-server died says so, in one row: its resumes name the death until its next turn, under one id.
     const appServerExit=resumed?.trebellAppServerExit;if(appServerExit?.id)setEvents(prev=>upsertEvent(prev,{id:"app-server-exit-"+appServerExit.id,kind:"error",title:appServerExit.message,status:"done",raw:appServerExit}));
+    // The notices that came for the thread while another view was shown say so now (keptNotices).
+    showKeptNotices(thread.id);
     const failedSend=turnNotesRef.current.takeFailedSend(thread.id);if(failedSend){restoreSentDraft(failedSend.draft);if(failedSend.alert)setComposerAlert(failedSend.alert)}
     if(restoredLocalQueue.some(item=>item.recoveredUncertainDispatch))updateThreadMeta(openedThread.id,{trebellQueue:persistedQueueItems(restoredLocalQueue)},{strict:true}).catch(error=>showActionError(error,"Recovered an uncertain queued follow-up, but could not save its retry state"));
     if(projectless){setProjectlessMode(true);setGeneralEnvironmentId(savedMeta.environmentId??threadEnvironmentId??null);setCurrentProject(null);setProjectPath(openedThread.cwd||projectPath);setGitInfo(null);setWorkspaceMode("current")}
@@ -4414,9 +4424,10 @@ export default function App(){
       if(newTaskShown()){activeThreadRef.current=thread;setActiveThread(thread);setTurnActivity(emptyTurnActivity(thread.id));setProjectPath(cwd)}
     }
     const shown=()=>activeThreadRef.current?.id===thread.id;
-    // The live card leaves the last turn here: until the new turn starts it lists only this send's notices, under no turn's name. The
-    // message shows once, also when it showed while the automatic compaction ran.
-    if(shown()){if(!goalResume)showSent();liveSendRef.current={threadId:String(thread.id),turnId:null};setCardTurnId(null);setEvents(prev=>[...turnlessCompactionRows(prev,thread.id),...(autoCompaction.row?[autoCompaction.row]:[])]);resetAssistantStream();setRunning(true)}
+    // The live card leaves the last turn here: until the new turn starts it lists only this send's notices, under no turn's name, with
+    // those that came for its thread before it showed (a new thread's MCP server that failed as Codex started it). The message shows
+    // once, also when it showed while the automatic compaction ran.
+    if(shown()){if(!goalResume)showSent();liveSendRef.current={threadId:String(thread.id),turnId:null};setCardTurnId(null);setEvents(prev=>[...turnlessCompactionRows(prev,thread.id),...(autoCompaction.row?[autoCompaction.row]:[])]);resetAssistantStream();setRunning(true);showKeptNotices(thread.id)}
     // Until turn/start answers the send has no turn for Stop to name, and a harness that has to start first can take a minute: Stop
     // meanwhile marks this send stopped (stop()), so it sends nothing more, and a turn the harness started before the Stop reached it
     // is stopped as soon as it is named.
