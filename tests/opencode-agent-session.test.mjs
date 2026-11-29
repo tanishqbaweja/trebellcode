@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { OPENCODE_RETRY_LIMITS, OPENCODE_UNSUPPORTED_SERVER, OpenCodeAgentSession, connectedOpenCodeModels, discoverOpenCodeModelCatalog, openCodeLongRequestFetch, openCodeMessageId, openCodeMessageTime, openCodeModelPreferences, openCodeSessionRules, openCodeRetryStop, openCodeStateDirectory, readOpenCodeRecentModels, remapOpenCodeTurns, startOpenCodeServer } from "../src/opencode-agent-session.mjs";
 import { NATIVE_PROMPT_PROVENANCE } from "../src/native-request-metrics.mjs";
 import { HarnessSessionLostError } from "../src/harness-session-lost.mjs";
+import { activityItemStatus } from "../ui/src/activity-details.js";
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function eventually(check,{timeoutMs=5000,message="condition was not met in time"}={}){
@@ -301,6 +302,38 @@ test("a message naming one of OpenCode's commands runs that command, with only t
     await session.prompt([{type:"text",text:"/unknown thing"}]);await session.prompt([{type:"text",text:"/src/app.js is broken"}]);
     assert.deepEqual(fixture.called("POST /session/ses_fixture/message").map(call=>call.body.parts.map(part=>part.text)),[["/unknown thing"],["/src/app.js is broken"]]);
     assert.equal(fixture.called("POST /session/ses_fixture/command").length,1);
+  }finally{await session.close();await fixture.close()}
+});
+
+// OpenCode's shell tool completes whatever its command exited with, and keeps the exit code in the call's metadata (exit).
+test("an OpenCode command that exits non-zero reads as failed on its row, from the exit code OpenCode keeps for it",async()=>{
+  const fixture=await fakeOpenCode();
+  const {session,updates}=await startedSession(fixture);
+  try{
+    fixture.emit({type:"message.updated",properties:{sessionID:"ses_fixture",info:{id:"msg_sh",sessionID:"ses_fixture",role:"assistant"}}});
+    const bash=(callID,command,state)=>fixture.emit({type:"message.part.updated",properties:{sessionID:"ses_fixture",part:{id:`prt_${callID}`,messageID:"msg_sh",sessionID:"ses_fixture",type:"tool",tool:"bash",callID,state:{input:{command},...state}}}});
+    bash("call_fail","npm test",{status:"completed",output:"1 failing\n",title:"Runs the tests",metadata:{output:"1 failing\n",exit:1,description:"Runs the tests"}});
+    bash("call_pass","npm run lint",{status:"completed",output:"",title:"Lints the sources",metadata:{output:"",exit:0,description:"Lints the sources"}});
+    // A command cut off by its time limit has no exit code: its row reads as OpenCode reported it.
+    bash("call_cut","sleep 900",{status:"completed",output:"(timed out)",title:"Waits",metadata:{output:"",exit:null,description:"Waits"}});
+    await eventually(()=>["call_fail","call_pass","call_cut"].every(id=>updates.some(update=>update.toolCallId===id&&update.status==="completed")));
+    const row=id=>agentToolLifecycle(updates.filter(update=>update.toolCallId===id).at(-1)).item;
+    assert.deepEqual(["call_fail","call_pass","call_cut"].map(id=>[row(id).type,row(id).exitCode,activityItemStatus(row(id))]),[["commandExecution",1,"failed"],["commandExecution",0,"done"],["commandExecution",null,"done"]]);
+  }finally{await session.close();await fixture.close()}
+});
+
+// A slash command runs as OpenCode's own command (session.command); one OpenCode answers as failed fails its turn, as a message does.
+test("a slash command OpenCode reports as failed fails its turn, whether OpenCode refuses it or its run fails",async()=>{
+  let refuse=true;
+  const fixture=await fakeOpenCode({commands:[{name:"review"}],routes:{"POST /session/ses_fixture/command":({body,json})=>refuse
+    ?json(400,{name:"BadRequestError",data:{message:"The review command needs a git repository"}})
+    :json(200,{info:{id:"msg_a1",parentID:body.messageID,role:"assistant",error:{name:"APIError",data:{message:"Overloaded",statusCode:529,isRetryable:false}}},parts:[]})}});
+  const {session}=await startedSession(fixture);
+  try{
+    await assert.rejects(session.prompt([{type:"text",text:"/review the diff"}]),{message:"OpenCode could not get a reply from huggingface/zai-org/GLM-5.3-Flash: The review command needs a git repository"});
+    refuse=false;
+    await assert.rejects(session.prompt([{type:"text",text:"/review the diff"}]),{message:"OpenCode could not get a reply from huggingface/zai-org/GLM-5.3-Flash: Overloaded"});
+    assert.equal(fixture.called("POST /session/ses_fixture/command").length,2);
   }finally{await session.close();await fixture.close()}
 });
 

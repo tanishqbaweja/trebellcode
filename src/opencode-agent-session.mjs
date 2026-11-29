@@ -725,6 +725,12 @@ export function openCodeQuestionText(questions,answers=null,note=""){
 // read too. The relay keeps a session whose harness ran a tool of another kind past the idle sweep (a command or a subagent can
 // outlive its turn), so an OpenCode chat whose searches went out as "other" kept its `opencode serve` until the thread closed. A read,
 // a search, a fetch and an other show the same tool row.
+// OpenCode's shell tool (bash in 1.x, shell in 2.x) completes whatever exit code its command ended with, which it keeps in the call's
+// metadata (exit). A command's row reads that code, so one that exited non-zero reads as failed, not done. Null when OpenCode kept
+// none: a command still running, stopped or cut off by its time limit.
+export function openCodeExitCode(tool,metadata){
+  return toolKind(tool)==="execute"&&Number.isInteger(metadata?.exit)?metadata.exit:null;
+}
 function toolKind(tool){
   const id=String(tool||"").toLowerCase();
   if(id==="bash"||id==="shell")return "execute";
@@ -1260,8 +1266,8 @@ export class OpenCodeAgentSession{
         const state=part.state||{},input=state.input||{},read=part.tool==="read",question=part.tool==="question"&&Array.isArray(input.questions);
         const answers=Array.isArray(state.metadata?.answers)?state.metadata.answers:null;
         const output=read?unwrapOpenCodeRead(state.output):question?openCodeQuestionText(input.questions,answers,state.status==="error"?state.error:answers?"":state.output):state.output;
-        const notAllowed=status==="failed"?this.refusedCalls.get(String(part.callID||"")):undefined;
-        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{})};
+        const notAllowed=status==="failed"?this.refusedCalls.get(String(part.callID||"")):undefined,exitCode=openCodeExitCode(part.tool,state.metadata);
+        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode})};
         this.onUpdate?.({sessionId:this.sessionId,update});
         // The task tool names the subagent's session once it has created it.
         if(part.tool==="task"&&part.state?.metadata?.sessionId)await this.#applyChildRules(part.state.metadata.sessionId);
