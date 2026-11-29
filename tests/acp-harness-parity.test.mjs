@@ -642,6 +642,34 @@ test("remote file writes create the parent folder first",async()=>{
   assert.equal(calls[0].args.at(-1),"/srv/app/new/dir/a.txt");
 });
 
+// An image, an archive or any file whose bytes are not UTF-8 text came back from a read as broken text, which filled the model's
+// context with nothing it could read. It is refused saying so, on this machine and in a remote environment, and text is served as
+// before, a byte-order mark and all.
+test("a file Antigravity reads through the client is served only when it is text, and one holding binary data is refused saying so, here and in a remote environment",async t=>{
+  const PNG=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+  const files={"image.png":PNG,"data.bin":Buffer.from([0x61,0x00,0x62]),"latin1.txt":Buffer.from([0x63,0x61,0x66,0xe9]),"notes.txt":Buffer.from("﻿café\nline two\n","utf8")};
+  const reads=pathOf=>({...ANTIGRAVITY,prompts:[{steps:Object.keys(files).map(name=>({request:{method:"fs/read_text_file",params:{sessionId:"$sessionId",path:pathOf(name)}}}))}]});
+  const refused=path=>({code:-32602,message:`${path} holds binary data, not text, so Trebell does not serve it as text.`});
+  const fx=await scenario(t,root=>reads(name=>join(root,name)));
+  for(const [name,bytes] of Object.entries(files))await writeFile(join(fx.root,name),bytes);
+  const local=harness(t,fx,{runtime:"antigravity"});
+  await local.session.start();await local.session.prompt([{type:"text",text:"read them"}]);
+  const replies=(await fx.log()).filter(entry=>entry.reply==="fs/read_text_file").map(entry=>entry.message);
+  assert.deepEqual(replies.slice(0,3).map(answer=>({code:answer.error?.code,message:answer.error?.message})),["image.png","data.bin","latin1.txt"].map(name=>refused(join(fx.root,name))));
+  assert.deepEqual(replies[3],{content:"﻿café\nline two\n"});
+  // A remote environment's reader gives the file's bytes, as base64 carried them, which are judged the same way.
+  const profile={id:"ssh-fixture",type:"ssh",cwd:"/srv/app"},remoteFiles=Object.fromEntries(Object.entries(files).map(([name,bytes])=>[`/srv/app/${name}`,bytes]));
+  const environments={get:id=>id===profile.id?profile:null,executeArgv:async(_id,options)=>({exitCode:0,stdout:remoteFiles[options.args[0]].toString("base64"),stderr:""})};
+  const remoteIo=new AgentRuntimeManager({state:{settings:()=>({activeEnvironmentId:"ssh-fixture"})},environments}).remoteIo("/srv/app","ssh-fixture");
+  assert.deepEqual(await remoteIo.readBytes("image.png"),PNG);
+  const remote=await scenario(t,()=>reads(name=>`/srv/app/${name}`));
+  const far=harness(t,remote,{runtime:"antigravity",cwd:"/srv/app",processCwd:remote.root,remoteIo});
+  await far.session.start();await far.session.prompt([{type:"text",text:"read them"}]);
+  const remoteReplies=(await remote.log()).filter(entry=>entry.reply==="fs/read_text_file").map(entry=>entry.message);
+  assert.deepEqual(remoteReplies.slice(0,3).map(answer=>answer.error?.code),[-32602,-32602,-32602]);
+  assert.deepEqual(remoteReplies[3],{content:"﻿café\nline two\n"});
+});
+
 test("a slash command the harness lists goes alone, without Trebell's working context or runtime notes",async t=>{
   const evidence={"trebell.repo_evidence":{kind:"untrusted",value:"src/a.js: export const a=1;"}};
   const command=await contextualAgentPrompt([{type:"text",text:"/deep-research ACP slash commands"}],evidence,{runtime:"grok"});

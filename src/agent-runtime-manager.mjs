@@ -824,12 +824,15 @@ export class AgentRuntimeManager{
       if(rel.startsWith("..")||posix.isAbsolute(rel))throw Object.assign(new Error(`Path is outside the active remote workspace: ${value}`),{code:-32602});
       return candidate;
     };
+    // A file's bytes as base64 carries them, so a reader can tell text from binary data before it serves the file as text.
+    const readBytes=async path=>{
+      const candidate=pathFor(path);const result=await this.environments.executeArgv(profile.id,{command:"base64",args:[candidate],cwd:"",timeoutMs:30_000});
+      if(result.exitCode!==0)throw new Error(result.stderr||`Could not read remote file ${candidate}`);
+      return Buffer.from(String(result.stdout||"").replace(/\s+/g,""),"base64");
+    };
     return {
-      readText:async path=>{
-        const candidate=pathFor(path);const result=await this.environments.executeArgv(profile.id,{command:"base64",args:[candidate],cwd:"",timeoutMs:30_000});
-        if(result.exitCode!==0)throw new Error(result.stderr||`Could not read remote file ${candidate}`);
-        return Buffer.from(String(result.stdout||"").replace(/\s+/g,""),"base64").toString("utf8");
-      },
+      readBytes,
+      readText:async path=>(await readBytes(path)).toString("utf8"),
       writeText:async(path,content)=>{
         const candidate=pathFor(path);const encoded=Buffer.from(String(content??""),"utf8").toString("base64");
         // An agent may write a file into a folder that does not exist yet (ACP fs/write_text_file creates it).

@@ -372,6 +372,15 @@ function shortenOnWord(said,max){
   return (blank>=Math.floor(max*3/4)?room.slice(0,blank):room).trimEnd()+"…";
 }
 
+// fs/read_text_file serves a file as text, so only a file whose bytes are text: UTF-8 with no NUL byte. Any other (an image, an
+// archive, a compiled file) is refused saying so, where reading it as UTF-8 turned it into broken text that filled the model's
+// context with nothing it could read. A file that starts with a byte-order mark keeps it, as it was served before.
+const UTF8_TEXT_FILE=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
+export function acpTextFileContent(bytes,path){
+  let content=null;try{content=UTF8_TEXT_FILE.decode(bytes)}catch{}
+  if(content===null||content.includes("\0"))throw Object.assign(new Error(`${path} holds binary data, not text, so Trebell does not serve it as text.`),{code:-32602});
+  return content;
+}
 // fs/read_text_file: the file as it is unless a range is asked for; ranges split on "\n" only so
 // Windows line endings survive.
 export function acpFileSlice(content,line=null,limit=null){
@@ -1189,13 +1198,20 @@ export class AcpAgentSession{
     await this.client?.stop().catch(()=>{});
   }
 
+  // A file's bytes as the session reaches it: on this machine inside its roots, or through its remote environment, whose reader gives
+  // bytes (an older reader that gives only text has them as that text's UTF-8).
+  async #clientFileBytes(path){
+    if(!this.remoteIo)return readFile(await clientFilePath(this.#clientFileRoots(),path));
+    return typeof this.remoteIo.readBytes==="function"?this.remoteIo.readBytes(path):Buffer.from(await this.remoteIo.readText(path),"utf8");
+  }
+
   async #clientRequest(method,params){
     // A file or terminal request the harness was not offered is refused, a write among them, as none is offered one: the harness does
     // that work itself (OpenCode's ACP server, for one, also writes an approved edit through the client and writes it itself when
     // refused), behind its own permission requests, which Trebell answers at the thread's access level.
     if(!offeredClientService(this.#clientCapabilities(),method))throw Object.assign(new Error(`${this.label} was not offered ${method} by Trebell; it runs its own file and shell tools`),{code:-32601});
     if(method==="fs/read_text_file"){
-      const content=this.remoteIo?await this.remoteIo.readText(params.path):await readFile(await clientFilePath(this.#clientFileRoots(),params.path),"utf8");
+      const content=acpTextFileContent(await this.#clientFileBytes(params.path),params.path);
       return {content:acpFileSlice(content,params.line??null,params.limit??null)};
     }
     if(method==="session/request_permission")return this.#permission(params);
