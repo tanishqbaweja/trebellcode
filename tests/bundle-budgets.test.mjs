@@ -191,7 +191,13 @@ import { buildUi, bundleReport } from "../scripts/perf/lib/bundle.mjs";
 // 816.3 / 272.4 to 817.8 / 272.7 KB (turn-support.js 1,542 / 481 bytes, and the first bundle's new name in the import lines of the
 // chunks that load it), 0.2 KB gzip over their limit: it rises by the measured 0.3 to 272.8 KB, its headroom 0.1 KB as before; the raw
 // limits and the CSS stay.
-const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:272.8}};
+// Then (2026-11-29) the Claude Code lane of land-218 took the lazy chunks up by 0.2 KB gzip (on its own base, from 816.6 / 272.5 to
+// 817.1 / 272.7 KB): the Usage page's Recent turns shows each turn as one row, which lists the models the turn used with each one's tokens
+// and cost on hover and adds up its tokens and cost (UsagePage.js 515 / 238 bytes, its summary's and Models card's costs now written by
+// its own money helper; the first bundle's new name in the lazy chunks' import lines took 29 bytes gzip back). That is the measured cost
+// of a row a turn, so their gzip limit rises by the measured 0.2 to 273.0 KB. The raw limits, the CSS and the first bundle's stay: the
+// lane's check that keeps a Monitor's progress turns from alerting is paid for there by a wrapper of App's taken out.
+const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:273.0}};
 const repoRoot=fileURLToPath(new URL("../",import.meta.url)),buildDir=join(repoRoot,".trebell-budgets"),outDir=join(buildDir,"ui-dist");
 
 test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
