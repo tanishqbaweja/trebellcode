@@ -470,7 +470,6 @@ async function resumeWithBoundedHistory(rpc,params,onAnswer=()=>{}){
   return rpc.request("thread/resume",{...params,excludeTurns:false}).then(result=>{if(!answered)onAnswer();return {...result,__trebellFullHistoryFallback:true}});
 }
 
-function titleOf(thread){return threadTitle(thread)}
 const LAST_MODEL_KEY="trebell-last-model:";
 function modelLabel(id){return String(id||"")}
 function compactModelLabel(id){
@@ -3428,9 +3427,9 @@ export default function App(){
         setRunning(false);setActiveTurnId(null);setEvents(prev=>{const first=prev.findIndex(e=>e.turnId===turn),done=prev.map((e,at)=>compacting&&e.kind==="contextCompaction"&&!e.turnId?e:settledRow(e.turnId||!own||e.after?e:{...e,turnId:turn,notice:first<0||at<first?1:2},{keepPast:true}));return codexFailure?upsertEvent(done,{id:"codex-error-"+(completedTurnId||threadId),kind:"error",title:codexFailure.title,status:"done",raw:p.turn?.error||{},turnId:completedTurnId?String(completedTurnId):null}):done});loadThreads(rpcRef.current,{strict:true}).catch(error=>showActionError(error,"Turn completed, but the thread list could not refresh"));
         // A turn that only answered the progress of background work still running (progressWake: each line of a Claude Code Monitor
         // wakes Claude) finished nothing, and sends no alert: a Monitor's 50 lines sent 50.
-        if(codexFailure)desktopNotify("Trebell Code error",codexFailure.message);else if(!codexGoalContinues&&!p.progressWake)desktopNotify("Trebell Code finished",titleOf(activeThreadRef.current)+" is ready for review.");
+        if(codexFailure)desktopNotify("Trebell Code error",codexFailure.message);else if(!codexGoalContinues&&!p.progressWake)desktopNotify("Trebell Code finished",threadTitle(activeThreadRef.current)+" is ready for review.");
       }else if(threadId&&backgroundThreadsRef.current.has(threadId)){
-        backgroundThreadsRef.current.delete(threadId);loadThreads(rpcRef.current,{strict:true}).catch(error=>showActionError(error,"Background task completed, but the thread list could not refresh"));const thread=threads.find(item=>item.id===threadId);desktopNotify("Background task finished",(thread?titleOf(thread):"A background Trebell task")+" is ready for review.");
+        backgroundThreadsRef.current.delete(threadId);loadThreads(rpcRef.current,{strict:true}).catch(error=>showActionError(error,"Background task completed, but the thread list could not refresh"));const thread=threads.find(item=>item.id===threadId);desktopNotify("Background task finished",(thread?threadTitle(thread):"A background Trebell task")+" is ready for review.");
       }
     }
     else if(message.method==="turn/plan/updated"&&isCurrent){const plan=(p.plan||[]).map((s,i)=>({id:"plan-"+i,kind:"plan",title:s.step||s.description||s.text||"Plan step",status:s.status==="completed"?"done":s.status==="inProgress"?"running":"pending",raw:s,turnId:p.turnId==null?null:String(p.turnId)}));setEvents(prev=>[...prev.filter(e=>e.kind!=="plan"),...plan])}
@@ -3527,7 +3526,7 @@ export default function App(){
         setEvents(prev=>{const failed=status==="denied"||status==="timedOut";const event={id,kind:failed?"error":"autoReview",title:status==="denied"?title+" · denied":status==="timedOut"?title+" · timed out":title,status:failed?"error":"done",raw:p,turnId:p.turnId?String(p.turnId):null};return prev.some(item=>item.id===id)?prev.map(item=>item.id===id?event:item):[...prev,event]});
         if(status==="denied"){
           setGuardianDenials(prev=>[...prev.filter(item=>item.reviewId!==p.reviewId),p].slice(-5));
-          desktopNotify("Auto review denied an action",titleOf(activeThreadRef.current)+" needs your decision.");
+          desktopNotify("Auto review denied an action",threadTitle(activeThreadRef.current)+" needs your decision.");
         }
       }
     }
@@ -3901,8 +3900,8 @@ export default function App(){
   // the one shown, which it still is.
   function noteOpenFailure(thread,error,{reopen=false}={}){
     const shown=activeThreadRef.current,detail=sentenceText(error?.message||String(error||"")||"The harness did not answer.");
-    const where=reopen?"":shown?.id?` Sending now goes to “${titleOf(shown)}”.`:" Sending now starts a new task instead.";
-    setComposerAlert({kind:"open",threadId:String(thread?.id||""),text:`Could not ${reopen?"reopen":"open"} “${titleOf(thread)}”: ${detail}${where}`});
+    const where=reopen?"":shown?.id?` Sending now goes to “${threadTitle(shown)}”.`:" Sending now starts a new task instead.";
+    setComposerAlert({kind:"open",threadId:String(thread?.id||""),text:`Could not ${reopen?"reopen":"open"} “${threadTitle(thread)}”: ${detail}${where}`});
   }
   // A page or view asked for while a thread opens shows (pageAsked): the open, and a harness switch's reopen of it, no longer land in
   // the chat. The opening state covers the page the open was asked from (openingOverPage), so that page asked for again shows too.
@@ -4994,7 +4993,7 @@ export default function App(){
   // The modal that asks has loaded its module, which verifies (B11), so this import is already there.
   async function verifyMcpUser(request){return (await loadMcpElicitationModal()).verifyMcpUser({agentRuntime,rpc,workspaceEnvironmentId},request)}
   // Rename and Share from the header run in turn-support.js (renameThread, shareThread), as the person's other actions around a turn do.
-  function renameThread(){return whenLoaded("rename",turnSupport,loadTurnSupport,support=>support.renameThread({...turnDeps(),askText,setActiveThread,titleOf}))}
+  function renameThread(){return whenLoaded("rename",turnSupport,loadTurnSupport,support=>support.renameThread({...turnDeps(),askText,setActiveThread,titleOf:threadTitle}))}
   function shareThread(){return whenLoaded("share",turnSupport,loadTurnSupport,support=>support.shareThread(messages))}
   // A review on its way (the first click of a double click, or Enter pressed twice) is the one a second press waits for, as an
   // action's run is: the second starts nothing.
@@ -5209,12 +5208,12 @@ export default function App(){
   // The compaction this window waits for in the thread shown: Muse Code's has the header's Stop (stop()), and Compact is not offered
   // while one runs.
   const shownCompaction=compactionWaitersRef.current.get(String(activeThread?.id||""));
-  const activeTitle=titleOf(openThreadTitleSource(headerThread,threads));
+  const activeTitle=threadTitle(openThreadTitleSource(headerThread,threads));
   // The approval of the thread the header names comes first; one from another thread says which task is asking, the thread being
   // left included while another opens.
   const shownApproval=approvalToShow(approvals,headerThread?.id);
   // The task that asked, named when it is not the open thread.
-  const requestThreadLabel=request=>{const id=approvalForeignThreadId(request,headerThread?.id);if(!id)return "";const owner=threads.find(thread=>String(thread.id)===id);return owner?titleOf(owner):"another thread"};
+  const requestThreadLabel=request=>{const id=approvalForeignThreadId(request,headerThread?.id);if(!id)return "";const owner=threads.find(thread=>String(thread.id)===id);return owner?threadTitle(owner):"another thread"};
   const shownApprovalThreadLabel=requestThreadLabel(shownApproval);
   // The crumb names the project as the sidebar and Projects page do (its record's name); a folder without a record, or one the
   // record does not describe yet, shows the folder name. A thread still opening is named with its own: General chat, the open
@@ -5419,7 +5418,7 @@ export default function App(){
   // window is on (SettingsPage, switchRuntimeForThread).
   const runningTasks=useMemo(()=>{
     const ids=runningThreadIds(threads,{activeThreadId:activeThread?.id,activeRunning:running,turnStates:threadTurnStates}),shown=running&&activeThread?.id?[activeThread]:[];
-    return [...shown,...threads.filter(thread=>thread.id!==activeThread?.id&&ids.has(String(thread.id)))].map(thread=>({title:thread===activeThread?activeTitle:titleOf(thread),runtime:threadCatalogRuntime(thread,threadMeta[thread.id]||{},agentRuntime),open:thread===activeThread}));
+    return [...shown,...threads.filter(thread=>thread.id!==activeThread?.id&&ids.has(String(thread.id)))].map(thread=>({title:thread===activeThread?activeTitle:threadTitle(thread),runtime:threadCatalogRuntime(thread,threadMeta[thread.id]||{},agentRuntime),open:thread===activeThread}));
   },[threads,activeThread,running,threadTurnStates,threadMeta,agentRuntime,activeTitle]);
   const completedEvents=finishedActivitySteps(events);
   // The palette's thread actions are for the thread the header names: none while another one opens (its own are not loaded yet).
