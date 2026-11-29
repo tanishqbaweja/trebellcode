@@ -97,3 +97,37 @@ test("an OpenCode 2 catalog whose model list was still changing when the wait en
     assert.deepEqual(settled.inventory.commands.map(item=>item.name),["review"]);
   }finally{await changing.close();await steady.close()}
 });
+
+// OpenCode 2 answers a model read with HTTP 503 (ServiceUnavailableError) while it cannot list its models yet: OpenCode 2.2.5 does for
+// about a minute after a cold start, while it activates its plugins.
+const notReady=()=>Object.assign(new Error("Plugins are still loading"),{_tag:"ServiceUnavailableError",service:"plugin"});
+test("an OpenCode 2 model read the server is not ready to answer is tried again within a bound, and the list then settles as before",async()=>{
+  const warming=listing([notReady(),notReady(),models(3),models(3)]);
+  const settled=await waitForOpenCode2Models(warming,{directory:"/repo"},{intervalMs:1,busyRetryMs:1,timeoutMs:200});
+  assert.deepEqual([settled.data.length,settled.settled,warming.calls.length],[3,true,4]);
+  // The settling counts from the server's first answer, not from the wait's start.
+  let answered=0;const slow={model:{list:async()=>{await delay(30);if(++answered<=3)throw notReady();return {data:models(2)}}}};
+  const late=await waitForOpenCode2Models(slow,{directory:"/repo"},{intervalMs:1,busyRetryMs:1,timeoutMs:60});
+  assert.deepEqual([late.data.length,late.settled],[2,true]);
+  // One still not ready once the bound has passed fails the wait with its error.
+  const cold=listing([notReady()]),startedAt=Date.now();
+  await assert.rejects(waitForOpenCode2Models(cold,{directory:"/repo"},{intervalMs:1,busyRetryMs:5,busyForMs:60}),/Plugins are still loading/);
+  assert.ok(Date.now()-startedAt<2000);assert.ok(cold.calls.length>2,"it was asked again");
+  // After a usable answer a failed read keeps that answer, as any failure does; and any other failure before one fails the wait at once.
+  const kept=await waitForOpenCode2Models(listing([models(2),notReady()]),{directory:"/repo"},{intervalMs:1,busyRetryMs:1});
+  assert.deepEqual([kept.data.length,kept.settled],[2,false]);
+  const refused=listing([Object.assign(new Error("Unauthorized"),{_tag:"UnauthorizedError"})]);
+  await assert.rejects(waitForOpenCode2Models(refused,{directory:"/repo"},{intervalMs:1,busyRetryMs:1}),/Unauthorized/);assert.equal(refused.calls.length,1);
+});
+
+test("an OpenCode 2 catalog read through the real client waits out a server that answers 503 while its plugins activate",async()=>{
+  let refusals=2;
+  const warming=await fakeOpenCode2Catalog({routes:{"GET /api/model":({res,send})=>{
+    if(refusals-->0){res.writeHead(503,{"content-type":"application/json"});res.end(JSON.stringify({_tag:"ServiceUnavailableError",message:"Plugins are still loading",service:"plugin"}));return}
+    send({data:models(2)});
+  }}});
+  try{
+    const catalog=await within(discoverOpenCode2ModelCatalog({cwd:"/repo",serverUrl:warming.url,env:{}}),15_000,"the warming server's catalog");
+    assert.deepEqual(catalog.models,["opencode/model-0","opencode/model-1"]);assert.equal(catalog.pending,undefined);
+  }finally{await warming.close()}
+});

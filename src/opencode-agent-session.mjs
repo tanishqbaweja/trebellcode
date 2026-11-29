@@ -401,7 +401,8 @@ function openCode2Variants(model){return (Array.isArray(model?.variants)?model.v
 // two usable answers in a row list the same models (modelCensus says what "the same" covers). The wait gives up at whichever comes
 // first, timeoutMs after it began or settleMs after the first usable answer, and then keeps the newest usable answer (or, without
 // one, the last answer) as not settled. A read that fails keeps the newest usable answer in the same way, and fails the wait when
-// there is none yet. Trebell's own values: two answers, the least that can show the list stopped changing (each further one would
+// there is none yet, unless the server said it is not ready to answer (OPENCODE2_BUSY_WAIT), which is waited for first.
+// Trebell's own values: two answers, the least that can show the list stopped changing (each further one would
 // add a read to every cold start); intervalMs 300 ms between reads, so two that agree are a little further apart than 2.1.2's
 // quarter second; settleMs 6 s, 2.1.2's 5 s and a fifth more, which at that spacing still holds twenty reads; timeoutMs 15 s.
 const blankIfMissing=value=>value===undefined||value===null?"":String(value);
@@ -442,13 +443,32 @@ function modelListSettling({timeoutMs,settleMs,requiredModel}){
       if(!newestUsable)throw error;
       return {...newestUsable,settled:false};
     },
+    // Whether no usable answer came yet, so a server that is not ready to answer can be waited for.
+    waiting:()=>newestUsable===null,
+    // The wait starts over from the server's first answer when it was not ready to give one before.
+    restart(){giveUpAt=Date.now()+timeoutMs},
   };
 }
-export async function waitForOpenCode2Models(client,location,{timeoutMs=15_000,settleMs=6_000,intervalMs=300,requiredModel=null}={}){
-  const settling=modelListSettling({timeoutMs,settleMs,requiredModel});
+// OpenCode 2 refuses to list its models with HTTP 503 (its ServiceUnavailableError) while the server is not ready to, as OpenCode
+// 2.2.5 does for about a minute after a cold start while it activates its plugins. Such a read, before any usable answer, is tried
+// again a second apart for at most busyForMs from the wait's start, before it counts as the wait's failure: Trebell's own 90 s, that
+// minute and half as much again for a machine busy with other work. The settling then runs from the server's first answer.
+export const OPENCODE2_BUSY_WAIT=Object.freeze({retryMs:1_000,forMs:90_000});
+// The client throws the server's own error for a status the route declares, or one whose cause holds the status: either says it.
+export function openCode2NotReady(error){
+  for(let link=error,hops=0;link&&typeof link==="object"&&hops<5;link=link.cause,hops++)if(link._tag==="ServiceUnavailableError"||Number(link.status)===503)return true;
+  return false;
+}
+export async function waitForOpenCode2Models(client,location,{timeoutMs=15_000,settleMs=6_000,intervalMs=300,requiredModel=null,busyRetryMs=OPENCODE2_BUSY_WAIT.retryMs,busyForMs=OPENCODE2_BUSY_WAIT.forMs}={}){
+  const settling=modelListSettling({timeoutMs,settleMs,requiredModel}),busyUntil=Date.now()+busyForMs;let waitedForServer=false;
   for(;;){
     let answer;
-    try{answer=await client.model.list({location})}catch(error){return settling.failed(error)}
+    try{answer=await client.model.list({location})}
+    catch(error){
+      if(!openCode2NotReady(error)||!settling.waiting()||Date.now()+busyRetryMs>busyUntil)return settling.failed(error);
+      waitedForServer=true;await new Promise(resume=>setTimeout(resume,busyRetryMs));continue;
+    }
+    if(waitedForServer){waitedForServer=false;settling.restart()}
     const over=settling.take(answer);
     if(over)return over;
     await new Promise(resume=>setTimeout(resume,intervalMs));
