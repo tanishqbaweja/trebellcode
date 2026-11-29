@@ -85,6 +85,8 @@ import ReasoningRow from "./components/ReasoningRow.jsx";
 import TurnActivityCard from "./components/TurnActivityCard.jsx";
 import { reasoningHistoryMessage } from "./reasoning-text.js";
 
+// What an error says, in the words it carries, for the rows and notes that name why something failed.
+const errorText=error=>error?.message||String(error);
 // A part whose code cannot load (the UI was rebuilt or updated under an open page, or the link to a remote Trebell server dropped)
 // fails with these words, whatever loads it, so its place (LazySlot) says so in them rather than in the browser's own error with the
 // script's address. lazyPart: a part App draws (lazy()) that loads with its first showing.
@@ -290,7 +292,7 @@ const WINDOW_KEY=(()=>{
 // instead of that reason (slotFailed), for a part that has no place until the person uses it (the Cite button), or the reason under
 // a page's heading (DeferredSurface). resetKey: what the slot holds (the right panel's tab); another one draws again in its place, so
 // a part that could not be shown takes only its own place with it.
-const slotFailed=error=><div className="lazy-slot-error" role="alert"><span>This part of Trebell could not be shown: {error.message||String(error)}</span><button type="button" className="tb-btn tb-btn--sm" onClick={()=>window.location.reload()}>Reload</button></div>;
+const slotFailed=error=><div className="lazy-slot-error" role="alert"><span>This part of Trebell could not be shown: {errorText(error)}</span><button type="button" className="tb-btn tb-btn--sm" onClick={()=>window.location.reload()}>Reload</button></div>;
 class LazySlot extends React.Component{
   state={error:null,resetKey:this.props.resetKey};
   static getDerivedStateFromError(error){return {error}}
@@ -964,7 +966,7 @@ const Composer=memo(function Composer({prompt,setPrompt,onPromptEdit,alert=null,
   function dictate(){
     if(!speechSupported)return;
     const run=parts=>parts.dictate({recognitionRef,setDictationAlert,setListening,setPrompt});
-    if(idleParts)run(idleParts);else loadIdleParts().then(run,error=>setDictationAlert({kind:"dictation",text:"Dictation could not start: "+sentenceText(error?.message||String(error))}));
+    if(idleParts)run(idleParts);else loadIdleParts().then(run,error=>setDictationAlert({kind:"dictation",text:"Dictation could not start: "+sentenceText(errorText(error))}));
   }
   // The composer takes keys while the picked file imports, so the pick goes into the draft as it is once the file is in: on its word
   // where that is then, what was typed meanwhile kept and the caret in it (a word edited or erased meanwhile gets nothing, and its chip
@@ -2073,7 +2075,7 @@ export default function App(){
     const visible=section==="chat"||section==="new"||(rightPanelOpen&&rightPanelTab==="runtime");
     const threadId=activeThread?.id;if(!visible||!threadId)return;
     const latest=threadTelemetryRef.current[threadId];
-    if(latest&&Object.prototype.hasOwnProperty.call(latest,"tokenUsage"))setTokenUsage(current=>current===latest.tokenUsage?current:latest.tokenUsage||null);
+    if(latest&&Object.hasOwn(latest,"tokenUsage"))setTokenUsage(current=>current===latest.tokenUsage?current:latest.tokenUsage||null);
   },[section,rightPanelOpen,rightPanelTab,activeThread?.id]);
   function settleCompactionWaiter(threadId,error=null,result={ok:true}){
     const id=String(threadId||"");const waiter=compactionWaitersRef.current.get(id);if(!waiter)return false;
@@ -2128,7 +2130,7 @@ export default function App(){
       try{
         await (turnSupport||await loadTurnSupport()).attachSnapshot({snapshots,prepareAttachmentPaths,setAttachments,setContextChips,setSection,maxAttachments:MAX_COMPOSER_ATTACHMENTS},id);
       }catch(error){
-        errorRow("snapshot-error","Could not attach the SnapShot: "+(error.message||String(error)),{snapshotId:id});
+        errorRow("snapshot-error","Could not attach the SnapShot: "+errorText(error),{snapshotId:id});
       }finally{handling.delete(id)}
     };
     snapshots.pending().then(items=>{for(const item of items||[])attachCapture(item.id)}).catch(error=>showActionError(error,"Could not load pending SnapShots"));
@@ -2414,7 +2416,7 @@ export default function App(){
   useEffect(()=>{
     const job=currentProject?.cloneJob;if(!job||!["running","cancelling"].includes(job.status))return;
     setCloneRefreshError("");
-    const poll=startVisibilityPoll(()=>refreshCloneJob(job.id).catch(error=>setCloneRefreshError("Could not refresh clone progress: "+(error?.message||String(error)))),{intervalMs:750});
+    const poll=startVisibilityPoll(()=>refreshCloneJob(job.id).catch(error=>setCloneRefreshError("Could not refresh clone progress: "+errorText(error))),{intervalMs:750});
     return()=>poll.dispose();
   },[currentProject?.cloneJob?.id,currentProject?.cloneJob?.status,projectPath]);
   async function refreshEnvironmentThemes({strict=false}={}){
@@ -2449,12 +2451,12 @@ export default function App(){
       // its threads and the project show once Trebell's own state is read, and the catalog lands when the harness answers. Waiting for it
       // left the default harness described meanwhile, and Settings offering to switch to the harness that already runs.
       modelsLoadingRef.current=true;setModelsLoading(true);
-      const modelPromise=api("/api/models").then(value=>value||{models:[]},error=>({models:[],error:error?.message||String(error)}));
+      const modelPromise=api("/api/models").then(value=>value||{models:[]},error=>({models:[],error:errorText(error)}));
       const extrasPromise=Promise.allSettled([api("/api/environment/themes"),api("/api/projects")]);
       let boot,state;const settingsSentAt=settingsSavesRef.current.count;
       try{[boot,state]=await Promise.all([api("/api/bootstrap"),api("/api/state")])}
       catch(error){
-        if(!cancelled){settleModels();setInitialLoadError(error?.message||String(error)||"Trebell startup failed.");setInitialLoaded(true)}
+        if(!cancelled){settleModels();setInitialLoadError(errorText(error)||"Trebell startup failed.");setInitialLoaded(true)}
         return;
       }
       const [themeResult,projectResult]=await extrasPromise;
@@ -2492,7 +2494,7 @@ export default function App(){
       const partialErrors=[];
       if(window.trebellDesktop?.background&&state.settings?.backgroundMode!=null){
         try{await window.trebellDesktop.background.set(Boolean(state.settings.backgroundMode))}
-        catch(error){partialErrors.push("desktop background mode: "+(error?.message||String(error)))}
+        catch(error){partialErrors.push("desktop background mode: "+errorText(error))}
       }
       if(themeResult.status==="rejected")partialErrors.push("themes: "+(themeResult.reason?.message||String(themeResult.reason)));
       if(projectResult.status==="rejected")partialErrors.push("projects: "+(projectResult.reason?.message||String(projectResult.reason)));
@@ -2511,7 +2513,7 @@ export default function App(){
         settleModels();
       }
       setInitialLoadError("");setInitialLoaded(true);
-    })().catch(error=>{if(!cancelled){setInitialLoadError(error?.message||String(error)||"Trebell startup failed.");setInitialLoaded(true)}}); return()=>{cancelled=true};
+    })().catch(error=>{if(!cancelled){setInitialLoadError(errorText(error)||"Trebell startup failed.");setInitialLoaded(true)}}); return()=>{cancelled=true};
   },[initialLoadRevision]);
 
   async function ensureSections(client){
@@ -2526,7 +2528,7 @@ export default function App(){
     for(const name of ["Pinned","Snoozed","Settled"]){
       if(map[name])continue;
       try{const made=await client.request("threadSection/create",{name});if(made?.section)map[name]=made.section}
-      catch(error){creationErrors.push(name+": "+(error?.message||String(error)))}
+      catch(error){creationErrors.push(name+": "+errorText(error))}
     }
     setSections(map);
     if(creationErrors.length)showActionError(new Error(creationErrors.join(" · ")),"Some thread sections could not be prepared");
@@ -2589,7 +2591,7 @@ export default function App(){
       setThreadListError("");setThreadListLoaded(true);setThreadTurnStates(previous=>settleTurnStates(previous,ranked));
       return mergeThreadCatalog([],ranked,{runtime:agentRuntime,provider});
     }catch(error){
-      setThreadListError(error?.message||String(error)||"Unknown error");
+      setThreadListError(errorText(error)||"Unknown error");
       if(strict)throw error;
       return null;
     }
@@ -2665,7 +2667,7 @@ export default function App(){
     const threadId=activeThreadRef.current?.id;
     if(agentRuntime!=="codex"||!threadId||!rpc||rpcStatus!=="connected"||running||leavingThread()||codexThreadState?.threadId!==threadId||codexThreadState.model!==model)return;
     const params={threadId};
-    if(Object.prototype.hasOwnProperty.call(patch,"effort")){
+    if(Object.hasOwn(patch,"effort")){
       if(patch.effort)params.effort=patch.effort;
       const collaboration=selectedCollaborationMode(model,{effort:patch.effort||null});if(collaboration)params.collaborationMode=collaboration;
     }
@@ -2673,8 +2675,8 @@ export default function App(){
     if(Object.keys(params).length===1)return;
     try{
       await rpc.request("thread/settings/update",params);
-      setCodexThreadState(current=>current?.threadId===threadId?{...current,...(Object.prototype.hasOwnProperty.call(patch,"effort")?{effort:patch.effort||null}:{}),...(patch.serviceTier?{serviceTier:patch.serviceTier}:{})}:current);
-    }catch(error){errorRow("codex-settings-error","Could not change this thread's Codex settings: "+(error.message||String(error)))}
+      setCodexThreadState(current=>current?.threadId===threadId?{...current,...(Object.hasOwn(patch,"effort")?{effort:patch.effort||null}:{}),...(patch.serviceTier?{serviceTier:patch.serviceTier}:{})}:current);
+    }catch(error){errorRow("codex-settings-error","Could not change this thread's Codex settings: "+errorText(error))}
   }
   async function changeCollaborationMode(nextMode){
     if(!collaborationModes.some(item=>item.mode===nextMode)||leavingThread())return;
@@ -2686,7 +2688,7 @@ export default function App(){
     try{await rpc.request("thread/settings/update",{threadId:activeThread.id,collaborationMode:payload})}
     catch(error){
       setCollaborationMode(previous);
-      errorRow("collaboration-mode-error",`Could not change ${agentRuntimeLabel} mode: `+(error.message||String(error)));
+      errorRow("collaboration-mode-error",`Could not change ${agentRuntimeLabel} mode: `+errorText(error));
     }finally{setCollaborationModeBusy(false)}
   }
   async function loadThreadRuntimeProfiles(client=rpc,threadId=activeThreadRef.current?.id){
@@ -2700,7 +2702,7 @@ export default function App(){
       setThreadRuntimeProfiles(next);return next;
     }catch(error){
       if(client!==rpcRef.current||rpcStatus!=="connected"||client?.isConnected?.()===false)return null;
-      const detail=error?.message||String(error);
+      const detail=errorText(error);
       setThreadRuntimeProfiles(current=>current.threadId===threadId?current:{threadId,supported:false,currentInstanceId:null,items:[],reason:detail});
       showActionError(error,"Could not refresh runtime profiles");
       return null;
@@ -2732,7 +2734,7 @@ export default function App(){
       return true;
     }catch(error){
       const label=agentRuntime==="codex"?"Codex":"Claude";
-      errorRow("runtime-profile-error",`Could not switch ${label} profile: `+(error.message||String(error)),{instanceId});
+      errorRow("runtime-profile-error",`Could not switch ${label} profile: `+errorText(error),{instanceId});
       showActionError(error,`Could not switch ${label} profile`);
       return false;
     }finally{setThreadRuntimeProfileBusy("")}
@@ -2977,7 +2979,7 @@ export default function App(){
         }
         backgroundSyncErrorRef.current.settlements="";
       }catch(error){
-        const detail=error?.message||String(error);
+        const detail=errorText(error);
         if(backgroundSyncErrorRef.current.settlements!==detail){
           backgroundSyncErrorRef.current.settlements=detail;
           showActionError(error,"Could not check merged-thread settlements");
@@ -3011,7 +3013,7 @@ export default function App(){
         backgroundSyncErrorRef.current.branchReviews="";
       }catch(error){
         if(disposed)return;
-        const detail=error?.message||String(error);
+        const detail=errorText(error);
         if(backgroundSyncErrorRef.current.branchReviews!==detail){
           backgroundSyncErrorRef.current.branchReviews=detail;
           showActionError(error,"Could not refresh branch review state");
@@ -3034,7 +3036,7 @@ export default function App(){
 
   // label: what could not be done, said before the error's own words; "" for an error that says it itself (a thread's Undo).
   function showActionError(error,label="Action failed"){
-    const detail=error?.message||String(error)||"Unknown error";
+    const detail=errorText(error)||"Unknown error";
     if(actionErrorTimerRef.current)clearTimeout(actionErrorTimerRef.current);
     setActionError(label?label+": "+detail:detail);
     actionErrorTimerRef.current=setTimeout(()=>{actionErrorTimerRef.current=null;setActionError("")},6000);
@@ -3218,7 +3220,7 @@ export default function App(){
         try{await persistLocalQueue(threadId,failed)}catch{setQueued(failed)}
         // As a send that fails: no turn exists to show it on, so why goes beside the composer, under the queue that keeps the
         // follow-up, never onto the last turn's card (a worktree that could not be set up says why in its own card).
-        setEvents([]);if(!(error&&typeof error==="object"&&WORKTREE_CARD_ERRORS.has(error)))setComposerAlert({kind:"send",text:"Queued follow-up not sent: "+sentenceText(error?.message||String(error)||"the harness refused the turn")});
+        setEvents([]);if(!(error&&typeof error==="object"&&WORKTREE_CARD_ERRORS.has(error)))setComposerAlert({kind:"send",text:"Queued follow-up not sent: "+sentenceText(errorText(error)||"the harness refused the turn")});
       }finally{onItsWay.delete(next.id)}
     })();
   },[running,queued,queueMode,runtimeCapabilities.nativeQueue,queuedEditId,heldQueues]);
@@ -3254,7 +3256,7 @@ export default function App(){
   // A completed turn's verification is planned by turn-support.js (planCompletedTurnEvidence). A plan that cannot be made, also for
   // want of that module, says so in the open thread's activity, on that turn's card as a notice of it after its steps.
   function verificationPlanFailed(threadId,turnId,error){
-    if(activeThreadRef.current?.id===threadId)setEvents(previous=>[...previous,{id:"verification-plan-error-"+turnId,kind:"error",title:"Could not plan turn verification: "+(error?.message||String(error)),status:"done",raw:{threadId,turnId},turnId:String(turnId),notice:2}]);
+    if(activeThreadRef.current?.id===threadId)setEvents(previous=>[...previous,{id:"verification-plan-error-"+turnId,kind:"error",title:"Could not plan turn verification: "+errorText(error),status:"done",raw:{threadId,turnId},turnId:String(turnId),notice:2}]);
   }
   function planCompletedTurnEvidence(threadId,turnId){
     if(!threadId||!turnId)return;
@@ -3589,7 +3591,7 @@ export default function App(){
     else if(message.method==="thread/elicitation/completed"&&isCurrent){
       setEvents(prev=>[...prev,{id:"elicitation-complete-"+(p.elicitationId||Date.now()),kind:"tool",title:"External interaction completed",status:"done",raw:p}]);
     }
-    else if(message.method==="thread/queue/changed"&&isCurrent)loadNativeQueue(rpcRef.current,p.threadId).catch(error=>errorRow("queue-refresh-error","Could not refresh queued follow-ups: "+(error.message||String(error))));
+    else if(message.method==="thread/queue/changed"&&isCurrent)loadNativeQueue(rpcRef.current,p.threadId).catch(error=>errorRow("queue-refresh-error","Could not refresh queued follow-ups: "+errorText(error)));
     else if(message.method==="thread/sourceControl/updated"&&isCurrent&&p.gitInfo){
       setGitInfo(current=>({...current,...p.gitInfo}));
     }
@@ -3717,12 +3719,12 @@ export default function App(){
     if(!thread?.id||!cwd)return null;
     const existing=threadMeta[thread.id]||{};
     const environmentId=existing.environmentId??thread.providerMeta?.environmentId??workspaceEnvironmentId??null;
-    const projectless=Object.prototype.hasOwnProperty.call(extra,"projectless")?Boolean(extra.projectless):Boolean(existing.projectless);
+    const projectless=Object.hasOwn(extra,"projectless")?Boolean(extra.projectless):Boolean(existing.projectless);
     let info=null;
     if(!projectless){
       const params=new URLSearchParams({path:String(cwd)});params.set("environmentId",environmentId||"");
       try{info=await api("/api/git/info?"+params)}
-      catch(error){if(strict)throw new Error("Could not read Git metadata while saving thread context: "+(error?.message||String(error)))}
+      catch(error){if(strict)throw new Error("Could not read Git metadata while saving thread context: "+errorText(error))}
     }
     const catalog=catalogMetaPatch(thread,{
       runtime:threadCatalogRuntime(thread,existing,agentRuntime),
@@ -3960,7 +3962,7 @@ export default function App(){
       }catch(error){metaReadError=error}
     }
     const threadEnvironmentId=savedMeta.environmentId??thread.providerMeta?.environmentId??null;
-    const projectless=Object.prototype.hasOwnProperty.call(savedMeta,"projectless")?Boolean(savedMeta.projectless):Boolean(thread.providerMeta?.projectless);
+    const projectless=Object.hasOwn(savedMeta,"projectless")?Boolean(savedMeta.projectless):Boolean(thread.providerMeta?.projectless);
     const useNativeQueue=shouldUseRuntimeNativeQueue({agentRuntime,nativeQueue:runtimeCapabilities.nativeQueue,projectless});
     const savedContextTask=savedMeta.trebellContext?.continuityTask||savedMeta.trebellContext?.userTask||savedMeta.trebellContext?.task||"";if(savedContextTask)contextTaskRef.current.set(thread.id,savedContextTask);
     if(thread.cwd&&!threadEnvironmentId&&!projectless)await api("/api/worktree/ensure",{method:"POST",body:{path:thread.cwd,environmentId:null}}).catch(error=>{throw new Error("Could not restore this managed worktree: "+error.message)});
@@ -4157,12 +4159,12 @@ export default function App(){
           seedLiveRows(timelineThreadId,turnId,rows[turnId]);
         })
         .catch(error=>{
-          const detail=error?.message||String(error);
+          const detail=errorText(error);
           if(error?.rpcCode===-32601||/method not found|unknown method|unsupported|experimental method/i.test(detail))return;
           showActionError(error,"Could not restore latest activity timeline");
         });
     }
-    if(useNativeQueue)await loadNativeQueue(client,thread.id).catch(error=>errorRow("queue-load-error","Could not load queued follow-ups: "+(error.message||String(error))));
+    if(useNativeQueue)await loadNativeQueue(client,thread.id).catch(error=>errorRow("queue-load-error","Could not load queued follow-ups: "+errorText(error)));
     // A thread opened or a new task started while these reads ran has the view: this thread's saved state does not go into it.
     if(activeThreadRef.current?.id!==openedThread.id)return thread;
     const meta=savedMeta;setReviewedFiles(meta.reviewedFiles||[]);
@@ -4312,7 +4314,7 @@ export default function App(){
     }
   }
   function reportCheckpointIssue(message,error,raw={}){
-    const detail=error?.message||String(error)||"Unknown checkpoint error";
+    const detail=errorText(error)||"Unknown checkpoint error";
     setEvents(prev=>[...prev,{id:"checkpoint-error-"+Date.now()+"-"+Math.random().toString(36).slice(2,6),kind:"error",title:message+": "+detail,status:"error",raw:{...raw,error:detail}}]);
   }
   // Whether a send compacts the context first is decided here, so a send with nothing to compact goes on at once, its message shown,
@@ -4331,7 +4333,7 @@ export default function App(){
   }
   // A packet that could not be made, also for want of turn-support.js: the send goes on without it, and its activity says why.
   async function contextUnavailable(thread,error,{background=false}={}){
-    const detail=error?.message||String(error)||"Unknown context error";
+    const detail=errorText(error)||"Unknown context error";
     await updateThreadMeta(thread.id,{trebellContextError:{message:detail,at:Date.now(),runtime:agentRuntime}}).catch(()=>{});
     if(!background)setEvents(prev=>[...prev,{id:"context-error-"+Date.now(),kind:"error",title:"Trebell repository context unavailable: "+detail,status:"error",raw:{error:detail}}]);
     return null;
@@ -4361,7 +4363,7 @@ export default function App(){
       if(activation.stopped)current=(await rpc.request("thread/goal/set",{threadId:activation.threadId,status:"paused"}))?.goal||current;
       if(activeThreadRef.current?.id===activation.threadId)setGoal(current);
     }catch(error){
-      errorRow("goal-start-error","The turn started, but Codex could not make the goal active: "+(error.message||String(error)));
+      errorRow("goal-start-error","The turn started, but Codex could not make the goal active: "+errorText(error));
     }finally{if(codexGoalActivationRef.current===activation)codexGoalActivationRef.current=null}
   }
   // A Stop pressed before its send's turn started is sent once to that turn, as soon as the harness can take it: turn/started, or
@@ -4572,13 +4574,13 @@ export default function App(){
       try{
         if(await saveNativeQueuedFollowup(draft.text,draft.attachments,draft.contextChips,{queuedId:queuedEditId}))return;
         restoreSentDraft(draft);errorRow("queue-update-unavailable",`${agentRuntimeLabel} does not support editing native queued follow-ups.`);return;
-      }catch(error){restoreSentDraft(draft);if(!dropGoneAttachments(error))errorRow("queue-update-error","Could not update queued follow-up: "+(error.message||String(error)));return}
+      }catch(error){restoreSentDraft(draft);if(!dropGoneAttachments(error))errorRow("queue-update-error","Could not update queued follow-up: "+errorText(error));return}
     }
     // An edit of a follow-up in Trebell's own queue is saved in its place there; its files and context leave the composer once it is.
     if(queuedEditId&&activeThread?.id&&queued.some(item=>item.id===queuedEditId&&!item.native)){
       const draft={text,attachments:[...attachments],contextChips:[...contextChips]};
       try{await validateAttachmentPaths(draft.attachments);await persistLocalQueue(activeThread.id,queued.map(item=>item.id===queuedEditId?{...item,...draft}:item));setPromptHistoryIndex(-1);dropSentDraft(draft);setQueuedEditId(null)}
-      catch(error){keepDraft();if(!dropGoneAttachments(error))errorRow("queue-update-error","Could not update queued follow-up: "+(error.message||String(error)))}
+      catch(error){keepDraft();if(!dropGoneAttachments(error))errorRow("queue-update-error","Could not update queued follow-up: "+errorText(error))}
       return;
     }
     // A follow-up waits in the queue of the thread it follows, which sends it once the turn ends; with no thread shown there is no
@@ -4587,16 +4589,16 @@ export default function App(){
     // for it (-31000: Muse Code writes its report on a host of another mode) says beside the composer that it was not sent.
     if(running&&activeThread?.id){
       const draft={text,attachments:[...attachments],contextChips:[...contextChips],model};setPromptHistoryIndex(-1);setAttachments([]);setContextChips([]);
-      if(runtimeCapabilities.steering&&settings.followUpMode==="steer"&&rpc&&activeThread&&activeTurnId){try{await validateAttachmentPaths(draft.attachments);const sent=await rpc.request("turn/steer",{threadId:activeThread.id,expectedTurnId:activeTurnId,input:inputsFor(draft.text,draft.attachments),...harnessThreadOptions(agentRuntime,{permissionMode})});followConversationEnd();setMessages(prev=>[...prev,{id:sent?.itemId||"steer-"+Date.now(),role:"user",text:draft.text,attachments:draft.attachments,turnId:activeTurnId}])}catch(error){restoreSentDraft(draft);if(dropGoneAttachments(error))return;if(error?.rpcCode===-31000)setComposerAlert({kind:"send",text:"Not sent: "+sentenceText(error.message)+" Your draft is kept."});else errorRow("steer-error","Could not steer the agent: "+(error.message||String(error)))}return}
+      if(runtimeCapabilities.steering&&settings.followUpMode==="steer"&&rpc&&activeThread&&activeTurnId){try{await validateAttachmentPaths(draft.attachments);const sent=await rpc.request("turn/steer",{threadId:activeThread.id,expectedTurnId:activeTurnId,input:inputsFor(draft.text,draft.attachments),...harnessThreadOptions(agentRuntime,{permissionMode})});followConversationEnd();setMessages(prev=>[...prev,{id:sent?.itemId||"steer-"+Date.now(),role:"user",text:draft.text,attachments:draft.attachments,turnId:activeTurnId}])}catch(error){restoreSentDraft(draft);if(dropGoneAttachments(error))return;if(error?.rpcCode===-31000)setComposerAlert({kind:"send",text:"Not sent: "+sentenceText(error.message)+" Your draft is kept."});else errorRow("steer-error","Could not steer the agent: "+errorText(error))}return}
       if(runtimeCapabilities.nativeQueue&&rpc&&activeThread&&queueMode!=="local"){
         try{
           if(await saveNativeQueuedFollowup(draft.text,draft.attachments,draft.contextChips))return;
           const item={id:crypto.randomUUID(),createdAt:Date.now(),...draft};await persistLocalQueue(activeThread.id,[...queued,item]);return;
         }
-        catch(error){restoreSentDraft(draft);if(!dropGoneAttachments(error))errorRow("queue-add-error","Could not queue follow-up: "+(error.message||String(error)));return}
+        catch(error){restoreSentDraft(draft);if(!dropGoneAttachments(error))errorRow("queue-add-error","Could not queue follow-up: "+errorText(error));return}
       }
       try{await validateAttachmentPaths(draft.attachments);const item={id:crypto.randomUUID(),createdAt:Date.now(),...draft};await persistLocalQueue(activeThread.id,[...queued,item])}
-      catch(error){restoreSentDraft(draft);if(!dropGoneAttachments(error))errorRow("queue-local-error","Could not queue follow-up: "+(error.message||String(error)))}return;
+      catch(error){restoreSentDraft(draft);if(!dropGoneAttachments(error))errorRow("queue-local-error","Could not queue follow-up: "+errorText(error))}return;
     }
     // Never start a turn with a model the active runtime does not list: a stale pick from another harness, or a catalog that is loading or failed.
     if(!modelsRef.current.includes(model)&&selectedModels.filter(id=>modelsRef.current.includes(id)).length<2){
@@ -4757,7 +4759,7 @@ export default function App(){
       if(goal?.status==="active"){
         try{const paused=await rpc.request("thread/goal/set",{threadId,status:"paused"});if(activeThreadRef.current?.id===threadId)setGoal(paused?.goal||null)}
         catch(error){showActionError(error,"Could not pause the goal")}
-        const latest=threadTelemetryRef.current[threadId];if(latest&&Object.prototype.hasOwnProperty.call(latest,"turnId"))turnId=latest.turnId;
+        const latest=threadTelemetryRef.current[threadId];if(latest&&Object.hasOwn(latest,"turnId"))turnId=latest.turnId;
       }
     }
     if(pendingSend)pendingSend.stopped=true;
@@ -5065,7 +5067,7 @@ export default function App(){
           projectDefaultModel=null;reloadModels(rollbackBootstrap);
           await refreshEnvironmentThemes();
         }catch(rollbackError){
-          throw new Error((error?.message||String(error))+" Environment rollback failed: "+(rollbackError?.message||String(rollbackError)));
+          throw new Error((errorText(error))+" Environment rollback failed: "+(rollbackError?.message||String(rollbackError)));
         }
       }
       throw error;
@@ -5095,7 +5097,7 @@ export default function App(){
   async function historyImported(){
     if(!rpc||rpcStatus!=="connected")return;
     try{await loadThreads(rpc,{strict:true})}
-    catch(error){throw new Error("Conversation import succeeded, but Trebell could not refresh the thread list: "+(error?.message||String(error))+". Imported chats may appear after reconnecting or refreshing.")}
+    catch(error){throw new Error("Conversation import succeeded, but Trebell could not refresh the thread list: "+errorText(error)+". Imported chats may appear after reconnecting or refreshing.")}
   }
   async function pickWorkspace(){
     const path=await window.trebellDesktop?.pickDirectory?.();
@@ -5134,7 +5136,7 @@ export default function App(){
         setEvents(prev=>[...prev,{id:"live-model-"+Date.now(),kind:"tool",title:"Running turn switched to "+(modelMeta?.[nextModel]?.name||modelLabel(nextModel)||nextModel),status:"done",raw:{model:nextModel}}]);
       }
     }catch(error){
-      errorRow("live-model-error","Could not change the running turn's model. The new model will apply to the next turn: "+(error.message||String(error)),{model:nextModel});
+      errorRow("live-model-error","Could not change the running turn's model. The new model will apply to the next turn: "+errorText(error),{model:nextModel});
     }
   }
 
@@ -5223,7 +5225,7 @@ export default function App(){
   // record does not describe yet, shows the folder name. A thread still opening is named with its own: General chat, the open
   // project when the thread is in it, else its project's record as this window knows it (see projectRecords), else its folder.
   const openingMeta=openingView?threadMeta[openingView.id]||{}:null;
-  const crumbProjectless=openingView?(Object.prototype.hasOwnProperty.call(openingMeta,"projectless")?Boolean(openingMeta.projectless):Boolean(openingView.providerMeta?.projectless)):projectlessMode;
+  const crumbProjectless=openingView?(Object.hasOwn(openingMeta,"projectless")?Boolean(openingMeta.projectless):Boolean(openingView.providerMeta?.projectless)):projectlessMode;
   const crumbPath=openingView&&!crumbProjectless&&openingView.cwd?openingView.cwd:projectPath;
   const projectFolderName=String(crumbPath||activeThread?.cwd||bootstrap.cwd||"Workspace").split(/[\\/]/).filter(Boolean).at(-1)||"Workspace";
   const openingEnvironmentId=openingView?openingMeta.environmentId??openingView.providerMeta?.environmentId??null:null;
