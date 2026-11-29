@@ -78,6 +78,8 @@ function openCodeErrorText(error){
 // OpenCode answers a prompt whose model call failed before it began (an unknown model, for one) with this, and reports the reason
 // itself as a session.error event.
 const GENERIC_SERVER_ERROR=/^Unexpected server error\b/i;
+// The session error OpenCode 1.x reports for a context that outgrew the model's window, before it compacts the session.
+const CONTEXT_OVERFLOW="ContextOverflowError";
 const LATE_SESSION_ERROR_MS=1000;
 // The error keeps the HTTP status OpenCode answered with: OpenCode 1.x refuses a wrong password with an empty 401, which says nothing.
 function unwrap(result,label="OpenCode request"){
@@ -1030,7 +1032,7 @@ export class OpenCodeAgentSession{
 
   #beginPrompt(model,options){
     let release,sent;const stopped=new Promise(resolve=>{release=()=>resolve(PROMPT_STOPPED)}),started=new Promise(resolve=>{sent=resolve});
-    const turn={model,options,stopped,release,started,sent,steers:[],timer:null,done:false,cancelled:false,stopError:null,sessionError:null,awaitingError:false,sessionErrorArrived:null};
+    const turn={model,options,stopped,release,started,sent,steers:[],timer:null,done:false,cancelled:false,stopError:null,sessionError:null,overflowed:false,awaitingError:false,sessionErrorArrived:null};
     this.activePrompt=turn;return turn;
   }
   // OpenCode refused a steered message, or lost it as its loop ended. The turn goes on, and the user learns the message was not taken.
@@ -1300,9 +1302,15 @@ export class OpenCodeAgentSession{
       // An aborted message is always Trebell's own stop, and a prompt in flight reports its failure itself when OpenCode answers it.
       if(p.error?.name==="MessageAbortedError")return;
       const text=openCodeErrorText(p.error)||"OpenCode session error",turn=this.activePrompt;
-      if(turn&&(!turn.done||turn.awaitingError)){if(!turn.sessionError){turn.sessionError=text;turn.sessionErrorArrived?.()}return}
+      if(turn&&(!turn.done||turn.awaitingError)){if(!turn.sessionError){turn.sessionError=text;turn.overflowed=p.error?.name===CONTEXT_OVERFLOW;turn.sessionErrorArrived?.()}return}
       if(this.#recentlyReported(text))return;
       this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",message:text}});
+    }
+    // OpenCode 1.x reports a context that outgrew the model's window as a session error, then compacts the session and carries on with
+    // the turn: once it says it compacted (session.compacted), the overflow is no error of the turn's. One it did not compact after
+    // stays, and shows once the turn is done.
+    else if(event.type==="session.compacted"&&p.sessionID===this.sessionId){
+      const turn=this.activePrompt;if(turn?.overflowed&&!turn.done){turn.sessionError=null;turn.overflowed=false}
     }
     else if(event.type==="session.diff"&&p.sessionID===this.sessionId)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"diff",diff:p.diff||[]}});
     else if(event.type==="session.status"&&p.sessionID===this.sessionId){

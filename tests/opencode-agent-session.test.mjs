@@ -337,6 +337,40 @@ test("a slash command OpenCode reports as failed fails its turn, whether OpenCod
   }finally{await session.close();await fixture.close()}
 });
 
+// OpenCode 1.x reports a context that outgrew the model's window as a session error (ContextOverflowError), then compacts the session
+// (session.compacted) and carries on with the turn.
+test("a context overflow OpenCode compacted and carried on from leaves no error on its turn, and one it did not compact after still shows",async()=>{
+  let answer=null;
+  const fixture=await fakeOpenCode({routes:{"POST /session/ses_fixture/message":({body,json})=>{answer=()=>json(200,{info:{id:"msg_a1",parentID:body.messageID,role:"assistant",tokens:{}},parts:[{id:"prt_1",type:"text",text:"Done."}]})}}});
+  const {session,updates}=await startedSession(fixture);
+  const overflow={name:"ContextOverflowError",data:{message:"This model's maximum context length is 131070 tokens. However, your messages resulted in 140049 tokens."}};
+  const errors=()=>updates.filter(update=>update.sessionUpdate==="runtime_error").map(update=>update.message);
+  // A turn OpenCode answers once the given events have reached the session: OpenCode's events are handled in order, so the plan its
+  // last one (a todo list) brings says the ones before it were handled.
+  const turnThrough=async(text,events)=>{
+    answer=null;const turn=session.prompt([{type:"text",text}]);
+    await eventually(()=>answer,{message:"OpenCode never got the prompt"});
+    const plans=updates.filter(update=>update.sessionUpdate==="plan").length;
+    for(const event of [...events,{type:"todo.updated",properties:{sessionID:"ses_fixture",todos:[]}}])fixture.emit(event);
+    await eventually(()=>updates.filter(update=>update.sessionUpdate==="plan").length>plans,{message:"the session did not handle OpenCode's events"});
+    answer();return (await turn).stopReason;
+  };
+  const error=value=>({type:"session.error",properties:{sessionID:"ses_fixture",error:value}}),compacted={type:"session.compacted",properties:{sessionID:"ses_fixture"}};
+  try{
+    assert.equal(await turnThrough("Keep going",[error(overflow),compacted]),"end_turn");
+    await delay(100);
+    assert.deepEqual(errors(),[],"the turn OpenCode recovered keeps no error");
+    // An overflow OpenCode did not compact after shows once its turn is done, as any session error of a turn that finished does.
+    assert.equal(await turnThrough("Again",[error(overflow)]),"end_turn");
+    await eventually(()=>errors().length===1);
+    assert.deepEqual(errors(),[overflow.data.message]);
+    // A compaction takes away only an overflow: another error of the turn stays.
+    assert.equal(await turnThrough("Once more",[error({name:"APIError",data:{message:"Overloaded",statusCode:529,isRetryable:false}}),compacted]),"end_turn");
+    await eventually(()=>errors().length===2);
+    assert.deepEqual(errors(),[overflow.data.message,"Overloaded"]);
+  }finally{await session.close();await fixture.close()}
+});
+
 test("an OpenCode session the server no longer has is a lost session, and any other failure to open it is OpenCode's own",async()=>{
   const fixture=await fakeOpenCode({routes:{"GET /session/ses_broken":({json})=>json(500,{name:"UnknownError",data:{message:"database is locked"}})}});
   try{
