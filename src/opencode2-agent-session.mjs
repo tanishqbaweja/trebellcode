@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
-import { OpenCodeAgentSession, openCodeExitCode, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePermissionDisposition, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
+import { OpenCodeAgentSession, openCodeExitCode, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePermissionDisposition, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { normalizePermissionKind, normalizePermissionMode } from "./permission-policy.mjs";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
@@ -125,7 +125,7 @@ function untilAborted(promise,signal){
 }
 function errorText(error){
   if(!error)return "OpenCode request failed";
-  return String(error?.message||error?.data?.message||error?._tag||error).slice(0,2000);
+  return String(openCodeReason(error?.message||error?.data?.message||error?._tag||error,error)).slice(0,2000);
 }
 // OpenCode 2 types a usage window or budget the provider says is used up as provider.quota (HTTP 429) or provider.rate-limit: a usage
 // limit, whose failure says where to check it. An empty balance is provider.quota too, with HTTP 402, and never resets, so OpenCode's
@@ -134,7 +134,7 @@ export const OPENCODE_USAGE_LIMIT_HINT="See Usage for your OpenCode limits.";
 function executionFailure(error){
   const type=String(error?.type||""),usageLimit=(type==="provider.quota"&&Number(error?.status)!==402)||type==="provider.rate-limit";
   if(!usageLimit)return {text:errorText(error),usageLimit};
-  const said=String(error?.message||"").trim().replace(/[\s.]+$/,"");
+  const said=String(openCodeReason(String(error?.message||"").trim(),error)).replace(/[\s.]+$/,"");
   return {text:`${said||"OpenCode reached a usage limit"}. ${OPENCODE_USAGE_LIMIT_HINT}`,usageLimit};
 }
 // How the session follows OpenCode 2's event stream. OpenCode sends a heartbeat on it every 10 to 15 seconds, so a stream that has

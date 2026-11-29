@@ -50,7 +50,13 @@ export function plainProviderFailure(message,stream=null){
   const kind=stream?.provider&&!name?providerFailureKind(0,stream):null;
   return kind?said(stream.provider,null,providerErrorMessage(text,{maxChars:600}),kind):text;
 }
-function said(name,status,reason,kind){
-  const next=NEXT[kind]||"";
+// A model provider's failure that a harness passes on with only the HTTP status of the provider's reply, and maybe a reason (OpenCode's
+// "<none>" error): told as a Native provider's refusal is, of "The model provider", without Native's next step, since the harness
+// keeps the provider's keys and limits itself.
+export function providerStatusFailure(status,reason=""){
+  return said("The model provider",status,String(reason||"").trim(),providerFailureKind(status)||"refused",{next:false});
+}
+function said(name,status,reason,kind,{next:withNext=true}={}){
+  const next=withNext&&NEXT[kind]||"";
   return `${name} ${LEADS[kind]}${status?` (HTTP ${status})`:""}${reason?": "+(/[.!?]$/.test(reason)?reason:reason+"."):"."}${next?" "+next:""}`;
 }

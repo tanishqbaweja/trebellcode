@@ -16,7 +16,9 @@ import { retryNotice } from "./retry-notice.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { NATIVE_PROMPT_PROVENANCE } from "./native-request-metrics.mjs";
 import { normalizePermissionKind, normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
+import { providerStatusFailure } from "./provider-failure-words.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
+import { redactSecretText } from "./secret-redactor.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
 
 // OpenCode's SDK clients load with the first OpenCode server Trebell talks to, before it starts one, not with the server (budget B25).
@@ -46,6 +48,21 @@ export function openCodeBodyParts(parts){
   });
 }
 
+// OpenCode writes "<none>" as a model provider error's message when it could not read a reason from the provider's reply. The reply's
+// HTTP status (OpenCode 1.x's data.statusCode, OpenCode 2's status) says what happened instead, told as Trebell tells a provider's
+// refusal (providerStatusFailure), with the title of the page that answered (its body, often a gateway's web page) as the reason; with
+// neither, the error says the provider gave no reason. A title is cut short and kept free of secrets, as any text from the reply is.
+const NO_MESSAGE=/^<none>$/i,PAGE_TITLE=/<title[^>]*>([^<]*)<\/title>/i,TITLE_LIMIT=200;
+function unreadProviderReply(error){
+  const data=error?.data&&typeof error.data==="object"?error.data:{};
+  const status=[data.statusCode,error?.status].find(value=>Number.isInteger(value)&&value>=100&&value<=599)??null;
+  const body=[data.responseBody,error?.response?.body].find(value=>typeof value==="string")||"";
+  const title=redactSecretText((PAGE_TITLE.exec(body)?.[1]||"").replace(/\s+/g," ").trim()).slice(0,TITLE_LIMIT);
+  if(status)return providerStatusFailure(status,title);
+  return title?`The request to the model provider failed: ${title}`:"The model provider gave no reason for the failure";
+}
+// The reason an OpenCode error gives: its message, or for OpenCode's "<none>", what the provider's reply says (unreadProviderReply).
+export function openCodeReason(message,error){return NO_MESSAGE.test(String(message??"").trim())?unreadProviderReply(error):message}
 // OpenCode errors arrive as {name,data:{message}}, {message} or, from a server that is not OpenCode's JSON API, as a web page. Some
 // carry the server's stack trace after the message; only the message is shown.
 const OPENCODE_ERROR_TEXT=Object.freeze({MessageOutputLengthError:"The reply reached the model's output limit before it finished",MessageAbortedError:"The request was stopped"});
@@ -54,7 +71,7 @@ function openCodeErrorText(error){
   if(error==null)return "";
   if(typeof error==="string"){const text=error.trim();return !text||text.startsWith("<")?"":withoutStack(text).slice(0,2000)}
   const message=[error?.data?.message,error?.message].find(value=>typeof value==="string"&&value.trim());
-  if(message)return withoutStack(message.trim()).slice(0,2000);
+  if(message)return withoutStack(openCodeReason(message.trim(),error)).slice(0,2000);
   const name=String(error?.name||"").trim();
   return OPENCODE_ERROR_TEXT[name]||(name?`OpenCode reported ${name}`:"");
 }
