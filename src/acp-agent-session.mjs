@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, extname, join, resolve, relative, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -73,8 +73,8 @@ function inside(root,candidate){
 
 // A path the harness asks for resolves through links, its last part included, before it is
 // checked against the session's roots (the workspace and Trebell's attachments folder), so a link inside the workspace
-// cannot read or write through to a file outside them. A missing file (a new write) is checked by its nearest existing
-// folder; an entry that exists but does not resolve, like a dangling link, is refused rather than written through.
+// cannot read through to a file outside them. A missing file is checked by its nearest existing folder (its read then fails as
+// missing); an entry that exists but does not resolve, like a dangling link, is refused rather than read through.
 async function clientFilePath(roots,path){
   const requested=resolve(String(path??""));
   const outside=()=>Object.assign(new Error(`Path is outside the active workspace: ${path}`),{code:-32602});
@@ -275,13 +275,14 @@ export async function antigravityPromptParts(parts,promptCapabilities={}){
 }
 
 // The client services each harness is offered: ACP agents run their own file and shell tools behind
-// their own permission requests. Only Antigravity reads and writes files through the client;
-// no harness gets the client's terminal (Grok would run its whole command line through it as the program). Cursor lists
+// their own permission requests. Only Antigravity reads files through the client (Trebell's attachments folder among them, which its
+// own tools do not open), and no harness writes through it: offered writes, Antigravity swaps its own edits, which its rows show as
+// diffs, for writes of whole files through the client, which show none and cost the model a whole file of output each. No harness gets
+// the client's terminal (Grok would run its whole command line through it as the program). Cursor lists
 // base model ids with per-model options only for clients that can show them.
 export function acpClientCapabilities(runtime){
   const capabilities={...defaultAcpClientCapabilities(),terminal:false};
-  if(runtime==="antigravity")return capabilities;
-  const own={...capabilities,fs:{readTextFile:false,writeTextFile:false}};
+  const own={...capabilities,fs:{readTextFile:runtime==="antigravity",writeTextFile:false}};
   return runtime==="cursor"?{...own,_meta:{parameterizedModelPicker:true}}:own;
 }
 function offeredClientService(capabilities,method){
@@ -1182,17 +1183,6 @@ export class AcpAgentSession{
     return answers?grokQuestionResponse(list,answers):{outcome:"cancelled"};
   }
 
-  async #writeAllowed(params){
-    if(this.permissionMode==="read-only")return false;
-    // Antigravity gates every write behind session/request_permission already.
-    if(this.runtime==="antigravity")return true;
-    const options=[{kind:"allow_once",optionId:"allow",name:"Allow"},{kind:"reject_once",optionId:"reject",name:"Reject"}];
-    const automatic=acpPermissionChoice(options,this.permissionMode,"edit",{action:"Write file",rawInput:params,workspace:this.cwd,requestedPath:params.path});
-    if(automatic)return automatic==="allow";
-    const decision=await this.#waitForUser(()=>this.onPermission?.({method:"fs/write_text_file",params,options,approvalOptions:acpApprovalOptions(this.runtime,options)}));
-    return decision!==CANCELLED&&acpDecisionOption(this.runtime,options,decision||"decline")==="allow";
-  }
-
   async close(){
     this.closing=true;this.#cancelUserWaits();this.#finishWake("cancelled");
     if(this.client&&this.sessionId&&!this.dead&&!this.client.closed)await this.client.closeSession(this.sessionId).catch(()=>{});
@@ -1200,20 +1190,13 @@ export class AcpAgentSession{
   }
 
   async #clientRequest(method,params){
-    // A file or terminal request the harness was not offered is refused; the harness does that work itself
-    // (OpenCode's ACP server, for one, also writes an approved edit through the client and writes it itself when refused).
+    // A file or terminal request the harness was not offered is refused, a write among them, as none is offered one: the harness does
+    // that work itself (OpenCode's ACP server, for one, also writes an approved edit through the client and writes it itself when
+    // refused), behind its own permission requests, which Trebell answers at the thread's access level.
     if(!offeredClientService(this.#clientCapabilities(),method))throw Object.assign(new Error(`${this.label} was not offered ${method} by Trebell; it runs its own file and shell tools`),{code:-32601});
     if(method==="fs/read_text_file"){
       const content=this.remoteIo?await this.remoteIo.readText(params.path):await readFile(await clientFilePath(this.#clientFileRoots(),params.path),"utf8");
       return {content:acpFileSlice(content,params.line??null,params.limit??null)};
-    }
-    if(method==="fs/write_text_file"){
-      if(!await this.#writeAllowed(params))throw Object.assign(new Error("File write was denied"),{code:-32000});
-      if(this.remoteIo){await this.remoteIo.writeText(params.path,String(params.content??""));return {}}
-      const path=await clientFilePath(this.#clientFileRoots(),params.path);
-      await mkdir(dirname(path),{recursive:true});
-      await writeFile(path,String(params.content??""),"utf8");
-      return {};
     }
     if(method==="session/request_permission")return this.#permission(params);
     if(method==="session/elicitation"||method==="elicitation/create"){

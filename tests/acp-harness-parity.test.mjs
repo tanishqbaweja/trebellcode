@@ -519,7 +519,11 @@ test("a harness that exits mid-turn fails the turn and leaves a dead session beh
   assert.equal(session.dead,true);assert.ok(updates.some(update=>update.sessionUpdate==="runtime_error"));
 });
 
-test("file writes create missing folders, Antigravity writes without a second approval and Read only refuses",async t=>{
+// Re-pinned: Antigravity was offered the client's writes, which wrote the whole file it sent (making missing folders) with no second
+// card, and Read only refused. Offered them, Antigravity swapped its own edits, which its rows show as diffs, for whole-file writes
+// through the client, which show none. It is now offered reads only: a write it asks for anyway is refused as one it was not offered,
+// writing nothing and asking no one, Read only too.
+test("Antigravity is offered the client's reads but not its writes: a write it asks for is refused unasked and writes nothing, and a read keeps Windows line endings",async t=>{
   const fx=await scenario(t,root=>({...ANTIGRAVITY,prompts:[{steps:[
     {request:{method:"fs/write_text_file",params:{sessionId:"$sessionId",path:join(root,"new","dir","a.txt"),content:"hello"}}},
     {request:{method:"fs/read_text_file",params:{sessionId:"$sessionId",path:join(root,"crlf.txt"),line:2,limit:1}}},
@@ -527,17 +531,21 @@ test("file writes create missing folders, Antigravity writes without a second ap
   await writeFile(join(fx.root,"crlf.txt"),"one\r\ntwo\r\nthree\r\n","utf8");
   let permissions=0;const {session}=harness(t,fx,{runtime:"antigravity",onPermission:async()=>{permissions++;return "accept"}});
   await session.start();await session.prompt([{type:"text",text:"write"}]);
-  assert.equal(await readFile(join(fx.root,"new","dir","a.txt"),"utf8"),"hello");assert.equal(permissions,0);
-  assert.deepEqual(reply(await fx.log(),"fs/read_text_file"),{content:"two\r"});
+  const log=await fx.log();
+  assert.deepEqual(requested(log,"initialize")[0].params.clientCapabilities.fs,{readTextFile:true,writeTextFile:false});
+  assert.equal(reply(log,"fs/write_text_file").error?.code,-32601,"a write Antigravity was not offered");
+  await assert.rejects(access(join(fx.root,"new","dir","a.txt")));assert.equal(permissions,0);
+  assert.deepEqual(reply(log,"fs/read_text_file"),{content:"two\r"});
   const readOnly=await scenario(t,root=>({...ANTIGRAVITY,prompts:[{steps:[{request:{method:"fs/write_text_file",params:{sessionId:"$sessionId",path:join(root,"blocked.txt"),content:"x"}}}]}]}));
   const other=harness(t,readOnly,{runtime:"antigravity",permissionMode:"read-only"});
   await other.session.start();await other.session.prompt([{type:"text",text:"write"}]);
-  assert.match(reply(await readOnly.log(),"fs/write_text_file").error.message,/denied/);
+  assert.equal(reply(await readOnly.log(),"fs/write_text_file").error?.code,-32601);
   await assert.rejects(access(join(readOnly.root,"blocked.txt")));
 });
 
-test("only Antigravity is offered the client's files and no harness its terminal; other requests are refused without a second approval",async t=>{
-  assert.deepEqual(acpClientCapabilities("antigravity").fs,{readTextFile:true,writeTextFile:true});
+// Re-pinned: Antigravity was offered writes too (writeTextFile true).
+test("only Antigravity is offered the client's files, to read, and no harness its terminal; other requests are refused without a second approval",async t=>{
+  assert.deepEqual(acpClientCapabilities("antigravity").fs,{readTextFile:true,writeTextFile:false});
   for(const runtime of ["antigravity","grok","cursor","opencode"])assert.equal(acpClientCapabilities(runtime).terminal,false,runtime);
   for(const runtime of ["grok","cursor","opencode"])assert.deepEqual(acpClientCapabilities(runtime).fs,{readTextFile:false,writeTextFile:false},runtime);
   assert.deepEqual(acpClientCapabilities("cursor")._meta,{parameterizedModelPicker:true});
@@ -584,7 +592,8 @@ test("Antigravity is granted Trebell's attachments folder, its client files stay
   assert.deepEqual(replies[0],{content:"The secret word is PERIWINKLE.\n"},"a file in the attachments folder is served");
   assert.equal(replies[1].error?.code,-32602,"a file outside the workspace and the attachments folder is refused");
   assert.equal(replies[2].error?.code,-32602,"a link inside the workspace does not reach outside it");
-  assert.equal(reply(log,"fs/write_text_file").error?.code,-32602,"nor does a write through it");
+  // Re-pinned: a write through the link was refused as outside the roots (-32602); no write is offered now.
+  assert.equal(reply(log,"fs/write_text_file").error?.code,-32601,"nor does a write through it");
   await assert.rejects(access(join(outside,"planted.txt")));
   const resumed=harness(t,fx,{runtime:"antigravity",cwd:work,attachmentsDir:attachments});
   await resumed.session.start({providerSessionId:"agy-session"});

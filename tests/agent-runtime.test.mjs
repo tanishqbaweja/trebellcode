@@ -1007,8 +1007,9 @@ test("a remote Codex account check's kept answer is its home's: another home ask
   assert.match(checks[1],/\.codex-moved/);
 });
 
-// Antigravity is the one harness offered the client's files; no harness is offered its terminal.
-test("ACP agent session serves Antigravity bounded client files end to end and refuses the terminal it does not offer", async () => {
+// Antigravity is the one harness offered the client's files, to read; no harness is offered the client's writes or its terminal.
+// Re-pinned: Antigravity's write of what it read went through the client and was checked in the file it wrote.
+test("ACP agent session serves Antigravity bounded client file reads end to end and refuses the writes and terminal it does not offer", async () => {
   const root=await mkdtemp(join(tmpdir(),"trebell-acp-session-"));
   const fixture=join(root,"fake-acp.mjs");
   const input=join(root,"input.txt");
@@ -1030,11 +1031,11 @@ async function handle(m){
   if(m.method==="session/close")return send({jsonrpc:"2.0",id:m.id,result:{}});
   if(m.method==="session/prompt"){
     const read=await request("fs/read_text_file",{sessionId,path:${JSON.stringify(input)}});
-    await request("fs/write_text_file",{sessionId,path:${JSON.stringify(output)},content:"READ:"+read.content});
+    let written="WRITE_RAN";try{await request("fs/write_text_file",{sessionId,path:${JSON.stringify(output)},content:"READ:"+read.content})}catch(error){written="WRITE_REFUSED:"+error.message}
     let terminal="TERM_RAN";try{await request("terminal/create",{sessionId,command:process.execPath,args:["-e","process.stdout.write('TERM_OK')"],cwd:${JSON.stringify(root)},env:[]})}catch(error){terminal="TERM_REFUSED:"+error.message}
     send({jsonrpc:"2.0",method:"session/update",params:{sessionId,update:{sessionUpdate:"tool_call",toolCallId:"tool-1",title:"Fixture command",kind:"execute",status:"completed",rawOutput:terminal}}});
     send({jsonrpc:"2.0",method:"session/update",params:{sessionId,update:{sessionUpdate:"usage_update",used:12,size:128}}});
-    send({jsonrpc:"2.0",method:"session/update",params:{sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"FAKE_OK"}}}});
+    send({jsonrpc:"2.0",method:"session/update",params:{sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"FAKE_OK READ:"+read.content+" "+written}}}});
     return send({jsonrpc:"2.0",id:m.id,result:{stopReason:"end_turn"}});
   }
 }
@@ -1048,8 +1049,9 @@ readline.createInterface({input:process.stdin,crlfDelay:Infinity}).on("line",lin
     assert.deepEqual(JSON.parse(await readFile(mcpPayload,"utf8")),[{name:"Fixture tools",command:"/opt/fixture-mcp",args:["--stdio"],env:[{name:"TOKEN",value:"secret"}]}]);
     const result=await session.prompt([{type:"text",text:"run"}]);
     assert.equal(result.stopReason,"end_turn");
-    assert.equal(await readFile(output,"utf8"),"READ:INPUT_OK");
-    assert.ok(updates.some(item=>item.update?.sessionUpdate==="agent_message_chunk"&&item.update.content?.text==="FAKE_OK"));
+    const said=updates.find(item=>item.update?.sessionUpdate==="agent_message_chunk")?.update.content?.text;
+    assert.match(said,/^FAKE_OK READ:INPUT_OK WRITE_REFUSED:Antigravity was not offered fs\/write_text_file by Trebell/,"the read is served, and the write refused");
+    await assert.rejects(readFile(output,"utf8"),"nothing was written");
     assert.ok(updates.some(item=>item.update?.sessionUpdate==="tool_call"&&String(item.update.rawOutput||"").startsWith("TERM_REFUSED:")),"terminal/create is refused");
     assert.ok(updates.some(item=>item.update?.sessionUpdate==="usage_update"&&item.update.used===12));
     await assert.rejects(()=>session.client.request("fs/read_text_file",{sessionId:"fixture-session",path:join(root,"..","escape.txt")},1000));

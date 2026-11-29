@@ -43,7 +43,7 @@ const RUNTIME_CAPABILITY_OVERRIDES=Object.freeze({
   claude:Object.freeze({fork:true,rewind:true,compaction:true,mcpInjection:true,languageIntelligence:true,usageReporting:true,runtimeProfileSwitching:true,detachedTasks:true,multiModelFanout:true,delegation:true,steering:true,collaborationModes:true}),
   opencode:Object.freeze({fork:true,rewind:true,compaction:true,nativeLsp:true,languageIntelligence:true,usageReporting:true,detachedTasks:true,multiModelFanout:true,delegation:true,steering:true}),
   // Cursor's plan mode is the composer's Plan mode; Read only runs in its ask mode.
-  // ACP harnesses run their own file and shell tools; only Antigravity reads and writes files through Trebell.
+  // ACP harnesses run their own file and shell tools; only Antigravity reads files through Trebell, and none writes through it.
   cursor:Object.freeze({fork:"runtime",mcpInjection:true,detachedTasks:true,multiModelFanout:true,delegation:true,collaborationModes:true}),
   // Grok compacts with its own /compact command. Grok and Antigravity have no rewind of their own: a
   // revert cuts the thread and starts a fresh session.
