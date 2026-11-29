@@ -805,8 +805,11 @@ export class OpenCodeAgentSession{
     this.sessionPermission=[];this.trustedDirectories=[];this.messageClock=0n;
     this.activePrompt=null;this.reportedErrors=[];this.serverExit=null;
     // Session ID -> whether it is a subagent (child) session of this one. The IDs of the assistant's text and reasoning parts, whose
-    // deltas are streamed, and the subagent sessions that already have this session's rules.
-    this.subagentSessions=new Map();this.assistantTextParts=new Set();this.reasoningParts=new Set();this.subagentsGivenRules=new Set();
+    // deltas are streamed.
+    this.subagentSessions=new Map();this.assistantTextParts=new Set();this.reasoningParts=new Set();
+    // The subagent sessions that have this session's rules, by session ID: the rules OpenCode gave the subagent's agent itself (own),
+    // which stay last, and the rules the session holds (permission), so a later access level reaches it too; null while it gets them.
+    this.subagentRules=new Map();
     // The tool calls whose permission request the access level refused unasked (#permission), by call id, with why in the person's
     // words: the call's row says it was not allowed (notAllowed), not that it failed.
     this.refusedCalls=new Map();
@@ -856,10 +859,11 @@ export class OpenCodeAgentSession{
     announce({status:{type:"idle"}});
     this.#startEvents();return {initialize:this.initializeResult,session:this.sessionSetup};
   }
-  // The thread's permission mode, applied to the session's rules before the next prompt (a running turn keeps the rules it started with).
+  // The thread's permission mode, applied to the session's rules before the next prompt (a running turn keeps the rules it started with),
+  // and to those of the subagent sessions under it (#applySubagentRules).
   async setPermissionMode(mode){
     this.permissionMode=normalizePermissionMode(mode||"supervised");
-    if(this.client&&this.sessionId)await this.#applyPermissionRules();
+    if(this.client&&this.sessionId){await this.#applyPermissionRules();await this.#applySubagentRules()}
     return this.permissionMode;
   }
   // The composer's reasoning level: an OpenCode variant, sent only with a model that has it.
@@ -1039,7 +1043,7 @@ export class OpenCodeAgentSession{
     return {messageIds:source.map((message,index)=>[String(message?.info?.id||""),String(copies[index]?.info?.id||"")]).filter(([from,to])=>from&&to),tailId:this.#nextMessageId()};
   }
   #useSession(info,rules=null){
-    if(this.sessionId&&this.sessionId!==info.id){this.messageRoles.clear();this.partText.clear();this.assistantTextParts.clear();this.reasoningParts.clear();this.subagentSessions.clear();this.subagentsGivenRules.clear()}
+    if(this.sessionId&&this.sessionId!==info.id){this.messageRoles.clear();this.partText.clear();this.assistantTextParts.clear();this.reasoningParts.clear();this.subagentSessions.clear();this.subagentRules.clear()}
     this.sessionId=info.id;
     this.sessionPermission=Array.isArray(info.permission)?info.permission:Array.isArray(rules)?rules:[];
     if(this.sessionSetup)this.sessionSetup.sessionId=info.id;
@@ -1055,16 +1059,37 @@ export class OpenCodeAgentSession{
     return Array.isArray(updated?.permission)?updated.permission:[...(Array.isArray(current)?current:[]),...rules];
   }
   async #applyPermissionRules(){this.sessionPermission=await this.#updateRules(this.sessionId,this.sessionPermission)}
-  // A subagent's session started with only the parent's deny and folder rules; it gets the whole policy for its later runs.
+  // A subagent's session started with only the parent's deny and folder rules; it gets the whole policy for its later runs. OpenCode
+  // copies a parent's rules into a subagent only when it starts one, so the subagent's session also gets each level the thread changes
+  // to after that (#applySubagentRules): a subagent first run in Full access would otherwise keep allowing everything once the thread
+  // is Supervised, when OpenCode runs it again or it still runs.
   async #applyChildRules(childId){
-    const id=String(childId||"");if(!id||id===this.sessionId||this.subagentsGivenRules.has(id)||!this.client)return;
-    this.subagentsGivenRules.add(id);
+    const id=String(childId||"");if(!id||id===this.sessionId||this.subagentRules.has(id)||!this.client)return;
+    this.subagentRules.set(id,null);
     try{
       const child=unwrap(await this.client.session.get({path:{id},query:{directory:this.cwd}}),"session get");
       if(String(child?.parentID||"")!==this.sessionId)return;
       this.subagentSessions.set(id,true);
-      await this.#updateRules(id,child.permission,openCodeSubagentRules(this.#permissionRules(),child.permission));
-    }catch{this.subagentsGivenRules.delete(id)}
+      const parent=this.#permissionRules(),permission=Array.isArray(child.permission)?child.permission:[];
+      const state={own:openCodeSubagentRules(parent,permission).slice(parent.length),permission};
+      this.subagentRules.set(id,state);
+      await this.#giveSubagentRules(id,state);
+    }catch{this.subagentRules.delete(id)}
+  }
+  // The thread's rules as the level now has them, then the subagent's own, at the end of a subagent session's rules (#updateRules sends
+  // them only when the session's rules do not end with them already). A level that changed while they went out goes out after them.
+  async #giveSubagentRules(id,state){
+    let mode;
+    do{mode=this.permissionMode;state.permission=await this.#updateRules(id,state.permission,[...this.#permissionRules(),...state.own])}
+    while(mode!==this.permissionMode);
+  }
+  // Each subagent session that has this session's rules gets the thread's level. One whose update fails (a session OpenCode no longer
+  // has) is let go: the next task call that names it gives it the rules again (#applyChildRules).
+  async #applySubagentRules(){
+    for(const [id,state] of [...this.subagentRules]){
+      if(!state)continue;
+      try{await this.#giveSubagentRules(id,state)}catch{if(this.subagentRules.get(id)===state)this.subagentRules.delete(id)}
+    }
   }
   // A message starting with "/name" runs OpenCode's command of that name, looked up in a list read fresh within
   // COMMAND_LIST_TIMEOUT_MS; a name OpenCode does not list, or a list that did not come in time, stays a message. Only the user's

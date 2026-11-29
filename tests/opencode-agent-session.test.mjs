@@ -244,6 +244,30 @@ test("a new OpenCode session carries the mode's permission rules and no fixed ti
   }finally{await session.close();await fixture.close()}
 });
 
+test("an access level the thread changes to after a subagent got its rules reaches the subagent's session too, OpenCode's own rules for it still last",async()=>{
+  const own={permission:"todowrite",pattern:"*",action:"deny"};
+  // OpenCode starts a subagent's session with the parent's deny and folder rules (Full access has only its folder rule), then the
+  // agent's own.
+  const started=[...openCodeSessionRules("full").filter(rule=>rule.action==="deny"||rule.permission==="external_directory"),own];
+  const fixture=await fakeOpenCode({routes:{"GET /session/ses_child":({json})=>json(200,{id:"ses_child",parentID:"ses_fixture",permission:fixture.sessions.get("ses_child").permission})}});
+  fixture.sessions.set("ses_child",{permission:[...started],messages:[]});
+  const {session}=await startedSession(fixture,{permissionMode:"full"});
+  // The last rule whose key and pattern match decides, as OpenCode reads them; a key nothing matches is allowed.
+  const decide=key=>fixture.sessions.get("ses_child").permission.findLast(rule=>(rule.permission==="*"||rule.permission===key)&&rule.pattern==="*")?.action??"allow";
+  try{
+    fixture.emit({type:"message.updated",properties:{sessionID:"ses_fixture",info:{id:"msg_a9",sessionID:"ses_fixture",role:"assistant"}}});
+    fixture.emit({type:"message.part.updated",properties:{sessionID:"ses_fixture",part:{id:"prt_task",messageID:"msg_a9",sessionID:"ses_fixture",type:"tool",tool:"task",callID:"call_task",state:{status:"running",input:{},metadata:{sessionId:"ses_child"}}}}});
+    await eventually(()=>fixture.called("PATCH /session/ses_child").length===1,{message:"the subagent session did not get the thread's rules"});
+    assert.equal(decide("bash"),"allow","in Full access the subagent runs commands unasked");
+    await session.setPermissionMode("supervised");
+    assert.deepEqual(fixture.called("PATCH /session/ses_child").map(call=>call.body.permission),[[...openCodeSessionRules("full"),own],[...openCodeSessionRules("supervised"),own]]);
+    assert.deepEqual({bash:decide("bash"),edit:decide("edit"),todowrite:decide("todowrite")},{bash:"ask",edit:"ask",todowrite:"deny"},"the subagent asks as the thread does, and OpenCode's own rule for it still decides");
+    // The same level again sends nothing more.
+    await session.setPermissionMode("supervised");
+    assert.equal(fixture.called("PATCH /session/ses_child").length,2);
+  }finally{await session.close();await fixture.close()}
+});
+
 test("a session another OpenCode server reopens keeps its rules when OpenCode lists the same trusted folders in another order",async()=>{
   const folders=["/tmp/opencode/*","/home/dev/.claude/skills/a/*","/home/dev/.claude/skills/b/*"];
   const agentsWith=order=>[{name:"build",mode:"primary",permission:order.map(pattern=>({permission:"external_directory",pattern,action:"allow"}))}];
