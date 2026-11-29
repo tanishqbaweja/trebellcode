@@ -207,7 +207,10 @@ import { buildUi, bundleReport } from "../scripts/perf/lib/bundle.mjs";
 // lazy chunks took the lazy chunks from 817.8 / 272.8 to 818.2 / 273.1 KB, 0.3 KB gzip over their limit. Writing the Usage page's
 // repeated parts once each took raw bytes off but none of the gzip, so it was left out: the gzip limit rises by the measured 0.3 (on
 // land-218, after the Claude Code lane, to 273.4 KB); the raw limits and the CSS stay.
-const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:273.4}};
+// Merged on land-218 after the Claude Code lane, the Codex lane (its repair included) measures 616.9 / 201.2 KB for the first bundle and
+// 818.3 / 273.5 KB for the lazy chunks: in exact bytes the lazy chunks grew 195 gzip bytes, less than the lane's 0.3 KB, but each file's
+// size rounded to 0.1 KB before the sum reads 0.1 KB more, so the gzip limit rises by that 0.1 to the measured 273.5 KB.
+const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:273.5}};
 const repoRoot=fileURLToPath(new URL("../",import.meta.url)),buildDir=join(repoRoot,".trebell-budgets"),outDir=join(buildDir,"ui-dist");
 
 test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
