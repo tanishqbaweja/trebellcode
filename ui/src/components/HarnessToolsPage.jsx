@@ -127,6 +127,8 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
   // the page drawn now (page), and a refresh the page gone had under way lands on nothing. With no page shown, its lines wait (said).
   const self=useRef({}).current;
   const page=()=>self.gone?shown:self,setErrors=update=>{const to=page();if(to)to.showErrors(update);else said=update(said)},land=show=>{const to=page();if(to)show(to);else kept.push(show)};
+  // An action's line (by the request it names), said or cleared (null) as setErrors says it.
+  const setError=(key,value=null)=>setErrors(prev=>({...prev,[key]:value}));
   useEffect(()=>{self.gone=false;shown=self;showBusy(running);if(!running)searching=reading=null;for(const show of kept.splice(0))show(self);if(Object.keys(said).length){const lines=said;said={};showErrors(prev=>({...prev,...lines}))}if(told){const line=told;told=null;tell(line,true)}return()=>{self.gone=true;if(shown===self)shown=null}},[]);
   const hold=node=>{
     const row=node?.closest?.(".capability-list>div");
@@ -353,7 +355,7 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
         setMigrationMessage(importResultSummary(message.params?.itemTypeResults,"Import complete"));
         setMigrationFailures(importFailures(message.params?.itemTypeResults));
         setMigrationImportId(null);
-        Promise.all([loadMigrationHistory(),loadExternalConfig()]).catch(error=>setErrors(prev=>({...prev,"externalAgentConfig/import":failureText("Could not reload the agent configuration after the import",error)})));
+        Promise.all([loadMigrationHistory(),loadExternalConfig()]).catch(error=>setError("externalAgentConfig/import",failureText("Could not reload the agent configuration after the import",error)));
       }else if((message.method==="hook/started"||message.method==="hook/completed")&&message.params?.run){
         const params=message.params;
         if(activeThread?.id&&params.threadId!==activeThread.id)return;
@@ -370,8 +372,8 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
       const detail=event.detail||{};setSandboxPending("");
       // The refresh clears every error line as it starts, so it starts first: a failure set after it stays on screen.
       refresh();
-      if(detail.success){setSandboxMessage(`${detail.mode==="elevated"?"Elevated":"Unelevated"} Windows sandbox setup completed.`);setErrors(prev=>({...prev,"windowsSandbox/setupStart":null}))}
-      else{setSandboxMessage("");setErrors(prev=>({...prev,"windowsSandbox/setupStart":failureText("Windows sandbox setup failed",detail.error)}))}
+      if(detail.success){setSandboxMessage(`${detail.mode==="elevated"?"Elevated":"Unelevated"} Windows sandbox setup completed.`);setError("windowsSandbox/setupStart")}
+      else{setSandboxMessage("");setError("windowsSandbox/setupStart",failureText("Windows sandbox setup failed",detail.error))}
     };
     const warning=event=>setSandboxWarning(worldWritableWarningText(event.detail||{}));
     window.addEventListener("trebell:windows-sandbox-setup",completed);window.addEventListener("trebell:windows-sandbox-warning",warning);
@@ -409,19 +411,19 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
   const skillsFailure=skillsLoad?.status==="failed"?failureText(skills.length?"Could not refresh skills":"Could not load skills",skillsLoad.error):"";
 
   async function reloadMcp(){
-    if(!rpc)return;setBusy("mcp");setErrors(prev=>({...prev,"config/mcpServer/reload":null}));
+    if(!rpc)return;setBusy("mcp");setError("config/mcpServer/reload");
     try{await request("config/mcpServer/reload",undefined);await refresh()}
-    catch(error){setErrors(prev=>({...prev,"config/mcpServer/reload":failureText("Could not reload MCP servers",error)}))}
+    catch(error){setError("config/mcpServer/reload",failureText("Could not reload MCP servers",error))}
     finally{setBusy("")}
   }
   async function loginMcp(name){
-    if(!rpc)return;setBusy("mcp:"+name);setErrors(prev=>({...prev,"mcpServer/oauth/login":null}));
+    if(!rpc)return;setBusy("mcp:"+name);setError("mcpServer/oauth/login");
     try{await request("mcpServer/oauth/login",{name,threadId:activeThread?.id||null});await refresh()}
-    catch(error){setErrors(prev=>({...prev,"mcpServer/oauth/login":failureText("Could not sign in to "+name,error)}))}
+    catch(error){setError("mcpServer/oauth/login",failureText("Could not sign in to "+name,error))}
     finally{setBusy("")}
   }
   async function togglePlugin(plugin){
-    if(!rpc)return;const action=plugin.installed?"plugin/uninstall":"plugin/install",nextInstalled=!plugin.installed;setBusy((plugin.installed?"uninstall:":"install:")+plugin.id);setErrors(prev=>({...prev,[action]:null}));
+    if(!rpc)return;const action=plugin.installed?"plugin/uninstall":"plugin/install",nextInstalled=!plugin.installed;setBusy((plugin.installed?"uninstall:":"install:")+plugin.id);setError(action);
     try{
       if(plugin.installed)await request(action,{pluginId:plugin.id});
       else await request("plugin/install",{
@@ -433,7 +435,7 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
       setPluginSearchResults(current=>current.map(result=>result.plugin?.id===plugin.id?{...result,plugin:{...result.plugin,installed:nextInstalled}}:result));
       setPluginDetail(current=>current?.summary?.id===plugin.id?{...current,summary:{...current.summary,installed:nextInstalled}}:current);
       await refresh();
-    }catch(error){shareDone[action]=["plugin/list",list=>{const item=listedPlugin(list,plugin.id);return !!item&&!!item.installed===nextInstalled}];setErrors(prev=>({...prev,[action]:failureText((plugin.installed?"Could not uninstall ":"Could not install ")+pluginLabel(plugin),error)}))}
+    }catch(error){shareDone[action]=["plugin/list",list=>{const item=listedPlugin(list,plugin.id);return !!item&&!!item.installed===nextInstalled}];setError(action,failureText((plugin.installed?"Could not uninstall ":"Could not install ")+pluginLabel(plugin),error))}
     finally{setBusy("")}
   }
   // A search's results, a plugin's details and a skill read from them show on the page drawn now, as busy does, or with no page
@@ -444,54 +446,54 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
   // keeps saying so the same way.
   async function searchPlugins({append=false}={}){
     const searchTerm=pluginSearchTerm.trim();if(!rpc||searchTerm.length<2)return;
-    searching=[pluginSearchTerm,pluginSearchScope,...pluginSearchRan?[pluginSearchResults,pluginSearchCursor]:[]];setBusy(append?"plugin:more":"plugin:search");setErrors(prev=>({...prev,"plugin/search":null}));
+    searching=[pluginSearchTerm,pluginSearchScope,...pluginSearchRan?[pluginSearchResults,pluginSearchCursor]:[]];setBusy(append?"plugin:more":"plugin:search");setError("plugin/search");
     try{
       const result=await request("plugin/search",{searchTerm,scope:pluginSearchScope,cwds:projectPath?[projectPath]:null,cursor:append?pluginSearchCursor:null,limit:20});
       const results=append?[...pluginSearchResults,...(result?.data||[])]:result?.data||[],cursor=result?.nextCursor||null;land(to=>to.showSearch(results,cursor,[searchTerm,pluginSearchScope]));
-    }catch(error){setErrors(prev=>({...prev,"plugin/search":failureText("Could not search plugins",error)}))}
+    }catch(error){setError("plugin/search",failureText("Could not search plugins",error))}
     finally{if(page())searching=null;setBusy("")}
   }
   async function readPlugin(plugin,marketplace={}){
-    if(!rpc||!plugin?.name)return;setBusy("plugin:read:"+plugin.id);setErrors(prev=>({...prev,"plugin/read":null}));setPluginSkillDetail(null);
+    if(!rpc||!plugin?.name)return;setBusy("plugin:read:"+plugin.id);setError("plugin/read");setPluginSkillDetail(null);
     try{
       const result=await request("plugin/read",{marketplacePath:marketplace.path||null,remoteMarketplaceName:marketplace.path?null:(marketplace.name||null),pluginName:plugin.name});
       const detail=result?.plugin||null;land(to=>to.setPluginDetail(detail));
-    }catch(error){setErrors(prev=>({...prev,"plugin/read":failureText("Could not load details for "+pluginLabel(plugin),error)}))}
+    }catch(error){setError("plugin/read",failureText("Could not load details for "+pluginLabel(plugin),error))}
     finally{setBusy("")}
   }
   async function readPluginSkill(skill){
     const remotePluginId=pluginDetail?.summary?.remotePluginId,remoteMarketplaceName=pluginDetail?.marketplaceName;
     if(!rpc||!remotePluginId||!remoteMarketplaceName||!skill?.name)return;
-    reading=pluginDetail;setBusy("plugin:skill:"+skill.name);setErrors(prev=>({...prev,"plugin/skill/read":null}));
+    reading=pluginDetail;setBusy("plugin:skill:"+skill.name);setError("plugin/skill/read");
     try{const result=await request("plugin/skill/read",{remoteMarketplaceName,remotePluginId,skillName:skill.name}),read={name:skill.name,contents:result?.contents||""};land(to=>to.setPluginSkillDetail(read))}
-    catch(error){setErrors(prev=>({...prev,"plugin/skill/read":failureText("Could not read the skill "+skill.name,error)}))}finally{if(page())reading=null;setBusy("")}
+    catch(error){setError("plugin/skill/read",failureText("Could not read the skill "+skill.name,error))}finally{if(page())reading=null;setBusy("")}
   }
   async function refreshInstalledApps(){
-    if(!rpc)return;setBusy("apps:installed");setErrors(prev=>({...prev,"app/installed":null}));
+    if(!rpc)return;setBusy("apps:installed");setError("app/installed");
     try{
       const result=await request("app/installed",{threadId:activeThread?.id||null,forceRefresh:true});
       setData(current=>({...current,installedApps:result?.apps||[]}));
-    }catch(error){setErrors(prev=>({...prev,"app/installed":failureText("Could not refresh installed apps",error)}))}
+    }catch(error){setError("app/installed",failureText("Could not refresh installed apps",error))}
     finally{setBusy("")}
   }
   async function reconcilePlugins(){
-    if(!rpc)return;setBusy("plugin:reconcile");setPluginMessage("");setErrors(prev=>({...prev,"plugin/reconcile":null}));
+    if(!rpc)return;setBusy("plugin:reconcile");setPluginMessage("");setError("plugin/reconcile");
     try{const result=await request("plugin/reconcile",{reason:"trebell-tools-refresh"});const changed=result?.changedPlugins?.length||0,failed=result?.failedRemotePluginIds?.length||0;setPluginMessage(`${changed} plugin change${changed===1?"":"s"} reconciled${failed?` · ${failed} failed`:""}.`);await refresh()}
-    catch(error){setErrors(prev=>({...prev,"plugin/reconcile":failureText("Could not reconcile plugins",error)}))}finally{setBusy("")}
+    catch(error){setError("plugin/reconcile",failureText("Could not reconcile plugins",error))}finally{setBusy("")}
   }
   // A first share done lists the plugin shared; an Update share looks the same done or not, so its line stays (shareDone).
   async function shareLocalPlugin(plugin){
     const pluginPath=plugin?.source?.type==="local"?plugin.source.path:null;if(!rpc||!pluginPath)return;
-    setBusy("share:"+plugin.id);setErrors(prev=>({...prev,"plugin/share/save":null}));
+    setBusy("share:"+plugin.id);setError("plugin/share/save");
     try{await request("plugin/share/save",{pluginPath,...(plugin.remotePluginId?{remotePluginId:plugin.remotePluginId}:{}),discoverability:plugin.shareContext?.discoverability||"PRIVATE",shareTargets:(plugin.shareContext?.sharePrincipals||[]).filter(principal=>principal.role!=="owner"&&["reader","editor"].includes(principal.role)).map(principal=>({principalType:principal.principalType,principalId:principal.principalId,role:principal.role}))});await refresh()}
-    catch(error){shareDone["plugin/share/save"]=!plugin.shareContext?.remotePluginId&&["plugin/list",list=>!!listedPlugin(list,plugin.id)?.shareContext?.remotePluginId];setErrors(prev=>({...prev,"plugin/share/save":failureText("Could not share "+pluginLabel(plugin),error)}))}finally{setBusy("")}
+    catch(error){shareDone["plugin/share/save"]=!plugin.shareContext?.remotePluginId&&["plugin/list",list=>!!listedPlugin(list,plugin.id)?.shareContext?.remotePluginId];setError("plugin/share/save",failureText("Could not share "+pluginLabel(plugin),error))}finally{setBusy("")}
   }
   // A Shared plugins action clears its line as it starts, as the page's other actions do (the line saying the last try failed stayed
   // beside Checking out…), and a failure notes how the list shows the action done (done).
   async function shareAction(name,busyKey,params,failure,done){
-    setBusy(busyKey);setErrors(prev=>({...prev,[name]:null}));
+    setBusy(busyKey);setError(name);
     try{await request(name,params);await refresh()}
-    catch(error){shareDone[name]=["plugin/share/list",done];setErrors(prev=>({...prev,[name]:failureText(failure,error)}))}finally{setBusy("")}
+    catch(error){shareDone[name]=["plugin/share/list",done];setError(name,failureText(failure,error))}finally{setBusy("")}
   }
   async function checkoutSharedPlugin(item){
     const remotePluginId=item?.plugin?.remotePluginId;if(!rpc||!remotePluginId)return;
@@ -511,33 +513,33 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
     await shareAction("plugin/share/updateTargets","share-visibility:"+remotePluginId+"="+discoverability,{remotePluginId,discoverability,shareTargets},"Could not change who can find "+pluginLabel(item.plugin),list=>list.some(entry=>shareId(entry)===remotePluginId&&entry.plugin?.shareContext?.discoverability===discoverability));
   }
   async function toggleFeature(feature){
-    if(!rpc)return;setBusy("feature:"+feature.name);setErrors(prev=>({...prev,"experimentalFeature/enablement/set":null}));
+    if(!rpc)return;setBusy("feature:"+feature.name);setError("experimentalFeature/enablement/set");
     try{
       const result=await request("experimentalFeature/enablement/set",{enablement:{[feature.name]:!feature.enabled}});
       if(!Object.prototype.hasOwnProperty.call(result?.enablement||{},feature.name)){
-        setErrors(prev=>({...prev,"experimentalFeature/enablement/set":feature.name+" is read-only through the app-server. Enable it in Codex config, then restart or refresh the runtime."}));
+        setError("experimentalFeature/enablement/set",feature.name+" is read-only through the app-server. Enable it in Codex config, then restart or refresh the runtime.");
         return;
       }
       await refresh();
-    }catch(error){setErrors(prev=>({...prev,"experimentalFeature/enablement/set":failureText((feature.enabled?"Could not turn off ":"Could not turn on ")+(feature.displayName||feature.name),error)}))}
+    }catch(error){setError("experimentalFeature/enablement/set",failureText((feature.enabled?"Could not turn off ":"Could not turn on ")+(feature.displayName||feature.name),error))}
     finally{setBusy("")}
   }
   async function addMarketplace(){
-    const source=marketplaceSource.trim();if(!source||!rpc)return;setBusy("marketplace:add");setErrors(prev=>({...prev,"marketplace/add":null}));
+    const source=marketplaceSource.trim();if(!source||!rpc)return;setBusy("marketplace:add");setError("marketplace/add");
     try{await request("marketplace/add",{source});setMarketplaceSource("");await refresh()}
-    catch(error){setErrors(prev=>({...prev,"marketplace/add":failureText("Could not add the marketplace",error)}))}
+    catch(error){setError("marketplace/add",failureText("Could not add the marketplace",error))}
     finally{setBusy("")}
   }
   async function removeMarketplace(name){
-    if(!rpc||!name)return;setBusy("remove:"+name);setErrors(prev=>({...prev,"marketplace/remove":null}));
+    if(!rpc||!name)return;setBusy("remove:"+name);setError("marketplace/remove");
     try{await request("marketplace/remove",{marketplaceName:name});await refresh()}
-    catch(error){shareDone["marketplace/remove"]=["plugin/list",list=>!list.some(marketplace=>marketplace.name===name)];setErrors(prev=>({...prev,"marketplace/remove":failureText("Could not remove "+name,error)}))}
+    catch(error){shareDone["marketplace/remove"]=["plugin/list",list=>!list.some(marketplace=>marketplace.name===name)];setError("marketplace/remove",failureText("Could not remove "+name,error))}
     finally{setBusy("")}
   }
   async function upgradeMarketplace(name=null){
-    if(!rpc)return;setBusy(name?"upgrade:"+name:"upgrade-all");setErrors(prev=>({...prev,"marketplace/upgrade":null}));
+    if(!rpc)return;setBusy(name?"upgrade:"+name:"upgrade-all");setError("marketplace/upgrade");
     try{await request("marketplace/upgrade",{marketplaceName:name});await refresh()}
-    catch(error){setErrors(prev=>({...prev,"marketplace/upgrade":failureText(name?"Could not upgrade "+name:"Could not upgrade the marketplaces",error)}))}
+    catch(error){setError("marketplace/upgrade",failureText(name?"Could not upgrade "+name:"Could not upgrade the marketplaces",error))}
     finally{setBusy("")}
   }
   async function loadExternalConfig(){
@@ -549,18 +551,18 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
     setMigrationHistory({data:result?.data||[],connectors:result?.connectors||[]});return result;
   }
   async function detectExternalConfig(){
-    if(!rpc)return;setBusy("migration:detect");setMigrationMessage("");setMigrationFailures([]);setErrors(prev=>({...prev,"externalAgentConfig/detect":null}));
+    if(!rpc)return;setBusy("migration:detect");setMigrationMessage("");setMigrationFailures([]);setError("externalAgentConfig/detect");
     try{await Promise.all([loadExternalConfig(),loadMigrationHistory()])}
-    catch(error){setErrors(prev=>({...prev,"externalAgentConfig/detect":failureText("Could not scan for agent configuration",error)}))}finally{setBusy("")}
+    catch(error){setError("externalAgentConfig/detect",failureText("Could not scan for agent configuration",error))}finally{setBusy("")}
   }
   async function importExternalConfig(){
-    if(!rpc||!migrations?.items?.length)return;setBusy("migration:import");setMigrationMessage("");setMigrationFailures([]);setErrors(prev=>({...prev,"externalAgentConfig/import":null}));
+    if(!rpc||!migrations?.items?.length)return;setBusy("migration:import");setMigrationMessage("");setMigrationFailures([]);setError("externalAgentConfig/import");
     try{
       const started=await request("externalAgentConfig/import",{migrationItems:migrations.items,source:"trebell-code"});
       const importId=started?.importId;if(!importId)throw new Error("Codex did not return an import id.");
       setMigrationImportId(importId);
       setMigrationMessage("Import started. Waiting for Codex to finish…");
-    }catch(error){setMigrationImportId(null);setErrors(prev=>({...prev,"externalAgentConfig/import":failureText("Could not import the agent configuration",error)}))}
+    }catch(error){setMigrationImportId(null);setError("externalAgentConfig/import",failureText("Could not import the agent configuration",error))}
     finally{setBusy("")}
   }
   // A scan's answer lands on the page drawn now, as busy does, or with no page shown on the next one drawn (land).
@@ -605,60 +607,60 @@ export default function HarnessToolsPage({rpc,rpcStatus,projectPath,activeThread
     catch(error){setMcpResult({title:`Could not run ${toolName} on ${server.name}`,value:{error:error.message}})}finally{setBusy("")}
   }
   async function readApp(app){
-    if(!rpc||!app?.id)return;setBusy("app:"+app.id);setErrors(prev=>({...prev,"app/read":null}));
+    if(!rpc||!app?.id)return;setBusy("app:"+app.id);setError("app/read");
     try{
       const result=await request("app/read",{appIds:[app.id],threadId:activeThread?.id||null,includeTools:true});
       const detail=result?.apps?.[0];if(!detail)throw new Error(result?.missingAppIds?.includes(app.id)?"Connector metadata is unavailable":"Codex did not return connector metadata");setAppDetail({...app,...detail});
-    }catch(error){setErrors(prev=>({...prev,"app/read":failureText("Could not load details for "+(app.name||app.id),error)}))}finally{setBusy("")}
+    }catch(error){setError("app/read",failureText("Could not load details for "+(app.name||app.id),error))}finally{setBusy("")}
   }
   async function setThreadMemoryMode(mode){
     if(!rpc||!activeThread?.id)return;
-    setBusy("memory:"+mode);setMemoryMessage("");setErrors(prev=>({...prev,"thread/memoryMode/set":null}));
+    setBusy("memory:"+mode);setMemoryMessage("");setError("thread/memoryMode/set");
     try{
       await request("thread/memoryMode/set",{threadId:activeThread.id,mode});
       setMemoryMessage(`Memory ${mode} for this thread.`);
-    }catch(error){setErrors(prev=>({...prev,"thread/memoryMode/set":failureText((mode==="enabled"?"Could not enable":"Could not disable")+" memory for this thread",error)}))}
+    }catch(error){setError("thread/memoryMode/set",failureText((mode==="enabled"?"Could not enable":"Could not disable")+" memory for this thread",error))}
     finally{setBusy("")}
   }
   async function resetMemory(){
     if(!rpc)return;
     if(!memoryResetArmed){setMemoryResetArmed(true);setMemoryMessage("Click Confirm reset to clear the current Codex memory store.");return}
-    setBusy("memory:reset");setErrors(prev=>({...prev,"memory/reset":null}));setMemoryMessage("");
+    setBusy("memory:reset");setError("memory/reset");setMemoryMessage("");
     try{await request("memory/reset",undefined);setMemoryMessage("Codex memory was reset.");setMemoryResetArmed(false);await refresh()}
-    catch(error){setErrors(prev=>({...prev,"memory/reset":failureText("Could not reset memory",error)}))}
+    catch(error){setError("memory/reset",failureText("Could not reset memory",error))}
     finally{setBusy("")}
   }
   async function setupWindowsSandbox(mode){
     if(!rpc||platform!=="win32"||sandboxPending)return;
-    setBusy("windows-sandbox:"+mode);setSandboxMessage("");setErrors(prev=>({...prev,"windowsSandbox/setupStart":null}));
+    setBusy("windows-sandbox:"+mode);setSandboxMessage("");setError("windowsSandbox/setupStart");
     try{
       const result=await request("windowsSandbox/setupStart",{mode,cwd:projectPath||null});
       if(result?.started!==true)throw new Error("Codex did not report that it started.");
       setSandboxPending(mode);setSandboxMessage(`${mode==="elevated"?"Elevated":"Unelevated"} setup started. Windows may ask for permission; Trebell will wait for Codex to report completion.`);
-    }catch(error){setErrors(prev=>({...prev,"windowsSandbox/setupStart":failureText(`Could not start ${mode==="elevated"?"elevated":"unelevated"} Windows sandbox setup`,error)}))}
+    }catch(error){setError("windowsSandbox/setupStart",failureText(`Could not start ${mode==="elevated"?"elevated":"unelevated"} Windows sandbox setup`,error))}
     finally{setBusy("")}
   }
   async function toggleSkill(skill){
     if(!rpc||!skill?.path)return;
-    const next=skill.enabled===false;setBusy("skill:"+skill.path);setSkillMessage("");setErrors(prev=>({...prev,"skills/config/write":null}));
+    const next=skill.enabled===false;setBusy("skill:"+skill.path);setSkillMessage("");setError("skills/config/write");
     try{
       const result=await request("skills/config/write",{path:skill.path,name:null,enabled:next});
       const effectiveEnabled=result?.effectiveEnabled!==false;
       setSkillMessage(`${skill.name||"Skill"} is now ${effectiveEnabled?"enabled":"disabled"}. This setting is saved in Codex config.`);
       // A failed re-read is named by the card from skillsLoad, once, however the read was started.
       try{await onSkillsRefresh?.({path:skill.path,enabled:effectiveEnabled})}catch{}
-    }catch(error){setErrors(prev=>({...prev,"skills/config/write":failureText((next?"Could not turn on ":"Could not turn off ")+(skill.interface?.displayName||skill.name||"the skill"),error)}))}
+    }catch(error){setError("skills/config/write",failureText((next?"Could not turn on ":"Could not turn off ")+(skill.interface?.displayName||skill.name||"the skill"),error))}
     finally{setBusy("")}
   }
   async function applySkillRoots(){
     if(!rpc)return;
     const extraRoots=[...new Set(skillRootsText.split(/\r?\n/).map(value=>value.trim()).filter(Boolean))];
-    setBusy("skill-roots");setSkillMessage("");setErrors(prev=>({...prev,"skills/extraRoots/set":null}));
+    setBusy("skill-roots");setSkillMessage("");setError("skills/extraRoots/set");
     try{
       await request("skills/extraRoots/set",{extraRoots});
       setSkillMessage(extraRoots.length?`${extraRoots.length} runtime skill root${extraRoots.length===1?"":"s"} applied. They reset when this Codex app-server restarts.`:"Runtime-only extra skill roots cleared.");
       try{await onSkillsRefresh?.()}catch{}
-    }catch(error){setErrors(prev=>({...prev,"skills/extraRoots/set":failureText("Could not apply the runtime skill roots",error)}))}
+    }catch(error){setError("skills/extraRoots/set",failureText("Could not apply the runtime skill roots",error))}
     finally{setBusy("")}
   }
 
