@@ -1681,7 +1681,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const thread=threadStore.get(threadId);if(!thread)return null;
     const carrier=handoffTurns.get(threadId);if(carrier!==turnId&&thread.turns.some(turn=>turn?.id===carrier&&turn.status==="inProgress"))return null;
     handoffTurns.set(threadId,turnId);
-    const history=threadHistoryHandoff(thread.turns,{harness:runtimeHarnessLabel(thread.runtime),excludeTurnId,fork:Boolean(meta.providerMeta.historyHandoff.fork)});
+    const waiting=meta.providerMeta.historyHandoff,history=threadHistoryHandoff(thread.turns,{harness:runtimeHarnessLabel(thread.runtime),excludeTurnId,fork:Boolean(waiting.fork),revert:Boolean(waiting.revert)});
     return {history,context:history?{"trebell.thread_history":{kind:"application",value:history.text}}:{}};
   }
   // The prompt options that tell when the prompt carrying a waiting handoff reached the harness.
@@ -1696,7 +1696,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function sessionHandoffItem(turnId,handoff,history){
     const harness=runtimeHarnessLabel(handoff.runtime),included=history?.included||0,omitted=history?.omitted||0;
     // A fork that starts a session of its own (thread/fork for Muse Code) is no lost conversation.
-    const title=(handoff.fork?`This fork continues in a new ${harness} session`:`${harness} no longer had this conversation, so it continues in a new session`)+(included?` with the earlier messages handed over${omitted?`, except ${omitted} that did not fit`:""}.`:omitted?"; the earlier messages were too long to hand over.":".");
+    const title=(handoff.fork?`This fork continues in a new ${harness} session`:handoff.revert?`This thread went back to an earlier message, so it continues in a new ${harness} session`:`${harness} no longer had this conversation, so it continues in a new session`)+(included?` with the earlier messages handed over${omitted?`, except ${omitted} that did not fit`:""}.`:omitted?"; the earlier messages were too long to hand over.":".");
     return {type:"sessionHandoff",id:`session-handoff-${turnId}`,status:"completed",title,runtime:handoff.runtime,harness,previousSessionId:handoff.previousSessionId||null,sessionId:handoff.sessionId||null,reason:handoff.reason||null,handedOver:{included,omitted}};
   }
   function deliverHistoryHandoff(threadId,turnId,history){
@@ -2919,13 +2919,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       }
       // ACP defines no conversation truncation, so Grok, Antigravity and a remote OpenCode (its ACP server) revert by a restart:
       // the thread is cut before the turn and its next turn starts a fresh session. Files come back
-      // through the checkpoint restore the app offers before this call.
+      // through the checkpoint restore the app offers before this call. That session has none of the conversation, so the turns the
+      // thread kept wait for its first prompt, which hands them over (pendingHistoryHandoff) as after a conversation its harness
+      // lost. A thread that kept no turn has nothing to hand over, and an earlier handoff goes with the conversation it was for.
       if(acpRestartsOnRevert(thread)){
         const live=sessions.get(thread.id),label=runtimeHarnessLabel(thread.runtime);
         if(thread.status?.type==="active"||live?.busy)throw new Error(`Stop the running ${label} turn before reverting this thread.`);
         const index=(thread.turns||[]).findIndex(item=>item.id===params.beforeTurnId);if(index<0)throw new Error(`${label} revert target turn was not found.`);
         if(live){sessions.delete(thread.id);await releaseSession(live)}
-        const updated=threadStore.update(thread.id,{turns:thread.turns.slice(0,index),providerSessionId:"",status:{type:"idle"}});
+        const {historyHandoff:_handedOver,...providerMeta}=threadMetadata(thread.id)?.providerMeta||thread.providerMeta||{};
+        if(index>0)providerMeta.historyHandoff={status:"pending",runtime:thread.runtime,revert:true,previousSessionId:thread.providerSessionId||null,sessionId:null,reason:"reverted",at:Date.now()};
+        const updated=threadStore.update(thread.id,{turns:thread.turns.slice(0,index),providerSessionId:"",status:{type:"idle"},providerMeta});
         emit("thread/reverted",{threadId:thread.id,thread:updated});return {thread:updated};
       }
       // Muse Code has no conversation rewind (rollback unavailable, and a fork of an earlier turn is refused), as Cursor has none:

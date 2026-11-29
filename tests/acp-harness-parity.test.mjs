@@ -947,7 +947,11 @@ test("a new access level relaunches Grok in that mode and resumes the same conve
   assert.equal(threadStore.get(threadId).providerSessionId,"grok-session");
 });
 
-test("an Antigravity revert cuts the thread and the next turn starts a fresh Antigravity session",async t=>{
+// What a prompt sent as text, its working context with it, and the row a turn keeps for the conversation its prompt handed over.
+const sentText=entry=>entry.params.prompt.map(part=>typeof part.text==="string"?part.text:"").join("\n");
+const handoffRow=turn=>turn?.items?.find(item=>item.type==="sessionHandoff")||null;
+
+test("an Antigravity revert cuts the thread and the next turn starts a fresh Antigravity session, handed the conversation the thread kept",async t=>{
   const fx=await scenario(t,{...ANTIGRAVITY,prompts:[{},{},{}]});
   const {rpc,next,threadStore}=await relayHarness(t,"antigravity",fx);
   const started=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"}),threadId=started.thread.id;
@@ -959,6 +963,12 @@ test("an Antigravity revert cuts the thread and the next turn starts a fresh Ant
   const completed=next(message=>message.method==="turn/completed");await rpc("turn/start",{threadId,input:[{type:"text",text:"again"}]});await completed;
   const log=await fx.log();
   assert.equal(requested(log,"session/new").length,2,"the next turn runs in a new Antigravity session");assert.equal(requested(log,"session/resume").length,0);
+  // The new session is handed the turns the thread kept, the one it went back past left out.
+  const sent=sentText(requested(log,"session/prompt").at(-1));
+  assert.match(sent,/handed over because this thread went back to an earlier message and continues in a new Antigravity session/);
+  assert.match(sent,/\[turn 1 · user\]\nfirst/);assert.doesNotMatch(sent,/second/);
+  assert.equal(handoffRow(threadStore.get(threadId).turns.at(-1))?.title,"This thread went back to an earlier message, so it continues in a new Antigravity session with the earlier messages handed over.");
+  assert.equal(threadStore.get(threadId).providerMeta.historyHandoff.status,"delivered");
 });
 
 test("an Antigravity turn's pasted text reaches it as embedded content, in a session granted Trebell's attachments folder",async t=>{
@@ -977,8 +987,8 @@ test("an Antigravity turn's pasted text reaches it as embedded content, in a ses
   assert.equal(sent.some(part=>part.type==="resource_link"),false);
 });
 
-test("a Grok revert cuts the thread and the next turn starts a fresh Grok session",async t=>{
-  const fx=await scenario(t,{...GROK,prompts:[{},{},{}]});
+test("a Grok revert cuts the thread and the next turn starts a fresh Grok session, handed the conversation the thread kept; one back to the start hands none",async t=>{
+  const fx=await scenario(t,{...GROK,prompts:[{},{},{},{}]});
   const {rpc,next,threadStore}=await relayHarness(t,"grok",fx);
   const started=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"}),threadId=started.thread.id;
   const turns=[];
@@ -991,7 +1001,19 @@ test("a Grok revert cuts the thread and the next turn starts a fresh Grok sessio
   assert.equal((await completed).params.turn.status,"completed");
   const log=await fx.log();
   assert.equal(requested(log,"session/new").length,2,"the next turn runs in a new Grok session");assert.equal(requested(log,"session/resume").length,0,"the reverted conversation is not resumed");
+  const sent=sentText(requested(log,"session/prompt").at(-1));
+  assert.match(sent,/handed over because this thread went back to an earlier message and continues in a new Grok Build session/);
+  assert.match(sent,/\[turn 1 · user\]\nfirst/);assert.doesNotMatch(sent,/second/);
+  assert.equal(handoffRow(threadStore.get(threadId).turns.at(-1))?.title,"This thread went back to an earlier message, so it continues in a new Grok Build session with the earlier messages handed over.");
   await assert.rejects(rpc("thread/revert",{threadId,beforeTurnId:"missing-turn"}),/Grok Build revert target turn was not found/);
+  // Back to before its first turn, the thread keeps nothing to hand over, and the next turn starts with nothing but its own message.
+  const toStart=next(message=>message.method==="thread/reverted");
+  await rpc("thread/revert",{threadId,beforeTurnId:threadStore.get(threadId).turns[0].id});await toStart;
+  assert.equal(threadStore.get(threadId).providerMeta.historyHandoff,undefined);
+  const fresh=next(message=>message.method==="turn/completed");await rpc("turn/start",{threadId,input:[{type:"text",text:"anew"}]});
+  assert.equal((await fresh).params.turn.status,"completed");
+  assert.doesNotMatch(sentText(requested(await fx.log(),"session/prompt").at(-1)),/handed over because/);
+  assert.equal(handoffRow(threadStore.get(threadId).turns.at(-1)),null);
 });
 
 test("a changed Antigravity model list is announced once to its listeners, which can stop listening",()=>{

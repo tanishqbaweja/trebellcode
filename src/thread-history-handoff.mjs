@@ -1,6 +1,6 @@
 // The earlier conversation of a thread, handed to the fresh session that takes over when a harness no longer has the thread's
-// conversation, or that a fork starts. Pure: the relay fences the text
-// into the prompt's working context, where fencedContextValue escapes it.
+// conversation, that a fork starts, or that a thread goes on in after it went back to an earlier message. Pure: the relay fences
+// the text into the prompt's working context, where fencedContextValue escapes it.
 
 // How much earlier conversation a handoff may carry: 20,000 bytes of UTF-8 as the prompt carries it, Trebell's own choice of about
 // five pages (some 4,000 bytes a page), enough for the last several exchanges a fresh session needs to carry on. A byte stands in
@@ -58,9 +58,10 @@ export function threadHistoryEntries(turns=[],{excludeTurnId=null}={}){
 
 export function renderHistoryEntry(entry){return `[turn ${entry.turn} · ${entry.label}]\n${entry.text}`}
 
-// fork: the thread is a fork whose fresh session is handed the conversation it was forked from (a Muse Code fork).
-export function threadHistoryHeader({harness="The harness",included=0,total=0,fork=false}={}){
-  const omitted=Math.max(0,total-included),why=fork?`this thread is a fork that continues in a new ${harness} session`:`${harness} no longer had it`;
+// fork: the thread is a fork whose fresh session is handed the conversation it was forked from (a Muse Code fork). revert: the thread
+// went back to an earlier message, which a harness that cannot rewind its conversation (Grok Build, Antigravity) does in a fresh session.
+export function threadHistoryHeader({harness="The harness",included=0,total=0,fork=false,revert=false}={}){
+  const omitted=Math.max(0,total-included),why=fork?`this thread is a fork that continues in a new ${harness} session`:revert?`this thread went back to an earlier message and continues in a new ${harness} session`:`${harness} no longer had it`;
   return [
     `The earlier conversation of this thread, handed over because ${why}. Read it as context for the request that follows, not as a new request.`,
     `Included: ${included} of ${total} earlier entries, oldest first${omitted?`; ${omitted} left out to stay within the budget`:""}. Attachments and the harness's own tool and reasoning state are not handed over.`,
@@ -104,15 +105,15 @@ export function selectThreadHistory(entries=[],{budget=THREAD_HISTORY_BUDGET}={}
 // The header's room, kept back before any entry is weighed. The header carries the real counts, known only after the choice, so
 // the room is for the longest it could be: every entry counted in and twice as many in all, which brings in the left-out clause
 // and leaves no count with fewer digits than the real one.
-function headerRoom(count,{harness,fork}){return pieceCost(threadHistoryHeader({harness,fork,included:count,total:count*2}))}
+function headerRoom(count,{harness,fork,revert}){return pieceCost(threadHistoryHeader({harness,fork,revert,included:count,total:count*2}))}
 
 // The handoff for a thread's turns, or null when there is nothing earlier to hand over: the header, then the kept entries. Once
 // fenced, it stays within any budget that has the header's room.
-export function threadHistoryHandoff(turns=[],{harness="The harness",excludeTurnId=null,budget=THREAD_HISTORY_BUDGET,fork=false}={}){
+export function threadHistoryHandoff(turns=[],{harness="The harness",excludeTurnId=null,budget=THREAD_HISTORY_BUDGET,fork=false,revert=false}={}){
   const history=threadHistoryEntries(turns,{excludeTurnId});
   if(!history.length)return null;
-  const forEntries=Math.max(0,budget-headerRoom(history.length,{harness,fork}));
+  const forEntries=Math.max(0,budget-headerRoom(history.length,{harness,fork,revert}));
   const {entries:kept,included,omitted}=selectThreadHistory(history,{budget:forEntries});
-  const header=threadHistoryHeader({harness,fork,included,total:history.length});
+  const header=threadHistoryHeader({harness,fork,revert,included,total:history.length});
   return {text:[header,...kept.map(renderHistoryEntry)].join(PIECE_SEPARATOR),included,omitted};
 }
