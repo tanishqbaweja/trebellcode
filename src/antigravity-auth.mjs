@@ -1,4 +1,4 @@
-import { access, chmod, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, mkdtemp, readFile, readlink, rename, rm, rmdir, stat, symlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -102,15 +102,25 @@ export function homeForTilde(env,platform=process.platform){
 }
 const samePath=(a,b,platform)=>platform==="win32"?resolve(a).toLowerCase()===resolve(b).toLowerCase():resolve(a)===resolve(b);
 // The person's global skills (~/.gemini/config/skills and ~/.gemini/antigravity-cli/skills) through a link each in Antigravity's
-// home: a junction on Windows, which needs no developer mode. A link to a folder that is not there yet works once it is made; a
-// folder of the home's own, or a link that cannot be made, leaves the home as it is.
+// home: a junction on Windows, which needs no developer mode. Only a folder the person has is linked: Antigravity makes these
+// folders itself as it starts and signs in, and its making one fails on a link to a folder that is not there, which broke its
+// sign-in. So a link to a folder that is gone is taken away and none is made for it. A folder of the home's own stays as it is,
+// but for an empty one, the folder Antigravity made where there was no link, which becomes the link once the person has the
+// folder: removing a folder that holds anything fails, so nothing in it is lost. A link that cannot be made leaves the home as it is.
 async function linkPersonSkills(home,person,platform){
   for(const parts of [["config","skills"],["antigravity-cli","skills"]]){
     const link=join(home,...parts),target=join(person,".gemini",...parts);
     try{
       const info=await lstat(link).catch(error=>{if(error?.code==="ENOENT")return null;throw error});
-      if(info&&!info.isSymbolicLink())continue;
-      if(info){if(samePath(resolve(dirname(link),await readlink(link)),target,platform))continue;await rm(link,{force:true})}
+      const theirs=await stat(target).then(found=>found.isDirectory(),()=>false);
+      if(info?.isSymbolicLink()){
+        if(theirs&&samePath(resolve(dirname(link),await readlink(link)),target,platform))continue;
+        await rm(link,{force:true});
+      }else if(info){
+        if(!theirs||!info.isDirectory())continue;
+        try{await rmdir(link)}catch{continue}
+      }
+      if(!theirs)continue;
       await mkdir(dirname(link),{recursive:true});
       await symlink(target,link,platform==="win32"?"junction":"dir");
     }catch{}

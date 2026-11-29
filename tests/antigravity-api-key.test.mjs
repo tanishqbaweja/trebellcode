@@ -79,23 +79,48 @@ test("Antigravity's home names the method it signs in with, never a key, and kee
   assert.deepEqual(await antigravitySignInState({env}),{method:"oauth-personal",token:true,signedIn:true});
 });
 
+// Re-pinned: antigravity-cli/skills was linked to a folder the person had not made yet, and an empty skills folder of the home's own
+// stayed a folder. Antigravity makes these folders itself, and its making one fails on a link to a folder that is not there, which
+// broke its sign-in: a folder the person does not have gets no link, and the empty folder Antigravity makes in its place becomes the
+// link once the person has the folder.
 test("the person's global skills are linked into Antigravity's home, and removing that home leaves them",async t=>{
   const {person,trebell}=await homes(t),env={HOME:person,USERPROFILE:person,TREBELL_HOME:trebell},home=join(trebell,"antigravity-home");
   await mkdir(join(person,".gemini","config","skills","review"),{recursive:true});await writeFile(join(person,".gemini","config","skills","review","SKILL.md"),"---\nname: review\n---\n");
-  // antigravity-cli/skills links to a folder the person has not made yet; a second launch keeps the links as they are.
+  // antigravity-cli/skills, a folder the person has not made, gets no link; a second launch keeps the link as it is.
   await prepareAntigravityHome({env});await prepareAntigravityHome({env});
   const link=join(home,"config","skills");
   assert.ok((await lstat(link)).isSymbolicLink(),"config/skills is a link (a junction on Windows)");
   assert.equal(await readFile(join(link,"review","SKILL.md"),"utf8"),"---\nname: review\n---\n");
-  assert.ok((await lstat(join(home,"antigravity-cli","skills"))).isSymbolicLink());
+  await assert.rejects(lstat(join(home,"antigravity-cli","skills")),{code:"ENOENT"},"no link to a folder that is not there");
+  // Antigravity makes the folder itself; once the person has theirs, the next launch links it in its place.
+  await mkdir(join(home,"antigravity-cli","skills"),{recursive:true});
   await mkdir(join(person,".gemini","antigravity-cli","skills","later"),{recursive:true});
+  await prepareAntigravityHome({env});
+  assert.ok((await lstat(join(home,"antigravity-cli","skills"))).isSymbolicLink());
   await access(join(home,"antigravity-cli","skills","later"));
   await rm(home,{recursive:true,force:true});
   assert.equal(await readFile(join(person,".gemini","config","skills","review","SKILL.md"),"utf8"),"---\nname: review\n---\n","the person's skills are still there");
-  // A skills folder of the home's own stays a folder.
-  await mkdir(join(home,"config","skills"),{recursive:true});await prepareAntigravityHome({env});
+  // A skills folder of the home's own, with something in it, stays a folder.
+  await mkdir(join(home,"config","skills","own-skill"),{recursive:true});await prepareAntigravityHome({env});
   assert.ok(!(await lstat(join(home,"config","skills"))).isSymbolicLink());
+  await access(join(home,"config","skills","own-skill"));
   assert.ok((await lstat(join(home,"antigravity-cli","skills"))).isSymbolicLink());
+});
+
+test("a link Antigravity's home has to a skills folder the person no longer has is taken away, so Antigravity can make the folder itself",async t=>{
+  const {person,trebell}=await homes(t),env={HOME:person,USERPROFILE:person,TREBELL_HOME:trebell},home=join(trebell,"antigravity-home");
+  for(const parts of [["config","skills"],["antigravity-cli","skills"]])await mkdir(join(person,".gemini",...parts),{recursive:true});
+  await prepareAntigravityHome({env});
+  for(const parts of [["config","skills"],["antigravity-cli","skills"]])assert.ok((await lstat(join(home,...parts))).isSymbolicLink(),parts.join("/"));
+  // The person removes one of the folders: its link would now lead nowhere, and Antigravity's making the folder would fail on it.
+  await rm(join(person,".gemini","antigravity-cli","skills"),{recursive:true,force:true});
+  await prepareAntigravityHome({env});
+  await assert.rejects(lstat(join(home,"antigravity-cli","skills")),{code:"ENOENT"});
+  assert.ok((await lstat(join(home,"config","skills"))).isSymbolicLink(),"the folder the person still has stays linked");
+  // What Antigravity then makes there is its own, and works.
+  await mkdir(join(home,"antigravity-cli","skills"),{recursive:true});
+  await prepareAntigravityHome({env});
+  assert.ok((await lstat(join(home,"antigravity-cli","skills"))).isDirectory());
 });
 
 async function install(trebell){
