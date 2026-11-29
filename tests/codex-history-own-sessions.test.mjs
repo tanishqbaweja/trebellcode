@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { zstdCompressSync } from "node:zlib";
+import zlib from "node:zlib";
 import { parseCodexHistoryPrefix, scanCodexHistory } from "../src/agent-history-import.mjs";
 
 // Conversation history offers the person's own Codex sessions for import, each named after what the person asked for. The rollouts
@@ -29,6 +29,9 @@ const CODEX_OWN_SOURCES=[
 // Sources of sessions the person started, and look-alikes that do not make a session Codex's own.
 const PERSON_SOURCES=["cli","vscode","exec","mcp","unknown",undefined,null,["subagent","review"],{launcher:"subagent"}];
 
+// Node's zlib has zstd from 22.15 on, and Trebell runs on Node 22: zlib is read whole, so on an earlier Node only the test of
+// compressed sessions is skipped, as the history scan skips their .jsonl.zst files there, and the rest of this file still runs.
+const NO_ZSTD=typeof zlib.zstdCompressSync==="function"?false:"this Node's zlib has no zstd, so the history scan skips compressed sessions";
 const CLOCK=Date.UTC(2026,9,30,12);
 const DAY_IN_MINUTES=24*60;
 const minutesBefore=minutes=>new Date(CLOCK-minutes*60_000);
@@ -48,7 +51,7 @@ async function codexHomeFor(t,label){
       const folder=join(dataFolder,"sessions",...stamp.slice(0,10).split("-"));
       await mkdir(folder,{recursive:true});
       const file=join(folder,`rollout-${stamp}-${id}.jsonl${compressed?".zst":""}`),written=minutesBefore(lastWrittenMinutesAgo);
-      await writeFile(file,compressed?zstdCompressSync(Buffer.from(jsonLines(...records))):jsonLines(...records));
+      await writeFile(file,compressed?zlib.zstdCompressSync(Buffer.from(jsonLines(...records))):jsonLines(...records));
       await utimes(file,written,written);
       return file;
     },
@@ -217,7 +220,7 @@ test("an imported Codex session is named after the request, not the setup Codex 
   }
 });
 
-test("the person's sessions Codex compressed are listed with the rest, Codex's own among them are left out, and each keeps its id",async t=>{
+test("the person's sessions Codex compressed are listed with the rest, Codex's own among them are left out, and each keeps its id",{skip:NO_ZSTD},async t=>{
   const home=await codexHomeFor(t,"codex-compressed");
   // Codex keeps its newest session as it writes it and compresses the older ones, its own helpers' too.
   await home.put({id:"mine-new",minutesAgo:5,records:[record.meta({id:"mine-new",cwd:home.project,source:"cli"}),record.turn(home.project),record.ask("Add a gift card option")]});

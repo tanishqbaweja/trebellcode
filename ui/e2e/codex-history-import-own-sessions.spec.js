@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { zstdCompressSync } from "node:zlib";
+import zlib from "node:zlib";
 import { WebSocketServer } from "ws";
 import { publicHistoryCandidate,scanLocalAgentHistory } from "../../src/agent-history-import.mjs";
 import { attachCodexRelay } from "../../src/codex-relay.mjs";
@@ -151,6 +151,9 @@ test("Conversation history still lists a person's Codex sessions behind more new
 // Codex compresses the rollouts of its older sessions (rollout-<time>-<id>.jsonl.zst): the person's among them are listed with the
 // rest, newest first and named after what was asked, and Codex's own among them are not.
 test("Conversation history lists a person's older Codex sessions that Codex compressed",async({page})=>{
+  // Node's zlib has zstd from 22.15 on, and Trebell runs on Node 22: zlib is read whole, so on an earlier Node only this test is
+  // skipped, as the history scan skips compressed sessions there, and the rest of this file still runs.
+  test.skip(typeof zlib.zstdCompressSync!=="function","this Node's zlib has no zstd, so the history scan skips compressed sessions");
   test.setTimeout(45_000);
   const root=await mkdtemp(join(tmpdir(),"trebell-codex-history-compressed-")),workspace=join(root,"workspace");await mkdir(workspace,{recursive:true});
   const home=join(root,"codex-home"),now=Date.now(),fixture=await startToolsFixture();
@@ -162,7 +165,7 @@ test("Conversation history lists a person's older Codex sessions that Codex comp
       {type:"event_msg",payload:{type:"user_message",message:request}},
     ].map(record=>JSON.stringify(record)).join("\n");
     const path=join(folder,`rollout-2026-10-${day}T12-00-00-${id}.jsonl${compressed?".zst":""}`);
-    await writeFile(path,compressed?zstdCompressSync(Buffer.from(text)):text);const at=new Date(now-minutesAgo*60_000);await utimes(path,at,at);
+    await writeFile(path,compressed?zlib.zstdCompressSync(Buffer.from(text)):text);const at=new Date(now-minutesAgo*60_000);await utimes(path,at,at);
   };
   try{
     await write("27","own-new","cli","Add the gift card option",5,false);
