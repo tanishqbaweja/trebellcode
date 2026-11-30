@@ -484,8 +484,10 @@ export async function safeAutoPull(cwd,{gitFn=git}={}){
   info=await gitInfo(info.root);
   if(info.status.length)return {ok:false,reason:"dirty",info};
   let defaultBranch=null;
-  const head=await gitFn(info.root,["symbolic-ref","refs/remotes/"+remote+"/HEAD","--short"],{allowFailure:true});
-  if(head.ok&&head.stdout.trim()){const short=head.stdout.trim();defaultBranch=short.startsWith(remote+"/")?short.slice(remote.length+1):short}
+  // The remote's default branch from the full name its HEAD points to: git shortens refs/remotes/origin/main to remotes/origin/main
+  // too while a local branch is named origin/main.
+  const head=await gitFn(info.root,["symbolic-ref","refs/remotes/"+remote+"/HEAD"],{allowFailure:true}),target=head.ok?head.stdout.trim():"",tracked="refs/remotes/"+remote+"/";
+  if(target.startsWith(tracked))defaultBranch=target.slice(tracked.length);
   if(!defaultBranch){
     const shown=await gitFn(info.root,["remote","show",remote],{allowFailure:true,timeout:120000});
     defaultBranch=shown.ok?(shown.stdout.match(/^\s*HEAD branch:\s*(\S+)\s*$/m)?.[1]||null):null;

@@ -342,8 +342,9 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
     const refreshed=await serviceGitInfo(root);
     if(refreshed.status.length)return {ok:false,reason:"dirty",info:refreshed};
     let defaultBranch=null;
-    const head=await run("git",["symbolic-ref","refs/remotes/"+remote+"/HEAD","--short"],{cwd:root,allowFailure:true});
-    if(head.ok&&head.stdout.trim()){const short=head.stdout.trim();defaultBranch=short.startsWith(remote+"/")?short.slice(remote.length+1):short}
+    // From the full name the remote's HEAD points to, as git-service safeAutoPull reads it.
+    const head=await run("git",["symbolic-ref","refs/remotes/"+remote+"/HEAD"],{cwd:root,allowFailure:true}),target=head.ok?head.stdout.trim():"",tracked="refs/remotes/"+remote+"/";
+    if(target.startsWith(tracked))defaultBranch=target.slice(tracked.length);
     if(!defaultBranch){
       const shown=await run("git",["remote","show",remote],{cwd:root,allowFailure:true,timeout:120000});
       defaultBranch=shown.ok?(shown.stdout.match(/^\s*HEAD branch:\s*(\S+)\s*$/m)?.[1]||null):null;

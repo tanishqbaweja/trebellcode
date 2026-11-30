@@ -583,7 +583,8 @@ test("remote auto-pull fetches, verifies default branch and fast-forwards inside
       if(args[0]==="remote")return {ok:true,code:0,stdout:"origin\thttps://github.com/acme/widget.git (fetch)\norigin\thttps://github.com/acme/widget.git (push)\n",stderr:""};
       if(args[0]==="worktree")return {ok:true,code:0,stdout:"worktree /srv/app\nHEAD abc\nbranch refs/heads/main\n",stderr:""};
       if(args[0]==="fetch")return {ok:true,code:0,stdout:"",stderr:""};
-      if(args[0]==="symbolic-ref")return {ok:true,code:0,stdout:"origin/main\n",stderr:""};
+      if(args[0]==="config")return {ok:true,code:0,stdout:"origin\n",stderr:""};
+      if(args[0]==="symbolic-ref")return {ok:true,code:0,stdout:"refs/remotes/origin/main\n",stderr:""};
       if(args[0]==="rev-list")return {ok:true,code:0,stdout:"2\t0\n",stderr:""};
       if(args[0]==="pull")return {ok:true,code:0,stdout:"Updating abc..def\n",stderr:""};
       return {ok:false,code:1,stdout:"",stderr:"unexpected git "+args.join(" ")};
@@ -1055,7 +1056,7 @@ test("source control's switch, branch at a start point, pull, automatic pull, wo
     if(command==="git"&&args[0]==="remote")return answer("origin\thttps://github.com/acme/widget.git (fetch)\norigin\thttps://github.com/acme/widget.git (push)\n");
     if(command==="git"&&args[0]==="worktree"&&args[1]==="list")return answer("worktree /srv/app\nHEAD abc\nbranch refs/heads/main\n");
     if(command==="git"&&args[0]==="config")return args.at(-1)==="branch.main.remote"?answer("origin\n"):{ok:false,code:1,stdout:"",stderr:""};
-    if(command==="git"&&args[0]==="symbolic-ref")return answer("origin/main\n");
+    if(command==="git"&&args[0]==="symbolic-ref")return answer("refs/remotes/origin/main\n");
     if(command==="git"&&args[0]==="rev-list")return answer("2\t0\n");
     return answer("");
   }};
