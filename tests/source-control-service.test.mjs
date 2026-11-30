@@ -139,6 +139,40 @@ test("GitLab reviewer requests preserve existing reviewers and add the resolved 
   assert.deepEqual(JSON.parse(update.input).reviewer_ids,[11,22]);
 });
 
+// GitLab's reviewers are the people asked to review a merge request, and its approvals endpoint says who approved it. Every reviewer
+// used to read as having reviewed and every file as 0 lines added and 0 removed.
+test("a GitLab merge request shows who approved it, the reviewers still asked and each file's lines added and removed",async()=>{
+  const mergeRequest="projects/acme%2Fwidget/merge_requests/7";
+  const answers={
+    [mergeRequest]:{iid:7,title:"Feature",description:"",state:"opened",web_url:"https://gitlab.com/acme/widget/-/merge_requests/7",source_branch:"feature",target_branch:"main",author:{username:"carol"},reviewers:[{username:"alice",name:"Alice"},{username:"bob",name:"Bob"}]},
+    [mergeRequest+"/notes?per_page=100"]:[],
+    [mergeRequest+"/changes"]:{diff_refs:{head_sha:"head7"},changes:[
+      {old_path:"src/app.js",new_path:"src/app.js",diff:"@@ -1,3 +1,4 @@\n keep\n-old line\n+new line\n+--- a line that starts with dashes\n context\n"},
+      {old_path:"README.md",new_path:"README.md",new_file:true,diff:"@@ -0,0 +1,2 @@\n+# Widget\n+\n"},
+      {old_path:"big.bin",new_path:"big.bin",diff:""},
+    ]},
+    [mergeRequest+"/approvals"]:{approved:true,approvals_required:1,approvals_left:0,approved_by:[{user:{username:"alice",name:"Alice"}}]},
+  };
+  const executor=sourceFixtureExecutor("https://gitlab.com/acme/widget.git",{
+    extraRun:async(command,args)=>{
+      if(command==="glab"&&args[0]==="mr"&&args[1]==="list")return {ok:true,code:0,stdout:JSON.stringify([answers[mergeRequest]]),stderr:""};
+      if(command==="glab"&&args[0]==="api"&&Object.hasOwn(answers,args[1]))return {ok:true,code:0,stdout:JSON.stringify(answers[args[1]]),stderr:""};
+      return {ok:false,code:1,stdout:"",stderr:"404 Not Found"};
+    },
+  });
+  const {item}=await withSourceControlExecutor(executor,()=>pullRequestDetail("/srv/app",7,{provider:"gitlab"}));
+  assert.deepEqual(item.reviews,[{author:{login:"alice",name:"Alice"},state:"APPROVED",body:""}]);
+  assert.deepEqual(item.reviewRequests,[{login:"bob",name:"Bob"}]);
+  assert.equal(item.reviewDecision,"APPROVED");
+  assert.deepEqual(item.files.map(file=>[file.path,file.additions,file.deletions]),[["src/app.js",2,1],["README.md",2,0],["big.bin",0,0]]);
+  // Approvals still to come leave the review required, and a list of merge requests, which reads no approvals, shows its reviewers
+  // as asked only.
+  answers[mergeRequest+"/approvals"]={approved:false,approvals_required:2,approvals_left:1,approved_by:[{user:{username:"alice",name:"Alice"}}]};
+  assert.equal((await withSourceControlExecutor(executor,()=>pullRequestDetail("/srv/app",7,{provider:"gitlab"}))).item.reviewDecision,"REVIEW_REQUIRED");
+  const [listed]=(await withSourceControlExecutor(executor,()=>listPullRequests("/srv/app",{provider:"gitlab"}))).items;
+  assert.deepEqual([listed.reviews,listed.reviewRequests.map(person=>person.login),listed.reviewDecision],[[],["alice","bob"],null]);
+});
+
 test("Azure DevOps reviewer requests use the supported reviewer add command",async()=>{
   const calls=[];
   const executor=sourceFixtureExecutor("https://dev.azure.com/acme/project/_git/widget",{

@@ -476,7 +476,26 @@ function markEditableComments(item,viewer){
   item.comments=item.comments.map(comment=>({...comment,canEdit:Boolean(login&&String(comment.author?.login||"").trim().toLowerCase()===login)}));
   return item;
 }
-function normalizeGitLab(item){return {provider:"gitlab",number:Number(item.iid??item.id),title:item.title||"",body:item.description||"",state:stateOf(item.state,item.merged_at!=null),isDraft:Boolean(item.draft??item.work_in_progress),url:item.web_url||item.webUrl||"",headRefName:item.source_branch||item.sourceBranch||"",baseRefName:item.target_branch||item.targetBranch||"",headSha:item.sha||item.diff_refs?.head_sha||null,author:actor(item.author),reviewDecision:null,statusCheckRollup:item.pipeline?[item.pipeline]:[],reviews:(item.approved_by||item.reviewers||[]).map(x=>({author:actor(x.user||x),state:"REVIEWED",body:""}))}}
+// A GitLab merge request. Its reviewers are the people asked to review it, and who approved it comes from its approvals (the merge
+// request's approvals endpoint, which a list of merge requests does not read): an approver's review is an approval, and a reviewer
+// who has not approved is still asked. Every reviewer used to read as having reviewed, whatever they had done.
+function normalizeGitLab(item,approvals=null){
+  const approvers=(approvals?.approved_by||item.approved_by||[]).map(x=>actor(x?.user||x)).filter(Boolean),approved=new Set(approvers.map(person=>person.login.toLowerCase()));
+  const decision=!approvals?null:approvals.approved&&approvers.length?"APPROVED":Number(approvals.approvals_left)>0?"REVIEW_REQUIRED":null;
+  return {provider:"gitlab",number:Number(item.iid??item.id),title:item.title||"",body:item.description||"",state:stateOf(item.state,item.merged_at!=null),isDraft:Boolean(item.draft??item.work_in_progress),url:item.web_url||item.webUrl||"",headRefName:item.source_branch||item.sourceBranch||"",baseRefName:item.target_branch||item.targetBranch||"",headSha:item.sha||item.diff_refs?.head_sha||null,author:actor(item.author),reviewDecision:decision,statusCheckRollup:item.pipeline?[item.pipeline]:[],
+    reviews:approvers.map(author=>({author,state:"APPROVED",body:""})),reviewRequests:(item.reviewers||[]).map(actor).filter(person=>person&&!approved.has(person.login.toLowerCase()))};
+}
+// The lines a unified diff adds and removes: those that start with + or - after its first hunk header (@@), so a file header such
+// as --- a/name or +++ b/name is never counted. GitLab gives each changed file's diff but no counts.
+function diffLineCounts(diff){
+  let additions=0,deletions=0,inHunk=false;
+  for(const line of String(diff||"").split("\n")){
+    if(line.startsWith("@@"))inHunk=true;
+    else if(inHunk&&line.startsWith("+"))additions++;
+    else if(inHunk&&line.startsWith("-"))deletions++;
+  }
+  return {additions,deletions};
+}
 function normalizeForgejo(item){return {provider:"forgejo",number:Number(item.number??item.id),title:item.title||"",body:item.body||"",state:stateOf(item.state,item.merged),isDraft:Boolean(item.draft),url:item.html_url||item.url||"",headRefName:item.head?.ref||"",baseRefName:item.base?.ref||"",headSha:item.head?.sha||null,author:actor(item.user),reviewDecision:null,statusCheckRollup:[],reviews:(item.requested_reviewers||[]).map(x=>({author:actor(x),state:"REQUESTED",body:""}))}}
 function normalizeBitbucket(item){return {provider:"bitbucket",number:Number(item.id),title:item.title||"",body:item.description||"",state:stateOf(item.state),isDraft:Boolean(item.draft),url:item.links?.html?.href||"",headRefName:item.source?.branch?.name||"",baseRefName:item.destination?.branch?.name||"",headSha:item.source?.commit?.hash||null,author:actor(item.author),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:item.participants?.find(p=>p.user?.uuid===x.uuid)?.approved?"APPROVED":"REVIEWED",body:""}))}}
 function normalizeAzure(item){return {provider:"azure-devops",number:Number(item.pullRequestId??item.id),title:item.title||"",body:item.description||"",state:stateOf(item.status),isDraft:Boolean(item.isDraft),url:item._links?.web?.href||item.repository?.webUrl||item.url||"",headRefName:String(item.sourceRefName||"").replace(/^refs\/heads\//,""),baseRefName:String(item.targetRefName||"").replace(/^refs\/heads\//,""),headSha:item.lastMergeSourceCommit?.commitId||item.lastMergeCommit?.commitId||null,author:actor(item.createdBy),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:Number(x.vote)>=10?"APPROVED":Number(x.vote)<=-5?"CHANGES_REQUESTED":"REVIEWED",body:""}))}}
@@ -859,7 +878,7 @@ export async function listPullRequests(cwd,{provider=null}={}){
     }
   }else if(ctx.provider==="gitlab"){
     const r=await run("glab",["mr","list","--per-page","50","--output","json"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
-    if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};items=(parseJson(r.stdout,[])||[]).map(normalizeGitLab);
+    if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};items=(parseJson(r.stdout,[])||[]).map(item=>normalizeGitLab(item));
   }else if(ctx.provider==="forgejo"){
     // Open pull requests, the most recently updated first, 50 to a page.
     const open=await (await openForgejo(ctx)).repo("pulls",{query:{state:"open",sort:"recentupdate",page:1,limit:50}});
@@ -1052,10 +1071,11 @@ export async function pullRequestDetail(cwd,number,{provider=null}={}){
     }else item.stack=null;
   }
   else if(ctx.provider==="gitlab"){
-    const data=await gitlabRequest(ctx.info.root,`projects/${encodeURIComponent(ctx.repository)}/merge_requests/${Number(number)}`);item=normalizeGitLab(data);
-    const [notes,changes]=await Promise.all([gitlabRequest(ctx.info.root,`projects/${encodeURIComponent(ctx.repository)}/merge_requests/${Number(number)}/notes?per_page=100`).catch(()=>[]),gitlabRequest(ctx.info.root,`projects/${encodeURIComponent(ctx.repository)}/merge_requests/${Number(number)}/changes`).catch(()=>null)]);
+    const mergeRequest=`projects/${encodeURIComponent(ctx.repository)}/merge_requests/${Number(number)}`,data=await gitlabRequest(ctx.info.root,mergeRequest);
+    const [notes,changes,approvals]=await Promise.all([gitlabRequest(ctx.info.root,mergeRequest+"/notes?per_page=100").catch(()=>[]),gitlabRequest(ctx.info.root,mergeRequest+"/changes").catch(()=>null),gitlabRequest(ctx.info.root,mergeRequest+"/approvals").catch(()=>null)]);
+    item=normalizeGitLab(data,approvals&&typeof approvals==="object"?approvals:null);
     item.comments=(Array.isArray(notes)?notes:[]).map(n=>({id:n.id,body:n.body,author:actor(n.author)}));if(changes?.diff_refs?.head_sha)item.headSha=changes.diff_refs.head_sha;
-    item.files=(changes?.changes||[]).map(file=>({path:file.new_path||file.old_path||"",oldPath:file.old_path||null,status:file.new_file?"added":file.deleted_file?"deleted":file.renamed_file?"renamed":"modified",patch:file.diff||null,additions:0,deletions:0}));
+    item.files=(changes?.changes||[]).map(file=>({path:file.new_path||file.old_path||"",oldPath:file.old_path||null,status:file.new_file?"added":file.deleted_file?"deleted":file.renamed_file?"renamed":"modified",patch:file.diff||null,...diffLineCounts(file.diff)}));
   }
   else if(ctx.provider==="forgejo")item=await forgejoPullRequestPage(ctx,number);
   else if(ctx.provider==="bitbucket"){
