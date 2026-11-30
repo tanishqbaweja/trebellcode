@@ -22,7 +22,10 @@ const SOURCE_CONTROL_PROVIDER_ENV_KEYS=Object.freeze({
   az:Object.freeze(["AZURE_DEVOPS_EXT_PAT","AZURE_CONFIG_DIR"]),
 });
 
-function boundedTimeout(value){const number=Math.trunc(Number(value));return Number.isFinite(number)?Math.max(1000,Math.min(120000,number)):120000}
+// A command's deadline, 1 s to 120 s; 0 asks for none (git-service NO_DEADLINE: a checkout git is not to be stopped half way). A
+// remote environment stops a command after 5 minutes at most (environment-manager), so a command with none here has that one there.
+const REMOTE_LONGEST_MS=300_000;
+function boundedTimeout(value){const number=Math.trunc(Number(value));return number===0?0:Number.isFinite(number)?Math.max(1000,Math.min(120000,number)):120000}
 function boundedOutput(value){const number=Math.trunc(Number(value));return Number.isFinite(number)?Math.max(64*1024,Math.min(8*1024*1024,number)):8*1024*1024}
 function executableName(command){
   const base=String(command||"").trim().replace(/\\/g,"/").split("/").at(-1)?.toLowerCase()||"";
@@ -64,7 +67,7 @@ async function spawnLocal({command,args,env},input,{cwd,timeout,maxBuffer,spawnF
     catch(error){resolve({ok:false,code:1,stdout:"",stderr:String(error?.message||error),timedOut:false});return}
     const append=(current,chunk)=>{const next=current+String(chunk);return Buffer.byteLength(next,"utf8")>maxBuffer?Buffer.from(next).subarray(0,maxBuffer).toString("utf8"):next};
     child.stdout?.on("data",chunk=>{stdout=append(stdout,chunk)});child.stderr?.on("data",chunk=>{stderr=append(stderr,chunk)});
-    const timer=setTimeout(()=>{timedOut=true;try{child.kill("SIGKILL")}catch{}},timeout);
+    const timer=timeout>0?setTimeout(()=>{timedOut=true;try{child.kill("SIGKILL")}catch{}},timeout):null;
     const finish=(code,error=null)=>{if(settled)return;settled=true;clearTimeout(timer);resolve({ok:!error&&!timedOut&&Number(code)===0,code:Number.isFinite(Number(code))?Number(code):1,stdout,stderr:error?String(error?.message||error):stderr,timedOut})};
     child.once("error",error=>finish(1,error));child.once("close",code=>finish(code));child.stdin?.end(String(input??""));
   });
@@ -82,7 +85,7 @@ export function createNativeSourceControlExecutor({environments=null,environment
     async run(command,args,{cwd,timeout=120000,maxBuffer=8*1024*1024}={}){
       const executable=String(command||"").trim(),argv=Array.isArray(args)?args.map(String):[],limit=boundedOutput(maxBuffer),timeoutMs=boundedTimeout(timeout);
       if(profile&&profile.type!=="local"){
-        const result=await environments.executeArgv(profile.id,{...remoteArgv(executable,argv),cwd,timeoutMs,maxOutput:limit,environmentNames:safeNames(executable)});
+        const result=await environments.executeArgv(profile.id,{...remoteArgv(executable,argv),cwd,timeoutMs:timeoutMs||REMOTE_LONGEST_MS,maxOutput:limit,environmentNames:safeNames(executable)});
         return {ok:Number(result.exitCode??1)===0,code:Number(result.exitCode??1),stdout:String(result.stdout||""),stderr:String(result.stderr||"")};
       }
       const launch=sourceControlLaunch(executable,argv,{environment,platform,environmentNames:explicitNames});
@@ -100,7 +103,7 @@ export function createNativeSourceControlExecutor({environments=null,environment
     async runStdin(command,args,input,{cwd,timeout=120000,maxBuffer=8*1024*1024}={}){
       const executable=String(command||"").trim(),argv=Array.isArray(args)?args.map(String):[],limit=boundedOutput(maxBuffer),timeoutMs=boundedTimeout(timeout);
       if(profile&&profile.type!=="local"){
-        const result=await environments.executeArgvInput(profile.id,{...remoteArgv(executable,argv),input:String(input??""),cwd,timeoutMs,maxOutput:limit,environmentNames:safeNames(executable)});
+        const result=await environments.executeArgvInput(profile.id,{...remoteArgv(executable,argv),input:String(input??""),cwd,timeoutMs:timeoutMs||REMOTE_LONGEST_MS,maxOutput:limit,environmentNames:safeNames(executable)});
         return {ok:Number(result.exitCode??1)===0&&!result.timedOut,code:Number(result.exitCode??1),stdout:String(result.stdout||""),stderr:String(result.stderr||""),timedOut:Boolean(result.timedOut)};
       }
       return runLocalStdin(executable,argv,input,{cwd,environment,platform,environmentNames:explicitNames,timeout:timeoutMs,maxBuffer:limit});

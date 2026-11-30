@@ -54,6 +54,11 @@ export function gitEnvironment(env=process.env){
   next.LC_MESSAGES="C";
   return next;
 }
+// A command that moves the working tree to other commits runs until git ends: a switch, a branch made at another commit, a pull and
+// a worktree add. git writes their files one by one, so one stopped half way (a large repository's, or one with Git LFS files to
+// download, can take minutes) left a working tree holding files of both commits. Every other command keeps the 120 s deadline
+// (timeout 0 is none).
+export const NO_DEADLINE=Object.freeze({timeout:0});
 async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false}={}){
   try{
     const result=await execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer});
@@ -384,12 +389,13 @@ export async function initializeRepository(cwd){
   const target=resolve(cwd);await mkdir(target,{recursive:true});
   await git(target,["init"]);return gitInfo(target,{fresh:true});
 }
-export async function createBranch(cwd,name,{checkout=true,startPoint=null}={}){
+// gitFn runs git for these actions (tests see how through it).
+export async function createBranch(cwd,name,{checkout=true,startPoint=null,gitFn=git}={}){
   const args=checkout?["switch","-c",name]:["branch",name];
   if(startPoint) args.push(startPoint);
-  await git(cwd,args); return gitInfo(cwd,{fresh:true});
+  await gitFn(cwd,args,checkout?NO_DEADLINE:{}); return gitInfo(cwd,{fresh:true});
 }
-export async function switchBranch(cwd,name){ await git(cwd,["switch",name]); return gitInfo(cwd,{fresh:true}); }
+export async function switchBranch(cwd,name,{gitFn=git}={}){ await gitFn(cwd,["switch",name],NO_DEADLINE); return gitInfo(cwd,{fresh:true}); }
 // git add -A takes every file of an unfinished merge as resolved, whatever it holds, so a Commit would record the conflict markers
 // git wrote into one. The files git still lists as unmerged are read as git diff shows them (diff.relative off, so a project in a
 // subfolder sees the whole repository, as add -A stages it; a working-tree-encoding file in UTF-8, as git compares it), with each
@@ -431,39 +437,46 @@ export async function commitAll(cwd,message){
   return gitInfo(cwd,{fresh:true});
 }
 export async function fetchRepo(cwd){ await git(cwd,["fetch","--all","--prune"]); return gitInfo(cwd,{fresh:true}); }
-export async function pullRepo(cwd){ await git(cwd,["pull","--ff-only"]); return gitInfo(cwd,{fresh:true}); }
+export async function pullRepo(cwd,{gitFn=git}={}){ await gitFn(cwd,["pull","--ff-only"],NO_DEADLINE); return gitInfo(cwd,{fresh:true}); }
+// The branch's remote as its config names it (branch.<name>.remote), "" when none does. "." is this repository: the branch tracks
+// another local branch.
+export async function branchRemote(cwd,branch,{gitFn=git}={}){
+  const set=await gitFn(cwd,["config","--get",`branch.${branch}.remote`],{allowFailure:true});
+  return set.ok?String(set.stdout).trim():"";
+}
 export async function pushRepo(cwd,{setUpstream=false}={}){
   const info=await gitInfo(cwd);
   const args=setUpstream&&info.branch?["push","-u","origin",info.branch]:["push"];
   await git(cwd,args); return gitInfo(cwd,{fresh:true});
 }
-export async function safeAutoPull(cwd){
+// An automatic pull fetches from the branch's own remote (branch.<name>.remote), not from the first part of its upstream's name: git
+// spells the upstream remotes/origin/main while a local branch is named origin/main, which named a remote called remotes.
+export async function safeAutoPull(cwd,{gitFn=git}={}){
   let info=await gitInfo(cwd);
   if(!info.isGit) return {ok:false,reason:"not_git",info};
   if(info.status.length) return {ok:false,reason:"dirty",info};
   if(!info.upstream) return {ok:false,reason:"no_upstream",info};
   if(!info.branch)return {ok:false,reason:"detached",info};
-  const slash=info.upstream.indexOf("/");if(slash<=0)return {ok:false,reason:"invalid_upstream",info};
-  const remote=info.upstream.slice(0,slash);
-  const fetched=await git(info.root,["fetch",remote,"--prune"],{allowFailure:true,timeout:120000});
+  const remote=await branchRemote(info.root,info.branch,{gitFn});if(!remote||remote===".")return {ok:false,reason:"invalid_upstream",info};
+  const fetched=await gitFn(info.root,["fetch",remote,"--prune"],{allowFailure:true,timeout:120000});
   if(!fetched.ok)return {ok:false,reason:"fetch_failed",error:(fetched.stderr||fetched.stdout||"Git fetch failed").trim(),info};
   info=await gitInfo(info.root);
   if(info.status.length)return {ok:false,reason:"dirty",info};
   let defaultBranch=null;
-  const head=await git(info.root,["symbolic-ref","refs/remotes/"+remote+"/HEAD","--short"],{allowFailure:true});
+  const head=await gitFn(info.root,["symbolic-ref","refs/remotes/"+remote+"/HEAD","--short"],{allowFailure:true});
   if(head.ok&&head.stdout.trim()){const short=head.stdout.trim();defaultBranch=short.startsWith(remote+"/")?short.slice(remote.length+1):short}
   if(!defaultBranch){
-    const shown=await git(info.root,["remote","show",remote],{allowFailure:true,timeout:120000});
+    const shown=await gitFn(info.root,["remote","show",remote],{allowFailure:true,timeout:120000});
     defaultBranch=shown.ok?(shown.stdout.match(/^\s*HEAD branch:\s*(\S+)\s*$/m)?.[1]||null):null;
   }
   if(!defaultBranch)return {ok:false,reason:"default_branch_unknown",info};
   if(info.branch!==defaultBranch)return {ok:false,reason:"not_default_branch",defaultBranch,info};
-  const counts=await git(info.root,["rev-list","--left-right","--count",info.upstream+"...HEAD"],{allowFailure:true});
+  const counts=await gitFn(info.root,["rev-list","--left-right","--count",info.upstream+"...HEAD"],{allowFailure:true});
   if(!counts.ok)return {ok:false,reason:"compare_failed",error:(counts.stderr||counts.stdout||"Could not compare upstream").trim(),defaultBranch,info};
   const [behindRaw,aheadRaw]=counts.stdout.trim().split(/\s+/);const behind=Number(behindRaw)||0,ahead=Number(aheadRaw)||0;
   if(ahead>0)return {ok:false,reason:"local_commits",ahead,behind,defaultBranch,info};
   if(behind===0)return {ok:true,changed:false,ahead,behind,defaultBranch,info};
-  await git(info.root,["pull","--ff-only"]);
+  await gitFn(info.root,["pull","--ff-only"],NO_DEADLINE);
   return {ok:true,changed:true,ahead:0,behind,defaultBranch,info:await gitInfo(info.root,{fresh:true})};
 }
 export function worktreeSubmoduleArgs(mode="recursive"){
@@ -526,12 +539,12 @@ async function worktreeAdminWritten(dest,ended){
   let over=false;ended.then(()=>{over=true});
   while(!over&&!await worktreeHeadWritten(dest))await new Promise(next=>setTimeout(next,10));
 }
-async function addWorktreeInTurn(root,dest,args){
+async function addWorktreeInTurn(root,dest,args,gitFn=git){
   let added;
-  await inWorktreeTurn(root,()=>{added=git(root,args,{timeout:180000});const ended=added.then(()=>{},()=>{});return Promise.race([ended,worktreeAdminWritten(dest,ended)])});
+  await inWorktreeTurn(root,()=>{added=gitFn(root,args,NO_DEADLINE);const ended=added.then(()=>{},()=>{});return Promise.race([ended,worktreeAdminWritten(dest,ended)])});
   return added;
 }
-export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules="recursive"}){
+export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules="recursive",gitFn=git}){
   const info=await gitInfo(cwd);
   if(!info.isGit) throw new Error("Workspace is not a Git repository");
   const dest=resolve(path);
@@ -539,15 +552,15 @@ export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules
   if(branch){ args.push("-b",branch); }
   args.push(dest);
   if(baseBranch) args.push(baseBranch);
-  await addWorktreeInTurn(info.root,dest,args);
+  await addWorktreeInTurn(info.root,dest,args,gitFn);
   const submoduleArgs=worktreeSubmoduleArgs(submodules);
   if(submoduleArgs)await git(dest,submoduleArgs,{timeout:10*60_000,maxBuffer:16*1024*1024});
   return {worktree:dest,submodules:submodules||"recursive",info:await gitInfo(info.root,{fresh:true})};
 }
-export async function restoreWorktree(cwd,{branch,path,submodules="recursive"}){
+export async function restoreWorktree(cwd,{branch,path,submodules="recursive",gitFn=git}){
   const info=await gitInfo(cwd);if(!info.isGit)throw new Error("Source workspace is not a Git repository");
   const dest=resolve(path);const branchName=String(branch||"").trim();if(!branchName)throw new Error("Managed worktree branch is missing");
-  await addWorktreeInTurn(info.root,dest,["worktree","add",dest,branchName]);
+  await addWorktreeInTurn(info.root,dest,["worktree","add",dest,branchName],gitFn);
   const submoduleArgs=worktreeSubmoduleArgs(submodules);if(submoduleArgs)await git(dest,submoduleArgs,{timeout:10*60_000,maxBuffer:16*1024*1024});
   return {worktree:dest,submodules,info:await gitInfo(info.root,{fresh:true})};
 }

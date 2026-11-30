@@ -139,3 +139,24 @@ test("Native remote source-control scopes forge credentials by executable",async
   assert.ok(calls[1].options.environmentNames.includes("GITLAB_TOKEN"));assert.equal(calls[1].options.environmentNames.includes("GH_TOKEN"),false);assert.equal(calls[1].options.environmentNames.includes("AZURE_DEVOPS_EXT_PAT"),false);
   assert.equal(calls[1].options.environmentNames.includes("TOP_SECRET"),false);
 });
+
+// A checkout git is stopped half way through leaves files of both commits, so source control asks for no deadline (timeout 0,
+// git-service NO_DEADLINE) for the commands that move the working tree. Here such a command runs until it ends (0 used to be taken
+// as 1 s), and a remote host, which stops any command after 5 minutes at most, is asked for that longest deadline.
+test("Native source control runs a command asked for no deadline until it ends, and as long as a remote host allows there",async()=>{
+  const executor=createNativeSourceControlExecutor({environment:{...process.env}});
+  const slow=["-e","setTimeout(()=>process.stdout.write('done'),1500)"];
+  const ran=await executor.run(process.execPath,slow,{cwd:process.cwd(),timeout:0});
+  const ranWithInput=await executor.runStdin(process.execPath,slow,"",{cwd:process.cwd(),timeout:0});
+  assert.deepEqual([ran.ok,ran.stdout,ranWithInput.ok,ranWithInput.stdout],[true,"done",true,"done"]);
+  const timeouts=[];
+  const environments={
+    get:id=>id==="ssh-1"?{id:"ssh-1",name:"Build",type:"ssh",cwd:"/srv/app"}:null,
+    executeArgv:async(id,options)=>{timeouts.push(options.timeoutMs);return {exitCode:0,stdout:"ok",stderr:""}},
+    executeArgvInput:async(id,options)=>{timeouts.push(options.timeoutMs);return {exitCode:0,stdout:"ok",stderr:""}},
+  };
+  const remote=createNativeSourceControlExecutor({environments,environmentId:"ssh-1",environment:{}});
+  await remote.run("git",["switch","main"],{cwd:"/srv/app",timeout:0});await remote.run("git",["status"],{cwd:"/srv/app"});
+  await remote.runStdin("git",["hash-object","--stdin"],"x",{cwd:"/srv/app",timeout:0});await remote.run("git",["fetch"],{cwd:"/srv/app",timeout:5000});
+  assert.deepEqual(timeouts,[300_000,120_000,300_000,5000]);
+});

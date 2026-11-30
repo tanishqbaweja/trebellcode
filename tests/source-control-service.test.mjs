@@ -1040,6 +1040,63 @@ test("a branch whose diff outgrows the patch's 4 MB read still gets its pull req
   }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
+// git writes a checkout's files one by one, and one stopped half way left files of both commits: through an environment's executor
+// too, a switch, a branch made at a start point, a pull, an automatic pull's pull, a worktree add and a pull request's checkout run
+// until git ends (timeout 0), and the rest keep their deadlines.
+test("source control's switch, branch at a start point, pull, automatic pull, worktree add and pull request checkout run until git ends",async()=>{
+  const seen=[];
+  const executor={run:async(command,args,options={})=>{
+    seen.push([command+" "+args.slice(0,2).join(" "),options.timeout]);
+    const answer=stdout=>({ok:true,code:0,stdout,stderr:""});
+    if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--show-toplevel")return answer("/srv/app\n");
+    if(command==="git"&&args[0]==="branch")return answer("main\n");
+    if(command==="git"&&args[0]==="for-each-ref")return answer(args.includes("refs/heads")?"main\n":"origin/main\n");
+    if(command==="git"&&args[0]==="status")return answer("## main...origin/main\n");
+    if(command==="git"&&args[0]==="remote")return answer("origin\thttps://github.com/acme/widget.git (fetch)\norigin\thttps://github.com/acme/widget.git (push)\n");
+    if(command==="git"&&args[0]==="worktree"&&args[1]==="list")return answer("worktree /srv/app\nHEAD abc\nbranch refs/heads/main\n");
+    if(command==="git"&&args[0]==="config")return args.at(-1)==="branch.main.remote"?answer("origin\n"):{ok:false,code:1,stdout:"",stderr:""};
+    if(command==="git"&&args[0]==="symbolic-ref")return answer("origin/main\n");
+    if(command==="git"&&args[0]==="rev-list")return answer("2\t0\n");
+    return answer("");
+  }};
+  const act=options=>withSourceControlExecutor(executor,()=>sourceControlGitAction("/srv/app",options));
+  await act({action:"branch-create",name:"feature",startPoint:"origin/main"});await act({action:"branch-switch",name:"main"});await act({action:"pull"});
+  assert.equal((await act({action:"auto-pull"})).changed,true);
+  await act({action:"worktree-create",name:"tree",path:"/srv/app-tree"});
+  await withSourceControlExecutor(executor,()=>checkoutPullRequest("/srv/app",7,{provider:"github"}));
+  const watched=new Set(["git checkout -b","git switch main","git pull --ff-only","git fetch origin","git worktree add","gh pr checkout"]);
+  assert.deepEqual(seen.filter(([command])=>watched.has(command)),[
+    ["git checkout -b",0],["git switch main",0],["git pull --ff-only",0],["git fetch origin",120000],["git pull --ff-only",0],["git worktree add",0],["gh pr checkout",0],
+  ]);
+});
+
+// A bare origin and a bare fork beside a repository whose main is pushed to origin, in a folder of the test's own, with a source
+// control action on the repository through the local executor. Here git and the repositories are real.
+async function forkedRepository(name){
+  const root=await mkdtemp(join(tmpdir(),`trebell-source-control-${name}-`)),origin=join(root,"origin.git"),fork=join(root,"fork.git"),work=join(root,"work");
+  const named=async dir=>{await git(dir,["config","user.email","trebell@example.test"]);await git(dir,["config","user.name","Trebell Test"])};
+  const commit=async(dir,file,text)=>{await writeFile(join(dir,file),text);await git(dir,["add",file]);await git(dir,["commit","-m",text.trim()])};
+  for(const bare of [origin,fork])await git(root,["init","--bare","--initial-branch=main",bare]);
+  await mkdir(work);await git(work,["init","-b","main"]);await named(work);await commit(work,"value.txt","one\n");
+  await git(work,["remote","add","origin",origin]);await git(work,["remote","add","fork",fork]);await git(work,["push","-u","origin","main"]);
+  const act=options=>withSourceControlExecutor(createNativeSourceControlExecutor(),()=>sourceControlGitAction(work,options));
+  const has=async(remote,branch)=>(await git(remote,["rev-parse","--verify","--quiet","refs/heads/"+branch],{allowFailure:true})).ok;
+  return {root,origin,fork,work,named,commit,act,has};
+}
+
+// As the Git panel's automatic pull does (git-service safeAutoPull): it fetches from the branch's own remote, while a local branch
+// named origin/main makes git spell the upstream remotes/origin/main, whose first part named a remote called remotes.
+test("source control's automatic pull fetches from the branch's own remote, also while a local branch is named like its upstream",{timeout:300_000},async()=>{
+  const f=await forkedRepository("auto-pull"),peer=join(f.root,"peer");
+  try{
+    await git(f.work,["branch","origin/main"]);
+    await git(f.root,["clone",f.origin,peer]);await f.named(peer);await f.commit(peer,"value.txt","two\n");await git(peer,["push","origin","HEAD:main"]);
+    const pulled=await f.act({action:"auto-pull"});
+    assert.deepEqual([pulled.ok,pulled.changed,pulled.info.upstream],[true,true,"remotes/origin/main"]);
+    assert.equal(readFileSync(join(f.work,"value.txt"),"utf8"),"two\n");
+  }finally{await rm(f.root,{recursive:true,force:true,maxRetries:30,retryDelay:100})}
+});
+
 test("source-control branch switching rejects a stale branch name without restoring a same-named dirty file",async()=>{
   const root=await mkdtemp(join(tmpdir(),"trebell-stale-branch-"));
   try{

@@ -3,15 +3,16 @@ import assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, gitEnvironment, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, withoutInheritedRepository, worktreeSubmoduleArgs } from "../src/git-service.mjs";
+import { git, gitEnvironment, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, switchBranch, withoutInheritedRepository, worktreeSubmoduleArgs } from "../src/git-service.mjs";
 import { sourceControlCommandEnvironment, sourceControlGitAction, sourceControlGitInfo } from "../src/source-control-service.mjs";
 import { workspaceDiff } from "../src/workspace.mjs";
 import { withGermanColoredGit } from "./fixtures/git-catalog.mjs";
 
 // Each test runs up to two dozen git commands, which take seconds each on a host that benchmarks load: the 20 s and 30 s bounds these
 // tests had ran out there (on one CPU at idle priority every one did), though alone they pass in 3 to 25 s. The bound is a generous
-// one for a stuck test, and git's own 120 s per command (git-service run) still ends a hung command. A folder git has just used can
-// be held a moment longer on Windows, so the removal retries for longer too.
+// one for a stuck test, and git's own 120 s per command (git-service run) still ends a hung command, except a switch, a pull or a
+// worktree add, which run until git ends (NO_DEADLINE). A folder git has just used can be held a moment longer on Windows, so the
+// removal retries for longer too.
 const UNDER_LOAD={timeout:300_000};
 const RETRY={recursive:true,force:true,maxRetries:30,retryDelay:100};
 
@@ -246,6 +247,59 @@ test("safe auto-pull updates only a clean default branch with no local commits",
     await git(checkout,["switch","main"]);await writeFile(join(checkout,"local.txt"),"local\n");await git(checkout,["add","local.txt"]);await git(checkout,["commit","-m","local"]);
     const ahead=await safeAutoPull(checkout);assert.equal(ahead.ok,false);assert.equal(ahead.reason,"local_commits");assert.equal(ahead.ahead,1);
   }finally{await rm(root,RETRY)}
+});
+
+// A bare origin with main at one commit, a checkout of it, and a peer that pushes to it, in a folder of their own.
+async function sharedRepository(name){
+  const root=await mkdtemp(join(tmpdir(),`trebell-${name}-`)),origin=join(root,"origin.git"),work=join(root,"work"),peer=join(root,"peer");
+  const named=async dir=>{await git(dir,["config","user.email","trebell@example.test"]);await git(dir,["config","user.name","Trebell Test"])};
+  await git(root,["init","--bare","--initial-branch=main",origin]);
+  await mkdir(work,{recursive:true});await git(work,["init","-b","main"]);await named(work);
+  await writeFile(join(work,"value.txt"),"one\n");await git(work,["add","value.txt"]);await git(work,["commit","-m","one"]);await git(work,["remote","add","origin",origin]);await git(work,["push","-u","origin","main"]);
+  await git(root,["clone",origin,peer]);await named(peer);
+  const peerCommit=async text=>{await writeFile(join(peer,"value.txt"),text);await git(peer,["commit","-am",text.trim()]);await git(peer,["push","origin","HEAD:main"])};
+  const commit=async(file,text)=>{await writeFile(join(work,file),text);await git(work,["add",file]);await git(work,["commit","-m",text.trim()])};
+  return {root,origin,work,peer,peerCommit,commit};
+}
+// Each git command an action runs and its deadline (timeout; 0 is none), run by git through gitFn.
+function deadlines(){
+  const seen=[];
+  return {seen,gitFn:(cwd,args,options={})=>{seen.push([args.slice(0,2).join(" "),options.timeout]);return git(cwd,args,options)}};
+}
+
+// git writes a checkout's files one by one, and one stopped half way (a large repository's, or one with Git LFS files to download, can
+// take minutes) left files of both commits: a switch, a branch made at another commit, a pull and a worktree add run until git ends.
+// Other commands, an automatic pull's fetch among them, keep the 120 s deadline (git-service run's default).
+test("the Git panel's switch, branch at another commit, pull, automatic pull and worktree add run until git ends",UNDER_LOAD,async()=>{
+  const f=await sharedRepository("no-deadline");
+  try{
+    const {seen,gitFn}=deadlines();
+    await createBranch(f.work,"feature",{startPoint:"main",gitFn});
+    await switchBranch(f.work,"main",{gitFn});
+    await f.peerCommit("two\n");await git(f.work,["fetch"]);
+    await pullRepo(f.work,{gitFn});assert.equal(await readFile(join(f.work,"value.txt"),"utf8"),"two\n");
+    await f.peerCommit("three\n");
+    const pulled=await safeAutoPull(f.work,{gitFn});assert.equal(pulled.changed,true);assert.equal(await readFile(join(f.work,"value.txt"),"utf8"),"three\n");
+    await createWorktree(f.work,{branch:"tree",path:join(f.root,"tree"),submodules:"none",gitFn});
+    assert.deepEqual(seen.filter(([command])=>["switch -c","switch main","pull --ff-only","worktree add","fetch origin"].includes(command)),[
+      ["switch -c",0],["switch main",0],["pull --ff-only",0],["fetch origin",120000],["pull --ff-only",0],["worktree add",0],
+    ]);
+  }finally{await rm(f.root,RETRY)}
+});
+
+// git names the upstream remotes/origin/main while a local branch is named origin/main, and the automatic pull took the remote's name
+// from the upstream's first part, fetching from a remote called remotes, which failed.
+test("an automatic pull fetches from the branch's own remote, also while a local branch is named like its upstream",UNDER_LOAD,async()=>{
+  const f=await sharedRepository("autopull-remote");
+  try{
+    await git(f.work,["branch","origin/main"]);await f.peerCommit("two\n");
+    assert.equal((await gitInfo(f.work,{fresh:true})).upstream,"remotes/origin/main");
+    const pulled=await safeAutoPull(f.work);
+    assert.deepEqual([pulled.ok,pulled.changed,pulled.reason],[true,true,undefined]);assert.equal(await readFile(join(f.work,"value.txt"),"utf8"),"two\n");
+    // A branch that tracks another local branch has no remote to pull from.
+    await git(f.work,["switch","-c","topic","--track","main"]);
+    assert.equal((await safeAutoPull(f.work)).reason,"invalid_upstream");
+  }finally{await rm(f.root,RETRY)}
 });
 
 // A cold gitInfo reads the repository part from the git dir's files. Each test below builds a repository the way a person or a tool

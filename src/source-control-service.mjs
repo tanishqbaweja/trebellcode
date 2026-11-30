@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
-import { conflictMarkersReason, filesWithConflictMarkers, gitEnvironment, gitInfo as localGitInfo, gitReason, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { branchRemote, conflictMarkersReason, filesWithConflictMarkers, gitEnvironment, gitInfo as localGitInfo, gitReason, NO_DEADLINE, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 
 const execFileAsync=promisify(execFile);
 const executionContext=new AsyncLocalStorage();
@@ -307,15 +307,15 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
   }
   const info=await serviceGitInfo(base);
   if(!info.isGit)throw new Error("Not a Git repository");
-  const root=info.root;
+  const root=info.root,inRepository=(cwd,args,options={})=>run("git",args,{cwd,...options});
   let result=null;
   if(action==="branch-create"){
     const branch=String(name||"").trim();if(!branch)throw new Error("Branch name is required");
     const args=["checkout","-b",branch];if(startPoint)args.push(String(startPoint));
-    result=await run("git",args,{cwd:root,allowFailure:true});
+    result=await run("git",args,{cwd:root,allowFailure:true,...NO_DEADLINE});
   }else if(action==="branch-switch"){
     const branch=String(name||"").trim();if(!branch)throw new Error("Branch name is required");
-    result=await run("git",["switch",branch],{cwd:root,allowFailure:true});
+    result=await run("git",["switch",branch],{cwd:root,allowFailure:true,...NO_DEADLINE});
   }else if(action==="commit"){
     const subject=String(message||"").trim();if(!subject)throw new Error("Commit message is required");
     // As the Git panel's Commit does (git-service commitAll): files of an unfinished merge that still hold conflict markers stop it
@@ -330,13 +330,13 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
   }else if(action==="fetch"){
     result=await run("git",["fetch","--all","--prune"],{cwd:root,allowFailure:true,timeout:120000});
   }else if(action==="pull"){
-    result=await run("git",["pull","--ff-only"],{cwd:root,allowFailure:true,timeout:120000});
+    result=await run("git",["pull","--ff-only"],{cwd:root,allowFailure:true,...NO_DEADLINE});
   }else if(action==="auto-pull"){
     if(info.status.length)return {ok:false,reason:"dirty",info};
     if(!info.upstream)return {ok:false,reason:"no_upstream",info};
     if(!info.branch)return {ok:false,reason:"detached",info};
-    const slash=info.upstream.indexOf("/");if(slash<=0)return {ok:false,reason:"invalid_upstream",info};
-    const remote=info.upstream.slice(0,slash);
+    // From the branch's own remote, as the Git panel's automatic pull does (git-service safeAutoPull).
+    const remote=await branchRemote(root,info.branch,{gitFn:inRepository});if(!remote||remote===".")return {ok:false,reason:"invalid_upstream",info};
     const fetched=await run("git",["fetch",remote,"--prune"],{cwd:root,allowFailure:true,timeout:120000});
     if(!fetched.ok)return {ok:false,reason:"fetch_failed",error:(fetched.stderr||fetched.stdout||"Git fetch failed").trim(),info};
     const refreshed=await serviceGitInfo(root);
@@ -355,7 +355,7 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
     const [behindRaw,aheadRaw]=counts.stdout.trim().split(/\s+/);const behind=Number(behindRaw)||0,ahead=Number(aheadRaw)||0;
     if(ahead>0)return {ok:false,reason:"local_commits",ahead,behind,defaultBranch,info:refreshed};
     if(behind===0)return {ok:true,changed:false,ahead,behind,defaultBranch,info:refreshed};
-    result=await run("git",["pull","--ff-only"],{cwd:root,allowFailure:true,timeout:120000});
+    result=await run("git",["pull","--ff-only"],{cwd:root,allowFailure:true,...NO_DEADLINE});
     if(result&&!result.ok)throw gitFailure(result,"Git auto-pull failed");
     return {ok:true,changed:true,ahead:0,behind,defaultBranch,info:await serviceGitInfo(root),output:(result?.stdout||result?.stderr||"").trim()};
   }else if(action==="push"){
@@ -370,7 +370,7 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
     const branch=String(name||"").trim();const target=String(path||"").trim();
     if(!branch||!target)throw new Error("Worktree branch and path are required");
     const args=["worktree","add","-b",branch,target];if(startPoint)args.push(String(startPoint));
-    result=await inWorktreeTurn(root,()=>run("git",args,{cwd:root,allowFailure:true,timeout:120000}));
+    result=await inWorktreeTurn(root,()=>run("git",args,{cwd:root,allowFailure:true,...NO_DEADLINE}));
   }else if(action==="worktree-remove"){
     const target=String(path||"").trim();if(!target)throw new Error("Worktree path is required");
     result=await inWorktreeTurn(root,()=>removeWorktreeHere(root,target,{force}));
@@ -981,12 +981,12 @@ export async function editPullRequestComment(cwd,number,commentId,body,{provider
 export async function checkoutPullRequest(cwd,number,{provider=null}={}){
   const ctx=await sourceContext(cwd,provider);
   if(ctx.provider==="github"){
-    const result=await run("gh",["pr","checkout",String(number)],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
+    const result=await run("gh",["pr","checkout",String(number)],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024,...NO_DEADLINE});
     if(!result.ok)throw new Error(refusal(result,"Could not check out pull request"));
     return {ok:true,provider:ctx.provider,info:await serviceGitInfo(ctx.info.root),output:(result.stdout||result.stderr).trim()};
   }
   if(ctx.provider==="gitlab"){
-    const result=await run("glab",["mr","checkout",String(number)],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
+    const result=await run("glab",["mr","checkout",String(number)],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024,...NO_DEADLINE});
     if(!result.ok)throw new Error(refusal(result,"Could not check out merge request"));
     return {ok:true,provider:ctx.provider,info:await serviceGitInfo(ctx.info.root),output:(result.stdout||result.stderr).trim()};
   }
