@@ -1001,6 +1001,8 @@ export async function pullRequestDetail(cwd,number,{provider=null}={}){
   if(ctx.provider==="github"){
     const r=await run("gh",["pr","view",String(number),"--json","number,title,body,state,isDraft,url,headRefName,headRefOid,baseRefName,author,reviewDecision,statusCheckRollup,comments,reviews,files,commits,mergeCommit,mergedAt,autoMergeRequest,reviewRequests"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:8*1024*1024});
     if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),item:null};const raw=parseJson(r.stdout,{});item={...raw,provider:"github",headSha:raw.headRefOid||null,mergeCommitSha:raw.mergeCommit?.oid||null,files:(raw.files||[]).map(file=>({path:file.path||file.filename||"",additions:Number(file.additions||0),deletions:Number(file.deletions||0),status:file.status||null,patch:file.patch||null}))};
+    // A comment someone hid on GitHub (as spam, off-topic, outdated, resolved and so on; gh marks it isMinimized) stays hidden here too.
+    if(Array.isArray(raw.comments))item.comments=raw.comments.filter(comment=>!comment?.isMinimized);
     item.awaitingWorkflowApproval=await githubAwaitingWorkflowRuns(ctx,item.headSha).catch(()=>[]);
     const [rest,apiFiles]=await Promise.all([
       githubApi(ctx,"repos/"+ctx.repository+"/pulls/"+Number(number),{allowFailure:true}),

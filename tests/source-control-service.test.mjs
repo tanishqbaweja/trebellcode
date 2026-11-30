@@ -1141,6 +1141,37 @@ test("a GitHub comment is edited by the id gh gives it: a node id through GraphQ
   await assert.rejects(()=>edit("IC_kwDOOther9","Not mine"),{message:"Resource not accessible by integration"});
 });
 
+// A GitHub pull request read through gh and GitHub's REST API: gh pr view answers `view`, and an api path the test does not know is
+// one GitHub has no answer for.
+function githubPullRequest(view,api={}){
+  const asked=[];
+  const executor=sourceFixtureExecutor("https://github.com/acme/widget.git",{
+    extraRun:async(command,args)=>{
+      if(command==="gh"&&args[0]==="pr"&&args[1]==="view")return {ok:true,code:0,stdout:JSON.stringify(view),stderr:""};
+      if(command==="gh"&&args[0]==="api"&&args[1]==="user")return {ok:true,code:0,stdout:"me\n",stderr:""};
+      const path=command==="gh"&&args[0]==="api"?args.find(arg=>String(arg).startsWith("repos/")):null;
+      if(path)asked.push(path);
+      if(path&&Object.hasOwn(api,path))return {ok:true,code:0,stdout:JSON.stringify(api[path]),stderr:""};
+      return {ok:false,code:1,stdout:"",stderr:"gh: Not Found (HTTP 404)"};
+    },
+  });
+  return {asked,detail:()=>withSourceControlExecutor(executor,()=>pullRequestDetail("/srv/app",7,{provider:"github"}))};
+}
+const githubView={number:7,title:"Feature",body:"",state:"OPEN",url:"https://github.com/acme/widget/pull/7",headRefName:"feature",headRefOid:"head7",baseRefName:"main",comments:[],reviews:[],files:[],commits:[]};
+
+// gh marks a comment someone hid on GitHub (as spam, off-topic, outdated or resolved) isMinimized, and GitHub's page collapses it: the
+// pull request's conversation here leaves it out.
+test("a GitHub pull request's conversation leaves out the comments hidden on GitHub",async()=>{
+  const {detail}=githubPullRequest({...githubView,comments:[
+    {id:"IC_kwDOshown",body:"Looks good",author:{login:"ada"},isMinimized:false,minimizedReason:""},
+    {id:"IC_kwDOspam",body:"Cheap watches here",author:{login:"spammer"},isMinimized:true,minimizedReason:"SPAM"},
+    {id:"IC_kwDOstale",body:"Fixed in the last push",author:{login:"me"},isMinimized:true,minimizedReason:"OUTDATED"},
+    {id:"IC_kwDOmine",body:"Ready for another look",author:{login:"me"},isMinimized:false,minimizedReason:""},
+  ]});
+  const {item}=await detail();
+  assert.deepEqual(item.comments.map(comment=>[comment.body,comment.canEdit]),[["Looks good",false],["Ready for another look",true]]);
+});
+
 test("GitHub revert PR uses an isolated worktree and cleans it after opening the revert PR",async()=>{
   const calls=[];
   const executor={
