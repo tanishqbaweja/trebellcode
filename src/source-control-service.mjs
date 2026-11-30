@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
-import { branchRemote, conflictMarkersReason, filesWithConflictMarkers, gitEnvironment, gitInfo as localGitInfo, gitReason, NO_DEADLINE, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { branchRemote, conflictMarkersReason, filesWithConflictMarkers, gitEnvironment, gitInfo as localGitInfo, gitReason, NO_DEADLINE, pushArguments, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 
 const execFileAsync=promisify(execFile);
 const executionContext=new AsyncLocalStorage();
@@ -359,13 +359,9 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
     if(result&&!result.ok)throw gitFailure(result,"Git auto-pull failed");
     return {ok:true,changed:true,ahead:0,behind,defaultBranch,info:await serviceGitInfo(root),output:(result?.stdout||result?.stderr||"").trim()};
   }else if(action==="push"){
-    const args=["push"];
-    if(setUpstream){
-      if(!info.branch)throw new Error("Cannot set upstream from a detached HEAD");
-      const remote=info.remotes?.find(item=>item.name==="origin"&&item.kind==="push")?.name||info.remotes?.find(item=>item.kind==="push")?.name||"origin";
-      args.push("-u",remote,info.branch);
-    }
-    result=await run("git",args,{cwd:root,allowFailure:true,timeout:120000});
+    // Where git is set to push the branch, as the Git panel's Push does (git-service pushArguments).
+    if(setUpstream&&!info.branch)throw new Error("Cannot set upstream from a detached HEAD");
+    result=await run("git",await pushArguments(root,info,{setUpstream,gitFn:inRepository}),{cwd:root,allowFailure:true,timeout:120000});
   }else if(action==="worktree-create"){
     const branch=String(name||"").trim();const target=String(path||"").trim();
     if(!branch||!target)throw new Error("Worktree branch and path are required");

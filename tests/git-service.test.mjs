@@ -302,6 +302,40 @@ test("an automatic pull fetches from the branch's own remote, also while a local
   }finally{await rm(f.root,RETRY)}
 });
 
+// In a fork, origin is the project's repository and the person's own fork is where git is set to push (remote.pushDefault, or a
+// branch's own pushRemote): a branch's first push goes there, as git push itself would send it, and tracks what it pushed there.
+test("a branch's first push goes where git is set to push: its pushRemote, else remote.pushDefault, else origin",UNDER_LOAD,async()=>{
+  const f=await sharedRepository("push-remote"),fork=join(f.root,"fork.git");
+  const has=async(remote,branch)=>(await git(remote,["rev-parse","--verify","--quiet","refs/heads/"+branch],{allowFailure:true})).ok;
+  try{
+    await git(f.root,["init","--bare","--initial-branch=main",fork]);await git(f.work,["remote","add","fork",fork]);
+    await git(f.work,["config","remote.pushDefault","fork"]);
+    await createBranch(f.work,"feature/one");await f.commit("one.txt","one\n");
+    assert.equal((await pushRepo(f.work,{setUpstream:true})).upstream,"fork/feature/one");
+    assert.deepEqual([await has(fork,"feature/one"),await has(f.origin,"feature/one")],[true,false]);
+    await createBranch(f.work,"feature/two");await f.commit("two.txt","two\n");await git(f.work,["config","branch.feature/two.pushRemote","origin"]);
+    assert.equal((await pushRepo(f.work,{setUpstream:true})).upstream,"origin/feature/two");
+    assert.deepEqual([await has(fork,"feature/two"),await has(f.origin,"feature/two")],[false,true]);
+    await git(f.work,["config","--unset","remote.pushDefault"]);
+    await createBranch(f.work,"feature/three");await f.commit("three.txt","three\n");
+    assert.equal((await pushRepo(f.work,{setUpstream:true})).upstream,"origin/feature/three");
+  }finally{await rm(f.root,RETRY)}
+});
+
+// The Git panel asks to set an upstream only for a branch with none, and a branch made to track another local branch has one: a plain
+// git push would push it into that local branch, which git refuses for a branch of another name. It is published where git is set to
+// push, and keeps tracking the local branch.
+test("a branch that tracks another local branch is published where git is set to push, and keeps tracking that branch",UNDER_LOAD,async()=>{
+  const f=await sharedRepository("push-local-upstream");
+  try{
+    await git(f.work,["switch","-c","topic","--track","main"]);await f.commit("topic.txt","topic\n");
+    const before=await gitInfo(f.work,{fresh:true});assert.equal(before.upstream,"main");
+    const after=await pushRepo(f.work,{setUpstream:!before.upstream});
+    assert.equal(after.upstream,"main");
+    assert.equal((await git(f.origin,["rev-parse","refs/heads/topic"])).stdout.trim(),(await git(f.work,["rev-parse","topic"])).stdout.trim());
+  }finally{await rm(f.root,RETRY)}
+});
+
 // A cold gitInfo reads the repository part from the git dir's files. Each test below builds a repository the way a person or a tool
 // leaves one and compares that part with git's own answers, asked the way gitInfo asked before (one command per field); the remote
 // lines are read whole, so a URL with a space or a partial clone's filter is a remote, not a raw line.

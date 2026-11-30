@@ -438,16 +438,37 @@ export async function commitAll(cwd,message){
 }
 export async function fetchRepo(cwd){ await git(cwd,["fetch","--all","--prune"]); return gitInfo(cwd,{fresh:true}); }
 export async function pullRepo(cwd,{gitFn=git}={}){ await gitFn(cwd,["pull","--ff-only"],NO_DEADLINE); return gitInfo(cwd,{fresh:true}); }
+// The remote git is set to push a branch to when nothing else names one (git-config(1), branch.<name>.pushRemote and
+// remote.pushDefault): the branch's pushRemote, else remote.pushDefault, else origin, else the first remote git lists. In a fork,
+// where origin is the project's repository and the person's own fork is set to be pushed to, a new branch goes to the fork.
+export async function branchPushRemote(cwd,branch,remotes=[],{gitFn=git}={}){
+  for(const key of [`branch.${branch}.pushRemote`,"remote.pushDefault"]){
+    const set=await gitFn(cwd,["config","--get",key],{allowFailure:true});
+    const name=set.ok?String(set.stdout).trim():"";
+    if(name)return name;
+  }
+  const names=remotes.map(remote=>remote?.name).filter(Boolean);
+  return names.includes("origin")?"origin":names[0]||"origin";
+}
 // The branch's remote as its config names it (branch.<name>.remote), "" when none does. "." is this repository: the branch tracks
 // another local branch.
 export async function branchRemote(cwd,branch,{gitFn=git}={}){
   const set=await gitFn(cwd,["config","--get",`branch.${branch}.remote`],{allowFailure:true});
   return set.ok?String(set.stdout).trim():"";
 }
-export async function pushRepo(cwd,{setUpstream=false}={}){
+// A Push's git push arguments for the repository gitInfo read (info). A branch with no upstream yet (setUpstream) is published to the
+// remote git is set to push it to (branchPushRemote) and tracks what it pushed there. A branch that tracks another local branch is
+// published there too and keeps tracking that branch: git push alone would push it into that branch of this repository, which git
+// refuses for a branch of another name. Any other branch goes where git push sends it.
+export async function pushArguments(cwd,info,{setUpstream=false,gitFn=git}={}){
+  if(!info?.branch)return ["push"];
+  const tracksLocalBranch=await branchRemote(cwd,info.branch,{gitFn})===".";
+  if(!setUpstream&&!tracksLocalBranch)return ["push"];
+  return ["push",...(tracksLocalBranch?[]:["-u"]),await branchPushRemote(cwd,info.branch,info.remotes||[],{gitFn}),info.branch];
+}
+export async function pushRepo(cwd,{setUpstream=false,gitFn=git}={}){
   const info=await gitInfo(cwd);
-  const args=setUpstream&&info.branch?["push","-u","origin",info.branch]:["push"];
-  await git(cwd,args); return gitInfo(cwd,{fresh:true});
+  await gitFn(cwd,await pushArguments(cwd,info,{setUpstream,gitFn})); return gitInfo(cwd,{fresh:true});
 }
 // An automatic pull fetches from the branch's own remote (branch.<name>.remote), not from the first part of its upstream's name: git
 // spells the upstream remotes/origin/main while a local branch is named origin/main, which named a remote called remotes.

@@ -1097,6 +1097,21 @@ test("source control's automatic pull fetches from the branch's own remote, also
   }finally{await rm(f.root,{recursive:true,force:true,maxRetries:30,retryDelay:100})}
 });
 
+// As the Git panel's Push does (git-service pushArguments): a branch's first push goes where git is set to push it, and a branch that
+// tracks another local branch is published there and keeps tracking it.
+test("source control's Push goes where git is set to push, as the Git panel's does",{timeout:300_000},async()=>{
+  const f=await forkedRepository("push");
+  try{
+    await git(f.work,["config","remote.pushDefault","fork"]);
+    await git(f.work,["switch","-c","feature"]);await f.commit(f.work,"feature.txt","feature\n");
+    assert.equal((await f.act({action:"push",setUpstream:true})).info.upstream,"fork/feature");
+    assert.deepEqual([await f.has(f.fork,"feature"),await f.has(f.origin,"feature")],[true,false]);
+    await git(f.work,["switch","-c","topic","--track","main"]);await f.commit(f.work,"topic.txt","topic\n");
+    assert.equal((await f.act({action:"push",setUpstream:false})).info.upstream,"main");
+    assert.deepEqual([await f.has(f.fork,"topic"),await f.has(f.origin,"topic")],[true,false]);
+  }finally{await rm(f.root,{recursive:true,force:true,maxRetries:30,retryDelay:100})}
+});
+
 test("source-control branch switching rejects a stale branch name without restoring a same-named dirty file",async()=>{
   const root=await mkdtemp(join(tmpdir(),"trebell-stale-branch-"));
   try{
