@@ -206,6 +206,11 @@ const MCP_ADD_TIMEOUT_MS=5_000;
 const UNSEEN_REQUESTS=Object.freeze({listMs:6_000,refuseMs:12_000});
 // The ids of the requests in a list (none for a list OpenCode did not give), passing over any request without one.
 const requestIds=list=>(list||[]).map(request=>request?.id==null?"":String(request.id)).filter(id=>id!=="");
+// The subagent sessions under a session are looked for this many sessions down, the depth #belongs follows a session's parents, and
+// listed at most this many a page and this many pages under each: Trebell's own thousand, far more than one session's subagents.
+const SUBAGENT_DEPTH=8,SUBAGENT_PAGE=100,SUBAGENT_PAGES=10;
+// A session's rules as OpenCode decides by them, in order, to tell whether a session already has the rules it would be given.
+const rulesKey=rules=>JSON.stringify((Array.isArray(rules)?rules:[]).map(rule=>[String(rule?.action??""),String(rule?.resource??""),String(rule?.effect??"")]));
 function permissionDecision(value){return value==="accept"||value==="acceptForSession"?"once":"reject"}
 function permissionTitle(data){
   const action=String(data?.action||"tool"),resources=(Array.isArray(data?.resources)?data.resources:[]).map(String).filter(Boolean);
@@ -248,6 +253,8 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     this.sessionParents=new Map();
     this.sessionGrants=[];
     this.agentIds=new Map();
+    // The access level the subagent sessions under this one were last given in full (#applySubagentRules), or null.
+    this.subagentLevel=null;
   }
 
   async start({providerSessionId=null,model=null}={}){
@@ -288,9 +295,10 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
       }
     }
     this.sessionRules=v2Rules(this.permissionMode,{repositoryMcp:this.repositoryMcp,grants:this.sessionGrants});
-    if(!info)info=await this.client.session.create({location,permissions:this.sessionRules});
+    // A new session has no subagents yet, and OpenCode gives those it makes a copy of its rules; a resumed one's may have another level's.
+    if(!info){info=await this.client.session.create({location,permissions:this.sessionRules});this.subagentLevel=this.permissionMode}
     this.sessionId=String(info.id);
-    if(providerSessionId){await this.#refuseUnseenRequests();await this.#applyPermissionRules()}
+    if(providerSessionId){await this.#refuseUnseenRequests();await this.#applyPermissionRules();await this.#applySubagentRules()}
     try{await this.client.session.instructions.entry.put({sessionID:this.sessionId,key:"trebell.runtime",value:runtimeInstructions({harness:"OpenCode",model:this.model})})}catch{}
     const availableModels=[...this.modelMap.keys()];
     this.sessionSetup={sessionId:this.sessionId,models:{currentModelId:this.model,availableModels:availableModels.map(modelId=>({modelId,name:this.modelNames.get(modelId)||modelId}))},configOptions:[],modes:{currentModeId:String(info.agent||"build"),availableModes:[]},trebellRepositoryMcp:this.repositoryMcpStatus[0]||null};
@@ -352,10 +360,49 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     this.sessionRules=v2Rules(this.permissionMode,{repositoryMcp:this.repositoryMcp,grants:this.sessionGrants});
     await this.client.session.update({sessionID:this.sessionId,permissions:this.sessionRules});
   }
+  // The thread's level, which goes into this session's rules, and into the subagent sessions under it when it is another than theirs.
   async setPermissionMode(mode){
     this.permissionMode=normalizePermissionMode(mode||"supervised");
-    if(this.client&&this.sessionId)await this.#applyPermissionRules();
+    if(this.client&&this.sessionId){await this.#applyPermissionRules();if(this.subagentLevel!==this.permissionMode)await this.#applySubagentRules()}
     return this.permissionMode;
+  }
+  // OpenCode 2 gives a subagent's session a copy of its parent's rules only when it makes it (its subagent tool names no rules of its
+  // own), runs it again under the same session, and asks only by the asking session's own rules: a subagent first run in Full access
+  // went on allowing everything once the thread was Supervised. So this session's rules also go into each session OpenCode lists under
+  // it, and under those (a subagent's own subagents), that does not have them. A session OpenCode does not update, or a list it does not
+  // give, fails no change of level: the level is written again before the next turn (setPermissionMode), where it did not go. A level
+  // that changed while they went out goes out after them.
+  async #applySubagentRules(){
+    let mode,complete;
+    do{
+      mode=this.permissionMode;const rules=this.sessionRules,wanted=rulesKey(rules),{sessions,listed}=await this.#subagentSessions();
+      const writes=sessions.filter(session=>rulesKey(session.permissions)!==wanted).map(session=>Promise.resolve().then(()=>this.client.session.update({sessionID:session.id,permissions:rules})));
+      complete=listed&&(await Promise.allSettled(writes)).every(write=>write.status==="fulfilled");
+    }while(mode!==this.permissionMode);
+    this.subagentLevel=complete?mode:null;
+  }
+  // The sessions under this one as OpenCode lists them by parent, each {id, permissions}, SUBAGENT_DEPTH sessions down at most; listed:
+  // whether OpenCode gave every list asked for.
+  async #subagentSessions(){
+    const found=new Map();let parents=[this.sessionId],listed=true;
+    for(let depth=0;depth<SUBAGENT_DEPTH&&parents.length;depth++){
+      const lists=await Promise.allSettled(parents.map(parentID=>this.#childSessions(parentID)));parents=[];
+      for(const list of lists){
+        if(list.status==="rejected"){listed=false;continue}
+        for(const child of list.value)if(child.id!==this.sessionId&&!found.has(child.id)){found.set(child.id,child);parents.push(child.id)}
+      }
+    }
+    return {sessions:[...found.values()],listed};
+  }
+  async #childSessions(parentID){
+    const children=[];let cursor=null;
+    for(let page=0;page<SUBAGENT_PAGES;page++){
+      const answer=await this.client.session.list({parentID,limit:SUBAGENT_PAGE,...(cursor?{cursor}:{})}),items=Array.isArray(answer?.data)?answer.data:[];
+      // A server that lists sessions without their parent's filter lists others too: only the parent's own count.
+      for(const item of items)if(item?.id!=null&&String(item.parentID||"")===parentID)children.push({id:String(item.id),permissions:item.permissions});
+      cursor=answer?.cursor?.next||null;if(!cursor||items.length<SUBAGENT_PAGE)break;
+    }
+    return children;
   }
   setReasoningEffort(value){this.variant=typeof value==="string"&&value.trim()?value.trim():null;this.appliedSelection=null;return this.variant}
   async setModel(model){if(this.modelMap.has(String(model||""))){this.model=String(model);this.appliedSelection=null}return {modelId:this.model}}

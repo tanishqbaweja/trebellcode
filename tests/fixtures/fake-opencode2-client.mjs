@@ -7,7 +7,8 @@
 // (the client's connection opens with its first subscriber's read and closes with its last). One whose own signal aborts ends quietly
 // (done, no error); breakStreams(error) fails the open ones once their queued events are read, as a dropped connection does, and
 // overrides["event.subscribe"](options, count) can answer a subscription in place of the stream (one that fails). Polling uses
-// setImmediate, so a test can run on mocked timers.
+// setImmediate, so a test can run on mocked timers. session.list lists the known sessions on one page, those under a parent when it is
+// asked for them (parentID; null for those without one), as OpenCode 2 filters its list.
 export const FAKE_OPENCODE2_CLIENT_MODELS=Object.freeze([{providerID:"opencode",id:"big-pickle",name:"Big Pickle",enabled:true,limit:{context:200000},variants:[]}]);
 export const flush=()=>new Promise(resolve=>setImmediate(resolve));
 export async function eventually(check,{tries=5000,message="condition was not met in time"}={}){
@@ -25,6 +26,7 @@ export function fakeOpenCode2Client({sessions={},overrides={},models=FAKE_OPENCO
     command:{list:call("command.list",{data:[]})},skill:{list:call("skill.list",{data:[]})},agent:{list:call("agent.list",{data:[]})},
     mcp:{add:call("mcp.add",undefined)},
     session:{
+      list:call("session.list",({parentID}={})=>({data:Object.values(known).filter(session=>parentID===undefined||(parentID===null?!session.parentID:String(session.parentID||"")===String(parentID))),cursor:{}})),
       create:call("session.create",known.ses_main),
       get:call("session.get",({sessionID})=>{if(known[sessionID])return known[sessionID];throw Object.assign(new Error(`Session not found: ${sessionID}`),{name:"SessionNotFoundError"})}),
       update:call("session.update",undefined),switchModel:call("session.switchModel",undefined),switchAgent:call("session.switchAgent",undefined),
