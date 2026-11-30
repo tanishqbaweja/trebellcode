@@ -626,8 +626,8 @@ test("a pull request template is the first of the six template files that has te
     fileRecord("docs/pull_request_template.md",blobId(5)),
   ],{[blobId(2)]:" \n\t\n",[blobId(3)]:"## Mixed case",[blobId(4)]:"\n## Root template\n\n- [ ] Tested\n\n",[blobId(5)]:"## Docs template"});
   assert.equal(await repo.template(),"## Root template\n\n- [ ] Tested");
-  // The first cannot be read and the second holds only white space; a name in other letters is no template, and the docs file
-  // after the one found is never read.
+  // The first cannot be read and the second holds only white space; a name in other letters comes after the names GitHub's
+  // documentation spells, and the docs file after the one found is never read.
   assert.deepEqual(repo.reads(),[blobId(1),blobId(2),blobId(4)]);
   assert.equal(repo.calls.filter(call=>call.args[0]==="cat-file").every(call=>call.cwd==="/srv/app"&&call.args[1]==="blob"),true);
 });
@@ -785,6 +785,60 @@ test("git's pull request template listing is read up to 128 KiB and each templat
     await writeFile(join(root,"docs","pull_request_template.md"),"## Docs template\n");
     await git(root,["add","."]);await git(root,["commit","-m","Add two templates"]);
     assert.equal(await sourceControlPullRequestTemplate(root),"## Docs template");
+  }finally{
+    await rm(root,{recursive:true,force:true,maxRetries:30,retryDelay:100});
+  }
+});
+
+// GitHub takes a template's name in any letters, and as a .txt file. When none of the names its documentation spells has text, the
+// root, .github and docs are listed one level down, and each home's files named otherwise come first (Markdown before text), then
+// each home's folders named otherwise.
+test("a pull request template named in other letters or as .txt is a template, after the names GitHub's documentation spells",async()=>{
+  const repo=templateRepository([
+    fileRecord(".github/pull_request_template.md",blobId(1)),
+    fileRecord(".github/Pull_Request_Template.TXT",blobId(2)),
+    fileRecord(".github/Pull_Request_Template.md",blobId(3)),
+    fileRecord("docs/Pull_Request_Template.md",blobId(4)),
+  ],{[blobId(1)]:" \n",[blobId(2)]:"Plain text template",[blobId(3)]:"## Mixed case\n",[blobId(4)]:"## Docs"});
+  assert.equal(await repo.template(),"## Mixed case");
+  assert.deepEqual(repo.reads(),[blobId(1),blobId(3)]);
+  const listings=repo.calls.filter(call=>call.args[0]==="ls-tree");
+  assert.equal(listings.length,2);
+  assert.deepEqual(listings[1].args,["ls-tree","--full-tree","-z","HEAD","--",".",".github/","docs/"]);
+  const asText=templateRepository([fileRecord("pull_request_template.txt",blobId(5)),fileRecord("docs/PULL_REQUEST_TEMPLATE.TXT",blobId(6))],{[blobId(5)]:"Root text template\n",[blobId(6)]:"Docs text template"});
+  assert.equal(await asText.template(),"Root text template");
+  // A folder named in other letters is listed for its Markdown files, after every home's single files.
+  const folder=templateRepository([
+    `040000 tree ${blobId(7)}\t.github/pull_request_template`,fileRecord(".github/pull_request_template/feature.md",blobId(8)),
+    fileRecord("docs/pull_request_template.txt",blobId(9)),
+  ],{[blobId(8)]:"## Lowercase folder",[blobId(9)]:" "});
+  assert.equal(await folder.template(),"## Lowercase folder");
+  assert.deepEqual(folder.reads(),[blobId(9),blobId(8)]);
+  assert.deepEqual(folder.calls.filter(call=>call.args[0]==="ls-tree").at(-1).args,["ls-tree","--full-tree","-z","-r","HEAD","--",".github/pull_request_template"]);
+  // A folder of several templates still ends the search with none, and nothing spelled otherwise is listed then.
+  const several=templateRepository([fileRecord(".github/PULL_REQUEST_TEMPLATE/bug.md",blobId(10)),fileRecord(".github/PULL_REQUEST_TEMPLATE/feature.md",blobId(11)),fileRecord("Pull_Request_Template.md",blobId(12))],
+    {[blobId(10)]:"## Bug",[blobId(11)]:"## Feature",[blobId(12)]:"## Never"});
+  assert.equal(await several.template(),null);
+  assert.equal(several.calls.filter(call=>call.args[0]==="ls-tree").length,1);
+});
+
+test("a GitHub repository's template named in other letters, as .txt or in a lowercase folder is read from what it committed",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-pr-template-spelling-"));
+  try{
+    await git(root,["init"]);await git(root,["config","user.email","trebell@example.test"]);await git(root,["config","user.name","Trebell Test"]);
+    await git(root,["remote","add","origin","https://github.com/acme/widget.git"]);
+    await writeFile(join(root,"README.md"),"widget\n");await git(root,["add","README.md"]);await git(root,["commit","-m","Start"]);
+    assert.equal(await sourceControlPullRequestTemplate(root),null);
+    await mkdir(join(root,"docs"),{recursive:true});await writeFile(join(root,"docs","Pull_Request_Template.txt"),"Docs text template\n");
+    await git(root,["add","docs"]);await git(root,["commit","-m","Add a text template"]);
+    assert.equal(await sourceControlPullRequestTemplate(root),"Docs text template");
+    await mkdir(join(root,".github","pull_request_template"),{recursive:true});await writeFile(join(root,".github","Pull_Request_Template.MD"),"## Mixed case\n");
+    await git(root,["add",".github"]);await git(root,["commit","-m","Add a mixed-case template"]);
+    assert.equal(await sourceControlPullRequestTemplate(root),"## Mixed case");
+    await git(root,["rm","-q","--cached","-r","docs",".github"]);
+    await writeFile(join(root,".github","pull_request_template","change.md"),"## Lowercase folder\n");
+    await git(root,["add",".github/pull_request_template/change.md"]);await git(root,["commit","-m","Keep only a lowercase template folder"]);
+    assert.equal(await sourceControlPullRequestTemplate(root),"## Lowercase folder");
   }finally{
     await rm(root,{recursive:true,force:true,maxRetries:30,retryDelay:100});
   }

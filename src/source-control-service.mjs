@@ -183,9 +183,9 @@ export async function sourceControlReviewRangeContext(cwd,{base=null}={}){
 
 // Pull request templates. A GitHub repository can commit the description its pull requests start from: one file in its .github
 // folder, its root or its docs folder, or else the one Markdown file of a PULL_REQUEST_TEMPLATE folder in one of those (a folder
-// that holds several asks the person to pick one, so none of them is the start). Review text follows it (gui-server's writing
-// context). Only literals and functions at the top level: the Native runner bundles this module but never asks for a template,
-// and esbuild leaves all of this out of its bundle.
+// that holds several asks the person to pick one, so none of them is the start), named in any letters, a file as .md or .txt.
+// Review text follows it (gui-server's writing context). Only literals and functions at the top level: the Native runner bundles
+// this module but never asks for a template, and esbuild leaves all of this out of its bundle.
 const TEMPLATE_HOMES=[".github","","docs"];
 const TEMPLATE_FILE_NAMES=["pull_request_template.md","PULL_REQUEST_TEMPLATE.md"];
 const TEMPLATE_KEEP_CHARS=8000;
@@ -223,18 +223,11 @@ function templateStart(content){
   return text.slice(0,TEMPLATE_KEEP_CHARS)+"\n\n[truncated]";
 }
 
-// The template a GitHub repository commits in `treeish` (HEAD by default), or null. Files are read one at a time, best place first,
-// through the selected environment's executor: a place gives its template when exactly one of its files has text, and a second one
-// with text in a folder ends the search with none. A file git cannot give in 64 KiB, or one with only white space, has no text.
-export async function sourceControlPullRequestTemplate(cwd,{treeish="HEAD"}={}){
-  const ctx=await sourceContext(cwd).catch(()=>null);
-  if(ctx?.provider!=="github")return null;
-  // A tree name that starts with "-" would reach git as an option.
-  const tree=String(treeish||"HEAD");if(tree.startsWith("-"))return null;
-  const root=ctx.info.root,places=templatePlaces();
-  const listing=await run("git",["ls-tree","--full-tree","-z","-r",tree,"--",...places.map(place=>place.path)],{cwd:root,allowFailure:true,maxBuffer:131072});
-  if(!listing.ok)return null;
-  const files=regularFilesListed(listing.stdout);
+// The template that places offer, from the files a listing gave (name to object id), best place first: its text, null when a folder
+// of several templates ends the search with none, or undefined when no place has one. Files are read one at a time through the
+// selected environment's executor: a place gives its template when exactly one of its files has text. A file git cannot give in
+// 64 KiB, or one with only white space, has no text.
+async function templateOffered(root,places,files){
   for(const place of places){
     let template=null;
     for(const id of templatesOffered(place,files)){
@@ -246,7 +239,47 @@ export async function sourceControlPullRequestTemplate(cwd,{treeish="HEAD"}={}){
     }
     if(template)return template;
   }
-  return null;
+  return undefined;
+}
+
+// GitHub takes a template's name in any letters, and as a .txt file too. The places above are its documentation's spellings; the
+// other spellings are found in one listing of the homes one level down (the root, .github and docs): in each home its files named
+// so in other letters or as .txt, Markdown first, then its folders named so in other letters, each home's after the one before it.
+const TEMPLATE_SPELLED_FILE=/^pull_request_template\.(?:md|txt)$/i,TEMPLATE_SPELLED_FOLDER=/^pull_request_template$/i;
+function otherlySpelledPlaces(listing){
+  const files=regularFilesListed(listing),folders=String(listing||"").split("\0").map(record=>/^040000 tree [\dA-Fa-f]{40}(?:[\dA-Fa-f]{24})?\t([\s\S]+)$/.exec(record)?.[1]).filter(Boolean);
+  const named=(paths,home,spelled,documented)=>paths.filter(path=>{
+    const cut=path.lastIndexOf("/"),name=path.slice(cut+1);
+    return path.slice(0,Math.max(cut,0))===home&&spelled.test(name)&&!documented.includes(name);
+  });
+  const singleFiles=TEMPLATE_HOMES.flatMap(home=>named([...files.keys()],home,TEMPLATE_SPELLED_FILE,TEMPLATE_FILE_NAMES).sort((a,b)=>/\.txt$/i.test(a)-/\.txt$/i.test(b)));
+  const templateFolders=TEMPLATE_HOMES.flatMap(home=>named(folders,home,TEMPLATE_SPELLED_FOLDER,["PULL_REQUEST_TEMPLATE"]));
+  return {files,places:[...singleFiles.map(path=>({path,folder:false})),...templateFolders.map(path=>({path,folder:true}))]};
+}
+async function otherlySpelledTemplate(root,tree){
+  const listing=await run("git",["ls-tree","--full-tree","-z",tree,"--",".",...TEMPLATE_HOMES.filter(Boolean).map(home=>home+"/")],{cwd:root,allowFailure:true,maxBuffer:131072});
+  if(!listing.ok)return null;
+  const {files,places}=otherlySpelledPlaces(listing.stdout),folders=places.filter(place=>place.folder);
+  if(folders.length){
+    const inside=await run("git",["ls-tree","--full-tree","-z","-r",tree,"--",...folders.map(place=>place.path)],{cwd:root,allowFailure:true,maxBuffer:131072});
+    if(inside.ok)for(const [path,id] of regularFilesListed(inside.stdout))files.set(path,id);
+  }
+  return await templateOffered(root,places,files)??null;
+}
+
+// The template a GitHub repository commits in `treeish` (HEAD by default), or null: the places spelled as GitHub's documentation
+// spells them first, then, when none of them has text, the places spelled otherwise. A second template with text in a folder ends
+// the search with none.
+export async function sourceControlPullRequestTemplate(cwd,{treeish="HEAD"}={}){
+  const ctx=await sourceContext(cwd).catch(()=>null);
+  if(ctx?.provider!=="github")return null;
+  // A tree name that starts with "-" would reach git as an option.
+  const tree=String(treeish||"HEAD");if(tree.startsWith("-"))return null;
+  const root=ctx.info.root,places=templatePlaces();
+  const listing=await run("git",["ls-tree","--full-tree","-z","-r",tree,"--",...places.map(place=>place.path)],{cwd:root,allowFailure:true,maxBuffer:131072});
+  if(!listing.ok)return null;
+  const template=await templateOffered(root,places,regularFilesListed(listing.stdout));
+  return template===undefined?otherlySpelledTemplate(root,tree):template;
 }
 
 // A Git action git refuses fails with git's reason, without the hints it adds for a terminal (refusal), as the local ones do.
