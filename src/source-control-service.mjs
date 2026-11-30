@@ -761,10 +761,14 @@ async function githubStackForPull(ctx,number,{pull=null}={}){
     layers,selectedNumber:Number(number),
   };
 }
+// A pull request's files with their patches, 30 to a page, GitHub's own page size: on its larger pages (up to 100) GitHub can leave
+// some files of a large pull request without their patch and count them as 0 lines added and 0 removed. GitHub lists 3,000 files at
+// most, 100 pages of 30.
+const GITHUB_FILES_PAGE=30,GITHUB_FILES_PAGES=100;
 async function githubPullRequestFiles(ctx,number){
   const files=[];
-  for(let page=1;page<=50;page++){
-    const result=await githubApi(ctx,"repos/"+ctx.repository+"/pulls/"+Number(number)+"/files?per_page=100&page="+page,{allowFailure:true});
+  for(let page=1;page<=GITHUB_FILES_PAGES;page++){
+    const result=await githubApi(ctx,"repos/"+ctx.repository+"/pulls/"+Number(number)+"/files?per_page="+GITHUB_FILES_PAGE+"&page="+page,{allowFailure:true});
     if(!result.ok||!Array.isArray(result.data))return null;
     for(const file of result.data){
       files.push({
@@ -773,7 +777,7 @@ async function githubPullRequestFiles(ctx,number){
         changes:Number(file?.changes||0),sha:file?.sha||null,blobUrl:file?.blob_url||null,rawUrl:file?.raw_url||null,
       });
     }
-    if(result.data.length<100)break;
+    if(result.data.length<GITHUB_FILES_PAGE)break;
   }
   return files;
 }

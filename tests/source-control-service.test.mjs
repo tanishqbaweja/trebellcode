@@ -1069,7 +1069,7 @@ test("GitHub PR editing, comment editing and waiting workflow approval use real 
           {id:102,name:"Done",status:"completed",conclusion:"success"},
         ]}),stderr:""};
       }
-      if(command==="gh"&&args[0]==="api"&&args.includes("repos/acme/widget/pulls/7/files?per_page=100&page=1")){
+      if(command==="gh"&&args[0]==="api"&&args.includes("repos/acme/widget/pulls/7/files?per_page=30&page=1")){
         return {ok:true,code:0,stdout:JSON.stringify([{filename:"src/payments.js",previous_filename:null,status:"modified",patch:"@@ -1 +1 @@\n-old\n+new",additions:1,deletions:1,changes:2,sha:"blob123",blob_url:"https://github.com/acme/widget/blob/blob123/src/payments.js",raw_url:"https://github.com/acme/widget/raw/blob123/src/payments.js"}]),stderr:""};
       }
       if(command==="gh"&&args[0]==="api"&&args.includes("repos/acme/widget/pulls/7"))return {ok:true,code:0,stdout:JSON.stringify({number:7,state:"open",head:{ref:"feature",sha:"head123"},base:{ref:"main",sha:"base123"}}),stderr:""};
@@ -1170,6 +1170,22 @@ test("a GitHub pull request's conversation leaves out the comments hidden on Git
   ]});
   const {item}=await detail();
   assert.deepEqual(item.comments.map(comment=>[comment.body,comment.canEdit]),[["Looks good",false],["Ready for another look",true]]);
+});
+
+// GitHub can leave some files of a large pull request without their patch on a page of 100, counting them as 0 lines added and 0
+// removed; at 30 to a page, its own page size, every file keeps its patch. Here a page of 100 answers so, and pages of 30 answer whole.
+test("a GitHub pull request's files are read 30 to a page, so each keeps its patch and its line counts",async()=>{
+  const file=index=>({filename:`src/file-${index}.js`,status:"modified",patch:`@@ -1 +1,2 @@\n-old ${index}\n+new ${index}\n+more ${index}`,additions:2,deletions:1,changes:3});
+  const all=Array.from({length:31},(_,index)=>file(index+1)),withoutPatch=entry=>({...entry,patch:undefined,additions:0,deletions:0,changes:0});
+  const {asked,detail}=githubPullRequest(githubView,{
+    "repos/acme/widget/pulls/7/files?per_page=100&page=1":all.map((entry,index)=>index%3?entry:withoutPatch(entry)),
+    "repos/acme/widget/pulls/7/files?per_page=30&page=1":all.slice(0,30),
+    "repos/acme/widget/pulls/7/files?per_page=30&page=2":all.slice(30),
+  });
+  const {item}=await detail();
+  assert.equal(item.files.length,31);
+  assert.deepEqual(item.files.filter(entry=>!entry.patch||entry.additions!==2||entry.deletions!==1).map(entry=>entry.path),[]);
+  assert.deepEqual(asked.filter(path=>path.includes("/files?")),["repos/acme/widget/pulls/7/files?per_page=30&page=1","repos/acme/widget/pulls/7/files?per_page=30&page=2"]);
 });
 
 test("GitHub revert PR uses an isolated worktree and cleans it after opening the revert PR",async()=>{
