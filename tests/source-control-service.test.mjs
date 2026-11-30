@@ -1453,6 +1453,47 @@ test("GitHub stack rebase cascades in a temporary worktree with force-with-lease
   assert.equal(calls.some(call=>call.command==="git"&&call.args[0]==="worktree"&&call.args[1]==="remove"),true);
 });
 
+// A squash merge puts the lowest layer's changes on the base branch as one new commit and deletes its branch, and GitHub then bases the
+// next layer on the base branch as it is: its own commits are the ones after the merged layer's last head, not after that base. Here
+// git and the repositories are real (origin is a bare repository in the test's folder); only gh answers from the test.
+test("a stack rebase after the lowest layer was squash-merged replays only the next layer's own commits",{timeout:300_000},async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-stack-squash-")),origin=join(root,"origin.git"),repo=join(root,"repo");
+  const head=async()=>(await git(repo,["rev-parse","HEAD"])).stdout.trim();
+  const commitFile=async(name,text,message)=>{await writeFile(join(repo,name),text);await git(repo,["add",name]);await git(repo,["commit","-m",message])};
+  try{
+    await git(root,["init","--bare","--initial-branch=main",origin]);
+    await mkdir(repo);await git(repo,["init","-b","main"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    await commitFile("app.txt","one\ntwo\nthree\n","Base");const base=await head();
+    await git(repo,["remote","add","origin",origin]);await git(repo,["push","-u","origin","main"]);
+    // Layer one changes a line twice; layer two, on top of it, adds a file of its own.
+    await git(repo,["switch","-c","layer-one"]);await commitFile("app.txt","one\nTWO draft\nthree\n","Draft two");await commitFile("app.txt","one\nTWO\nthree\n","Settle two");
+    const oneHead=await head();
+    await git(repo,["switch","-c","layer-two"]);await commitFile("notes.txt","notes\n","Add notes");const twoHead=await head();
+    await git(repo,["push","origin","layer-one","layer-two"]);
+    // Layer one is squash-merged: main gets one commit with its whole change, and its branch goes.
+    await git(repo,["switch","main"]);await git(repo,["merge","--squash","layer-one"]);await git(repo,["commit","-m","Layer one (#1)"]);const squash=await head();
+    await git(repo,["push","origin","main",":layer-one"]);
+    const answers={"/pulls/2":{number:2,state:"open",head:{ref:"layer-two",sha:twoHead},base:{ref:"main",sha:squash},stack:{number:42,size:2,position:2,base:{ref:"main",sha:squash}}},
+      "/stacks/42":{id:900,number:42,open:true,base:{ref:"main"},pull_requests:[
+        {number:1,title:"Layer one",state:"closed",merged_at:"2026-11-30T10:00:00Z",head:{ref:"layer-one",sha:oneHead},base:{ref:"main",sha:base}},
+        {number:2,title:"Layer two",state:"open",head:{ref:"layer-two",sha:twoHead},base:{ref:"main",sha:squash}},
+      ]}};
+    const local=createNativeSourceControlExecutor(),executor={...local,run:async(command,args,options)=>{
+      if(command!=="gh")return local.run(command,args,options);
+      const answer=Object.entries(answers).find(([path])=>args.some(arg=>String(arg).endsWith(path)));
+      return answer?{ok:true,code:0,stdout:JSON.stringify(answer[1]),stderr:""}:{ok:false,code:1,stdout:"",stderr:"gh: Not Found (HTTP 404)"};
+    }};
+    const result=await withSourceControlExecutor(executor,()=>rebasePullRequestStack(repo,2,{provider:"github"}));
+    assert.deepEqual(result.updated.map(layer=>[layer.number,layer.oldHead]),[[2,twoHead]]);
+    const pushed=(await git(origin,["rev-parse","refs/heads/layer-two"])).stdout.trim();
+    assert.equal(pushed,result.updated[0].newHead);
+    assert.deepEqual((await git(origin,["log","--format=%s",`${squash}..${pushed}`])).stdout.trim().split("\n"),["Add notes"]);
+    assert.equal((await git(origin,["rev-parse",pushed+"^"])).stdout.trim(),squash);
+    assert.equal((await git(origin,["show",pushed+":app.txt"])).stdout,"one\nTWO\nthree\n");
+    assert.deepEqual(readdirSync(root).filter(name=>name.includes(".trebell-stack-rebase-")),[],"the stack's worktree is gone");
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:30,retryDelay:100})}
+});
+
 // git for Windows went into a junction in a worktree it removed and emptied the folder the junction points to. Source control's removes
 // whose git runs on this machine (no executor, or a local one: a delegation in a named local environment removes its worktree so) keep
 // it, and keep git's refusals. Everything here is in a folder the test makes under the OS temp folder, the junctions' targets too.

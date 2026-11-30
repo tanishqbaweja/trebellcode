@@ -1252,10 +1252,11 @@ export async function mergePullRequest(cwd,number,{provider=null,method="squash"
 }
 
 // A GitHub stack is rebased from the bottom up in a worktree of its own beside the repository, so the person's checkout is not
-// touched. Each open pull request's own commits (those after the base GitHub has for it) are replayed onto the new head of the
-// layer below it, the lowest onto the stack's base branch as the remote has it now, and pushed with a lease on the head GitHub
-// reported, so a branch someone pushed to meanwhile is not overwritten. The first layer that conflicts, or whose push is refused,
-// ends the run: the layers below it stay rebased and pushed, and the error lists them (updated), as the answer does.
+// touched. Each open pull request's own commits (those after the base GitHub has for it, or after the last head of a merged layer
+// right below it: startAboveMergedLayers) are replayed onto the new head of the layer below it, the lowest onto the stack's base
+// branch as the remote has it now, and pushed with a lease on the head GitHub reported, so a branch someone pushed to meanwhile is not
+// overwritten. The first layer that conflicts, or whose push is refused, ends the run: the layers below it stay rebased and pushed,
+// and the error lists them (updated), as the answer does.
 
 // git for a stack's rebase: a refusal comes back as an answer to read, with the bounds the step needs (a fetch, a rebase, a push or
 // a worktree add may take minutes; a checkout or a lookup does not).
@@ -1263,15 +1264,27 @@ const STACK_LONG={timeout:180000,maxBuffer:6*1024*1024},STACK_SHORT={maxBuffer:1
 const stackGit=(cwd,args,bounds=STACK_SHORT)=>run("git",args,{cwd,allowFailure:true,...bounds});
 const trimmed=value=>String(value??"").trim();
 
-// The open layers, bottom to top, with what each one's rebase needs, all checked before anything is fetched or pushed.
+// The open layers, bottom to top, with what each one's rebase needs, all checked before anything is fetched or pushed. A layer right
+// above a merged one keeps that layer's last head (mergedBelow).
 function stackLayersToRebase(stack){
-  const open=(stack.layers||[]).filter(layer=>layer.state==="OPEN");
-  return open.map(layer=>{
-    const plan={number:layer.number,branch:trimmed(layer.headRefName),oldHead:trimmed(layer.headSha),oldBase:trimmed(layer.baseSha)};
+  const layers=stack.layers||[];
+  return layers.flatMap((layer,index)=>{
+    if(layer.state!=="OPEN")return [];
+    const below=layers[index-1],plan={number:layer.number,branch:trimmed(layer.headRefName),oldHead:trimmed(layer.headSha),oldBase:trimmed(layer.baseSha),mergedBelow:below?.state==="MERGED"?trimmed(below.headSha):""};
     const missing=[plan.branch?"":"its branch",plan.oldHead?"":"its head commit",plan.oldBase?"":"the commit it starts from"].filter(Boolean);
     if(missing.length)throw new Error(`GitHub did not give ${missing.join(" or ")} for #${layer.number}, so no layer of the stack was rebased.`);
-    return plan;
+    return [plan];
   });
+}
+// A squash merge puts a merged layer's changes on the base branch as one new commit, and once GitHub bases the layer above it on the
+// base branch, the commit GitHub gives that layer to start from does not hold the merged layer's own commits: replayed from there,
+// they conflict with the squash commit (a rebase merge's new commits, likewise). So a layer right above a merged one starts from the
+// merged layer's last head when that head is in its history (git merge-base --is-ancestor), and only its own commits are replayed.
+async function startAboveMergedLayers(root,layers){
+  for(const layer of layers){
+    if(!layer.mergedBelow||layer.mergedBelow===layer.oldBase)continue;
+    if((await stackGit(root,["merge-base","--is-ancestor",layer.mergedBelow,layer.oldHead])).ok)layer.oldBase=layer.mergedBelow;
+  }
 }
 function stackHalt(layer,what,why,updated){
   const error=new Error(`#${layer.number} ${what}, so it and the layers above it were not changed: ${why}`);
@@ -1316,6 +1329,7 @@ export async function rebasePullRequestStack(cwd,number,{provider=null}={}){
   if(!base)throw new Error("GitHub did not say which branch the stack is based on.");
   const root=ctx.info.root,remote=ctx.remoteName||"origin";
   const baseTip=await fetchStackBase(root,remote,base,layers);
+  await startAboveMergedLayers(root,layers);
   const tree=`${root}.trebell-stack-rebase-${stack.number}-${Date.now().toString(36)}`;
   const added=await inWorktreeTurn(root,()=>stackGit(root,["worktree","add","--detach",tree,baseTip],STACK_LONG));
   if(!added.ok)throw new Error(refusal(added,"The stack's worktree could not be added"));
