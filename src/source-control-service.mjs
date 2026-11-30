@@ -868,12 +868,23 @@ export async function editPullRequest(cwd,number,{provider=null,title=null,body=
   return {ok:true,provider:ctx.provider};
 }
 
+// gh gives a pull request's comments by their GraphQL node ids ("IC_kwDO…"), which the REST API's comment path does not take: it
+// takes the comment's number. So a comment is edited the way its id is written, a number through REST and any other id through
+// GraphQL's updateIssueComment, the new text on standard input either way.
+const GITHUB_EDIT_COMMENT="mutation($id: ID!, $body: String!) { updateIssueComment(input: {id: $id, body: $body}) { issueComment { id } } }";
+async function editGitHubComment(ctx,id,text){
+  const asJson=["--input","-","--header","Content-Type: application/json"],options={cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024};
+  const result=/^\d+$/.test(id)
+    ?await runStdin("gh",["api","--method","PATCH",`repos/${ctx.repository}/issues/comments/${id}`,...asJson],JSON.stringify({body:text}),options)
+    :await runStdin("gh",["api","graphql","--method","POST",...asJson],JSON.stringify({query:GITHUB_EDIT_COMMENT,variables:{id,body:text}}),options);
+  // GraphQL answers an edit it refuses with errors beside the data.
+  const refused=result.ok?(parseJson(result.stdout,null)?.errors||[]).map(error=>String(error?.message||"").trim()).filter(Boolean):[];
+  if(!result.ok||refused.length)throw new Error(refused.join("\n")||(result.stderr||result.stdout||"Could not edit GitHub comment").trim());
+}
+
 export async function editPullRequestComment(cwd,number,commentId,body,{provider=null}={}){
   const ctx=await sourceContext(cwd,provider);const text=String(body||"");const id=String(commentId||"").trim();if(!id)throw new Error("Comment id is required");
-  if(ctx.provider==="github"){
-    const path=`repos/${ctx.repository}/issues/comments/${id}`;const result=await runStdin("gh",["api","--method","PATCH",path,"--input","-","--header","Content-Type: application/json"],JSON.stringify({body:text}),{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
-    if(!result.ok)throw new Error((result.stderr||result.stdout||"Could not edit GitHub comment").trim());return {ok:true,provider:ctx.provider};
-  }
+  if(ctx.provider==="github"){await editGitHubComment(ctx,id,text);return {ok:true,provider:ctx.provider}}
   if(ctx.provider==="gitlab"){await gitlabRequest(ctx.info.root,`projects/${encodeURIComponent(ctx.repository)}/merge_requests/${Number(number)}/notes/${encodeURIComponent(id)}`,{method:"PUT",json:{body:text}});return {ok:true,provider:ctx.provider}}
   if(ctx.provider==="forgejo"){await (await openForgejo(ctx)).repo("issues/comments/"+encodeURIComponent(id),{method:"PATCH",body:{body:text}});return {ok:true,provider:ctx.provider}}
   if(ctx.provider==="bitbucket"){await bitbucketRequest(`repositories/${ctx.repository}/pullrequests/${Number(number)}/comments/${encodeURIComponent(id)}`,{method:"PUT",json:{content:{raw:text}}});return {ok:true,provider:ctx.provider}}

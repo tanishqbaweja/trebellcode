@@ -1112,6 +1112,35 @@ test("GitHub PR editing, comment editing and waiting workflow approval use real 
   assert.equal(calls.some(call=>call.args.includes("repos/acme/widget/actions/runs/101/approve")),true);
 });
 
+// gh pr view gives each comment its GraphQL node id, which GitHub's REST comment path does not take (it answers 404): an own comment
+// opened from the pull request page is edited through GraphQL by that id, and a comment number still goes through REST.
+test("a GitHub comment is edited by the id gh gives it: a node id through GraphQL, a number through REST",async()=>{
+  const sent=[];
+  const executor=sourceFixtureExecutor("https://github.com/acme/widget.git",{
+    extraStdin:async(command,args,input)=>{
+      sent.push({command,args:[...args],input});
+      if(command==="gh"&&args[1]==="graphql"){
+        const {variables}=JSON.parse(input);
+        if(variables.body==="Not mine")return {ok:true,code:0,stdout:JSON.stringify({data:{updateIssueComment:null},errors:[{type:"FORBIDDEN",message:"Resource not accessible by integration"}]}),stderr:""};
+        return {ok:true,code:0,stdout:JSON.stringify({data:{updateIssueComment:{issueComment:{id:variables.id}}}}),stderr:""};
+      }
+      if(command==="gh"&&args.some(arg=>/^repos\/acme\/widget\/issues\/comments\/\d+$/.test(arg)))return {ok:true,code:0,stdout:"{}",stderr:""};
+      return {ok:false,code:1,stdout:"",stderr:"gh: Not Found (HTTP 404)"};
+    },
+  });
+  const edit=(id,body)=>withSourceControlExecutor(executor,()=>editPullRequestComment("/srv/app",7,id,body,{provider:"github"}));
+  assert.deepEqual(await edit("IC_kwDOAbc123","Edited\n\n- second line"),{ok:true,provider:"github"});
+  assert.deepEqual(sent[0].args,["api","graphql","--method","POST","--input","-","--header","Content-Type: application/json"]);
+  const request=JSON.parse(sent[0].input);
+  assert.match(request.query,/updateIssueComment\(input: \{id: \$id, body: \$body\}\)/);
+  assert.deepEqual(request.variables,{id:"IC_kwDOAbc123",body:"Edited\n\n- second line"});
+  assert.deepEqual(await edit("1234567","By number"),{ok:true,provider:"github"});
+  assert.equal(sent[1].args.includes("repos/acme/widget/issues/comments/1234567"),true);
+  assert.deepEqual(JSON.parse(sent[1].input),{body:"By number"});
+  // GraphQL turns an edit down with errors beside the data, though gh itself may end well: the edit fails with GitHub's words.
+  await assert.rejects(()=>edit("IC_kwDOOther9","Not mine"),{message:"Resource not accessible by integration"});
+});
+
 test("GitHub revert PR uses an isolated worktree and cleans it after opening the revert PR",async()=>{
   const calls=[];
   const executor={
