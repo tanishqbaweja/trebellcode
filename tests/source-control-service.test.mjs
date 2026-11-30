@@ -429,6 +429,61 @@ test("without fj, Forgejo calls go through tea api with the login for the remote
   assert.deepEqual(JSON.parse(calls[1].input),{base:"main",head:"main",title:"Add",body:"Body"});
 });
 
+// A repository can allow only fast-forward merges, and asking for any other merge then fails: the merge asks for fast-forward-only.
+test("a Forgejo merge asks for the method chosen when the repository allows it, else fast-forward-only when it allows that",async()=>{
+  let settings={allow_merge_commits:false,allow_rebase:false,allow_rebase_explicit:false,allow_squash_merge:false,allow_fast_forward_only_merge:true,default_merge_style:"fast-forward-only"};
+  const logins=[{name:"forge",url:"https://forge.example",ssh_host:"forge.example",user:"ada",default:"true"}];
+  const {executor,calls}=teaFixture("https://forge.example/acme/widget.git",logins,args=>{
+    if(args.at(-1)==="/repos/acme/widget")return settings?teaAnswer("200 OK",settings):teaAnswer("404 Not Found",{message:"not found"});
+    return teaAnswer("200 OK","");
+  });
+  const asked=async method=>{
+    await withSourceControlExecutor(executor,()=>mergePullRequest("/srv/app",5,{provider:"forgejo",method}));
+    assert.equal(calls.at(-1).args.at(-1),"/repos/acme/widget/pulls/5/merge");
+    return JSON.parse(calls.at(-1).input).Do;
+  };
+  assert.equal(await asked("squash"),"fast-forward-only");
+  settings={...settings,allow_squash_merge:true};
+  assert.deepEqual([await asked("squash"),await asked("merge"),await asked("rebase")],["squash","fast-forward-only","fast-forward-only"]);
+  // A server that names none of these settings, or whose settings cannot be read, is asked for the method chosen.
+  settings={};assert.equal(await asked("rebase"),"rebase");
+  settings=null;assert.equal(await asked("squash"),"squash");
+});
+
+test("a dismissed Forgejo review reads as dismissed, not as the approval or the request for changes it was",async()=>{
+  const logins=[{name:"forge",url:"https://forge.example",ssh_host:"forge.example",user:"ada",default:"true"}];
+  const {executor}=teaFixture("https://forge.example/acme/widget.git",logins,args=>{
+    const route=args.at(-1);
+    if(route==="/repos/acme/widget/pulls/5")return teaAnswer("200 OK",{number:5,title:"Fix",state:"open",head:{ref:"fix",sha:"abc"},base:{ref:"main"},user:{login:"ada"}});
+    if(route==="/repos/acme/widget/pulls/5/reviews")return teaAnswer("200 OK",[
+      {id:1,user:{login:"bo"},state:"APPROVED",body:"Fine then",dismissed:true},
+      {id:2,user:{login:"cy"},state:"REQUEST_CHANGES",body:"Needs a test",dismissed:true},
+      {id:3,user:{login:"di"},state:"APPROVED",body:"",dismissed:false,stale:true},
+    ]);
+    return teaAnswer("200 OK",[]);
+  });
+  const {item}=await withSourceControlExecutor(executor,()=>pullRequestDetail("/srv/app",5,{provider:"forgejo"}));
+  assert.deepEqual(item.reviews.map(review=>[review.author.login,review.state,review.body]),[["bo","DISMISSED","Fine then"],["cy","DISMISSED","Needs a test"],["di","APPROVED",""]]);
+});
+
+// Two tea logins can serve one host: one for a server at its root and one for a server mounted below it. A remote under the mount is
+// that server's, whatever order tea lists the logins in.
+test("tea's login for a remote is the one mounted deepest along the remote's path, among those serving its host",()=>{
+  const logins=[
+    {name:"root",url:"https://code.example",ssh_host:"code.example",user:"ada",default:"true"},
+    {name:"mounted",url:"https://code.example/forgejo/",ssh_host:"code.example",user:"ada",default:"false"},
+  ];
+  const mountedRemote=parseRemoteUrl("https://code.example/forgejo/acme/widget.git");
+  assert.equal(teaLoginFor(logins,mountedRemote)?.name,"mounted");
+  assert.equal(teaLoginFor([...logins].reverse(),mountedRemote)?.name,"mounted");
+  assert.equal(teaRepositoryFor(teaLoginFor(logins,mountedRemote),mountedRemote.path),"acme/widget");
+  assert.equal(teaLoginFor(logins,parseRemoteUrl("https://code.example/acme/widget.git"))?.name,"root");
+  assert.equal(teaLoginFor(logins,parseRemoteUrl("https://code.example/forgejo-two/acme/widget.git"))?.name,"root");
+  // An SSH remote's path does not name the mount: the first login serving its host is taken.
+  assert.equal(teaLoginFor(logins,parseRemoteUrl("git@code.example:acme/widget.git"))?.name,"root");
+  assert.equal(teaLoginFor([logins[1]],parseRemoteUrl("git@code.example:acme/widget.git"))?.name,"mounted");
+});
+
 test("a tea api answer of 400 or more, or with no status, is an error even though tea exits 0",async()=>{
   const logins=[{name:"forge",url:"https://forge.example",ssh_host:"forge.example",user:"ada",default:"true"}];
   let answer=teaAnswer("404 Not Found",{message:"The target couldn't be found."});

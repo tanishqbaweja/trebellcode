@@ -547,12 +547,17 @@ async function teaLoginList(cwd,options={}){
 }
 function isDefaultTeaLogin(login){return login?.default===true||String(login?.default).toLowerCase()==="true"}
 
-// The tea login for a remote: the first that serves the remote's host (by its URL's host or its SSH host), else the default
-// login, else the first one.
+// The tea login for a remote. Of the logins that serve the remote's host (by its URL's host or its SSH host), the one whose server
+// is mounted deepest along the remote's path: for https://code.example/forgejo/acme/widget a login for https://code.example/forgejo
+// rather than one for https://code.example, the server at the root of the host. Else the first that serves the host (an SSH remote's
+// path does not name the mount), else the default login, else the first one.
 export function teaLoginFor(logins,remote){
-  const list=Array.isArray(logins)?logins:[],wanted=String(remote?.host||"").toLowerCase();
+  const list=Array.isArray(logins)?logins:[],wanted=String(remote?.host||"").toLowerCase(),along=pathParts(remote?.path);
   const servesRemote=login=>[parseRemoteUrl(login?.url)?.host,String(login?.ssh_host||"").toLowerCase()].includes(wanted);
-  return list.find(servesRemote)||list.find(isDefaultTeaLogin)||list[0]||null;
+  const mountOf=login=>pathParts(parseRemoteUrl(login?.url)?.path),serving=list.filter(servesRemote);
+  const mounted=serving.filter(login=>mountOf(login).every((part,index)=>along[index]===part));
+  const deepest=mounted.reduce((best,login)=>!best||mountOf(login).length>mountOf(best).length?login:best,null);
+  return deepest||serving[0]||list.find(isDefaultTeaLogin)||list[0]||null;
 }
 
 // The owner/repository to name to tea: the remote's path, less the login's own sub-path when the server is not at the root of its
@@ -651,8 +656,9 @@ async function publishOnForgejo(info,target,{privacy,hasCommits,branch}){
   return {ok:true,provider:"forgejo",url:created.html_url||created.web_url||null,pushed:hasCommits,info:await serviceGitInfo(root)};
 }
 
-// How the pull request page lists Forgejo/Gitea's reviews, changed files and comments.
-function forgejoReviewOf({id,user,state,body}){return {id,author:actor(user),state:state||"REVIEWED",body:body||""}}
+// How the pull request page lists Forgejo/Gitea's reviews, changed files and comments. A review someone dismissed keeps its place
+// but no longer counts as the approval or the request for changes it was.
+function forgejoReviewOf({id,user,state,body,dismissed}){return {id,author:actor(user),state:dismissed?"DISMISSED":state||"REVIEWED",body:body||""}}
 function forgejoChangedFileOf({filename,new_path,previous_filename,status,patch,additions,deletions}){
   return {path:filename||new_path||"",oldPath:previous_filename||null,status:status||null,patch:patch||null,additions:Number(additions||0),deletions:Number(deletions||0)};
 }
@@ -669,6 +675,18 @@ async function forgejoPullRequestPage(ctx,number){
 
 // A review's verdict as Forgejo and Gitea name it.
 function forgejoReviewEvent(verdict){return verdict==="APPROVE"?"APPROVED":verdict==="REQUEST_CHANGES"?"REQUEST_CHANGES":"COMMENT"}
+
+// The merge a Forgejo or Gitea merge asks for (its Do): the method chosen, when the repository's settings allow it; else
+// fast-forward-only when they allow that, as a repository that allows only fast-forward merges needs; else the method chosen, for the
+// server to say why not. A server whose repository settings cannot be read, or that names no such setting, is asked for the method
+// chosen.
+const FORGEJO_MERGE_SETTING={merge:"allow_merge_commits",rebase:"allow_rebase",squash:"allow_squash_merge"};
+async function forgejoMergeStyle(forge,method){
+  const chosen=method==="rebase"||method==="squash"?method:"merge";
+  const settings=await forge.call("repos/"+forge.link.slug).catch(()=>null);
+  if(!settings||settings[FORGEJO_MERGE_SETTING[chosen]]!==false)return chosen;
+  return settings.allow_fast_forward_only_merge===true?"fast-forward-only":chosen;
+}
 
 // What a host's command line tool said when it failed: its own words (standard error, else standard output), else a sentence of
 // Trebell's naming what it was asked to do.
@@ -1224,7 +1242,7 @@ export async function mergePullRequest(cwd,number,{provider=null,method="squash"
     const flag=method==="merge"?"--merge":method==="rebase"?"--rebase":"--squash";const args=["pr","merge",String(number),flag];if(auto)args.push("--auto");else args.push("--delete-branch");const r=await run("gh",args,{cwd:ctx.info.root});return {ok:true,provider:ctx.provider,output:(r.stdout||r.stderr).trim()}
   }
   if(ctx.provider==="gitlab"){const args=["mr","merge",String(number),"--auto-merge="+(auto?"true":"false"),"--yes"];if(method==="squash")args.push("--squash");if(method==="rebase")args.push("--rebase");const r=await run("glab",args,{cwd:ctx.info.root});return {ok:true,provider:ctx.provider,output:(r.stdout||r.stderr).trim()}}
-  if(ctx.provider==="forgejo"){await (await openForgejo(ctx)).repo("pulls/"+Number(number)+"/merge",{method:"POST",body:{Do:method==="rebase"||method==="squash"?method:"merge"}});return {ok:true,provider:ctx.provider}}
+  if(ctx.provider==="forgejo"){const forge=await openForgejo(ctx);await forge.repo("pulls/"+Number(number)+"/merge",{method:"POST",body:{Do:await forgejoMergeStyle(forge,method)}});return {ok:true,provider:ctx.provider}}
   if(ctx.provider==="bitbucket"){const strategy=method==="rebase"?"rebase_fast_forward":method==="squash"?"squash":"merge_commit";await bitbucketRequest(`repositories/${ctx.repository}/pullrequests/${Number(number)}/merge`,{method:"POST",json:{merge_strategy:strategy}});return {ok:true,provider:ctx.provider}}
   // Completing takes the pull request in now; auto-complete leaves it to Azure DevOps once its policies pass. Either way the source
   // branch goes afterwards, and a squash is asked for by name.
