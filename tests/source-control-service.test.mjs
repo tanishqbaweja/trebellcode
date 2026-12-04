@@ -120,6 +120,33 @@ test("source-control diagnostics tolerate Git probe without an auth command",asy
   assert.equal(diagnostics.selectedProvider,"github");
 });
 
+// A host's command line tool that is not there at all is told to install itself. One that is there but fails its version check (it
+// hangs, crashes, misses a library or is built for another processor) is named as failing, in its own words, as Git is: sending the
+// person to install a tool they have would send them the wrong way.
+test("source control diagnostics tell a tool that is not there from one that is there but fails its version check",async()=>{
+  const versions={
+    gh:{ok:false,code:1,stdout:"",stderr:"spawn gh ENOENT"},
+    glab:{ok:false,code:1,stdout:"",stderr:"Command failed: glab --version"},
+    tea:{ok:false,code:127,stdout:"",stderr:"bash: tea: command not found"},
+    fj:{ok:false,code:127,stdout:"",stderr:"sh: 1: fj: not found"},
+    az:{ok:false,code:1,stdout:"",stderr:"'az' is not recognized as an internal or external command,\r\noperable program or batch file."},
+    git:{ok:false,code:127,stdout:"",stderr:"git: error while loading shared libraries: libpcre2-8.so.0: cannot open shared object file: No such file or directory"},
+  };
+  const executor=sourceFixtureExecutor("https://github.com/acme/widget.git",{
+    extraRun:async(command,args)=>(args[0]==="--version"||args[0]==="version")&&versions[command]?versions[command]:{ok:false,code:1,stdout:"",stderr:"unexpected command"},
+  });
+  executor.secretValues=async()=>({});
+  const diagnostics=await withSourceControlExecutor(executor,()=>sourceControlDiagnostics("/srv/app"));
+  assert.deepEqual(diagnostics.providers.github,{installed:false,authenticated:false,version:null,detail:"Install GitHub CLI (`gh`).",label:"GitHub"});
+  assert.deepEqual(diagnostics.providers.gitlab,{installed:true,failed:true,authenticated:false,version:null,detail:"Command failed: glab --version",label:"GitLab"});
+  assert.deepEqual([diagnostics.providers.forgejo.installed,diagnostics.providers["azure-devops"].installed],[false,false]);
+  // A program whose library is missing ends as a shell's missing program does, with 127, but says what it misses: it is there.
+  assert.deepEqual(diagnostics.git,{installed:true,failed:true,authenticated:false,version:null,detail:versions.git.stderr});
+  // On a remote host git runs through env, which says when there is no git at all.
+  versions.git={ok:false,code:127,stdout:"",stderr:"env: 'git': No such file or directory"};
+  assert.deepEqual((await withSourceControlExecutor(executor,()=>sourceControlDiagnostics("/srv/app"))).git,{installed:false,authenticated:false,version:null,detail:"Install Git."});
+});
+
 test("GitLab reviewer requests preserve existing reviewers and add the resolved username",async()=>{
   const calls=[];
   const executor=sourceFixtureExecutor("https://gitlab.com/acme/widget.git",{

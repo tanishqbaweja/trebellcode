@@ -955,6 +955,20 @@ test("the Branch PR is the branch's own pull request, not a fork's from a branch
   await expect(right.locator(".branch-pr-badge strong")).toHaveText("Branch PR #9");
 });
 
+// A code host's client, or Git, that is installed but fails its version check (it hangs, crashes or is built for another processor)
+// reads as not working: telling the person to install what they have would send them the wrong way.
+test("a code host's client or Git that fails its version check reads as not working, not as missing",async({page,request})=>{
+  await asInDesktopApp(page);
+  const boot=await (await request.get("/api/bootstrap")).json();
+  await scriptCodeHost(page,{boot});
+  await page.route(/\/api\/source-control\/diagnostics/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({selectedProvider:"github",detectedProvider:"github",
+    git:{installed:true,failed:true,authenticated:false,version:null},providers:{github:{label:"GitHub",installed:true,failed:true,authenticated:false,version:null}},capabilities:{github:{}}})}));
+  const {repository}=await openGitPanel(page,request,"Source control failing client");
+  await expect(repository.getByText("Git: not working",{exact:true})).toBeVisible();
+  await expect(repository.getByText("GitHub · client not working",{exact:true})).toBeVisible();
+  await expect(repository).not.toContainText("client/credentials missing");
+});
+
 // A GitHub stack's actions say that they worked in the notice a merged pull request shows, naming the layers as their question did:
 // Rebase stack clicked, and Merge through from the keyboard in a narrow window (GitHub merges a stack after it answers).
 // The notice says what the host answered, not what the panel last listed: the server rebases only the layers still open, and merges

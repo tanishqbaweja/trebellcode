@@ -864,9 +864,19 @@ async function githubPullRequestFiles(ctx,number){
   return files;
 }
 
+// Whether a command failed because there is no such program, as each place says so: Node's spawn ENOENT on this machine (an
+// executor words it "spawn gh ENOENT"), a remote host's shell ("gh: command not found", "sh: 1: gh: not found") or env ("env: 'git':
+// No such file or directory"), and cmd.exe for a launcher it cannot find. Not exit status 127 alone: a program whose library is
+// missing ends so too, though it is there.
+function programMissing(result){
+  return result?.code==="ENOENT"||/\bENOENT\b|command not found|: not found$|^env: .+: No such file or directory$|is not recognized as an internal or external command/im.test(String(result?.stderr||""));
+}
+// A program that is there but fails its version check (it hangs past 20 s, crashes, or is built for another processor) is named as
+// failing (failed), in its own words, rather than told to install itself.
 async function cliProbe(command,versionArgs,authArgs,cwd,installHint){
   const version=await run(command,versionArgs,{cwd,allowFailure:true,timeout:20000});
-  if(!version.ok)return {installed:false,authenticated:false,version:null,detail:installHint};
+  if(!version.ok&&programMissing(version))return {installed:false,authenticated:false,version:null,detail:installHint};
+  if(!version.ok)return {installed:true,failed:true,authenticated:false,version:null,detail:toolSaid(version,`${command} ${versionArgs.join(" ")} failed.`)};
   const auth=authArgs?await run(command,authArgs,{cwd,allowFailure:true,timeout:20000}):{ok:true,stdout:""};
   return {installed:true,authenticated:auth.ok,version:String(version.stdout||version.stderr||"").split(/\r?\n/)[0]||command,detail:String(auth.stdout||auth.stderr||"").trim()};
 }
