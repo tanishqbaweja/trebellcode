@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { basename, delimiter, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
-import { lstat, mkdir, readFile, readdir, readlink, realpath, rmdir, stat, symlink } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, readlink, realpath, rename, rmdir, stat, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 
 const execFileAsync=promisify(execFile);
@@ -589,12 +589,38 @@ export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules
   }catch(error){await takeBackWorktreeAdd(info.root,dest,{branch:name,worktree:!folderThere}).catch(()=>{});throw error}
   return {worktree:dest,...(name?{branch:name}:{}),submodules:submodules||"recursive",info:await gitInfo(info.root,{fresh:true})};
 }
+// The words for a worktree that cannot be made again because its branch is gone.
+export const branchGoneReason=branch=>`The worktree's branch ${branch} no longer exists, so its worktree cannot be made again.`;
+// A managed worktree made again where it was, on its branch, once it is gone (a cleanup removed it, or it was lost some other way). A
+// worktree lost otherwise leaves two things that make git refuse an add into its folder, and once git has, they are cleared and the add
+// runs again: a folder still there and not empty (what a removal could not delete, such as an ignored node_modules, or a checkout whose
+// admin folder is gone), which is moved aside beside it with everything in it (setFolderAside; the answer's setAside names it), and the
+// entry git keeps for a worktree whose folder was deleted by hand, which git worktree remove clears once no folder is there. A branch
+// deleted since cannot be checked out again, and the failure says so.
 export async function restoreWorktree(cwd,{branch,path,submodules="recursive"}){
   const info=await gitInfo(cwd);if(!info.isGit)throw new Error("Source workspace is not a Git repository");
   const dest=resolve(path);const branchName=String(branch||"").trim();if(!branchName)throw new Error("Managed worktree branch is missing");
-  await addWorktreeInTurn(info.root,dest,["worktree","add",dest,branchName]);
+  const add=()=>addWorktreeInTurn(info.root,dest,["worktree","add",dest,branchName]);
+  let setAside=null;
+  try{await add()}
+  catch(error){
+    if(!(await git(info.root,["rev-parse","--verify","-q","refs/heads/"+branchName],{allowFailure:true})).ok)throw new Error(branchGoneReason(branchName),{cause:error});
+    setAside=await setFolderAside(dest);
+    const registered=parseWorktrees((await git(info.root,["worktree","list","--porcelain"],{allowFailure:true})).stdout).some(item=>samePath(item.path,dest));
+    if(!setAside&&!registered)throw error;
+    if(registered)await inWorktreeTurn(info.root,()=>git(info.root,["worktree","remove","--force",dest],{allowFailure:true,timeout:180000}));
+    await add();
+  }
   const submoduleArgs=worktreeSubmoduleArgs(submodules);if(submoduleArgs)await git(dest,submoduleArgs,{timeout:10*60_000,maxBuffer:16*1024*1024});
-  return {worktree:dest,submodules,info:await gitInfo(info.root,{fresh:true})};
+  return {worktree:dest,submodules,...(setAside?{setAside}:{}),info:await gitInfo(info.root,{fresh:true})};
+}
+// A folder left where a worktree is made again, not empty: moved to a free name beside it (<folder>.left-<time>), so nothing in it is
+// lost. Its new path, or null when no such folder is there (git adds into an empty one).
+async function setFolderAside(dest){
+  const entries=await readdir(dest).catch(()=>null);if(!entries?.length)return null;
+  const aside=dest+".left-"+Date.now().toString(36);
+  try{await rename(dest,aside)}catch(error){throw new Error(`A folder is still where the worktree was (${dest}), and it could not be moved aside: ${error.message}`,{cause:error})}
+  return aside;
 }
 // The links in a tree to a folder, found without going into any: each whose target is a path on a drive (a junction's always is,
 // and Node's lstat tells a junction from a directory symbolic link no more than readdir does; a relative or \\server one is a symbolic

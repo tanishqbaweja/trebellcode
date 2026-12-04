@@ -1,6 +1,6 @@
 import { lstat, readdir } from "node:fs/promises";
 import { join, posix, resolve } from "node:path";
-import { git, gitInfo, removeWorktree, restoreWorktree, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { branchGoneReason, git, gitInfo, removeWorktree, restoreWorktree, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 import { statusPath } from "./workspace.mjs";
 
 function key(path){const value=resolve(String(path||""));return process.platform==="win32"?value.toLowerCase():value}
@@ -84,6 +84,10 @@ const REMOTE_BARE_REPOSITORY_SCRIPT=[
   "printf '%s\\n' \"$h\" | while IFS= read -r f; do p=${f%HEAD}; if [ -n \"$f\" ] && [ -d \"${p}objects\" ] && [ -d \"${p}refs\" ]; then printf 'bare\\n'; break; fi; done",
   "printf 'walked\\n'",
 ].join("\n");
+// A folder left where a remote worktree is made again, moved aside on its host as git-service's setFolderAside moves one here: it says
+// "moved" once a folder that holds anything is at its new name (the second argument), nothing for no such folder, and exits 1 for a
+// move that fails.
+const REMOTE_SET_ASIDE_SCRIPT=`if [ -d "$1" ] && [ -n "$(ls -A "$1" 2>/dev/null)" ]; then mv -- "$1" "$2" || exit 1; echo moved; fi`;
 async function refSha(ops,cwd,ref){const result=await ops.git(cwd,["rev-parse",ref],{allowFailure:true});return result.ok?result.stdout.trim():null}
 async function isAncestor(ops,cwd,ancestor,descendant){const result=await ops.git(cwd,["merge-base","--is-ancestor",ancestor,descendant],{allowFailure:true});return result.ok}
 
@@ -157,7 +161,27 @@ export class WorktreeCleanupService{
       git:(cwd,args,options={})=>this.#remoteGit(project,cwd,args,options),
       gitInfo:cwd=>this.#remoteGitInfo(project,cwd),
       removeWorktree:async(root,path,{force=false}={})=>{const args=["worktree","remove"];if(force)args.push("--force");args.push(path);await this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,args,{timeoutMs:180000}));return this.#remoteGitInfo(project,root)},
-      restoreWorktree:async(root,{branch,path,submodules="recursive"}={})=>{await this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,["worktree","add",path,branch],{timeoutMs:180000}));if(submodules!=="none"){const args=["submodule","update","--init"];if(submodules!=="top-level")args.push("--recursive");await this.#remoteGit(project,path,args,{timeoutMs:300000})}return {worktree:path,submodules,info:await this.#remoteGitInfo(project,root)}},
+      // As git-service's restoreWorktree: an add git refuses is followed by the same checks on the host (the branch still there, a folder
+      // left where the worktree was moved aside, git's entry for a lost worktree removed), and the add runs again.
+      restoreWorktree:async(root,{branch,path,submodules="recursive"}={})=>{
+        const add=()=>this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,["worktree","add",path,branch],{timeoutMs:180000}));
+        let setAside=null;
+        try{await add()}
+        catch(error){
+          if(!(await this.#remoteGit(project,root,["rev-parse","--verify","-q","refs/heads/"+branch],{allowFailure:true})).ok)throw new Error(branchGoneReason(branch),{cause:error});
+          const aside=remoteKey(path)+".left-"+Date.now().toString(36);
+          const moved=await this.environments.executeArgv(project.environmentId,{command:"sh",args:["-c",REMOTE_SET_ASIDE_SCRIPT,"sh",path,aside],cwd:root,timeoutMs:120000,maxOutput:4096});
+          if(Number(moved?.exitCode)!==0||moved?.timedOut)throw new Error("A folder is still where the worktree was ("+path+"), and it could not be moved aside: "+String(moved?.stderr||moved?.stdout||"the move failed").trim(),{cause:error});
+          if(String(moved?.stdout||"").split(/\r?\n/).includes("moved"))setAside=aside;
+          const listed=await this.#remoteGit(project,root,["worktree","list","--porcelain"],{allowFailure:true});
+          const registered=listed.stdout.split(/\r?\n/).some(line=>line.startsWith("worktree ")&&remoteKey(line.slice(9))===remoteKey(path));
+          if(!setAside&&!registered)throw error;
+          if(registered)await this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,["worktree","remove","--force",path],{allowFailure:true,timeoutMs:180000}));
+          await add();
+        }
+        if(submodules!=="none"){const args=["submodule","update","--init"];if(submodules!=="top-level")args.push("--recursive");await this.#remoteGit(project,path,args,{timeoutMs:300000})}
+        return {worktree:path,submodules,...(setAside?{setAside}:{}),info:await this.#remoteGitInfo(project,root)};
+      },
       // On another host git itself finds a repository of its own among the ignored files: a dry run of git clean names it on a
       // "Would skip repository" line (git there follows no symbolic link). Only "Would remove" lines are nothing at stake, so a line
       // worded otherwise (git in another language) keeps the worktree too. git clean does not take a bare repository for one, though,
@@ -195,6 +219,7 @@ export class WorktreeCleanupService{
       return {restored:false,project};
     }
     const restored=await ops.restoreWorktree(project.managedWorktree.root,{branch:project.managedWorktree.branch,path:project.path,submodules:project.managedWorktree.submodules});
+    if(restored?.setAside)this.log(`made worktree ${project.path} again; the folder left there is now ${restored.setAside}`);
     const updated=this.state.touchProject(project.path,{environmentId:project.environmentId||null,managedWorktree:{...project.managedWorktree,cleanedAt:null,cleanupReason:null}});return {restored:true,project:updated,result:restored};
   }
 }

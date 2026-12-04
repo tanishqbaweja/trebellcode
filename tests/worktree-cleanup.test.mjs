@@ -265,3 +265,75 @@ test("managed worktrees never fall back local when their pinned environment disa
   const state={settings:()=>({}),projectSettings:()=>({effective:{worktreeCleanup:project.worktreeCleanup}})};
   await assert.rejects(()=>new WorktreeCleanupService({state,environments:{get:()=>null}}).inspect(project),/environment could not be found/i);
 });
+
+// A thread's managed worktree that went missing some other way than Trebell's own cleanup is made again too. A folder deleted by hand
+// leaves git's entry for it, which made git refuse the add ("a missing but already registered worktree").
+test("a managed worktree deleted by hand, which git still lists, is made again",{timeout:120_000},async()=>{
+  const f=await fixture("deleted-by-hand");
+  try{
+    await rm(f.worktree,{recursive:true,force:true,maxRetries:20,retryDelay:100});
+    assert.ok((await git(f.root,["worktree","list","--porcelain"])).stdout.includes("prunable"),"git still lists the folder it lost");
+    const restored=await new WorktreeCleanupService({state:f.state}).ensure(f.worktree);
+    assert.equal(restored.restored,true);assert.equal((await gitInfo(f.worktree)).branch,f.branch);
+    assert.equal(readFileSync(join(f.worktree,"base.txt"),"utf8"),"base");
+  }finally{await rm(f.home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// A removal that could not delete everything (an ignored node_modules, say) leaves a folder git refuses to add into. It is moved aside
+// beside the worktree, with everything in it, and the worktree is made again where it was.
+test("a folder left where a managed worktree was is moved aside with everything in it, and the worktree made again",{timeout:120_000},async()=>{
+  const f=await fixture("left-folder");
+  try{
+    await mkdir(join(f.worktree,"node_modules","pkg"),{recursive:true});await writeFile(join(f.worktree,"node_modules","pkg","index.js"),"module.exports=1;\n");
+    // What a removal stopped part-way leaves: the checkout and git's entry gone, node_modules still there.
+    await rm(join(f.worktree,"base.txt"));await rm(join(f.worktree,".git"));await git(f.root,["worktree","prune"]);
+    const restored=await new WorktreeCleanupService({state:f.state}).ensure(f.worktree);
+    assert.equal(restored.restored,true);assert.equal((await gitInfo(f.worktree)).branch,f.branch);
+    assert.equal(readFileSync(join(f.worktree,"base.txt"),"utf8"),"base");
+    const aside=restored.result.setAside;
+    assert.ok(aside&&dirname(aside)===dirname(f.worktree),"the folder was moved beside the worktree: "+aside);
+    assert.equal(readFileSync(join(aside,"node_modules","pkg","index.js"),"utf8"),"module.exports=1;\n","with everything in it");
+  }finally{await rm(f.home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// A worktree whose branch was deleted cannot be made again: its work on that branch is not anywhere git can check out. The failure
+// says so, in place of git's "invalid reference".
+test("a managed worktree whose branch was deleted is not made again, and the failure says why",{timeout:120_000},async()=>{
+  const f=await fixture("branch-gone");
+  try{
+    await git(f.root,["worktree","remove","--force",f.worktree]);await git(f.root,["branch","-D",f.branch]);
+    await assert.rejects(()=>new WorktreeCleanupService({state:f.state}).ensure(f.worktree),{message:`The worktree's branch ${f.branch} no longer exists, so its worktree cannot be made again.`});
+    assert.equal(existsSync(f.worktree),false);
+  }finally{await rm(f.home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// The same over an environment: an add git refuses is followed by the same checks on the host, the folder left there moved aside
+// and git's entry for the lost worktree removed, and the add then goes through.
+test("over an environment a lost managed worktree whose folder or entry is still there is made again",async()=>{
+  const root="/srv/repo",worktree="/srv/repo-trebell-feature",environmentId="ssh-1",calls=[];let adds=0;
+  let project={id:"remote-project",path:worktree,environmentId,lastOpenedAt:Date.now(),managedWorktree:{root,branch:"feature",baseBranch:"main",submodules:"none",createdAt:Date.now(),cleanedAt:null,cleanupReason:null}};
+  const state={settings:()=>({}),projectSettings:()=>({effective:{}}),projects:()=>[structuredClone(project)],touchProject:(_path,patch)=>{project={...project,...patch};return structuredClone(project)}};
+  const environments={
+    get:id=>id===environmentId?{id,type:"ssh",cwd:root}:null,
+    executeArgv:async(id,request)=>{
+      calls.push(structuredClone(request));const args=request.args||[];
+      if(request.command==="sh"){assert.equal(args[3],worktree);assert.ok(args[4].startsWith(worktree+".left-"));return {exitCode:0,stdout:"moved\n",stderr:""}}
+      const command=args[0];
+      if(command==="rev-parse"&&args[1]==="--show-toplevel")return request.cwd===worktree&&adds<2?{exitCode:128,stdout:"",stderr:"not a git repository"}:{exitCode:0,stdout:(request.cwd===worktree?worktree:root)+"\n",stderr:""};
+      if(command==="rev-parse"&&args[1]==="--git-common-dir")return {exitCode:0,stdout:".git\n",stderr:""};
+      if(command==="rev-parse"&&args.includes("refs/heads/feature"))return {exitCode:0,stdout:"abc\n",stderr:""};
+      if(command==="branch")return {exitCode:0,stdout:"main\n",stderr:""};
+      if(command==="status")return {exitCode:0,stdout:"## main\n",stderr:""};
+      if(command==="worktree"&&args[1]==="add"){adds++;return adds===1?{exitCode:128,stdout:"",stderr:`fatal: '${worktree}' already exists\n`}:{exitCode:0,stdout:"",stderr:""}}
+      if(command==="worktree"&&args[1]==="list")return {exitCode:0,stdout:`worktree ${root}\nHEAD abc\nbranch refs/heads/main\n\nworktree ${worktree}\nHEAD abc\nbranch refs/heads/feature\nprunable gitdir file points to non-existent location\n\n`,stderr:""};
+      if(command==="worktree"&&args[1]==="remove")return {exitCode:0,stdout:"",stderr:""};
+      throw new Error(`unexpected remote ${request.command} ${args.join(" ")} in ${request.cwd}`);
+    },
+  };
+  const restored=await new WorktreeCleanupService({state,environments}).ensure(worktree,environmentId);
+  assert.equal(restored.restored,true);assert.equal(adds,2,"the add went through the second time");
+  const order=calls.map(call=>call.command==="sh"?"set aside":call.args.slice(0,2).join(" ")).filter(step=>/^(set aside|worktree (add|remove))$/.test(step));
+  assert.deepEqual(order,["worktree add","set aside","worktree remove","worktree add"]);
+  assert.deepEqual(calls.find(call=>call.args?.[1]==="remove").args,["worktree","remove","--force",worktree]);
+  assert.ok(restored.result.setAside.startsWith(worktree+".left-"));
+});
