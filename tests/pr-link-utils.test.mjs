@@ -49,3 +49,14 @@ test("saved branch discovery selects only the matching open pull request",()=>{
   assert.equal(detected.number,8);assert.equal(detected.title,"Current");assert.equal(detected.identity.repository,"acme/widget");assert.equal(detected.stack.number,42);
   assert.equal(pullRequestForBranch("missing",items),null);
 });
+
+// A fork's pull request from a branch named like this one (main, often) is listed with the repository's own; the listing marks one
+// whose head is in another repository, and only the branch's own is its pull request.
+test("a branch's pull request is its own, not a fork's from a branch of the same name",()=>{
+  const review=(number,headRefName,headInOtherRepository)=>({number,title:"Review "+number,state:"OPEN",url:"https://github.com/acme/widget/pull/"+number,headRefName,baseRefName:"main",headInOtherRepository,identity:{provider:"github",host:"github.com",repository:"acme/widget",number}});
+  const items=[review(30,"main",true),review(31,"main",true),review(32,"main",false),review(33,"feature/x",undefined)];
+  assert.equal(pullRequestForBranch("main",items)?.number,32);
+  assert.equal(pullRequestForBranch("main",items.slice(0,2)),null);
+  // A listing that cannot tell where a head is (no mark) matches by the branch's name, as before.
+  assert.equal(pullRequestForBranch("feature/x",items)?.number,33);
+});

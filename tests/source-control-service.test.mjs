@@ -35,6 +35,7 @@ import {
 } from "../src/source-control-service.mjs";
 import { git } from "../src/git-service.mjs";
 import { createNativeSourceControlExecutor } from "../src/native-source-control.mjs";
+import { pullRequestForBranch } from "../src/pr-link-utils.mjs";
 import { withGermanColoredGit } from "./fixtures/git-catalog.mjs";
 
 test("source control provider detection covers supported forges",()=>{
@@ -1386,6 +1387,45 @@ test("a GitHub pull request's conversation leaves out the comments hidden on Git
   ]});
   const {item}=await detail();
   assert.deepEqual(item.comments.map(comment=>[comment.body,comment.canEdit]),[["Looks good",false],["Ready for another look",true]]);
+});
+
+// A fork's pull request from a branch named like the checkout's (main, often) is listed with the repository's own. Each listed pull
+// request says whether its head is in another repository than origin's, as far as its host tells: GitHub by the head's owner (gh lists
+// an upstream's pull requests while origin is the person's fork), GitLab by the source project of a merge request into origin's
+// project, Forgejo and Bitbucket by the head's repository, Azure DevOps by the fork it comes from. The branch's own is then its pull
+// request, as the sidebar's sweep finds it (pr-link-utils pullRequestForBranch).
+test("each listed pull request says whether its head is in another repository than origin's, so a fork's is not the branch's own",async()=>{
+  const listed=async(remoteUrl,provider,answers)=>{
+    const executor=sourceFixtureExecutor(remoteUrl,{extraRun:async(command,args)=>answers.run?.(command,args)||{ok:false,code:1,stdout:"",stderr:"unexpected command"},extraStdin:async(command,args)=>answers.stdin?.(command,args)||{ok:false,code:1,stdout:"",stderr:"unexpected command"}});
+    if(answers.request){executor.env=async()=>({TREBELL_BITBUCKET_ACCESS_TOKEN:"fixture-token"});executor.request=answers.request}
+    const result=await withSourceControlExecutor(executor,()=>listPullRequests("/srv/app",{provider}));
+    return {marks:result.items.map(item=>[item.number,item.headInOtherRepository]),own:pullRequestForBranch("main",result.items)?.number??null};
+  };
+  const ok=value=>({ok:true,code:0,stdout:JSON.stringify(value),stderr:""});
+  const ghList=owners=>({run:(command,args)=>{
+    if(command!=="gh"||args[1]!=="list")return null;
+    assert.equal(args[args.indexOf("--json")+1].split(",").includes("headRepositoryOwner"),true);
+    return ok(owners.map(([number,login])=>({number,title:"PR "+number,state:"OPEN",headRefName:"main",baseRefName:"main",...(login?{headRepositoryOwner:{login}}:{})})));
+  }});
+  assert.deepEqual(await listed("https://github.com/acme/widget.git","github",ghList([[5,"stranger"],[6,"Acme"],[7,null]])),{marks:[[5,true],[6,false],[7,false]],own:6});
+  assert.deepEqual(await listed("git@github.com:me/widget.git","github",ghList([[8,"acme"],[9,"me"]])),{marks:[[8,true],[9,false]],own:9});
+  const mergeRequest=(iid,source,target,project="acme/widget")=>({iid,title:"MR "+iid,state:"opened",source_branch:"main",target_branch:"main",source_project_id:source,target_project_id:target,web_url:`https://gitlab.com/${project}/-/merge_requests/${iid}`});
+  const glabList=items=>({run:(command,args)=>command==="glab"&&args[1]==="list"?ok(items):null});
+  assert.deepEqual(await listed("https://gitlab.com/acme/widget.git","gitlab",glabList([mergeRequest(3,20,10),mergeRequest(4,10,10)])),{marks:[[3,true],[4,false]],own:4});
+  assert.deepEqual(await listed("https://gitlab.com/me/widget.git","gitlab",glabList([mergeRequest(5,20,10,"acme/widget")])),{marks:[[5,false]],own:5},"glab listed another project's: its source cannot be told from the fork's");
+  const forgejo={run:(command,args)=>command==="tea"&&args[0]==="login"?ok([{name:"forge",url:"https://forge.example",ssh_host:"forge.example",user:"ada",default:"true"}]):null,
+    stdin:(command,args)=>command==="tea"?{...teaAnswer("200 OK",[{number:11,title:"Fork",state:"open",head:{ref:"main",repo:{full_name:"stranger/widget"}},base:{ref:"main",repo:{full_name:"acme/widget"}}},{number:12,title:"Own",state:"open",head:{ref:"main",repo:{full_name:"acme/widget"}},base:{ref:"main",repo:{full_name:"Acme/Widget"}}}])}:null};
+  assert.deepEqual(await listed("https://forge.example/acme/widget.git","forgejo",forgejo),{marks:[[11,true],[12,false]],own:12});
+  const bitbucket={request:async()=>({ok:true,status:200,text:JSON.stringify({values:[
+    {id:21,title:"Fork",state:"OPEN",source:{branch:{name:"main"},repository:{full_name:"stranger/widget"}},destination:{branch:{name:"main"},repository:{full_name:"acme/widget"}}},
+    {id:22,title:"Own",state:"OPEN",source:{branch:{name:"main"},repository:{full_name:"acme/widget"}},destination:{branch:{name:"main"},repository:{full_name:"acme/widget"}}},
+  ]})})};
+  assert.deepEqual(await listed("https://bitbucket.org/acme/widget.git","bitbucket",bitbucket),{marks:[[21,true],[22,false]],own:22});
+  const azure={run:(command,args)=>command==="az"&&args.slice(0,3).join(" ")==="repos pr list"?ok([
+    {pullRequestId:31,title:"Fork",status:"active",sourceRefName:"refs/heads/main",targetRefName:"refs/heads/main",forkSource:{name:"refs/heads/main",repository:{name:"widget-fork"}}},
+    {pullRequestId:32,title:"Own",status:"active",sourceRefName:"refs/heads/main",targetRefName:"refs/heads/main"},
+  ]):null};
+  assert.deepEqual(await listed("https://dev.azure.com/acme/project/_git/widget","azure-devops",azure),{marks:[[31,true],[32,false]],own:32});
 });
 
 // GitHub can leave some files of a large pull request without their patch on a page of 100, counting them as 0 lines added and 0

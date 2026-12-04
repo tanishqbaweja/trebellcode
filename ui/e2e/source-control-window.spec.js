@@ -945,6 +945,16 @@ test("a cancelled check reads as cancelled, and the Merge question does not coun
   await page.keyboard.press("Escape");await expect(dialog).toHaveCount(0);
 });
 
+// A fork's pull request from a branch of the same name (main, often) is listed with the repository's own: the Branch PR is the
+// branch's own pull request, not the fork's listed before it.
+test("the Branch PR is the branch's own pull request, not a fork's from a branch of the same name",async({page,request})=>{
+  await asInDesktopApp(page);
+  const boot=await (await request.get("/api/bootstrap")).json();
+  await scriptCodeHost(page,{boot,prs:[samplePr(8,{title:"From a fork",headRefName:"main",headInOtherRepository:true}),samplePr(9,{title:"Our own",headRefName:"main"})]});
+  const {right}=await openGitPanel(page,request,"Source control fork pull request");
+  await expect(right.locator(".branch-pr-badge strong")).toHaveText("Branch PR #9");
+});
+
 // A GitHub stack's actions say that they worked in the notice a merged pull request shows, naming the layers as their question did:
 // Rebase stack clicked, and Merge through from the keyboard in a narrow window (GitHub merges a stack after it answers).
 // The notice says what the host answered, not what the panel last listed: the server rebases only the layers still open, and merges

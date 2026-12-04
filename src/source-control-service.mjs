@@ -473,6 +473,21 @@ function markEditableComments(item,viewer){
   item.comments=item.comments.map(comment=>({...comment,canEdit:Boolean(login&&String(comment.author?.login||"").trim().toLowerCase()===login)}));
   return item;
 }
+// A fork's pull request from a branch named like the checkout's (main, often) used to show as the branch's own. A listed pull request
+// is marked headInOtherRepository when its head is in another repository than this checkout's, where the host names both: otherName
+// says whether two such names (repositories, or their owners) are given and differ, in any letters. A host that does not name them
+// leaves the mark off, and the head is matched by its branch's name alone (pr-link-utils pullRequestForBranch).
+function otherName(head,own){return Boolean(head&&own)&&String(head).toLowerCase()!==String(own).toLowerCase()}
+// The first part of an owner/repository path: its owner.
+const ownerOf=repository=>String(repository||"").split("/").filter(Boolean)[0]||"";
+// A GitLab merge request whose source project is not its target comes from a fork. glab lists the merge requests of the project it
+// takes from the remotes, which can be another than origin's (an upstream): the fork's is another's only when the target is origin's
+// project, read from its web address.
+function gitlabFromOtherProject(item,repository){
+  if(item?.source_project_id==null||item.source_project_id===item.target_project_id)return false;
+  let target="";try{target=remoteRepoPath(new URL(item.web_url).pathname.split("/-/")[0])}catch{}
+  return Boolean(target&&repository)&&target.toLowerCase()===String(repository).toLowerCase();
+}
 // A GitLab merge request. Its reviewers are the people asked to review it, and who approved it comes from its approvals (the merge
 // request's approvals endpoint, which a list of merge requests does not read): an approver's review is an approval, and a reviewer
 // who has not approved is still asked. Every reviewer used to read as having reviewed, whatever they had done.
@@ -493,9 +508,9 @@ function diffLineCounts(diff){
   }
   return {additions,deletions};
 }
-function normalizeForgejo(item){return {provider:"forgejo",number:Number(item.number??item.id),title:item.title||"",body:item.body||"",state:stateOf(item.state,item.merged),isDraft:Boolean(item.draft),url:item.html_url||item.url||"",headRefName:item.head?.ref||"",baseRefName:item.base?.ref||"",headSha:item.head?.sha||null,author:actor(item.user),reviewDecision:null,statusCheckRollup:[],reviews:(item.requested_reviewers||[]).map(x=>({author:actor(x),state:"REQUESTED",body:""}))}}
-function normalizeBitbucket(item){return {provider:"bitbucket",number:Number(item.id),title:item.title||"",body:item.description||"",state:stateOf(item.state),isDraft:Boolean(item.draft),url:item.links?.html?.href||"",headRefName:item.source?.branch?.name||"",baseRefName:item.destination?.branch?.name||"",headSha:item.source?.commit?.hash||null,author:actor(item.author),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:item.participants?.find(p=>p.user?.uuid===x.uuid)?.approved?"APPROVED":"REVIEWED",body:""}))}}
-function normalizeAzure(item){return {provider:"azure-devops",number:Number(item.pullRequestId??item.id),title:item.title||"",body:item.description||"",state:stateOf(item.status),isDraft:Boolean(item.isDraft),url:item._links?.web?.href||item.repository?.webUrl||item.url||"",headRefName:String(item.sourceRefName||"").replace(/^refs\/heads\//,""),baseRefName:String(item.targetRefName||"").replace(/^refs\/heads\//,""),headSha:item.lastMergeSourceCommit?.commitId||item.lastMergeCommit?.commitId||null,author:actor(item.createdBy),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:Number(x.vote)>=10?"APPROVED":Number(x.vote)<=-5?"CHANGES_REQUESTED":"REVIEWED",body:""}))}}
+function normalizeForgejo(item){return {provider:"forgejo",headInOtherRepository:otherName(item.head?.repo?.full_name,item.base?.repo?.full_name),number:Number(item.number??item.id),title:item.title||"",body:item.body||"",state:stateOf(item.state,item.merged),isDraft:Boolean(item.draft),url:item.html_url||item.url||"",headRefName:item.head?.ref||"",baseRefName:item.base?.ref||"",headSha:item.head?.sha||null,author:actor(item.user),reviewDecision:null,statusCheckRollup:[],reviews:(item.requested_reviewers||[]).map(x=>({author:actor(x),state:"REQUESTED",body:""}))}}
+function normalizeBitbucket(item){return {provider:"bitbucket",headInOtherRepository:otherName(item.source?.repository?.full_name,item.destination?.repository?.full_name),number:Number(item.id),title:item.title||"",body:item.description||"",state:stateOf(item.state),isDraft:Boolean(item.draft),url:item.links?.html?.href||"",headRefName:item.source?.branch?.name||"",baseRefName:item.destination?.branch?.name||"",headSha:item.source?.commit?.hash||null,author:actor(item.author),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:item.participants?.find(p=>p.user?.uuid===x.uuid)?.approved?"APPROVED":"REVIEWED",body:""}))}}
+function normalizeAzure(item){return {provider:"azure-devops",headInOtherRepository:Boolean(item.forkSource),number:Number(item.pullRequestId??item.id),title:item.title||"",body:item.description||"",state:stateOf(item.status),isDraft:Boolean(item.isDraft),url:item._links?.web?.href||item.repository?.webUrl||item.url||"",headRefName:String(item.sourceRefName||"").replace(/^refs\/heads\//,""),baseRefName:String(item.targetRefName||"").replace(/^refs\/heads\//,""),headSha:item.lastMergeSourceCommit?.commitId||item.lastMergeCommit?.commitId||null,author:actor(item.createdBy),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:Number(x.vote)>=10?"APPROVED":Number(x.vote)<=-5?"CHANGES_REQUESTED":"REVIEWED",body:""}))}}
 export function parsePublishTarget(provider,value){
   const id=normalizeProvider(provider)||String(provider||"");const raw=withoutEdgeSlashes(String(value||"").trim());if(!raw)throw new Error("Repository name is required.");
   if(id==="bitbucket"||id==="azure-devops"){
@@ -883,9 +898,11 @@ export async function sourceControlDiagnostics(cwd,preferred=null){
 export async function listPullRequests(cwd,{provider=null}={}){
   const ctx=await sourceContext(cwd,provider); let items=[];
   if(ctx.provider==="github"){
-    const r=await run("gh",["pr","list","--limit","50","--json","number,title,state,isDraft,url,headRefName,baseRefName,author,reviewDecision,statusCheckRollup"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
+    const r=await run("gh",["pr","list","--limit","50","--json","number,title,state,isDraft,url,headRefName,baseRefName,author,reviewDecision,statusCheckRollup,headRepositoryOwner"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
     if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};
-    items=(parseJson(r.stdout,[])||[]).map(x=>({...x,provider:"github"}));
+    // gh lists the pull requests of the repository it takes from the remotes, an upstream's while origin is the person's fork: a head is
+    // another's when its owner is not origin's.
+    items=(parseJson(r.stdout,[])||[]).map(x=>({...x,provider:"github",headInOtherRepository:otherName(x.headRepositoryOwner?.login,ownerOf(ctx.repository))}));
     const rest=await githubApi(ctx,"repos/"+ctx.repository+"/pulls?state=open&per_page=50",{allowFailure:true});
     if(rest.ok&&Array.isArray(rest.data)){
       const stacks=new Map(rest.data.map(pr=>[Number(pr.number),githubStackSummary(pr.stack)]));
@@ -893,7 +910,7 @@ export async function listPullRequests(cwd,{provider=null}={}){
     }
   }else if(ctx.provider==="gitlab"){
     const r=await run("glab",["mr","list","--per-page","50","--output","json"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
-    if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};items=(parseJson(r.stdout,[])||[]).map(item=>normalizeGitLab(item));
+    if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};items=(parseJson(r.stdout,[])||[]).map(item=>({...normalizeGitLab(item),headInOtherRepository:gitlabFromOtherProject(item,ctx.repository)}));
   }else if(ctx.provider==="forgejo"){
     // Open pull requests, the most recently updated first, 50 to a page.
     const open=await (await openForgejo(ctx)).repo("pulls",{query:{state:"open",sort:"recentupdate",page:1,limit:50}});

@@ -106,8 +106,11 @@ export function branchPullRequestSnapshot(pr={}){
   };
 }
 
+// A branch's own open pull request: its head branch has the branch's name and is in the repository the branch comes from. A listing
+// marks one whose head is in another repository, a fork's (headInOtherRepository), so a fork's pull request from a branch of the same
+// name (main, often) is not taken for the branch's own.
 export function pullRequestForBranch(branch,items=[]){
   const ref=clean(branch);if(!ref)return null;
-  const match=(Array.isArray(items)?items:[]).find(pr=>clean(pr?.headRefName)===ref&&clean(pr?.state||"OPEN").toUpperCase()==="OPEN");
+  const match=(Array.isArray(items)?items:[]).find(pr=>clean(pr?.headRefName)===ref&&!pr?.headInOtherRepository&&clean(pr?.state||"OPEN").toUpperCase()==="OPEN");
   return match?branchPullRequestSnapshot(match):null;
 }
