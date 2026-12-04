@@ -992,3 +992,106 @@ test("the state store names each checkpoint it takes out past the ones it keeps,
     state.close();
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
+
+// ---- What a capture reads. A clean filter that notes each .txt file git reads into an index (add -A runs it for every file it hashes,
+// so for one whose stat data does not match its entry) shows which files a capture read; git may read one twice (to compare it with
+// its entry, then to add it), so each is named once. settle() waits past the second git's last index was written in, so no entry is
+// racily clean (one git compares by content).
+const settle=()=>new Promise(resolve=>setTimeout(resolve,1200));
+async function readingRepository(prefix){
+  const root=await mkdtemp(join(tmpdir(),prefix)),home=join(root,"home"),repo=join(root,"repo"),log=join(root,"reads.log"),script=join(root,"note.sh");
+  await mkdir(repo,{recursive:true});
+  await writeFile(script,`echo "$1" >> '${log.replace(/\\/g,"/")}'\nexec cat\n`);
+  const repoGit=args=>git(repo,args);
+  await repoGit(["init"]);await repoGit(["config","user.email","trebell@example.test"]);await repoGit(["config","user.name","Trebell Test"]);
+  await repoGit(["config","filter.note.clean",`sh '${script.replace(/\\/g,"/")}' %f`]);await writeFile(join(repo,".gitattributes"),"*.txt filter=note\n");
+  const env={...process.env,TREBELL_HOME:home},state={addCheckpoint:item=>({...item,createdAt:Date.now()}),checkpoints:()=>[],updateCheckpoint:()=>null,projects:()=>[]};
+  // Each file git reads here starts the filter's shell, so a capture takes many times what it takes without the filter, the more so
+  // under load at idle priority: the capture's time limit, which these tests do not look at, is set past what they reach.
+  return {root,repo,git:repoGit,service:new CheckpointService({state,env,captureLimitMs:300_000}),
+    reads:async()=>[...new Set((await readFile(log,"utf8").catch(()=>"")).split(/\r?\n/).filter(Boolean))].sort(),
+    forget:()=>rm(log,{force:true}),
+    show:async(commit,name)=>(await repoGit(["show",commit+":"+name])).stdout};
+}
+
+// An index with an entry flagged assume-unchanged or skip-worktree made every capture read every file again (the fresh read of HEAD).
+// Now it still seeds the capture: only the flagged files are read, and their changes are in the checkpoint.
+test("a repository index with flagged entries still seeds the capture: only the flagged files are read again",async()=>{
+  const r=await readingRepository("trebell-checkpoint-flagged-");
+  try{
+    for(let index=0;index<12;index++)await writeFile(join(r.repo,`file-${index}.txt`),"base "+index+"\n");
+    await r.git(["add","."]);await r.git(["commit","-m","Base"]);
+    await settle();await r.git(["status","--porcelain"]);
+    await r.git(["update-index","--assume-unchanged","file-0.txt"]);await r.git(["update-index","--skip-worktree","file-1.txt"]);
+    await writeFile(join(r.repo,"file-0.txt"),"flagged assume-unchanged, and changed\n");await writeFile(join(r.repo,"file-1.txt"),"flagged skip-worktree, and changed\n");
+    await r.forget();
+    const checkpoint=await r.service.create({cwd:r.repo,threadId:"thread-flagged"});
+    assert.deepEqual(await r.reads(),["file-0.txt","file-1.txt"],"only the flagged files are read");
+    assert.equal(await r.show(checkpoint.commit,"file-0.txt"),"flagged assume-unchanged, and changed\n");
+    assert.equal(await r.show(checkpoint.commit,"file-1.txt"),"flagged skip-worktree, and changed\n");
+    assert.equal(await r.show(checkpoint.commit,"file-7.txt"),"base 7\n");
+    assert.equal((await r.git(["ls-files","-v","file-0.txt","file-1.txt"])).stdout,"h file-0.txt\nS file-1.txt\n","the repository's own index keeps its flags");
+  }finally{await rm(r.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// A sparse checkout's skip-worktree entries are the files it leaves out: they keep their flag, the capture keeps them as HEAD has them,
+// and only the files that changed in the checkout are read.
+test("a sparse checkout's capture keeps the files it leaves out as HEAD has them and reads only what changed",async()=>{
+  const r=await readingRepository("trebell-checkpoint-sparse-");
+  try{
+    for(const folder of ["in","out"]){await mkdir(join(r.repo,folder));for(let index=0;index<6;index++)await writeFile(join(r.repo,folder,`file-${index}.txt`),folder+" "+index+"\n")}
+    await r.git(["add","."]);await r.git(["commit","-m","Base"]);await r.git(["sparse-checkout","set","in"]);
+    await settle();await r.git(["status","--porcelain"]);
+    await writeFile(join(r.repo,"in","file-2.txt"),"changed in the checkout\n");
+    await r.forget();
+    const checkpoint=await r.service.create({cwd:r.repo,threadId:"thread-sparse"});
+    assert.deepEqual(await r.reads(),["in/file-2.txt"]);
+    assert.equal(await r.show(checkpoint.commit,"in/file-2.txt"),"changed in the checkout\n");
+    assert.equal(await r.show(checkpoint.commit,"out/file-4.txt"),"out 4\n","a file the checkout leaves out is kept as HEAD has it");
+  }finally{await rm(r.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// Untracked files were hashed on every capture: the index a capture starts from (the repository's own, reset to HEAD) has none. The
+// last capture's index keeps them with their stat data, so the next capture reads only those that changed. One ignored since, or gone,
+// is not in the next checkpoint.
+test("a capture reads only the untracked files that changed since the repository's last capture",async()=>{
+  const r=await readingRepository("trebell-checkpoint-untracked-");
+  try{
+    await writeFile(join(r.repo,"tracked.txt"),"base\n");await r.git(["add","."]);await r.git(["commit","-m","Base"]);
+    const untracked=Array.from({length:8},(_,index)=>`untracked-${index}.txt`);
+    for(const name of untracked)await writeFile(join(r.repo,name),"untracked "+name+"\n");
+    await settle();await r.git(["status","--porcelain"]);await r.forget();
+    const first=await r.service.create({cwd:r.repo,threadId:"thread-untracked"});
+    assert.deepEqual(await r.reads(),[...untracked].sort(),"the first capture reads each untracked file");
+    await settle();await r.forget();
+    await writeFile(join(r.repo,"untracked-3.txt"),"changed since the first capture\n");
+    const second=await r.service.create({cwd:r.repo,threadId:"thread-untracked"});
+    assert.deepEqual(await r.reads(),["untracked-3.txt"],"the second reads only the one that changed");
+    assert.equal(await r.show(second.commit,"untracked-3.txt"),"changed since the first capture\n");
+    assert.equal(await r.show(second.commit,"untracked-6.txt"),"untracked untracked-6.txt\n");
+    assert.equal(await r.show(first.commit,"untracked-3.txt"),"untracked untracked-3.txt\n");
+    await writeFile(join(r.repo,".gitignore"),"untracked-5.txt\n");await rm(join(r.repo,"untracked-6.txt"));
+    const third=await r.service.create({cwd:r.repo,threadId:"thread-untracked"});
+    const names=(await r.git(["ls-tree","-r","--name-only",third.commit])).stdout.split(/\r?\n/).filter(Boolean);
+    assert.equal(names.includes("untracked-5.txt"),false,"a file ignored since is not kept");
+    assert.equal(names.includes("untracked-6.txt"),false,"nor one gone since");
+    assert.ok(names.includes("untracked-3.txt")&&names.includes(".gitignore"));
+  }finally{await rm(r.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// The objects the last capture's untracked files name can be gone (git prunes what no checkpoint holds any more): the capture then
+// starts again without them, and the checkpoint still has every file.
+test("a capture whose last untracked files' objects are gone starts again without them",async()=>{
+  const r=await readingRepository("trebell-checkpoint-untracked-gone-");
+  try{
+    await writeFile(join(r.repo,"tracked.txt"),"base\n");await r.git(["add","."]);await r.git(["commit","-m","Base"]);
+    await writeFile(join(r.repo,"notes.txt"),"untracked notes\n");await writeFile(join(r.repo,"draft.txt"),"untracked draft\n");
+    await settle();
+    const first=await r.service.create({cwd:r.repo,threadId:"thread-gone-objects"});
+    await r.git(["update-ref","-d",first.ref]);await r.git(["prune","--expire=now"]);
+    const notes=(await r.git(["hash-object","notes.txt"])).stdout.trim();
+    await assert.rejects(()=>r.git(["cat-file","-e",notes]),"the untracked file's object is gone");
+    const second=await r.service.create({cwd:r.repo,threadId:"thread-gone-objects"});
+    assert.equal(await r.show(second.commit,"notes.txt"),"untracked notes\n");assert.equal(await r.show(second.commit,"draft.txt"),"untracked draft\n");
+  }finally{await rm(r.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
