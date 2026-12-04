@@ -372,14 +372,15 @@ function shortenOnWord(said,max){
   return (blank>=Math.floor(max*3/4)?room.slice(0,blank):room).trimEnd()+"…";
 }
 
-// fs/read_text_file serves a file as text, so only a file whose bytes are text: UTF-8 with no NUL byte. Any other (an image, an
-// archive, a compiled file) is refused saying so, where reading it as UTF-8 turned it into broken text that filled the model's
-// context with nothing it could read. A file that starts with a byte-order mark keeps it, as it was served before.
-const UTF8_TEXT_FILE=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
+// fs/read_text_file serves a file as text, so a file of binary data (an image, an archive, a compiled file) is refused saying so, where
+// reading it as text turned it into broken text that filled the model's context with nothing it could read. Binary data is told from
+// text as the Diff tab tells it in a new file: by a NUL byte, which no text holds (the Diff tab looks at the first 8000 bytes, all it
+// reads of a file; a read here has the whole file). Any other file is served as before, read as UTF-8: a byte UTF-8 cannot read, as in
+// a file saved in Latin-1 or Windows-1252, becomes a replacement character, and a byte-order mark stays.
 export function acpTextFileContent(bytes,path){
-  let content=null;try{content=UTF8_TEXT_FILE.decode(bytes)}catch{}
-  if(content===null||content.includes("\0"))throw Object.assign(new Error(`${path} holds binary data, not text, so Trebell does not serve it as text.`),{code:-32602});
-  return content;
+  const data=Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes);
+  if(data.includes(0))throw Object.assign(new Error(`${path} holds binary data, not text, so Trebell does not serve it as text.`),{code:-32602});
+  return data.toString("utf8");
 }
 // fs/read_text_file: the file as it is unless a range is asked for; ranges split on "\n" only so
 // Windows line endings survive.

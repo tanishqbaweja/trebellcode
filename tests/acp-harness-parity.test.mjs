@@ -642,12 +642,15 @@ test("remote file writes create the parent folder first",async()=>{
   assert.equal(calls[0].args.at(-1),"/srv/app/new/dir/a.txt");
 });
 
-// An image, an archive or any file whose bytes are not UTF-8 text came back from a read as broken text, which filled the model's
-// context with nothing it could read. It is refused saying so, on this machine and in a remote environment, and text is served as
-// before, a byte-order mark and all.
-test("a file Antigravity reads through the client is served only when it is text, and one holding binary data is refused saying so, here and in a remote environment",async t=>{
-  const PNG=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
-  const files={"image.png":PNG,"data.bin":Buffer.from([0x61,0x00,0x62]),"latin1.txt":Buffer.from([0x63,0x61,0x66,0xe9]),"notes.txt":Buffer.from("﻿café\nline two\n","utf8")};
+// An image, an archive or any other file of binary data came back from a read as broken text, which filled the model's context with
+// nothing it could read. A file that holds a NUL byte, as no text does, is refused saying so, on this machine and in a remote
+// environment. Any other is served as text as before, a byte-order mark and all, and one in an encoding other than UTF-8 (Latin-1,
+// Windows-1252) with a replacement character for each byte UTF-8 cannot read, as it was before.
+test("a file Antigravity reads through the client is refused when it holds binary data, a NUL byte, and served as text otherwise, one in an encoding other than UTF-8 too, here and in a remote environment",async t=>{
+  // A PNG's signature, then its first chunk's length (13, as four bytes) and type.
+  const PNG=Buffer.from("89504e470d0a1a0a0000000d49484452","hex");
+  const files={"image.png":PNG,"data.bin":Buffer.from([0x61,0x00,0x62]),"latin1.txt":Buffer.from([0x63,0x61,0x66,0xe9]),"cp1252.txt":Buffer.from([0x93,0x68,0x69,0x94]),"notes.txt":Buffer.from("\uFEFFcafé\nline two\n","utf8")};
+  const served=[{content:"caf\uFFFD"},{content:"\uFFFDhi\uFFFD"},{content:"\uFEFFcafé\nline two\n"}];
   const reads=pathOf=>({...ANTIGRAVITY,prompts:[{steps:Object.keys(files).map(name=>({request:{method:"fs/read_text_file",params:{sessionId:"$sessionId",path:pathOf(name)}}}))}]});
   const refused=path=>({code:-32602,message:`${path} holds binary data, not text, so Trebell does not serve it as text.`});
   const fx=await scenario(t,root=>reads(name=>join(root,name)));
@@ -655,8 +658,8 @@ test("a file Antigravity reads through the client is served only when it is text
   const local=harness(t,fx,{runtime:"antigravity"});
   await local.session.start();await local.session.prompt([{type:"text",text:"read them"}]);
   const replies=(await fx.log()).filter(entry=>entry.reply==="fs/read_text_file").map(entry=>entry.message);
-  assert.deepEqual(replies.slice(0,3).map(answer=>({code:answer.error?.code,message:answer.error?.message})),["image.png","data.bin","latin1.txt"].map(name=>refused(join(fx.root,name))));
-  assert.deepEqual(replies[3],{content:"﻿café\nline two\n"});
+  assert.deepEqual(replies.slice(0,2).map(answer=>({code:answer.error?.code,message:answer.error?.message})),["image.png","data.bin"].map(name=>refused(join(fx.root,name))));
+  assert.deepEqual(replies.slice(2),served);
   // A remote environment's reader gives the file's bytes, as base64 carried them, which are judged the same way.
   const profile={id:"ssh-fixture",type:"ssh",cwd:"/srv/app"},remoteFiles=Object.fromEntries(Object.entries(files).map(([name,bytes])=>[`/srv/app/${name}`,bytes]));
   const environments={get:id=>id===profile.id?profile:null,executeArgv:async(_id,options)=>({exitCode:0,stdout:remoteFiles[options.args[0]].toString("base64"),stderr:""})};
@@ -666,8 +669,8 @@ test("a file Antigravity reads through the client is served only when it is text
   const far=harness(t,remote,{runtime:"antigravity",cwd:"/srv/app",processCwd:remote.root,remoteIo});
   await far.session.start();await far.session.prompt([{type:"text",text:"read them"}]);
   const remoteReplies=(await remote.log()).filter(entry=>entry.reply==="fs/read_text_file").map(entry=>entry.message);
-  assert.deepEqual(remoteReplies.slice(0,3).map(answer=>answer.error?.code),[-32602,-32602,-32602]);
-  assert.deepEqual(remoteReplies[3],{content:"﻿café\nline two\n"});
+  assert.deepEqual(remoteReplies.slice(0,2).map(answer=>answer.error?.code),[-32602,-32602]);
+  assert.deepEqual(remoteReplies.slice(2),served);
 });
 
 test("a slash command the harness lists goes alone, without Trebell's working context or runtime notes",async t=>{
