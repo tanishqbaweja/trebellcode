@@ -95,3 +95,20 @@ test("a retry of an ordinary rate limit that Trebell stops, for the retries' num
   assert.match(far.ended.message,/^Rate limit exceeded: 60 requests per minute\. OpenCode would retry opencode\/big-pickle only in about 3 minutes, so Trebell stopped the turn\./);
   assert.equal(far.ended.usageLimit,true);
 });
+
+// Claude Code opens its words for a usage limit as the Claude Agent SDK lists them, and OpenCode 2 passes them on as they are; one Claude
+// Code gave no words for, OpenCode calls a subscription limit. Each fails the turn as a usage limit: one that resets says when, and the
+// organization's usage, which funds or its admin bring back, keeps Claude's words alone.
+test("Claude's other words for a usage limit that OpenCode 2 reports fail the turn as a usage limit too, as does a retry of one that Trebell stops",async()=>{
+  const reset="2026-11-03T05:00:00.000Z";
+  const reached=await failedWith({type:"provider.unknown",message:`You've reached your Opus limit. Resets at ${reset}.`});
+  assert.deepEqual([reached.message,reached.usageLimit,reached.resetAt],[`You've reached your Opus limit. Try the message again once Claude's limit resets, on ${local(reset)}.`,true,reset]);
+  const extra=await failedWith({type:"provider.unknown",message:"You’re out of extra usage"});
+  assert.deepEqual([extra.message,extra.usageLimit],["You’re out of extra usage. Try the message again once Claude's limit resets.",true]);
+  const unworded=await failedWith({type:"provider.unknown",message:`Claude Code subscription limit reached (seven day). Resets at ${reset}.`});
+  assert.deepEqual([unworded.message,unworded.usageLimit,unworded.resetAt],[`Claude Code subscription limit reached (seven day). Try the message again once Claude's limit resets, on ${local(reset)}.`,true,reset]);
+  const org=await failedWith({type:"provider.unknown",message:"Your org is out of usage · add funds to continue"});
+  assert.deepEqual([org.message,org.usageLimit,org.resetAt],["Your org is out of usage · add funds to continue.",true,undefined]);
+  const retried=await retriedWith({type:"provider.unknown",message:"Your org is out of usage · contact your admin"},5*3_600_000);
+  assert.deepEqual([retried.ended.message,retried.ended.usageLimit],["Your org is out of usage · contact your admin. OpenCode would retry opencode/big-pickle only in about 5 hours, so Trebell stopped the turn. Try again later or choose another model.",true]);
+});

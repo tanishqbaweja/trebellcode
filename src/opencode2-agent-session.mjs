@@ -132,18 +132,25 @@ function errorText(error){
 // Trebell counts as a usage limit as well, as it does a Grok Build rate limit and Codex's rateLimitExceeded. An empty balance is
 // provider.quota too, with HTTP 402, and never resets, so OpenCode's own message (where to add credit) stands alone.
 export const OPENCODE_USAGE_LIMIT_HINT="See Usage for your OpenCode limits.";
-// OpenCode 2's claude-agent provider reports a Claude plan that ran out as provider.unknown, in Claude's own words ("You've hit your
-// weekly limit"), with the time the limit resets at their end ("Resets at <ISO time>."). That is a usage limit too, of Claude's plan,
-// which OpenCode's Usage does not show: its failure says when it resets instead. claudePlanLimit gives Claude's words without the
-// reset, and the reset as an ISO time (null when none is given, or none Date reads), or null for any other message.
-const CLAUDE_PLAN_LIMIT=/^you['’]ve hit your\b[^\n]*?\blimit\b/i,LIMIT_RESETS_AT=/\s*\bresets at (\S+?)\.?\s*$/i;
+// OpenCode 2's claude-agent provider reports a Claude plan that ran out as provider.unknown, in Claude Code's own words, with the time
+// the limit resets at their end when Claude Code gave one ("Resets at <ISO time>."). Claude Code opens its words for a usage limit it
+// reached as the Claude Agent SDK lists them: a limit of the plan or of its extra usage, which resets ("You've hit your weekly limit",
+// "You've reached your Opus limit", "You're out of extra usage"), or the organization's usage, which funds or its admin bring back
+// ("Your org is out of usage · add funds to continue"). A limit Claude Code gave no words for, OpenCode words as a subscription limit
+// ("Claude Code subscription limit reached (seven day)"). Each is a usage limit too, which OpenCode's Usage does not show: its failure
+// says when it resets instead, or leaves Claude's words to say what to do. claudePlanLimit gives Claude's words without the reset,
+// the reset as an ISO time (null when none is given, or none Date reads) and whether the limit resets by itself, or null for any
+// other message.
+const CLAUDE_LIMIT_RESETS=/^(?:you['’]ve (?:hit|reached) your\b[^\n]*?\blimit\b|you['’]re out of extra usage\b|claude code subscription limit reached\b)/i;
+const CLAUDE_ORG_OUT_OF_USAGE=/^your org is out of usage\b/i,LIMIT_RESETS_AT=/\s*\bresets at (\S+?)\.?\s*$/i;
 export function claudePlanLimit(message){
-  const said=String(message??"").trim();if(!CLAUDE_PLAN_LIMIT.test(said))return null;
+  const said=String(message??"").trim(),resets=CLAUDE_LIMIT_RESETS.test(said);if(!resets&&!CLAUDE_ORG_OUT_OF_USAGE.test(said))return null;
   const reset=LIMIT_RESETS_AT.exec(said),when=reset?new Date(reset[1]):null,known=when&&!Number.isNaN(when.getTime());
-  return {said:(known?said.slice(0,reset.index):said).replace(/[\s.]+$/,""),resetAt:known?when.toISOString():null};
+  return {said:(known?said.slice(0,reset.index):said).replace(/[\s.]+$/,""),resetAt:known?when.toISOString():null,resets};
 }
 const RESET_SHOWN=Object.freeze({weekday:"short",year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
-function claudePlanLimitText({said,resetAt}){
+function claudePlanLimitText({said,resetAt,resets}){
+  if(!resets&&!resetAt)return `${said}.`;
   return `${said}. Try the message again once Claude's limit resets${resetAt?`, on ${new Date(resetAt).toLocaleString(undefined,RESET_SHOWN)}`:""}.`;
 }
 // Whether a failure OpenCode reports is a usage limit: OpenCode's quota stop or rate limit, or a Claude plan's (claudePlanLimit).
