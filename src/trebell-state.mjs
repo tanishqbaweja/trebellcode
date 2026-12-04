@@ -8,7 +8,7 @@ import { normalizeMcpServers } from "./mcp-registry.mjs";
 import { redactSecretValue, withoutSecretEnvironment } from "./secret-redactor.mjs";
 import { normalizeRecipes } from "./recipes.mjs";
 import { normalizeProjectHooks } from "./project-hooks.mjs";
-import { SqliteStateCollections,threadMetaCatalogProjection } from "./sqlite-state-collections.mjs";
+import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection } from "./sqlite-state-collections.mjs";
 import { normalizeRuntimeReasoningEffort } from "./model-reasoning-effort.mjs";
 import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { normalizeModelOptionSettings } from "./model-options.mjs";
@@ -540,13 +540,23 @@ export class TrebellStateStore {
     this.state.stashes=this.state.stashes.filter(s=>s.id!==id);
     this.#save();
   }
-  addCheckpoint(checkpoint){
+  // dropped: an array that gets the checkpoints this one took out past the newest CHECKPOINTS_KEPT, whose refs then go too.
+  addCheckpoint(checkpoint,dropped=null){
     const item=redactSecretValue({id:checkpoint.id||randomUUID(),createdAt:Date.now(),...checkpoint},{environment:this.env,maxDepth:20,maxArray:1000,maxFields:2000});
-    if(this.collections){this.collections.putCheckpoint(item);return clone(item)}
+    if(this.collections){this.collections.putCheckpoint(item,dropped);return clone(item)}
     this.state.checkpoints.unshift(item);
-    this.state.checkpoints=this.state.checkpoints.slice(0,200);
+    if(dropped)dropped.push(...clone(this.state.checkpoints.slice(CHECKPOINTS_KEPT)));
+    this.state.checkpoints=this.state.checkpoints.slice(0,CHECKPOINTS_KEPT);
     this.#save();
     return clone(item);
+  }
+  // A deleted thread's checkpoints, taken out and answered: none can be restored now, so their refs go too (CheckpointService).
+  removeThreadCheckpoints(threadId){
+    if(!threadId)return [];
+    if(this.collections)return clone(this.collections.removeThreadCheckpoints(threadId));
+    const gone=this.state.checkpoints.filter(c=>c.threadId===threadId);if(!gone.length)return [];
+    this.state.checkpoints=this.state.checkpoints.filter(c=>c.threadId!==threadId);this.#save();
+    return clone(gone);
   }
   updateCheckpoint(id,patch){
     if(this.collections){const item=this.collections.checkpoint(id);if(!item)return null;const next=redactSecretValue({...item,...patch},{environment:this.env,maxDepth:20,maxArray:1000,maxFields:2000});this.collections.putCheckpoint(next);return clone(next)}

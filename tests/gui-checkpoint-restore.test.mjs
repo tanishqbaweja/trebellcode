@@ -14,7 +14,7 @@ const THREAD="codex-restore-thread";
 
 // A stand-in Codex app-server on the port a mock server is given. thread/read answers the status it holds; turn/start starts a turn
 // (turn/started to every connection, then its answer), or waits with its answer while holdStarts is on. startTurn() starts one by
-// itself, as Codex does for a goal's next turn.
+// itself, as Codex does for a goal's next turn, and deleteThread() says the thread is deleted, as Codex does once it deletes one.
 async function fakeCodex(port){
   const http=createServer(),wss=new WebSocketServer({noServer:true}),requests=[],held=[];let status={type:"idle"},turns=0,holdStarts=false;
   http.on("upgrade",(req,socket,head)=>wss.handleUpgrade(req,socket,head,ws=>wss.emit("connection",ws,req)));
@@ -29,7 +29,7 @@ async function fakeCodex(port){
     reply({});
   }));
   await new Promise((resolve,reject)=>http.listen(port,"127.0.0.1",resolve).once("error",reject));
-  return {requests,startTurn:start,hold(on){holdStarts=on},release(){for(const send of held.splice(0))send()},
+  return {requests,startTurn:start,hold(on){holdStarts=on},release(){for(const send of held.splice(0))send()},deleteThread(){notify("thread/deleted",{threadId:THREAD})},
     async close(){for(const client of wss.clients)try{client.terminate()}catch{}wss.close();await new Promise(resolve=>http.close(resolve))}};
 }
 
@@ -223,5 +223,22 @@ test("a Codex turn that starts while the files are being restored keeps the file
     assert.equal(output,"written by the running turn\n","the running turn's file is still there");
     const {status:_status,...files}=await fixture.files(),{status:_before,...beforeFiles}=before;
     assert.deepEqual(files,beforeFiles,"and every file the restore changed is as it was");
+  }finally{try{shown?.ws.terminate()}catch{}await fixture.close()}
+});
+
+// A thread Codex deletes can never be restored to a checkpoint again: its checkpoints leave what Trebell keeps, and their refs leave
+// the repository, so git can free the files they held.
+test("a deleted Codex thread's checkpoints and their refs go with it",async()=>{
+  const fixture=await restoreFixture("trebell-gui-restore-thread-deleted-");
+  let shown=null;
+  try{
+    shown=await codexSocket(fixture.gui);
+    const refs=async()=>(await git(fixture.worktree,["for-each-ref","--format=%(refname)","refs/trebell/checkpoints"])).stdout.trim();
+    assert.equal(await refs(),fixture.checkpoint.ref);
+    fixture.codex.deleteThread();
+    for(const deadline=Date.now()+20_000;Date.now()<deadline&&await refs();)await new Promise(resolve=>setTimeout(resolve,50));
+    assert.equal(await refs(),"","the checkpoint's ref is gone");
+    const listed=await fetch(fixture.gui.url+"/api/checkpoints?threadId="+THREAD).then(response=>response.json());
+    assert.deepEqual(listed.checkpoints,[],"and so is the checkpoint");
   }finally{try{shown?.ws.terminate()}catch{}await fixture.close()}
 });

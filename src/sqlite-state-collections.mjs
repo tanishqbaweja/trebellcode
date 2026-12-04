@@ -6,6 +6,9 @@ import { boundedText, compactThreadSnapshot } from "./thread-snapshot.mjs";
 
 const require=createRequire(import.meta.url);
 const LIMITS=Object.freeze({checkpoints:200,usage:5000,verification:1000,knowledge:5000});
+// The file checkpoints Trebell keeps: the newest ones, across every thread. Settings' Storage cleanup card names this number, and a
+// checkpoint taken out past it has its ref deleted too (CheckpointService), as it can no longer be restored.
+export const CHECKPOINTS_KEPT=LIMITS.checkpoints;
 
 function databaseSync(){try{return require("node:sqlite").DatabaseSync}catch{return null}}
 function payload(row){if(!row)return null;try{return JSON.parse(row.payload_json||"null")}catch{return null}}
@@ -106,6 +109,12 @@ export class SqliteStateCollections{
   // After close, each call opens and closes its own connection again, so a late write still lands and no file stays open.
   close(){this.keepConnection=false;this.#drop()}
   #prune(db,table,orderColumn,limit){db.prepare(`DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} ORDER BY ${orderColumn} DESC LIMIT -1 OFFSET ?)` ).run(limit)}
+  // The checkpoints past the newest CHECKPOINTS_KEPT, taken out as #prune takes rows out, and answered, so their refs can go too.
+  #pruneCheckpoints(db){
+    const past=db.prepare("SELECT id,payload_json FROM state_checkpoints ORDER BY created_at DESC LIMIT -1 OFFSET ?").all(LIMITS.checkpoints);
+    const remove=db.prepare("DELETE FROM state_checkpoints WHERE id=?");for(const row of past)remove.run(String(row.id));
+    return past.map(payload).filter(Boolean);
+  }
   importLegacy({threadMeta={},checkpoints=[],usageRecords=[],verificationRecords=[],repositoryKnowledge=[]}={}){
     const threadEntries=threadMeta&&typeof threadMeta==="object"&&!Array.isArray(threadMeta)?Object.entries(threadMeta):[];
     if(!threadEntries.length&&![checkpoints,usageRecords,verificationRecords,repositoryKnowledge].some(items=>Array.isArray(items)&&items.length))return false;
@@ -141,7 +150,10 @@ export class SqliteStateCollections{
     });
   }
   checkpoint(id){return this.#withDb(db=>payload(db.prepare("SELECT payload_json FROM state_checkpoints WHERE id=?").get(String(id))))}
-  putCheckpoint(item){return this.#withDb(db=>{db.prepare("INSERT INTO state_checkpoints(id,thread_id,created_at,payload_json) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,created_at=excluded.created_at,payload_json=excluded.payload_json").run(String(item.id),item.threadId?String(item.threadId):null,Number(item.createdAt)||Date.now(),JSON.stringify(item));this.#prune(db,"state_checkpoints","created_at",LIMITS.checkpoints);return item},{write:true})}
+  // dropped: an array that gets the checkpoints this put took out past CHECKPOINTS_KEPT.
+  putCheckpoint(item,dropped=null){return this.#withDb(db=>{db.prepare("INSERT INTO state_checkpoints(id,thread_id,created_at,payload_json) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET thread_id=excluded.thread_id,created_at=excluded.created_at,payload_json=excluded.payload_json").run(String(item.id),item.threadId?String(item.threadId):null,Number(item.createdAt)||Date.now(),JSON.stringify(item));const past=this.#pruneCheckpoints(db);if(dropped)dropped.push(...past);return item},{write:true})}
+  // A deleted thread's checkpoints, taken out and answered.
+  removeThreadCheckpoints(threadId){return this.#withDb(db=>{const rows=db.prepare("SELECT payload_json FROM state_checkpoints WHERE thread_id=?").all(String(threadId));if(rows.length)db.prepare("DELETE FROM state_checkpoints WHERE thread_id=?").run(String(threadId));return rows.map(payload).filter(Boolean)},{write:true})}
   checkpoints(threadId=null){return this.#withDb(db=>{const rows=threadId?db.prepare("SELECT payload_json FROM state_checkpoints WHERE thread_id=? ORDER BY created_at DESC LIMIT ?").all(String(threadId),LIMITS.checkpoints):db.prepare("SELECT payload_json FROM state_checkpoints ORDER BY created_at DESC LIMIT ?").all(LIMITS.checkpoints);return rows.map(payload).filter(Boolean)})}
   usageRecord(id){return this.#withDb(db=>payload(db.prepare("SELECT payload_json FROM state_usage WHERE id=?").get(String(id))))}
   putUsage(item){return this.#withDb(db=>{db.prepare("INSERT INTO state_usage(id,runtime,provider,model,environment_id,thread_id,turn_id,at,payload_json) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET runtime=excluded.runtime,provider=excluded.provider,model=excluded.model,environment_id=excluded.environment_id,thread_id=excluded.thread_id,turn_id=excluded.turn_id,at=excluded.at,payload_json=excluded.payload_json").run(String(item.id),item.runtime||null,item.provider||null,item.model||null,normalizedEnvironment(item.environmentId),item.threadId||null,item.turnId||null,Number(item.at)||Date.now(),JSON.stringify(item));this.#prune(db,"state_usage","at",LIMITS.usage);return item},{write:true})}

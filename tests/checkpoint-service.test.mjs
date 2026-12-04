@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { CheckpointService, isTransientCheckpointGitError } from "../src/checkpoint-service.mjs";
 import { git } from "../src/git-service.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
+import { CHECKPOINTS_KEPT } from "../src/sqlite-state-collections.mjs";
 
 function gitCommand(args){
   let index=0;
@@ -903,4 +904,91 @@ test("a file restore and its undo leave what a turn writes meanwhile as the turn
     assert.deepEqual({...after.files,"staged.txt":before.files["staged.txt"]},before.files,"every other file is as it was before the restore");
     assert.deepEqual(undone.changedSince,["staged.txt"],"the undo names the file it left as the turn left it");
   }finally{await rm(fixture.root,{recursive:true,force:true,maxRetries:8,retryDelay:100})}
+});
+
+// ---- What Trebell keeps: the newest checkpoints, each while its thread is there. A checkpoint's ref keeps its files in the
+// repository, untracked ones too, so the ref goes with a checkpoint Trebell no longer keeps, and only then.
+const refsIn=async repo=>(await git(repo,["for-each-ref","--format=%(refname) %(objectname)","refs/trebell/checkpoints"])).stdout.split(/\r?\n/).filter(Boolean).sort();
+async function keptRepository(prefix){
+  const root=await mkdtemp(join(tmpdir(),prefix)),home=join(root,"home"),repo=join(root,"repo");
+  await mkdir(repo,{recursive:true});
+  await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+  await writeFile(join(repo,"tracked.txt"),"base\n");await git(repo,["add","."]);await git(repo,["commit","-m","Base"]);
+  return {root,home,repo,env:{...process.env,TREBELL_HOME:home}};
+}
+
+// A state that keeps the newest two checkpoints, as Trebell keeps the newest CHECKPOINTS_KEPT.
+function stateKeeping(count,extra={}){
+  const kept=[];
+  return {kept,state:{
+    addCheckpoint:(item,dropped)=>{const stored={...item,createdAt:Date.now()};kept.unshift(stored);const past=kept.splice(count);if(dropped)dropped.push(...past);return structuredClone(stored)},
+    checkpoints:()=>structuredClone(kept),updateCheckpoint:()=>null,projects:()=>[],...extra,
+  }};
+}
+
+test("a checkpoint past the ones Trebell keeps has its ref deleted, and a kept one or one moved since never does",async()=>{
+  const fixture=await keptRepository("trebell-checkpoint-kept-");
+  try{
+    const {kept,state}=stateKeeping(2),service=new CheckpointService({state,env:fixture.env});
+    const made=[];
+    for(const text of ["one","two","three"]){await writeFile(join(fixture.repo,"untracked.txt"),text+"\n");made.push(await service.create({cwd:fixture.repo,threadId:"thread-kept"}))}
+    await service.refsForgotten();
+    assert.deepEqual(kept.map(item=>item.id),[made[2].id,made[1].id]);
+    assert.deepEqual(await refsIn(fixture.repo),[made[1],made[2]].map(item=>item.ref+" "+item.commit).sort(),"only the kept checkpoints keep refs");
+    // A ref pointed elsewhere since (by hand, or another program) is not the checkpoint's any more, and stays.
+    await git(fixture.repo,["update-ref",made[1].ref,"HEAD"]);const head=(await git(fixture.repo,["rev-parse","HEAD"])).stdout.trim();
+    made.push(await service.create({cwd:fixture.repo,threadId:"thread-kept"}));await service.refsForgotten();
+    assert.deepEqual(await refsIn(fixture.repo),[made[1].ref+" "+head,made[2].ref+" "+made[2].commit,made[3].ref+" "+made[3].commit].sort());
+    // With its ref gone, nothing holds the first checkpoint's files: git's own gc may free them.
+    assert.equal((await git(fixture.repo,["for-each-ref","--contains",made[0].commit])).stdout,"");
+  }finally{await rm(fixture.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+test("a deleted thread's checkpoints leave what Trebell keeps with their refs, and another thread's stay",async()=>{
+  const fixture=await keptRepository("trebell-checkpoint-thread-gone-");
+  try{
+    const state=new TrebellStateStore(fixture.env),service=new CheckpointService({state,env:fixture.env});
+    const gone=[await service.create({cwd:fixture.repo,threadId:"thread-gone"}),await service.create({cwd:fixture.repo,threadId:"thread-gone"})];
+    const stays=await service.create({cwd:fixture.repo,threadId:"thread-stays"});
+    await service.forgetThread("thread-gone");
+    assert.deepEqual(state.checkpoints("thread-gone"),[]);assert.deepEqual(state.checkpoints().map(item=>item.id),[stays.id]);
+    assert.deepEqual(await refsIn(fixture.repo),[stays.ref+" "+stays.commit],"only the remaining thread's ref is left");
+    await assert.rejects(()=>service.restore(gone[0].id,{threadId:"thread-gone"}),/Checkpoint not found/);
+    state.close();
+  }finally{await rm(fixture.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// A thread's managed worktree may be gone by the time its checkpoints go (a cleanup removed it): its refs are deleted through the
+// repository the worktree was made from, which holds the same refs.
+test("a checkpoint whose worktree is gone has its ref deleted through the repository the worktree was made from",async()=>{
+  const fixture=await keptRepository("trebell-checkpoint-tree-gone-"),worktree=join(fixture.root,"worktree");
+  try{
+    await git(fixture.repo,["branch","feature"]);await git(fixture.repo,["worktree","add",worktree,"feature"]);
+    const state=new TrebellStateStore(fixture.env);
+    state.touchProject(worktree,{managedWorktree:{root:fixture.repo,branch:"feature",baseBranch:"main",submodules:"none",createdAt:Date.now()}});
+    const service=new CheckpointService({state,env:fixture.env});
+    const checkpoint=await service.create({cwd:worktree,threadId:"thread-tree"});
+    assert.deepEqual(await refsIn(fixture.repo),[checkpoint.ref+" "+checkpoint.commit]);
+    await git(fixture.repo,["worktree","remove","--force",worktree]);
+    await service.forgetThread("thread-tree");
+    assert.deepEqual(await refsIn(fixture.repo),[]);
+    state.close();
+  }finally{await rm(fixture.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// Trebell's own store keeps the newest CHECKPOINTS_KEPT and names each one it takes out, so its ref can go too.
+test("the state store names each checkpoint it takes out past the ones it keeps, and a deleted thread's",async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-checkpoint-store-kept-"));
+  try{
+    const state=new TrebellStateStore({...process.env,TREBELL_HOME:home}),dropped=[];
+    for(let index=0;index<CHECKPOINTS_KEPT;index++)state.addCheckpoint({id:"kept-"+index,threadId:index%2?"thread-a":"thread-b",root:"/repo",commit:"c"+index,ref:"refs/trebell/checkpoints/kept-"+index,createdAt:1000+index},dropped);
+    assert.deepEqual(dropped,[],"none is taken out while there are no more than it keeps");
+    state.addCheckpoint({id:"newest",threadId:"thread-a",root:"/repo",commit:"cn",ref:"refs/trebell/checkpoints/newest",createdAt:5000},dropped);
+    assert.deepEqual(dropped.map(item=>item.id),["kept-0"],"the oldest goes, and is named");
+    assert.equal(state.checkpoints().length,CHECKPOINTS_KEPT);
+    const removed=state.removeThreadCheckpoints("thread-a");
+    assert.equal(removed.length,CHECKPOINTS_KEPT/2+1);assert.ok(removed.every(item=>item.threadId==="thread-a"));
+    assert.deepEqual(state.checkpoints("thread-a"),[]);assert.equal(state.checkpoints("thread-b").length,CHECKPOINTS_KEPT/2-1);
+    state.close();
+  }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });

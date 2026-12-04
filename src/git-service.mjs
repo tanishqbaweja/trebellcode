@@ -55,9 +55,13 @@ export function gitEnvironment(env=process.env){
   return next;
 }
 // signal: an AbortSignal that stops the command, its process killed, once it aborts (a checkpoint's capture past its time limit).
-async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false,signal}={}){
+// input: text the command reads on its standard input, which then ends (git update-ref --stdin).
+async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false,signal,input=null}={}){
   try{
-    const result=await execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer,...(signal?{signal}:{})});
+    const running=execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer,...(signal?{signal}:{})});
+    // A command that never starts or ends before reading it all leaves the pipe broken: its own failure says why.
+    if(input!=null){running.child.stdin.on("error",()=>{});running.child.stdin.end(input)}
+    const result=await running;
     return {ok:true,stdout:result.stdout||"",stderr:result.stderr||""};
   }catch(error){
     if(!allowFailure) throw new Error(gitReason(error.stderr||error.stdout||error.message||String(error)));

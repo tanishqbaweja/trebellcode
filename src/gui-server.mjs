@@ -4009,7 +4009,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(message?.method==="thread/deleted"&&params.threadId){
         codexThreadModels.delete(params.threadId);noteCodexTurnEnded(params.threadId);codexAppServerExits.delete(String(params.threadId));const meta=state.threadMeta(params.threadId);state.removeThreadMeta(params.threadId);
         setTimeout(()=>releaseCodexThreadServer(params.threadId).catch(()=>{}),0);
-        if(meta?.cwd)worktreeCleanup.sweep({reason:"thread-delete",path:meta.cwd}).catch(error=>cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(error.message+"\n")}));
+        // The thread's checkpoints and their refs go first, while its worktree, which reaches its repository, is still there.
+        checkpoints.forgetThread(params.threadId).then(()=>meta?.cwd?worktreeCleanup.sweep({reason:"thread-delete",path:meta.cwd}):null).catch(error=>cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(error.message+"\n")}));
       }
       if(message?.method==="thread/archived"&&params.threadId){codexAppServerExits.delete(String(params.threadId));setTimeout(()=>releaseCodexThreadServer(params.threadId).catch(()=>{}),0)}
       if(route?.requestMethod==="thread/unsubscribe"&&!message?.error&&route.requestParams?.threadId){
@@ -4054,7 +4055,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     nativeModelContextWindow:resolveNativeModelContextWindow,
     version:TREBELL_VERSION,
       log:(message)=>{relayLog.push({at:Date.now(),stream:"Trebell Code",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},
-    onThreadDeleted:thread=>thread?.cwd?worktreeCleanup.sweep({reason:"thread-delete",path:thread.cwd}):null,
+    // A deleted thread's checkpoints and their refs go first, while its worktree, which reaches its repository, is still there.
+    onThreadDeleted:async thread=>{await checkpoints.forgetThread(thread?.id);if(thread?.cwd)return worktreeCleanup.sweep({reason:"thread-delete",path:thread.cwd})},
     journal:eventJournal,
     checkpoints,
     prepareDelegationWorkspace:({parentThreadId,parentThread,spec})=>prepareCodexDelegationWorkspace(parentThreadId,spec,parentThread),

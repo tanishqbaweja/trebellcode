@@ -34,6 +34,16 @@ const RESTORE_UNDO_KEEP_COUNT=8,RESTORE_UNDO_KEEP_MS=30*60_000;
 // another program keeps) is stopped: its git is killed, nothing of it is recorded, and the caller hears why, so the turn runs without a
 // checkpoint, as one does after a capture that failed, and no Restore is offered for it.
 const CHECKPOINT_CAPTURE_LIMIT_MS=10_000;
+// What Trebell keeps of the file checkpoints: the newest CHECKPOINTS_KEPT (sqlite-state-collections) across every thread, each while
+// its thread is there. A checkpoint's ref (refs/trebell/checkpoints/<id>) keeps its files in the repository, untracked ones too, so the
+// ref goes with the checkpoint: one taken out past that number, or with the thread it belongs to, can no longer be restored, and git can
+// then free what only that ref held (its gc does, once gc.pruneExpire has passed). A ref is deleted only while it still names the
+// checkpoint's commit. A folder as a checkpoint's repository is compared: on this computer its resolved path (in either case on
+// Windows), over an environment its path with forward slashes, normalized.
+const folderKey=(path,environmentId)=>{
+  if(environmentId)return posix.normalize(String(path||"").replace(/\\/g,"/")).replace(/(.)\/$/,"$1");
+  const value=resolve(String(path||""));return process.platform==="win32"?value.toLowerCase():value;
+};
 
 // ---- Races: a checkpoint's Git command is run again only when it lost a race with another process, which passes by itself.
 // Any other failure would come back the same.
@@ -204,7 +214,7 @@ async function restorableFolder(state,checkpoint,threadId,environmentId){
 }
 
 export class CheckpointService{
-  #undos=new Map();
+  #undos=new Map();#forgetting=Promise.resolve();
   constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS}={}){
     this.state=state;this.env=env;this.gitFn=gitFn;this.gitInfoFn=gitInfoFn;this.environments=environments;this.sleepFn=sleepFn;this.captureLimitMs=captureLimitMs;
   }
@@ -313,7 +323,8 @@ export class CheckpointService{
       const args=["commit-tree",tree,"-m",label||"Trebell Code checkpoint"];if(head.ok)args.push("-p",head.stdout.trim());
       const commit=(await this.#commitTree(gitArgs=>this.#remoteGit(environmentId,info.root,gitArgs,{bound}),args)).stdout.trim(),ref=`refs/trebell/checkpoints/${id}`;
       await this.#writeCaptureRef(()=>this.#remoteGit(environmentId,info.root,this.#durable(["update-ref",ref,commit]),{bound}),()=>this.#remoteGit(environmentId,info.root,["update-ref","-d",ref,commit],{allowFailure:true}),bound.signal);
-      const item=this.state.addCheckpoint({id,threadId,root:info.root,commit,ref,label:label||null,environmentId});
+      const dropped=[],item=this.state.addCheckpoint({id,threadId,root:info.root,commit,ref,label:label||null,environmentId},dropped);
+      this.#forgetRefs(dropped);
       return {supported:true,...item};
     }finally{await this.#cleanupRemoteTemp(environmentId,tmpDir,info.root)}
   }
@@ -322,8 +333,50 @@ export class CheckpointService{
     if(!captured)return {supported:false,reason:"not_git"};
     const {id,root,commit}=captured,ref=`refs/trebell/checkpoints/${id}`;
     await this.#writeCaptureRef(()=>this.#captureGit(root,this.#durable(["update-ref",ref,commit]),{env:baseEnv,signal}),()=>this.gitFn(root,["update-ref","-d",ref,commit],{env:baseEnv,allowFailure:true}),signal);
-    const item=this.state.addCheckpoint({id,threadId,root,commit,ref,label:label||null,environmentId:environmentId||null});
+    const dropped=[],item=this.state.addCheckpoint({id,threadId,root,commit,ref,label:label||null,environmentId:environmentId||null},dropped);
+    this.#forgetRefs(dropped);
     return {supported:true,...item};
+  }
+  // The refs of checkpoints Trebell no longer keeps go after those asked before, in the background: no turn waits for them.
+  #forgetRefs(items){
+    if(!items?.length)return this.#forgetting;
+    return this.#forgetting=this.#forgetting.then(()=>this.#deleteRefs(items)).catch(()=>{});
+  }
+  // Settles once the refs asked to go so far are gone, or could not be deleted.
+  refsForgotten(){return this.#forgetting}
+  // A deleted thread's checkpoints leave what Trebell keeps, with their refs. Settles once those are gone.
+  forgetThread(threadId){return this.#forgetRefs(threadId?this.state.removeThreadCheckpoints?.(String(threadId))||[]:[])}
+  // The refs of each repository go in one git update-ref --stdin, each delete naming the ref's commit, so a ref moved since stays; a
+  // batch git refuses (one of them moved) goes again ref by ref. A checkpoint's folder that is gone (a managed worktree cleaned up) is
+  // reached through the repository its worktree was made from, which holds the same refs.
+  async #deleteRefs(items){
+    const groups=new Map();
+    for(const item of items){
+      if(!item?.root||!item.commit||!String(item.ref||"").startsWith("refs/trebell/checkpoints/"))continue;
+      const environmentId=item.environmentId||null,key=JSON.stringify([environmentId,folderKey(item.root,environmentId)]);
+      if(!groups.has(key))groups.set(key,{environmentId,root:item.root,refs:[]});
+      groups.get(key).refs.push({ref:item.ref,commit:item.commit});
+    }
+    for(const {environmentId,root,refs} of groups.values()){
+      const folders=[root,...(this.state.projects?.()||[]).filter(project=>project?.managedWorktree?.root&&(project.environmentId||null)===environmentId&&folderKey(project.path,environmentId)===folderKey(root,environmentId)).map(project=>project.managedWorktree.root)];
+      await (this.#usesRemoteIo(environmentId)?this.#deleteRemoteRefs(environmentId,folders,refs):this.#deleteLocalRefs(folders,refs)).catch(()=>{});
+    }
+  }
+  async #deleteLocalRefs(folders,refs){
+    const env=this.#localGitEnv();
+    for(const folder of folders){
+      if(!(await this.gitFn(folder,["rev-parse","--git-common-dir"],{env,allowFailure:true}).catch(()=>null))?.ok)continue;
+      const batch=await this.gitFn(folder,["update-ref","--stdin"],{env,allowFailure:true,input:refs.map(({ref,commit})=>`delete ${ref} ${commit}\n`).join("")}).catch(()=>null);
+      if(!batch?.ok)for(const {ref,commit} of refs)await this.gitFn(folder,["update-ref","-d",ref,commit],{env,allowFailure:true}).catch(()=>{});
+      return;
+    }
+  }
+  async #deleteRemoteRefs(environmentId,folders,refs){
+    for(const folder of folders){
+      if(!(await this.#remoteGit(environmentId,folder,["rev-parse","--git-common-dir"],{allowFailure:true}).catch(()=>null))?.ok)continue;
+      for(const {ref,commit} of refs)await this.#remoteGit(environmentId,folder,["update-ref","-d",ref,commit],{allowFailure:true}).catch(()=>{});
+      return;
+    }
   }
   // The checkpoint taken before a turn, or {supported:false} outside a git repository. A capture still going at captureLimitMs is
   // stopped (CHECKPOINT_CAPTURE_LIMIT_MS) and fails in words the window shows after "Could not create file checkpoint; file restore for
