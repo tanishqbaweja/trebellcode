@@ -52,16 +52,17 @@ test("a Claude plan's limit that OpenCode 2 reports as an unknown provider error
   assert.equal(other.message,"You've hit a snag: the model is unavailable");assert.equal(other.usageLimit,undefined);
 });
 
-// A retry OpenCode 2 schedules, by its own count (attempt 2 is the first retry), at a time from when it was scheduled.
-async function retriedWith(error,waitMs){
+// A retry OpenCode 2 schedules, by its own count (attempt 2 is the first retry), at a time from when it was scheduled. waited: whether
+// Trebell waits for it, so its run goes on to succeed once its retry row shows.
+async function retriedWith(error,waitMs,{attempt=2,waited=waitMs<=60_000}={}){
   const fake=fakeOpenCode2Client(),updates=[],session=new OpenCode2AgentSession({cwd:"/repo",serverUrl:"http://127.0.0.1:9",loadClient:fake.loadClient,onUpdate:params=>updates.push(params.update)});
   await session.start({});
   try{
     const turn=session.prompt([{type:"text",text:"Hello"}]);
     await eventually(()=>fake.called("session.prompt").length===1);
     const created=Date.now();
-    fake.emit({type:"session.retry.scheduled",created,data:{sessionID:"ses_main",assistantMessageID:"msg_a1",attempt:2,at:created+waitMs,error}});
-    if(waitMs<=60_000){await eventually(()=>updates.some(update=>update.sessionUpdate==="runtime_error"));fake.emit({type:"session.execution.succeeded",data:{sessionID:"ses_main"}})}
+    fake.emit({type:"session.retry.scheduled",created,data:{sessionID:"ses_main",assistantMessageID:"msg_a1",attempt,at:created+waitMs,error}});
+    if(waited){await eventually(()=>updates.some(update=>update.sessionUpdate==="runtime_error"));fake.emit({type:"session.execution.succeeded",data:{sessionID:"ses_main"}})}
     const ended=await turn.then(result=>result,failure=>failure);
     return {ended,notices:updates.filter(update=>update.sessionUpdate==="runtime_error").map(update=>update.message)};
   }finally{await session.close()}
@@ -80,4 +81,17 @@ test("an OpenCode 2 retry of a request a usage limit refused, which Trebell will
   const soon=await retriedWith({type:"provider.unknown",message:"You've hit your weekly limit. Resets at 2026-11-03T05:00:00.000Z."},30_000);
   assert.equal(soon.ended.stopReason,"end_turn");
   assert.match(soon.notices[0],/^You've hit your weekly limit\. OpenCode sends the request to opencode\/big-pickle again in \d+ s, as retry 1\.$/);
+});
+
+// OpenCode types an ordinary rate limit (HTTP 429) as provider.rate-limit, which Trebell counts as a usage limit, as it counts an
+// OpenCode 2 turn that one failed, a Grok Build rate limit and Codex's rateLimitExceeded: so does a retry of one that Trebell stops,
+// for the retries' number as for their wait.
+test("a retry of an ordinary rate limit that Trebell stops, for the retries' number or their wait, ends the turn as a usage limit",async()=>{
+  const rateLimit={type:"provider.rate-limit",status:429,message:"Rate limit exceeded: 60 requests per minute"};
+  const tries=await retriedWith(rateLimit,20_000,{attempt:7,waited:false});
+  assert.equal(tries.ended.message,"Rate limit exceeded: 60 requests per minute. OpenCode kept retrying opencode/big-pickle (attempt 6), so Trebell stopped the turn. Try again later or choose another model.");
+  assert.equal(tries.ended.usageLimit,true);
+  const far=await retriedWith(rateLimit,3*60_000);
+  assert.match(far.ended.message,/^Rate limit exceeded: 60 requests per minute\. OpenCode would retry opencode\/big-pickle only in about 3 minutes, so Trebell stopped the turn\./);
+  assert.equal(far.ended.usageLimit,true);
 });

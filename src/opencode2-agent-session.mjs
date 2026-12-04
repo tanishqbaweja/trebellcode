@@ -128,8 +128,9 @@ function errorText(error){
   return String(openCodeReason(error?.message||error?.data?.message||error?._tag||error,error)).slice(0,2000);
 }
 // OpenCode 2 types a usage window or budget the provider says is used up as provider.quota (HTTP 429) or provider.rate-limit: a usage
-// limit, whose failure says where to check it. An empty balance is provider.quota too, with HTTP 402, and never resets, so OpenCode's
-// own message (where to add credit) stands alone.
+// limit, whose failure says where to check it. OpenCode types an ordinary rate limit (HTTP 429) as provider.rate-limit too, which
+// Trebell counts as a usage limit as well, as it does a Grok Build rate limit and Codex's rateLimitExceeded. An empty balance is
+// provider.quota too, with HTTP 402, and never resets, so OpenCode's own message (where to add credit) stands alone.
 export const OPENCODE_USAGE_LIMIT_HINT="See Usage for your OpenCode limits.";
 // OpenCode 2's claude-agent provider reports a Claude plan that ran out as provider.unknown, in Claude's own words ("You've hit your
 // weekly limit"), with the time the limit resets at their end ("Resets at <ISO time>."). That is a usage limit too, of Claude's plan,
@@ -751,7 +752,10 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
   // A retry OpenCode schedules for this turn's request, or a subagent's, shows while Trebell waits for it (openCodeRetryNotice); one that
   // is hours away, or past OPENCODE_RETRY_LIMITS, ends the turn with the provider's reason (openCodeRetryStop), as OpenCode 1.x's does.
   // A retry of a request a usage limit refused ends the turn as a usage limit, so the messages queued behind it wait for the limit, as
-  // a turn that limit failed does; a Claude plan's limit is said in Claude's words, without the reset time OpenCode's wait names.
+  // a turn that limit failed does; a Claude plan's limit is said in Claude's words, without the reset time OpenCode's wait names. A
+  // usage limit is what isUsageLimit says it is, so a provider.rate-limit counts, an ordinary rate limit (HTTP 429) among them, also
+  // when Trebell stops OpenCode's retries for their number rather than their wait: the queue holds after it as after an OpenCode 2 turn
+  // a rate limit failed, a Grok Build rate limit and Codex's rateLimitExceeded, since each message queued behind would meet the same limit.
   #retry(event,sessionID){
     const turn=this.activePrompt;if(!turn||turn.done||turn.cancelled||turn.stopError)return;
     // OpenCode 2 counts the first request as attempt 1, so its first retry is attempt 2; the wait runs from when it was scheduled.
