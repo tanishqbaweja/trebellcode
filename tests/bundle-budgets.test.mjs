@@ -210,7 +210,16 @@ import { buildUi, bundleReport } from "../scripts/perf/lib/bundle.mjs";
 // Merged on land-218 after the Claude Code lane, the Codex lane (its repair included) measures 616.9 / 201.2 KB for the first bundle and
 // 818.3 / 273.5 KB for the lazy chunks: in exact bytes the lazy chunks grew 195 gzip bytes, less than the lane's 0.3 KB, but each file's
 // size rounded to 0.1 KB before the sum reads 0.1 KB more, so the gzip limit rises by that 0.1 to the measured 273.5 KB.
-const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:273.5}};
+// Then (land-218, lane F7, 2026-12-05) the code-host fixes: a cancelled check reads as cancelled (inspector-labels.js, 8 bytes), and in
+// the Git panel the Branch PR is the branch's own pull request, not a fork's, and a code host's client or Git that fails its version
+// check reads as not working (46 bytes, after one helper for the note that the refresh after an action failed, one request for a
+// stack's merge or rebase and the chosen code host's diagnostics read once took 17 back; writing the panel's repeated sentence and its
+// empty viewed-files state once each, or reading the opened pull request's link once, took raw bytes off but added gzip, so they were
+// left out, as was a line for cancelled checks in the Merge question). The first bundle's new name in the import lines of the lazy
+// chunks that load it took 37 of them up by 66 bytes more, ChatMarkdown's from 2,508 to 2,509 bytes, past 2.45 KB: the lazy chunks
+// measure 818.0 / 273.6 KB, 120 bytes more in all, so their gzip limit rises by the measured 0.1 to 273.6 KB. The first bundle measures
+// 616.9 / 201.3 KB, within its limit; the raw limits and the CSS stay.
+const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:273.6}};
 const repoRoot=fileURLToPath(new URL("../",import.meta.url)),buildDir=join(repoRoot,".trebell-budgets"),outDir=join(buildDir,"ui-dist");
 
 test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
