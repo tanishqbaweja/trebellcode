@@ -380,6 +380,61 @@ test("a checkpoint commit that fails for any reason but identity is not made aga
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
+// core.safecrlf=true, a person's own setting, makes git add refuse an LF file that core.autocrlf=true would write back with CRLF, and
+// it refused every checkpoint of such a repository: each turn there ran without one. The checkpoint takes the files as git's default
+// would, and Edit from here puts them back.
+test("a repository whose own config sets core.safecrlf=true still gets its checkpoints, and a restore puts their files back",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-safecrlf-"));
+  const home=join(root,"home"),repo=join(root,"repo"),worktree=join(root,"worktree");
+  try{
+    await mkdir(repo,{recursive:true});
+    await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    await git(repo,["checkout","-b","main"]);await writeFile(join(repo,"tracked.txt"),"base\n");await git(repo,["add","."]);await git(repo,["commit","-m","Base"]);
+    await git(repo,["branch","feature"]);await git(repo,["worktree","add",worktree,"feature"]);
+    await git(repo,["config","core.autocrlf","true"]);await git(repo,["config","core.safecrlf","true"]);
+    await writeFile(join(worktree,"tracked.txt"),"checkpoint\n");await writeFile(join(worktree,"notes.txt"),"new notes\n");
+    // git itself refuses these files, here in an index of its own.
+    await assert.rejects(()=>git(worktree,["add","-A"],{env:{...process.env,GIT_INDEX_FILE:join(root,"probe-index")}}),/LF would be replaced by CRLF/);
+    const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);
+    state.touchProject(worktree,{managedWorktree:{root:repo,branch:"feature",baseBranch:"main",submodules:"none",createdAt:Date.now()}});
+    state.updateThreadMeta("thread-owner",{cwd:worktree,archived:false});
+    const service=new CheckpointService({state,env});
+    const checkpoint=await service.create({cwd:worktree,threadId:"thread-owner",label:"Before change"});
+    assert.equal(checkpoint.supported,true);
+    assert.equal((await git(worktree,["show",checkpoint.commit+":tracked.txt"])).stdout,"checkpoint\n");
+    assert.equal((await git(worktree,["show",checkpoint.commit+":notes.txt"])).stdout,"new notes\n");
+    await writeFile(join(worktree,"tracked.txt"),"turn work\n");await rm(join(worktree,"notes.txt"));
+    assert.equal((await service.restore(checkpoint.id,{threadId:"thread-owner"})).ok,true);
+    // core.autocrlf=true writes the files back with CRLF, as git's own checkout does.
+    const text=async name=>(await readFile(join(worktree,name),"utf8").catch(()=>null))?.replace(/\r\n/g,"\n")??null;
+    assert.equal(await text("tracked.txt"),"checkpoint\n");assert.equal(await text("notes.txt"),"new notes\n");
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// Over an environment the add's command line carries the same setting, so a host whose repository sets core.safecrlf=true gets its
+// checkpoints too.
+test("over an environment a checkpoint's add runs with core.safecrlf=false",async()=>{
+  const adds=[],state={addCheckpoint:item=>({...item,createdAt:1})};
+  const environments={
+    get:()=>({id:"ssh-1",type:"ssh",cwd:"/srv/repo"}),
+    executeArgv:async(_id,request)=>{
+      if(request.command==="mktemp")return {exitCode:0,stdout:"/tmp/trebell-checkpoint.crlf\n"};if(request.command==="rm")return {exitCode:0,stdout:""};
+      const args=request.command==="env"?request.args.slice(2):request.args,command=gitCommand(args);
+      if(command==="rev-parse"&&args.includes("--show-toplevel"))return {exitCode:0,stdout:"/srv/repo\n"};
+      if(command==="branch")return {exitCode:0,stdout:"main\n"};
+      if(command==="rev-parse")return {exitCode:0,stdout:"head123\n"};
+      if(command==="add"){adds.push(args);return {exitCode:0,stdout:""}}
+      if(command==="read-tree"||command==="update-ref")return {exitCode:0,stdout:""};
+      if(command==="write-tree")return {exitCode:0,stdout:"tree123\n"};if(command==="commit-tree")return {exitCode:0,stdout:"commit123\n"};
+      throw new Error(`unexpected remote command ${request.command} ${request.args.join(" ")}`);
+    },
+  };
+  const checkpoint=await new CheckpointService({state,environments}).create({cwd:"/srv/repo",threadId:"thread-remote",environmentId:"ssh-1"});
+  assert.equal(checkpoint.supported,true);assert.equal(adds.length,1);
+  const at=adds[0].indexOf("core.safecrlf=false");
+  assert.ok(at>0&&adds[0][at-1]==="-c"&&at<adds[0].indexOf("add"),"the setting comes before the add: "+adds[0].join(" "));
+});
+
 test("remote checkpoints capture, diff, and restore through the pinned environment without local filesystem access",async()=>{
   const checkpoints=[],calls=[],metas={"thread-remote":{cwd:"/srv/repo",environmentId:"ssh-1"}};
   const state={

@@ -14,6 +14,14 @@ const CHECKPOINT_GIT_ENV_KEYS=["EMAIL","GIT_AUTHOR_NAME","GIT_AUTHOR_EMAIL","GIT
 // own configuration chose a lighter one (writeout-only, or batch, which the documentation calls as safe as fsync only on some
 // file systems).
 const CHECKPOINT_DURABLE_WRITE=["-c","core.fsync=committed","-c","core.fsyncMethod=fsync"];
+// A person's core.safecrlf=true makes git add refuse a file that git's line-ending conversion would not give back as it is (an LF file
+// under core.autocrlf=true), so every checkpoint of such a repository failed and no turn there had one. Only add takes files into git,
+// so a checkpoint's add runs as git's default lets it, with the same conversion and no such refusal (core.safecrlf=false, which also
+// leaves out the warning nobody reads here). On this computer the setting goes in through the environment, which git reads as it reads
+// -c, so the add's arguments keep the durable write's settings in front as every other write's do; over an environment, where each
+// command is one line of arguments, it goes in as -c.
+const CHECKPOINT_STAGE_CONFIG=Object.freeze({GIT_CONFIG_COUNT:"1",GIT_CONFIG_KEY_0:"core.safecrlf",GIT_CONFIG_VALUE_0:"false"});
+const CHECKPOINT_REMOTE_STAGE=["-c","core.safecrlf=false"];
 // With no user.name or user.email and a host name git cannot make an email from, commit-tree refuses, and every turn lost its
 // file checkpoint (live tour, 2026-10-14). A checkpoint is Trebell's own ref, so that commit is made again under this identity;
 // an identity the person has set (git config or GIT_AUTHOR_* / GIT_COMMITTER_*) still names every checkpoint it can.
@@ -239,8 +247,8 @@ export class CheckpointService{
   async #cleanupRemoteTemp(environmentId,path,cwd){
     if(!path)return;await this.#remoteExec(environmentId,{command:"rm",args:["-rf","--",path],cwd,allowFailure:true,timeoutMs:30000,maxOutput:64*1024}).catch(()=>{});
   }
-  async #stageCheckpoint(root,childEnv){
-    const stageArgs=["add","-A","--","."];
+  async #stageCheckpoint(root,indexEnv){
+    const stageArgs=["add","-A","--","."],childEnv={...indexEnv,...CHECKPOINT_STAGE_CONFIG};
     let stageError;
     try{return await this.#captureGit(root,this.#durable(stageArgs),{env:childEnv})}
     catch(error){
@@ -262,9 +270,9 @@ export class CheckpointService{
     return this.#captureGit(root,this.#durable([...stageArgs,...exclusions]),{env:childEnv});
   }
   async #stageRemoteCheckpoint(environmentId,root,indexPath){
-    const stageArgs=["add","-A","--","."];
+    const stageArgs=["add","-A","--","."],stage=args=>[...CHECKPOINT_REMOTE_STAGE,...this.#durable(args)];
     let stageError;
-    try{return await this.#remoteGit(environmentId,root,this.#durable(stageArgs),{indexPath})}
+    try{return await this.#remoteGit(environmentId,root,stage(stageArgs),{indexPath})}
     catch(error){stageError=error;if(!/does not have a commit checked out/i.test(String(error?.message||error||"")))throw error}
     const untracked=await this.#remoteGit(environmentId,root,["ls-files","--others","--exclude-standard","-z","--","."],{indexPath});
     const candidates=String(untracked.stdout||"").split("\0").filter(entry=>entry.endsWith("/"));
@@ -276,7 +284,7 @@ export class CheckpointService{
       const head=await this.#remoteGit(environmentId,nestedCwd,["rev-parse","--verify","HEAD"],{allowFailure:true});if(!head.ok)exclusions.push(":(exclude,literal)"+entry);
     }
     if(!exclusions.length)throw stageError;
-    return this.#remoteGit(environmentId,root,this.#durable([...stageArgs,...exclusions]),{indexPath});
+    return this.#remoteGit(environmentId,root,stage([...stageArgs,...exclusions]),{indexPath});
   }
   async #createRemote({cwd,threadId=null,label=null,environmentId}){
     const info=await this.#remoteGitInfo(environmentId,cwd);if(!info.isGit)return {supported:false,reason:"not_git",environmentId};
