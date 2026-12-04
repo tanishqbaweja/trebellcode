@@ -928,6 +928,23 @@ test("Merge and Auto-merge ask first, naming the pull request, the method and th
   await shootBothModes(page,"source-control-merged-notice");
 });
 
+// A check someone cancelled did not fail: it reads as cancelled, as does GitLab's canceling, a pipeline on its way to cancelled, and
+// the Merge question neither names it among the failed checks nor turns its button red.
+test("a cancelled check reads as cancelled, and the Merge question does not count it as failed",async({page,request})=>{
+  await asInDesktopApp(page);
+  const boot=await (await request.get("/api/bootstrap")).json();
+  const checks=[{__typename:"CheckRun",name:"deploy",status:"COMPLETED",conclusion:"CANCELLED"},{__typename:"CheckRun",name:"build",status:"COMPLETED",conclusion:"SUCCESS"},{id:62,status:"canceling"}];
+  await scriptCodeHost(page,{boot,prs:[samplePr(7,{title:"Cancelled fixture",statusCheckRollup:checks})]});
+  const {pulls}=await openGitPanel(page,request,"Source control cancelled check");
+  const dialog=page.locator("dialog.inspector-text-prompt"),detail=pulls.locator(".pr-detail");
+  await pulls.getByRole("button",{name:/#7 Cancelled fixture/}).click();
+  await expect(detail.locator(".pr-checks li")).toHaveText([/^deploy\s*cancelled$/,/^build\s*passed$/,/^Pipeline #62\s*cancelled$/]);
+  await detail.getByRole("button",{name:"Merge",exact:true}).click();
+  await expect(dialog.locator("p")).toHaveText("Merge #7 “Cancelled fixture” into main using squash?",{useInnerText:true});
+  await expect(dialog.getByRole("button",{name:"Merge",exact:true})).toHaveClass("primary");
+  await page.keyboard.press("Escape");await expect(dialog).toHaveCount(0);
+});
+
 // A GitHub stack's actions say that they worked in the notice a merged pull request shows, naming the layers as their question did:
 // Rebase stack clicked, and Merge through from the keyboard in a narrow window (GitHub merges a stack after it answers).
 // The notice says what the host answered, not what the panel last listed: the server rebases only the layers still open, and merges

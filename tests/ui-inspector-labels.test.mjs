@@ -35,6 +35,20 @@ test("pull request checks read as a name and passed, failed, pending or skipped,
   assert.deepEqual(pullRequestChecks("not a list"),[]);
 });
 
+// A run someone cancelled did not fail, and GitLab's canceling is a pipeline on its way to cancelled, not one still to finish: both read
+// as cancelled, which the Merge question does not count as a failure.
+test("a cancelled pull request check reads as cancelled, not as failed, and GitLab's canceling not as pending",()=>{
+  assert.deepEqual(pullRequestChecks([
+    {__typename:"CheckRun",name:"deploy",status:"COMPLETED",conclusion:"CANCELLED"},
+    {id:61,status:"canceled"},
+    {id:62,status:"canceling"},
+    {id:63,status:"scheduled"},
+    {__typename:"CheckRun",name:"unit-tests",status:"COMPLETED",conclusion:"FAILURE"},
+  ]).map(check=>[check.name,check.state,check.detail]),[
+    ["deploy","cancelled","CANCELLED"],["Pipeline #61","cancelled","CANCELED"],["Pipeline #62","cancelled","CANCELING"],["Pipeline #63","pending","SCHEDULED"],["unit-tests","failed","FAILURE"],
+  ]);
+});
+
 test("a reason followed by another sentence ends as a sentence",()=>{
   assert.equal(asSentence("Deliberate context refresh failure"),"Deliberate context refresh failure.");
   for(const done of ["Index failed.","Index failed!","Why did it fail?","Still indexing…","It said \"stop.\"","(see the log.)"])assert.equal(asSentence(done),done);
