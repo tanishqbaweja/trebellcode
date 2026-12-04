@@ -185,6 +185,8 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
     if(details.length)reportError(started,label+", but "+details.join(" "));
     else if(notice&&stillShown(started))setErrorState({message:label+".",scope:"repository",tone:"notice"});
   }
+  // The refresh after an action that worked; one that fails is noted among what the action's notice says (issues).
+  async function refreshNoting(issues){if(!await refresh())issues.push("the latest source-control state could not be refreshed. The last valid view is still shown.")}
   async function refreshAfterSuccess(label,providerOverride=sourceProvider,started=contextRef.current){
     const refreshed=await refresh(providerOverride);
     const failure=refreshFailureRef.current;
@@ -257,7 +259,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
         if(threadId)try{await onLinkPrUrl?.(d.url,"created")}catch(error){issues.push("it could not be linked to this thread: "+(error.message||String(error))+".")}
         try{if(!openWebLink(d.url))issues.push("its browser tab was not opened, because its link is not a web address.")}catch(error){issues.push("its browser tab could not be opened: "+(error.message||String(error))+".")}
       }
-      const refreshed=await refresh();if(!refreshed)issues.push("the latest source-control state could not be refreshed. The last valid view is still shown.");
+      await refreshNoting(issues);
       partialSuccess("Pull request was created",issues,started);
     }catch(e){reportError(started,actionError("Could not create the pull request",e))}finally{if(ownsBusy)setBusy("")}
   }
@@ -324,7 +326,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
       const result=await api("/api/source-control/pr-action",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider||null,number:pr.number,action:actionName,...extra})});
       if(!stillShown(started))return result;
       const issues=[];if(openPrRequestRef.current?.number===pr.number){const detailError=await openPr(pr);if(detailError)issues.push("the pull-request detail could not refresh: "+detailError+".")}
-      const refreshed=await refresh();if(!refreshed)issues.push("the latest source-control state could not be refreshed. The last valid view is still shown.");
+      await refreshNoting(issues);
       partialSuccess(done||"Pull request action "+actionName+" on #"+pr.number+" succeeded",issues,started,Boolean(done));
       return result;
     }catch(e){reportError(started,actionError(prActionFailureLabel(actionName,extra,pr.number),e));return null}finally{setBusy("")}
@@ -393,11 +395,9 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
     const started=contextRef.current,number=selectedPr.number;
     setBusy(kind+"-stack");setError("");
     try{
-      const result=kind==="merge"
-        ?await api("/api/source-control/pr-action",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider||null,number,action:"merge",method:stackMergeMethod})})
-        :await api("/api/source-control/pr-action",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider||null,number,action:"rebase-stack"})});
+      const result=await api("/api/source-control/pr-action",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider||null,number,...(kind==="merge"?{action:"merge",method:stackMergeMethod}:{action:"rebase-stack"})})});
       if(!stillShown(started))return;
-      const issues=[];const refreshed=await refresh();if(!refreshed)issues.push("the latest source-control state could not be refreshed. The last valid view is still shown.");
+      const issues=[];await refreshNoting(issues);
       if(selectedPr&&openPrRequestRef.current?.number===selectedPr.number){const detailError=await openPr(selectedPr);if(detailError)issues.push("the pull-request detail could not refresh: "+detailError+".")}
       // Either says what the host did, as a merged pull request does, naming the layers as its question did. The server rebases only
       // the layers still open (`updated`, none when none is), and merges the stack as one, which GitHub finishes after it answers,
@@ -417,7 +417,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
     const defaults={bitbucket:"workspace/"+localName,"azure-devops":"project/"+localName};
     const name=(await askText(labels[sourceProvider]||"Repository name",defaults[sourceProvider]||localName))?.trim();if(!name)return;
     // Each answer is its own button, so Cancel and Escape publish nothing (OK and Cancel once meant public and private).
-    const visibility=sourceProvider==="azure-devops"?"private":await askChoice("Publish "+name+" on "+(diagnostics?.providers?.[sourceProvider]?.label||sourceProvider)+"?\n\nAnyone can see a public repository; a private one only you and the people you add can see.",{choices:[{value:"private",label:"Private"},{value:"public",label:"Public"}]});
+    const visibility=sourceProvider==="azure-devops"?"private":await askChoice("Publish "+name+" on "+(host?.label||sourceProvider)+"?\n\nAnyone can see a public repository; a private one only you and the people you add can see.",{choices:[{value:"private",label:"Private"},{value:"public",label:"Public"}]});
     if(!visibility)return;
     const started=contextRef.current;
     setBusy("publish");setError("");
@@ -426,7 +426,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
       const issues=[];
       if(result.url)try{if(!openWebLink(result.url))issues.push("its browser tab was not opened, because its link is not a web address.")}catch(error){issues.push("its browser tab could not be opened: "+(error.message||String(error))+".")}
       if(!stillShown(started))return;
-      const refreshed=await refresh();if(!refreshed)issues.push("the latest source-control state could not be refreshed. The last valid view is still shown.");
+      await refreshNoting(issues);
       if(!result.pushed)issues.push("no commit was pushed yet; make the first commit, then push it to origin.");
       partialSuccess(result.pushed?"Repository was published":"Repository was created",issues,started);
     }catch(e){reportError(started,"Could not publish repository: "+(e.message||String(e)))}finally{setBusy("")}
@@ -475,6 +475,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
   const unborn=Boolean(info?.branch)&&!(info.branches||[]).includes(info.branch);
   const branchTitle=unborn?info.branch+" · no commits yet":info?.branch?info.branch+" · switch branch":info?"detached"+(detachedAt?" at "+detachedAt.slice(0,8):"")+" · switch branch":"Switch branch";
   const gitVersion=diagnostics?diagnostics.git?.version||"not found":diagnosticsLoading?"checking…":"unknown";
+  const host=diagnostics?.providers?.[sourceProvider];
 
   if(!projectPath)return <div className="empty-state">Open a project to use source control.</div>;
   // A folder that is not a repository yet still shows why Initialize Git failed.
@@ -492,8 +493,8 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
         {statusWindow.hasMore&&<div className="source-window-footer"><button onClick={()=>setStatusLimit(limit=>limit+SOURCE_CONTROL_PAGE_SIZE)}>Show {statusWindow.nextCount} more changes</button><span>{statusWindow.shown} of {statusWindow.total} shown</span></div>}
         <div className="commit-box"><textarea value={commitMessage} onChange={e=>setCommitMessage(e.target.value)} placeholder="Commit message"/><button onClick={generate} disabled={busy==="generate"||textModelNeeded} title={textModelNote}><WandSparkles size={13}/> Generate with {textGeneratorLabel}</button><button className="primary" onClick={async()=>{const message=commitMessage;if(await action("commit",{message}))setCommitMessage(current=>current===message?"":current)}} disabled={!commitMessage.trim()||!!busy}><GitCommit size={13}/> Commit</button></div>
       </section>
-      <section className="sc-card"><h3>Repository</h3><p>Root: {info?<code>{info.root||"—"}</code>:infoPending}</p><p>Upstream: {info?<code>{info.upstream||"none"}</code>:infoPending}{upstreamSync&&<> <span className="sc-sync" data-state={upstreamSync.behind?"behind":upstreamSync.ahead?"ahead":upstreamSync.gone?"gone":"even"}>{upstreamSync.label}</span></>}</p><p title={!diagnostics&&reads.diagnostics?.error?"Could not check Git: "+reads.diagnostics.error:undefined}>Git: {gitVersion}</p><label className="source-provider-field"><span>Code host</span><select value={sourceProvider} onChange={e=>{setSourceProvider(e.target.value);setSelectedPr(null);onSelectedPrChange?.(null);setViewed({prNumber:null,store:null,files:[],loading:false});refresh(e.target.value,{reportErrors:true})}}><option value="">Auto detect</option><option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="forgejo">Forgejo / Gitea</option><option value="bitbucket">Bitbucket</option><option value="azure-devops">Azure DevOps</option></select></label><p>{sourceProvider?(diagnostics?.providers?.[sourceProvider]?.label||sourceProvider)+" · "+(diagnostics?(diagnostics.providers?.[sourceProvider]?.authenticated?"authenticated":diagnostics.providers?.[sourceProvider]?.installed?"needs authentication":"client/credentials missing"):diagnosticsLoading?"checking…":"status unknown"):diagnosticsLoading?"Detecting the code host…":"Detected: "+(diagnostics?.detectedProvider||"unknown")+" · choose a provider if auto-detection is ambiguous"}</p>
-        {!info?.remotes?.some(remote=>remote.name==="origin")&&sourceProvider&&diagnostics?.capabilities?.[sourceProvider]?.publish&&<button onClick={publishRepository} disabled={!!busy||!diagnostics?.providers?.[sourceProvider]?.authenticated}><Upload size={13}/> Publish repository</button>}
+      <section className="sc-card"><h3>Repository</h3><p>Root: {info?<code>{info.root||"—"}</code>:infoPending}</p><p>Upstream: {info?<code>{info.upstream||"none"}</code>:infoPending}{upstreamSync&&<> <span className="sc-sync" data-state={upstreamSync.behind?"behind":upstreamSync.ahead?"ahead":upstreamSync.gone?"gone":"even"}>{upstreamSync.label}</span></>}</p><p title={!diagnostics&&reads.diagnostics?.error?"Could not check Git: "+reads.diagnostics.error:undefined}>Git: {gitVersion}</p><label className="source-provider-field"><span>Code host</span><select value={sourceProvider} onChange={e=>{setSourceProvider(e.target.value);setSelectedPr(null);onSelectedPrChange?.(null);setViewed({prNumber:null,store:null,files:[],loading:false});refresh(e.target.value,{reportErrors:true})}}><option value="">Auto detect</option><option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="forgejo">Forgejo / Gitea</option><option value="bitbucket">Bitbucket</option><option value="azure-devops">Azure DevOps</option></select></label><p>{sourceProvider?(host?.label||sourceProvider)+" · "+(diagnostics?(host?.authenticated?"authenticated":host?.installed?"needs authentication":"client/credentials missing"):diagnosticsLoading?"checking…":"status unknown"):diagnosticsLoading?"Detecting the code host…":"Detected: "+(diagnostics?.detectedProvider||"unknown")+" · choose a provider if auto-detection is ambiguous"}</p>
+        {!info?.remotes?.some(remote=>remote.name==="origin")&&sourceProvider&&diagnostics?.capabilities?.[sourceProvider]?.publish&&<button onClick={publishRepository} disabled={!!busy||!host?.authenticated}><Upload size={13}/> Publish repository</button>}
         {info&&<h4>Worktrees</h4>}{worktreeRows.map(({worktree:w,path,name,branch})=><div className="worktree-row" key={w.path} title={w.path} onCopy={copyAsWritten}><span className="worktree-branch" title={w.branch||undefined}><DistinctText {...branch}/></span><code><bdi className="worktree-dir">{path.dir}</bdi><span className="worktree-sep">{path.sep}</span><bdi className="worktree-name"><DistinctText {...name}/></bdi></code>{w.path!==info?.root&&<button onClick={()=>openProjectPath(w.path)} disabled={busy==="open-project"}>Open</button>}</div>)}
         {(remote||window.trebellDesktop?.pickDirectory)&&<button onClick={addWorktree} disabled={!!busy}><Plus size={13}/> Add worktree</button>}
       </section>
