@@ -33,7 +33,7 @@ import { museUsageLimits } from "./muse-subscription-usage.mjs";
 import { latestMuseSubscriptionUsage } from "./muse-agent-session.mjs";
 import { isMuseLauncher, latestMuseRelease, museChannel, museChannelUrl, museUpdateEnvironment, museUpdateRefusal, museUpdateText, museVersionIn, museVersionOrder, PUBLISHED_MUSE_CHANNELS } from "./muse-maintenance.mjs";
 import { harnessReleaseSupport, supportedLineRange } from "./harness-releases.mjs";
-import { CLAUDE_OWN_ENDPOINT, museNotFound, openCodeReadiness, openCodeServerPassword, signInNeeded } from "./harness-status-words.mjs";
+import { CLAUDE_OWN_ENDPOINT, museNotFound, openCodeReadiness, openCodeServerPassword, openCodeStillStarting, signInNeeded } from "./harness-status-words.mjs";
 
 const RUNTIMES=Object.freeze({
   native:{id:"native",name:"Trebell Native",protocol:"native",command:null,multipleInstances:false,managed:true},
@@ -145,6 +145,8 @@ const OPENCODE_CATALOG_REUSE_MS=10_000;
 // person is still in Settings, and at most one `opencode serve` every two minutes for it.
 const OPENCODE_INCOMPLETE_REUSE_MS=2*60_000;
 const OPENCODE_STATUS_TIMEOUT_MS=20_000;
+// The code of a status read that ended while OpenCode's server was still starting (#openCodeStatusCatalog).
+const OPENCODE_STILL_STARTING="OPENCODE_STILL_STARTING";
 // How long after it began Settings' harness list waits for a newest-release read still on its way: a registry or an npm that
 // does not answer never holds the list back for longer.
 const RELEASE_WAIT_MS=1500;
@@ -1267,14 +1269,20 @@ export class AgentRuntimeManager{
   // OpenCode's own answer for a profile (its connected models and providers, and its commands, skills and agents), from one managed
   // server or the profile's server, kept per binary and version and the profile's environment as it is set (a Save that changes it reads
   // OpenCode again): a complete one for reuseMs, one that is not for incompleteMs. Readers at the same time share one read; a failed
-  // read is not kept. read.entry is the read waited on: starting once the read starts its server, and up once that server is up.
+  // read is not kept. read.entry is the read waited on: starting once the read starts its server, up once that server is up, and
+  // notReady while the read waits out an OpenCode 2 server that answers it is not ready to list its models (waitForOpenCode2Models),
+  // a promise that settles once that server answers or the read ends.
   async #openCodeCatalog(instance,{version=null,reuseMs=OPENCODE_CATALOG_REUSE_MS,incompleteMs=reuseMs,read=null}={}){
     const command=this.executable(instance),key=[instance.id,command,instance.serverUrl||"",version||"",this.#signInMark(instance),JSON.stringify([normalizeApprovedEnvironmentKeys(instance.approvedEnvironmentKeys),instance.environment||{}])].join("|"),cached=this.#openCodeCatalogs.get(key);
     if(cached?.pending){if(read)read.entry=cached;return await cached.pending}
     if(cached&&this.now()-cached.at<(cached.complete?reuseMs:incompleteMs))return cached.value;
-    let isUp=()=>{};const entry={pending:null,starting:false,up:new Promise(resolve=>{isUp=resolve})};if(read)read.entry=entry;
+    let isUp=()=>{},answered=()=>{};const entry={pending:null,starting:false,up:new Promise(resolve=>{isUp=resolve}),notReady:null};if(read)read.entry=entry;
+    const notReady=waiting=>{
+      if(waiting&&!entry.notReady)entry.notReady=new Promise(resolve=>{answered=resolve});
+      else if(!waiting&&entry.notReady){entry.notReady=null;answered()}
+    };
     const pending=entry.pending=Promise.resolve().then(()=>this.openCodeCatalogReader({version,command,cwd:process.cwd(),env:this.#statusEnv(this.childEnv(instance,{version})),serverUrl:instance.serverUrl||null,
-      onServerStart:start=>{entry.starting=true;Promise.resolve(start).then(isUp,()=>{})}}));
+      onServerStart:start=>{entry.starting=true;Promise.resolve(start).then(isUp,()=>{})},onNotReady:notReady}));
     this.#openCodeCatalogs.set(key,entry);
     try{
       const value=await pending;
@@ -1283,14 +1291,17 @@ export class AgentRuntimeManager{
     }catch(error){
       if(this.#openCodeCatalogs.get(key)?.pending===pending)this.#openCodeCatalogs.delete(key);
       throw error;
-    }
+    }finally{notReady(false)}
   }
   // A status check's provider list: the last complete one read for this binary and version, one that is not if it was read within
   // OPENCODE_INCOMPLETE_REUSE_MS, one read within OPENCODE_CATALOG_REUSE_MS for a fresh check (a complete one of any age for a failed
   // turn's recheck, keepCatalog), or a new read (always for Settings' Refresh, refresh), which may take this long, and as long once its
   // server is up. OpenCode's server can take up to 45 seconds to start (SERVER_START_TIMEOUT_MS; its first run converts the shared
-  // database), and a start that runs out of time fails the read itself.
-  async #openCodeStatusCatalog(instance,version,{fresh=false,refresh=false,keepCatalog=false}={}){
+  // database), and a start that runs out of time fails the read itself. An OpenCode 2 server can answer that it is not ready to list its
+  // models yet, which the read waits out for a bound of its own (OPENCODE2_BUSY_WAIT): a thread start (starting) waits for the read
+  // meanwhile, and this long once the server answers, and any other check ends saying OpenCode is still starting (OPENCODE_STILL_STARTING)
+  // while the read goes on for the next one.
+  async #openCodeStatusCatalog(instance,version,{fresh=false,refresh=false,keepCatalog=false,starting=false}={}){
     const timers=[],read={};let done=false;
     const after=then=>{const timer=setTimeout(then,OPENCODE_STATUS_TIMEOUT_MS);timer.unref?.();timers.push(timer)};
     try{
@@ -1298,7 +1309,12 @@ export class AgentRuntimeManager{
         this.#openCodeCatalog(instance,{version,read,...(refresh?{reuseMs:0}:fresh&&!keepCatalog?{reuseMs:OPENCODE_CATALOG_REUSE_MS}:{reuseMs:Number.POSITIVE_INFINITY,incompleteMs:fresh?OPENCODE_CATALOG_REUSE_MS:OPENCODE_INCOMPLETE_REUSE_MS})}),
         new Promise((_resolve,reject)=>{
           // It ends once both have passed: the wait since it began, and the wait since the read's server came up, if it starts one.
-          const fail=()=>reject(new Error(`OpenCode did not answer within ${OPENCODE_STATUS_TIMEOUT_MS/1000} seconds.`));
+          const fail=()=>{
+            const notReady=read.entry?.notReady;
+            if(!notReady)return reject(new Error(`OpenCode did not answer within ${OPENCODE_STATUS_TIMEOUT_MS/1000} seconds.`));
+            if(!starting)return reject(Object.assign(new Error("OpenCode is still starting."),{code:OPENCODE_STILL_STARTING}));
+            notReady.then(()=>{if(!done)after(fail)});
+          };
           let waited=false,waitedUp=false;
           after(()=>{waited=true;if(!read.entry?.starting||waitedUp)fail()});
           read.entry?.up?.then(()=>{if(!done)after(()=>{waitedUp=true;if(waited)fail()})});
@@ -1329,7 +1345,9 @@ export class AgentRuntimeManager{
   // to say). And a caller that joined another answer that cannot run asks again (or joins a probe started after it asked): a thread
   // start refuses on it, and the person may just have signed in outside Trebell, or its check timed out under load. fresh starts a
   // new one, which the next callers share. Each caller gets its own copy. starting: a session's start (agent-relay), which reads again
-  // a Muse Code model list whose read failed, kept a minute for the polls (#museCatalog): the person may have mended Muse Code since.
+  // a Muse Code model list whose read failed, kept a minute for the polls (#museCatalog): the person may have mended Muse Code since. It
+  // also waits for an OpenCode whose server is still starting (#openCodeStatusCatalog), so it takes no answer that says so from a check
+  // it joined (serverStarting), and asks itself.
   async probe(instanceOrKind,{environmentId=undefined,fresh=false,refresh=false,keepCatalog=false,starting=false,recheck=false}={}){
     const instance=typeof instanceOrKind==="string"?(this.instances().find(item=>item.kind===normalizeAgentRuntime(instanceOrKind))||defaultInstance(normalizeAgentRuntime(instanceOrKind))):instanceOrKind;
     if(instance.kind==="native")return this.#probeNow(instance,{environmentId});
@@ -1338,12 +1356,13 @@ export class AgentRuntimeManager{
     // A profile on an API key whose key has gone since an answer was read is not available, whatever that answer said (#keyGate).
     if(!fresh&&cached?.pending){
       const value=await cached.pending;if(value?.available||versionCheckOnly(value))return this.#keyGate(instance,structuredClone(value),environmentId);
-      const next=this.#probes.get(key);if(next?.pending&&next.pending!==cached.pending)return this.#keyGate(instance,structuredClone(await next.pending),environmentId);
+      const next=this.#probes.get(key);
+      if(next?.pending&&next.pending!==cached.pending){const answer=await next.pending;if(!(starting&&answer?.serverStarting))return this.#keyGate(instance,structuredClone(answer),environmentId)}
     }else if(!fresh&&cached&&this.now()-cached.at<PROBE_REUSE_MS&&binarySignature(cached.binary)===cached.signature)return this.#keyGate(instance,structuredClone(cached.value),environmentId);
     // A local binary replaced since (npm i -g, the harness's own updater) makes its version check due, so its answer is not kept
     // past that either. Read before the probe runs, so a binary replaced while it runs makes the next caller ask again.
     const binary=this.#binaryPaths(instance,environmentId),signature=binarySignature(binary);
-    const pending=this.#probeNow(instance,{environmentId,fresh,refresh,keepCatalog,recheck});this.#probes.set(key,{pending,owner});
+    const pending=this.#probeNow(instance,{environmentId,fresh,refresh,keepCatalog,recheck,starting});this.#probes.set(key,{pending,owner});
     try{
       const value=await pending;
       if(this.#probes.get(key)?.pending===pending){if(value?.available&&(value.versionCheckFailed||value.account?.type===CLAUDE_OWN_ENDPOINT.type||keptProbeAnswer(value))||versionCheckOnly(value))this.#probes.set(key,{at:this.now(),value,binary,signature,owner});else this.#probes.delete(key)}
@@ -1449,7 +1468,7 @@ export class AgentRuntimeManager{
     }
     this.#codexAccounts.clear();
   }
-  async #probeHarness(instance,{environmentId=undefined,fresh=false,refresh=false,keepCatalog=false,recheck=false}={}){
+  async #probeHarness(instance,{environmentId=undefined,fresh=false,refresh=false,keepCatalog=false,recheck=false,starting=false}={}){
     // Settings' Refresh and a failure's recheck ask a harness its version again (#versionCheck); any other check reuses it.
     const versionAgain=refresh||recheck;
     const def=RUNTIMES[instance.kind];
@@ -1555,9 +1574,12 @@ export class AgentRuntimeManager{
       // The status check: the upstream providers OpenCode's matching 1.x/2.x server adapter reports connected, ready once it lists
       // models for them.
       let catalog;
-      try{catalog=await this.#openCodeStatusCatalog(instance,compatibility?.version||null,{fresh,refresh,keepCatalog})}
+      try{catalog=await this.#openCodeStatusCatalog(instance,compatibility?.version||null,{fresh,refresh,keepCatalog,starting})}
       catch(error){
         if(instance.serverUrl&&openCodeServerRefused(error))return unavailable(openCodeServerPassword(compatibility?.version),{authenticated:false});
+        // A server still starting is not ready yet, which says nothing of whether OpenCode can list its providers: the next check, once
+        // the read that goes on has OpenCode's answer, shows that answer.
+        if(error?.code===OPENCODE_STILL_STARTING){const ownServer=Boolean(instance.serverUrl);return unavailable(openCodeStillStarting({ownServer}),{serverStarting:true,reason:openCodeStillStarting({ownServer,inConversation:true})})}
         return unavailable(("OpenCode could not list its providers: "+(error?.message||String(error))).slice(0,500));
       }
       const connected=Array.isArray(catalog?.connectedProviders)?catalog.connectedProviders.length:0,models=Array.isArray(catalog?.models)?catalog.models.length:0;

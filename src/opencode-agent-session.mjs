@@ -453,35 +453,39 @@ function modelListSettling({timeoutMs,settleMs,requiredModel}){
 // 2.2.5 does for about a minute after a cold start while it activates its plugins. Such a read, before any usable answer, is tried
 // again a second apart for at most busyForMs from the wait's start, before it counts as the wait's failure: Trebell's own 90 s, that
 // minute and half as much again for a machine busy with other work. The settling then runs from the server's first answer.
+// onNotReady(true) says when the wait starts waiting out such a server, and onNotReady(false) when the server answers, so a status
+// check can tell a server still starting from one that does not answer.
 export const OPENCODE2_BUSY_WAIT=Object.freeze({retryMs:1_000,forMs:90_000});
 // The client throws the server's own error for a status the route declares, or one whose cause holds the status: either says it.
 export function openCode2NotReady(error){
   for(let link=error,hops=0;link&&typeof link==="object"&&hops<5;link=link.cause,hops++)if(link._tag==="ServiceUnavailableError"||Number(link.status)===503)return true;
   return false;
 }
-export async function waitForOpenCode2Models(client,location,{timeoutMs=15_000,settleMs=6_000,intervalMs=300,requiredModel=null,busyRetryMs=OPENCODE2_BUSY_WAIT.retryMs,busyForMs=OPENCODE2_BUSY_WAIT.forMs}={}){
+export async function waitForOpenCode2Models(client,location,{timeoutMs=15_000,settleMs=6_000,intervalMs=300,requiredModel=null,busyRetryMs=OPENCODE2_BUSY_WAIT.retryMs,busyForMs=OPENCODE2_BUSY_WAIT.forMs,onNotReady=null}={}){
   const settling=modelListSettling({timeoutMs,settleMs,requiredModel}),busyUntil=Date.now()+busyForMs;let waitedForServer=false;
   for(;;){
     let answer;
     try{answer=await client.model.list({location})}
     catch(error){
       if(!openCode2NotReady(error)||!settling.waiting()||Date.now()+busyRetryMs>busyUntil)return settling.failed(error);
-      waitedForServer=true;await new Promise(resume=>setTimeout(resume,busyRetryMs));continue;
+      if(!waitedForServer){waitedForServer=true;onNotReady?.(true)}
+      await new Promise(resume=>setTimeout(resume,busyRetryMs));continue;
     }
-    if(waitedForServer){waitedForServer=false;settling.restart()}
+    if(waitedForServer){waitedForServer=false;settling.restart();onNotReady?.(false)}
     const over=settling.take(answer);
     if(over)return over;
     await new Promise(resume=>setTimeout(resume,intervalMs));
   }
 }
-export async function discoverOpenCode2ModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,onServerStart=null}={}){
+// onServerStart(promise): the read's server start, as for OpenCode 1.x; onNotReady: the model read's (waitForOpenCode2Models).
+export async function discoverOpenCode2ModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,onServerStart=null,onNotReady=null}={}){
   const {OpenCode:OpenCode2}=await loadOpenCode2Client();
   const starting=startOpenCode2Server({command,cwd,env,serverUrl});onServerStart?.(starting);
   const server=await starting,client=createOpenCode2Client(OpenCode2,server),location={directory:cwd};
   try{
     await openCode2ServerInfo(client);
     const [modelResult,providerResult,defaultResult,commands,skills,agents]=await Promise.all([
-      waitForOpenCode2Models(client,location),
+      waitForOpenCode2Models(client,location,{onNotReady}),
       client.provider.list({location}).catch(()=>({data:[]})),
       client.model.default({location}).catch(()=>({data:null})),
       ...openCode2InventoryReads(client,location),

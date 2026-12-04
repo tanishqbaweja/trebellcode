@@ -131,3 +131,23 @@ test("an OpenCode 2 catalog read through the real client waits out a server that
     assert.deepEqual(catalog.models,["opencode/model-0","opencode/model-1"]);assert.equal(catalog.pending,undefined);
   }finally{await warming.close()}
 });
+
+// A status check tells a server still starting from one that does not answer by what the read says while it waits (onNotReady): that
+// it waits out a server not ready to answer, and that the server answered.
+test("an OpenCode 2 model read says when it starts waiting out a server that is not ready to answer, and when that server answers",async()=>{
+  const said=[];
+  const settled=await waitForOpenCode2Models(listing([notReady(),notReady(),models(3),models(3)]),{directory:"/repo"},{intervalMs:1,busyRetryMs:1,onNotReady:waiting=>said.push(waiting)});
+  assert.deepEqual([settled.settled,said],[true,[true,false]]);
+  const ready=[];await waitForOpenCode2Models(listing([models(2)]),{directory:"/repo"},{intervalMs:1,onNotReady:waiting=>ready.push(waiting)});
+  assert.deepEqual(ready,[],"a server that answers at once is not waited out");
+  // The catalog read through the real client says it too.
+  let refusals=2;const throughClient=[];
+  const warming=await fakeOpenCode2Catalog({routes:{"GET /api/model":({res,send})=>{
+    if(refusals-->0){res.writeHead(503,{"content-type":"application/json"});res.end(JSON.stringify({_tag:"ServiceUnavailableError",message:"Plugins are still loading",service:"plugin"}));return}
+    send({data:models(2)});
+  }}});
+  try{
+    await within(discoverOpenCode2ModelCatalog({cwd:"/repo",serverUrl:warming.url,env:{},onNotReady:waiting=>throughClient.push(waiting)}),15_000,"the warming server's catalog");
+    assert.deepEqual(throughClient,[true,false]);
+  }finally{await warming.close()}
+});

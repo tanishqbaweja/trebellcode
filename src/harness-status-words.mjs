@@ -42,6 +42,14 @@ export function openCodeReadiness({providers=0,models=null,ownServer=false}={}){
   return `${server} is ready, listing models from ${count===1?"the provider":`the ${count} providers`} it is connected to.`;
 }
 
+// OpenCode's server says it is not ready to list its models yet, as OpenCode 2 does for about a minute after a cold start while it
+// activates its plugins. Settings says OpenCode is still starting, and to look again; a conversation, which has no Refresh, to send
+// the message again (inConversation).
+export function openCodeStillStarting({ownServer=false,inConversation=false}={}){
+  const server=ownServer?"The OpenCode server at this profile's URL":"OpenCode";
+  return `${server} is still starting and is not ready to list its models yet. ${inConversation?"Send the message again in a moment.":"Press Refresh in a moment to look again."}`;
+}
+
 // A profile's own OpenCode server refused Trebell Code's requests for want of a password. Trebell Code sends an OpenCode 2.x
 // server the profile's OPENCODE_SERVER_PASSWORD (or OPENCODE_PASSWORD), and an OpenCode 1.x server a password only when it started
 // that server itself, so for a 1.x server (or one whose version was not read) the advice leaves the password alone: it guards a

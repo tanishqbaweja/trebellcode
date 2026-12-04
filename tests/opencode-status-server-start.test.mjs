@@ -71,3 +71,63 @@ test("OpenCode's catalog read says when it starts its server, so the status chec
   assert.equal(starts.length,1);assert.ok(typeof starts[0]?.then==="function");
   assert.deepEqual(read.models,["opencode/big-pickle"]);
 });
+
+// OpenCode 2 answers its model list with 503 while it is not ready to (OpenCode 2.2.5 does for about a minute after a cold start, while
+// it activates its plugins), which the model read waits out for up to 90 seconds. Settings' check gave up 20 seconds after the server
+// came up, saying "OpenCode could not list its providers: OpenCode did not answer within 20 seconds", and a thread start with no saved
+// catalog was refused in the same words. Now Settings says OpenCode is still starting, and a thread start waits for the read.
+const STILL_STARTING="OpenCode is still starting and is not ready to list its models yet. Press Refresh in a moment to look again.";
+// A read whose server comes up at 1 s and answers its model list with 503 from 2 s: until answersAt s, the catalog a second later (or
+// nothing ever, hangs), or until the read gives up at failsAt s with OpenCode's refusal.
+function warmingReader({answersAt=60,failsAt=null,hangs=false,reads={count:0}}={}){
+  return async({onServerStart,onNotReady})=>{
+    reads.count++;
+    const starting=later(1_000);onServerStart?.(starting);await starting;
+    await later(1_000);onNotReady?.(true);
+    if(failsAt!==null){await later((failsAt-2)*1_000);throw Object.assign(new Error("Plugins are still loading"),{_tag:"ServiceUnavailableError"})}
+    await later((answersAt-2)*1_000);onNotReady?.(false);
+    if(hangs)return new Promise(()=>{});
+    await later(1_000);return structuredClone(catalog);
+  };
+}
+async function seconds(t,count){for(let second=0;second<count;second++){t.mock.timers.tick(1_000);await flush()}}
+
+test("while OpenCode's model read waits out a server not ready to answer, Settings' check says OpenCode is still starting, and its next check what OpenCode says once it answers",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const reads={count:0},manager=await openCodeManager(t,warmingReader({reads}));
+  const status=settle(manager.probe("opencode",{fresh:true}));await flush(100);
+  await seconds(t,20);assert.equal(status.done,false,"still waiting 19 s after the server came up");
+  await seconds(t,1);
+  assert.equal(status.done,true,"answered 20 s after the server came up");assert.equal(status.error,undefined,status.error?.message);
+  assert.deepEqual([status.value.available,status.value.authenticated,status.value.message],[false,null,STILL_STARTING]);
+  await seconds(t,40);
+  const again=settle(manager.probe("opencode",{fresh:true}));await flush(100);
+  for(let second=0;second<5&&!again.done;second++)await seconds(t,1);
+  assert.equal(again.done,true);assert.equal(again.error,undefined,again.error?.message);
+  assert.deepEqual([again.value.available,again.value.authenticated,again.value.message],[true,true,"OpenCode is ready, listing models from the provider it is connected to."]);
+  assert.equal(reads.count,1,"the next check has the answer of the read Settings waited on");
+});
+
+test("a thread start waits for a model read that waits out a server not ready to answer, instead of being refused, and starts once OpenCode answers",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const manager=await openCodeManager(t,warmingReader({answersAt:60}));
+  const status=settle(manager.probe("opencode",{starting:true}));await flush(100);
+  await seconds(t,60);assert.equal(status.done,false,"still waiting a minute in, while OpenCode is not ready");
+  for(let second=0;second<3&&!status.done;second++)await seconds(t,1);
+  assert.equal(status.done,true);assert.equal(status.error,undefined,status.error?.message);
+  assert.deepEqual([status.value.available,status.value.authenticated],[true,true]);
+});
+
+test("a thread start waits for a server not ready to answer as long as the read waits for it, and 20 seconds more once it answers",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  // The read gives up at 90 s with OpenCode's own refusal, and the start ends with it.
+  const gaveUp=settle((await openCodeManager(t,warmingReader({failsAt:90}))).probe("opencode",{starting:true}));await flush(100);
+  await seconds(t,89);assert.equal(gaveUp.done,false);
+  await seconds(t,1);
+  assert.deepEqual([gaveUp.done,gaveUp.value?.available,gaveUp.value?.message],[true,false,"OpenCode could not list its providers: Plugins are still loading"]);
+  // A server that answered at 30 s, whose read then never ends, ends the start 20 s later, as a read that hangs does.
+  const hung=settle((await openCodeManager(t,warmingReader({answersAt:30,hangs:true}))).probe("opencode",{starting:true}));await flush(100);
+  await seconds(t,49);assert.equal(hung.done,false,"still waiting 19 s after the server answered");
+  await seconds(t,1);
+  assert.deepEqual([hung.done,hung.value?.available,hung.value?.message],[true,false,"OpenCode could not list its providers: OpenCode did not answer within 20 seconds."]);
+});
