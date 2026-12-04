@@ -401,12 +401,19 @@ export class CheckpointService{
       return {supported:true,...item};
     }finally{await this.#cleanupRemoteTemp(environmentId,tmpDir,info.root)}
   }
-  async #createLocal({cwd,threadId=null,label=null,environmentId=null},{signal}){
-    const baseEnv=this.#localGitEnv(),captured=await this.#captureLocal(cwd,label,baseEnv,signal);
+  async #createLocal({cwd,threadId=null,label=null,environmentId=null},{signal,deadline}){
+    const baseEnv=this.#localGitEnv(),captured=await this.#captureLocal(cwd,label,baseEnv,signal,deadline);
     if(!captured)return {supported:false,reason:"not_git"};
-    const {id,root,commit}=captured,ref=`refs/trebell/checkpoints/${id}`;
-    await this.#writeCaptureRef(()=>this.#captureGit(root,this.#durable(["update-ref",ref,commit]),{env:baseEnv,signal}),()=>this.gitFn(root,["update-ref","-d",ref,commit],{env:baseEnv,allowFailure:true}),signal);
-    const dropped=[],item=this.state.addCheckpoint({id,threadId,root,commit,ref,label:label||null,environmentId:environmentId||null},dropped);
+    const {id,root,commit,index,submodules}=captured,ref=`refs/trebell/checkpoints/${id}`;
+    // Each submodule captured gets the checkpoint's ref in its own repository, which keeps its commit as the checkpoint's ref keeps the
+    // rest; a capture stopped as they are written leaves none of them.
+    const refs=[...submodules.map(sub=>[sub.root,sub.commit]),[root,commit]];
+    await this.#writeCaptureRef(
+      async()=>{for(const [folder,named] of refs)await this.#captureGit(folder,this.#durable(["update-ref",ref,named]),{env:baseEnv,signal})},
+      async()=>{for(const [folder,named] of refs)await this.gitFn(folder,["update-ref","-d",ref,named],{env:baseEnv,allowFailure:true}).catch(()=>{})},
+      signal);
+    const kept=submodules.map(({path,commit:at,index:staged})=>({path,commit:at,...(staged?{index:staged}:{})}));
+    const dropped=[],item=this.state.addCheckpoint({id,threadId,root,commit,ref,label:label||null,environmentId:environmentId||null,...(index?{index}:{}),...(kept.length?{submodules:kept}:{})},dropped);
     this.#forgetRefs(dropped);
     return {supported:true,...item};
   }
@@ -423,12 +430,16 @@ export class CheckpointService{
   // batch git refuses (one of them moved) goes again ref by ref. A checkpoint's folder that is gone (a managed worktree cleaned up) is
   // reached through the repository its worktree was made from, which holds the same refs.
   async #deleteRefs(items){
-    const groups=new Map();
+    const groups=new Map(),add=(environmentId,root,ref,commit)=>{
+      const key=JSON.stringify([environmentId,folderKey(root,environmentId)]);
+      if(!groups.has(key))groups.set(key,{environmentId,root,refs:[]});
+      groups.get(key).refs.push({ref,commit});
+    };
     for(const item of items){
       if(!item?.root||!item.commit||!String(item.ref||"").startsWith("refs/trebell/checkpoints/"))continue;
-      const environmentId=item.environmentId||null,key=JSON.stringify([environmentId,folderKey(item.root,environmentId)]);
-      if(!groups.has(key))groups.set(key,{environmentId,root:item.root,refs:[]});
-      groups.get(key).refs.push({ref:item.ref,commit:item.commit});
+      const environmentId=item.environmentId||null;add(environmentId,item.root,item.ref,item.commit);
+      // A submodule the checkpoint captured keeps the same ref in its own repository.
+      for(const sub of Array.isArray(item.submodules)?item.submodules:[])if(sub?.path&&sub.commit)add(environmentId,join(item.root,sub.path),item.ref,sub.commit);
     }
     for(const {environmentId,root,refs} of groups.values()){
       const folders=[root,...(this.state.projects?.()||[]).filter(project=>project?.managedWorktree?.root&&(project.environmentId||null)===environmentId&&folderKey(project.path,environmentId)===folderKey(root,environmentId)).map(project=>project.managedWorktree.root)];
@@ -466,7 +477,8 @@ export class CheckpointService{
   }
   // The worktree as it is, as a commit of every file add -A takes (tracked and untracked ones, not ignored ones), with the root and the
   // path of the repository's own index; null outside a git repository. Nothing records it: create() gives it a ref and a checkpoint.
-  async #captureLocal(cwd,label,baseEnv,signal=null){
+  // deadline: when a capture bound by its time limit has to be done, by which the submodules it goes into must be (#captureSubmodules).
+  async #captureLocal(cwd,label,baseEnv,signal=null,deadline=null){
     // One rev-parse gives the root, the repository's own index and HEAD; an unborn branch prints the first two and exits 1.
     const found=await this.gitFn(cwd,["rev-parse","--show-toplevel","--git-path","index","--verify","-q","HEAD"],{allowFailure:true,env:baseEnv,signal});
     const [root="",repositoryIndex="",headLine=""]=String(found.stdout||"").split(/\r?\n/).map(line=>line.trim());
@@ -498,6 +510,7 @@ export class CheckpointService{
       return (await this.#captureGit(info.root,this.#durable(["write-tree"]),{env:childEnv,signal})).stdout.trim();
     };
     try{
+      const indexTree=await this.#indexTree(info.root,source,baseEnv,signal,join(tmpDir,`staged-${id}`));
       let tree;
       try{tree=await prepare(true)}
       catch(error){
@@ -507,11 +520,15 @@ export class CheckpointService{
         await rm(lastPath,{force:true}).catch(()=>{});
         tree=await prepare(false);
       }
+      const commitTree=args=>this.#commitTree(gitArgs=>this.#captureGit(info.root,gitArgs,{env:childEnv,signal}),args).then(made=>made.stdout.trim());
       const args=["commit-tree",tree,"-m",label||"Trebell Code checkpoint"];
       if(head.ok) args.push("-p",head.stdout.trim());
-      const commit=(await this.#commitTree(gitArgs=>this.#captureGit(info.root,gitArgs,{env:childEnv,signal}),args)).stdout.trim();
+      // What was staged rides on the checkpoint as its last parent, a commit of its own, so the checkpoint's ref keeps it too.
+      if(indexTree)args.push("-p",await commitTree(["commit-tree",indexTree,...(head.ok?["-p",head.stdout.trim()]:[]),"-m","Trebell Code checkpoint: the staged files"]));
+      const commit=await commitTree(args);
+      const submodules=await this.#captureSubmodules(info.root,indexPath,label,baseEnv,signal,deadline);
       await this.#keepLastCapture(indexPath,lastPath);
-      return {id,root:info.root,commit,repositoryIndex:source};
+      return {id,root:info.root,commit,...(indexTree?{index:indexTree}:{}),submodules,repositoryIndex:source};
     }finally{
       await rm(indexPath,{force:true}).catch(()=>{});
       await rm(indexPath+".lock",{force:true}).catch(()=>{});
@@ -540,6 +557,41 @@ export class CheckpointService{
     if(!kept.length)return false;
     await writeFile(indexPath,writeIndex(mergedEntries(current.entries,kept),current.hashSize));
     return true;
+  }
+  // The repository's own index as a tree: what the person had staged when the checkpoint was taken, which a restore puts back
+  // (#putIndexBack). It is written from a copy (at copy), so the repository's own index is neither locked nor written. null for an
+  // index git cannot write a tree of (a merge with conflicts), and for no index file at all: then a restore leaves the index as it is.
+  async #indexTree(root,source,baseEnv,signal,copy){
+    const bytes=await readFile(source).catch(()=>null);if(!bytes)return null;
+    try{
+      await writeFile(copy,bytes);
+      const written=await this.#captureGit(root,this.#durable(["write-tree"]),{env:{...baseEnv,GIT_INDEX_FILE:copy},signal,allowFailure:true});
+      return written.ok&&String(written.stdout||"").trim()||null;
+    }finally{await rm(copy,{force:true}).catch(()=>{});await rm(copy+".lock",{force:true}).catch(()=>{})}
+  }
+  // The submodules checked out in the worktree just captured (its index at indexPath), each captured in its own repository as the
+  // worktree was: the checkpoint's tree names only the commit a submodule is at, so a change in its files was neither kept nor put back.
+  // Each is {path (from root), root, commit, index}, a submodule's own submodules after it, and only those captured by deadline, less a
+  // moment for the checkpoint's refs: one cut short there, or failing, is not kept, and a restore leaves it as it is. Only a repository
+  // with a .gitmodules has submodules.
+  async #captureSubmodules(root,indexPath,label,baseEnv,signal,deadline){
+    if(!await lstatOrNull(join(root,".gitmodules")))return [];
+    const index=readIndex(await readFile(indexPath).catch(()=>Buffer.alloc(0)));if(!index)return [];
+    const until=deadline==null?null:deadline-Math.min(1000,this.captureLimitMs/10),found=[];
+    for(const entry of index.entries){
+      if((entry.mode&0o170000)!==0o160000||entry.flags&STAGE||!isUtf8(entry.name))continue;
+      if(until!=null&&Date.now()>=until)break;
+      const path=entry.name.toString("utf8"),subRoot=join(root,path);
+      if(!await lstatOrNull(join(subRoot,".git")))continue;
+      const stop=new AbortController(),relay=()=>stop.abort(),timer=until==null?null:setTimeout(()=>stop.abort(),until-Date.now());
+      signal?.addEventListener("abort",relay,{once:true});
+      try{
+        const sub=await this.#captureLocal(subRoot,label,baseEnv,stop.signal,until);
+        if(sub?.commit)found.push({path,root:sub.root,commit:sub.commit,...(sub.index?{index:sub.index}:{})},...sub.submodules.map(inner=>({...inner,path:path+"/"+inner.path})));
+      }catch(error){if(signal?.aborted)throw error}
+      finally{clearTimeout(timer);signal?.removeEventListener("abort",relay)}
+    }
+    return found;
   }
   list(threadId=null){return this.state.checkpoints(threadId);}
   link(id,patch){return this.state.updateCheckpoint(id,patch);}
@@ -588,71 +640,106 @@ export class CheckpointService{
       await rm(indexPath+".lock",{force:true}).catch(()=>{});
     }
   }
-  // The files of a checkpoint reached over an environment go back in root, the folder restorableFolder answered.
+  // The files of a checkpoint reached over an environment go back in root, the folder restorableFolder answered. Such a checkpoint
+  // records no index, so the index stays as the restore found it ("as found"): git restore writes the files without staging them.
   async #restoreRemote(cp,root){
     const environmentId=cp.environmentId,info=await this.#remoteGitInfo(environmentId,root);if(!info.isGit)throw new Error("Checkpoint repository is unavailable");
-    await this.#remoteGit(environmentId,root,["restore","--source",cp.commit,"--staged","--worktree","--","."]);
+    await this.#remoteGit(environmentId,root,["restore","--source",cp.commit,"--worktree","--","."]);
     const trackedAtCheckpoint=new Set(String((await this.#remoteGit(environmentId,root,["ls-tree","-r","--name-only","-z",cp.commit])).stdout||"").split("\0").filter(Boolean));
     const untracked=String((await this.#remoteGit(environmentId,root,["ls-files","--others","--exclude-standard","-z"])).stdout||"").split("\0").filter(Boolean);
     for(const rel of untracked){if(trackedAtCheckpoint.has(rel))continue;await this.#remoteExec(environmentId,{command:"rm",args:["-rf","--",rel],cwd:root,allowFailure:true,timeoutMs:30000,maxOutput:64*1024})}
-    return {ok:true,checkpoint:cp,info:await this.#remoteGitInfo(environmentId,root)};
+    return {ok:true,checkpoint:cp,index:"as found",info:await this.#remoteGitInfo(environmentId,root)};
   }
-  // The worktree and the index made to match a commit for every path git does not ignore: each file the commit holds is written as it
-  // holds it, and a tracked file it lacks is removed, as is each untracked file it lacks that was kept (#keepLocal) before. A file that
-  // appeared since (a turn that started meanwhile wrote it) stays. A file that could not be removed fails the restore.
-  async #restoreLocalTree(root,commit,baseEnv,kept){
-    await this.gitFn(root,["restore","--source",commit,"--staged","--worktree","--","."],{env:baseEnv});
-    const tracked=new Set(String((await this.gitFn(root,["ls-tree","-r","--name-only","-z",commit],{env:baseEnv})).stdout||"").split("\0").filter(Boolean)),failed=[];
+  // The worktree made to match a checkpoint (cp: its commit, and the index it recorded) for every path git does not ignore, through a
+  // copy of the index the restore found, so the repository's own index is not written there: each file the commit holds is written as
+  // it holds it, one flagged assume-unchanged or (outside a sparse checkout, which leaves its skip-worktree files out) skip-worktree
+  // too, and a tracked file it lacks is removed, as is each untracked file it lacks that was kept (#keepTree) before. A file that
+  // appeared since (a turn that started meanwhile wrote it) stays, and a file that could not be removed fails the restore. Then the
+  // index: one the checkpoint recorded is put back as it was (#putIndexBack), so only what was staged then is staged; with none
+  // recorded (a checkpoint taken before Trebell recorded it) it stays as the restore found it.
+  async #restoreLocalTree(root,cp,baseEnv,kept){
+    const copy=join(kept.dir,"index-"+randomUUID());
+    try{
+      if(kept.index)await writeFile(copy,kept.index);
+      await this.gitFn(root,["restore","--source",cp.commit,"--worktree",...(kept.sparse?[]:["--ignore-skip-worktree-bits"]),"--","."],{env:{...baseEnv,GIT_INDEX_FILE:copy}});
+    }finally{await rm(copy,{force:true}).catch(()=>{});await rm(copy+".lock",{force:true}).catch(()=>{})}
+    const tracked=new Set(String((await this.gitFn(root,["ls-tree","-r","--name-only","-z",cp.commit],{env:baseEnv})).stdout||"").split("\0").filter(Boolean)),failed=[];
     for(const file of kept.files)if(file.untracked&&!tracked.has(file.rel))await rm(join(root,file.rel),{force:true}).catch(error=>failed.push(file.rel+" ("+(error?.code||error?.message||error)+")"));
     if(failed.length)throw new Error("Could not remove "+listed(failed)+".");
+    if(cp.index)await this.#putIndexBack(root,cp.index,baseEnv);
   }
-  // What a restore to a commit can change, kept before it so that it can be put back exactly: every path whose index entry differs from
-  // the commit's (diff-index --cached), whose file differs from its index entry by stat or content (diff-files, not refreshed, so a
-  // file touched since the index last read it counts too), and every untracked file, each copied as it is on disk (no line-ending
-  // conversion or clean filter, as a commit of them had) or noted as absent; and the index's own bytes. A nested repository (an
-  // untracked folder with its own .git, which ls-files names with a slash) cannot be kept. A few are kept, for a while: Edit from here
-  // takes one back only when the rewind that follows the restore is refused.
-  async #keepLocal(root,commit,threadId,baseEnv){
+  // The repository's index made to hold what it held when the checkpoint was taken (indexTree, the tree of it): each entry that differs
+  // from that is set as it was then, or taken out, and every other entry stays as it is, with its flags and the stat data git keeps
+  // for it.
+  async #putIndexBack(root,indexTree,baseEnv){
+    const fields=String((await this.#captureGit(root,["diff-index","--cached","-z","--no-renames",indexTree,"--"],{env:baseEnv,maxBuffer:64*1024*1024})).stdout||"").split("\0"),entries=[];
+    for(let at=0;at+1<fields.length;at+=2){const [mode="",,oid=""]=fields[at].slice(1).split(" ");entries.push((/^0+$/.test(mode)?"0 "+"0".repeat(oid.length):mode+" "+oid)+"\t"+fields[at+1])}
+    if(entries.length)await this.#captureGit(root,["update-index","-z","--index-info"],{env:baseEnv,input:entries.join("\0")+"\0"});
+  }
+  // What a restore to a commit can change in the repository at root, kept before it so that it can be put back exactly: every path whose
+  // index entry differs from the commit's (diff-index --cached), whose file differs from its index entry by stat or content (diff-files,
+  // not refreshed, so a file touched since the index last read it counts too), every untracked file, and every file flagged
+  // assume-unchanged, or skip-worktree outside a sparse checkout, which diff-files passes over and the restore writes all the same: each
+  // copied as it is on disk (no line-ending conversion or clean filter, as a commit of them had), into dir under names from prefix, or
+  // noted as absent; and the index's own bytes. A nested repository (an untracked folder with its own .git, which ls-files names with a
+  // slash) cannot be kept.
+  async #keepTree(root,commit,baseEnv,dir,prefix){
     const paths=async args=>String((await this.#captureGit(root,args,{env:baseEnv})).stdout||"").split("\0").filter(Boolean);
-    const [indexPath,staged,changed,untracked]=await Promise.all([
+    const [indexPath,staged,changed,untracked,sparse]=await Promise.all([
       this.#captureGit(root,["rev-parse","--git-path","index"],{env:baseEnv}).then(found=>resolve(root,String(found.stdout||"").trim())),
       paths(["diff-index","--cached","--name-only","-z","--no-renames",commit,"--"]),
       paths(["diff-files","--name-only","-z","--no-renames","--"]),
       paths(["ls-files","--others","--exclude-standard","-z","--"]),
+      this.gitFn(root,["config","--type=bool","core.sparseCheckout"],{env:baseEnv,allowFailure:true}).then(answer=>answer.ok&&String(answer.stdout||"").trim()==="true",()=>false),
     ]);
     const index=await readFile(indexPath).catch(error=>{if(error?.code==="ENOENT")return null;throw error});
-    const id=randomUUID(),dir=join(trebellHome(this.env),"checkpoints","undo-"+id),files=[];
+    const flagged=(index&&readIndex(index)?.entries||[]).filter(entry=>!(entry.flags&STAGE)&&(entry.flags&ASSUME_UNCHANGED||!sparse&&entry.ext&SKIP_WORKTREE)&&isUtf8(entry.name)).map(entry=>entry.name.toString("utf8"));
+    const untrackedFiles=new Set(untracked),files=[];
+    for(const rel of new Set([...staged,...changed,...untracked,...flagged]))if(!rel.endsWith("/"))files.push({...await keepFile(root,rel,join(dir,prefix+files.length)),untracked:untrackedFiles.has(rel)});
+    return {root,files,indexPath,index,sparse};
+  }
+  // The repository's own files (#keepTree), and those of each submodule the restore goes into (nested, added by restore), kept for a
+  // while: Edit from here takes a restore back only when the rewind that follows it is refused.
+  async #keepLocal(root,commit,threadId,baseEnv){
+    const id=randomUUID(),dir=join(trebellHome(this.env),"checkpoints","undo-"+id);
     await mkdir(dir,{recursive:true});
-    const untrackedFiles=new Set(untracked);
-    try{for(const rel of new Set([...staged,...changed,...untracked]))if(!rel.endsWith("/"))files.push({...await keepFile(root,rel,join(dir,String(files.length))),untracked:untrackedFiles.has(rel)})}
+    let tree;
+    try{tree=await this.#keepTree(root,commit,baseEnv,dir,"")}
     catch(error){await rm(dir,{recursive:true,force:true}).catch(()=>{});throw error}
-    const now=Date.now(),kept={id,threadId,root,dir,files,indexPath,index,keptAt:now};
+    const now=Date.now(),kept={id,threadId,dir,...tree,nested:[],keptAt:now};
     for(const entry of [...this.#undos.values()])if(now-entry.keptAt>RESTORE_UNDO_KEEP_MS)this.#forget(entry);
     this.#undos.set(kept.id,kept);
     while(this.#undos.size>RESTORE_UNDO_KEEP_COUNT)this.#forget(this.#undos.values().next().value);
     return kept;
   }
   #forget(kept){this.#undos.delete(kept.id);void rm(kept.dir,{recursive:true,force:true}).catch(()=>{})}
-  // Every kept file as it was (its own bytes and mode, a link, or absent), then the index's own bytes, going on past one that cannot be
-  // put back (another program holds it); a file that already is as it was (the restore could not replace it) counts as put back. A
-  // restore that went through noted each file as it left it (restored): one changed since then (a turn's own work) is left as it is.
-  // Answers the files that could not be put back (failed) and the ones left (changedSince).
+  // Every kept file as it was (its own bytes and mode, a link, or absent), then the index's own bytes, in the repository and in each
+  // submodule kept with it, going on past one that cannot be put back (another program holds it); a file that already is as it was (the
+  // restore could not replace it) counts as put back. A restore that went through noted each file as it left it (restored): one changed
+  // since then (a turn's own work) is left as it is. Answers the files that could not be put back (failed) and the ones left
+  // (changedSince), each named from the repository's own folder.
   async #putBack(kept){
     const failed=[],changedSince=[];
-    for(const file of kept.files){
-      try{
-        if(await isKept(kept.root,file))continue;
-        if(kept.restored&&fileState(await lstatOrNull(join(kept.root,file.rel)))!==kept.restored.get(file.rel)){changedSince.push(file.rel);continue}
-        await putFileBack(kept.root,file);
-      }catch(error){failed.push(file.rel+" ("+(error?.code||error?.message||error)+")")}
+    for(const tree of [kept,...kept.nested]){
+      const named=rel=>tree===kept?rel:tree.path+"/"+rel;
+      for(const file of tree.files){
+        try{
+          if(await isKept(tree.root,file))continue;
+          if(tree.restored&&fileState(await lstatOrNull(join(tree.root,file.rel)))!==tree.restored.get(file.rel)){changedSince.push(named(file.rel));continue}
+          await putFileBack(tree.root,file);
+        }catch(error){failed.push(named(file.rel)+" ("+(error?.code||error?.message||error)+")")}
+      }
+      try{if(tree.index)await writeFile(tree.indexPath,tree.index);else await rm(tree.indexPath,{force:true})}
+      catch(error){failed.push((tree===kept?"the index":"the index of "+tree.path)+" ("+(error?.code||error?.message||error)+")")}
     }
-    try{if(kept.index)await writeFile(kept.indexPath,kept.index);else await rm(kept.indexPath,{force:true})}
-    catch(error){failed.push("the index ("+(error?.code||error?.message||error)+")")}
     return {failed,changedSince};
   }
   // The files go back to the checkpoint, or stay exactly as they were: a restore that fails part-way (git restore wrote some files
   // and stopped, a file could not be removed) puts back what it changed, and the error says whether that worked (filesPutBack). The
-  // answer's undoId takes the restore back (undoRestore).
+  // answer's undoId takes the restore back (undoRestore), and its index says what the repository's index is now: the one the
+  // checkpoint recorded ("as recorded"), or, for a checkpoint that recorded none, the one the restore found ("as found"). Each submodule
+  // the checkpoint captured (submodules) goes back too, in its own repository, when it is still checked out there; one it did not
+  // capture is left as it is.
   async restore(id,{threadId=null}={}){
     const cp=this.state.checkpoints().find(item=>item.id===id);
     if(!cp) throw new Error("Checkpoint not found");
@@ -662,15 +749,24 @@ export class CheckpointService{
     if(!info.isGit) throw new Error("Checkpoint repository is unavailable");
     const kept=await this.#keepLocal(cp.root,cp.commit,threadId,baseEnv);
     try{
-      await this.#restoreLocalTree(cp.root,cp.commit,baseEnv,kept);
-      kept.restored=new Map();for(const file of kept.files)kept.restored.set(file.rel,fileState(await lstatOrNull(join(cp.root,file.rel))));
+      for(const [at,sub] of (Array.isArray(cp.submodules)?cp.submodules:[]).entries()){
+        const subRoot=join(cp.root,sub.path);if(!sub?.commit||!await lstatOrNull(join(subRoot,".git")))continue;
+        kept.nested.push({...await this.#keepTree(subRoot,sub.commit,baseEnv,kept.dir,"s"+at+"-"),dir:kept.dir,path:sub.path,checkpoint:sub});
+      }
+    }catch(error){this.#forget(kept);throw error}
+    const trees=[kept,...kept.nested];
+    try{
+      await this.#restoreLocalTree(cp.root,cp,baseEnv,kept);
+      for(const tree of kept.nested)await this.#restoreLocalTree(tree.root,tree.checkpoint,baseEnv,tree);
+      for(const tree of trees){tree.restored=new Map();for(const file of tree.files)tree.restored.set(file.rel,fileState(await lstatOrNull(join(tree.root,file.rel))))}
     }catch(error){
-      kept.restored=null;const message=error?.message||String(error),{failed}=await this.#putBack(kept);
+      for(const tree of trees)tree.restored=null;
+      const message=error?.message||String(error),{failed}=await this.#putBack(kept);
       if(failed.length){this.#undos.delete(kept.id);throw Object.assign(new Error(message+" Putting the files back as they were failed too, for "+listed(failed)+"; their bytes are kept in "+kept.dir+".",{cause:error}),{filesPutBack:false})}
       this.#forget(kept);
       throw Object.assign(new Error(message,{cause:error}),{filesPutBack:true});
     }
-    return {ok:true,checkpoint:cp,undoId:kept.id,info:await this.gitInfoFn(cp.root,{env:baseEnv})};
+    return {ok:true,checkpoint:cp,undoId:kept.id,index:cp.index?"as recorded":"as found",info:await this.gitInfoFn(cp.root,{env:baseEnv})};
   }
   // Takes a restore back, once: every file as it was before it, the index too, except a file changed since the restore (a turn that
   // started meanwhile), which keeps that change and is named (changedSince). Edit from here does so when the harness refuses the

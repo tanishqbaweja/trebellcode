@@ -1095,3 +1095,98 @@ test("a capture whose last untracked files' objects are gone starts again withou
     assert.equal(await r.show(second.commit,"notes.txt"),"untracked notes\n");assert.equal(await r.show(second.commit,"draft.txt"),"untracked draft\n");
   }finally{await rm(r.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
+
+// ---- What a restore does to the index. It set the index to the checkpoint's whole tree, so every file there, untracked ones too, was
+// left staged. A checkpoint now records what was staged when it was taken, and a restore puts the index back to that: git status reads
+// as it read then.
+test("a restore leaves staged only what was staged when the checkpoint was taken, and says the index is as recorded",async()=>{
+  const fixture=await rewindWorktree("trebell-checkpoint-staged-");
+  try{
+    // The person's own work before the turn: one file staged, one changed and not staged (edited.txt), one untracked.
+    await writeFile(join(fixture.worktree,"staged.txt"),"staged by the person\n");await git(fixture.worktree,["add","staged.txt"]);
+    await writeFile(join(fixture.worktree,"untracked.txt"),"the person's notes\n");
+    const service=new CheckpointService({state:fixture.state,env:fixture.env}),atCheckpoint=await fixture.snapshot();
+    const checkpoint=await service.create({cwd:fixture.worktree,threadId:"thread-owner",label:"Before change"});
+    // The turn stages an edit of its own, changes the staged file again and removes the untracked one.
+    await writeFile(join(fixture.worktree,"kept.txt"),"the turn's edit\n");await git(fixture.worktree,["add","kept.txt"]);
+    await writeFile(join(fixture.worktree,"staged.txt"),"the turn's work\n");await rm(join(fixture.worktree,"untracked.txt"));
+    const restored=await service.restore(checkpoint.id,{threadId:"thread-owner"});
+    assert.equal(restored.index,"as recorded");
+    assert.deepEqual(await fixture.snapshot(),atCheckpoint,"the files, git status and the staged changes are as they were at the checkpoint");
+  }finally{await rm(fixture.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// A checkpoint taken before Trebell recorded the index has none to put back: the restore writes the files and leaves the index as it
+// found it, and says so.
+test("a restore of a checkpoint with no recorded index leaves the index as it found it, and says so",async()=>{
+  const fixture=await rewindWorktree("trebell-checkpoint-index-found-");
+  try{
+    const service=new CheckpointService({state:fixture.state,env:fixture.env});
+    const checkpoint=await service.create({cwd:fixture.worktree,threadId:"thread-owner",label:"Before change"});
+    fixture.state.updateCheckpoint(checkpoint.id,{index:null});
+    await fixture.later();
+    const index=(await git(fixture.worktree,["ls-files","-s"])).stdout;
+    const restored=await service.restore(checkpoint.id,{threadId:"thread-owner"});
+    assert.equal(restored.index,"as found");
+    assert.equal((await git(fixture.worktree,["ls-files","-s"])).stdout,index,"the index holds what it held before the restore");
+    assert.equal(await readFile(join(fixture.worktree,"edited.txt"),"utf8"),"checkpoint\n");
+    assert.equal(await readFile(join(fixture.worktree,"staged.txt"),"utf8"),"base\n");
+    assert.equal(await readFile(join(fixture.worktree,"untracked.txt"),"utf8").catch(()=>null),null);
+  }finally{await rm(fixture.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// git restore passes over a file flagged skip-worktree, so one the turn changed stayed changed; a file flagged assume-unchanged it
+// writes, but the files kept before a restore left it out, so taking the restore back could not give the turn's work back. Both go
+// back now, keep their flags, and come back with the undo.
+test("a restore puts back files flagged skip-worktree or assume-unchanged, keeps their flags, and its undo gives the turn's work back",async()=>{
+  const fixture=await rewindWorktree("trebell-checkpoint-flagged-restore-");
+  try{
+    await git(fixture.worktree,["update-index","--skip-worktree","kept.txt"]);await git(fixture.worktree,["update-index","--assume-unchanged","deleted.txt"]);
+    const service=new CheckpointService({state:fixture.state,env:fixture.env});
+    const checkpoint=await service.create({cwd:fixture.worktree,threadId:"thread-owner",label:"Before change"});
+    await writeFile(join(fixture.worktree,"kept.txt"),"the turn's work\n");await writeFile(join(fixture.worktree,"deleted.txt"),"the turn's work\n");
+    const before=await fixture.snapshot();
+    const restored=await service.restore(checkpoint.id,{threadId:"thread-owner"});
+    assert.equal(await readFile(join(fixture.worktree,"kept.txt"),"utf8"),"base\n","the skip-worktree file goes back");
+    assert.equal(await readFile(join(fixture.worktree,"deleted.txt"),"utf8"),"base\n","the assume-unchanged file goes back");
+    assert.equal((await git(fixture.worktree,["ls-files","-v","kept.txt","deleted.txt"])).stdout,"h deleted.txt\nS kept.txt\n","both keep their flags");
+    await service.undoRestore(restored.undoId,{threadId:"thread-owner"});
+    assert.deepEqual(await fixture.snapshot(),before,"the undo gives every file back as the turn left it");
+  }finally{await rm(fixture.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// A submodule's files were not in the checkpoint (its tree names only the submodule's commit), so a change in them neither was kept nor
+// went back. The checkpoint now captures each checked-out submodule in its own repository, under the same ref, and a restore puts its
+// files back; the undo gives the turn's work back, and the submodule's ref goes with the checkpoint.
+test("a restore puts back the files of a submodule the checkpoint captured, and its undo gives the turn's work back",{timeout:240_000},async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-submodule-")),home=join(root,"home"),source=join(root,"library"),repo=join(root,"repo"),worktree=join(root,"worktree");
+  try{
+    await mkdir(source,{recursive:true});await git(source,["init"]);await git(source,["config","user.email","trebell@example.test"]);await git(source,["config","user.name","Trebell Test"]);
+    await writeFile(join(source,"lib.txt"),"library\n");await git(source,["add","."]);await git(source,["commit","-m","library"]);
+    await mkdir(repo,{recursive:true});await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    await git(repo,["checkout","-b","main"]);await writeFile(join(repo,"top.txt"),"top\n");await git(repo,["add","."]);await git(repo,["commit","-m","top"]);
+    await git(repo,["-c","protocol.file.allow=always","submodule","add",source,"vendor/library"]);await git(repo,["commit","-m","library"]);
+    await git(repo,["branch","feature"]);await git(repo,["worktree","add",worktree,"feature"]);
+    await git(worktree,["-c","protocol.file.allow=always","submodule","update","--init"]);
+    const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);
+    state.touchProject(worktree,{managedWorktree:{root:repo,branch:"feature",baseBranch:"main",submodules:"top-level",createdAt:Date.now()}});
+    state.updateThreadMeta("thread-owner",{cwd:worktree,archived:false});
+    const library=join(worktree,"vendor","library"),files=async()=>({lib:await readFile(join(library,"lib.txt"),"utf8").catch(()=>null),notes:await readFile(join(library,"notes.txt"),"utf8").catch(()=>null),added:await readFile(join(library,"added.txt"),"utf8").catch(()=>null)});
+    // The person's work in the submodule before the turn: a change to its file, and an untracked file.
+    await writeFile(join(library,"lib.txt"),"the person's change\n");await writeFile(join(library,"notes.txt"),"the person's notes\n");
+    const service=new CheckpointService({state,env}),atCheckpoint=await files();
+    const checkpoint=await service.create({cwd:worktree,threadId:"thread-owner",label:"Before change"});
+    assert.deepEqual(checkpoint.submodules?.map(sub=>sub.path),["vendor/library"]);
+    assert.equal((await git(library,["for-each-ref","--format=%(refname)","refs/trebell/checkpoints"])).stdout.trim(),checkpoint.ref,"the submodule keeps the checkpoint's ref");
+    // The turn changes the submodule's file, adds one and removes the untracked one.
+    await writeFile(join(library,"lib.txt"),"the turn's work\n");await writeFile(join(library,"added.txt"),"added by the turn\n");await rm(join(library,"notes.txt"));
+    const turn=await files();
+    const restored=await service.restore(checkpoint.id,{threadId:"thread-owner"});
+    assert.deepEqual(await files(),atCheckpoint,"the submodule's files are as they were at the checkpoint");
+    await service.undoRestore(restored.undoId,{threadId:"thread-owner"});
+    assert.deepEqual(await files(),turn,"the undo gives the turn's work back");
+    await service.forgetThread("thread-owner");
+    assert.equal((await git(library,["for-each-ref","refs/trebell/checkpoints"])).stdout,"","the submodule's ref goes with the checkpoint");
+    state.close();
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});

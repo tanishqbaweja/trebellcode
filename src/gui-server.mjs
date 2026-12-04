@@ -3209,7 +3209,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           if(result.undoId)filesPutBack=await checkpoints.undoRestore(result.undoId,{threadId}).then(()=>true,error=>{recordCheckpointTrace("checkpoint.restore_failed","error",result.checkpoint,{checkpointId:body.id,threadId,message:error.message});return false});
           return json(res,409,{error:"Stop the running turn first.",filesPutBack});
         }
-        recordCheckpointTrace("checkpoint.restored","completed",result.checkpoint,{checkpointId:body.id,threadId});
+        // The trace says what the repository's index is now: the one the checkpoint recorded, or the one the restore found.
+        recordCheckpointTrace("checkpoint.restored","completed",result.checkpoint,{checkpointId:body.id,threadId,reason:result.index?"index "+result.index:null});
         return json(res,200,result);
       }catch(error){
         recordCheckpointTrace("checkpoint.restore_failed","error",null,{checkpointId:body?.id||null,threadId,message:error.message});
