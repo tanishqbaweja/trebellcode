@@ -365,7 +365,7 @@ async function monitorWorktreeSetup({setWorktreeSetup},sessionId){
   try{settled=await setupEnd(sessionId,"worktree setup")}
   catch(failure){card({phase:"failed",detail:failure.message});throw failure}
   const failed=settled.exitCode!==0;
-  card(settled.timeout?{phase:"failed",detail:"Setup is still running after 30 minutes."}:{phase:failed?"failed":"done",detail:failed?`Setup exited with code ${settled.exitCode??"unknown"}`:"Setup completed",exitCode:settled.exitCode});
+  card(settled.timeout?{phase:"failed",detail:"Setup is still running after 30 minutes."}:{phase:failed?"failed":"done",detail:failed?`Setup exited with code ${settled.exitCode??"unknown"}`:"Setup completed"});
   return settled;
 }
 
@@ -386,7 +386,7 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
   const info=await api("/api/git/info?path="+encodeURIComponent(basePath));
   if(!info.isGit)throw new Error("New worktree mode requires a Git project.");
   const {branch,path}=worktreeNames(info.root,modelId,Date.now().toString(36));
-  card({phase:"creating",branch,path,scriptName:null,sessionId:null,detail:"Creating an isolated Git worktree"});
+  card({phase:"creating",branch,path,detail:"Creating an isolated Git worktree"});
   try{
     const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch,task:true}});
     // The branch the server made, which has a free name of its own when another branch blocks the one asked for (git-service freeBranchName).
@@ -402,7 +402,6 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
         path:worktree,
         scriptName:setup.scriptName||"Setup",
         sessionId:setup.session.id,
-        waitForSetup:Boolean(setup.waitForSetup),
         detail:setup.waitForSetup?"Agent will start after setup completes":"Setup is running in the background",
       });
       if(!owns||owns()){askTerminalKeyboard(pressed);setPanel("terminal");setTimeout(()=>window.dispatchEvent(new CustomEvent("trebell:terminal-refresh",{detail:setup.session.id})),0)}
@@ -422,7 +421,7 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
         });
       }
     }else{
-      card({phase:"done",branch:made,path:worktree,scriptName:null,sessionId:null,detail:"Worktree created"});
+      card({phase:"done",branch:made,path:worktree,detail:"Worktree created"});
     }
     return worktree;
   }catch(error){
