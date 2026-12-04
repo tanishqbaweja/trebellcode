@@ -1199,11 +1199,10 @@ export class AcpAgentSession{
     await this.client?.stop().catch(()=>{});
   }
 
-  // A file's bytes as the session reaches it: on this machine inside its roots, or through its remote environment, whose reader gives
-  // bytes (an older reader that gives only text has them as that text's UTF-8).
+  // A file's bytes as the session reaches it: on this machine inside its roots, or through its remote environment's reader
+  // (AgentRuntimeManager.remoteIo).
   async #clientFileBytes(path){
-    if(!this.remoteIo)return readFile(await clientFilePath(this.#clientFileRoots(),path));
-    return typeof this.remoteIo.readBytes==="function"?this.remoteIo.readBytes(path):Buffer.from(await this.remoteIo.readText(path),"utf8");
+    return this.remoteIo?this.remoteIo.readBytes(path):readFile(await clientFilePath(this.#clientFileRoots(),path));
   }
 
   async #clientRequest(method,params){

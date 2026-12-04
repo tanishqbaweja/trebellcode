@@ -662,13 +662,17 @@ else readline.createInterface({input:process.stdin}).on("line",line=>{const m=JS
   assert.equal(agyModels.source,"session");assert.deepEqual(agyModels.models,["gemini-3.8-flash-high","gemini-3.1-pro-high"]);assert.equal(agyModels.preferred,"gemini-3.8-flash-high");
 });
 
-test("remote file writes create the parent folder first",async()=>{
+// A remote environment's reader serves the client's file reads, the only file work a harness does through the client now: no harness
+// is offered fs/write_text_file, so the writer it had is gone, with the text reader that only a reader without bytes needed.
+test("a remote environment's reader gives a file's bytes from inside its workspace, refuses a path outside it before anything runs there, and has no writer",async()=>{
   const calls=[],profile={id:"ssh-fixture",type:"ssh",cwd:"/srv/app"};
-  const environments={get:id=>id===profile.id?profile:null,executeArgv:async(id,options)=>{calls.push(options);return {exitCode:0,stdout:"",stderr:""}}};
-  const manager=new AgentRuntimeManager({state:{settings:()=>({activeEnvironmentId:"ssh-fixture"})},environments});
-  await manager.remoteIo("/srv/app","ssh-fixture").writeText("new/dir/a.txt","hi");
-  assert.equal(calls[0].args[1],'mkdir -p "$(dirname "$2")" && printf %s "$1" | base64 -d > "$2"');
-  assert.equal(calls[0].args.at(-1),"/srv/app/new/dir/a.txt");
+  const environments={get:id=>id===profile.id?profile:null,executeArgv:async(id,options)=>{calls.push(options);return {exitCode:0,stdout:Buffer.from("hi").toString("base64"),stderr:""}}};
+  const remoteIo=new AgentRuntimeManager({state:{settings:()=>({activeEnvironmentId:"ssh-fixture"})},environments}).remoteIo("/srv/app","ssh-fixture");
+  assert.deepEqual(await remoteIo.readBytes("new/dir/a.txt"),Buffer.from("hi"));
+  assert.deepEqual([calls[0].command,calls[0].args],["base64",["/srv/app/new/dir/a.txt"]]);
+  await assert.rejects(remoteIo.readBytes("../outside.txt"),/outside the active remote workspace/);
+  assert.equal(calls.length,1,"the refused path never reached the environment");
+  assert.deepEqual(Object.keys(remoteIo).filter(key=>/^(?:read|write)/.test(key)),["readBytes"]);
 });
 
 // An image, an archive or any other file of binary data came back from a read as broken text, which filled the model's context with
@@ -1094,7 +1098,7 @@ test("a remote OpenCode thread compacts with OpenCode's /compact and reverts int
   // OpenCode in a remote environment runs `opencode acp` through the remote shell, played here by the scenario agent.
   const runtimeManager={...scenarioRuntimeManager("opencode",fx),
     processSpawner:()=>options=>spawn(process.execPath,fx.args,{env:fx.env,stdio:options.stdio,windowsHide:true}),
-    remoteIo:cwd=>({root:String(cwd||"/srv/app"),readText:async()=>"",writeText:async()=>{},spawn:()=>{throw new Error("no remote terminals here")}}),
+    remoteIo:cwd=>({root:String(cwd||"/srv/app"),readBytes:async()=>Buffer.alloc(0),spawn:()=>{throw new Error("no remote terminals here")}}),
   };
   const {rpc,next,threadStore}=await relayHarness(t,"opencode",fx,{runtimeManager});
   const started=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"}),threadId=started.thread.id;

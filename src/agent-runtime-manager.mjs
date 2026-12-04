@@ -824,21 +824,13 @@ export class AgentRuntimeManager{
       if(rel.startsWith("..")||posix.isAbsolute(rel))throw Object.assign(new Error(`Path is outside the active remote workspace: ${value}`),{code:-32602});
       return candidate;
     };
-    // A file's bytes as base64 carries them, so a reader can tell text from binary data before it serves the file as text.
-    const readBytes=async path=>{
-      const candidate=pathFor(path);const result=await this.environments.executeArgv(profile.id,{command:"base64",args:[candidate],cwd:"",timeoutMs:30_000});
-      if(result.exitCode!==0)throw new Error(result.stderr||`Could not read remote file ${candidate}`);
-      return Buffer.from(String(result.stdout||"").replace(/\s+/g,""),"base64");
-    };
+    // The client's file reads (ACP fs/read_text_file) are its only file work: no harness is offered file writes through it, so it has
+    // no writer. A file's bytes as base64 carries them, so a read can tell text from binary data before it serves the file as text.
     return {
-      readBytes,
-      readText:async path=>(await readBytes(path)).toString("utf8"),
-      writeText:async(path,content)=>{
-        const candidate=pathFor(path);const encoded=Buffer.from(String(content??""),"utf8").toString("base64");
-        // An agent may write a file into a folder that does not exist yet (ACP fs/write_text_file creates it).
-        const script='mkdir -p "$(dirname "$2")" && printf %s "$1" | base64 -d > "$2"';
-        const result=await this.environments.executeArgv(profile.id,{command:"sh",args:["-lc",script,"trebell",encoded,candidate],cwd:"",timeoutMs:30_000});
-        if(result.exitCode!==0)throw new Error(result.stderr||`Could not write remote file ${candidate}`);
+      readBytes:async path=>{
+        const candidate=pathFor(path);const result=await this.environments.executeArgv(profile.id,{command:"base64",args:[candidate],cwd:"",timeoutMs:30_000});
+        if(result.exitCode!==0)throw new Error(result.stderr||`Could not read remote file ${candidate}`);
+        return Buffer.from(String(result.stdout||"").replace(/\s+/g,""),"base64");
       },
       spawn:({command,args=[],cwd:spawnCwd=null})=>this.environments.spawnArgv(profile.id,{command,args,cwd:pathFor(spawnCwd||root),stdio:["pipe","pipe","pipe"]}),
       profile,
