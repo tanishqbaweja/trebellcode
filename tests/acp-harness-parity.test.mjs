@@ -29,7 +29,7 @@ import { TrebellStateStore } from "../src/trebell-state.mjs";
 
 const SCENARIO_AGENT=String.raw`
 import readline from "node:readline";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const config=JSON.parse(readFileSync(process.env.TREBELL_ACP_SCENARIO,"utf8"));
 const log=process.env.TREBELL_ACP_LOG;
 const record=entry=>{if(log)appendFileSync(log,JSON.stringify(entry)+"\n")};
@@ -46,7 +46,11 @@ async function runSteps(steps,vars,m){
     if(step.delay)await sleep(step.delay);
     if(step.update)send({jsonrpc:"2.0",method:"session/update",params:{sessionId:vars.sessionId,...(step.meta?{_meta:step.meta}:{}),update:step.update}});
     if(step.notify)send({jsonrpc:"2.0",method:step.notify.method,params:step.notify.params});
-    if(step.request){const reply=await request(step.request.method,step.request.params);record({reply:step.request.method,message:reply})}
+    if(step.request){const reply=await request(step.request.method,step.request.params);record({reply:step.request.method,message:reply})
+      // The harness's own edit, which it makes only when the permission request was answered with one of its allow options.
+      const chosen=(step.request.params?.options||[]).find(option=>option.optionId===reply?.outcome?.optionId);
+      if(step.allowedWrite&&reply?.outcome?.outcome==="selected"&&String(chosen?.kind||"").startsWith("allow"))writeFileSync(step.allowedWrite.path,step.allowedWrite.content);
+    }
     if(step.hang){if(!cancelled)await new Promise(resolve=>{wakeCancel=resolve});send({jsonrpc:"2.0",id:m.id,result:{stopReason:"cancelled"}});return false}
     if(step.exit!==undefined)process.exit(step.exit);
   }
@@ -392,6 +396,31 @@ test("Antigravity runs each turn in its access level's mode and never sends the 
   assert.deepEqual(requested(log,"session/set_config_option").map(entry=>[entry.params.configId,entry.params.value]),[["mode","yolo"],["mode","default"]]);
   const other=harness(t,await scenario(t,ANTIGRAVITY),{runtime:"antigravity"});
   await assert.rejects(other.session.start({model:"gemini-9-ultra"}),/This Google account cannot use the model 'gemini-9-ultra' in Antigravity\. Choose one of the models Antigravity lists in the composer\.$/);
+});
+
+// Antigravity has no read-only mode: Read only runs it in its default mode, where it asks before each of its own edits, and Trebell
+// answers that request with Deny at once. Antigravity 1.2.1 asks so (its _permission_handler) for a file-write tool such as
+// replace_file_content: the call shows pending, Allow and Deny are its only options, and it makes the edit itself only when allowed.
+test("Read only keeps Antigravity in its default mode and answers the request of its own edit with Deny, unasked, so nothing is written",async t=>{
+  const fx=await scenario(t,root=>{
+    const target=join(root,"notes.txt");
+    const toolCall={toolCallId:"edit-1",title:"Run replace_file_content?",kind:"edit",status:"pending",content:[{type:"diff",path:target,oldText:"one",newText:"ONE"}],locations:[{path:target}],rawInput:{TargetFile:target,TargetContent:"one",ReplacementContent:"ONE"}};
+    return {...ANTIGRAVITY,prompts:[{steps:[
+      {update:{sessionUpdate:"tool_call",...toolCall}},
+      {request:{method:"session/request_permission",params:{sessionId:"$sessionId",options:[{optionId:"allow",name:"Allow",kind:"allow_once"},{optionId:"deny",name:"Deny",kind:"reject_once"}],toolCall}},allowedWrite:{path:target,content:"ONE\n"}},
+      {update:{sessionUpdate:"tool_call_update",toolCallId:"edit-1",status:"failed"}},
+    ]}]};
+  });
+  await writeFile(join(fx.root,"notes.txt"),"one\n");
+  let asked=0;const {session,updates}=harness(t,fx,{runtime:"antigravity",permissionMode:"read-only",onPermission:async()=>{asked++;return "accept"}});
+  await session.start();await session.prompt([{type:"text",text:"edit notes"}]);
+  const log=await fx.log();
+  assert.deepEqual(requested(log,"session/set_config_option").map(entry=>[entry.params.configId,entry.params.value]),[],"no mode change: Antigravity's default mode asks before an edit");
+  assert.equal(acpConfigSelect(session.sessionSetup,"mode").current,"default");
+  assert.deepEqual(reply(log,"session/request_permission"),{outcome:{outcome:"selected",optionId:"deny"}});
+  assert.equal(asked,0,"the person is not asked");
+  assert.equal(await readFile(join(fx.root,"notes.txt"),"utf8"),"one\n","Antigravity did not make the edit");
+  assert.equal(updates.filter(update=>update.toolCallId==="edit-1").at(-1).notAllowed,"Read only does not allow changes or commands.");
 });
 
 test("Read only runs in the harness's read-only mode, and a harness without one gets no prompt",async t=>{
