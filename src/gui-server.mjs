@@ -3170,15 +3170,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/checkpoints"){
       if(req.method==="GET") return json(res,200,{checkpoints:checkpoints.list(url.searchParams.get("threadId")||null)});
       if(req.method==="POST"){
+        let body=null;
         try{
-          const body=await readJsonBody(req);
+          body=await readJsonBody(req);
           const meta=body.threadId?state.threadMeta(String(body.threadId)):null;
           const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?(body.environmentId||null):(meta?.environmentId??null);
           const checkpoint=await checkpoints.create({...body,environmentId});
           recordCheckpointTrace(checkpoint?.supported===false?"checkpoint.skipped":"checkpoint.created",checkpoint?.supported===false?"unsupported":"completed",checkpoint,{threadId:body.threadId||null,reason:checkpoint?.reason||null});
           return json(res,200,checkpoint);
         }catch(error){
-          recordCheckpointTrace("checkpoint.create_failed","error",null,{message:error.message});
+          // A capture that failed or was stopped at its time limit (CheckpointService.create) is recorded with its thread, whose turn
+          // then runs without a checkpoint: the thread's trace keeps why after the window's own notice is gone.
+          recordCheckpointTrace("checkpoint.create_failed","error",null,{threadId:body?.threadId?String(body.threadId):null,message:error.message});
           return json(res,400,{error:error.message});
         }
       }

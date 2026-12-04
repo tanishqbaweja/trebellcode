@@ -54,9 +54,10 @@ export function gitEnvironment(env=process.env){
   next.LC_MESSAGES="C";
   return next;
 }
-async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false}={}){
+// signal: an AbortSignal that stops the command, its process killed, once it aborts (a checkpoint's capture past its time limit).
+async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false,signal}={}){
   try{
-    const result=await execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer});
+    const result=await execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer,...(signal?{signal}:{})});
     return {ok:true,stdout:result.stdout||"",stderr:result.stderr||""};
   }catch(error){
     if(!allowFailure) throw new Error(gitReason(error.stderr||error.stdout||error.message||String(error)));

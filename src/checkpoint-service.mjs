@@ -29,6 +29,11 @@ const CHECKPOINT_FALLBACK_IDENTITY=["-c","user.name=Trebell Code","-c","user.ema
 const isMissingIdentityError=error=>/identity unknown|unable to auto-detect email address|empty ident name/i.test(String(error?.message||error||""));
 // The restores that can still be taken back (undoRestore), and for how long: Edit from here takes one back within seconds.
 const RESTORE_UNDO_KEEP_COUNT=8,RESTORE_UNDO_KEEP_MS=30*60_000;
+// A send waits for its checkpoint before its turn starts (App.jsx startTurn, turn-support.js startDetachedTurn), as do the verification
+// turns the server and the relay start. A capture still going after this long (a very large repository, a git that hangs, a lock
+// another program keeps) is stopped: its git is killed, nothing of it is recorded, and the caller hears why, so the turn runs without a
+// checkpoint, as one does after a capture that failed, and no Restore is offered for it.
+const CHECKPOINT_CAPTURE_LIMIT_MS=10_000;
 
 // ---- Races: a checkpoint's Git command is run again only when it lost a race with another process, which passes by itself.
 // Any other failure would come back the same.
@@ -200,16 +205,18 @@ async function restorableFolder(state,checkpoint,threadId,environmentId){
 
 export class CheckpointService{
   #undos=new Map();
-  constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
-    this.state=state;this.env=env;this.gitFn=gitFn;this.gitInfoFn=gitInfoFn;this.environments=environments;this.sleepFn=sleepFn;
+  constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS}={}){
+    this.state=state;this.env=env;this.gitFn=gitFn;this.gitInfoFn=gitInfoFn;this.environments=environments;this.sleepFn=sleepFn;this.captureLimitMs=captureLimitMs;
   }
+  // options.signal: a capture's, so a stopped capture starts no further git command and one it started is killed (git-service run).
   async #captureGit(cwd,args,options={}){
     let lastError=null;
     for(let attempt=0;attempt<3;attempt++){
+      options.signal?.throwIfAborted();
       try{return await this.gitFn(cwd,args,options)}
       catch(error){
         lastError=error;
-        if(attempt>=2||!isTransientCheckpointGitError(error))throw error;
+        if(attempt>=2||options.signal?.aborted||!isTransientCheckpointGitError(error))throw error;
         await this.sleepFn(75);
       }
     }
@@ -223,39 +230,41 @@ export class CheckpointService{
   #localGitEnv(overrides={}){return {...buildRuntimeEnvironment("native",{parent:this.env,approved:CHECKPOINT_GIT_ENV_KEYS}),...overrides}}
   #remoteProfile(environmentId){return environmentId?this.environments?.get?.(environmentId)||null:null}
   #usesRemoteIo(environmentId){return Boolean(environmentId&&this.#remoteProfile(environmentId)?.type!=="local")}
-  async #remoteExec(environmentId,{command,args=[],cwd=null,allowFailure=false,timeoutMs=120000,maxOutput=8*1024*1024}={}){
+  // bound: a capture's {signal,deadline}: a command starts only while the capture runs, and gets no more than the time it has left.
+  async #remoteExec(environmentId,{command,args=[],cwd=null,allowFailure=false,timeoutMs=120000,maxOutput=8*1024*1024,bound=null}={}){
     if(!this.#remoteProfile(environmentId))throw new Error("Remote checkpoint environment is unavailable");
+    if(bound){bound.signal.throwIfAborted();timeoutMs=Math.max(1000,Math.min(timeoutMs,bound.deadline-Date.now()))}
     const result=await this.environments.executeArgv(environmentId,{command,args,cwd,timeoutMs,maxOutput});
     const exitCode=Number(result?.exitCode),ok=Number.isFinite(exitCode)&&exitCode===0&&!result?.timedOut,normalized={ok,stdout:String(result?.stdout||""),stderr:String(result?.stderr||""),code:Number.isFinite(exitCode)?exitCode:1};
     if(!ok&&!allowFailure)throw new Error((normalized.stderr||normalized.stdout||`${command} failed`).trim());
     return normalized;
   }
-  async #remoteGit(environmentId,cwd,args,{allowFailure=false,indexPath=null}={}){
+  async #remoteGit(environmentId,cwd,args,{allowFailure=false,indexPath=null,bound=null}={}){
     const command=indexPath?"env":"git",argv=indexPath?[`GIT_INDEX_FILE=${indexPath}`,"git",...args]:args;
-    return this.#remoteExec(environmentId,{command,args:argv,cwd,allowFailure});
+    return this.#remoteExec(environmentId,{command,args:argv,cwd,allowFailure,bound});
   }
-  async #remoteGitInfo(environmentId,cwd){
-    const base=String(cwd||"").trim(),root=await this.#remoteGit(environmentId,base,["rev-parse","--show-toplevel"],{allowFailure:true});
+  async #remoteGitInfo(environmentId,cwd,bound=null){
+    const base=String(cwd||"").trim(),root=await this.#remoteGit(environmentId,base,["rev-parse","--show-toplevel"],{allowFailure:true,bound});
     if(!root.ok)return {isGit:false,cwd:base,root:null};
-    const branch=await this.#remoteGit(environmentId,root.stdout.trim(),["branch","--show-current"],{allowFailure:true});
+    const branch=await this.#remoteGit(environmentId,root.stdout.trim(),["branch","--show-current"],{allowFailure:true,bound});
     return {isGit:true,cwd:base,root:root.stdout.trim(),branch:branch.stdout.trim()||null};
   }
-  async #remoteTempDir(environmentId,cwd){
-    const created=await this.#remoteExec(environmentId,{command:"mktemp",args:["-d","-t","trebell-checkpoint.XXXXXX"],cwd});
+  async #remoteTempDir(environmentId,cwd,bound=null){
+    const created=await this.#remoteExec(environmentId,{command:"mktemp",args:["-d","-t","trebell-checkpoint.XXXXXX"],cwd,bound});
     const path=created.stdout.trim();if(!path)throw new Error("Remote checkpoint temporary directory was empty");return path;
   }
   async #cleanupRemoteTemp(environmentId,path,cwd){
     if(!path)return;await this.#remoteExec(environmentId,{command:"rm",args:["-rf","--",path],cwd,allowFailure:true,timeoutMs:30000,maxOutput:64*1024}).catch(()=>{});
   }
-  async #stageCheckpoint(root,indexEnv){
+  async #stageCheckpoint(root,indexEnv,signal){
     const stageArgs=["add","-A","--","."],childEnv={...indexEnv,...CHECKPOINT_STAGE_CONFIG};
     let stageError;
-    try{return await this.#captureGit(root,this.#durable(stageArgs),{env:childEnv})}
+    try{return await this.#captureGit(root,this.#durable(stageArgs),{env:childEnv,signal})}
     catch(error){
       stageError=error;
       if(!/does not have a commit checked out/i.test(String(error?.message||error||"")))throw error;
     }
-    const untracked=await this.#captureGit(root,["ls-files","--others","--exclude-standard","-z","--","."],{env:childEnv});
+    const untracked=await this.#captureGit(root,["ls-files","--others","--exclude-standard","-z","--","."],{env:childEnv,signal});
     const candidates=String(untracked.stdout||"").split("\0").filter(entry=>entry.endsWith("/"));
     if(candidates.length>CHECKPOINT_NESTED_REPO_MAX_CANDIDATES)throw stageError;
     const nestedEnv=this.#localGitEnv();for(const key of NESTED_GIT_ENV_KEYS)delete nestedEnv[key];
@@ -263,59 +272,77 @@ export class CheckpointService{
     for(const entry of candidates){
       const nestedCwd=join(root,entry);
       try{await stat(join(nestedCwd,".git"))}catch{continue}
-      const head=await this.gitFn(nestedCwd,["rev-parse","--verify","HEAD"],{allowFailure:true,env:nestedEnv});
+      signal?.throwIfAborted();
+      const head=await this.gitFn(nestedCwd,["rev-parse","--verify","HEAD"],{allowFailure:true,env:nestedEnv,signal});
       if(!head.ok)exclusions.push(":(exclude,literal)"+entry);
     }
     if(!exclusions.length)throw stageError;
-    return this.#captureGit(root,this.#durable([...stageArgs,...exclusions]),{env:childEnv});
+    return this.#captureGit(root,this.#durable([...stageArgs,...exclusions]),{env:childEnv,signal});
   }
-  async #stageRemoteCheckpoint(environmentId,root,indexPath){
+  async #stageRemoteCheckpoint(environmentId,root,indexPath,bound=null){
     const stageArgs=["add","-A","--","."],stage=args=>[...CHECKPOINT_REMOTE_STAGE,...this.#durable(args)];
     let stageError;
-    try{return await this.#remoteGit(environmentId,root,stage(stageArgs),{indexPath})}
+    try{return await this.#remoteGit(environmentId,root,stage(stageArgs),{indexPath,bound})}
     catch(error){stageError=error;if(!/does not have a commit checked out/i.test(String(error?.message||error||"")))throw error}
-    const untracked=await this.#remoteGit(environmentId,root,["ls-files","--others","--exclude-standard","-z","--","."],{indexPath});
+    const untracked=await this.#remoteGit(environmentId,root,["ls-files","--others","--exclude-standard","-z","--","."],{indexPath,bound});
     const candidates=String(untracked.stdout||"").split("\0").filter(entry=>entry.endsWith("/"));
     if(candidates.length>CHECKPOINT_NESTED_REPO_MAX_CANDIDATES)throw stageError;
     const exclusions=[];
     for(const entry of candidates){
       const nestedCwd=posix.join(root,entry),gitMarker=posix.join(nestedCwd,".git");
-      const marker=await this.#remoteExec(environmentId,{command:"test",args:["-e",gitMarker],cwd:root,allowFailure:true,maxOutput:1024});if(!marker.ok)continue;
-      const head=await this.#remoteGit(environmentId,nestedCwd,["rev-parse","--verify","HEAD"],{allowFailure:true});if(!head.ok)exclusions.push(":(exclude,literal)"+entry);
+      const marker=await this.#remoteExec(environmentId,{command:"test",args:["-e",gitMarker],cwd:root,allowFailure:true,maxOutput:1024,bound});if(!marker.ok)continue;
+      const head=await this.#remoteGit(environmentId,nestedCwd,["rev-parse","--verify","HEAD"],{allowFailure:true,bound});if(!head.ok)exclusions.push(":(exclude,literal)"+entry);
     }
     if(!exclusions.length)throw stageError;
-    return this.#remoteGit(environmentId,root,stage([...stageArgs,...exclusions]),{indexPath});
+    return this.#remoteGit(environmentId,root,stage([...stageArgs,...exclusions]),{indexPath,bound});
   }
-  async #createRemote({cwd,threadId=null,label=null,environmentId}){
-    const info=await this.#remoteGitInfo(environmentId,cwd);if(!info.isGit)return {supported:false,reason:"not_git",environmentId};
-    const id=randomUUID(),tmpDir=await this.#remoteTempDir(environmentId,info.root),indexPath=posix.join(tmpDir,"index");
+  // A capture's ref, written while the capture runs. One the capture was stopped while it wrote, or right after, goes again (only while
+  // it still names the capture's commit), so nothing of a stopped capture stays.
+  async #writeCaptureRef(write,remove,signal){
+    try{await write()}catch(error){if(signal.aborted)await remove().catch(()=>{});throw error}
+    if(signal.aborted){await remove().catch(()=>{});signal.throwIfAborted()}
+  }
+  async #createRemote({cwd,threadId=null,label=null,environmentId},bound){
+    const info=await this.#remoteGitInfo(environmentId,cwd,bound);if(!info.isGit)return {supported:false,reason:"not_git",environmentId};
+    const id=randomUUID(),tmpDir=await this.#remoteTempDir(environmentId,info.root,bound),indexPath=posix.join(tmpDir,"index");
     try{
-      const head=await this.#remoteGit(environmentId,info.root,["rev-parse","HEAD"],{allowFailure:true});
-      if(head.ok)await this.#remoteGit(environmentId,info.root,["read-tree","HEAD"],{indexPath});else await this.#remoteGit(environmentId,info.root,["read-tree","--empty"],{indexPath});
-      await this.#stageRemoteCheckpoint(environmentId,info.root,indexPath);
-      const tree=(await this.#remoteGit(environmentId,info.root,this.#durable(["write-tree"]),{indexPath})).stdout.trim();
+      const head=await this.#remoteGit(environmentId,info.root,["rev-parse","HEAD"],{allowFailure:true,bound});
+      if(head.ok)await this.#remoteGit(environmentId,info.root,["read-tree","HEAD"],{indexPath,bound});else await this.#remoteGit(environmentId,info.root,["read-tree","--empty"],{indexPath,bound});
+      await this.#stageRemoteCheckpoint(environmentId,info.root,indexPath,bound);
+      const tree=(await this.#remoteGit(environmentId,info.root,this.#durable(["write-tree"]),{indexPath,bound})).stdout.trim();
       const args=["commit-tree",tree,"-m",label||"Trebell Code checkpoint"];if(head.ok)args.push("-p",head.stdout.trim());
-      const commit=(await this.#commitTree(gitArgs=>this.#remoteGit(environmentId,info.root,gitArgs),args)).stdout.trim(),ref=`refs/trebell/checkpoints/${id}`;
-      await this.#remoteGit(environmentId,info.root,this.#durable(["update-ref",ref,commit]));
+      const commit=(await this.#commitTree(gitArgs=>this.#remoteGit(environmentId,info.root,gitArgs,{bound}),args)).stdout.trim(),ref=`refs/trebell/checkpoints/${id}`;
+      await this.#writeCaptureRef(()=>this.#remoteGit(environmentId,info.root,this.#durable(["update-ref",ref,commit]),{bound}),()=>this.#remoteGit(environmentId,info.root,["update-ref","-d",ref,commit],{allowFailure:true}),bound.signal);
       const item=this.state.addCheckpoint({id,threadId,root:info.root,commit,ref,label:label||null,environmentId});
       return {supported:true,...item};
     }finally{await this.#cleanupRemoteTemp(environmentId,tmpDir,info.root)}
   }
-  async create({cwd,threadId=null,label=null,environmentId=null}){
-    if(environmentId&&!this.#remoteProfile(environmentId))throw new Error("Checkpoint environment is unavailable");
-    if(this.#usesRemoteIo(environmentId))return this.#createRemote({cwd,threadId,label,environmentId});
-    const baseEnv=this.#localGitEnv(),captured=await this.#captureLocal(cwd,label,baseEnv);
+  async #createLocal({cwd,threadId=null,label=null,environmentId=null},{signal}){
+    const baseEnv=this.#localGitEnv(),captured=await this.#captureLocal(cwd,label,baseEnv,signal);
     if(!captured)return {supported:false,reason:"not_git"};
     const {id,root,commit}=captured,ref=`refs/trebell/checkpoints/${id}`;
-    await this.#captureGit(root,this.#durable(["update-ref",ref,commit]),{env:baseEnv});
+    await this.#writeCaptureRef(()=>this.#captureGit(root,this.#durable(["update-ref",ref,commit]),{env:baseEnv,signal}),()=>this.gitFn(root,["update-ref","-d",ref,commit],{env:baseEnv,allowFailure:true}),signal);
     const item=this.state.addCheckpoint({id,threadId,root,commit,ref,label:label||null,environmentId:environmentId||null});
     return {supported:true,...item};
   }
+  // The checkpoint taken before a turn, or {supported:false} outside a git repository. A capture still going at captureLimitMs is
+  // stopped (CHECKPOINT_CAPTURE_LIMIT_MS) and fails in words the window shows after "Could not create file checkpoint; file restore for
+  // this turn is unavailable: ". The answer comes at the limit even while a step no signal stops (a file read on a drive that stalls)
+  // still waits: whatever follows that step finds the capture stopped. The refusal settles before the stop, so it is the answer.
+  async create({cwd,threadId=null,label=null,environmentId=null}){
+    if(environmentId&&!this.#remoteProfile(environmentId))throw new Error("Checkpoint environment is unavailable");
+    const stop=new AbortController(),limit=this.captureLimitMs,bound={signal:stop.signal,deadline:Date.now()+limit},request={cwd,threadId,label,environmentId};
+    const capture=this.#usesRemoteIo(environmentId)?this.#createRemote(request,bound):this.#createLocal(request,bound);
+    capture.catch(()=>{});
+    let timer=null;
+    const late=new Promise((_resolve,reject)=>{timer=setTimeout(()=>{reject(new Error(`Capturing the files took longer than ${limit/1000} second${limit===1000?"":"s"}, so this turn runs without a file checkpoint.`));stop.abort()},limit)});
+    try{return await Promise.race([capture,late])}finally{clearTimeout(timer)}
+  }
   // The worktree as it is, as a commit of every file add -A takes (tracked and untracked ones, not ignored ones), with the root and the
   // path of the repository's own index; null outside a git repository. Nothing records it: create() gives it a ref and a checkpoint.
-  async #captureLocal(cwd,label,baseEnv){
+  async #captureLocal(cwd,label,baseEnv,signal=null){
     // One rev-parse gives the root, the repository's own index and HEAD; an unborn branch prints the first two and exits 1.
-    const found=await this.gitFn(cwd,["rev-parse","--show-toplevel","--git-path","index","--verify","-q","HEAD"],{allowFailure:true,env:baseEnv});
+    const found=await this.gitFn(cwd,["rev-parse","--show-toplevel","--git-path","index","--verify","-q","HEAD"],{allowFailure:true,env:baseEnv,signal});
     const [root="",repositoryIndex="",headLine=""]=String(found.stdout||"").split(/\r?\n/).map(line=>line.trim());
     if(!root||!repositoryIndex||(!found.ok&&found.code!==1)) return null;
     const info={root},head={ok:found.ok&&Boolean(headLine),stdout:headLine};
@@ -333,13 +360,13 @@ export class CheckpointService{
         const buffer=await readFile(source);if(!reusableIndex(buffer))return false;
         const seconds=Math.floor(mtimeMs/1000);await writeFile(indexPath,buffer);await utimes(indexPath,seconds,seconds);return true;
       }).catch(()=>rm(indexPath,{force:true}).then(()=>false,()=>false)):false;
-      if(seed)await this.#captureGit(info.root,["read-tree","--reset","HEAD"],{env:childEnv});
-      else if(head.ok) await this.#captureGit(info.root,["read-tree","HEAD"],{env:childEnv}); else await this.#captureGit(info.root,["read-tree","--empty"],{env:childEnv});
-      await this.#stageCheckpoint(info.root,childEnv);
-      const tree=(await this.#captureGit(info.root,this.#durable(["write-tree"]),{env:childEnv})).stdout.trim();
+      if(seed)await this.#captureGit(info.root,["read-tree","--reset","HEAD"],{env:childEnv,signal});
+      else if(head.ok) await this.#captureGit(info.root,["read-tree","HEAD"],{env:childEnv,signal}); else await this.#captureGit(info.root,["read-tree","--empty"],{env:childEnv,signal});
+      await this.#stageCheckpoint(info.root,childEnv,signal);
+      const tree=(await this.#captureGit(info.root,this.#durable(["write-tree"]),{env:childEnv,signal})).stdout.trim();
       const args=["commit-tree",tree,"-m",label||"Trebell Code checkpoint"];
       if(head.ok) args.push("-p",head.stdout.trim());
-      const commit=(await this.#commitTree(gitArgs=>this.#captureGit(info.root,gitArgs,{env:childEnv}),args)).stdout.trim();
+      const commit=(await this.#commitTree(gitArgs=>this.#captureGit(info.root,gitArgs,{env:childEnv,signal}),args)).stdout.trim();
       return {id,root:info.root,commit,repositoryIndex:source};
     }finally{
       await rm(indexPath,{force:true}).catch(()=>{});
