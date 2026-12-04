@@ -389,7 +389,8 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
   card({phase:"creating",branch,path,scriptName:null,sessionId:null,detail:"Creating an isolated Git worktree"});
   try{
     const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch,task:true}});
-    const worktree=response.result?.worktree||path;
+    // The branch the server made, which has a free name of its own when another branch blocks the one asked for (git-service freeBranchName).
+    const worktree=response.result?.worktree||path,made=response.result?.branch||branch;
     // The worktree is this send's own workspace: what the person picked in the composer for it (since any time) stays when its
     // project opens, which put its project's default access level back after the send, for the turns after it.
     await touchProject(worktree,undefined,{owns,since:-Infinity});
@@ -397,7 +398,7 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
     if(setup?.session?.id){
       card({
         phase:"running",
-        branch,
+        branch:made,
         path:worktree,
         scriptName:setup.scriptName||"Setup",
         sessionId:setup.session.id,
@@ -421,7 +422,7 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
         });
       }
     }else{
-      card({phase:"done",branch,path:worktree,scriptName:null,sessionId:null,detail:"Worktree created"});
+      card({phase:"done",branch:made,path:worktree,scriptName:null,sessionId:null,detail:"Worktree created"});
     }
     return worktree;
   }catch(error){

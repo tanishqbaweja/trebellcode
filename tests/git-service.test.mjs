@@ -4,7 +4,7 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, gitEnvironment, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, withoutInheritedRepository, worktreeSubmoduleArgs } from "../src/git-service.mjs";
-import { sourceControlCommandEnvironment, sourceControlGitAction, sourceControlGitInfo } from "../src/source-control-service.mjs";
+import { sourceControlCommandEnvironment, sourceControlGitAction, sourceControlGitInfo, withSourceControlExecutor } from "../src/source-control-service.mjs";
 import { workspaceDiff } from "../src/workspace.mjs";
 import { withGermanColoredGit } from "./fixtures/git-catalog.mjs";
 
@@ -216,6 +216,81 @@ test("worktree creation records the selected submodule policy",UNDER_LOAD,async(
     const created=await createWorktree(root,{branch:"trebell-test-worktree",path:worktree,submodules:"none"});
     assert.equal(created.worktree,worktree);assert.equal(created.submodules,"none");assert.equal((await gitInfo(worktree)).branch,"trebell-test-worktree");
   }finally{await rm(worktree,RETRY).catch(()=>{});await rm(root,RETRY)}
+});
+
+// A branch named trebell blocks every trebell/... branch (git keeps a branch as a file under refs/heads, and one name cannot be a file
+// and a folder at once), so it refused every new worktree. The new one takes a free name, and the answer says which.
+test("a branch named trebell no longer stops a new worktree, which takes a free name and says which",UNDER_LOAD,async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-worktree-blocked-")),first=root+"-first",second=root+"-second",plain=root+"-plain";
+  try{
+    await git(root,["init"]);await git(root,["config","user.email","trebell@example.test"]);await git(root,["config","user.name","Trebell Test"]);
+    await writeFile(join(root,"file.txt"),"base\n");await git(root,["add","file.txt"]);await git(root,["commit","-m","base"]);
+    await git(root,["branch","trebell"]);
+    const created=await createWorktree(root,{branch:"trebell/model-1a2b",path:first,submodules:"none"});
+    assert.equal(created.branch,"trebell-model-1a2b");assert.equal((await gitInfo(first)).branch,"trebell-model-1a2b");
+    // A free name another branch already has gets a number after it.
+    const again=await createWorktree(root,{branch:"trebell/model-1a2b",path:second,submodules:"none"});
+    assert.equal(again.branch,"trebell-model-1a2b-2");assert.equal((await gitInfo(second)).branch,"trebell-model-1a2b-2");
+    // A name nothing blocks is the one made.
+    await git(root,["branch","-D","trebell"]);
+    assert.equal((await createWorktree(root,{branch:"trebell/model-3c4d",path:plain,submodules:"none"})).branch,"trebell/model-3c4d");
+  }finally{for(const tree of [first,second,plain])await rm(tree,RETRY).catch(()=>{});await rm(root,RETRY)}
+});
+
+// git makes the new branch before it looks at the folder, and kept it when the add then failed: a failed add takes it back, and leaves
+// the folder git refused, which is the person's, as it was.
+test("a worktree add git refuses leaves no branch behind, and the folder it refused as it was",UNDER_LOAD,async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-worktree-refused-")),busy=root+"-busy";
+  try{
+    await git(root,["init"]);await git(root,["config","user.email","trebell@example.test"]);await git(root,["config","user.name","Trebell Test"]);
+    await writeFile(join(root,"file.txt"),"base\n");await git(root,["add","file.txt"]);await git(root,["commit","-m","base"]);
+    await mkdir(busy,{recursive:true});await writeFile(join(busy,"keep.txt"),"the person's\n");
+    await assert.rejects(()=>createWorktree(root,{branch:"trebell/model-busy",path:busy,submodules:"none"}),/already exists/);
+    assert.equal((await git(root,["branch","--list","trebell*"])).stdout,"","no branch is left behind");
+    assert.equal(await readFile(join(busy,"keep.txt"),"utf8"),"the person's\n");
+    assert.equal((await git(root,["worktree","list","--porcelain"])).stdout.includes("model-busy"),false);
+  }finally{await rm(busy,RETRY).catch(()=>{});await rm(root,RETRY)}
+});
+
+// A submodule update that fails after the add (its source gone, a network down) left the whole worktree and its branch, with no
+// project to clean them up: both go.
+test("a worktree whose submodule update fails leaves neither the worktree nor its branch behind",UNDER_LOAD,async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-worktree-submodule-failed-")),repo=join(root,"repo"),source=join(root,"library"),tree=join(root,"repo-trebell-model");
+  try{
+    await mkdir(source,{recursive:true});await git(source,["init"]);await git(source,["config","user.email","trebell@example.test"]);await git(source,["config","user.name","Trebell Test"]);
+    await writeFile(join(source,"lib.txt"),"library\n");await git(source,["add","."]);await git(source,["commit","-m","library"]);
+    await mkdir(repo,{recursive:true});await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    await writeFile(join(repo,"file.txt"),"base\n");await git(repo,["add","."]);await git(repo,["commit","-m","base"]);
+    await git(repo,["-c","protocol.file.allow=always","submodule","add",source,"vendor/library"]);await git(repo,["commit","-m","library"]);
+    await rm(source,RETRY);
+    await assert.rejects(()=>createWorktree(repo,{branch:"trebell/model-sub",path:tree,submodules:"recursive"}));
+    assert.equal((await git(repo,["worktree","list","--porcelain"])).stdout.includes("repo-trebell-model"),false,"git lists no such worktree");
+    assert.equal(await readFile(join(tree,"file.txt"),"utf8").catch(()=>null),null,"its folder is gone");
+    assert.equal((await git(repo,["branch","--list","trebell*"])).stdout,"","and so is its branch");
+  }finally{await rm(root,RETRY)}
+});
+
+// Over an environment the add runs through source control: the same free name past a branch named trebell, and the same branch taken
+// back when git refuses the add.
+test("over an environment a worktree add takes a free name past a branch named trebell, and one git refuses takes its branch back",async()=>{
+  const calls=[];let refuse=false;
+  const ok=stdout=>({ok:true,code:0,stdout,stderr:""});
+  const executor={run:async(command,args)=>{
+    calls.push(command+" "+args.join(" "));
+    if(args[0]==="rev-parse"&&args[1]==="--show-toplevel")return ok("/srv/app\n");
+    if(args[0]==="rev-parse"&&args[1]==="--git-common-dir")return ok(".git\n");
+    if(args[0]==="branch"&&args[1]==="--show-current")return ok("main\n");
+    if(args[0]==="status")return ok("## main\n");
+    if(args[0]==="worktree"&&args[1]==="list")return ok("worktree /srv/app\nHEAD abc\nbranch refs/heads/main\n");
+    if(args[0]==="for-each-ref"&&args.includes("refs/heads/trebell"))return ok("refs/heads/trebell\n");
+    if(args[0]==="worktree"&&args[1]==="add"&&refuse)return {ok:false,code:128,stdout:"",stderr:"fatal: '/srv/app-busy' already exists\n"};
+    return ok("");
+  }};
+  const made=await withSourceControlExecutor(executor,()=>sourceControlGitAction("/srv/app",{action:"worktree-create",name:"trebell/model-a",path:"/srv/app-trebell-model-a",startPoint:"main"}));
+  assert.equal(made.branch,"trebell-model-a");assert.ok(calls.includes("git worktree add -b trebell-model-a /srv/app-trebell-model-a main"),calls.join("\n"));
+  refuse=true;
+  await assert.rejects(()=>withSourceControlExecutor(executor,()=>sourceControlGitAction("/srv/app",{action:"worktree-create",name:"trebell/model-b",path:"/srv/app-busy",startPoint:"main"})),/already exists/);
+  assert.ok(calls.includes("git branch -D trebell-model-b"),calls.join("\n"));
 });
 
 test("non-forced worktree removal preserves dirty delegated work for inspection",UNDER_LOAD,async()=>{

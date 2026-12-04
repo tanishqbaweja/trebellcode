@@ -33,6 +33,18 @@ test("remote delegation worktree creation removes the worktree if setup fails",a
   ]);
 });
 
+// The branch that worktree's add made goes too, the one source control named (a free name past a branch named trebell), once the
+// worktree is removed: nothing of the failed delegation is left on the host.
+test("a remote delegation whose setup fails takes back the branch its worktree add made",async()=>{
+  const execCalls=[];
+  await assert.rejects(()=>createDelegationWorktree({
+    sourceCwd:"/srv/repo",environmentId:"ssh-1",branch:"trebell/delegate-child",path:"/srv/repo-child",baseBranch:"main",submodules:"top-level",
+    runRemoteGit:async action=>action.action==="worktree-create"?{info:{root:"/srv/repo"},branch:"trebell-delegate-child"}:{ok:true},
+    executeRemoteArgv:async options=>{execCalls.push(options);return options.args[0]==="submodule"?{exitCode:1,stderr:"submodule failed"}:{exitCode:0,stdout:"",stderr:""}},
+  }),/submodule failed/i);
+  assert.deepEqual(execCalls.map(call=>[call.command,call.args.join(" "),call.cwd]),[["git","submodule update --init","/srv/repo-child"],["git","branch -D trebell-delegate-child","/srv/repo"]]);
+});
+
 test("delegation worktree cleanup stays inside the selected remote environment",async()=>{
   const calls=[];
   await cleanupDelegationWorktree({sourceCwd:"/srv/repo",worktreePath:"/srv/repo-child",environmentId:"wsl-1",runRemoteGit:async action=>{calls.push(action);return {ok:true}}});

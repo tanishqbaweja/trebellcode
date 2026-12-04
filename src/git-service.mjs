@@ -536,18 +536,58 @@ async function addWorktreeInTurn(root,dest,args){
   await inWorktreeTurn(root,()=>{added=git(root,args,{timeout:180000});const ended=added.then(()=>{},()=>{});return Promise.race([ended,worktreeAdminWritten(dest,ended)])});
   return added;
 }
+// The name a new branch can have. git keeps each branch as a file under refs/heads, and one name cannot be a file and a folder at once,
+// so a branch whose name is a folder of the new one's (trebell, for trebell/claude-1a2b) makes git refuse it, as does one inside it
+// (trebell/claude-1a2b/x). Every worktree Trebell makes is on a branch trebell/<name>, so a branch named trebell refused them all. A
+// name blocked so is given with its slashes as dashes (trebell-claude-1a2b), and one taken, or blocked so still, with a number after
+// it; the name answered is one no branch had as the call read them. listRefs runs git for-each-ref, in the branch's repository, with
+// the arguments it is given.
+export async function freeBranchName(name,listRefs){
+  const asked=String(name||""),parts=asked.split("/"),folders=parts.slice(0,-1).map((_,end)=>"refs/heads/"+parts.slice(0,end+1).join("/"));
+  const branches=async patterns=>String((await listRefs(["for-each-ref","--format=%(refname)",...patterns]).catch(()=>null))?.stdout||"").split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const blocks=(found,candidate)=>found.some(ref=>ref==="refs/heads/"+candidate||ref.startsWith("refs/heads/"+candidate+"/"));
+  const held=await branches([...folders,"refs/heads/"+asked]);
+  const folderHeld=folders.some(folder=>held.includes(folder));
+  if(!folderHeld&&!blocks(held,asked))return asked;
+  const base=folderHeld?parts.join("-"):asked,taken=await branches(["refs/heads/"+base+"*"]);
+  for(let count=1;count<100;count++){const candidate=count===1?base:base+"-"+count;if(!blocks(taken,candidate))return candidate}
+  return base;
+}
+// What a failed add made, taken back. git makes the new branch before it looks at the folder and keeps it when the add then fails (a
+// folder already there and not empty, a checkout that failed or ran past its time), and a submodule update that fails after the add
+// leaves the whole worktree, with no project to clean it up. made: what the add was the first to make, the worktree only when no folder
+// was where it went (one that was is the person's, and stays) and the branch, which freeBranchName named as no branch's. The worktree
+// goes forced, as it holds only what the add checked out and the update fetched, and so does the lock git's own add puts on it while it
+// runs ("initializing"), left by an add stopped part-way; then the branch, which git keeps while any worktree has it checked out.
+async function takeBackWorktreeAdd(root,dest,{branch=null,worktree=false}={}){
+  if(worktree){
+    const listed=await git(root,["worktree","list","--porcelain"],{allowFailure:true});
+    const entry=listed.stdout.split(/\r?\n\r?\n/).map(block=>block.split(/\r?\n/)).find(lines=>lines[0]?.startsWith("worktree ")&&samePath(lines[0].slice(9),dest));
+    if(entry){
+      if(entry.includes("locked initializing"))await git(root,["worktree","unlock",dest],{allowFailure:true});
+      await inWorktreeTurn(root,()=>removeWorktreeKeepingLinks(root,dest,{force:true,gitFn:(dir,args,options)=>git(dir,args,{timeout:180000,...options})}));
+    }
+  }
+  if(branch)await git(root,["branch","-D",branch],{allowFailure:true});
+}
+const samePath=(a,b)=>{const one=resolve(String(a)),two=resolve(String(b));return process.platform==="win32"?one.toLowerCase()===two.toLowerCase():one===two};
+// A new worktree at path, on a new branch (branch, or the free name freeBranchName gives it, which the answer names) from baseBranch.
+// One that fails leaves nothing it made behind (takeBackWorktreeAdd).
 export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules="recursive"}){
   const info=await gitInfo(cwd);
   if(!info.isGit) throw new Error("Workspace is not a Git repository");
   const dest=resolve(path);
+  const name=branch?await freeBranchName(branch,args=>git(info.root,args,{allowFailure:true})):null,folderThere=existsSync(dest);
   const args=["worktree","add"];
-  if(branch){ args.push("-b",branch); }
+  if(name){ args.push("-b",name); }
   args.push(dest);
   if(baseBranch) args.push(baseBranch);
-  await addWorktreeInTurn(info.root,dest,args);
-  const submoduleArgs=worktreeSubmoduleArgs(submodules);
-  if(submoduleArgs)await git(dest,submoduleArgs,{timeout:10*60_000,maxBuffer:16*1024*1024});
-  return {worktree:dest,submodules:submodules||"recursive",info:await gitInfo(info.root,{fresh:true})};
+  try{
+    await addWorktreeInTurn(info.root,dest,args);
+    const submoduleArgs=worktreeSubmoduleArgs(submodules);
+    if(submoduleArgs)await git(dest,submoduleArgs,{timeout:10*60_000,maxBuffer:16*1024*1024});
+  }catch(error){await takeBackWorktreeAdd(info.root,dest,{branch:name,worktree:!folderThere}).catch(()=>{});throw error}
+  return {worktree:dest,...(name?{branch:name}:{}),submodules:submodules||"recursive",info:await gitInfo(info.root,{fresh:true})};
 }
 export async function restoreWorktree(cwd,{branch,path,submodules="recursive"}){
   const info=await gitInfo(cwd);if(!info.isGit)throw new Error("Source workspace is not a Git repository");

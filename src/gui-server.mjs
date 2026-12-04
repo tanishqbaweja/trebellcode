@@ -1719,7 +1719,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         worktreeSubmodules:sourceProject.worktreeSubmodules??null,worktreeCleanup:sourceProject.worktreeCleanup??null,settingsOverrides:sourceProject.settingsOverrides||{},
         icon:sourceProject.icon??null,scripts:sourceProject.scripts||[],preferredScriptId:sourceProject.preferredScriptId??null,hooks:sourceProject.hooks||[],
       }:{};
-      state.touchProject(created.worktree,{...inherited,environmentId:environmentId||null,managedWorktree:{root:created.info?.root||info.root,branch,baseBranch:info.branch,submodules,createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:true}});
+      state.touchProject(created.worktree,{...inherited,environmentId:environmentId||null,managedWorktree:{root:created.info?.root||info.root,branch:created.branch||branch,baseBranch:info.branch,submodules,createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:true}});
       const setup=(sourceProject?.scripts||[]).find(script=>script.runOnWorktreeCreate);
       let setupSession=null;
       if(setup&&!mock&&terminals){
@@ -1736,7 +1736,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           if(settled.exitCode!==0)throw new Error(`Delegated worktree setup failed with exit code ${settled.exitCode??"unknown"}`);
         }
       }
-      return {cwd:created.worktree,branch,isolation:"worktree",worktree:true,baseBranch:info.branch,environmentId:environmentId||null,setupSessionId:setupSession?.id||null};
+      return {cwd:created.worktree,branch:created.branch||branch,isolation:"worktree",worktree:true,baseBranch:info.branch,environmentId:environmentId||null,setupSessionId:setupSession?.id||null};
     }catch(error){
       if(created?.worktree)await cleanupDelegationWorktree({sourceCwd,worktreePath:created.worktree,environmentId,removeLocal:removeWorktree,runRemoteGit:environmentId?action=>inSourceControlEnvironment(environmentId,()=>sourceControlGitAction(sourceCwd,action)):null}).catch(()=>{});
       throw error;
@@ -2937,7 +2937,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
               preferredScriptId:sourceProject.preferredScriptId??null,
               hooks:sourceProject.hooks||[],
             }:{};
-            state.touchProject(environmentPath(body.path,environmentId),{...inherited,environmentId,managedWorktree:{root:result.info?.root||cwd,branch:String(body.branch||""),baseBranch:String(body.baseBranch||result.info?.branch||""),submodules:"none",createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:body.task===true}});
+            state.touchProject(environmentPath(body.path,environmentId),{...inherited,environmentId,managedWorktree:{root:result.info?.root||cwd,branch:String(result?.branch||body.branch||""),baseBranch:String(body.baseBranch||result.info?.branch||""),submodules:"none",createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:body.task===true}});
           }
           return json(res,200,{ok:true,result});
         }
@@ -2970,7 +2970,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
               preferredScriptId:sourceProject.preferredScriptId??null,
               hooks:sourceProject.hooks||[],
             }:{};
-            state.touchProject(result.worktree,{...inherited,environmentId:null,managedWorktree:{root:result.info.root,branch:String(body.branch||""),baseBranch:String(body.baseBranch||result.info.branch||""),submodules,createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:body.task===true}});
+            state.touchProject(result.worktree,{...inherited,environmentId:null,managedWorktree:{root:result.info.root,branch:String(result.branch||body.branch||""),baseBranch:String(body.baseBranch||result.info.branch||""),submodules,createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:body.task===true}});
             const setup=(sourceProject?.scripts||[]).find(script=>script.runOnWorktreeCreate);
             if(setup&&!mock&&terminals){
               const spec=commandShellSpec(setup.command,env);
