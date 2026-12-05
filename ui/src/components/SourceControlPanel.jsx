@@ -469,7 +469,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
   })();
   function pullLinkKey(link){const identity=link?.identity;return identity?.host&&identity?.repository&&identity?.number?[identity.host,String(identity.repository).toLowerCase(),identity.number].join("|"):String(link?.url||link?.number||"")}
   // A fork's pull request from a branch of the same name is not this branch's: the server marks one whose head is in another
-  // repository than origin's.
+  // repository than the one the branch is pushed to (the person's fork, in a fork's workflow).
   const branchPr=info?.branch?prs.find(pr=>pr.state==="OPEN"&&!pr.headInOtherRepository&&pr.headRefName===info.branch)||null:null;
   const branchPrLinked=branchPr?linkedPullRequests.some(link=>pullLinkKey(link)===pullLinkKey(branchPr)):false;
   const statusWindow=useMemo(()=>sourceControlWindow(info?.status||[],{limit:statusLimit,keyOf:item=>item?.path}),[info?.status,statusLimit]);

@@ -481,19 +481,47 @@ function markEditableComments(item,viewer){
   return item;
 }
 // A fork's pull request from a branch named like the checkout's (main, often) used to show as the branch's own. A listed pull request
-// is marked headInOtherRepository when its head is in another repository than this checkout's, where the host names both: otherName
-// says whether two such names (repositories, or their owners) are given and differ, in any letters. A host that does not name them
-// leaves the mark off, and the head is matched by its branch's name alone (pr-link-utils pullRequestForBranch).
-function otherName(head,own){return Boolean(head&&own)&&String(head).toLowerCase()!==String(own).toLowerCase()}
+// is marked headInOtherRepository when its head is in another repository than the one its branch is pushed to (pushedRepositories),
+// where the host names it: otherName says whether two such names (repositories, or their owners) are given and differ, in any letters,
+// owner/repository against the last two parts of the other (a Forgejo server mounted below its host's root puts its path in front). A
+// host that does not name the head's repository leaves the mark off, and the head is matched by its branch's name alone (pr-link-utils
+// pullRequestForBranch).
+const lastTwo=path=>String(path||"").split("/").filter(Boolean).slice(-2).join("/");
+function otherName(head,own){return Boolean(head&&own)&&String(head).toLowerCase()!==(String(head).includes("/")?lastTwo(own):String(own)).toLowerCase()}
 // The first part of an owner/repository path: its owner.
 const ownerOf=repository=>String(repository||"").split("/").filter(Boolean)[0]||"";
-// A GitLab merge request whose source project is not its target comes from a fork. glab lists the merge requests of the project it
-// takes from the remotes, which can be another than origin's (an upstream): the fork's is another's only when the target is origin's
-// project, read from its web address.
-function gitlabFromOtherProject(item,repository){
-  if(item?.source_project_id==null||item.source_project_id===item.target_project_id)return false;
-  let target="";try{target=remoteRepoPath(new URL(item.web_url).pathname.split("/-/")[0])}catch{}
-  return Boolean(target&&repository)&&target.toLowerCase()===String(repository).toLowerCase();
+// The repository each branch is pushed to, by the branch's name, as a pull request from it has its head there: the remote git pushes it
+// to (branch.<name>.pushRemote, remote.pushDefault, the branch's own remote, then origin, as git push does), from one listing of git's
+// config, as the path its URL names. In a fork's workflow origin is the project and the person's fork is set to be pushed to, and the
+// person's own pull request, from their fork into the project, is the branch's own.
+async function pushedRepositories(ctx){
+  const listed=await run("git",["config","-z","--get-regexp","^(remote\\.pushdefault|branch\\..*\\.(pushremote|remote))$"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:1024*1024});
+  const config=new Map();
+  for(const record of String(listed.ok?listed.stdout:"").split("\0")){const cut=record.indexOf("\n");if(cut>0)config.set(record.slice(0,cut),record.slice(cut+1).trim())}
+  const named=key=>{const value=config.get(key);return value&&value!=="."?value:""};
+  const remotes=ctx.info.remotes||[],urlOf=name=>(remotes.find(remote=>remote.name===name&&remote.kind==="push")||remotes.find(remote=>remote.name===name))?.url;
+  return branch=>repositoryFromRemote(parseRemoteUrl(urlOf(named(`branch.${branch}.pushremote`)||named("remote.pushdefault")||named(`branch.${branch}.remote`)||"origin")||""),ctx.provider);
+}
+// GitLab names a merge request's source project by its id: a merge request is another's when that is not the id of the project its
+// branch is pushed to, read once for each such project. glab lists the merge requests of the project it takes from the remotes, which
+// can be another than origin's (an upstream), and a stranger's fork's merge request into it from a branch of the same name used to
+// read as the branch's own. Where the project's id cannot be read, a merge request into origin's project from another project is
+// another's, as long as the branch is pushed to origin's project.
+async function gitlabMarks(ctx,listed,pushedTo){
+  const ids=new Map(),projectId=path=>{if(!ids.has(path))ids.set(path,gitlabRequest(ctx.info.root,"projects/"+encodeURIComponent(path)).then(project=>Number(project?.id)||null,()=>null));return ids.get(path)};
+  return Promise.all(listed.map(async item=>{
+    const path=pushedTo(item.source_branch||item.sourceBranch||""),own=path?await projectId(path):null,source=item.source_project_id;
+    let other=false;
+    if(own!=null&&source!=null)other=Number(source)!==own;
+    else if(source!=null&&source!==item.target_project_id&&path.toLowerCase()===String(ctx.repository).toLowerCase()){let target="";try{target=remoteRepoPath(new URL(item.web_url).pathname.split("/-/")[0])}catch{}other=target.toLowerCase()===path.toLowerCase()}
+    return {...normalizeGitLab(item),headInOtherRepository:other};
+  }));
+}
+// Azure DevOps names the repository a pull request's head is in only for one from a fork (forkSource): its project and name, else the
+// mark the fork gives.
+function azureOther(item,own){
+  const fork=item.forkSource?.repository,head=fork?.project?.name&&fork?.name?fork.project.name+"/"+fork.name:"";
+  return head&&own?otherName(head,own):Boolean(item.forkSource);
 }
 // A GitLab merge request. Its reviewers are the people asked to review it, and who approved it comes from its approvals (the merge
 // request's approvals endpoint, which a list of merge requests does not read): an approver's review is an approval, and a reviewer
@@ -515,9 +543,9 @@ function diffLineCounts(diff){
   }
   return {additions,deletions};
 }
-function normalizeForgejo(item){return {provider:"forgejo",headInOtherRepository:otherName(item.head?.repo?.full_name,item.base?.repo?.full_name),number:Number(item.number??item.id),title:item.title||"",body:item.body||"",state:stateOf(item.state,item.merged),isDraft:Boolean(item.draft),url:item.html_url||item.url||"",headRefName:item.head?.ref||"",baseRefName:item.base?.ref||"",headSha:item.head?.sha||null,author:actor(item.user),reviewDecision:null,statusCheckRollup:[],reviews:(item.requested_reviewers||[]).map(x=>({author:actor(x),state:"REQUESTED",body:""}))}}
-function normalizeBitbucket(item){return {provider:"bitbucket",headInOtherRepository:otherName(item.source?.repository?.full_name,item.destination?.repository?.full_name),number:Number(item.id),title:item.title||"",body:item.description||"",state:stateOf(item.state),isDraft:Boolean(item.draft),url:item.links?.html?.href||"",headRefName:item.source?.branch?.name||"",baseRefName:item.destination?.branch?.name||"",headSha:item.source?.commit?.hash||null,author:actor(item.author),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:item.participants?.find(p=>p.user?.uuid===x.uuid)?.approved?"APPROVED":"REVIEWED",body:""}))}}
-function normalizeAzure(item){return {provider:"azure-devops",headInOtherRepository:Boolean(item.forkSource),number:Number(item.pullRequestId??item.id),title:item.title||"",body:item.description||"",state:stateOf(item.status),isDraft:Boolean(item.isDraft),url:item._links?.web?.href||item.repository?.webUrl||item.url||"",headRefName:String(item.sourceRefName||"").replace(/^refs\/heads\//,""),baseRefName:String(item.targetRefName||"").replace(/^refs\/heads\//,""),headSha:item.lastMergeSourceCommit?.commitId||item.lastMergeCommit?.commitId||null,author:actor(item.createdBy),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:Number(x.vote)>=10?"APPROVED":Number(x.vote)<=-5?"CHANGES_REQUESTED":"REVIEWED",body:""}))}}
+function normalizeForgejo(item){return {provider:"forgejo",number:Number(item.number??item.id),title:item.title||"",body:item.body||"",state:stateOf(item.state,item.merged),isDraft:Boolean(item.draft),url:item.html_url||item.url||"",headRefName:item.head?.ref||"",baseRefName:item.base?.ref||"",headSha:item.head?.sha||null,author:actor(item.user),reviewDecision:null,statusCheckRollup:[],reviews:(item.requested_reviewers||[]).map(x=>({author:actor(x),state:"REQUESTED",body:""}))}}
+function normalizeBitbucket(item){return {provider:"bitbucket",number:Number(item.id),title:item.title||"",body:item.description||"",state:stateOf(item.state),isDraft:Boolean(item.draft),url:item.links?.html?.href||"",headRefName:item.source?.branch?.name||"",baseRefName:item.destination?.branch?.name||"",headSha:item.source?.commit?.hash||null,author:actor(item.author),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:item.participants?.find(p=>p.user?.uuid===x.uuid)?.approved?"APPROVED":"REVIEWED",body:""}))}}
+function normalizeAzure(item){return {provider:"azure-devops",number:Number(item.pullRequestId??item.id),title:item.title||"",body:item.description||"",state:stateOf(item.status),isDraft:Boolean(item.isDraft),url:item._links?.web?.href||item.repository?.webUrl||item.url||"",headRefName:String(item.sourceRefName||"").replace(/^refs\/heads\//,""),baseRefName:String(item.targetRefName||"").replace(/^refs\/heads\//,""),headSha:item.lastMergeSourceCommit?.commitId||item.lastMergeCommit?.commitId||null,author:actor(item.createdBy),reviewDecision:null,statusCheckRollup:[],reviews:(item.reviewers||[]).map(x=>({author:actor(x),state:Number(x.vote)>=10?"APPROVED":Number(x.vote)<=-5?"CHANGES_REQUESTED":"REVIEWED",body:""}))}}
 export function parsePublishTarget(provider,value){
   const id=normalizeProvider(provider)||String(provider||"");const raw=withoutEdgeSlashes(String(value||"").trim());if(!raw)throw new Error("Repository name is required.");
   if(id==="bitbucket"||id==="azure-devops"){
@@ -919,14 +947,20 @@ export async function sourceControlDiagnostics(cwd,preferred=null){
   return {git,detectedProvider:detected,selectedProvider:normalizeProvider(preferred)||(detected!=="unknown"?detected:null),remoteUrl:origin?.url||null,providers,capabilities:CAPABILITIES,...providers};
 }
 
+// Each listed pull request is marked headInOtherRepository when its head is in another repository than the one its branch is pushed to
+// (pushedRepositories), as far as its host names the head's repository.
 export async function listPullRequests(cwd,{provider=null}={}){
   const ctx=await sourceContext(cwd,provider); let items=[];
+  const pushedTo=await pushedRepositories(ctx);
   if(ctx.provider==="github"){
-    const r=await run("gh",["pr","list","--limit","50","--json","number,title,state,isDraft,url,headRefName,baseRefName,author,reviewDecision,statusCheckRollup,headRepositoryOwner"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
+    const r=await run("gh",["pr","list","--limit","50","--json","number,title,state,isDraft,url,headRefName,baseRefName,author,reviewDecision,statusCheckRollup,headRepositoryOwner,headRepository"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
     if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};
     // gh lists the pull requests of the repository it takes from the remotes, an upstream's while origin is the person's fork: a head is
-    // another's when its owner is not origin's.
-    items=(parseJson(r.stdout,[])||[]).map(x=>({...x,provider:"github",headInOtherRepository:otherName(x.headRepositoryOwner?.login,ownerOf(ctx.repository))}));
+    // another's when it is not in the repository its branch is pushed to (by its owner alone where gh names no repository).
+    items=(parseJson(r.stdout,[])||[]).map(x=>{
+      const owner=x.headRepositoryOwner?.login,name=x.headRepository?.name,own=pushedTo(x.headRefName);
+      return {...x,provider:"github",headInOtherRepository:owner&&name?otherName(owner+"/"+name,own):otherName(owner,ownerOf(own))};
+    });
     const rest=await githubApi(ctx,"repos/"+ctx.repository+"/pulls?state=open&per_page=50",{allowFailure:true});
     if(rest.ok&&Array.isArray(rest.data)){
       const stacks=new Map(rest.data.map(pr=>[Number(pr.number),githubStackSummary(pr.stack)]));
@@ -934,18 +968,19 @@ export async function listPullRequests(cwd,{provider=null}={}){
     }
   }else if(ctx.provider==="gitlab"){
     const r=await run("glab",["mr","list","--per-page","50","--output","json"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
-    if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};items=(parseJson(r.stdout,[])||[]).map(item=>({...normalizeGitLab(item),headInOtherRepository:gitlabFromOtherProject(item,ctx.repository)}));
+    if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};items=await gitlabMarks(ctx,parseJson(r.stdout,[])||[],pushedTo);
   }else if(ctx.provider==="forgejo"){
     // Open pull requests, the most recently updated first, 50 to a page.
     const open=await (await openForgejo(ctx)).repo("pulls",{query:{state:"open",sort:"recentupdate",page:1,limit:50}});
-    items=(Array.isArray(open)?open:[]).map(normalizeForgejo);
+    items=(Array.isArray(open)?open:[]).map(item=>({...normalizeForgejo(item),headInOtherRepository:otherName(item.head?.repo?.full_name,pushedTo(item.head?.ref||""))}));
   }else if(ctx.provider==="bitbucket"){
-    const data=await bitbucketRequest(`repositories/${ctx.repository}/pullrequests?state=OPEN&pagelen=50&sort=-updated_on`);items=(data.values||[]).map(normalizeBitbucket);
+    const data=await bitbucketRequest(`repositories/${ctx.repository}/pullrequests?state=OPEN&pagelen=50&sort=-updated_on`);
+    items=(data.values||[]).map(item=>({...normalizeBitbucket(item),headInOtherRepository:otherName(item.source?.repository?.full_name,pushedTo(item.source?.branch?.name||""))}));
   }else if(ctx.provider==="azure-devops"){
     let open;
     try{open=await azureCall(ctx.info.root,["repos","pr","list","--status","active","--top","50"],{instead:"Azure DevOps did not list the open pull requests."})}
     catch(error){return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:error.message,items:[]}}
-    items=(Array.isArray(open)?open:[]).map(normalizeAzure);
+    items=(Array.isArray(open)?open:[]).map(item=>{const pull=normalizeAzure(item);return {...pull,headInOtherRepository:azureOther(item,pushedTo(pull.headRefName))}});
   }
   return {ok:true,provider:ctx.provider,capabilities:ctx.capabilities,items:items.map(item=>({...item,identity:identityForContext(ctx,item.number)}))};
 }

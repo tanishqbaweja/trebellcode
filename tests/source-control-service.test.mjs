@@ -1432,11 +1432,11 @@ test("a GitHub pull request's conversation leaves out the comments hidden on Git
 });
 
 // A fork's pull request from a branch named like the checkout's (main, often) is listed with the repository's own. Each listed pull
-// request says whether its head is in another repository than origin's, as far as its host tells: GitHub by the head's owner (gh lists
-// an upstream's pull requests while origin is the person's fork), GitLab by the source project of a merge request into origin's
-// project, Forgejo and Bitbucket by the head's repository, Azure DevOps by the fork it comes from. The branch's own is then its pull
-// request, as the sidebar's sweep finds it (pr-link-utils pullRequestForBranch).
-test("each listed pull request says whether its head is in another repository than origin's, so a fork's is not the branch's own",async()=>{
+// request says whether its head is in another repository than the one its branch is pushed to (origin here, where nothing else is set),
+// as far as its host tells: GitHub by the head's owner (gh lists an upstream's pull requests while origin is the person's fork), GitLab
+// by the id of the merge request's source project, Forgejo and Bitbucket by the head's repository, Azure DevOps by the fork it comes
+// from. The branch's own is then its pull request, as the sidebar's sweep finds it (pr-link-utils pullRequestForBranch).
+test("each listed pull request says whether its head is in another repository than the one its branch is pushed to, so a fork's is not the branch's own",async()=>{
   const listed=async(remoteUrl,provider,answers)=>{
     const executor=sourceFixtureExecutor(remoteUrl,{extraRun:async(command,args)=>answers.run?.(command,args)||{ok:false,code:1,stdout:"",stderr:"unexpected command"},extraStdin:async(command,args)=>answers.stdin?.(command,args)||{ok:false,code:1,stdout:"",stderr:"unexpected command"}});
     if(answers.request){executor.env=async()=>({TREBELL_BITBUCKET_ACCESS_TOKEN:"fixture-token"});executor.request=answers.request}
@@ -1451,10 +1451,14 @@ test("each listed pull request says whether its head is in another repository th
   }});
   assert.deepEqual(await listed("https://github.com/acme/widget.git","github",ghList([[5,"stranger"],[6,"Acme"],[7,null]])),{marks:[[5,true],[6,false],[7,false]],own:6});
   assert.deepEqual(await listed("git@github.com:me/widget.git","github",ghList([[8,"acme"],[9,"me"]])),{marks:[[8,true],[9,false]],own:9});
+  // GitLab names a merge request's source project by its id, so the id of the project the branch is pushed to (origin's here) is read
+  // once: a merge request from another project is another's, whichever project's list glab gave.
   const mergeRequest=(iid,source,target,project="acme/widget")=>({iid,title:"MR "+iid,state:"opened",source_branch:"main",target_branch:"main",source_project_id:source,target_project_id:target,web_url:`https://gitlab.com/${project}/-/merge_requests/${iid}`});
-  const glabList=items=>({run:(command,args)=>command==="glab"&&args[1]==="list"?ok(items):null});
+  const projects={"projects/acme%2Fwidget":{id:10,path_with_namespace:"acme/widget"},"projects/me%2Fwidget":{id:20,path_with_namespace:"me/widget"}};
+  const glabList=items=>({run:(command,args)=>command!=="glab"?null:args[1]==="list"?ok(items):args[0]==="api"&&projects[args[1]]?ok(projects[args[1]]):null});
   assert.deepEqual(await listed("https://gitlab.com/acme/widget.git","gitlab",glabList([mergeRequest(3,20,10),mergeRequest(4,10,10)])),{marks:[[3,true],[4,false]],own:4});
-  assert.deepEqual(await listed("https://gitlab.com/me/widget.git","gitlab",glabList([mergeRequest(5,20,10,"acme/widget")])),{marks:[[5,false]],own:5},"glab listed another project's: its source cannot be told from the fork's");
+  assert.deepEqual(await listed("https://gitlab.com/me/widget.git","gitlab",glabList([mergeRequest(5,30,10,"acme/widget"),mergeRequest(6,20,10,"acme/widget")])),{marks:[[5,true],[6,false]],own:6},
+    "glab listed the project's merge requests while origin is the person's fork: a stranger's fork's from a branch of the same name is not the branch's own");
   const forgejo={run:(command,args)=>command==="tea"&&args[0]==="login"?ok([{name:"forge",url:"https://forge.example",ssh_host:"forge.example",user:"ada",default:"true"}]):null,
     stdin:(command,args)=>command==="tea"?{...teaAnswer("200 OK",[{number:11,title:"Fork",state:"open",head:{ref:"main",repo:{full_name:"stranger/widget"}},base:{ref:"main",repo:{full_name:"acme/widget"}}},{number:12,title:"Own",state:"open",head:{ref:"main",repo:{full_name:"acme/widget"}},base:{ref:"main",repo:{full_name:"Acme/Widget"}}}])}:null};
   assert.deepEqual(await listed("https://forge.example/acme/widget.git","forgejo",forgejo),{marks:[[11,true],[12,false]],own:12});
@@ -1468,6 +1472,41 @@ test("each listed pull request says whether its head is in another repository th
     {pullRequestId:32,title:"Own",status:"active",sourceRefName:"refs/heads/main",targetRefName:"refs/heads/main"},
   ]):null};
   assert.deepEqual(await listed("https://dev.azure.com/acme/project/_git/widget","azure-devops",azure),{marks:[[31,true],[32,false]],own:32});
+});
+
+// The fork workflow a first push follows: origin is the project (acme/widget), and the person's branches go to their fork (me/widget),
+// set as remote.pushDefault, or for one branch as its pushRemote. The person's own pull request runs from me:feature into acme:main,
+// and is the branch's own (the sidebar's and the Git panel's Branch PR), while a stranger's from a branch of the same name is not.
+// A branch pushed to origin (main, with a pushRemote of its own) has its own pull request in acme/widget. git is real; gh answers here.
+test("a pull request is the branch's own when its head is in the repository the branch is pushed to, a fork's in the fork workflow",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-fork-own-pr-")),checkout=join(root,"checkout");
+  try{
+    await mkdir(checkout);await git(checkout,["init","-b","main"]);await git(checkout,["config","user.email","trebell@example.test"]);await git(checkout,["config","user.name","Trebell Test"]);
+    await writeFile(join(checkout,"a.txt"),"a\n");await git(checkout,["add","a.txt"]);await git(checkout,["commit","-m","a"]);
+    await git(checkout,["remote","add","origin","https://github.com/acme/widget.git"]);await git(checkout,["remote","add","fork","git@github.com:me/widget.git"]);
+    await git(checkout,["config","remote.pushDefault","fork"]);await git(checkout,["switch","-c","feature"]);
+    const pull=(number,headRefName,owner,name="widget")=>({number,title:"PR "+number,state:"OPEN",headRefName,baseRefName:"main",headRepositoryOwner:{login:owner},headRepository:{name}});
+    const listed=[pull(12,"feature","me"),pull(13,"feature","stranger"),pull(14,"main","me"),pull(15,"main","acme")];
+    const local=createNativeSourceControlExecutor(),asked=[];
+    const executor={...local,run:async(command,args,options)=>{
+      if(command!=="gh")return local.run(command,args,options);
+      if(args[0]==="pr"&&args[1]==="list"){asked.push(args[args.indexOf("--json")+1]);return {ok:true,code:0,stdout:JSON.stringify(listed),stderr:""}}
+      return {ok:false,code:1,stdout:"",stderr:"gh: Not Found (HTTP 404)"};
+    }};
+    const marks=async()=>{
+      const result=await withSourceControlExecutor(executor,()=>listPullRequests(checkout,{provider:"github"}));
+      return {marks:result.items.map(item=>[item.number,item.headInOtherRepository]),feature:pullRequestForBranch("feature",result.items)?.number??null,main:pullRequestForBranch("main",result.items)?.number??null};
+    };
+    // Both branches go to the fork: the person's pull requests are their branches' own.
+    assert.deepEqual(await marks(),{marks:[[12,false],[13,true],[14,false],[15,true]],feature:12,main:14});
+    assert.ok(asked.every(fields=>fields.split(",").includes("headRepository")&&fields.split(",").includes("headRepositoryOwner")),"gh is asked for the head's repository and owner");
+    // main is pushed to origin (its own pushRemote): its pull request is the project's own branch's, and the fork's main is another's.
+    await git(checkout,["config","branch.main.pushRemote","origin"]);
+    assert.deepEqual(await marks(),{marks:[[12,false],[13,true],[14,true],[15,false]],feature:12,main:15});
+    // With nothing set, every branch goes to origin, as before.
+    await git(checkout,["config","--unset","remote.pushDefault"]);await git(checkout,["config","--unset","branch.main.pushRemote"]);
+    assert.deepEqual(await marks(),{marks:[[12,true],[13,true],[14,true],[15,false]],feature:null,main:15});
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})}
 });
 
 // GitHub can leave some files of a large pull request without their patch on a page of 100, counting them as 0 lines added and 0
