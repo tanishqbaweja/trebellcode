@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { actionError, actionErrorUnlessNamed, asSentence, distinctPathParts, distinctTextParts, gitStatusBadge, gitStatusEntry, gitStatusPath, gitUpstreamSync, pullRequestChecks, splitPath, workspaceChanged } from "../ui/src/inspector-labels.js";
+import { actionError, actionErrorUnlessNamed, asSentence, distinctPathParts, distinctTextParts, gitStatusBadge, gitStatusEntry, gitStatusPath, gitUpstreamSync, splitPath, workspaceChanged } from "../ui/src/inspector-labels.js";
+import { pullRequestChecks } from "../ui/src/pull-request-checks.js";
 
 test("the branch header of git status reads as how far the branch is from its upstream",()=>{
   assert.deepEqual(gitUpstreamSync("## main...origin/main"),{ahead:0,behind:0,gone:false,label:"up to date"});
