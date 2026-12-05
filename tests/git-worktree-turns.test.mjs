@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import * as gitService from "../src/git-service.mjs";
 import { sourceControlGitAction, withSourceControlExecutor } from "../src/source-control-service.mjs";
+import { createNativeSourceControlExecutor } from "../src/native-source-control.mjs";
 
 const { createWorktree, git, removeWorktree, restoreWorktree } = gitService;
 // git commands take seconds each on a host that benchmarks load (git-service.test.mjs), so the bound is a generous one for a stuck test.
@@ -73,6 +74,30 @@ test("a model's checkout runs after its add's turn, so the next model's worktree
     await open(first);await firstAdd;
     for(const tree of [first,second])assert.equal(await readFile(join(tree,"held.txt"),"utf8"),"held\n",tree+" is checked out");
     assert.deepEqual((await listedWorktrees(repo)).slice(1).sort(),[first,second].map(samePath).sort());
+  }finally{await open(first).catch(()=>{});await Promise.allSettled([firstAdd,secondAdd]);await rm(root,RETRY)}
+});
+
+// Source control's worktree add on this machine (a local executor's; here the Git panel's, whose add runs until git ends) takes its turn
+// as the Git panel's own add does: held for the whole git command, a checkout that never ends (a filter waiting on a stalled network)
+// held every later add and remove of the repository behind it. Here model A's checkout is held, and model B's worktree is made.
+test("source control's worktree add on this machine ends its turn with git's bookkeeping, so the next model's worktree is made while its checkout is held",UNDER_LOAD,async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-worktree-service-turn-")),repo=join(root,"repo"),gates=join(root,"gates");
+  const first=join(root,"repo-trebell-model-a"),second=join(root,"repo-trebell-model-b"),open=tree=>writeFile(join(gates,basename(tree)),"");
+  const executor=createNativeSourceControlExecutor({noDeadline:true}),add=(name,path)=>withSourceControlExecutor(executor,()=>sourceControlGitAction(repo,{action:"worktree-create",name,path}));
+  let firstAdd=null,secondAdd=null,firstMade=false;
+  try{
+    await committedRepository(repo);await mkdir(gates);
+    await writeFile(join(repo,".gitattributes"),"held.txt filter=hold\n");await writeFile(join(repo,"held.txt"),"held\n");
+    await git(repo,["add",".gitattributes","held.txt"]);await git(repo,["commit","-m","held"]);
+    await git(repo,["config","filter.hold.smudge",`while [ ! -e "${gates.replace(/\\/g,"/")}/$(basename "$PWD")" ]; do sleep 0.05; done; cat`]);
+    await open(second);
+    firstAdd=add("trebell/model-a",first);firstAdd.then(()=>{firstMade=true},()=>{});
+    await waitFor(()=>existsSync(join(first,".git")),"model A's worktree is added, its checkout held");
+    secondAdd=add("trebell/model-b",second);
+    assert.equal(await within(secondAdd.then(()=>"made"),60_000,"waiting"),"made","model B's worktree is made while model A's checkout is held");
+    assert.equal(firstMade,false,"model A's checkout is still held");
+    await open(first);await firstAdd;
+    for(const tree of [first,second])assert.equal(await readFile(join(tree,"held.txt"),"utf8"),"held\n",tree+" is checked out");
   }finally{await open(first).catch(()=>{});await Promise.allSettled([firstAdd,secondAdd]);await rm(root,RETRY)}
 });
 

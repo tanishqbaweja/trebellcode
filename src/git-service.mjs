@@ -633,10 +633,16 @@ async function worktreeAdminWritten(dest,ended){
   let over=false;ended.then(()=>{over=true});
   while(!over&&!await worktreeHeadWritten(dest))await new Promise(next=>setTimeout(next,10));
 }
-async function addWorktreeInTurn(root,dest,args,gitFn=git,signal=null){
+// A worktree add (add, which starts git) in its repository's turn (turn runs a task in it): the turn ends once git has written the new
+// worktree's admin folder at dest (worktreeAdminWritten) or git has ended, and the add's result comes when git ends. Source control's
+// add on this machine takes its turn so too.
+export async function addInWorktreeTurn(turn,dest,add){
   let added;
-  await inWorktreeTurn(root,()=>{added=gitFn(root,args,untilEnded(signal));const ended=added.then(()=>{},()=>{});return Promise.race([ended,worktreeAdminWritten(dest,ended)])});
+  await turn(()=>{added=add();const ended=added.then(()=>{},()=>{});return Promise.race([ended,worktreeAdminWritten(dest,ended)])});
   return added;
+}
+function addWorktreeInTurn(root,dest,args,gitFn=git,signal=null){
+  return addInWorktreeTurn(task=>inWorktreeTurn(root,task),dest,()=>gitFn(root,args,untilEnded(signal)));
 }
 // The submodule update after an add is part of it: a cancel ends it too.
 const submoduleBounds=signal=>({timeout:10*60_000,maxBuffer:16*1024*1024,...(signal?{signal}:{})});

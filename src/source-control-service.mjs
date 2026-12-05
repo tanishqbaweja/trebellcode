@@ -3,8 +3,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join as pathJoin } from "node:path";
-import { branchRemote, conflictMarkersReason, filesWithConflictMarkers, gitCancelled, gitEnvironment, gitInfo as localGitInfo, gitReason, NO_DEADLINE, pushArguments, removeWorktreeKeepingLinks, runProcessTree, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { join as pathJoin, resolve as pathResolve } from "node:path";
+import { addInWorktreeTurn, branchRemote, conflictMarkersReason, filesWithConflictMarkers, gitCancelled, gitEnvironment, gitInfo as localGitInfo, gitReason, NO_DEADLINE, pushArguments, removeWorktreeKeepingLinks, runProcessTree, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 
 const execFileAsync=promisify(execFile);
 const executionContext=new AsyncLocalStorage();
@@ -375,7 +375,11 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
     const branch=String(name||"").trim();const target=String(path||"").trim();
     if(!branch||!target)throw new Error("Worktree branch and path are required");
     const args=["worktree","add","-b",branch,target];if(startPoint)args.push(String(startPoint));
-    result=await inWorktreeTurn(root,()=>run("git",args,{cwd:root,allowFailure:true,...NO_DEADLINE}));
+    // On this machine the add's turn ends once git has written the new worktree's admin folder, as the Git panel's does (git-service
+    // addInWorktreeTurn): its checkout, which runs until git ends, goes on beside the repository's next add or remove. Another host's
+    // add, whose files are not read from here, holds its turn for the whole git command, which a remote environment ends at 5 minutes.
+    const executor=currentExecutor(),add=()=>run("git",args,{cwd:root,allowFailure:true,...NO_DEADLINE});
+    result=executor&&!executor.local?await inWorktreeTurn(root,add):await addInWorktreeTurn(task=>inWorktreeTurn(root,task),pathResolve(root,target),add);
   }else if(action==="worktree-remove"){
     const target=String(path||"").trim();if(!target)throw new Error("Worktree path is required");
     result=await inWorktreeTurn(root,()=>removeWorktreeHere(root,target,{force}));
