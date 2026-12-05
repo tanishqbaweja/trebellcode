@@ -4,7 +4,8 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, gitEnvironment, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, switchBranch, withoutInheritedRepository, worktreeSubmoduleArgs } from "../src/git-service.mjs";
-import { sourceControlCommandEnvironment, sourceControlGitAction, sourceControlGitInfo } from "../src/source-control-service.mjs";
+import { sourceControlCommandEnvironment, sourceControlGitAction, sourceControlGitInfo, withSourceControlExecutor } from "../src/source-control-service.mjs";
+import { createNativeSourceControlExecutor } from "../src/native-source-control.mjs";
 import { workspaceDiff } from "../src/workspace.mjs";
 import { withGermanColoredGit } from "./fixtures/git-catalog.mjs";
 
@@ -335,6 +336,29 @@ test("a branch that tracks another local branch is published where git is set to
     assert.equal(after.upstream,"main");
     assert.equal((await git(f.origin,["rev-parse","refs/heads/topic"])).stdout.trim(),(await git(f.work,["rev-parse","topic"])).stdout.trim());
   }finally{await rm(f.root,RETRY)}
+});
+
+// A repository with no origin, no remote.pushDefault and no pushRemote, whose remotes are the project's (upstream, listed first) and the
+// person's fork (zfork). A first push went to the first remote listed, the project's, where the person may have meant their fork: it
+// is refused now, in Trebell's words, by the Git panel's Push and by source control's alike, and goes to the branch's own remote
+// (branch.<name>.remote) once it has one.
+test("a first push with no remote git is set to push to and no origin is refused, and goes to the branch's own remote once it has one",UNDER_LOAD,async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-push-no-origin-")),upstream=join(root,"upstream.git"),fork=join(root,"zfork.git"),work=join(root,"work");
+  const has=async(remote,branch)=>(await git(remote,["rev-parse","--verify","--quiet","refs/heads/"+branch],{allowFailure:true})).ok;
+  try{
+    for(const bare of [upstream,fork])await git(root,["init","--bare","--initial-branch=main",bare]);
+    await mkdir(work);await git(work,["init","-b","main"]);await git(work,["config","user.email","trebell@example.test"]);await git(work,["config","user.name","Trebell Test"]);
+    await writeFile(join(work,"a.txt"),"a\n");await git(work,["add","a.txt"]);await git(work,["commit","-m","a"]);
+    await git(work,["remote","add","upstream",upstream]);await git(work,["remote","add","zfork",fork]);await git(work,["push","-u","upstream","main"]);
+    await git(work,["switch","-c","feature"]);await writeFile(join(work,"b.txt"),"b\n");await git(work,["add","b.txt"]);await git(work,["commit","-m","b"]);
+    const refused={message:"Git is not set to push feature to any remote, and this repository has no remote named origin. Name the remote to push to as remote.pushDefault, or as the branch's pushRemote, or add origin, then push again."};
+    await assert.rejects(pushRepo(work,{setUpstream:true}),refused);
+    await assert.rejects(withSourceControlExecutor(createNativeSourceControlExecutor(),()=>sourceControlGitAction(work,{action:"push",setUpstream:true})),refused);
+    assert.deepEqual([await has(upstream,"feature"),await has(fork,"feature")],[false,false],"nothing was pushed");
+    await git(work,["config","branch.feature.remote","zfork"]);
+    assert.equal((await pushRepo(work,{setUpstream:true})).upstream,"zfork/feature");
+    assert.deepEqual([await has(upstream,"feature"),await has(fork,"feature")],[false,true]);
+  }finally{await rm(root,RETRY)}
 });
 
 // A program git runs that writes its process id to a file and waits for ever: a remote's upload-pack that never answers, or a checkout

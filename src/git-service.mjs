@@ -506,17 +506,19 @@ export async function commitAll(cwd,message){
 }
 export async function fetchRepo(cwd){ await git(cwd,["fetch","--all","--prune"]); return gitInfo(cwd,{fresh:true}); }
 export async function pullRepo(cwd,{gitFn=git,signal=null}={}){ await gitFn(cwd,["pull","--ff-only"],untilEnded(signal)); return gitInfo(cwd,{fresh:true}); }
-// The remote git is set to push a branch to when nothing else names one (git-config(1), branch.<name>.pushRemote and
-// remote.pushDefault): the branch's pushRemote, else remote.pushDefault, else origin, else the first remote git lists. In a fork,
-// where origin is the project's repository and the person's own fork is set to be pushed to, a new branch goes to the fork.
+// The remote git is set to push a branch to when nothing else names one, as git push goes (git-config(1), branch.<name>.pushRemote and
+// remote.pushDefault): the branch's pushRemote, else remote.pushDefault, else the branch's own remote (branch.<name>.remote, but not
+// "." for a branch that tracks a local one), else origin. In a fork, where origin is the project's repository and the person's own fork
+// is set to be pushed to, a new branch goes to the fork. With none of them a push has nowhere to go: the first remote git listed was
+// taken, which could be the project's where the person meant their fork, so the push is refused, saying how to name one.
 export async function branchPushRemote(cwd,branch,remotes=[],{gitFn=git}={}){
-  for(const key of [`branch.${branch}.pushRemote`,"remote.pushDefault"]){
+  for(const key of [`branch.${branch}.pushRemote`,"remote.pushDefault",`branch.${branch}.remote`]){
     const set=await gitFn(cwd,["config","--get",key],{allowFailure:true});
     const name=set.ok?String(set.stdout).trim():"";
-    if(name)return name;
+    if(name&&name!==".")return name;
   }
-  const names=remotes.map(remote=>remote?.name).filter(Boolean);
-  return names.includes("origin")?"origin":names[0]||"origin";
+  if(remotes.some(remote=>remote?.name==="origin"))return "origin";
+  throw new Error(`Git is not set to push ${branch} to any remote, and this repository has no remote named origin. Name the remote to push to as remote.pushDefault, or as the branch's pushRemote, or add origin, then push again.`);
 }
 // The branch's remote as its config names it (branch.<name>.remote), "" when none does. "." is this repository: the branch tracks
 // another local branch.
