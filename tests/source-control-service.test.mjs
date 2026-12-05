@@ -510,8 +510,8 @@ test("a dismissed Forgejo review reads as dismissed, not as the approval or the 
 });
 
 // Two tea logins can serve one host: one for a server at its root and one for a server mounted below it. A remote under the mount is
-// that server's, whatever order tea lists the logins in.
-test("tea's login for a remote is the one mounted deepest along the remote's path, among those serving its host",()=>{
+// that server's, whatever order tea lists the logins in. An SSH remote's path names no mount, so tea's order decides for it.
+test("tea's login for a remote is the one mounted deepest along the remote's path, among those serving its host, and for an SSH remote the first in tea's order",()=>{
   const logins=[
     {name:"root",url:"https://code.example",ssh_host:"code.example",user:"ada",default:"true"},
     {name:"mounted",url:"https://code.example/forgejo/",ssh_host:"code.example",user:"ada",default:"false"},
@@ -522,8 +522,10 @@ test("tea's login for a remote is the one mounted deepest along the remote's pat
   assert.equal(teaRepositoryFor(teaLoginFor(logins,mountedRemote),mountedRemote.path),"acme/widget");
   assert.equal(teaLoginFor(logins,parseRemoteUrl("https://code.example/acme/widget.git"))?.name,"root");
   assert.equal(teaLoginFor(logins,parseRemoteUrl("https://code.example/forgejo-two/acme/widget.git"))?.name,"root");
-  // An SSH remote's path does not name the mount: the first login serving its host is taken.
+  // An SSH remote's path does not name the mount: the first login serving its host is taken, in tea's order, whichever that is.
   assert.equal(teaLoginFor(logins,parseRemoteUrl("git@code.example:acme/widget.git"))?.name,"root");
+  assert.equal(teaLoginFor([...logins].reverse(),parseRemoteUrl("git@code.example:acme/widget.git"))?.name,"mounted");
+  assert.equal(teaLoginFor([...logins].reverse(),parseRemoteUrl("ssh://git@code.example/acme/widget.git"))?.name,"mounted");
   assert.equal(teaLoginFor([logins[1]],parseRemoteUrl("git@code.example:acme/widget.git"))?.name,"mounted");
 });
 

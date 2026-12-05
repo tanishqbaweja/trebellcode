@@ -599,15 +599,16 @@ async function teaLoginList(cwd,options={}){
 }
 function isDefaultTeaLogin(login){return login?.default===true||String(login?.default).toLowerCase()==="true"}
 
-// The tea login for a remote. Of the logins that serve the remote's host (by its URL's host or its SSH host), the one whose server
-// is mounted deepest along the remote's path: for https://code.example/forgejo/acme/widget a login for https://code.example/forgejo
-// rather than one for https://code.example, the server at the root of the host. Else the first that serves the host (an SSH remote's
-// path does not name the mount), else the default login, else the first one.
+// The tea login for a remote. Of the logins that serve the remote's host (by its URL's host or its SSH host), for a remote over HTTP(S)
+// the one whose server is mounted deepest along the remote's path: for https://code.example/forgejo/acme/widget a login for
+// https://code.example/forgejo rather than one for https://code.example, the server at the root of the host. An SSH remote's path does
+// not name the mount (git@code.example:acme/widget), so it takes the first that serves its host, in tea's order, as before: the root's
+// login, which every path starts with, no longer wins whatever the order. Else the default login, else the first one.
 export function teaLoginFor(logins,remote){
   const list=Array.isArray(logins)?logins:[],wanted=String(remote?.host||"").toLowerCase(),along=pathParts(remote?.path);
   const servesRemote=login=>[parseRemoteUrl(login?.url)?.host,String(login?.ssh_host||"").toLowerCase()].includes(wanted);
   const mountOf=login=>pathParts(parseRemoteUrl(login?.url)?.path),serving=list.filter(servesRemote);
-  const mounted=serving.filter(login=>mountOf(login).every((part,index)=>along[index]===part));
+  const mounted=remote?.ssh?[]:serving.filter(login=>mountOf(login).every((part,index)=>along[index]===part));
   const deepest=mounted.reduce((best,login)=>!best||mountOf(login).length>mountOf(best).length?login:best,null);
   return deepest||serving[0]||list.find(isDefaultTeaLogin)||list[0]||null;
 }
