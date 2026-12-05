@@ -928,6 +928,26 @@ test("Merge and Auto-merge ask first, naming the pull request, the method and th
   await shootBothModes(page,"source-control-merged-notice");
 });
 
+// A Forgejo repository that allows only fast-forward merges is merged fast-forward only, whatever method the question named, and the
+// notice says so: the merge is never switched without a word.
+test("a Forgejo merge taken fast-forward only, the one way its repository allows, says so in its notice",async({page,request})=>{
+  await asInDesktopApp(page);
+  const boot=await (await request.get("/api/bootstrap")).json();
+  const host=await scriptCodeHost(page,{boot,prs:[samplePr(7,{title:"Fast-forward fixture"})]});
+  host.reply.merge={ok:true,provider:"forgejo",method:"fast-forward-only"};
+  await page.route(/\/api\/source-control\/diagnostics/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({selectedProvider:"forgejo",detectedProvider:"unknown",
+    git:{installed:true,version:"git version fixture"},providers:{forgejo:{label:"Forgejo / Gitea",installed:true,authenticated:true}},capabilities:{forgejo:host.capabilities}})}));
+  const {right,pulls}=await openGitPanel(page,request,"Source control fast-forward merge");
+  const dialog=page.locator("dialog.inspector-text-prompt"),detail=pulls.locator(".pr-detail");
+  await pulls.getByRole("button",{name:/#7 Fast-forward fixture/}).click();
+  await detail.getByRole("button",{name:"Merge",exact:true}).click();
+  await expect(dialog.locator("p")).toHaveText("Merge #7 “Fast-forward fixture” into main using squash?",{useInnerText:true});
+  await dialog.getByRole("button",{name:"Merge",exact:true}).click();
+  await expect(right.locator(".source-control-notice")).toHaveText("Pull request #7 was merged fast-forward only, the only way this repository allows.");
+  expect(host.actions().filter(body=>body.action==="merge")).toEqual([{action:"merge",number:7,method:"squash",cwd:boot.cwd,provider:"forgejo",environmentId:null}]);
+  await shootBothModes(page,"source-control-fast-forward-merge-notice");
+});
+
 // A check someone cancelled did not fail: it reads as cancelled, as does GitLab's canceling, a pipeline on its way to cancelled, and
 // the Merge question neither names it among the failed checks nor turns its button red.
 test("a cancelled check reads as cancelled, and the Merge question does not count it as failed",async({page,request})=>{

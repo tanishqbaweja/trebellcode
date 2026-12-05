@@ -695,16 +695,23 @@ async function forgejoPullRequestPage(ctx,number){
 // A review's verdict as Forgejo and Gitea name it.
 function forgejoReviewEvent(verdict){return verdict==="APPROVE"?"APPROVED":verdict==="REQUEST_CHANGES"?"REQUEST_CHANGES":"COMMENT"}
 
-// The merge a Forgejo or Gitea merge asks for (its Do): the method chosen, when the repository's settings allow it; else
-// fast-forward-only when they allow that, as a repository that allows only fast-forward merges needs; else the method chosen, for the
-// server to say why not. A server whose repository settings cannot be read, or that names no such setting, is asked for the method
-// chosen.
-const FORGEJO_MERGE_SETTING={merge:"allow_merge_commits",rebase:"allow_rebase",squash:"allow_squash_merge"};
+// The merge a Forgejo or Gitea merge asks for (its Do), which is the method it merged with: the method chosen when the repository's
+// settings allow it. Fast-forward-only only where they allow no other way to merge (merge commits, rebase, rebase with a merge commit
+// and squash all off), and the merge then says it merged so (mergePullRequest's method). Otherwise a method they do not allow is
+// refused in Trebell's words, naming those they do, as Settings' Default PR merge names them. A server whose repository settings cannot
+// be read, or that names none of them, is asked for the method chosen.
+const FORGEJO_METHODS=[["merge","allow_merge_commits","merge commits","Merge commit"],["rebase","allow_rebase","rebase merges","Rebase merge"],["rebase-merge","allow_rebase_explicit","rebase with a merge commit",null],["squash","allow_squash_merge","squash merges","Squash"]];
 async function forgejoMergeStyle(forge,method){
-  const chosen=method==="rebase"||method==="squash"?method:"merge";
+  const chosen=FORGEJO_METHODS.find(([style])=>style===method&&style!=="rebase-merge")||FORGEJO_METHODS[0];
   const settings=await forge.call("repos/"+forge.link.slug).catch(()=>null);
-  if(!settings||settings[FORGEJO_MERGE_SETTING[chosen]]!==false)return chosen;
-  return settings.allow_fast_forward_only_merge===true?"fast-forward-only":chosen;
+  if(!settings||typeof settings!=="object"||settings[chosen[1]]!==false)return chosen[0];
+  const allowed=FORGEJO_METHODS.filter(([,setting])=>settings[setting]!==false);
+  if(!allowed.length&&settings.allow_fast_forward_only_merge===true)return "fast-forward-only";
+  const choices=allowed.filter(([,,,label])=>label),names=list=>list.map(([,,name])=>name).join(" and ");
+  throw new Error(`This repository does not allow ${chosen[2]}. `+(choices.length
+    ?`It allows ${names(choices)}: choose ${choices.map(([,,,label])=>label).join(" or ")} as the Default PR merge in Settings, then merge.`
+    :allowed.length?`It allows only ${names(allowed)}, which Trebell does not merge with: merge it on the pull request's page.`
+    :"It allows none of the ways Trebell merges: merge it on the pull request's page."));
 }
 
 // What a host's command line tool said when it failed: its own words (standard error, else standard output), else a sentence of
@@ -1273,7 +1280,7 @@ export async function mergePullRequest(cwd,number,{provider=null,method="squash"
     const flag=method==="merge"?"--merge":method==="rebase"?"--rebase":"--squash";const args=["pr","merge",String(number),flag];if(auto)args.push("--auto");else args.push("--delete-branch");const r=await run("gh",args,{cwd:ctx.info.root});return {ok:true,provider:ctx.provider,output:(r.stdout||r.stderr).trim()}
   }
   if(ctx.provider==="gitlab"){const args=["mr","merge",String(number),"--auto-merge="+(auto?"true":"false"),"--yes"];if(method==="squash")args.push("--squash");if(method==="rebase")args.push("--rebase");const r=await run("glab",args,{cwd:ctx.info.root});return {ok:true,provider:ctx.provider,output:(r.stdout||r.stderr).trim()}}
-  if(ctx.provider==="forgejo"){const forge=await openForgejo(ctx);await forge.repo("pulls/"+Number(number)+"/merge",{method:"POST",body:{Do:await forgejoMergeStyle(forge,method)}});return {ok:true,provider:ctx.provider}}
+  if(ctx.provider==="forgejo"){const forge=await openForgejo(ctx),style=await forgejoMergeStyle(forge,method);await forge.repo("pulls/"+Number(number)+"/merge",{method:"POST",body:{Do:style}});return {ok:true,provider:ctx.provider,method:style}}
   if(ctx.provider==="bitbucket"){const strategy=method==="rebase"?"rebase_fast_forward":method==="squash"?"squash":"merge_commit";await bitbucketRequest(`repositories/${ctx.repository}/pullrequests/${Number(number)}/merge`,{method:"POST",json:{merge_strategy:strategy}});return {ok:true,provider:ctx.provider}}
   // Completing takes the pull request in now; auto-complete leaves it to Azure DevOps once its policies pass. Either way the source
   // branch goes afterwards, and a squash is asked for by name.

@@ -457,22 +457,37 @@ test("without fj, Forgejo calls go through tea api with the login for the remote
   assert.deepEqual(JSON.parse(calls[1].input),{base:"main",head:"main",title:"Add",body:"Body"});
 });
 
-// A repository can allow only fast-forward merges, and asking for any other merge then fails: the merge asks for fast-forward-only.
-test("a Forgejo merge asks for the method chosen when the repository allows it, else fast-forward-only when it allows that",async()=>{
-  let settings={allow_merge_commits:false,allow_rebase:false,allow_rebase_explicit:false,allow_squash_merge:false,allow_fast_forward_only_merge:true,default_merge_style:"fast-forward-only"};
+// A repository can allow only fast-forward merges, and asking for any other merge then fails: the merge asks for fast-forward-only and
+// says so. Only there (the owner's rule): where the repository allows another way to merge, the method chosen is asked for when it
+// is allowed, and refused in Trebell's words, naming what is, when it is not; nothing is switched without a word.
+test("a Forgejo merge asks for fast-forward-only only where the repository allows no other way, names the method it used, and refuses one not allowed",async()=>{
+  const none={allow_merge_commits:false,allow_rebase:false,allow_rebase_explicit:false,allow_squash_merge:false};
+  let settings={...none,allow_fast_forward_only_merge:true,default_merge_style:"fast-forward-only"};
   const logins=[{name:"forge",url:"https://forge.example",ssh_host:"forge.example",user:"ada",default:"true"}];
   const {executor,calls}=teaFixture("https://forge.example/acme/widget.git",logins,args=>{
     if(args.at(-1)==="/repos/acme/widget")return settings?teaAnswer("200 OK",settings):teaAnswer("404 Not Found",{message:"not found"});
     return teaAnswer("200 OK","");
   });
+  const merges=()=>calls.filter(call=>call.args.at(-1)==="/repos/acme/widget/pulls/5/merge");
   const asked=async method=>{
-    await withSourceControlExecutor(executor,()=>mergePullRequest("/srv/app",5,{provider:"forgejo",method}));
-    assert.equal(calls.at(-1).args.at(-1),"/repos/acme/widget/pulls/5/merge");
-    return JSON.parse(calls.at(-1).input).Do;
+    const merged=await withSourceControlExecutor(executor,()=>mergePullRequest("/srv/app",5,{provider:"forgejo",method}));
+    const sent=JSON.parse(merges().at(-1).input).Do;
+    assert.equal(merged.method,sent,"the merge names the method it merged with");
+    return sent;
   };
   assert.equal(await asked("squash"),"fast-forward-only");
   settings={...settings,allow_squash_merge:true};
-  assert.deepEqual([await asked("squash"),await asked("merge"),await asked("rebase")],["squash","fast-forward-only","fast-forward-only"]);
+  assert.equal(await asked("squash"),"squash");
+  const sent=merges().length;
+  await assert.rejects(asked("merge"),{message:"This repository does not allow merge commits. It allows squash merges: choose Squash as the Default PR merge in Settings, then merge."});
+  settings={...settings,allow_merge_commits:true};
+  await assert.rejects(asked("rebase"),{message:"This repository does not allow rebase merges. It allows merge commits and squash merges: choose Merge commit or Squash as the Default PR merge in Settings, then merge."});
+  // Rebase with a merge commit is another way to merge, which Trebell does not offer: fast-forward-only is not the only way then.
+  settings={...none,allow_rebase_explicit:true,allow_fast_forward_only_merge:true};
+  await assert.rejects(asked("squash"),{message:"This repository does not allow squash merges. It allows only rebase with a merge commit, which Trebell does not merge with: merge it on the pull request's page."});
+  settings={...none,allow_fast_forward_only_merge:false};
+  await assert.rejects(asked("merge"),{message:"This repository does not allow merge commits. It allows none of the ways Trebell merges: merge it on the pull request's page."});
+  assert.equal(merges().length,sent,"a method the repository does not allow is never asked for");
   // A server that names none of these settings, or whose settings cannot be read, is asked for the method chosen.
   settings={};assert.equal(await asked("rebase"),"rebase");
   settings=null;assert.equal(await asked("squash"),"squash");

@@ -347,7 +347,10 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
       if(!stillShown(started))return result;
       const issues=[];if(openPrRequestRef.current?.number===pr.number){const detailError=await openPr(pr);if(detailError)issues.push("the pull-request detail could not refresh: "+detailError+".")}
       await refreshNoting(issues);
-      partialSuccess(done||"Pull request action "+actionName+" on #"+pr.number+" succeeded",issues,started,Boolean(done));
+      // A merge says the method the host merged with when it is not the one asked for: a Forgejo repository that allows only fast-forward
+      // merges takes it fast-forward only.
+      const method=result?.method!==extra.method&&result?.method;
+      partialSuccess((done||"Pull request action "+actionName+" on #"+pr.number+" succeeded")+(method?method==="fast-forward-only"?" fast-forward only, the only way this repository allows":" with "+method:""),issues,started,Boolean(done));
       return result;
     }catch(e){if(e?.data?.cancelled)await sayCancelled(started,"The checkout of #"+pr.number);else reportError(started,actionError(prActionFailureLabel(actionName,extra,pr.number),e));return null}finally{setBusy("");endCancellable(actionId)}
   }
