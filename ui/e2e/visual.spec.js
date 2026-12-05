@@ -6061,6 +6061,56 @@ test("worktree setup monitor failures stop promptly and restore the unsent draft
   }finally{await harness.close()}
 });
 
+// A send's worktree add runs until git ends, and while git makes it the setup card offers Cancel: the card asks the server to end git
+// (/api/git/cancel, with the add's id), then says the worktree was not made, the message is not sent and the draft is kept.
+test("a send's worktree add can be cancelled from its setup card, which says so and keeps the draft",async({page})=>{
+  test.setTimeout(35_000);
+  const basePath=process.cwd(),draft="Cancel the worktree before this is sent";
+  const project={id:"cancelled-worktree-project",name:"Cancelled Worktree Project",path:basePath,environmentId:null,effectiveSettings:{defaultWorkspaceMode:"worktree"}};
+  const thread={id:"cancelled-worktree-existing-thread",name:"Cancelled worktree existing thread",preview:"Fixture only",cwd:basePath,createdAt:Date.now()/1000-20,updatedAt:Date.now()/1000,turns:[]};
+  const harness=await startCodexRequestHarness(thread);
+  const settings={onboardingComplete:true,appearance:"dark",appearanceMode:"dark",panelAnimationMs:0,agentRuntime:"codex",agentRuntimeInstanceId:"codex-default",modelProvider:"openai",defaultPermissionMode:"supervised",defaultWorkspaceMode:"worktree",activeProjectId:project.id};
+  let added=null,release=()=>{};const cancelled=new Promise(resolve=>{release=resolve}),cancels=[];
+  try{
+    await page.route(/\/api\/bootstrap$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({mock:false,provider:"openai",providerReady:true,agentRuntime:"codex",agentRuntimeReady:true,appServerReady:true,wsUrl:harness.wsUrl,cwd:basePath,platform:process.platform,version:"cancelled-worktree-fixture",activeEnvironmentId:null,activeEnvironment:null})}));
+    await page.route(/\/api\/state$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({settings,projects:[project],threadMeta:{[thread.id]:{projectless:false,environmentId:null}}})}));
+    await page.route(/\/api\/settings$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(settings)}));
+    await page.route(/\/api\/models$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({models:["test/coding-fast"],metadata:{provider:"openai",models:[{id:"test/coding-fast",name:"Coding Fast",provider:"openai",agent:"Codex"}]}})}));
+    await page.route(/\/api\/projects$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({projects:[project]})}));
+    await page.route(/\/api\/git\/info\?/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({isGit:true,root:basePath,branch:"main",branches:["main"],upstream:"origin/main",status:[],remotes:[],worktrees:[{path:basePath,branch:"main"}]})}));
+    // The add is held as a git that never ends would be, until its cancel; then it fails as the server answers a cancelled action.
+    await page.route(/\/api\/git\/action$/,async route=>{
+      const body=route.request().postDataJSON()||{};
+      if(body.action!=="worktree-create")return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({result:{}})});
+      added=body;await cancelled;
+      return route.fulfill({status:400,contentType:"application/json",body:JSON.stringify({ok:false,cancelled:true,error:"The Git action was cancelled."})});
+    });
+    await page.route(/\/api\/git\/cancel$/,route=>{cancels.push(route.request().postDataJSON());release();return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({ok:true,cancelled:true})})});
+    await page.route(/\/api\/environment\/themes$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({environmentKey:"local",environmentName:"Local machine",directory:"",themes:[]})}));
+    await page.route(/\/api\/recovery$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({enabled:false,items:[]})}));
+    await page.addInitScript(()=>localStorage.setItem("trebell-layout-v1",JSON.stringify({sidebarWidth:258,rightPanelWidth:460,terminalHeight:260})));
+    await page.goto("/");
+    const composer=page.getByTestId("composer");
+    await expect(composer).toBeVisible();
+    await page.locator(".workspace-mode").selectOption("worktree");
+    await composer.fill(draft);
+    await page.getByTestId("send").click();
+    const card=page.locator(".worktree-setup-card");
+    await expect(card).toContainText("Creating worktree");
+    await expect.poll(()=>added?.actionId||"").not.toBe("");
+    await card.getByRole("button",{name:"Cancel",exact:true}).click();
+    await expect(page.locator(".worktree-setup-card.cancelled")).toContainText("Worktree not made");
+    await expect(card).toContainText("Cancelled, so the message was not sent. Git may have left the worktree in part at ");
+    expect(cancels).toEqual([{actionId:added.actionId}]);
+    await expect(card.getByRole("button",{name:"Cancel",exact:true})).toHaveCount(0);
+    await expect(composer).toHaveValue(draft);
+    await expect(page.locator(".user-bubble").filter({hasText:draft})).toHaveCount(0);
+    await page.setViewportSize({width:1280,height:800});
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({animations:"disabled",path:auditDir+"worktree-add-cancelled-1280x800.png",fullPage:true});
+  }finally{release();await harness.close()}
+});
+
 test("non-blocking worktree setup monitor failures stay visible after the turn starts",async({page})=>{
   test.setTimeout(40_000);
   const basePath=process.cwd(),worktree=basePath+"-trebell-background-setup-monitor-fixture";

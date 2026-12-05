@@ -212,22 +212,42 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
   useEffect(()=>{setStatusLimit(SOURCE_CONTROL_PAGE_SIZE);setPrLimit(SOURCE_CONTROL_PAGE_SIZE)},[projectPath,environmentId,sourceProvider]);
   useEffect(()=>{setFileLimit(SOURCE_CONTROL_PAGE_SIZE)},[selectedPr?.number]);
 
+  // An action that moves the working tree (a switch, a new branch, a pull, a worktree add, a pull request's checkout) runs until git
+  // ends, and while it runs the person can cancel it: the server ends git's whole process tree, and the panel says the action was
+  // cancelled and is free again. running: the one in flight, by the id its request gives the server.
+  const [running,setRunning]=useState(null);
+  function startCancellable(label){const id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);setRunning({id,label});return id}
+  function endCancellable(id){if(id)setRunning(current=>current?.id===id?null:current)}
+  async function cancelRunning(){
+    const shown=running;if(!shown||shown.cancelling)return;
+    setRunning({...shown,cancelling:true});
+    try{await api("/api/git/cancel",{method:"POST",body:{actionId:shown.id}})}
+    catch(e){setRunning(current=>current?.id===shown.id?shown:current);setError(actionError("Could not cancel",e))}
+  }
+  // What a cancelled action left, in the notice that says it was cancelled. A remote environment's git can go on there after Trebell
+  // stops waiting for it.
+  async function sayCancelled(started,what,worktree=false){
+    if(!stillShown(started))return;await refresh();
+    if(stillShown(started))setErrorState({message:what+" was cancelled. "+(worktree?"Git may have left the worktree in part: Worktrees lists it if so.":"Git may have changed some files before it stopped: Changes shows what it left.")+(remote?" On "+environmentName+" it may still be running.":""),scope:"repository",tone:"notice"});
+  }
   async function action(action,extra={}){
-    const started=contextRef.current;
+    const started=contextRef.current,cancellable={"branch-switch":"Switching branch","branch-create":"Creating the branch",pull:"Pulling","worktree-create":"Adding the worktree"}[action];
+    const actionId=cancellable?startCancellable(cancellable):null;
     setBusy(action);setError("");
     try{
-      const data=await api("/api/git/action",{method:"POST",body:environmentBody({action,cwd:projectPath,...extra})});
+      const data=await api("/api/git/action",{method:"POST",body:environmentBody({action,cwd:projectPath,...extra,...(actionId?{actionId}:{})})});
       if(!stillShown(started))return null;
       infoReadsRef.current.landed=infoReadsRef.current.started;
       setInfo(data.result?.info||data.result||info);await refreshAfterSuccess(gitActionSuccessLabel(action),sourceProvider,started);return data;
     }catch(e){
+      if(e?.data?.cancelled){await sayCancelled(started,{pull:"Pull","branch-switch":"The switch to "+extra.name,"branch-create":"Creating the branch "+extra.name}[action]||"Adding the worktree",action==="worktree-create");return null}
       // A refused action can find the repository changed under it (a pull refused over a local edit, a commit with nothing left to
       // commit), so the view is read again first; the banner then says why the action was refused, even when that read could not
       // list the pull requests (the pull-request card says so itself).
       if(stillShown(started))await refresh();
       reportError(started,actionErrorUnlessNamed(gitActionFailureLabel(action),e,NAMES_NOTHING_TO_COMMIT));
       return null;
-    }finally{setBusy("")}
+    }finally{setBusy("");endCancellable(actionId)}
   }
   // The text is written by the writer on screen when Generate was pressed. A switch of harness, profile or repository cancels it,
   // so neither its text nor its error ever shows under the next one; Generate clears the last error before it starts.
@@ -320,16 +340,16 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
   // An action belongs to the pull request it was started on: its detail is read again while that is the one opened last, so one
   // opened again during the action shows what the action did, and another one opened since stays.
   async function prAction(actionName,extra={},{done=""}={}){
-    const started=contextRef.current,pr=selectedPr;
+    const started=contextRef.current,pr=selectedPr,actionId=actionName==="checkout"?startCancellable("Checking out #"+pr.number):null;
     setBusy(actionName);setError("");
     try{
-      const result=await api("/api/source-control/pr-action",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider||null,number:pr.number,action:actionName,...extra})});
+      const result=await api("/api/source-control/pr-action",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider||null,number:pr.number,action:actionName,...extra,...(actionId?{actionId}:{})})});
       if(!stillShown(started))return result;
       const issues=[];if(openPrRequestRef.current?.number===pr.number){const detailError=await openPr(pr);if(detailError)issues.push("the pull-request detail could not refresh: "+detailError+".")}
       await refreshNoting(issues);
       partialSuccess(done||"Pull request action "+actionName+" on #"+pr.number+" succeeded",issues,started,Boolean(done));
       return result;
-    }catch(e){reportError(started,actionError(prActionFailureLabel(actionName,extra,pr.number),e));return null}finally{setBusy("")}
+    }catch(e){if(e?.data?.cancelled)await sayCancelled(started,"The checkout of #"+pr.number);else reportError(started,actionError(prActionFailureLabel(actionName,extra,pr.number),e));return null}finally{setBusy("");endCancellable(actionId)}
   }
   // Merging, or turning on auto-merge, asks first: the question names the pull request, where it goes, the merge method and the
   // checks that failed or are still pending, and its button is red while a check has failed.
@@ -489,6 +509,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
       <div className="sc-branch"><GitBranch size={16}/><select aria-label="Current branch" title={branchTitle} value={info?.branch||""} disabled={!info} aria-busy={infoLoading||undefined} onChange={e=>action("branch-switch",{name:e.target.value})}>{!info&&<option value="">{infoLoading?"Loading branches…":"Branches unavailable"}</option>}{info&&!info.branch&&<option value="" disabled>detached</option>}{unborn&&<option value={info.branch}>{info.branch}</option>}{(info?.branches||[]).map(b=><option key={b}>{b}</option>)}</select><button aria-label="Create branch" title="Create branch" onClick={async()=>{const n=(await askText("New branch name"))?.trim();if(n)action("branch-create",{name:n})}}><Plus size={13}/></button></div>
       <div><button onClick={()=>action("fetch")} disabled={!!busy}><RefreshCw size={13}/> Fetch</button><button onClick={()=>action("pull")} disabled={!!busy}><Download size={13}/> Pull</button><button onClick={()=>action("push",{setUpstream:!info?.upstream})} disabled={!!busy}><Upload size={13}/> Push</button></div>
     </div>
+    {running&&<div className="source-control-notice sc-running" role="status"><LoaderCircle size={13} className="spin" aria-hidden="true"/><span>{running.label}…</span><button onClick={cancelRunning} disabled={running.cancelling}>{running.cancelling?"Cancelling…":"Cancel"}</button></div>}
     {error&&<div className="inline-error source-control-error" role="alert">{error}</div>}{notice&&<div className="source-control-notice" role="status">{notice}</div>}
     {branchPr&&<div className="branch-pr-badge"><GitPullRequest size={13}/><span><strong>Branch PR #{branchPr.number}</strong><small>{branchPr.title}</small></span><button onClick={()=>openPr(branchPr)}>Review</button>{threadId&&!branchPrLinked&&<button onClick={()=>runCallback("link-pr",()=>onLinkPr?.(branchPr))} disabled={!!busy}>Link this PR</button>}{threadId&&branchPrLinked&&<em>Linked</em>}</div>}
     <div className="sc-grid">

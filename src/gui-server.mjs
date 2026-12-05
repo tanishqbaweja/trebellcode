@@ -882,11 +882,22 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     };
   }
   // Offline E2E answers the code-host CLIs (gh, glab, tea, fj, az) as not installed: they would ask GitHub and the other hosts with
-  // this machine's sign-ins (offline-e2e-host.mjs). Git still runs.
-  function inSourceControlEnvironment(environmentId,callback){
+  // this machine's sign-ins (offline-e2e-host.mjs). Git still runs. signal: a cancel ends every command the callback runs.
+  function inSourceControlEnvironment(environmentId,callback,{signal=null}={}){
     const executor=sourceControlExecutor(environmentId);
-    return withSourceControlExecutor(offlineE2E?offlineE2eSourceControlExecutor(executor):executor,callback);
+    return withSourceControlExecutor(offlineE2E?offlineE2eSourceControlExecutor(executor):executor,callback,{signal});
   }
+  // The Git actions a person can cancel while git runs, as they run until git ends (the Git panel's switch, new branch, pull and worktree
+  // add, a pull request's checkout, a send's worktree): by the id the page gives each, the controller whose abort ends git's whole
+  // process tree (git-service runProcessTree; in a remote environment, the command the environment runs for it). /api/git/cancel
+  // aborts one, and the server's close every one, so no git outlives Trebell.
+  const cancellableGitActions=new Map();
+  function cancellableGitAction(id){
+    const key=String(id||"").trim().slice(0,200);if(!key)return null;
+    const controller=new AbortController();cancellableGitActions.set(key,controller);
+    return {signal:controller.signal,done:()=>{if(cancellableGitActions.get(key)===controller)cancellableGitActions.delete(key)}};
+  }
+  function cancelGitAction(controller){if(controller.signal.aborted)return;const reason=new Error("The Git action was cancelled.");reason.name="AbortError";controller.abort(reason)}
   function threadPullRequestAttachments(threadId){
     return (state.threadMeta(threadId)?.attachments||[]).filter(item=>item?.attachmentType==="pull_request");
   }
@@ -2904,9 +2915,17 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
       catch(error){return json(res,400,{error:error.message});}
     }
-    if(url.pathname==="/api/git/action" && req.method==="POST"){
+    if(url.pathname==="/api/git/cancel"&&req.method==="POST"){
       try{
-        const body=await readJsonBody(req);
+        const body=await readJsonBody(req),controller=cancellableGitActions.get(String(body.actionId||"").trim());
+        if(controller)cancelGitAction(controller);
+        return json(res,200,{ok:true,cancelled:Boolean(controller)});
+      }catch(error){return json(res,400,{ok:false,error:error.message})}
+    }
+    if(url.pathname==="/api/git/action" && req.method==="POST"){
+      let control=null;
+      try{
+        const body=await readJsonBody(req);control=cancellableGitAction(body.actionId);const signal=control?.signal||null;
         const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")
           ?requestedEnvironmentId(body.environmentId,{fallback:false})
           :requestedEnvironmentId(null);
@@ -2922,7 +2941,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             startPoint:body.baseBranch||body.startPoint||null,
             path:body.path||null,
             force:Boolean(body.force),
-          })));
+          }),{signal}));
           if(body.action==="init")state.touchProject(cwd,{environmentId});
           if(body.action==="worktree-create"&&body.path){
             const sourceProject=state.project(cwd,environmentId);
@@ -2946,11 +2965,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         switch(body.action){
           case "clone": result=await tracedSourceControlMutation("git.clone",{cwd:body.destination},()=>cloneRepository(body.url,body.destination)); state.touchProject(result.root||body.destination,{environmentId:null}); break;
           case "init": result=await tracedSourceControlMutation("git.init",{cwd},()=>initializeRepository(cwd)); state.touchProject(result.root||cwd,{environmentId:null}); break;
-          case "branch-create": result=await tracedSourceControlMutation("git.branch-create",{cwd},()=>createBranch(cwd,body.name,{checkout:body.checkout!==false,startPoint:body.startPoint||null})); break;
-          case "branch-switch": result=await tracedSourceControlMutation("git.branch-switch",{cwd},()=>switchBranch(cwd,body.name)); break;
+          case "branch-create": result=await tracedSourceControlMutation("git.branch-create",{cwd},()=>createBranch(cwd,body.name,{checkout:body.checkout!==false,startPoint:body.startPoint||null,signal})); break;
+          case "branch-switch": result=await tracedSourceControlMutation("git.branch-switch",{cwd},()=>switchBranch(cwd,body.name,{signal})); break;
           case "commit": result=await tracedSourceControlMutation("git.commit",{cwd},()=>commitAll(cwd,body.message||"Trebell Code changes")); break;
           case "fetch": result=await tracedSourceControlMutation("git.fetch",{cwd},()=>fetchRepo(cwd)); break;
-          case "pull": result=await tracedSourceControlMutation("git.pull",{cwd},()=>pullRepo(cwd)); break;
+          case "pull": result=await tracedSourceControlMutation("git.pull",{cwd},()=>pullRepo(cwd,{signal})); break;
           case "push": result=await tracedSourceControlMutation("push",{cwd},()=>pushRepo(cwd,{setUpstream:Boolean(body.setUpstream)})); break;
           case "auto-pull": result=await tracedSourceControlMutation("git.auto-pull",{cwd},()=>safeAutoPull(cwd)); break;
           case "worktree-create": {
@@ -2958,7 +2977,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             const projectConfig=await projectActionSuggestions(cwd).catch(()=>({projectFile:{}}));
             const scoped=sourceProject?state.projectSettings(sourceProject.path,null):{defaults:state.environmentDefaults(null),overrides:{}};
             const submodules=scoped.overrides.worktreeSubmodules||projectConfig?.projectFile?.submodules||scoped.defaults.worktreeSubmodules||"recursive";
-            result=await tracedSourceControlMutation("git.worktree-create",{cwd},()=>createWorktree(cwd,{branch:body.branch,path:body.path,baseBranch:body.baseBranch||null,submodules}));
+            result=await tracedSourceControlMutation("git.worktree-create",{cwd},()=>createWorktree(cwd,{branch:body.branch,path:body.path,baseBranch:body.baseBranch||null,submodules,signal}));
             const inherited=sourceProject?{
               defaultModel:sourceProject.defaultModel??null,
               permissionMode:sourceProject.permissionMode??null,
@@ -2984,7 +3003,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           default:return json(res,400,{error:"unknown git action"});
         }
         return json(res,200,{ok:true,result});
-      }catch(error){return json(res,400,{ok:false,error:error.message});}
+      }catch(error){return json(res,400,{ok:false,error:error.message,...(control?.signal.aborted?{cancelled:true}:{})});}
+      finally{control?.done()}
     }
     if(url.pathname==="/api/source-control/diagnostics"){
       try{
@@ -3110,6 +3130,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }catch(error){return json(res,400,{error:error.message});}
     }
     if(url.pathname==="/api/source-control/pr-action" && req.method==="POST"){
+      let control=null;
       try{
         const body=await readJsonBody(req);
         const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?requestedEnvironmentId(body.environmentId,{fallback:false}):requestedEnvironmentId(null);
@@ -3125,12 +3146,14 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           if(action==="review")return inSourceControlEnvironment(environmentId,()=>reviewPullRequest(cwd,body.number,{provider,event:body.event,body:body.body||""}));
           if(action==="merge")return inSourceControlEnvironment(environmentId,()=>mergePullRequest(cwd,body.number,{provider,method:body.method,auto:Boolean(body.auto)}));
           if(action==="update-branch")return inSourceControlEnvironment(environmentId,()=>updatePullRequestBranch(cwd,body.number,{provider,rebase:body.rebase!==false}));
-          if(action==="checkout")return inSourceControlEnvironment(environmentId,()=>checkoutPullRequest(cwd,body.number,{provider}));
+          // A checkout runs until git ends, and can be cancelled.
+          if(action==="checkout"){control=cancellableGitAction(body.actionId);return inSourceControlEnvironment(environmentId,()=>checkoutPullRequest(cwd,body.number,{provider}),{signal:control?.signal||null})}
           if(action==="request-reviewer")return inSourceControlEnvironment(environmentId,()=>requestPullRequestReviewer(cwd,body.number,body.reviewer,{provider}));
           throw new Error("unknown PR action");
         });
         return json(res,200,result);
-      }catch(error){return json(res,400,{ok:false,error:error.message});}
+      }catch(error){return json(res,400,{ok:false,error:error.message,...(control?.signal.aborted?{cancelled:true}:{})});}
+      finally{control?.done()}
     }
     if(url.pathname==="/api/git/commit-message" && req.method==="POST"){
       const cancellation=requestAbortController(req,res);
@@ -4118,6 +4141,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(cleanupTimer)clearInterval(cleanupTimer);
       if(pullRequestSyncTimer)clearInterval(pullRequestSyncTimer);
       if(autoPullTimer)clearInterval(autoPullTimer);
+      for(const controller of cancellableGitActions.values())cancelGitAction(controller);
       codexGoalContinuations.clear();
       relay.close();
       await agentRelay?.close?.();

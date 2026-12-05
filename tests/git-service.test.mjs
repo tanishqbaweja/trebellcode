@@ -336,6 +336,56 @@ test("a branch that tracks another local branch is published where git is set to
   }finally{await rm(f.root,RETRY)}
 });
 
+// A program git runs that writes its process id to a file and waits for ever: a remote's upload-pack that never answers, or a checkout
+// filter that never ends (as a Git LFS download on a stalled network). command is how git runs it; waiting() gives its id once it runs.
+async function waitingProgram(root,name){
+  const slashes=path=>path.replace(/\\/g,"/"),script=join(root,name+".cjs"),pidFile=join(root,name+".pid");
+  await writeFile(script,"require('fs').writeFileSync(process.argv[2],String(process.pid));setInterval(()=>{},60000);");
+  const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+  return {
+    command:`"${slashes(process.execPath)}" "${slashes(script)}" "${slashes(pidFile)}"`,alive,
+    async waiting(){for(let i=0;i<1200;i++){const text=await readFile(pidFile,"utf8").catch(()=>"");if(text)return Number(text);await new Promise(resolve=>setTimeout(resolve,50))}throw new Error(name+" never started")},
+    async gone(pid){for(let i=0;i<100&&alive(pid);i++)await new Promise(resolve=>setTimeout(resolve,50));return !alive(pid)},
+    end(pid){if(pid&&alive(pid))try{process.kill(pid)}catch{}},
+  };
+}
+// How an action ended (its error), or "still running" when it has not within ms.
+const outcome=(action,ms)=>Promise.race([action.then(()=>"done",error=>error),new Promise(resolve=>setTimeout(()=>resolve("still running"),ms))]);
+
+// The Git panel's pull runs until git ends, and its Cancel aborts the action's signal: git is ended with every process it started (its
+// fetch and the remote's upload-pack, which outlived a git stopped alone), and the pull fails with an AbortError the panel names.
+test("a cancelled Git panel pull ends git's whole process tree, the remote's waiting upload-pack among it",UNDER_LOAD,async()=>{
+  const f=await sharedRepository("cancel-pull"),upload=await waitingProgram(f.root,"upload-pack");let pid=null;
+  try{
+    await git(f.work,["config","remote.origin.uploadpack",upload.command+" #"]);
+    const cancel=new AbortController(),pulled=pullRepo(f.work,{signal:cancel.signal});pulled.catch(()=>{});
+    pid=await upload.waiting();assert.equal(upload.alive(pid),true,"the remote's upload-pack waits");
+    cancel.abort();
+    const ended=await outcome(pulled,20_000);
+    assert.equal(ended?.name,"AbortError",`the pull ended at the cancel (it ended with ${String(ended?.message||ended)})`);
+    assert.equal(await upload.gone(pid),true,"the upload-pack git's fetch started is gone with git");
+  }finally{upload.end(pid);await rm(f.root,RETRY)}
+});
+
+// A worktree add whose checkout never ends (a filter that waits, as a Git LFS download on a stalled network does) is cancelled the same
+// way, the filter git started ended with it, and the repository's next worktree add is not held by it.
+test("a cancelled worktree add ends git's whole process tree, its waiting checkout filter among it",UNDER_LOAD,async()=>{
+  const f=await sharedRepository("cancel-worktree"),filter=await waitingProgram(f.root,"filter");let pid=null;
+  try{
+    await writeFile(join(f.work,".gitattributes"),"held.txt filter=hold\n");await writeFile(join(f.work,"held.txt"),"held\n");
+    await git(f.work,["add",".gitattributes","held.txt"]);await git(f.work,["commit","-m","held"]);
+    await git(f.work,["config","filter.hold.smudge",filter.command]);
+    const cancel=new AbortController(),added=createWorktree(f.work,{branch:"held",path:join(f.root,"held"),submodules:"none",signal:cancel.signal});added.catch(()=>{});
+    pid=await filter.waiting();assert.equal(filter.alive(pid),true,"the checkout's filter waits");
+    cancel.abort();
+    const ended=await outcome(added,20_000);
+    assert.equal(ended?.name,"AbortError",`the add ended at the cancel (it ended with ${String(ended?.message||ended)})`);
+    assert.equal(await filter.gone(pid),true,"the filter git started is gone with git");
+    await git(f.work,["config","--unset","filter.hold.smudge"]);
+    assert.equal(await outcome(createWorktree(f.work,{branch:"next",path:join(f.root,"next"),submodules:"none"}),60_000),"done","the repository's next worktree add is made");
+  }finally{filter.end(pid);await rm(f.root,RETRY)}
+});
+
 // A cold gitInfo reads the repository part from the git dir's files. Each test below builds a repository the way a person or a tool
 // leaves one and compares that part with git's own answers, asked the way gitInfo asked before (one command per field); the remote
 // lines are read whole, so a URL with a space or a partial clone's filter is a remote, not a raw line.

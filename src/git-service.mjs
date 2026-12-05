@@ -455,13 +455,15 @@ export async function initializeRepository(cwd){
   const target=resolve(cwd);await mkdir(target,{recursive:true});
   await git(target,["init"]);return gitInfo(target,{fresh:true});
 }
-// gitFn runs git for these actions (tests see how through it).
-export async function createBranch(cwd,name,{checkout=true,startPoint=null,gitFn=git}={}){
+// gitFn runs git for these actions (tests see how through it). An action that runs until git ends can be cancelled: signal's abort ends
+// git's whole process tree (runProcessTree) and fails the action with an AbortError.
+const untilEnded=signal=>signal?{...NO_DEADLINE,signal}:NO_DEADLINE;
+export async function createBranch(cwd,name,{checkout=true,startPoint=null,gitFn=git,signal=null}={}){
   const args=checkout?["switch","-c",name]:["branch",name];
   if(startPoint) args.push(startPoint);
-  await gitFn(cwd,args,checkout?NO_DEADLINE:{}); return gitInfo(cwd,{fresh:true});
+  await gitFn(cwd,args,checkout?untilEnded(signal):{}); return gitInfo(cwd,{fresh:true});
 }
-export async function switchBranch(cwd,name,{gitFn=git}={}){ await gitFn(cwd,["switch",name],NO_DEADLINE); return gitInfo(cwd,{fresh:true}); }
+export async function switchBranch(cwd,name,{gitFn=git,signal=null}={}){ await gitFn(cwd,["switch",name],untilEnded(signal)); return gitInfo(cwd,{fresh:true}); }
 // git add -A takes every file of an unfinished merge as resolved, whatever it holds, so a Commit would record the conflict markers
 // git wrote into one. The files git still lists as unmerged are read as git diff shows them (diff.relative off, so a project in a
 // subfolder sees the whole repository, as add -A stages it; a working-tree-encoding file in UTF-8, as git compares it), with each
@@ -503,7 +505,7 @@ export async function commitAll(cwd,message){
   return gitInfo(cwd,{fresh:true});
 }
 export async function fetchRepo(cwd){ await git(cwd,["fetch","--all","--prune"]); return gitInfo(cwd,{fresh:true}); }
-export async function pullRepo(cwd,{gitFn=git}={}){ await gitFn(cwd,["pull","--ff-only"],NO_DEADLINE); return gitInfo(cwd,{fresh:true}); }
+export async function pullRepo(cwd,{gitFn=git,signal=null}={}){ await gitFn(cwd,["pull","--ff-only"],untilEnded(signal)); return gitInfo(cwd,{fresh:true}); }
 // The remote git is set to push a branch to when nothing else names one (git-config(1), branch.<name>.pushRemote and
 // remote.pushDefault): the branch's pushRemote, else remote.pushDefault, else origin, else the first remote git lists. In a fork,
 // where origin is the project's repository and the person's own fork is set to be pushed to, a new branch goes to the fork.
@@ -628,12 +630,14 @@ async function worktreeAdminWritten(dest,ended){
   let over=false;ended.then(()=>{over=true});
   while(!over&&!await worktreeHeadWritten(dest))await new Promise(next=>setTimeout(next,10));
 }
-async function addWorktreeInTurn(root,dest,args,gitFn=git){
+async function addWorktreeInTurn(root,dest,args,gitFn=git,signal=null){
   let added;
-  await inWorktreeTurn(root,()=>{added=gitFn(root,args,NO_DEADLINE);const ended=added.then(()=>{},()=>{});return Promise.race([ended,worktreeAdminWritten(dest,ended)])});
+  await inWorktreeTurn(root,()=>{added=gitFn(root,args,untilEnded(signal));const ended=added.then(()=>{},()=>{});return Promise.race([ended,worktreeAdminWritten(dest,ended)])});
   return added;
 }
-export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules="recursive",gitFn=git}){
+// The submodule update after an add is part of it: a cancel ends it too.
+const submoduleBounds=signal=>({timeout:10*60_000,maxBuffer:16*1024*1024,...(signal?{signal}:{})});
+export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules="recursive",gitFn=git,signal=null}){
   const info=await gitInfo(cwd);
   if(!info.isGit) throw new Error("Workspace is not a Git repository");
   const dest=resolve(path);
@@ -641,16 +645,16 @@ export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules
   if(branch){ args.push("-b",branch); }
   args.push(dest);
   if(baseBranch) args.push(baseBranch);
-  await addWorktreeInTurn(info.root,dest,args,gitFn);
+  await addWorktreeInTurn(info.root,dest,args,gitFn,signal);
   const submoduleArgs=worktreeSubmoduleArgs(submodules);
-  if(submoduleArgs)await git(dest,submoduleArgs,{timeout:10*60_000,maxBuffer:16*1024*1024});
+  if(submoduleArgs)await git(dest,submoduleArgs,submoduleBounds(signal));
   return {worktree:dest,submodules:submodules||"recursive",info:await gitInfo(info.root,{fresh:true})};
 }
-export async function restoreWorktree(cwd,{branch,path,submodules="recursive",gitFn=git}){
+export async function restoreWorktree(cwd,{branch,path,submodules="recursive",gitFn=git,signal=null}){
   const info=await gitInfo(cwd);if(!info.isGit)throw new Error("Source workspace is not a Git repository");
   const dest=resolve(path);const branchName=String(branch||"").trim();if(!branchName)throw new Error("Managed worktree branch is missing");
-  await addWorktreeInTurn(info.root,dest,["worktree","add",dest,branchName],gitFn);
-  const submoduleArgs=worktreeSubmoduleArgs(submodules);if(submoduleArgs)await git(dest,submoduleArgs,{timeout:10*60_000,maxBuffer:16*1024*1024});
+  await addWorktreeInTurn(info.root,dest,["worktree","add",dest,branchName],gitFn,signal);
+  const submoduleArgs=worktreeSubmoduleArgs(submodules);if(submoduleArgs)await git(dest,submoduleArgs,submoduleBounds(signal));
   return {worktree:dest,submodules,info:await gitInfo(info.root,{fresh:true})};
 }
 // The links in a tree to a folder, found without going into any: each whose target is a path on a drive (a junction's always is,

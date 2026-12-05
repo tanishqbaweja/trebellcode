@@ -386,9 +386,12 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
   const info=await api("/api/git/info?path="+encodeURIComponent(basePath));
   if(!info.isGit)throw new Error("New worktree mode requires a Git project.");
   const {branch,path}=worktreeNames(info.root,modelId,Date.now().toString(36));
-  card({phase:"creating",branch,path,scriptName:null,sessionId:null,detail:"Creating an isolated Git worktree"});
+  // git's add runs until git ends; the card's Cancel ends it (the server ends git's whole process tree), and the send does not start.
+  const actionId=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
+  const cancel=()=>{card(prev=>prev&&{...prev,cancelling:true});api("/api/git/cancel",{method:"POST",body:{actionId}}).catch(error=>card(prev=>prev&&{...prev,cancelling:false,detail:"Could not cancel: "+(error.message||String(error))}))};
+  card({phase:"creating",branch,path,scriptName:null,sessionId:null,detail:"Creating an isolated Git worktree",cancel});
   try{
-    const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch,task:true}});
+    const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch,task:true,actionId}});
     const worktree=response.result?.worktree||path;
     // The worktree is this send's own workspace: what the person picked in the composer for it (since any time) stays when its
     // project opens, which put its project's default access level back after the send, for the turns after it.
@@ -425,7 +428,8 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
     }
     return worktree;
   }catch(error){
-    card(prev=>({...prev,phase:"failed",detail:error.message||String(error)}));
+    const cancelled=Boolean(error?.data?.cancelled);
+    card(prev=>({...prev,phase:cancelled?"cancelled":"failed",cancel:null,detail:cancelled?"Cancelled, so the message was not sent. Git may have left the worktree in part at "+path+".":error.message||String(error)}));
     if(error&&typeof error==="object")worktreeCardErrors.add(error);
     throw error;
   }

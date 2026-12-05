@@ -98,12 +98,16 @@
 :root:root .context-panel .source-control-error{white-space:pre-line}
 /* What an action did (a merge) shows where an error would, in the success colours. */
 :root:root .context-panel .source-control-notice{padding:9px 12px;border:1px solid var(--okb)!important;border-radius:9px;background:linear-gradient(var(--okt),var(--okt)),var(--bg1)!important;color:var(--ok)!important;font-size:12px;line-height:1.45;overflow-wrap:anywhere;box-shadow:0 0 0 6px var(--bg1),var(--sh1)}
+/* A Git action running until git ends, with its Cancel: what it does, in the panel's own colours. */
+:root:root .context-panel .sc-running{display:flex;align-items:center;gap:8px;border-color:var(--line)!important;background:var(--bg1)!important;color:var(--tx1)!important}
+:root:root .context-panel .sc-running span{flex:1}
+:root:root .context-panel .sc-running svg{flex:none;color:var(--tx3);animation:tb-spin 1.1s linear infinite}
 
 /* Shared inspector controls ------------------------------------------------------------------ */
 /* Standard small button (tb-btn--sm). */
 :root:root .context-panel :where(
   .workspace-window-footer button,.file-head>div>button,.file-empty button,.workspace-file-conflict button,.empty-state button,
-  .sc-toolbar button,.sc-card button,.pr-head button,.pr-actions button,.pr-comment-edit,.branch-pr-badge button,.linked-pr-panel-head button,
+  .sc-toolbar button,.sc-running button,.sc-card button,.pr-head button,.pr-actions button,.pr-comment-edit,.branch-pr-badge button,.linked-pr-panel-head button,
   .linked-pr-unlink,.pr-stack-actions button,.source-window-footer button,.pr-composer-trigger,.pr-composer-submit button,
   .goal-actions button,.verification-repair-card button,.agent-background-head button,.agent-background-list button,
   .context-explorer-search button,.context-explorer-relation-actions button,.context-diagnostics article button,.runtime-trace-empty button
@@ -114,7 +118,7 @@
 }
 :root:root .context-panel :where(
   .workspace-window-footer button,.file-head>div>button,.file-empty button,.workspace-file-conflict button,.empty-state button,
-  .sc-toolbar button,.sc-card button,.pr-head button,.pr-actions button,.pr-comment-edit,.branch-pr-badge button,.linked-pr-panel-head button,
+  .sc-toolbar button,.sc-running button,.sc-card button,.pr-head button,.pr-actions button,.pr-comment-edit,.branch-pr-badge button,.linked-pr-panel-head button,
   .linked-pr-unlink,.pr-stack-actions button,.source-window-footer button,.pr-composer-trigger,.pr-composer-submit button,
   .goal-actions button,.verification-repair-card button,.agent-background-head button,.agent-background-list button,
   .context-explorer-search button,.context-explorer-relation-actions button,.context-diagnostics article button,.runtime-trace-empty button
@@ -123,7 +127,7 @@
    them. */
 :root:root .context-panel :where(
   .workspace-window-footer button,.file-head>div>button,.file-empty button,.workspace-file-conflict button,.empty-state button,
-  .sc-toolbar button,.sc-card button,.pr-head button,.pr-actions button,.pr-comment-edit,.branch-pr-badge button,.linked-pr-panel-head button,
+  .sc-toolbar button,.sc-running button,.sc-card button,.pr-head button,.pr-actions button,.pr-comment-edit,.branch-pr-badge button,.linked-pr-panel-head button,
   .linked-pr-unlink,.pr-stack-actions button,.source-window-footer button,.pr-composer-trigger,.pr-composer-submit button,
   .goal-actions button,.verification-repair-card button,.agent-background-head button,.agent-background-list button,
   .context-explorer-search button,.context-explorer-relation-actions button,.context-diagnostics article button,.runtime-trace-empty button

@@ -486,3 +486,33 @@ test("bounded stdin environment command timeout kills descendants that inherit s
     assert.equal(alive,false,"timed-out stdin environment command must not leave descendants running");
   }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
+
+// A command a person cancels (the Git panel's Cancel, Native's Stop) ends at its signal as at its deadline: its process tree, in a
+// remote environment the ssh or wsl.exe that runs it, which a stand-in plays here. The run fails with an AbortError.
+test("an environment command its signal aborts ends with its descendants and fails with an AbortError",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-env-abort-tree-"));
+  const parentScript=pidPath=>[
+    "const {spawn}=require('node:child_process');","const fs=require('node:fs');",
+    "const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'inherit'});",
+    `fs.writeFileSync(${JSON.stringify(pidPath)},String(child.pid));`,"process.stdin.resume();setInterval(()=>{},1000);",
+  ].join("");
+  const descendant=async pidPath=>{for(let i=0;i<200;i++){const text=await readFile(pidPath,"utf8").catch(()=>"");if(text)return Number(text);await new Promise(resolve=>setTimeout(resolve,50))}throw new Error("the command never started its descendant")};
+  const gone=async pid=>{for(let i=0;i<60;i++){try{process.kill(pid,0)}catch(error){if(error?.code==="ESRCH")return true;throw error}await new Promise(resolve=>setTimeout(resolve,50))}return false};
+  try{
+    const local={id:"local",name:"Local",type:"local",cwd:root},wsl={id:"wsl",name:"Ubuntu dev",type:"wsl",cwd:"",distro:"Ubuntu"};
+    // The stand-in for wsl.exe runs the parent script whatever it is asked, with the script's own descendant file.
+    const manager=new EnvironmentManager({state:stateFor([local,wsl]),platform:"win32",spawnProcess:(file,args,options)=>file==="wsl.exe"?spawn(process.execPath,["-e",parentScript(join(root,"wsl.pid"))],{...options,cwd:root}):spawn(file,args,options)});
+    const runs=[
+      ["executeArgv here",join(root,"argv.pid"),(pidPath,signal)=>manager.executeArgv("local",{command:process.execPath,args:["-e",parentScript(pidPath)],cwd:root,timeoutMs:120_000,signal})],
+      ["executeArgvInput here",join(root,"input.pid"),(pidPath,signal)=>manager.executeArgvInput("local",{command:process.execPath,args:["-e",parentScript(pidPath)],input:"x",cwd:root,timeoutMs:120_000,signal})],
+      ["executeArgv in WSL",join(root,"wsl.pid"),(pidPath,signal)=>manager.executeArgv("wsl",{command:"git",args:["pull","--ff-only"],timeoutMs:120_000,signal})],
+    ];
+    for(const [name,pidPath,start] of runs){
+      const cancel=new AbortController(),started=start(pidPath,cancel.signal);started.catch(()=>{});
+      const pid=await descendant(pidPath);const cancelled=Date.now();cancel.abort();
+      const ended=await Promise.race([started.then(()=>"done",error=>error),new Promise(resolve=>setTimeout(()=>resolve("still running"),20_000))]);
+      assert.equal(ended?.name,"AbortError",`${name}: ended with ${String(ended?.message||ended)} after ${Date.now()-cancelled} ms`);
+      assert.equal(await gone(pid),true,`${name}: its descendant is ended with it`);
+    }
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});

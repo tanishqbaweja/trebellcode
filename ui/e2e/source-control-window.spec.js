@@ -1,7 +1,7 @@
 import { test,expect } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { mkdir,mkdtemp,rm,writeFile } from "node:fs/promises";
+import { mkdir,mkdtemp,readFile,rm,writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname,join } from "node:path";
 import { promisify } from "node:util";
@@ -967,6 +967,45 @@ test("a code host's client or Git that fails its version check reads as not work
   await expect(repository.getByText("Git: not working",{exact:true})).toBeVisible();
   await expect(repository.getByText("GitHub · client not working",{exact:true})).toBeVisible();
   await expect(repository).not.toContainText("client/credentials missing");
+});
+
+// A repository whose pull never gets an answer from its remote, as a stalled network leaves git waiting: the remote's upload-pack is a
+// program that writes its process id and waits for ever, which the server's git starts for the pull's fetch.
+async function hangingPullRepository(){
+  const root=await mkdtemp(join(tmpdir(),"trebell-cancel-pull-")),origin=join(root,"origin.git"),work=join(root,"work"),waiter=join(root,"waits.cjs"),pidFile=join(root,"waiting.pid");
+  const git=(cwd,args)=>execFileAsync("git",args,{cwd,windowsHide:true,encoding:"utf8"}),slashes=path=>path.replace(/\\/g,"/");
+  await git(root,["init","--bare","--initial-branch=main",origin]);await git(root,["init","-b","main",work]);
+  await git(work,["config","user.email","trebell-test@example.invalid"]);await git(work,["config","user.name","Trebell Test"]);
+  await writeFile(join(work,"notes.txt"),"seed\n","utf8");await git(work,["add","notes.txt"]);await git(work,["commit","-m","Seed notes"]);
+  await git(work,["remote","add","origin",origin]);await git(work,["push","-u","origin","main"]);
+  await writeFile(waiter,"require('fs').writeFileSync(process.argv[2],String(process.pid));setInterval(()=>{},60000);","utf8");
+  await git(work,["config","remote.origin.uploadpack",`"${slashes(process.execPath)}" "${slashes(waiter)}" "${slashes(pidFile)}" #`]);
+  const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+  return {work,alive,
+    async waiting(){for(let i=0;i<600;i++){const text=await readFile(pidFile,"utf8").catch(()=>"");if(text)return Number(text);await new Promise(resolve=>setTimeout(resolve,50))}throw new Error("the remote's upload-pack never started")},
+    // An upload-pack still waiting is ended, so the server's pull ends too.
+    async close(){const pid=Number(await readFile(pidFile,"utf8").catch(()=>""));if(pid&&alive(pid))try{process.kill(pid)}catch{}await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})}};
+}
+
+// A pull runs until git ends, and while it runs the Git panel offers Cancel: the server ends git's whole process tree (the waiting
+// upload-pack with it), and the panel says the pull was cancelled, in its own words, and is usable again.
+test("a pull that never ends can be cancelled from the Git panel, which says so and is usable again",async({page,request})=>{
+  test.setTimeout(60_000);
+  const boot=await (await request.get("/api/bootstrap")).json(),fixture=await hangingPullRepository();
+  try{
+    await scriptCodeHost(page,{boot,info:false});
+    const {right}=await openGitPanel(page,request,"Source control cancelled pull",fixture.work);
+    const pull=right.getByRole("button",{name:"Pull",exact:true}),running=right.locator(".sc-running");
+    await expect(pull).toBeEnabled();await pull.click();
+    await expect(running).toContainText("Pulling…");await expect(pull).toBeDisabled();
+    const pid=await fixture.waiting();
+    await shootBothModes(page,"source-control-pull-running");
+    await running.getByRole("button",{name:"Cancel",exact:true}).click();
+    await expect(right.locator(".source-control-notice:not(.sc-running)")).toHaveText("Pull was cancelled. Git may have changed some files before it stopped: Changes shows what it left.");
+    await expect(running).toHaveCount(0);await expect(pull).toBeEnabled();
+    await expect.poll(()=>fixture.alive(pid),{timeout:10_000}).toBe(false);
+    await shootBothModes(page,"source-control-pull-cancelled");
+  }finally{await fixture.close()}
 });
 
 // A GitHub stack's actions say that they worked in the notice a merged pull request shows, naming the layers as their question did:
