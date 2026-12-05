@@ -755,7 +755,7 @@ function templateRepository(records,contents={},{listing=true}={}){
 const blobId=number=>String(number).padStart(40,"0");
 const fileRecord=(path,id,mode="100644")=>`${mode} blob ${id}\t${path}`;
 
-test("a pull request template is the first of the six template files that has text, its name matched exactly",async()=>{
+test("a pull request template is the first of the six template files GitHub's documentation names that has text, before a name in other letters",async()=>{
   const repo=templateRepository([
     fileRecord(".github/pull_request_template.md",blobId(1)),
     fileRecord(".github/PULL_REQUEST_TEMPLATE.md",blobId(2)),
