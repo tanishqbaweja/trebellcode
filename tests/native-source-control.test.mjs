@@ -140,23 +140,92 @@ test("Native remote source-control scopes forge credentials by executable",async
   assert.equal(calls[1].options.environmentNames.includes("TOP_SECRET"),false);
 });
 
-// A checkout git is stopped half way through leaves files of both commits, so source control asks for no deadline (timeout 0,
-// git-service NO_DEADLINE) for the commands that move the working tree. Here such a command runs until it ends (0 used to be taken
-// as 1 s), and a remote host, which stops any command after 5 minutes at most, is asked for that longest deadline.
-test("Native source control runs a command asked for no deadline until it ends, and as long as a remote host allows there",async()=>{
-  const executor=createNativeSourceControlExecutor({environment:{...process.env}});
-  const slow=["-e","setTimeout(()=>process.stdout.write('done'),1500)"];
-  const ran=await executor.run(process.execPath,slow,{cwd:process.cwd(),timeout:0});
-  const ranWithInput=await executor.runStdin(process.execPath,slow,"",{cwd:process.cwd(),timeout:0});
-  assert.deepEqual([ran.ok,ran.stdout,ranWithInput.ok,ranWithInput.stdout],[true,"done",true,"done"]);
+// A remote environment that records the deadline of each command it is asked to run, and answers every command as done.
+function deadlineHost(){
   const timeouts=[];
   const environments={
     get:id=>id==="ssh-1"?{id:"ssh-1",name:"Build",type:"ssh",cwd:"/srv/app"}:null,
     executeArgv:async(id,options)=>{timeouts.push(options.timeoutMs);return {exitCode:0,stdout:"ok",stderr:""}},
     executeArgvInput:async(id,options)=>{timeouts.push(options.timeoutMs);return {exitCode:0,stdout:"ok",stderr:""}},
   };
-  const remote=createNativeSourceControlExecutor({environments,environmentId:"ssh-1",environment:{}});
+  return {timeouts,environments};
+}
+
+// A checkout git is stopped half way through leaves files of both commits, so source control asks for no deadline (timeout 0,
+// git-service NO_DEADLINE) for the commands that move the working tree, and the Git panel's executor (gui-server, noDeadline), whose
+// actions the person can cancel, runs such a command until it ends (0 used to be taken as 1 s); a remote host, which stops any command
+// after 5 minutes at most, is asked for that longest deadline.
+test("the Git panel's source-control executor runs a command asked for no deadline until it ends, and as long as a remote host allows there",async()=>{
+  const executor=createNativeSourceControlExecutor({environment:{...process.env},noDeadline:true});
+  const slow=["-e","setTimeout(()=>process.stdout.write('done'),1500)"];
+  const ran=await executor.run(process.execPath,slow,{cwd:process.cwd(),timeout:0});
+  const ranWithInput=await executor.runStdin(process.execPath,slow,"",{cwd:process.cwd(),timeout:0});
+  assert.deepEqual([ran.ok,ran.stdout,ranWithInput.ok,ranWithInput.stdout],[true,"done",true,"done"]);
+  const {timeouts,environments}=deadlineHost();
+  const remote=createNativeSourceControlExecutor({environments,environmentId:"ssh-1",environment:{},noDeadline:true});
   await remote.run("git",["switch","main"],{cwd:"/srv/app",timeout:0});await remote.run("git",["status"],{cwd:"/srv/app"});
   await remote.runStdin("git",["hash-object","--stdin"],"x",{cwd:"/srv/app",timeout:0});await remote.run("git",["fetch"],{cwd:"/srv/app",timeout:5000});
   assert.deepEqual(timeouts,[300_000,120_000,300_000,5000]);
+});
+
+// Native's tools have no Cancel: a command source control asks to run with no deadline keeps their longest, 120 s, as before, so a pull
+// from a remote that never answers ends there. pull_ff, branch_switch and branch_create ask for none.
+test("Native's source-control tools keep their 120 s deadline for the commands source control runs with none",async()=>{
+  const {timeouts,environments}=deadlineHost();
+  const executor=createNativeSourceControlExecutor({environments,environmentId:"ssh-1",environment:{}});
+  await executor.run("git",["switch","main"],{cwd:"/srv/app",timeout:0});await executor.runStdin("git",["hash-object","--stdin"],"x",{cwd:"/srv/app",timeout:0});
+  assert.deepEqual(timeouts,[120_000,120_000]);
+  // git reaches the host as env LC_ALL= LC_MESSAGES=C git <args>.
+  const asked=[],host={...environments,executeArgv:async(id,options)=>{asked.push([options.args.slice(3,5).join(" "),options.timeoutMs]);return {exitCode:0,stdout:options.args[4]==="--show-toplevel"?"/srv/app\n":"",stderr:""}}};
+  const execute=createNativeSourceControl({root:"/srv/app",environments:host,environmentId:"ssh-1",environment:{}});
+  for(const call of [{name:"pull_ff",arguments:{}},{name:"branch_switch",arguments:{name:"main"}},{name:"branch_create",arguments:{name:"topic",start_point:"main"}}])await execute(call);
+  assert.deepEqual(asked.filter(([command])=>["pull --ff-only","switch main","checkout -b"].includes(command)),[["pull --ff-only",120_000],["switch main",120_000],["checkout -b",120_000]]);
+});
+
+// A pull whose fetch never gets an answer, as a stalled network leaves git waiting: the remote's upload-pack is a program that writes
+// its process id and waits for ever (git runs it as a child of its fetch, which is a child of the pull). Each case removes its folder.
+async function hangingPull(name){
+  const root=await mkdtemp(join(tmpdir(),`trebell-native-${name}-`)),origin=join(root,"origin.git"),work=join(root,"work"),waiter=join(root,"waits.cjs"),pidFile=join(root,"waiting.pid");
+  const slashes=path=>path.replace(/\\/g,"/");
+  await git(root,["init","--bare","--initial-branch=main",origin]);
+  await git(root,["init","-b","main",work]);await git(work,["config","user.email","trebell-test@example.invalid"]);await git(work,["config","user.name","Trebell Test"]);
+  await writeFile(join(work,"README.md"),"one\n","utf8");await git(work,["add","README.md"]);await git(work,["commit","-m","seed"]);
+  await git(work,["remote","add","origin",origin]);await git(work,["push","-u","origin","main"]);
+  await writeFile(waiter,"require('fs').writeFileSync(process.argv[2],String(process.pid));setInterval(()=>{},60000);","utf8");
+  await git(work,["config","remote.origin.uploadpack",`"${slashes(process.execPath)}" "${slashes(waiter)}" "${slashes(pidFile)}" #`]);
+  const waitingPid=async()=>{for(let i=0;i<600;i++){const text=await readFile(pidFile,"utf8").catch(()=>"");if(text)return Number(text);await new Promise(resolve=>setTimeout(resolve,50))}throw new Error("the remote's upload-pack never started")};
+  const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+  const gone=async pid=>{for(let i=0;i<100&&alive(pid);i++)await new Promise(resolve=>setTimeout(resolve,50));return !alive(pid)};
+  // How a pull ended (its error), or "still running" when it has not within ms. A pull still running is ended by close: once the
+  // upload-pack is gone, git's fetch and pull fail and end.
+  const outcome=(pulled,ms)=>Promise.race([pulled.then(()=>"pulled",error=>error),new Promise(resolve=>setTimeout(()=>resolve("still running"),ms))]);
+  return {root,work,waitingPid,alive,gone,outcome,async close(pid){if(pid&&alive(pid))try{process.kill(pid)}catch{}await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}};
+}
+
+// The tool ends at its deadline (a short one here; 120 s in use), and with it every process git started for the pull.
+test("Native pull_ff from a remote that never answers ends at its deadline, with git's whole process tree",{timeout:120_000},async()=>{
+  const fixture=await hangingPull("deadline");let pid=null;
+  try{
+    const execute=createNativeSourceControl({root:fixture.work,longestMs:4000});
+    const started=Date.now(),pulled=execute({name:"pull_ff",arguments:{}});pulled.catch(()=>{});
+    pid=await fixture.waitingPid();assert.equal(fixture.alive(pid),true,"the remote's upload-pack waits");
+    const ended=await fixture.outcome(pulled,60_000);
+    assert.match(String(ended?.message||ended),/had not ended after 4 s, so it was stopped/,`the pull ended at its deadline, after ${Date.now()-started} ms`);
+    assert.equal(await fixture.gone(pid),true,"the process git started for the pull's fetch is gone too");
+  }finally{await fixture.close(pid)}
+});
+
+// Stop and Force stop abort the call's signal (and so does the session's close when Trebell quits): git is ended at once, with every
+// process it started, instead of the turn waiting for a git that never ends.
+test("a Stop ends Native's pull_ff at once, with git's whole process tree",{timeout:120_000},async()=>{
+  const fixture=await hangingPull("stop");let pid=null;
+  try{
+    const execute=createNativeSourceControl({root:fixture.work}),stop=new AbortController();
+    const pulled=execute({name:"pull_ff",arguments:{},signal:stop.signal});pulled.catch(()=>{});
+    pid=await fixture.waitingPid();assert.equal(fixture.alive(pid),true,"the remote's upload-pack waits");
+    const stopped=Date.now();stop.abort();
+    const ended=await fixture.outcome(pulled,20_000);
+    assert.equal(ended?.name,"AbortError",`the pull ended at the Stop (it ended with ${String(ended?.message||ended)} after ${Date.now()-stopped} ms)`);
+    assert.equal(await fixture.gone(pid),true,"the process git started for the pull's fetch was ended with it");
+  }finally{await fixture.close(pid)}
 });

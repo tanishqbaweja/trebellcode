@@ -848,7 +848,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const response=await fetchImpl(url,options);const text=await response.text();
       return {ok:response.ok,status:response.status,text};
     };
-    const base=createNativeSourceControlExecutor({environments,environmentId,environment:env,platform:process.platform});
+    // The Git panel's actions that move the working tree run until git ends (noDeadline): the person can cancel them instead.
+    const base=createNativeSourceControlExecutor({environments,environmentId,environment:env,platform:process.platform,noDeadline:true});
     if(!profile||profile.type==="local")return {...base,request:localRequest};
     return {
       ...base,

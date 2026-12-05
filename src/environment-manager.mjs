@@ -136,13 +136,22 @@ function themeCatalogOwner(profile){
   return {environmentId:profile.id||local.environmentId,environmentKey:profile.id||local.environmentKey,environmentName:profile.name||local.environmentName,environmentType:profile.type||local.environmentType};
 }
 
+// What a command ended by its abort (abortSignal) fails with: the signal's reason when that is one.
+function commandAborted(abortSignal){
+  const reason=abortSignal?.reason;if(reason?.name==="AbortError")return reason;
+  const error=new Error("The command was cancelled.");error.name="AbortError";return error;
+}
+// abortSignal: its abort ends the command's process tree as its deadline does (for a remote environment, the ssh or wsl.exe that runs
+// it there) and fails the run with an AbortError.
 async function runProcess(command,args=[],{
   cwd=undefined,
   env=process.env,
   timeoutMs=15000,
   maxOutput=MAX_OUTPUT,
   spawnProcess=spawn,
+  abortSignal=null,
 }={}){
+  if(abortSignal?.aborted)throw commandAborted(abortSignal);
   return await new Promise((resolve,reject)=>{
     let settled=false;
     let stdout="";
@@ -162,17 +171,22 @@ async function runProcess(command,args=[],{
     child.stderr?.on("data",chunk=>{stderr=append(stderr,chunk)});
     const finish=(error,code=null,signal=null)=>{
       if(settled)return;
-      settled=true;clearTimeout(timer);if(terminationTimer)clearTimeout(terminationTimer);
+      settled=true;clearTimeout(timer);if(terminationTimer)clearTimeout(terminationTimer);abortSignal?.removeEventListener?.("abort",onAbort);
+      if(abortSignal?.aborted)error=commandAborted(abortSignal);
       error?reject(error):resolve({exitCode:code??1,signal,timedOut,stdout:cleanText(stdout),stderr:cleanText(stderr)});
     };
-    const timer=setTimeout(()=>{
-      if(settled)return;timedOut=true;terminateHostProcessTree(child,{force:true,processGroup});
+    const terminate=()=>{
+      if(settled||terminationTimer)return;terminateHostProcessTree(child,{force:true,processGroup});
       terminationTimer=setTimeout(()=>{
         try{child.stdout?.destroy?.()}catch{}
         try{child.stderr?.destroy?.()}catch{}
         finish(null,null,"SIGKILL");
       },2000);
       terminationTimer.unref?.();
+    };
+    const onAbort=()=>terminate();
+    const timer=setTimeout(()=>{
+      if(settled)return;timedOut=true;terminate();
     },Math.max(1000,Number(timeoutMs)||15000));
     child.once("error",error=>{
       finish(error);
@@ -180,6 +194,7 @@ async function runProcess(command,args=[],{
     child.once("close",(code,signal)=>{
       finish(null,code,signal);
     });
+    abortSignal?.addEventListener?.("abort",onAbort,{once:true});
   });
 }
 
@@ -453,13 +468,15 @@ export class EnvironmentManager {
     return this.spawnSession(id,{command:isolatedRemoteEnvironment(shellCommand(hostCommand(profile,executable),args),environmentNames,environment||{},guardedEnvironmentNames),cwd:working||null,stdio,detached,prelude});
   }
 
-  async execute(id,{command,cwd=null,timeoutMs=30000,maxOutput=MAX_OUTPUT}={}){
+  // signal: its abort ends the command (its process tree here) and fails it with an AbortError. For an SSH host that ends Trebell's ssh,
+  // after which the host may still run what it was running without a terminal, so a command there keeps the 5-minute bound.
+  async execute(id,{command,cwd=null,timeoutMs=30000,maxOutput=MAX_OUTPUT,signal=null}={}){
     const profile=this.state.environments().find(x=>x.id===id);
     if(!profile) throw new Error("Environment profile was not found");
     const text=String(command||"").trim();
     if(!text) throw new Error("command is required");
     const working=String(cwd??profile.cwd??"").trim();
-    let executable,args,options={env:this.env,timeoutMs:Math.min(300000,Math.max(1000,Number(timeoutMs)||30000)),maxOutput:Math.max(1024,Math.min(16*1024*1024,Number(maxOutput)||MAX_OUTPUT)),spawnProcess:this.spawnProcess};
+    let executable,args,options={env:this.env,timeoutMs:Math.min(300000,Math.max(1000,Number(timeoutMs)||30000)),maxOutput:Math.max(1024,Math.min(16*1024*1024,Number(maxOutput)||MAX_OUTPUT)),spawnProcess:this.spawnProcess,abortSignal:signal};
 
     if(profile.type==="local"){
       executable=this.platform==="win32"?"cmd.exe":"/bin/sh";
@@ -485,20 +502,21 @@ export class EnvironmentManager {
     return {...result,profile:{id:profile.id,name:profile.name,type:profile.type},durationMs:Date.now()-startedAt};
   }
 
-  async executeArgv(id,{command,args=[],cwd=null,timeoutMs=30000,maxOutput=MAX_OUTPUT,environmentNames=null}={}){
+  async executeArgv(id,{command,args=[],cwd=null,timeoutMs=30000,maxOutput=MAX_OUTPUT,environmentNames=null,signal=null}={}){
     const profile=this.get(id);
     if(!profile)throw new Error("Environment profile was not found");
     if(profile.type==="local"){
       const startedAt=Date.now();
-      const result=await runProcess(String(command||""),Array.isArray(args)?args:[],{cwd:String(cwd??profile.cwd??"").trim()||undefined,env:this.env,timeoutMs:Math.min(300000,Math.max(1000,Number(timeoutMs)||30000)),maxOutput:Math.max(1024,Math.min(16*1024*1024,Number(maxOutput)||MAX_OUTPUT)),spawnProcess:this.spawnProcess});
+      const result=await runProcess(String(command||""),Array.isArray(args)?args:[],{cwd:String(cwd??profile.cwd??"").trim()||undefined,env:this.env,timeoutMs:Math.min(300000,Math.max(1000,Number(timeoutMs)||30000)),maxOutput:Math.max(1024,Math.min(16*1024*1024,Number(maxOutput)||MAX_OUTPUT)),spawnProcess:this.spawnProcess,abortSignal:signal});
       return {...result,profile:{id:profile.id,name:profile.name,type:profile.type},durationMs:Date.now()-startedAt};
     }
-    return this.execute(id,{command:isolatedRemoteEnvironment(shellCommand(hostCommand(profile,String(command||"")),Array.isArray(args)?args:[]),environmentNames),cwd,timeoutMs,maxOutput});
+    return this.execute(id,{command:isolatedRemoteEnvironment(shellCommand(hostCommand(profile,String(command||"")),Array.isArray(args)?args:[]),environmentNames),cwd,timeoutMs,maxOutput,signal});
   }
 
-  async executeArgvInput(id,{command,args=[],input="",cwd=null,timeoutMs=30000,maxOutput=MAX_OUTPUT,environmentNames=null,environment=null}={}){
+  async executeArgvInput(id,{command,args=[],input="",cwd=null,timeoutMs=30000,maxOutput=MAX_OUTPUT,environmentNames=null,environment=null,signal=null}={}){
     const profile=this.get(id);
     if(!profile)throw new Error("Environment profile was not found");
+    if(signal?.aborted)throw commandAborted(signal);
     const processGroup=process.platform!=="win32";
     const child=this.spawnArgv(id,{command:String(command||""),args:Array.isArray(args)?args:[],cwd,stdio:["pipe","pipe","pipe"],environmentNames,environment,detached:processGroup});
     const limit=Math.max(1024,Math.min(16*1024*1024,Number(maxOutput)||MAX_OUTPUT));
@@ -511,22 +529,27 @@ export class EnvironmentManager {
       let stdout="",stderr="",settled=false,timedOut=false,terminationTimer=null;
       child.stdout?.on("data",chunk=>{stdout=append(stdout,chunk)});
       child.stderr?.on("data",chunk=>{stderr=append(stderr,chunk)});
-      const finish=(error,code=null,signal=null)=>{
-        if(settled)return;settled=true;clearTimeout(timer);if(terminationTimer)clearTimeout(terminationTimer);
-        if(error)reject(error);
-        else resolveInput({exitCode:code??1,signal,stdout,stderr,timedOut,profile:{id:profile.id,name:profile.name,type:profile.type}});
+      const finish=(error,code=null,exitSignal=null)=>{
+        if(settled)return;settled=true;clearTimeout(timer);if(terminationTimer)clearTimeout(terminationTimer);signal?.removeEventListener?.("abort",terminate);
+        if(signal?.aborted)reject(commandAborted(signal));
+        else if(error)reject(error);
+        else resolveInput({exitCode:code??1,signal:exitSignal,stdout,stderr,timedOut,profile:{id:profile.id,name:profile.name,type:profile.type}});
       };
-      const timer=setTimeout(()=>{
-        if(settled)return;timedOut=true;terminateHostProcessTree(child,{force:true,processGroup});
+      function terminate(){
+        if(settled||terminationTimer)return;terminateHostProcessTree(child,{force:true,processGroup});
         terminationTimer=setTimeout(()=>{
           try{child.stdout?.destroy?.()}catch{}
           try{child.stderr?.destroy?.()}catch{}
           finish(null,null,"SIGKILL");
         },2000);
         terminationTimer.unref?.();
+      }
+      const timer=setTimeout(()=>{
+        if(settled)return;timedOut=true;terminate();
       },Math.min(300000,Math.max(1000,Number(timeoutMs)||30000)));
       child.once("error",error=>finish(error));
-      child.once("close",(code,signal)=>finish(null,code,signal));
+      child.once("close",(code,exitSignal)=>finish(null,code,exitSignal));
+      signal?.addEventListener?.("abort",terminate,{once:true});
       child.stdin?.end(Buffer.from(String(input??""),"utf8"));
     });
   }

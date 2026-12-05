@@ -1,15 +1,13 @@
-import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
+import { spawn } from "node:child_process";
 import spawnThroughCmd from "cross-spawn";
 import { azureCliLaunch, withLineBreaksInFiles } from "./azure-cli-launch.mjs";
 import { buildRuntimeEnvironment, runtimeEnvironmentKeys } from "./runtime-environment.mjs";
-import { gitEnvironment } from "./git-service.mjs";
+import { endProcessTree, gitCancelled, gitEnvironment, runProcessTree } from "./git-service.mjs";
 import { sourceControlGitAction, sourceControlGitInfo, withSourceControlExecutor } from "./source-control-service.mjs";
 import { boundDiagnosticValue } from "./diagnostic-bounds.mjs";
 import { redactSecretValue } from "./secret-redactor.mjs";
 import { ScopedSecretBroker } from "./secret-broker.mjs";
 
-const execFileAsync=promisify(execFile);
 const SOURCE_CONTROL_GIT_ENV_KEYS=Object.freeze([
   "EMAIL","GIT_AUTHOR_NAME","GIT_AUTHOR_EMAIL","GIT_COMMITTER_NAME","GIT_COMMITTER_EMAIL",
   "GIT_CONFIG_GLOBAL","GIT_CONFIG_SYSTEM","GIT_CONFIG_NOSYSTEM","GIT_SSH","GIT_SSH_COMMAND","GIT_SSH_VARIANT","GIT_ASKPASS",
@@ -22,10 +20,17 @@ const SOURCE_CONTROL_PROVIDER_ENV_KEYS=Object.freeze({
   az:Object.freeze(["AZURE_DEVOPS_EXT_PAT","AZURE_CONFIG_DIR"]),
 });
 
-// A command's deadline, 1 s to 120 s; 0 asks for none (git-service NO_DEADLINE: a checkout git is not to be stopped half way). A
-// remote environment stops a command after 5 minutes at most (environment-manager), so a command with none here has that one there.
-const REMOTE_LONGEST_MS=300_000;
-function boundedTimeout(value){const number=Math.trunc(Number(value));return number===0?0:Number.isFinite(number)?Math.max(1000,Math.min(120000,number)):120000}
+// A command's deadline, 1 s to the longest, 120 s. 0 asks for none (git-service NO_DEADLINE: a checkout git is not to be stopped half
+// way), which only an executor made with noDeadline gives, the Git panel's (gui-server), whose actions the person can cancel: anywhere
+// else, Native's tools among them, such a command keeps the longest deadline, as it had before, so a git that never ends (a remote
+// that never answers a pull) ends there. A remote environment stops a command after 5 minutes at most (environment-manager), so a
+// command with no deadline here has that one there.
+const LONGEST_MS=120_000,REMOTE_LONGEST_MS=300_000;
+function boundedTimeout(value,{noDeadline=false,longest=LONGEST_MS}={}){
+  const number=Math.trunc(Number(value));
+  if(number===0)return noDeadline?0:longest;
+  return Number.isFinite(number)?Math.max(1000,Math.min(longest,number)):longest;
+}
 function boundedOutput(value){const number=Math.trunc(Number(value));return Number.isFinite(number)?Math.max(64*1024,Math.min(8*1024*1024,number)):8*1024*1024}
 function executableName(command){
   const base=String(command||"").trim().replace(/\\/g,"/").split("/").at(-1)?.toLowerCase()||"";
@@ -55,65 +60,88 @@ export function sourceControlLaunch(command,args,{environment,platform,environme
   return {command:launch.command,args:[...launch.args,...args],env:{...env,...launch.env},throughShell:launch.throughShell};
 }
 
-async function runLocalStdin(command,args,input,{cwd,environment,platform,environmentNames=null,timeout,maxBuffer}={}){
+async function runLocalStdin(command,args,input,{cwd,environment,platform,environmentNames=null,timeout,maxBuffer,signal=null}={}){
   const launch=sourceControlLaunch(command,args,{environment,platform,environmentNames});
-  if(launch.throughShell)return withLineBreaksInFiles(launch.args,given=>spawnLocal({...launch,args:given},input,{cwd,timeout,maxBuffer,spawnFn:spawnThroughCmd}));
-  return spawnLocal(launch,input,{cwd,timeout,maxBuffer});
+  if(launch.throughShell)return withLineBreaksInFiles(launch.args,given=>spawnLocal({...launch,args:given},input,{cwd,timeout,maxBuffer,signal,spawnFn:spawnThroughCmd}));
+  return spawnLocal(launch,input,{cwd,timeout,maxBuffer,signal});
 }
-async function spawnLocal({command,args,env},input,{cwd,timeout,maxBuffer,spawnFn=spawn}){
-  return await new Promise(resolve=>{
-    let stdout="",stderr="",settled=false,timedOut=false,child;
-    try{child=spawnFn(command,args,{cwd,env,windowsHide:true,stdio:["pipe","pipe","pipe"]})}
+// A command given input on its standard input, its output kept up to maxBuffer. Its deadline and an abort of signal (Native's Stop)
+// end its whole process tree (git-service endProcessTree), and an abort fails with an AbortError once the tree is ended.
+async function spawnLocal({command,args,env},input,{cwd,timeout,maxBuffer,signal=null,spawnFn=spawn}){
+  if(signal?.aborted)throw gitCancelled(signal);
+  return await new Promise((resolve,reject)=>{
+    let stdout="",stderr="",settled=false,timedOut=false,killing=null,child;
+    try{child=spawnFn(command,args,{cwd,env,windowsHide:true,stdio:["pipe","pipe","pipe"],detached:process.platform!=="win32"})}
     catch(error){resolve({ok:false,code:1,stdout:"",stderr:String(error?.message||error),timedOut:false});return}
-    const append=(current,chunk)=>{const next=current+String(chunk);return Buffer.byteLength(next,"utf8")>maxBuffer?Buffer.from(next).subarray(0,maxBuffer).toString("utf8"):next};
+    const append=(current,chunk)=>{const next=current+chunk;return Buffer.byteLength(next,"utf8")>maxBuffer?Buffer.from(next).subarray(0,maxBuffer).toString("utf8"):next};
+    child.stdout?.setEncoding("utf8");child.stderr?.setEncoding("utf8");
     child.stdout?.on("data",chunk=>{stdout=append(stdout,chunk)});child.stderr?.on("data",chunk=>{stderr=append(stderr,chunk)});
-    const timer=timeout>0?setTimeout(()=>{timedOut=true;try{child.kill("SIGKILL")}catch{}},timeout):null;
-    const finish=(code,error=null)=>{if(settled)return;settled=true;clearTimeout(timer);resolve({ok:!error&&!timedOut&&Number(code)===0,code:Number.isFinite(Number(code))?Number(code):1,stdout,stderr:error?String(error?.message||error):stderr,timedOut})};
-    child.once("error",error=>finish(1,error));child.once("close",code=>finish(code));child.stdin?.end(String(input??""));
+    const end=()=>{killing??=endProcessTree(child)};
+    const onAbort=()=>end();
+    const timer=timeout>0?setTimeout(()=>{timedOut=true;end()},timeout):null;
+    const finish=async(code,error=null)=>{
+      if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener?.("abort",onAbort);if(killing)await killing;
+      if(signal?.aborted){reject(gitCancelled(signal));return}
+      resolve({ok:!error&&!timedOut&&Number(code)===0,code:Number.isFinite(Number(code))?Number(code):1,stdout,stderr:error?String(error?.message||error):stderr,timedOut});
+    };
+    child.once("error",error=>finish(1,error));child.once("close",code=>finish(code));child.stdin?.on("error",()=>{});child.stdin?.end(String(input??""));
+    signal?.addEventListener?.("abort",onAbort,{once:true});
   });
 }
+// A command's result as the executor gives it, from runProcessTree's: its deadline says so in words of its own, where execFile said
+// only that the command failed.
+async function runLocal(launch,{cwd,timeout,maxBuffer,signal}){
+  try{
+    const result=await runProcessTree(launch.command,launch.args,{cwd,env:launch.env,timeout,maxBuffer,signal});
+    return {ok:true,code:0,stdout:String(result.stdout||""),stderr:String(result.stderr||"")};
+  }catch(error){
+    if(error?.name==="AbortError")throw error;
+    const stopped=error?.killed?`${launch.command} had not ended after ${Math.round(timeout/1000)} s, so it was stopped.`:"";
+    return {ok:false,code:Number.isFinite(Number(error?.code))&&error?.code!=null?Number(error.code):1,stdout:String(error?.stdout||""),stderr:[String(error?.stderr||"").trim(),stopped].filter(Boolean).join("\n")||String(error?.message||"")};
+  }
+}
 
-export function createNativeSourceControlExecutor({environments=null,environmentId=null,environment=process.env,platform=process.platform,environmentNames=null}={}){
+// noDeadline: the executor runs a command asked for no deadline until it ends (boundedTimeout); only the Git panel's does (gui-server).
+// longestMs: the longest deadline, 120 s (tests ask for less). A command's signal (a cancel in the Git panel, Native's Stop or Force
+// stop) ends it at once: here its whole process tree, in a remote environment the command the environment runs for it.
+export function createNativeSourceControlExecutor({environments=null,environmentId=null,environment=process.env,platform=process.platform,environmentNames=null,noDeadline=false,longestMs=LONGEST_MS}={}){
   const profile=environmentId&&environments?environments.get(environmentId):null,explicitNames=Array.isArray(environmentNames)&&environmentNames.length?[...environmentNames]:null,secretBroker=new ScopedSecretBroker({environment,environments,environmentId,platform});
-  const safeNames=command=>explicitNames||sourceControlEnvironmentKeys(command);
+  const safeNames=command=>explicitNames||sourceControlEnvironmentKeys(command),deadline=value=>boundedTimeout(value,{noDeadline,longest:longestMs});
   return {
     secretValues:scope=>secretBroker.values(scope),
     // A local executor's repositories are on this machine, so their Git info is read from their files (source-control-service),
     // with the environment this executor's own commands get.
     local:!(profile&&profile.type!=="local"),
     environmentFor:command=>sourceControlEnvironment(environment,{platform,command,environmentNames:explicitNames}),
-    async run(command,args,{cwd,timeout=120000,maxBuffer=8*1024*1024}={}){
-      const executable=String(command||"").trim(),argv=Array.isArray(args)?args.map(String):[],limit=boundedOutput(maxBuffer),timeoutMs=boundedTimeout(timeout);
+    async run(command,args,{cwd,timeout=120000,maxBuffer=8*1024*1024,signal=null}={}){
+      const executable=String(command||"").trim(),argv=Array.isArray(args)?args.map(String):[],limit=boundedOutput(maxBuffer),timeoutMs=deadline(timeout);
       if(profile&&profile.type!=="local"){
-        const result=await environments.executeArgv(profile.id,{...remoteArgv(executable,argv),cwd,timeoutMs:timeoutMs||REMOTE_LONGEST_MS,maxOutput:limit,environmentNames:safeNames(executable)});
+        const result=await environments.executeArgv(profile.id,{...remoteArgv(executable,argv),cwd,timeoutMs:timeoutMs||REMOTE_LONGEST_MS,maxOutput:limit,environmentNames:safeNames(executable),...(signal?{signal}:{})});
         return {ok:Number(result.exitCode??1)===0,code:Number(result.exitCode??1),stdout:String(result.stdout||""),stderr:String(result.stderr||"")};
       }
       const launch=sourceControlLaunch(executable,argv,{environment,platform,environmentNames:explicitNames});
       if(launch.throughShell){
-        const result=await withLineBreaksInFiles(launch.args,given=>spawnLocal({...launch,args:given},"",{cwd,timeout:timeoutMs,maxBuffer:limit,spawnFn:spawnThroughCmd}));
+        const result=await withLineBreaksInFiles(launch.args,given=>spawnLocal({...launch,args:given},"",{cwd,timeout:timeoutMs,maxBuffer:limit,signal,spawnFn:spawnThroughCmd}));
         return {ok:result.ok,code:result.code,stdout:result.stdout,stderr:result.stderr};
       }
-      try{
-        const result=await execFileAsync(launch.command,launch.args,{cwd,env:launch.env,windowsHide:true,timeout:timeoutMs,maxBuffer:limit,encoding:"utf8"});
-        return {ok:true,code:0,stdout:String(result.stdout||""),stderr:String(result.stderr||"")};
-      }catch(error){
-        return {ok:false,code:Number.isFinite(Number(error?.code))?Number(error.code):1,stdout:String(error?.stdout||""),stderr:String(error?.stderr||error?.message||"")};
-      }
+      return runLocal(launch,{cwd,timeout:timeoutMs,maxBuffer:limit,signal});
     },
-    async runStdin(command,args,input,{cwd,timeout=120000,maxBuffer=8*1024*1024}={}){
-      const executable=String(command||"").trim(),argv=Array.isArray(args)?args.map(String):[],limit=boundedOutput(maxBuffer),timeoutMs=boundedTimeout(timeout);
+    async runStdin(command,args,input,{cwd,timeout=120000,maxBuffer=8*1024*1024,signal=null}={}){
+      const executable=String(command||"").trim(),argv=Array.isArray(args)?args.map(String):[],limit=boundedOutput(maxBuffer),timeoutMs=deadline(timeout);
       if(profile&&profile.type!=="local"){
-        const result=await environments.executeArgvInput(profile.id,{...remoteArgv(executable,argv),input:String(input??""),cwd,timeoutMs:timeoutMs||REMOTE_LONGEST_MS,maxOutput:limit,environmentNames:safeNames(executable)});
+        const result=await environments.executeArgvInput(profile.id,{...remoteArgv(executable,argv),input:String(input??""),cwd,timeoutMs:timeoutMs||REMOTE_LONGEST_MS,maxOutput:limit,environmentNames:safeNames(executable),...(signal?{signal}:{})});
         return {ok:Number(result.exitCode??1)===0&&!result.timedOut,code:Number(result.exitCode??1),stdout:String(result.stdout||""),stderr:String(result.stderr||""),timedOut:Boolean(result.timedOut)};
       }
-      return runLocalStdin(executable,argv,input,{cwd,environment,platform,environmentNames:explicitNames,timeout:timeoutMs,maxBuffer:limit});
+      return runLocalStdin(executable,argv,input,{cwd,environment,platform,environmentNames:explicitNames,timeout:timeoutMs,maxBuffer:limit,signal});
     },
   };
 }
 
-export function createNativeSourceControl({root,environments=null,environmentId=null,environment=process.env,platform=process.platform,environmentNames=null}={}){
+// Native's tools run with its executor's deadlines (none goes past 120 s) and end at once at the call's signal, which Stop and Force
+// stop abort (and the session's close, when Trebell quits): git's whole tree goes, so nothing waits on a git that never ends.
+export function createNativeSourceControl({root,environments=null,environmentId=null,environment=process.env,platform=process.platform,environmentNames=null,longestMs=LONGEST_MS}={}){
   if(!root)throw new Error("Native source control requires an active workspace root");
-  const executor=createNativeSourceControlExecutor({environments,environmentId,environment,platform,environmentNames});
+  const executor=createNativeSourceControlExecutor({environments,environmentId,environment,platform,environmentNames,longestMs});
   return async function execute(call={}){
     const name=String(call.name||""),args=call.arguments&&typeof call.arguments==="object"?call.arguments:{};
     const result=await withSourceControlExecutor(executor,async()=>{
@@ -126,7 +154,7 @@ export function createNativeSourceControl({root,environments=null,environmentId=
       if(name==="pull_ff")return sourceControlGitAction(root,{action:"pull"});
       if(name==="push")return sourceControlGitAction(root,{action:"push",setUpstream:Boolean(args.set_upstream)});
       throw new Error(`Unknown Native source-control tool: ${name}`);
-    });
+    },{signal:call.signal||null});
     return boundDiagnosticValue(redactSecretValue(result,{environment,maxDepth:12,maxArray:500,maxFields:1200}),{maxChars:256*1024,maxFields:1200,maxDepth:12});
   };
 }

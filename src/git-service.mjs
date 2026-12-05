@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { basename, delimiter, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
@@ -59,11 +59,77 @@ export function gitEnvironment(env=process.env){
 // download, can take minutes) left a working tree holding files of both commits. Every other command keeps the 120 s deadline
 // (timeout 0 is none).
 export const NO_DEADLINE=Object.freeze({timeout:0});
-async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false}={}){
+// What an action fails with once its cancel has ended its git (signal's reason when that is one).
+export function gitCancelled(signal){
+  const reason=signal?.reason;if(reason?.name==="AbortError")return reason;
+  const error=new Error("The Git action was cancelled.");error.name="AbortError";return error;
+}
+// Ends a process with every process it started. git starts processes of its own (a pull its fetch, a fetch its transport and what that
+// starts: sh, ssh, a credential helper), and those outlived a git stopped alone, still waiting on the remote. On Windows taskkill ends
+// the tree while its first process is there to find the others by (/t /f); elsewhere the process runs in a process group of its own
+// (spawned detached), which is ended whole. Settles once taskkill has ended, 5 s at most.
+export function endProcessTree(child,{platform=process.platform}={}){
+  const pid=Number(child?.pid),alone=()=>{try{child?.kill?.("SIGKILL")}catch{}};
+  if(!Number.isInteger(pid)||pid<=0){alone();return Promise.resolve()}
+  if(platform!=="win32"){try{process.kill(-pid,"SIGKILL")}catch{alone()}return Promise.resolve()}
+  return new Promise(resolve=>{
+    const done=()=>{clearTimeout(timer);alone();resolve()},timer=setTimeout(done,5000);timer.unref?.();
+    try{const killer=spawn("taskkill",["/pid",String(pid),"/t","/f"],{windowsHide:true,stdio:"ignore"});killer.once("error",done);killer.once("close",done)}catch{done()}
+  });
+}
+// A command run as execFile runs it (its output as text; an error carrying its output and exit code when it fails, or when its output
+// outgrows maxBuffer), as a process tree of its own: its deadline (timeout, 0 for none), an output past maxBuffer and an abort of signal
+// end the whole tree (endProcessTree), and an abort fails with gitCancelled's AbortError once the tree is ended.
+export function runProcessTree(command,args,{cwd,env=process.env,timeout=0,maxBuffer=8*1024*1024,signal=null}={}){
+  return new Promise((resolve,reject)=>{
+    if(signal?.aborted){reject(gitCancelled(signal));return}
+    let child;
+    try{child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["ignore","pipe","pipe"],detached:process.platform!=="win32"})}
+    catch(error){reject(Object.assign(error,{stdout:"",stderr:""}));return}
+    const out={stdout:"",stderr:""},line=[command,...args].join(" ");
+    let ended=null,killing=null,settled=false,closeTimer=null;
+    const finish=(error,value)=>{
+      if(settled)return;settled=true;clearTimeout(timer);clearTimeout(closeTimer);signal?.removeEventListener?.("abort",onAbort);
+      error?reject(Object.assign(error,{stdout:out.stdout,stderr:out.stderr})):resolve(value);
+    };
+    const failure=(message,fields)=>Object.assign(new Error(message),fields);
+    // The tree is ended, then the run settles when its output closes, or 5 s after the tree was ended when something still holds it.
+    const end=why=>{
+      if(ended||settled)return;ended=why;
+      killing=endProcessTree(child).then(()=>{if(settled)return;closeTimer=setTimeout(()=>{child.stdout?.destroy?.();child.stderr?.destroy?.();closed(null,"SIGKILL")},5000);closeTimer.unref?.()});
+    };
+    const closed=async(code,killedBy)=>{
+      if(killing)await killing;
+      if(ended==="abort")return finish(gitCancelled(signal));
+      if(ended==="timeout")return finish(failure(`Command failed: ${line}\n${out.stderr}`,{killed:true,code:null,signal:killedBy||"SIGKILL"}));
+      if(ended)return finish(failure(`${ended} maxBuffer length exceeded`,{code:"ERR_CHILD_PROCESS_STDIO_MAXBUFFER"}));
+      if(code===0)return finish(null,{stdout:out.stdout,stderr:out.stderr});
+      finish(failure(`Command failed: ${line}\n${out.stderr}`,{code:code??null,killed:false,signal:killedBy||null}));
+    };
+    for(const name of ["stdout","stderr"]){
+      child[name].setEncoding("utf8");
+      child[name].on("data",chunk=>{
+        if(ended)return;const next=out[name]+chunk;
+        if(Buffer.byteLength(next,"utf8")<=maxBuffer){out[name]=next;return}
+        out[name]=Buffer.from(next,"utf8").subarray(0,maxBuffer).toString("utf8");end(name);
+      });
+    }
+    const timer=timeout>0?setTimeout(()=>end("timeout"),timeout):null;
+    const onAbort=()=>end("abort");
+    child.once("error",error=>finish(error));
+    child.once("close",closed);
+    signal?.addEventListener?.("abort",onAbort,{once:true});
+  });
+}
+// git is run by execFile, or, for an action a person can cancel (signal), as a process tree of its own that the cancel ends whole
+// (runProcessTree). A cancelled run fails with its AbortError even where failures are allowed: the action stops there.
+async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false,signal=null}={}){
+  const options={cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer};
   try{
-    const result=await execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer});
+    const result=signal?await runProcessTree(command,args,{...options,signal}):await execFileAsync(command,args,options);
     return {ok:true,stdout:result.stdout||"",stderr:result.stderr||""};
   }catch(error){
+    if(error?.name==="AbortError")throw error;
     if(!allowFailure) throw new Error(gitReason(error.stderr||error.stdout||error.message||String(error)));
     return {ok:false,stdout:error.stdout||"",stderr:error.stderr||error.message||"",code:error.code??1};
   }

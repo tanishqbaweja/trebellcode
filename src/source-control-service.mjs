@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
-import { branchRemote, conflictMarkersReason, filesWithConflictMarkers, gitEnvironment, gitInfo as localGitInfo, gitReason, NO_DEADLINE, pushArguments, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { branchRemote, conflictMarkersReason, filesWithConflictMarkers, gitCancelled, gitEnvironment, gitInfo as localGitInfo, gitReason, NO_DEADLINE, pushArguments, removeWorktreeKeepingLinks, runProcessTree, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 
 const execFileAsync=promisify(execFile);
 const executionContext=new AsyncLocalStorage();
@@ -21,9 +21,12 @@ const CAPABILITIES={
 };
 
 function currentExecutor(){return executionContext.getStore()?.executor||null}
-export async function withSourceControlExecutor(executor,callback){
-  if(!executor)return callback();
-  return executionContext.run({executor},callback);
+// signal: every command the callback runs ends at once when it aborts (a cancel in the Git panel, Native's Stop), and fails with an
+// AbortError, so the action stops there.
+function currentSignal(){return executionContext.getStore()?.signal||null}
+export async function withSourceControlExecutor(executor,callback,{signal=null}={}){
+  if(!executor&&!signal)return callback();
+  return executionContext.run({executor,signal},callback);
 }
 
 // A command that fails says why as git would to the Git panel: git's reason without the hints it adds for a terminal (gitReason),
@@ -39,26 +42,30 @@ function refusal(result,fallback){
 // English.
 export const sourceControlCommandEnvironment=command=>command==="git"?gitEnvironment(process.env):withoutInheritedRepository(process.env);
 async function run(command,args,{cwd,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false}={}){
-  const executor=currentExecutor();
+  const executor=currentExecutor(),signal=currentSignal();
+  if(signal?.aborted)throw gitCancelled(signal);
   if(executor?.run){
-    const result=await executor.run(command,args,{cwd,timeout,maxBuffer});
+    const result=await executor.run(command,args,{cwd,timeout,maxBuffer,...(signal?{signal}:{})});
     const normalized={ok:result?.ok!==false&&Number(result?.code??result?.exitCode??0)===0,stdout:result?.stdout||"",stderr:result?.stderr||"",code:Number(result?.code??result?.exitCode??0)};
     if(normalized.ok||allowFailure)return normalized;
     throw new Error(refusal(normalized,`${command} failed`));
   }
   try{
-    const result=await execFileAsync(command,args,{cwd,env:sourceControlCommandEnvironment(command),windowsHide:true,timeout,maxBuffer});
+    const options={cwd,env:sourceControlCommandEnvironment(command),windowsHide:true,timeout,maxBuffer};
+    const result=signal?await runProcessTree(command,args,{...options,signal}):await execFileAsync(command,args,options);
     return {ok:true,stdout:result.stdout||"",stderr:result.stderr||""};
   }catch(error){
+    if(error?.name==="AbortError")throw error;
     if(!allowFailure) throw new Error(refusal(error,error.message||String(error)));
     return {ok:false,stdout:error.stdout||"",stderr:error.stderr||error.message||"",code:error.code??1};
   }
 }
 
 async function runStdin(command,args,input,{cwd,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false}={}){
-  const executor=currentExecutor();
+  const executor=currentExecutor(),signal=currentSignal();
+  if(signal?.aborted)throw gitCancelled(signal);
   if(executor?.runStdin){
-    const result=await executor.runStdin(command,args,input,{cwd,timeout,maxBuffer});
+    const result=await executor.runStdin(command,args,input,{cwd,timeout,maxBuffer,...(signal?{signal}:{})});
     const normalized={ok:result?.ok!==false&&Number(result?.code??result?.exitCode??0)===0,stdout:result?.stdout||"",stderr:result?.stderr||"",code:Number(result?.code??result?.exitCode??0)};
     if(normalized.ok||allowFailure)return normalized;
     throw new Error(refusal(normalized,`${command} failed`));
