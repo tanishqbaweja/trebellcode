@@ -268,8 +268,9 @@ function deadlines(){
 }
 
 // git writes a checkout's files one by one, and one stopped half way (a large repository's, or one with Git LFS files to download, can
-// take minutes) left files of both commits: a switch, a branch made at another commit, a pull and a worktree add run until git ends.
-// Other commands, an automatic pull's fetch among them, keep the 120 s deadline (git-service run's default).
+// take minutes) left files of both commits: a switch, a branch made at another commit, a pull, an automatic pull's fast-forward and a
+// worktree add run until git ends. Other commands, an automatic pull's fetch among them, keep the 120 s deadline (git-service run's
+// default); the fast-forward after that fetch is the upstream's merge, which needs no network.
 test("the Git panel's switch, branch at another commit, pull, automatic pull and worktree add run until git ends",UNDER_LOAD,async()=>{
   const f=await sharedRepository("no-deadline");
   try{
@@ -281,8 +282,8 @@ test("the Git panel's switch, branch at another commit, pull, automatic pull and
     await f.peerCommit("three\n");
     const pulled=await safeAutoPull(f.work,{gitFn});assert.equal(pulled.changed,true);assert.equal(await readFile(join(f.work,"value.txt"),"utf8"),"three\n");
     await createWorktree(f.work,{branch:"tree",path:join(f.root,"tree"),submodules:"none",gitFn});
-    assert.deepEqual(seen.filter(([command])=>["switch -c","switch main","pull --ff-only","worktree add","fetch origin"].includes(command)),[
-      ["switch -c",0],["switch main",0],["pull --ff-only",0],["fetch origin",120000],["pull --ff-only",0],["worktree add",0],
+    assert.deepEqual(seen.filter(([command])=>["switch -c","switch main","pull --ff-only","merge --ff-only","worktree add","fetch origin"].includes(command)),[
+      ["switch -c",0],["switch main",0],["pull --ff-only",0],["fetch origin",120000],["merge --ff-only",0],["worktree add",0],
     ]);
   }finally{await rm(f.root,RETRY)}
 });
@@ -384,6 +385,23 @@ test("a cancelled worktree add ends git's whole process tree, its waiting checko
     await git(f.work,["config","--unset","filter.hold.smudge"]);
     assert.equal(await outcome(createWorktree(f.work,{branch:"next",path:join(f.root,"next"),submodules:"none"}),60_000),"done","the repository's next worktree add is made");
   }finally{filter.end(pid);await rm(f.root,RETRY)}
+});
+
+// An automatic pull fetches with its deadline, then fast-forwards to what it fetched from the repository alone: a network that stalls
+// after the fetch (here the remote answers the fetch, then never again) cannot hold the step that runs until git ends, as a second
+// fetch, git pull's, did.
+test("an automatic pull's fast-forward needs no network, so a remote that stops answering after the fetch cannot hold it",UNDER_LOAD,async()=>{
+  const f=await sharedRepository("autopull-stalled"),slashes=path=>path.replace(/\\/g,"/"),stalled=join(f.root,"stalled"),waiter=join(f.root,"upload.cjs"),pidFile=join(f.root,"upload.pid");
+  try{
+    // The remote's upload-pack answers until the stall begins; then it writes its process id and waits for ever.
+    await writeFile(waiter,"const fs=require('fs'),[stall,pidFile,repository]=process.argv.slice(2);if(fs.existsSync(stall)){fs.writeFileSync(pidFile,String(process.pid));setInterval(()=>{},60000)}else process.exitCode=require('child_process').spawnSync('git',['upload-pack',repository],{stdio:'inherit'}).status??1;");
+    await git(f.work,["config","remote.origin.uploadpack",`"${slashes(process.execPath)}" "${slashes(waiter)}" "${slashes(stalled)}" "${slashes(pidFile)}"`]);
+    await git(f.work,["remote","set-head","origin","main"]);await f.peerCommit("two\n");
+    const gitFn=async(cwd,args,options)=>{const result=await git(cwd,args,options);if(args[0]==="fetch")await writeFile(stalled,"");return result};
+    const pulled=await outcome(safeAutoPull(f.work,{gitFn}).then(result=>{if(!result.changed)throw new Error("nothing pulled: "+JSON.stringify(result.reason));}),60_000);
+    assert.equal(pulled,"done",`the automatic pull ended (it ended with ${String(pulled?.message||pulled)})`);
+    assert.equal(await readFile(join(f.work,"value.txt"),"utf8"),"two\n");
+  }finally{const pid=Number(await readFile(pidFile,"utf8").catch(()=>""));if(pid)try{process.kill(pid)}catch{}await rm(f.root,RETRY)}
 });
 
 // A cold gitInfo reads the repository part from the git dir's files. Each test below builds a repository the way a person or a tool

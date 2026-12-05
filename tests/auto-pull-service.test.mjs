@@ -33,3 +33,29 @@ test("auto-pull sweep runs only enabled projects and distinguishes skips from fa
   assert.equal(logs.some(line=>line.includes("network down")),true);
   assert.equal(logs.some(line=>line.includes("not_default_branch")),false);
 });
+
+// A project's pull can be held (a fast-forward whose checkout waits on a filter, as Git LFS's download does on a stalled network): the
+// sweep waits for it only so long, goes on to the next project, and does not pull it again while it still runs, so one project never
+// holds the sweep, nor every sweep after it. Once it ends it is pulled again.
+test("a project's pull that does not end holds neither the sweep nor the next sweeps, and is not pulled again while it runs",async()=>{
+  const projects=[{id:"held",path:"/held",environmentId:null},{id:"next",path:"/next",environmentId:null}];
+  const state={projects:()=>projects,projectSettings:()=>({effective:{autoPull:true}})};
+  const calls=[],logs=[],running=new Map();let release=null;
+  const pullProject=async project=>{
+    calls.push(project.path);
+    if(project.path==="/held"&&!release)return new Promise(resolve=>{release=()=>resolve({ok:true,changed:true,defaultBranch:"main"})});
+    return {ok:true,changed:false,defaultBranch:"main"};
+  };
+  const sweep=()=>sweepAutoPullProjects({state,pullProject,log:message=>logs.push(message),running,waitMs:50});
+  const first=await sweep();
+  assert.deepEqual(calls,["/held","/next"],"the next project is pulled while the first one's pull is held");
+  assert.deepEqual(first.results.map(result=>[result.path,result.reason||"done"]),[["/held","still_running"],["/next","done"]]);
+  assert.ok(logs.some(line=>line.startsWith("Still pulling /held after ")),logs.join("\n"));
+  const second=await sweep();
+  assert.deepEqual(calls,["/held","/next","/next"],"a project whose pull still runs is not pulled again");
+  assert.equal(second.results.find(result=>result.path==="/held").reason,"still_running");
+  release();await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(logs.includes("Updated /held from main"),"the held pull's end is logged");
+  await sweep();
+  assert.deepEqual(calls,["/held","/next","/next","/held","/next"],"once it ended it is pulled again");
+});

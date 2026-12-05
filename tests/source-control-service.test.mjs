@@ -629,7 +629,7 @@ test("remote auto-pull fetches, verifies default branch and fast-forwards inside
       if(args[0]==="config")return {ok:true,code:0,stdout:"origin\n",stderr:""};
       if(args[0]==="symbolic-ref")return {ok:true,code:0,stdout:"refs/remotes/origin/main\n",stderr:""};
       if(args[0]==="rev-list")return {ok:true,code:0,stdout:"2\t0\n",stderr:""};
-      if(args[0]==="pull")return {ok:true,code:0,stdout:"Updating abc..def\n",stderr:""};
+      if(args[0]==="merge")return {ok:true,code:0,stdout:"Updating abc..def\n",stderr:""};
       return {ok:false,code:1,stdout:"",stderr:"unexpected git "+args.join(" ")};
     },
   };
@@ -637,7 +637,10 @@ test("remote auto-pull fetches, verifies default branch and fast-forwards inside
   assert.equal(result.ok,true);assert.equal(result.changed,true);assert.equal(result.defaultBranch,"main");assert.equal(result.behind,2);
   assert.equal(calls.some(call=>call.args[0]==="fetch"&&call.args[1]==="origin"),true);
   assert.equal(calls.some(call=>call.args[0]==="rev-list"&&call.args.at(-1)==="origin/main...HEAD"),true);
-  assert.equal(calls.some(call=>call.args[0]==="pull"&&call.args[1]==="--ff-only"),true);
+  // The fast-forward is to the upstream just fetched, from the repository alone: no second fetch, as git pull's, which a stalled network
+  // would hold.
+  assert.equal(calls.some(call=>call.args.join(" ")==="merge --ff-only @{upstream}"),true);
+  assert.equal(calls.some(call=>call.args[0]==="pull"),false);
   assert.equal(calls.every(call=>!call.cwd||String(call.cwd).startsWith("/srv/app")),true);
 });
 
@@ -1108,9 +1111,9 @@ test("source control's switch, branch at a start point, pull, automatic pull, wo
   assert.equal((await act({action:"auto-pull"})).changed,true);
   await act({action:"worktree-create",name:"tree",path:"/srv/app-tree"});
   await withSourceControlExecutor(executor,()=>checkoutPullRequest("/srv/app",7,{provider:"github"}));
-  const watched=new Set(["git checkout -b","git switch main","git pull --ff-only","git fetch origin","git worktree add","gh pr checkout"]);
+  const watched=new Set(["git checkout -b","git switch main","git pull --ff-only","git merge --ff-only","git fetch origin","git worktree add","gh pr checkout"]);
   assert.deepEqual(seen.filter(([command])=>watched.has(command)),[
-    ["git checkout -b",0],["git switch main",0],["git pull --ff-only",0],["git fetch origin",120000],["git pull --ff-only",0],["git worktree add",0],["gh pr checkout",0],
+    ["git checkout -b",0],["git switch main",0],["git pull --ff-only",0],["git fetch origin",120000],["git merge --ff-only",0],["git worktree add",0],["gh pr checkout",0],
   ]);
 });
 

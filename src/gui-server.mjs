@@ -4097,7 +4097,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   });
   let cleanupTimer=null;
   let pullRequestSyncTimer=null,pullRequestSyncRunning=false;
-  let autoPullTimer=null,autoPullRunning=false;
+  // The automatic pulls still going from one sweep to the next (sweepAutoPullProjects' running).
+  let autoPullTimer=null,autoPullRunning=false;const autoPulls=new Map();
   const sweepPullRequestLinks=async()=>{
     if(pullRequestSyncRunning)return;pullRequestSyncRunning=true;
     try{
@@ -4120,7 +4121,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     try{
       await sweepAutoPullProjects({
         state,
-        pullProject:project=>inSourceControlEnvironment(project.environmentId||null,()=>sourceControlGitAction(project.path,{action:"auto-pull"})),
+        pullProject:project=>inSourceControlEnvironment(project.environmentId||null,()=>sourceControlGitAction(project.path,{action:"auto-pull"})),running:autoPulls,
     log:message=>appServer?.logs?.push({at:Date.now(),stream:"auto-pull",text:safeLogText(String(message)+"\n")}),
       });
     }finally{autoPullRunning=false}

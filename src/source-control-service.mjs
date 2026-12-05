@@ -363,7 +363,8 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
     const [behindRaw,aheadRaw]=counts.stdout.trim().split(/\s+/);const behind=Number(behindRaw)||0,ahead=Number(aheadRaw)||0;
     if(ahead>0)return {ok:false,reason:"local_commits",ahead,behind,defaultBranch,info:refreshed};
     if(behind===0)return {ok:true,changed:false,ahead,behind,defaultBranch,info:refreshed};
-    result=await run("git",["pull","--ff-only"],{cwd:root,allowFailure:true,...NO_DEADLINE});
+    // A fast-forward to the upstream just fetched, as git-service safeAutoPull makes it: no second fetch, which a stalled network holds.
+    result=await run("git",["merge","--ff-only","@{upstream}"],{cwd:root,allowFailure:true,...NO_DEADLINE});
     if(result&&!result.ok)throw gitFailure(result,"Git auto-pull failed");
     return {ok:true,changed:true,ahead:0,behind,defaultBranch,info:await serviceGitInfo(root),output:(result?.stdout||result?.stderr||"").trim()};
   }else if(action==="push"){

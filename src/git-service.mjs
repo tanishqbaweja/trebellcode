@@ -567,7 +567,10 @@ export async function safeAutoPull(cwd,{gitFn=git}={}){
   const [behindRaw,aheadRaw]=counts.stdout.trim().split(/\s+/);const behind=Number(behindRaw)||0,ahead=Number(aheadRaw)||0;
   if(ahead>0)return {ok:false,reason:"local_commits",ahead,behind,defaultBranch,info};
   if(behind===0)return {ok:true,changed:false,ahead,behind,defaultBranch,info};
-  await gitFn(info.root,["pull","--ff-only"],NO_DEADLINE);
+  // The fast-forward to the upstream just fetched is git's alone, here: a git pull would fetch again, with no deadline, and a stalled
+  // network would hold it, and the sweep of every project's automatic pull with it. It moves the working tree, so it runs until git
+  // ends (a sweep never waits for one project's for long: auto-pull-service).
+  await gitFn(info.root,["merge","--ff-only","@{upstream}"],NO_DEADLINE);
   return {ok:true,changed:true,ahead:0,behind,defaultBranch,info:await gitInfo(info.root,{fresh:true})};
 }
 export function worktreeSubmoduleArgs(mode="recursive"){
