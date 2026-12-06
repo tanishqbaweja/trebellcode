@@ -975,18 +975,34 @@ test("the Branch PR is the branch's own pull request, not a fork's from a branch
   await expect(right.locator(".branch-pr-badge strong")).toHaveText("Branch PR #9");
 });
 
-// A code host's client, or Git, that is installed but fails its version check (it hangs, crashes or is built for another processor)
-// reads as not working: telling the person to install what they have would send them the wrong way.
-test("a code host's client or Git that fails its version check reads as not working, not as missing",async({page,request})=>{
+// A code host's client that is installed but fails its version check (it hangs, crashes or is built for another processor) reads as not
+// working, in its own words: telling the person to install what they have would send them the wrong way.
+test("a code host's client that fails its version check reads as not working, in its own words, not as missing",async({page,request})=>{
   await asInDesktopApp(page);
   const boot=await (await request.get("/api/bootstrap")).json();
   await scriptCodeHost(page,{boot});
   await page.route(/\/api\/source-control\/diagnostics/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({selectedProvider:"github",detectedProvider:"github",
-    git:{installed:true,failed:true,authenticated:false,version:null},providers:{github:{label:"GitHub",installed:true,failed:true,authenticated:false,version:null}},capabilities:{github:{}}})}));
+    git:{installed:true,authenticated:true,version:"git version fixture"},providers:{github:{label:"GitHub",installed:true,failed:true,authenticated:false,version:null,detail:"gh: cannot execute binary file: Exec format error"}},capabilities:{github:{}}})}));
   const {repository}=await openGitPanel(page,request,"Source control failing client");
-  await expect(repository.getByText("Git: not working",{exact:true})).toBeVisible();
-  await expect(repository.getByText("GitHub · client not working",{exact:true})).toBeVisible();
+  await expect(repository.getByText("GitHub · client not working: gh: cannot execute binary file: Exec format error",{exact:true})).toBeVisible();
   await expect(repository).not.toContainText("client/credentials missing");
+});
+
+// A folder where Git itself cannot run is not one to initialize. Here the server's real git fails in its own words in a repository of a
+// format it does not read, and the panel says Git is not working there, with git's reason, instead of "Not a Git repository" with
+// Initialize Git (which would only fail the same way).
+test("a folder where Git is not working says so in git's own words, not as a folder to initialize",async({page,request})=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-git-not-working-")),git=args=>execFileAsync("git",args,{cwd:root,windowsHide:true,encoding:"utf8"});
+  try{
+    await git(["init","-b","main"]);await git(["config","core.repositoryformatversion","99"]);
+    const {right}=await openGitPanel(page,request,"Source control git not working",root);
+    const view=right.locator(".empty-state");
+    await expect(view.locator("strong")).toHaveText("Git is not working here");
+    await expect(view.locator(".sc-git-reason")).toContainText("fatal: Expected git repo version <= 1, found 99");
+    await expect(view.getByRole("button",{name:"Read again"})).toBeVisible();
+    await expect(right.getByText("Not a Git repository")).toHaveCount(0);await expect(right.getByRole("button",{name:"Initialize Git"})).toHaveCount(0);
+    await shootBothModes(page,"source-control-git-not-working");
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})}
 });
 
 // A repository whose pull never gets an answer from its remote, as a stalled network leaves git waiting: the remote's upload-pack is a

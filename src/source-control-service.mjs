@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as pathJoin, resolve as pathResolve } from "node:path";
-import { addInWorktreeTurn, branchRemote, conflictMarkersReason, filesWithConflictMarkers, gitCancelled, gitEnvironment, gitInfo as localGitInfo, gitReason, NO_DEADLINE, pushArguments, removeWorktreeKeepingLinks, runProcessTree, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { addInWorktreeTurn, branchRemote, conflictMarkersReason, filesWithConflictMarkers, gitCancelled, gitEnvironment, gitInfo as localGitInfo, gitProblemFrom, gitReason, NO_DEADLINE, pushArguments, removeWorktreeKeepingLinks, runProcessTree, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 
 const execFileAsync=promisify(execFile);
 const executionContext=new AsyncLocalStorage();
@@ -91,7 +91,9 @@ async function serviceGitInfo(cwd){
   if(executor.local)return localGitInfo(cwd,{gitFn:(dir,args,{allowFailure=false}={})=>run("git",args,{cwd:dir,allowFailure}),env:executor.environmentFor?.("git")||process.env});
   const base=String(cwd||"").trim();
   const rootRes=await run("git",["rev-parse","--show-toplevel"],{cwd:base,allowFailure:true});
-  if(!rootRes.ok)return {isGit:false,cwd:base,root:null,branch:null,branches:[],status:[],remotes:[],worktrees:[]};
+  // Git that cannot run there is said with its reason, as here (git-service gitProblemFrom); a folder the host's shell cannot go into is
+  // not there, which is no Git problem.
+  if(!rootRes.ok)return {isGit:false,cwd:base,root:null,branch:null,branches:[],status:[],remotes:[],worktrees:[],...(/\bcd: |can't cd to/.test(rootRes.stderr)?{}:gitProblemFrom(rootRes))};
   const root=rootRes.stdout.trim();
   const branchRes=await run("git",["branch","--show-current"],{cwd:root,allowFailure:true});
   const branchesRes=await run("git",["for-each-ref","--format=%(refname:short)","refs/heads"],{cwd:root,allowFailure:true});

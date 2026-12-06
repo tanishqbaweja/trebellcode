@@ -649,3 +649,28 @@ test("an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE points no project's 
     await rm(root,RETRY);
   }
 });
+
+// A folder git cannot run in is not one to initialize: where git is missing (it cannot start) or fails with words of its own (here a
+// repository of a format this git does not read), gitInfo says so with git's reason (gitError), and the Git panel says Git is missing
+// or not working instead of "Not a Git repository" with Initialize Git. A folder that is no repository, or that is not there, says
+// nothing more.
+test("gitInfo says when git cannot run in a folder, missing or failing in its own words, and not for a folder that is no repository",UNDER_LOAD,async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-git-problem-")),plain=join(root,"plain"),refused=join(root,"refused"),empty=join(root,"empty-path");
+  try{
+    await mkdir(plain);await mkdir(empty);await git(root,["init","-b","main",refused]);await git(refused,["config","core.repositoryformatversion","99"]);
+    assert.equal((await gitInfo(plain,{fresh:true})).gitError,undefined,"a folder that is no repository");
+    assert.equal((await gitInfo(join(root,"gone"),{fresh:true})).gitError,undefined,"a folder that is not there");
+    const failing=await gitInfo(refused,{fresh:true});
+    assert.equal(failing.isGit,false);assert.equal(failing.gitError?.missing,false);
+    assert.match(failing.gitError?.reason||"",/Expected git repo version <= 1, found 99/);
+    const withoutGit=Object.fromEntries(Object.entries(process.env).filter(([name])=>name.toUpperCase()!=="PATH"));
+    const missing=await gitInfo(plain,{env:{...withoutGit,PATH:empty}});
+    assert.deepEqual([missing.isGit,missing.gitError?.missing],[false,true]);assert.match(missing.gitError?.reason||"",/ENOENT/);
+    // A remote host says the same through its shell: git missing there, and a folder its shell cannot go into, which is not there.
+    const host=stderr=>({run:async()=>({ok:false,code:127,stdout:"",stderr})});
+    const remote=async stderr=>(await withSourceControlExecutor(host(stderr),()=>sourceControlGitInfo("/srv/app"))).gitError;
+    assert.deepEqual(await remote("env: 'git': No such file or directory\n"),{missing:true,reason:"env: 'git': No such file or directory"});
+    assert.equal(await remote("bash: line 1: cd: /srv/app: No such file or directory\n"),undefined);
+    assert.equal(await remote("fatal: not a git repository (or any of the parent directories): .git\n"),undefined);
+  }finally{await rm(root,RETRY)}
+});

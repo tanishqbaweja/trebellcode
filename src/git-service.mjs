@@ -415,6 +415,16 @@ function parseWorktrees(text){
   return worktrees;
 }
 
+// Why git could not read a folder that is there, when it is not that the folder is no repository (git says that in its own words): git
+// that could not start (missing, spawn's ENOENT) or that failed with words of its own (a repository it refuses, a git that crashes).
+// gitError carries git's reason, so the Git panel says Git is missing or not working instead of offering to initialize a repository in
+// a folder git cannot run in. Nothing for a folder git reads as no repository, or one that is not there (spawn's ENOENT too).
+export function gitProblemFrom(result){
+  const said=String(result?.stderr||result?.stdout||"").trim();
+  if(/not a git repository/i.test(said))return {};
+  return {gitError:{missing:result?.code==="ENOENT"||/\bENOENT\b|command not found|: not found$|^env: .+: No such file or directory$/im.test(said),reason:said||"git could not run."}};
+}
+async function gitProblem(base,result){return await stat(base).then(info=>info.isDirectory(),()=>false)?gitProblemFrom(result):{}}
 // gitFn runs each git command (tests count them through it); fresh reads the repository part again.
 export async function gitInfo(cwd,{gitFn=git,fresh=false,...opts}={}){
   const base=resolve(cwd),cacheable=!opts.env,known=cacheable?repositoryParts.get(base):null;
@@ -423,7 +433,7 @@ export async function gitInfo(cwd,{gitFn=git,fresh=false,...opts}={}){
     if(statusRes.ok)return gitInfoResult(base,known,statusRes);
   }
   const rootRes=await gitFn(base,["rev-parse","--show-toplevel","--absolute-git-dir","--git-common-dir"],{...opts,allowFailure:true});
-  if(!rootRes.ok){repositoryParts.delete(base);return {isGit:false,cwd:base,root:null,branch:null,branches:[],status:[],remotes:[],worktrees:[]}}
+  if(!rootRes.ok){repositoryParts.delete(base);return {isGit:false,cwd:base,root:null,branch:null,branches:[],status:[],remotes:[],worktrees:[],...await gitProblem(base,rootRes)}}
   const [root,gitDir="",commonLine=""]=rootRes.stdout.split(/\r?\n/).map(line=>line.trim());
   const commonDir=commonLine?resolve(base,commonLine):"",direct=isAbsolute(gitDir)&&!!commonDir,ask=args=>gitFn(root,args,{...opts,allowFailure:true});
   const statusPromise=ask(STATUS_ARGS);
