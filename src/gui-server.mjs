@@ -2921,6 +2921,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             startPoint:body.baseBranch||body.startPoint||null,
             path:body.path||null,
             force:Boolean(body.force),
+            // A task's worktree is on a branch Trebell named (the app's worktreeNames), which may give way to a free name; one the
+            // person typed in Source Control's New worktree is made as typed or not at all.
+            freeName:body.task===true,
           })));
           if(body.action==="init")state.touchProject(cwd,{environmentId});
           if(body.action==="worktree-create"&&body.path){
@@ -2957,7 +2960,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             const projectConfig=await projectActionSuggestions(cwd).catch(()=>({projectFile:{}}));
             const scoped=sourceProject?state.projectSettings(sourceProject.path,null):{defaults:state.environmentDefaults(null),overrides:{}};
             const submodules=scoped.overrides.worktreeSubmodules||projectConfig?.projectFile?.submodules||scoped.defaults.worktreeSubmodules||"recursive";
-            result=await tracedSourceControlMutation("git.worktree-create",{cwd},()=>createWorktree(cwd,{branch:body.branch,path:body.path,baseBranch:body.baseBranch||null,submodules}));
+            result=await tracedSourceControlMutation("git.worktree-create",{cwd},()=>createWorktree(cwd,{branch:body.branch,path:body.path,baseBranch:body.baseBranch||null,submodules,freeName:body.task===true}));
             const inherited=sourceProject?{
               defaultModel:sourceProject.defaultModel??null,
               permissionMode:sourceProject.permissionMode??null,

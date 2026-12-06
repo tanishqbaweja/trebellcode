@@ -258,6 +258,8 @@ test("a remote environment's worktree adds in one repository take turns too",asy
     run:async(command,args)=>{
       if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--show-toplevel")return {ok:true,code:0,stdout:"/srv/app\n",stderr:""};
       if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--git-common-dir")return {ok:true,code:0,stdout:".git\n",stderr:""};
+      // No branch has a new worktree's name yet (the add checks before it runs).
+      if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--verify")return {ok:false,code:1,stdout:"",stderr:""};
       if(command==="git"&&args[0]==="branch")return {ok:true,code:0,stdout:"main\n",stderr:""};
       if(command==="git"&&args[0]==="status")return {ok:true,code:0,stdout:"## main\n",stderr:""};
       if(command==="git"&&args[0]==="worktree"&&args[1]==="list")return {ok:true,code:0,stdout:"worktree /srv/app\nHEAD abc\nbranch refs/heads/main\n",stderr:""};

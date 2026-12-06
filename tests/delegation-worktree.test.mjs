@@ -16,7 +16,7 @@ test("remote delegation worktrees use remote Git and honor recursive submodule p
     executeRemoteArgv:async options=>{execCalls.push(options);return {exitCode:0,stdout:"",stderr:""}},
   });
   assert.equal(created.worktree,"/srv/repo-child");assert.equal(created.remote,true);
-  assert.deepEqual(gitCalls,[{action:"worktree-create",name:"trebell/delegate-child",path:"/srv/repo-child",startPoint:"main"}]);
+  assert.deepEqual(gitCalls,[{action:"worktree-create",name:"trebell/delegate-child",path:"/srv/repo-child",startPoint:"main",freeName:true}]);
   assert.deepEqual(execCalls[0].args,["submodule","update","--init","--recursive"]);assert.equal(execCalls[0].cwd,"/srv/repo-child");
 });
 
@@ -28,21 +28,33 @@ test("remote delegation worktree creation removes the worktree if setup fails",a
     executeRemoteArgv:async()=>({exitCode:1,stderr:"submodule failed"}),
   }),/submodule failed/i);
   assert.deepEqual(gitCalls,[
-    {action:"worktree-create",name:"trebell/delegate-child",path:"/srv/repo-child",startPoint:"main"},
+    {action:"worktree-create",name:"trebell/delegate-child",path:"/srv/repo-child",startPoint:"main",freeName:true},
     {action:"worktree-remove",path:"/srv/repo-child",force:true},
   ]);
 });
 
 // The branch that worktree's add made goes too, the one source control named (a free name past a branch named trebell), once the
-// worktree is removed: nothing of the failed delegation is left on the host.
+// worktree is removed: nothing of the failed delegation is left on the host. It goes only while it is at the commit the add started it
+// at (update-ref -d with that commit), and stays while a worktree whose removal failed still has it checked out; never git branch -D.
 test("a remote delegation whose setup fails takes back the branch its worktree add made",async()=>{
-  const execCalls=[];
-  await assert.rejects(()=>createDelegationWorktree({
-    sourceCwd:"/srv/repo",environmentId:"ssh-1",branch:"trebell/delegate-child",path:"/srv/repo-child",baseBranch:"main",submodules:"top-level",
-    runRemoteGit:async action=>action.action==="worktree-create"?{info:{root:"/srv/repo"},branch:"trebell-delegate-child"}:{ok:true},
-    executeRemoteArgv:async options=>{execCalls.push(options);return options.args[0]==="submodule"?{exitCode:1,stderr:"submodule failed"}:{exitCode:0,stdout:"",stderr:""}},
-  }),/submodule failed/i);
-  assert.deepEqual(execCalls.map(call=>[call.command,call.args.join(" "),call.cwd]),[["git","submodule update --init","/srv/repo-child"],["git","branch -D trebell-delegate-child","/srv/repo"]]);
+  const start="3".repeat(40);
+  for(const left of [false,true]){
+    const execCalls=[];
+    await assert.rejects(()=>createDelegationWorktree({
+      sourceCwd:"/srv/repo",environmentId:"ssh-1",branch:"trebell/delegate-child",path:"/srv/repo-child",baseBranch:"main",submodules:"top-level",
+      runRemoteGit:async action=>action.action==="worktree-create"?{info:{root:"/srv/repo"},branch:"trebell-delegate-child",startCommit:start}:{ok:true},
+      executeRemoteArgv:async options=>{
+        execCalls.push(options);
+        if(options.args[0]==="submodule")return {exitCode:1,stderr:"submodule failed"};
+        if(options.args[0]==="worktree")return {exitCode:0,stdout:"worktree /srv/repo\nHEAD "+start+"\nbranch refs/heads/main\n\n"+(left?"worktree /srv/repo-child\nHEAD "+start+"\nbranch refs/heads/trebell-delegate-child\n\n":""),stderr:""};
+        return {exitCode:0,stdout:"",stderr:""};
+      },
+    }),/submodule failed/i);
+    assert.deepEqual(execCalls.map(call=>[call.command,call.args.join(" "),call.cwd]),[
+      ["git","submodule update --init","/srv/repo-child"],["git","worktree list --porcelain","/srv/repo"],
+      ...(left?[]:[["git","update-ref -d refs/heads/trebell-delegate-child "+start,"/srv/repo"]]),
+    ]);
+  }
 });
 
 test("delegation worktree cleanup stays inside the selected remote environment",async()=>{

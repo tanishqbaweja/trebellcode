@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, gitEnvironment, gitInfo, gitReason, commitAll, createBranch, createWorktree, pullRepo, pushRepo, removeWorktree, safeAutoPull, withoutInheritedRepository, worktreeSubmoduleArgs } from "../src/git-service.mjs";
@@ -219,22 +220,53 @@ test("worktree creation records the selected submodule policy",UNDER_LOAD,async(
 });
 
 // A branch named trebell blocks every trebell/... branch (git keeps a branch as a file under refs/heads, and one name cannot be a file
-// and a folder at once), so it refused every new worktree. The new one takes a free name, and the answer says which.
+// and a folder at once), so it refused every new worktree. A worktree on a branch Trebell names (freeName: a task's, a delegated
+// agent's) takes a free name, and the answer says which.
 test("a branch named trebell no longer stops a new worktree, which takes a free name and says which",UNDER_LOAD,async()=>{
   const root=await mkdtemp(join(tmpdir(),"trebell-worktree-blocked-")),first=root+"-first",second=root+"-second",plain=root+"-plain";
   try{
     await git(root,["init"]);await git(root,["config","user.email","trebell@example.test"]);await git(root,["config","user.name","Trebell Test"]);
     await writeFile(join(root,"file.txt"),"base\n");await git(root,["add","file.txt"]);await git(root,["commit","-m","base"]);
     await git(root,["branch","trebell"]);
-    const created=await createWorktree(root,{branch:"trebell/model-1a2b",path:first,submodules:"none"});
+    const created=await createWorktree(root,{branch:"trebell/model-1a2b",path:first,submodules:"none",freeName:true});
     assert.equal(created.branch,"trebell-model-1a2b");assert.equal((await gitInfo(first)).branch,"trebell-model-1a2b");
     // A free name another branch already has gets a number after it.
-    const again=await createWorktree(root,{branch:"trebell/model-1a2b",path:second,submodules:"none"});
+    const again=await createWorktree(root,{branch:"trebell/model-1a2b",path:second,submodules:"none",freeName:true});
     assert.equal(again.branch,"trebell-model-1a2b-2");assert.equal((await gitInfo(second)).branch,"trebell-model-1a2b-2");
     // A name nothing blocks is the one made.
     await git(root,["branch","-D","trebell"]);
-    assert.equal((await createWorktree(root,{branch:"trebell/model-3c4d",path:plain,submodules:"none"})).branch,"trebell/model-3c4d");
+    assert.equal((await createWorktree(root,{branch:"trebell/model-3c4d",path:plain,submodules:"none",freeName:true})).branch,"trebell/model-3c4d");
   }finally{for(const tree of [first,second,plain])await rm(tree,RETRY).catch(()=>{});await rm(root,RETRY)}
+});
+
+// A branch name the person typed (Source Control's New worktree) is made as typed or not at all. One a branch already has stops the add
+// before git makes anything, in Trebell's words: no other name stands in for it. On a drive that ignores letter case the person's
+// Feature answers to feature too (git refused the add for it, and the failed add's take-back, git branch -D feature, deleted Feature
+// with the work only it held); on one that does not, feature is a branch of its own. Only a name Trebell made itself gives way to a
+// free one.
+test("a typed branch name a branch already has, in any letter case the drive matches, stops a new worktree before git makes anything",UNDER_LOAD,async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-worktree-typed-")),tree=root+"-tree",free=root+"-free";
+  try{
+    await git(root,["init","-b","main"]);await git(root,["config","user.email","trebell@example.test"]);await git(root,["config","user.name","Trebell Test"]);
+    await writeFile(join(root,"file.txt"),"base\n");await git(root,["add","file.txt"]);await git(root,["commit","-m","base"]);
+    await git(root,["checkout","-b","Feature"]);await writeFile(join(root,"file.txt"),"the person's unmerged work\n");await git(root,["commit","-am","work on Feature"]);await git(root,["checkout","main"]);
+    const work=(await git(root,["rev-parse","Feature"])).stdout.trim(),ignoresCase=existsSync(join(root,".git","refs","heads","feature"));
+    const branches=async()=>(await git(root,["for-each-ref","--format=%(refname)","refs/heads"])).stdout.trim().split(/\r?\n/).sort();
+    if(ignoresCase){
+      await assert.rejects(()=>createWorktree(root,{branch:"feature",path:tree,submodules:"none"}),{message:"A branch named feature already exists. Choose another name for the new worktree's branch."});
+      assert.equal(existsSync(tree),false,"no worktree was made");assert.deepEqual(await branches(),["refs/heads/Feature","refs/heads/main"]);
+    }else{
+      assert.equal((await createWorktree(root,{branch:"feature",path:tree,submodules:"none"})).branch,"feature");
+      await git(root,["worktree","remove","--force",tree]);await git(root,["branch","-d","feature"]);
+    }
+    assert.equal((await git(root,["rev-parse","refs/heads/Feature"])).stdout.trim(),work,"the person's branch keeps its work");
+    // The same name in the same case: refused as typed, with no Feature-2 made in its place.
+    await assert.rejects(()=>createWorktree(root,{branch:"Feature",path:tree,submodules:"none"}),{message:"A branch named Feature already exists. Choose another name for the new worktree's branch."});
+    assert.equal(existsSync(tree),false);assert.deepEqual(await branches(),["refs/heads/Feature","refs/heads/main"]);
+    // A name Trebell made itself takes a free one.
+    assert.equal((await createWorktree(root,{branch:"Feature",path:free,submodules:"none",freeName:true})).branch,"Feature-2");
+    assert.equal((await git(root,["rev-parse","refs/heads/Feature"])).stdout.trim(),work);
+  }finally{for(const folder of [tree,free])await rm(folder,RETRY).catch(()=>{});await rm(root,RETRY)}
 });
 
 // git makes the new branch before it looks at the folder, and kept it when the add then failed: a failed add takes it back, and leaves
@@ -253,10 +285,12 @@ test("a worktree add git refuses leaves no branch behind, and the folder it refu
 });
 
 // A submodule update that fails after the add (its source gone, a network down) left the whole worktree and its branch, with no
-// project to clean them up: both go.
-test("a worktree whose submodule update fails leaves neither the worktree nor its branch behind",UNDER_LOAD,async()=>{
+// project to clean them up: both go. So they do when the add went into a folder that was there but empty (one the person picked for
+// it), which held nothing of theirs: that folder was kept as the person's, and with it the worktree and the branch it had checked out.
+for(const folder of ["none","an empty one"])test(`a worktree whose submodule update fails leaves neither the worktree nor its branch behind, with ${folder} where it went`,UNDER_LOAD,async()=>{
   const root=await mkdtemp(join(tmpdir(),"trebell-worktree-submodule-failed-")),repo=join(root,"repo"),source=join(root,"library"),tree=join(root,"repo-trebell-model");
   try{
+    if(folder!=="none")await mkdir(tree);
     await mkdir(source,{recursive:true});await git(source,["init"]);await git(source,["config","user.email","trebell@example.test"]);await git(source,["config","user.name","Trebell Test"]);
     await writeFile(join(source,"lib.txt"),"library\n");await git(source,["add","."]);await git(source,["commit","-m","library"]);
     await mkdir(repo,{recursive:true});await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
@@ -271,14 +305,16 @@ test("a worktree whose submodule update fails leaves neither the worktree nor it
 });
 
 // Over an environment the add runs through source control: the same free name past a branch named trebell, and the same branch taken
-// back when git refuses the add.
+// back when git refuses the add, only while it is at the commit it started at (update-ref -d with that commit), never with git branch -D.
 test("over an environment a worktree add takes a free name past a branch named trebell, and one git refuses takes its branch back",async()=>{
   const calls=[];let refuse=false;
-  const ok=stdout=>({ok:true,code:0,stdout,stderr:""});
+  const ok=stdout=>({ok:true,code:0,stdout,stderr:""}),start="1".repeat(40);
   const executor={run:async(command,args)=>{
     calls.push(command+" "+args.join(" "));
     if(args[0]==="rev-parse"&&args[1]==="--show-toplevel")return ok("/srv/app\n");
     if(args[0]==="rev-parse"&&args[1]==="--git-common-dir")return ok(".git\n");
+    // No branch has either new name, and main is at start.
+    if(args[0]==="rev-parse"&&args[1]==="--verify")return args[3]==="main^{commit}"?ok(start+"\n"):{ok:false,code:1,stdout:"",stderr:""};
     if(args[0]==="branch"&&args[1]==="--show-current")return ok("main\n");
     if(args[0]==="status")return ok("## main\n");
     if(args[0]==="worktree"&&args[1]==="list")return ok("worktree /srv/app\nHEAD abc\nbranch refs/heads/main\n");
@@ -286,11 +322,38 @@ test("over an environment a worktree add takes a free name past a branch named t
     if(args[0]==="worktree"&&args[1]==="add"&&refuse)return {ok:false,code:128,stdout:"",stderr:"fatal: '/srv/app-busy' already exists\n"};
     return ok("");
   }};
-  const made=await withSourceControlExecutor(executor,()=>sourceControlGitAction("/srv/app",{action:"worktree-create",name:"trebell/model-a",path:"/srv/app-trebell-model-a",startPoint:"main"}));
-  assert.equal(made.branch,"trebell-model-a");assert.ok(calls.includes("git worktree add -b trebell-model-a /srv/app-trebell-model-a main"),calls.join("\n"));
+  const made=await withSourceControlExecutor(executor,()=>sourceControlGitAction("/srv/app",{action:"worktree-create",name:"trebell/model-a",path:"/srv/app-trebell-model-a",startPoint:"main",freeName:true}));
+  assert.equal(made.branch,"trebell-model-a");assert.equal(made.startCommit,start);assert.ok(calls.includes("git worktree add -b trebell-model-a /srv/app-trebell-model-a main"),calls.join("\n"));
   refuse=true;
-  await assert.rejects(()=>withSourceControlExecutor(executor,()=>sourceControlGitAction("/srv/app",{action:"worktree-create",name:"trebell/model-b",path:"/srv/app-busy",startPoint:"main"})),/already exists/);
-  assert.ok(calls.includes("git branch -D trebell-model-b"),calls.join("\n"));
+  await assert.rejects(()=>withSourceControlExecutor(executor,()=>sourceControlGitAction("/srv/app",{action:"worktree-create",name:"trebell/model-b",path:"/srv/app-busy",startPoint:"main",freeName:true})),/already exists/);
+  assert.ok(calls.includes("git update-ref -d refs/heads/trebell-model-b "+start),calls.join("\n"));
+  assert.equal(calls.some(call=>/ branch -D /.test(call)),false,calls.join("\n"));
+});
+
+// Over an environment too a typed name is made as typed or not at all, and nothing is made over a branch Trebell could not see: a
+// branch listing that gets no answer (a dropped connection) let the asked name through, git refused the add for the person's branch of
+// that name, and the take-back deleted it with git branch -D. Now the person's branch stops the add before git makes anything, and so
+// does a check or a listing that does not answer.
+test("over an environment a typed name a branch has, or a branch check or listing that gets no answer, stops the add and deletes no branch",async()=>{
+  const calls=[],person="2".repeat(40);
+  const ok=stdout=>({ok:true,code:0,stdout,stderr:""}),dropped={ok:false,code:255,stdout:"",stderr:"ssh: connection reset\n"};
+  const executor={run:async(command,args)=>{
+    calls.push(command+" "+args.join(" "));
+    if(args[0]==="rev-parse"&&args[1]==="--show-toplevel")return ok("/srv/app\n");
+    if(args[0]==="rev-parse"&&args[1]==="--git-common-dir")return ok(".git\n");
+    if(args[0]==="rev-parse"&&args[1]==="--verify")return args[3]==="refs/heads/release"?ok(person+"\n"):args[3]==="refs/heads/other"?dropped:{ok:false,code:1,stdout:"",stderr:""};
+    if(args[0]==="branch"&&args[1]==="--show-current")return ok("main\n");
+    if(args[0]==="status")return ok("## main\n");
+    if(args[0]==="worktree"&&args[1]==="list")return ok("worktree /srv/app\nHEAD abc\nbranch refs/heads/main\n");
+    if(args[0]==="for-each-ref")return dropped;
+    if(args[0]==="worktree"&&args[1]==="add")return {ok:false,code:128,stdout:"",stderr:"fatal: a branch named 'release' already exists\n"};
+    return ok("");
+  }};
+  const create=(name,extra={})=>withSourceControlExecutor(executor,()=>sourceControlGitAction("/srv/app",{action:"worktree-create",name,path:"/srv/app-"+name.replace(/\//g,"-"),startPoint:"main",...extra}));
+  await assert.rejects(()=>create("release"),{message:"A branch named release already exists. Choose another name for the new worktree's branch."});
+  await assert.rejects(()=>create("other"),{message:"Could not tell whether a branch named other is already there, so no worktree was made: ssh: connection reset"});
+  await assert.rejects(()=>create("trebell/model-x",{freeName:true}),{message:"Could not read the repository's branches to name the new branch trebell/model-x: ssh: connection reset"});
+  assert.equal(calls.some(call=>/ worktree add | branch -D | update-ref /.test(call)),false,calls.join("\n"));
 });
 
 test("non-forced worktree removal preserves dirty delegated work for inspection",UNDER_LOAD,async()=>{

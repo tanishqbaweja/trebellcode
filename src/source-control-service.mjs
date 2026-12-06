@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
-import { conflictMarkersReason, filesWithConflictMarkers, freeBranchName, gitEnvironment, gitInfo as localGitInfo, gitReason, removeWorktreeKeepingLinks, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { branchStart, conflictMarkersReason, filesWithConflictMarkers, freeBranchName, gitEnvironment, gitInfo as localGitInfo, gitReason, removeWorktreeKeepingLinks, takeBackBranch, typedBranchName, UNMERGED_DIFF_ARGS, withoutInheritedRepository, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 
 const execFileAsync=promisify(execFile);
 const executionContext=new AsyncLocalStorage();
@@ -264,7 +264,8 @@ function removeWorktreeHere(root,path,{force=false,timeout=120000}={}){
   if(executor&&!executor.local)return gitFn(root,["worktree","remove",...(force?["--force"]:[]),path],{allowFailure:true});
   return removeWorktreeKeepingLinks(root,path,{force,gitFn});
 }
-export async function sourceControlGitAction(cwd,{action,name=null,message=null,setUpstream=false,startPoint=null,path=null,force=false}={}){
+// freeName: for worktree-create, the branch's name is one Trebell made (a task's or a delegated agent's), which may give way to a free one.
+export async function sourceControlGitAction(cwd,{action,name=null,message=null,setUpstream=false,startPoint=null,path=null,force=false,freeName=false}={}){
   const base=String(cwd||"").trim();
   if(!base)throw new Error("Repository path is required");
   if(action==="init"){
@@ -275,7 +276,7 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
   const info=await serviceGitInfo(base);
   if(!info.isGit)throw new Error("Not a Git repository");
   const root=info.root;
-  let result=null,made=null;
+  let result=null,made=null,started=null;
   if(action==="branch-create"){
     const branch=String(name||"").trim();if(!branch)throw new Error("Branch name is required");
     const args=["checkout","-b",branch];if(startPoint)args.push(String(startPoint));
@@ -336,13 +337,15 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
   }else if(action==="worktree-create"){
     const asked=String(name||"").trim();const target=String(path||"").trim();
     if(!asked||!target)throw new Error("Worktree branch and path are required");
-    // A branch that blocks the new one's name (one named trebell, for every trebell/...) gives it a free one (freeBranchName), which the
-    // answer names. git makes the branch before it looks at the folder and keeps it when the add then fails, so a failed add takes it
-    // back (git keeps a branch any worktree has checked out).
-    const branch=made=await freeBranchName(asked,refArgs=>run("git",refArgs,{cwd:root,allowFailure:true}));
+    // As git-service's createWorktree: a name the person typed is made as typed or not at all, and only a name Trebell made itself
+    // (freeName) gives way to a free one, which the answer names, with the commit it starts at (startCommit). git makes the branch
+    // before it looks at the folder and keeps it when the add then fails, so a failed add takes back the branch it made (takeBackBranch).
+    const runGit=gitArgs=>run("git",gitArgs,{cwd:root,allowFailure:true});
+    const branch=made=await (freeName?freeBranchName:typedBranchName)(asked,runGit);
+    started=await branchStart(startPoint?String(startPoint):null,runGit);
     const args=["worktree","add","-b",branch,target];if(startPoint)args.push(String(startPoint));
     result=await inWorktreeTurn(root,()=>run("git",args,{cwd:root,allowFailure:true,timeout:120000}));
-    if(!result.ok)await run("git",["branch","-D",branch],{cwd:root,allowFailure:true}).catch(()=>{});
+    if(!result.ok)await takeBackBranch(branch,started,runGit).catch(()=>{});
   }else if(action==="worktree-remove"){
     const target=String(path||"").trim();if(!target)throw new Error("Worktree path is required");
     result=await inWorktreeTurn(root,()=>removeWorktreeHere(root,target,{force}));
@@ -350,7 +353,7 @@ export async function sourceControlGitAction(cwd,{action,name=null,message=null,
     throw new Error("Unsupported source-control Git action");
   }
   if(result&&!result.ok)throw gitFailure(result,"Git "+action+" failed");
-  return {info:await serviceGitInfo(root),output:(result?.stdout||result?.stderr||"").trim(),...(made?{branch:made}:{})};
+  return {info:await serviceGitInfo(root),output:(result?.stdout||result?.stderr||"").trim(),...(made?{branch:made}:{}),...(started?{startCommit:started}:{})};
 }
 
 // Text without the slashes at either end.
@@ -1085,12 +1088,16 @@ export async function revertPullRequest(cwd,number,{provider=null}={}){
   if(!pr.mergedAt||!mergeSha)throw new Error("Only merged pull requests with a merge commit can be reverted.");
   if(!base)throw new Error("Could not determine the pull request base branch.");
 
-  // A branch named trebell would block trebell/...: freeBranchName gives the revert's branch a name no branch blocks.
-  const stamp=Date.now().toString(36);const branch=await freeBranchName(`trebell/revert-pr-${Number(number)}-${stamp}`,args=>run("git",args,{cwd:ctx.info.root,allowFailure:true}));const worktree=ctx.info.root+".trebell-revert-"+Number(number)+"-"+stamp;
-  let worktreeAdded=false,pushed=false,createdUrl=null;
+  // A branch named trebell would block trebell/...: freeBranchName gives the revert's branch a name no branch has or blocks. The branch
+  // is Trebell's own, so it goes at the end, but only while it is at the commit Trebell last left it at (takeBackBranch): its start, then
+  // the revert's commit.
+  const runGit=args=>run("git",args,{cwd:ctx.info.root,allowFailure:true});
+  const stamp=Date.now().toString(36);const branch=await freeBranchName(`trebell/revert-pr-${Number(number)}-${stamp}`,runGit);const worktree=ctx.info.root+".trebell-revert-"+Number(number)+"-"+stamp;
+  let worktreeAdded=false,pushed=false,createdUrl=null,tip=null;
   try{
     const fetched=await run("git",["fetch","origin",base],{cwd:ctx.info.root,allowFailure:true,timeout:120000});
     if(!fetched.ok)throw new Error(refusal(fetched,"Could not fetch the base branch"));
+    tip=await branchStart("origin/"+base,runGit);
     const added=await inWorktreeTurn(ctx.info.root,()=>run("git",["worktree","add","-b",branch,worktree,"origin/"+base],{cwd:ctx.info.root,allowFailure:true,timeout:120000}));
     if(!added.ok)throw new Error(refusal(added,"Could not create the revert worktree"));worktreeAdded=true;
     const parents=await run("git",["rev-list","--parents","-n","1",mergeSha],{cwd:worktree,allowFailure:true,maxBuffer:128*1024});
@@ -1099,6 +1106,7 @@ export async function revertPullRequest(cwd,number,{provider=null}={}){
     const revertArgs=["revert"];if(isMergeCommit)revertArgs.push("-m","1");revertArgs.push("--no-edit",mergeSha);
     const reverted=await run("git",revertArgs,{cwd:worktree,allowFailure:true,timeout:120000,maxBuffer:4*1024*1024});
     if(!reverted.ok)throw new Error(refusal(reverted,"Could not revert the merged change"));
+    tip=await branchStart("HEAD",gitArgs=>run("git",gitArgs,{cwd:worktree,allowFailure:true}));
     const pushedResult=await run("git",["push","-u","origin",branch],{cwd:worktree,allowFailure:true,timeout:180000,maxBuffer:4*1024*1024});
     if(!pushedResult.ok)throw new Error(refusal(pushedResult,"Could not push the revert branch"));pushed=true;
     const title=`Revert "${String(pr.title||("PR #"+number)).replace(/"/g,"'")}"`;
@@ -1109,7 +1117,7 @@ export async function revertPullRequest(cwd,number,{provider=null}={}){
     return {ok:true,provider:"github",url:createdUrl,branch,revertedPullRequest:Number(number),mergeSha};
   }finally{
     if(worktreeAdded)await inWorktreeTurn(ctx.info.root,()=>removeWorktreeHere(ctx.info.root,worktree,{force:true})).catch(()=>{});
-    await run("git",["branch","-D",branch],{cwd:ctx.info.root,allowFailure:true}).catch(()=>{});
+    await takeBackBranch(branch,tip,runGit).catch(()=>{});
     if(pushed&&!createdUrl)await run("git",["push","origin","--delete",branch],{cwd:ctx.info.root,allowFailure:true,timeout:120000}).catch(()=>{});
   }
 }

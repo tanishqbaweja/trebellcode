@@ -971,6 +971,8 @@ const hinted=(lines,disable)=>[...lines.map(line=>"hint: "+line),"hint: Disable 
 test("a revert, a stack rebase or a checkout git refuses fails with git's reason and its conflicts, without the hints for a terminal",async()=>{
   const conflict="Auto-merging src/payments.js\nCONFLICT (content): Merge conflict in src/payments.js\n";
   const revert=githubRepository((command,args)=>{
+    // No branch has the revert's new name.
+    if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--verify")return {ok:false,code:1,stdout:"",stderr:""};
     if(command==="gh"&&args[0]==="pr"&&args[1]==="view")return {ok:true,code:0,stdout:JSON.stringify({number:7,title:"Feature",state:"MERGED",mergedAt:"2026-09-20T10:00:00Z",mergeCommit:{oid:"merge123"},baseRefName:"main"}),stderr:""};
     if(command==="git"&&args[0]==="rev-list")return {ok:true,code:0,stdout:"merge123 parent1\n",stderr:""};
     if(command==="git"&&args[0]==="revert")return {ok:false,code:1,stdout:conflict,stderr:"error: could not revert merge123... Feature\n"+hinted(["After resolving the conflicts, mark them with","\"git add/rm <pathspec>\", then run","\"git revert --continue\".","You can instead skip this commit with \"git revert --skip\".","To abort and get back to the state before \"git revert\",","run \"git revert --abort\"."],"mergeConflict")};
@@ -1112,12 +1114,17 @@ test("GitHub PR editing, comment editing and waiting workflow approval use real 
   assert.equal(calls.some(call=>call.args.includes("repos/acme/widget/actions/runs/101/approve")),true);
 });
 
+// The revert's branch is Trebell's own, and goes once the pull request is open, while it is at the revert's commit (update-ref -d with
+// that commit), never with git branch -D.
 test("GitHub revert PR uses an isolated worktree and cleans it after opening the revert PR",async()=>{
-  const calls=[];
+  const calls=[],start="4".repeat(40),revertCommit="5".repeat(40);
   const executor={
     run:async(command,args,options={})=>{
       calls.push({command,args:[...args],cwd:options.cwd});
       if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--show-toplevel")return {ok:true,code:0,stdout:"/srv/app\n",stderr:""};
+      // No branch has the revert's new name; origin/main is at start, and the revert's worktree at its commit once it is made.
+      if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--verify")return args[3]==="origin/main^{commit}"?{ok:true,code:0,stdout:start+"\n",stderr:""}:args[3]==="HEAD^{commit}"&&options.cwd!=="/srv/app"?{ok:true,code:0,stdout:revertCommit+"\n",stderr:""}:{ok:false,code:1,stdout:"",stderr:""};
+      if(command==="git"&&args[0]==="update-ref")return {ok:true,code:0,stdout:"",stderr:""};
       if(command==="git"&&args[0]==="branch"&&args[1]==="--show-current")return {ok:true,code:0,stdout:"main\n",stderr:""};
       if(command==="git"&&args[0]==="for-each-ref"&&args.includes("refs/heads"))return {ok:true,code:0,stdout:"main\n",stderr:""};
       if(command==="git"&&args[0]==="for-each-ref")return {ok:true,code:0,stdout:"origin/main\n",stderr:""};
@@ -1145,7 +1152,8 @@ test("GitHub revert PR uses an isolated worktree and cleans it after opening the
   assert.deepEqual(reverted.args.slice(0,4),["revert","-m","1","--no-edit"]);
   assert.equal(reverted.args.at(-1),"merge123");
   assert.equal(calls.some(call=>call.command==="git"&&call.args[0]==="worktree"&&call.args[1]==="remove"),true);
-  assert.equal(calls.some(call=>call.command==="git"&&call.args[0]==="branch"&&call.args[1]==="-D"),true);
+  assert.ok(calls.some(call=>call.command==="git"&&call.args.join(" ")==="update-ref -d refs/heads/"+result.branch+" "+revertCommit&&call.cwd==="/srv/app"),JSON.stringify(calls));
+  assert.equal(calls.some(call=>call.command==="git"&&call.args[0]==="branch"&&call.args[1]==="-D"),false);
 });
 
 test("GitHub native stack details use REST membership and stacked merges use merge-async",async()=>{

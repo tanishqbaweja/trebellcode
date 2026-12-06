@@ -536,30 +536,71 @@ async function addWorktreeInTurn(root,dest,args){
   await inWorktreeTurn(root,()=>{added=git(root,args,{timeout:180000});const ended=added.then(()=>{},()=>{});return Promise.race([ended,worktreeAdminWritten(dest,ended)])});
   return added;
 }
-// The name a new branch can have. git keeps each branch as a file under refs/heads, and one name cannot be a file and a folder at once,
-// so a branch whose name is a folder of the new one's (trebell, for trebell/claude-1a2b) makes git refuse it, as does one inside it
+// ---- A new worktree's branch. runGit runs git in the branch's repository with the arguments it is given, and answers as run does with
+// allowFailure (ok, stdout, stderr and the exit code).
+// Whether a branch named name is there, as git finds one when it makes a new branch: rev-parse --verify on its full ref name, which on a
+// drive that ignores letter case also finds a branch whose name differs only in case (Feature for feature), since the file git keeps it
+// in under refs/heads answers to either name, and git refuses the new branch for it too. git says no with exit code 1; any other answer
+// (git failed otherwise, a connection to an environment dropped) throws, so nothing is made over a branch Trebell could not see.
+export async function branchThere(name,runGit){
+  const found=await runGit(["rev-parse","--verify","-q","refs/heads/"+name]).catch(error=>({ok:false,code:null,stderr:error?.message||String(error)}));
+  if(found?.ok)return true;
+  if(Number(found?.code)===1)return false;
+  throw new Error(`Could not tell whether a branch named ${name} is already there, so no worktree was made: ${gitReason(found?.stderr||found?.stdout||"git did not answer")}`);
+}
+// A branch name the person typed (Source Control's New worktree) is made as typed or not at all: one a branch already has stops the add,
+// in Trebell's words for git's own refusal, before git makes anything.
+export async function typedBranchName(name,runGit){
+  const typed=String(name||"");
+  if(await branchThere(typed,runGit))throw new Error(`A branch named ${typed} already exists. Choose another name for the new worktree's branch.`);
+  return typed;
+}
+// The name for a new branch Trebell names itself (a task's or a delegated agent's worktree, a revert's), free of every branch the
+// person has. git keeps each branch as a file under refs/heads, and one name cannot be a file and a folder at once, so a branch whose
+// name is a folder of the new one's (trebell, for trebell/claude-1a2b) makes git refuse it, as does one inside it
 // (trebell/claude-1a2b/x). Every worktree Trebell makes is on a branch trebell/<name>, so a branch named trebell refused them all. A
-// name blocked so is given with its slashes as dashes (trebell-claude-1a2b), and one taken, or blocked so still, with a number after
-// it; the name answered is one no branch had as the call read them. listRefs runs git for-each-ref, in the branch's repository, with
-// the arguments it is given.
-export async function freeBranchName(name,listRefs){
+// name blocked so is given with its slashes as dashes (trebell-claude-1a2b), and one there already (branchThere), or blocked so still,
+// with a number after it. A listing git does not give (a connection to an environment dropped) shows no name to be free, so it fails.
+export async function freeBranchName(name,runGit){
   const asked=String(name||""),parts=asked.split("/"),folders=parts.slice(0,-1).map((_,end)=>"refs/heads/"+parts.slice(0,end+1).join("/"));
-  const branches=async patterns=>String((await listRefs(["for-each-ref","--format=%(refname)",...patterns]).catch(()=>null))?.stdout||"").split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const branches=async patterns=>{
+    const listed=await runGit(["for-each-ref","--format=%(refname)",...patterns]).catch(error=>({ok:false,stderr:error?.message||String(error)}));
+    if(!listed?.ok)throw new Error(`Could not read the repository's branches to name the new branch ${asked}: ${gitReason(listed?.stderr||listed?.stdout||"git did not answer")}`);
+    return String(listed.stdout||"").split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  };
   const blocks=(found,candidate)=>found.some(ref=>ref==="refs/heads/"+candidate||ref.startsWith("refs/heads/"+candidate+"/"));
   const held=await branches([...folders,"refs/heads/"+asked]);
   const folderHeld=folders.some(folder=>held.includes(folder));
-  if(!folderHeld&&!blocks(held,asked))return asked;
+  if(!folderHeld&&!blocks(held,asked)&&!await branchThere(asked,runGit))return asked;
   const base=folderHeld?parts.join("-"):asked,taken=await branches(["refs/heads/"+base+"*"]);
-  for(let count=1;count<100;count++){const candidate=count===1?base:base+"-"+count;if(!blocks(taken,candidate))return candidate}
-  return base;
+  for(let count=1;count<100;count++){const candidate=count===1?base:base+"-"+count;if(!blocks(taken,candidate)&&!await branchThere(candidate,runGit))return candidate}
+  throw new Error(`No free name was found for the new branch ${asked}.`);
+}
+// The commit a new branch starts at (startPoint, or HEAD without one), read before the add, so that a failed add takes back only a
+// branch still at it (takeBackBranch). null when git cannot name it: then the add fails before it makes any branch.
+export async function branchStart(startPoint,runGit){
+  const found=await runGit(["rev-parse","--verify","-q",(startPoint||"HEAD")+"^{commit}"]).catch(()=>null);
+  const commit=found?.ok?String(found.stdout||"").trim():"";
+  return /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(commit)?commit:null;
+}
+// A branch a failed add made, taken back. It was not there before the add (branchThere), so it goes only while it is still at the
+// commit it started at (update-ref -d with that commit: a branch moved since, or one that was never this add's, stays) and no worktree
+// has it checked out (one a worktree that could not be removed still has stays with it). Never git branch -D, which deletes whatever
+// branch answers to the name: on a drive that ignores letter case, the person's Feature for a new feature.
+export async function takeBackBranch(name,start,runGit){
+  if(!name||!start)return;
+  const listed=await runGit(["worktree","list","--porcelain"]).catch(()=>null);
+  if(!listed?.ok||parseWorktrees(String(listed.stdout||"")).some(item=>item.branch===name))return;
+  await runGit(["update-ref","-d","refs/heads/"+name,start]).catch(()=>{});
 }
 // What a failed add made, taken back. git makes the new branch before it looks at the folder and keeps it when the add then fails (a
 // folder already there and not empty, a checkout that failed or ran past its time), and a submodule update that fails after the add
-// leaves the whole worktree, with no project to clean it up. made: what the add was the first to make, the worktree only when no folder
-// was where it went (one that was is the person's, and stays) and the branch, which freeBranchName named as no branch's. The worktree
-// goes forced, as it holds only what the add checked out and the update fetched, and so does the lock git's own add puts on it while it
-// runs ("initializing"), left by an add stopped part-way; then the branch, which git keeps while any worktree has it checked out.
-async function takeBackWorktreeAdd(root,dest,{branch=null,worktree=false}={}){
+// leaves the whole worktree, with no project to clean it up. made: what the add was the first to make, the worktree only when the folder
+// it went to held nothing before it (one that held anything is the person's, and stays; an empty one held nothing of theirs and goes
+// with the worktree, as git's own failed add takes it) and the branch, from start (takeBackBranch). The worktree goes forced, as it holds
+// only what the add checked out and the update fetched, and so does the lock git's own add puts on it while it runs ("initializing"),
+// left by an add stopped part-way; then the branch, which git keeps while any worktree has it checked out.
+async function takeBackWorktreeAdd(root,dest,{branch=null,start=null,worktree=false}={}){
   if(worktree){
     const listed=await git(root,["worktree","list","--porcelain"],{allowFailure:true});
     const entry=listed.stdout.split(/\r?\n\r?\n/).map(block=>block.split(/\r?\n/)).find(lines=>lines[0]?.startsWith("worktree ")&&samePath(lines[0].slice(9),dest));
@@ -568,16 +609,20 @@ async function takeBackWorktreeAdd(root,dest,{branch=null,worktree=false}={}){
       await inWorktreeTurn(root,()=>removeWorktreeKeepingLinks(root,dest,{force:true,gitFn:(dir,args,options)=>git(dir,args,{timeout:180000,...options})}));
     }
   }
-  if(branch)await git(root,["branch","-D",branch],{allowFailure:true});
+  await takeBackBranch(branch,start,args=>git(root,args,{allowFailure:true}));
 }
 const samePath=(a,b)=>{const one=resolve(String(a)),two=resolve(String(b));return process.platform==="win32"?one.toLowerCase()===two.toLowerCase():one===two};
-// A new worktree at path, on a new branch (branch, or the free name freeBranchName gives it, which the answer names) from baseBranch.
-// One that fails leaves nothing it made behind (takeBackWorktreeAdd).
-export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules="recursive"}){
+// Whether a folder holds anything: one that is there but cannot be read counts as holding something.
+const holdsAnything=async path=>existsSync(path)&&(await readdir(path).catch(()=>null))?.length!==0;
+// A new worktree at path, on a new branch from baseBranch (HEAD without one). A branch name the person typed is made as typed or not at
+// all (typedBranchName); only a name Trebell made itself (freeName: a task's or a delegated agent's) gives way to a free one
+// (freeBranchName). The answer names the branch made. One that fails leaves nothing it made behind (takeBackWorktreeAdd).
+export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules="recursive",freeName=false}){
   const info=await gitInfo(cwd);
   if(!info.isGit) throw new Error("Workspace is not a Git repository");
-  const dest=resolve(path);
-  const name=branch?await freeBranchName(branch,args=>git(info.root,args,{allowFailure:true})):null,folderThere=existsSync(dest);
+  const dest=resolve(path),runGit=args=>git(info.root,args,{allowFailure:true});
+  const name=branch?await (freeName?freeBranchName:typedBranchName)(branch,runGit):null,start=name?await branchStart(baseBranch,runGit):null;
+  const folderHeld=await holdsAnything(dest);
   const args=["worktree","add"];
   if(name){ args.push("-b",name); }
   args.push(dest);
@@ -586,7 +631,7 @@ export async function createWorktree(cwd,{branch,path,baseBranch=null,submodules
     await addWorktreeInTurn(info.root,dest,args);
     const submoduleArgs=worktreeSubmoduleArgs(submodules);
     if(submoduleArgs)await git(dest,submoduleArgs,{timeout:10*60_000,maxBuffer:16*1024*1024});
-  }catch(error){await takeBackWorktreeAdd(info.root,dest,{branch:name,worktree:!folderThere}).catch(()=>{});throw error}
+  }catch(error){await takeBackWorktreeAdd(info.root,dest,{branch:name,start,worktree:!folderHeld}).catch(()=>{});throw error}
   return {worktree:dest,...(name?{branch:name}:{}),submodules:submodules||"recursive",info:await gitInfo(info.root,{fresh:true})};
 }
 // The words for a worktree that cannot be made again because its branch is gone.
