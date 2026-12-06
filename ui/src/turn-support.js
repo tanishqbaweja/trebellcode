@@ -387,7 +387,7 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
   if(!info.isGit)throw new Error("New worktree mode requires a Git project.");
   const {branch,path}=worktreeNames(info.root,modelId,Date.now().toString(36));
   // git's add runs until git ends; the card's Cancel ends it (the server ends git's whole process tree), and the send does not start.
-  const actionId=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
+  const actionId=crypto.randomUUID();
   const cancel=()=>{card(prev=>prev&&{...prev,cancelling:true});api("/api/git/cancel",{method:"POST",body:{actionId}}).catch(error=>card(prev=>prev&&{...prev,cancelling:false,detail:"Could not cancel: "+(error.message||String(error))}))};
   card({phase:"creating",branch,path,scriptName:null,sessionId:null,detail:"Creating an isolated Git worktree",cancel});
   try{

@@ -188,6 +188,10 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
   }
   // The refresh after an action that worked; one that fails is noted among what the action's notice says (issues).
   async function refreshNoting(issues){if(!await refresh())issues.push("the latest source-control state could not be refreshed. The last valid view is still shown.")}
+  // The detail of the pull request an action was on, read again while it is the one opened last; one that fails is noted (issues).
+  async function reopenNoting(pr,issues){if(pr&&openPrRequestRef.current?.number===pr.number){const detailError=await openPr(pr);if(detailError)issues.push("the pull-request detail could not refresh: "+detailError+".")}}
+  // A link the host gave, opened in a browser tab; one that cannot be is noted (issues).
+  function openNoting(url,issues){try{if(!openWebLink(url))issues.push("its browser tab was not opened, because its link is not a web address.")}catch(error){issues.push("its browser tab could not be opened: "+(error.message||String(error))+".")}}
   async function refreshAfterSuccess(label,providerOverride=sourceProvider,started=contextRef.current){
     const refreshed=await refresh(providerOverride);
     const failure=refreshFailureRef.current;
@@ -217,7 +221,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
   // ends, and while it runs the person can cancel it: the server ends git's whole process tree, and the panel says the action was
   // cancelled and is free again. running: the one in flight, by the id its request gives the server.
   const [running,setRunning]=useState(null);
-  function startCancellable(label){const id=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);setRunning({id,label});return id}
+  function startCancellable(label){const id=crypto.randomUUID();setRunning({id,label});return id}
   function endCancellable(id){if(id)setRunning(current=>current?.id===id?null:current)}
   async function cancelRunning(){
     const shown=running;if(!shown||shown.cancelling)return;
@@ -225,23 +229,23 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
     try{await api("/api/git/cancel",{method:"POST",body:{actionId:shown.id}})}
     catch(e){setRunning(current=>current?.id===shown.id?shown:current);setError(actionError("Could not cancel",e))}
   }
-  // What a cancelled action left, in the notice that says it was cancelled. A remote environment's git can go on there after Trebell
-  // stops waiting for it.
-  async function sayCancelled(started,what,worktree=false){
+  // What a cancelled action left, in the notice that says it was cancelled (label: what the running action was shown as). A remote
+  // environment's git can go on there after Trebell stops waiting for it.
+  async function sayCancelled(started,label,worktree=false){
     if(!stillShown(started))return;await refresh();
-    if(stillShown(started))setErrorState({message:what+" was cancelled. "+(worktree?"Git may have left the worktree in part: Worktrees lists it if so.":"Git may have changed some files before it stopped: Changes shows what it left.")+(remote?" On "+environmentName+" it may still be running.":""),scope:"repository",tone:"notice"});
+    if(stillShown(started))setErrorState({message:label+" was cancelled. "+(worktree?"Worktrees lists the worktree if Git had begun it.":"Changes shows any files Git changed before it stopped.")+(remote?" It may still be running in "+environmentName+".":""),scope:"repository",tone:"notice"});
   }
   async function action(action,extra={}){
-    const started=contextRef.current,cancellable={"branch-switch":"Switching branch","branch-create":"Creating the branch",pull:"Pulling","worktree-create":"Adding the worktree"}[action];
-    const actionId=cancellable?startCancellable(cancellable):null;
+    const started=contextRef.current,cancellable={"branch-switch":"Switching to "+extra.name,"branch-create":"Creating "+extra.name,pull:"Pulling","worktree-create":"Adding the worktree"}[action];
+    const actionId=cancellable&&startCancellable(cancellable);
     setBusy(action);setError("");
     try{
-      const data=await api("/api/git/action",{method:"POST",body:environmentBody({action,cwd:projectPath,...extra,...(actionId?{actionId}:{})})});
+      const data=await api("/api/git/action",{method:"POST",body:environmentBody({action,cwd:projectPath,...extra,actionId})});
       if(!stillShown(started))return null;
       infoReadsRef.current.landed=infoReadsRef.current.started;
       setInfo(data.result?.info||data.result||info);await refreshAfterSuccess(gitActionSuccessLabel(action),sourceProvider,started);return data;
     }catch(e){
-      if(e?.data?.cancelled){await sayCancelled(started,{pull:"Pull","branch-switch":"The switch to "+extra.name,"branch-create":"Creating the branch "+extra.name}[action]||"Adding the worktree",action==="worktree-create");return null}
+      if(e?.data?.cancelled){await sayCancelled(started,cancellable,action==="worktree-create");return null}
       // A refused action can find the repository changed under it (a pull refused over a local edit, a commit with nothing left to
       // commit), so the view is read again first; the banner then says why the action was refused, even when that read could not
       // list the pull requests (the pull-request card says so itself).
@@ -278,7 +282,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
       const issues=[];
       if(d.url){
         if(threadId)try{await onLinkPrUrl?.(d.url,"created")}catch(error){issues.push("it could not be linked to this thread: "+(error.message||String(error))+".")}
-        try{if(!openWebLink(d.url))issues.push("its browser tab was not opened, because its link is not a web address.")}catch(error){issues.push("its browser tab could not be opened: "+(error.message||String(error))+".")}
+        openNoting(d.url,issues);
       }
       await refreshNoting(issues);
       partialSuccess("Pull request was created",issues,started);
@@ -341,19 +345,18 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
   // An action belongs to the pull request it was started on: its detail is read again while that is the one opened last, so one
   // opened again during the action shows what the action did, and another one opened since stays.
   async function prAction(actionName,extra={},{done=""}={}){
-    const started=contextRef.current,pr=selectedPr,actionId=actionName==="checkout"?startCancellable("Checking out #"+pr.number):null;
+    const started=contextRef.current,pr=selectedPr,checkout="Checking out #"+pr.number,actionId=actionName==="checkout"?startCancellable(checkout):undefined;
     setBusy(actionName);setError("");
     try{
-      const result=await api("/api/source-control/pr-action",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider||null,number:pr.number,action:actionName,...extra,...(actionId?{actionId}:{})})});
+      const result=await api("/api/source-control/pr-action",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider||null,number:pr.number,action:actionName,...extra,actionId})});
       if(!stillShown(started))return result;
-      const issues=[];if(openPrRequestRef.current?.number===pr.number){const detailError=await openPr(pr);if(detailError)issues.push("the pull-request detail could not refresh: "+detailError+".")}
+      const issues=[];await reopenNoting(pr,issues);
       await refreshNoting(issues);
-      // A merge says the method the host merged with when it is not the one asked for: a Forgejo repository that allows only fast-forward
-      // merges takes it fast-forward only.
-      const method=result?.method!==extra.method&&result?.method;
-      partialSuccess((done||"Pull request action "+actionName+" on #"+pr.number+" succeeded")+(method?method==="fast-forward-only"?" fast-forward only, the only way this repository allows":" with "+method:""),issues,started,Boolean(done));
+      // A merge says so when the host merged otherwise than asked: a Forgejo repository that allows only fast-forward merges takes it
+      // fast-forward only (Trebell never asks for that).
+      partialSuccess((done||"Pull request action "+actionName+" on #"+pr.number+" succeeded")+(result?.method==="fast-forward-only"?" fast-forward only, the only way this repository allows":""),issues,started,Boolean(done));
       return result;
-    }catch(e){if(e?.data?.cancelled)await sayCancelled(started,"The checkout of #"+pr.number);else reportError(started,actionError(prActionFailureLabel(actionName,extra,pr.number),e));return null}finally{setBusy("");endCancellable(actionId)}
+    }catch(e){if(e?.data?.cancelled)await sayCancelled(started,checkout);else reportError(started,actionError(prActionFailureLabel(actionName,extra,pr.number),e));return null}finally{setBusy("");endCancellable(actionId)}
   }
   // Merging, or turning on auto-merge, asks first: the question names the pull request, where it goes, the merge method and the
   // checks that failed or are still pending, and its button is red while a check has failed.
@@ -422,7 +425,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
       const result=await api("/api/source-control/pr-action",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider||null,number,...(kind==="merge"?{action:"merge",method:stackMergeMethod}:{action:"rebase-stack"})})});
       if(!stillShown(started))return;
       const issues=[];await refreshNoting(issues);
-      if(selectedPr&&openPrRequestRef.current?.number===selectedPr.number){const detailError=await openPr(selectedPr);if(detailError)issues.push("the pull-request detail could not refresh: "+detailError+".")}
+      await reopenNoting(selectedPr,issues);
       // Either says what the host did, as a merged pull request does, naming the layers as its question did. The server rebases only
       // the layers still open (`updated`, none when none is), and merges the stack as one, which GitHub finishes after it answers,
       // only when it could read the stack (`stack`); otherwise it merged the pull request alone.
@@ -448,7 +451,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
     try{
       const result=await api("/api/source-control/publish",{method:"POST",body:environmentBody({cwd:projectPath,provider:sourceProvider,name,visibility})});
       const issues=[];
-      if(result.url)try{if(!openWebLink(result.url))issues.push("its browser tab was not opened, because its link is not a web address.")}catch(error){issues.push("its browser tab could not be opened: "+(error.message||String(error))+".")}
+      if(result.url)openNoting(result.url,issues);
       if(!stillShown(started))return;
       await refreshNoting(issues);
       if(!result.pushed)issues.push("no commit was pushed yet; make the first commit, then push it to origin.");
@@ -508,7 +511,7 @@ export default function SourceControlPanel({projectPath,environmentId=null,remot
   if(!projectPath)return <div className="empty-state">Open a project to use source control.</div>;
   // A folder that is not a repository yet still shows why Initialize Git failed. One where git itself cannot run (missing, or failing
   // with words of its own) says so with git's reason instead, and offers to read it again rather than to initialize it.
-  if(info&&!info.isGit)return <div className="source-control">{error&&<div className="inline-error source-control-error" role="alert">{error}</div>}<div className="empty-state"><GitBranch size={28}/>{gitError?<><strong>{gitError.missing?"Git was not found":"Git is not working here"}</strong><span className="sc-git-reason">{gitError.reason}</span><span>{gitError.missing?"Install Git where Trebell finds it (on its PATH), then restart Trebell.":projectPath}</span><button onClick={()=>refresh(sourceProvider,{reportErrors:true})} disabled={!!busy}><RefreshCw size={13}/> Read again</button></>:<><strong>Not a Git repository</strong><span>{projectPath}</span><button onClick={()=>action("init")} disabled={!!busy}><Plus size={13}/> Initialize Git</button></>}</div></div>;
+  if(info&&!info.isGit)return <div className="source-control">{error&&<div className="inline-error source-control-error" role="alert">{error}</div>}<div className="empty-state"><GitBranch size={28}/>{gitError?<><strong>{gitError.missing?"Git was not found":"Git is not working here"}</strong><span className="sc-git-reason">{gitError.reason}</span><span>{gitError.missing?"Install Git, then restart Trebell.":projectPath}</span><button onClick={()=>refresh(sourceProvider,{reportErrors:true})} disabled={!!busy}><RefreshCw size={13}/> Read again</button></>:<><strong>Not a Git repository</strong><span>{projectPath}</span><button onClick={()=>action("init")} disabled={!!busy}><Plus size={13}/> Initialize Git</button></>}</div></div>;
 
   return <div className="source-control">
     <div className="sc-toolbar">

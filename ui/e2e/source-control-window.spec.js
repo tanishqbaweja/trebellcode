@@ -1037,7 +1037,7 @@ test("a pull that never ends can be cancelled from the Git panel, which says so 
     const pid=await fixture.waiting();
     await shootBothModes(page,"source-control-pull-running");
     await running.getByRole("button",{name:"Cancel",exact:true}).click();
-    await expect(right.locator(".source-control-notice:not(.sc-running)")).toHaveText("Pull was cancelled. Git may have changed some files before it stopped: Changes shows what it left.");
+    await expect(right.locator(".source-control-notice:not(.sc-running)")).toHaveText("Pulling was cancelled. Changes shows any files Git changed before it stopped.");
     await expect(running).toHaveCount(0);await expect(pull).toBeEnabled();
     await expect.poll(()=>fixture.alive(pid),{timeout:10_000}).toBe(false);
     await shootBothModes(page,"source-control-pull-cancelled");
