@@ -219,7 +219,15 @@ import { buildUi, bundleReport } from "../scripts/perf/lib/bundle.mjs";
 // chunks that load it took 37 of them up by 66 bytes more, ChatMarkdown's from 2,508 to 2,509 bytes, past 2.45 KB: the lazy chunks
 // measure 818.0 / 273.6 KB, 120 bytes more in all, so their gzip limit rises by the measured 0.1 to 273.6 KB. The first bundle measures
 // 616.9 / 201.3 KB, within its limit; the raw limits and the CSS stay.
-const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:818.7,gzipKB:273.6}};
+// Then (land-218, lane F7's repair, 2026-12-07) a Cancel for the Git actions that run until git ends, in the Git panel and on the
+// worktree setup card, the panel's view for a folder where Git is missing or not working, and its note of a Forgejo merge taken
+// fast-forward only: the panel's chunk grew 2,139 / 852 bytes, turn-support.js 370 / 139 and WorktreeSetupCard.jsx 183 / 55. Of the
+// panel's, 573 / 279 are the reading of a pull request's checks, moved out of inspector-labels.js, a lazy chunk the Files, Diff and
+// Context tabs and Settings load too (it was never in the first bundle), which shrank by as much; one helper each for the panel's
+// repeated notes took 212 / 27 back, and its texts were cut to one label an action keeps while it runs and once it is cancelled. The
+// lazy chunks measure 820.1 / 274.3 KB, 2,119 / 751 bytes more, so their limits rise by the measured 2.1 / 0.7 to 820.8 / 274.3 KB
+// (the raw headroom stays 0.7 KB). The first bundle measures 616.9 / 201.2 KB and the CSS 686.3 / 99.2 KB, within their limits.
+const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:820.8,gzipKB:274.3}};
 const repoRoot=fileURLToPath(new URL("../",import.meta.url)),buildDir=join(repoRoot,".trebell-budgets"),outDir=join(buildDir,"ui-dist");
 
 test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
