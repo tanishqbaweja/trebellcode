@@ -509,6 +509,8 @@ async function pushedRepositories(ctx){
   const remotes=ctx.info.remotes||[],urlOf=name=>(remotes.find(remote=>remote.name===name&&remote.kind==="push")||remotes.find(remote=>remote.name===name))?.url;
   return branch=>repositoryFromRemote(parseRemoteUrl(urlOf(named(`branch.${branch}.pushremote`)||named("remote.pushdefault")||named(`branch.${branch}.remote`)||"origin")||""),ctx.provider);
 }
+// Read only once the host has listed some pull request to mark: an empty listing, or one the host refused, starts no git for it.
+const pushedFor=(ctx,listed)=>listed.length?pushedRepositories(ctx):()=>"";
 // GitLab names a merge request's source project by its id: a merge request is another's when that is not the id of the project its
 // branch is pushed to, read once for each such project. glab lists the merge requests of the project it takes from the remotes, which
 // can be another than origin's (an upstream), and a stranger's fork's merge request into it from a branch of the same name used to
@@ -959,13 +961,13 @@ export async function sourceControlDiagnostics(cwd,preferred=null){
 // (pushedRepositories), as far as its host names the head's repository.
 export async function listPullRequests(cwd,{provider=null}={}){
   const ctx=await sourceContext(cwd,provider); let items=[];
-  const pushedTo=await pushedRepositories(ctx);
   if(ctx.provider==="github"){
     const r=await run("gh",["pr","list","--limit","50","--json","number,title,state,isDraft,url,headRefName,baseRefName,author,reviewDecision,statusCheckRollup,headRepositoryOwner,headRepository"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
     if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};
     // gh lists the pull requests of the repository it takes from the remotes, an upstream's while origin is the person's fork: a head is
     // another's when it is not in the repository its branch is pushed to (by its owner alone where gh names no repository).
-    items=(parseJson(r.stdout,[])||[]).map(x=>{
+    const listed=parseJson(r.stdout,[])||[],pushedTo=await pushedFor(ctx,listed);
+    items=listed.map(x=>{
       const owner=x.headRepositoryOwner?.login,name=x.headRepository?.name,own=pushedTo(x.headRefName);
       return {...x,provider:"github",headInOtherRepository:owner&&name?otherName(owner+"/"+name,own):otherName(owner,ownerOf(own))};
     });
@@ -976,19 +978,22 @@ export async function listPullRequests(cwd,{provider=null}={}){
     }
   }else if(ctx.provider==="gitlab"){
     const r=await run("glab",["mr","list","--per-page","50","--output","json"],{cwd:ctx.info.root,allowFailure:true,maxBuffer:4*1024*1024});
-    if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};items=await gitlabMarks(ctx,parseJson(r.stdout,[])||[],pushedTo);
+    if(!r.ok)return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:(r.stderr||r.stdout).trim(),items:[]};const listed=parseJson(r.stdout,[])||[];items=await gitlabMarks(ctx,listed,await pushedFor(ctx,listed));
   }else if(ctx.provider==="forgejo"){
     // Open pull requests, the most recently updated first, 50 to a page.
     const open=await (await openForgejo(ctx)).repo("pulls",{query:{state:"open",sort:"recentupdate",page:1,limit:50}});
-    items=(Array.isArray(open)?open:[]).map(item=>({...normalizeForgejo(item),headInOtherRepository:otherName(item.head?.repo?.full_name,pushedTo(item.head?.ref||""))}));
+    const listed=Array.isArray(open)?open:[],pushedTo=await pushedFor(ctx,listed);
+    items=listed.map(item=>({...normalizeForgejo(item),headInOtherRepository:otherName(item.head?.repo?.full_name,pushedTo(item.head?.ref||""))}));
   }else if(ctx.provider==="bitbucket"){
     const data=await bitbucketRequest(`repositories/${ctx.repository}/pullrequests?state=OPEN&pagelen=50&sort=-updated_on`);
-    items=(data.values||[]).map(item=>({...normalizeBitbucket(item),headInOtherRepository:otherName(item.source?.repository?.full_name,pushedTo(item.source?.branch?.name||""))}));
+    const listed=data.values||[],pushedTo=await pushedFor(ctx,listed);
+    items=listed.map(item=>({...normalizeBitbucket(item),headInOtherRepository:otherName(item.source?.repository?.full_name,pushedTo(item.source?.branch?.name||""))}));
   }else if(ctx.provider==="azure-devops"){
     let open;
     try{open=await azureCall(ctx.info.root,["repos","pr","list","--status","active","--top","50"],{instead:"Azure DevOps did not list the open pull requests."})}
     catch(error){return {ok:false,provider:ctx.provider,capabilities:ctx.capabilities,error:error.message,items:[]}}
-    items=(Array.isArray(open)?open:[]).map(item=>{const pull=normalizeAzure(item);return {...pull,headInOtherRepository:azureOther(item,pushedTo(pull.headRefName))}});
+    const listed=Array.isArray(open)?open:[],pushedTo=await pushedFor(ctx,listed);
+    items=listed.map(item=>{const pull=normalizeAzure(item);return {...pull,headInOtherRepository:azureOther(item,pushedTo(pull.headRefName))}});
   }
   return {ok:true,provider:ctx.provider,capabilities:ctx.capabilities,items:items.map(item=>({...item,identity:identityForContext(ctx,item.number)}))};
 }
