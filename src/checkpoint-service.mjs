@@ -203,6 +203,14 @@ async function putFileBack(root,file){
   else if(file.link!=null){await mkdir(dirname(path),{recursive:true});await symlink(file.link,path)}
 }
 
+// The lines git update-index --index-info takes to set each path git diff-index --cached -z (its output, diff) names as the tree it was
+// run against holds it: the tree's mode and object for a path there, and a mode of zeros, which takes the path out, for one it lacks.
+function indexInfo(diff){
+  const fields=String(diff||"").split("\0"),entries=[];
+  for(let at=0;at+1<fields.length;at+=2){const [mode="",,oid=""]=fields[at].slice(1).split(" ");entries.push((/^0+$/.test(mode)?"0 "+"0".repeat(oid.length):mode+" "+oid)+"\t"+fields[at+1])}
+  return entries;
+}
+
 // Edit from here puts a checkpoint's files back only where nothing but the work of the thread that made it can be lost: a worktree
 // Trebell made and still keeps, which that thread still works in and no other thread works in, whether in the folder itself, in a
 // folder inside it or in one that holds it. Anything else is refused before a file is read or written, in words the window shows
@@ -283,6 +291,14 @@ export class CheckpointService{
     const exitCode=Number(result?.exitCode),ok=Number.isFinite(exitCode)&&exitCode===0&&!result?.timedOut,normalized={ok,stdout:String(result?.stdout||""),stderr:String(result?.stderr||""),code:Number.isFinite(exitCode)?exitCode:1};
     if(!ok&&!allowFailure)throw new Error((normalized.stderr||normalized.stdout||`${command} failed`).trim());
     return normalized;
+  }
+  // A command over an environment that reads its standard input, or whose output holds NUL bytes, which executeArgv's answer drops:
+  // the environment's executeArgvInput, whose output comes as it was written. null for an environment that has none.
+  async #remoteRaw(environmentId,{command,args=[],cwd=null,input="",timeoutMs=120000,maxOutput=16*1024*1024}){
+    if(typeof this.environments?.executeArgvInput!=="function")return null;
+    const result=await this.environments.executeArgvInput(environmentId,{command,args,cwd,input,timeoutMs,maxOutput});
+    const exitCode=Number(result?.exitCode);
+    return {ok:Number.isFinite(exitCode)&&exitCode===0&&!result?.timedOut,stdout:String(result?.stdout||""),stderr:String(result?.stderr||""),code:Number.isFinite(exitCode)?exitCode:1};
   }
   async #remoteGit(environmentId,cwd,args,{allowFailure=false,indexPath=null,bound=null}={}){
     const command=indexPath?"env":"git",argv=indexPath?[`GIT_INDEX_FILE=${indexPath}`,"git",...args]:args;
@@ -374,24 +390,40 @@ export class CheckpointService{
     const takeBack=async()=>{
       await this.#remoteGit(environmentId,root,["update-ref","-d",ref,commit],{allowFailure:true}).catch(()=>{});
       const common=await this.#remoteGit(environmentId,root,["rev-parse","--git-common-dir"],{allowFailure:true}).catch(()=>null),dir=String(common?.stdout||"").trim();
-      if(common?.ok&&dir)await this.#remoteExec(environmentId,{command:"rm",args:["-f","--",posix.join(posix.resolve(root,dir),ref)+".lock"],cwd:root,allowFailure:true,timeoutMs:30000,maxOutput:64*1024}).catch(()=>{});
+      if(common?.ok&&dir)await this.#remoteExec(environmentId,{command:"rm",args:["-f","--",posix.join(posix.isAbsolute(dir)?dir:posix.join(root,dir),ref)+".lock"],cwd:root,allowFailure:true,timeoutMs:30000,maxOutput:64*1024}).catch(()=>{});
     };
     try{await this.#remoteGit(environmentId,root,this.#durable(["update-ref",ref,commit]))}
     catch(error){await takeBack();throw error}
     if(signal.aborted){await this.#remoteGit(environmentId,root,["update-ref","-d",ref,commit],{allowFailure:true}).catch(()=>{});throw captureStopped()}
+  }
+  // What the person had staged over an environment, as #indexTree has it here: a copy of the repository's own index (at copy) written as a
+  // tree, so the repository's index is neither locked nor written. null when there is none to copy or git cannot write it (a merge with
+  // conflicts); a restore then leaves the index as it finds it.
+  async #remoteIndexTree(environmentId,root,copy,bound){
+    try{
+      const found=await this.#remoteGit(environmentId,root,["rev-parse","--git-path","index"],{allowFailure:true,bound}),path=found.stdout.trim();
+      if(!found.ok||!path)return null;
+      if(!(await this.#remoteExec(environmentId,{command:"cp",args:["--",posix.isAbsolute(path)?path:posix.join(root,path),copy],cwd:root,allowFailure:true,maxOutput:64*1024,bound})).ok)return null;
+      const written=await this.#remoteGit(environmentId,root,this.#durable(["write-tree"]),{indexPath:copy,allowFailure:true,bound});
+      return written.ok&&/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(written.stdout.trim())?written.stdout.trim():null;
+    }catch(error){bound?.signal?.throwIfAborted();return null}
   }
   async #createRemote({cwd,threadId=null,label=null,environmentId},bound){
     const info=await this.#remoteGitInfo(environmentId,cwd,bound);if(!info.isGit)return {supported:false,reason:"not_git",environmentId};
     const id=randomUUID(),tmpDir=await this.#remoteTempDir(environmentId,info.root,bound),indexPath=posix.join(tmpDir,"index");
     try{
       const head=await this.#remoteGit(environmentId,info.root,["rev-parse","HEAD"],{allowFailure:true,bound});
+      const indexTree=await this.#remoteIndexTree(environmentId,info.root,posix.join(tmpDir,"staged"),bound);
       if(head.ok)await this.#remoteGit(environmentId,info.root,["read-tree","HEAD"],{indexPath,bound});else await this.#remoteGit(environmentId,info.root,["read-tree","--empty"],{indexPath,bound});
       await this.#stageRemoteCheckpoint(environmentId,info.root,indexPath,bound);
       const tree=(await this.#remoteGit(environmentId,info.root,this.#durable(["write-tree"]),{indexPath,bound})).stdout.trim();
+      const commitTree=args=>this.#commitTree(gitArgs=>this.#remoteGit(environmentId,info.root,gitArgs,{bound}),args).then(made=>made.stdout.trim());
       const args=["commit-tree",tree,"-m",label||"Trebell Code checkpoint"];if(head.ok)args.push("-p",head.stdout.trim());
-      const commit=(await this.#commitTree(gitArgs=>this.#remoteGit(environmentId,info.root,gitArgs,{bound}),args)).stdout.trim(),ref=`refs/trebell/checkpoints/${id}`;
+      // What was staged rides on the checkpoint as its last parent, as it does here (#captureLocal).
+      if(indexTree)args.push("-p",await commitTree(["commit-tree",indexTree,...(head.ok?["-p",head.stdout.trim()]:[]),"-m","Trebell Code checkpoint: the staged files"]));
+      const commit=await commitTree(args),ref=`refs/trebell/checkpoints/${id}`;
       await this.#writeRemoteRef(environmentId,info.root,ref,commit,bound.signal);
-      const dropped=[],item=this.state.addCheckpoint({id,threadId,root:info.root,commit,ref,label:label||null,environmentId},dropped);
+      const dropped=[],item=this.state.addCheckpoint({id,threadId,root:info.root,commit,ref,label:label||null,environmentId,...(indexTree?{index:indexTree}:{})},dropped);
       this.#forgetRefs(dropped);
       return {supported:true,...item};
     }finally{await this.#cleanupRemoteTemp(environmentId,tmpDir,info.root)}
@@ -750,16 +782,25 @@ export class CheckpointService{
       await rm(indexPath+".lock",{force:true}).catch(()=>{});
     }
   }
-  // The files of a checkpoint reached over an environment go back in root, the folder restorableFolder answered. Such a checkpoint
-  // records no index, so the index stays as the restore found it ("as found"): git restore writes the files without staging them, and
-  // goes into no submodule (RESTORE_TOP_ONLY).
+  // The files of a checkpoint reached over an environment go back in root, the folder restorableFolder answered: git restore writes
+  // them without staging them, and goes into no submodule (RESTORE_TOP_ONLY). Then the index: one the checkpoint recorded is put back as
+  // it was (#putRemoteIndexBack), so only what was staged then is staged ("as recorded"); with none recorded, or an environment that
+  // cannot take the list of entries on its input, it stays as the restore found it ("as found").
   async #restoreRemote(cp,root){
     const environmentId=cp.environmentId,info=await this.#remoteGitInfo(environmentId,root);if(!info.isGit)throw new Error("Checkpoint repository is unavailable");
     await this.#remoteGit(environmentId,root,["restore","--source",cp.commit,"--worktree",...RESTORE_TOP_ONLY,"--","."]);
     const trackedAtCheckpoint=new Set(String((await this.#remoteGit(environmentId,root,["ls-tree","-r","--name-only","-z",cp.commit])).stdout||"").split("\0").filter(Boolean));
     const untracked=String((await this.#remoteGit(environmentId,root,["ls-files","--others","--exclude-standard","-z"])).stdout||"").split("\0").filter(Boolean);
     for(const rel of untracked){if(trackedAtCheckpoint.has(rel))continue;await this.#remoteExec(environmentId,{command:"rm",args:["-rf","--",rel],cwd:root,allowFailure:true,timeoutMs:30000,maxOutput:64*1024})}
-    return {ok:true,checkpoint:cp,index:"as found",info:await this.#remoteGitInfo(environmentId,root)};
+    const recorded=Boolean(cp.index)&&await this.#putRemoteIndexBack(environmentId,root,cp.index);
+    return {ok:true,checkpoint:cp,index:recorded?"as recorded":"as found",info:await this.#remoteGitInfo(environmentId,root)};
+  }
+  // #putIndexBack over an environment: whether the index now holds what it held when the checkpoint was taken.
+  async #putRemoteIndexBack(environmentId,root,indexTree){
+    const diff=await this.#remoteRaw(environmentId,{command:"git",args:["diff-index","--cached","-z","--no-renames",indexTree,"--"],cwd:root});
+    if(!diff?.ok)return false;
+    const entries=indexInfo(diff.stdout);if(!entries.length)return true;
+    return Boolean((await this.#remoteRaw(environmentId,{command:"git",args:["update-index","-z","--index-info"],cwd:root,input:entries.join("\0")+"\0"}))?.ok);
   }
   // The worktree made to match a checkpoint (cp: its commit, and the index it recorded) for every path git does not ignore, through a
   // copy of the index the restore found, so the repository's own index is not written there: each file the commit holds is written as
@@ -783,8 +824,7 @@ export class CheckpointService{
   // from that is set as it was then, or taken out, and every other entry stays as it is, with its flags and the stat data git keeps
   // for it.
   async #putIndexBack(root,indexTree,baseEnv){
-    const fields=String((await this.#captureGit(root,["diff-index","--cached","-z","--no-renames",indexTree,"--"],{env:baseEnv,maxBuffer:64*1024*1024})).stdout||"").split("\0"),entries=[];
-    for(let at=0;at+1<fields.length;at+=2){const [mode="",,oid=""]=fields[at].slice(1).split(" ");entries.push((/^0+$/.test(mode)?"0 "+"0".repeat(oid.length):mode+" "+oid)+"\t"+fields[at+1])}
+    const entries=indexInfo((await this.#captureGit(root,["diff-index","--cached","-z","--no-renames",indexTree,"--"],{env:baseEnv,maxBuffer:64*1024*1024})).stdout);
     if(entries.length)await this.#captureGit(root,["update-index","-z","--index-info"],{env:baseEnv,input:entries.join("\0")+"\0"});
   }
   // What a restore to a commit can change in the repository at root, kept before it so that it can be put back exactly: every path whose

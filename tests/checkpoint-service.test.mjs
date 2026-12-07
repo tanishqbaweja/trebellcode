@@ -1399,3 +1399,59 @@ test("the time a capture keeps for its refs grows with how many submodules it ca
     await service.close();
   }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
+
+// An environment whose commands run on this computer as an SSH host's run there, with the environment manager's answers: executeArgv
+// takes the NUL bytes out of what a command writes, and executeArgvInput gives a command its input and answers as the command wrote.
+// The few commands a checkpoint runs besides git (mktemp, cp, test, rm) are done here.
+function hostOnThisComputer(temporary){
+  const git=(args,{cwd,env=process.env,input=""})=>new Promise(resolve=>{
+    const child=spawn("git",args,{cwd,env,windowsHide:true});let stdout="",stderr="";
+    child.stdout.on("data",chunk=>{stdout+=chunk});child.stderr.on("data",chunk=>{stderr+=chunk});
+    child.on("close",code=>resolve({exitCode:code,stdout,stderr}));child.stdin.end(input);
+  });
+  const run=async({command,args=[],cwd,input=""})=>{
+    if(command==="mktemp"){await mkdir(temporary,{recursive:true});return {exitCode:0,stdout:(await mkdtemp(join(temporary,"checkpoint-"))).replace(/\\/g,"/")+"\n",stderr:""}}
+    if(command==="rm"){await rm(args.at(-1),{recursive:true,force:true});return {exitCode:0,stdout:"",stderr:""}}
+    if(command==="cp"){try{await writeFile(args.at(-1),await readFile(args.at(-2)));return {exitCode:0,stdout:"",stderr:""}}catch(error){return {exitCode:1,stdout:"",stderr:error.message}}}
+    if(command==="test")return {exitCode:await readFile(args.at(-1)).then(()=>0,error=>error.code==="EISDIR"?0:1),stdout:"",stderr:""};
+    if(command==="env"){const named=args.filter(arg=>/^[A-Z_]+=/.test(arg));return git(args.slice(named.length+1),{cwd,env:{...process.env,...Object.fromEntries(named.map(arg=>[arg.slice(0,arg.indexOf("=")),arg.slice(arg.indexOf("=")+1)]))},input})}
+    if(command==="git")return git(args,{cwd,input});
+    throw new Error("unexpected command "+command);
+  };
+  return {
+    get:id=>id==="ssh-1"?{id,type:"ssh",cwd:temporary}:null,
+    executeArgv:async(_id,request)=>{const result=await run(request);return {...result,stdout:result.stdout.replace(/\0/g,""),stderr:result.stderr.replace(/\0/g,"")}},
+    executeArgvInput:async(_id,request)=>run(request),
+  };
+}
+
+// Over an environment a checkpoint recorded no index, so a restore there left whatever the turn had staged staged. It records what was
+// staged now, as it does on this computer, and a restore there puts it back and says so ("as recorded").
+test("over an environment a restore leaves staged only what was staged when the checkpoint was taken",{timeout:120_000},async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-remote-index-")),repo=join(root,"repo").replace(/\\/g,"/");
+  try{
+    await mkdir(repo,{recursive:true});
+    await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    for(const name of ["kept.txt","staged.txt","edited.txt"])await writeFile(join(repo,name),"base\n");
+    await git(repo,["add","."]);await git(repo,["commit","-m","Base"]);
+    // The person's own work before the turn: one file staged, one changed and not staged.
+    await writeFile(join(repo,"staged.txt"),"staged by the person\n");await git(repo,["add","staged.txt"]);await writeFile(join(repo,"edited.txt"),"edited, not staged\n");
+    const checkpoints=[],metas={"thread-remote":{cwd:repo,environmentId:"ssh-1"}};
+    const state={
+      addCheckpoint:item=>{const stored={...item,createdAt:Date.now()};checkpoints.unshift(stored);return structuredClone(stored)},
+      checkpoints:()=>structuredClone(checkpoints),updateCheckpoint:()=>null,threadMeta:id=>metas[id]||{},listThreadMeta:()=>structuredClone(metas),
+      projects:()=>[{path:repo,environmentId:"ssh-1",managedWorktree:{root:repo,branch:"main",createdAt:1,cleanedAt:null}}],
+    };
+    const snapshot=async()=>({index:(await git(repo,["ls-files","-s"])).stdout,status:(await git(repo,["status","--porcelain"])).stdout});
+    const atCheckpoint=await snapshot();
+    const service=new CheckpointService({state,environments:hostOnThisComputer(join(root,"tmp")),env:{...process.env,TREBELL_HOME:join(root,"home")}});
+    const checkpoint=await service.create({cwd:repo,threadId:"thread-remote",environmentId:"ssh-1"});
+    assert.match(String(checkpoint.index),/^[0-9a-f]{40}$/,"the checkpoint records what was staged");
+    // The turn stages an edit of its own and changes the staged file again.
+    await writeFile(join(repo,"kept.txt"),"the turn's edit\n");await git(repo,["add","kept.txt"]);await writeFile(join(repo,"staged.txt"),"the turn's work\n");
+    const restored=await service.restore(checkpoint.id,{threadId:"thread-remote"});
+    assert.equal(restored.index,"as recorded");
+    assert.deepEqual(await snapshot(),atCheckpoint,"the files, git status and the staged changes are as they were at the checkpoint");
+    await service.close();
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
