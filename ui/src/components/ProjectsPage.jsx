@@ -271,15 +271,17 @@ export default function ProjectsPage({currentPath,currentEnvironmentId=null,isPr
   }
   // Each open says when the person asked for the project (asked, the press), so what they pick in the composer while it opens stays
   // (App's touchProject) and only what they left takes the project's defaults.
+  // A worktree Trebell cleaned up is made again first, on its own environment, and what that says (a folder left in its place moved
+  // aside, and where to) goes with the open.
   async function openProject(project){
-    const asked=Date.now();setCardError(null);
+    const asked=Date.now();setCardError(null);let notice="";
     if(project.managedWorktree?.cleanedAt){
       setBusy(true);setError("");
-      try{await api("/api/worktree/ensure",{method:"POST",body:{path:project.path}});await refresh()}
+      try{notice=(await api("/api/worktree/ensure",{method:"POST",body:{path:project.path,environmentId:project.environmentId||null}}))?.notice||"";await refresh()}
       catch(err){failInCard(project,"open","Could not restore managed worktree: "+(err.message||String(err)));return}
       finally{setBusy(false)}
     }
-    try{await Promise.resolve(onOpen(project.path,project.environmentId||null,asked))}
+    try{await Promise.resolve(onOpen(project.path,project.environmentId||null,asked,notice))}
     catch(err){failInCard(project,"open","Could not open project: "+(err.message||String(err)))}
   }
   async function startGeneralChat(){

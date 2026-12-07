@@ -2809,7 +2809,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
     }
     if(url.pathname==="/api/worktree/ensure"&&req.method==="POST"){
-      try{const body=await readJsonBody(req);if(!body.path)throw new Error("path is required");return json(res,200,await worktreeCleanup.ensure(body.path))}
+      // On the environment the worktree is pinned to, when the caller names one (a project of a WSL or SSH host made again).
+      try{const body=await readJsonBody(req);if(!body.path)throw new Error("path is required");return json(res,200,await worktreeCleanup.ensure(body.path,body.environmentId||null))}
       catch(error){return json(res,400,{error:error.message});}
     }
     if(url.pathname==="/api/project-actions/suggestions"&&req.method==="GET"){

@@ -2374,3 +2374,17 @@ test.describe("A project default changed while the project is open",()=>{
     }
   });
 });
+
+// A worktree Trebell cleaned up is made again when its project is opened from Projects, on the environment it is pinned to, and when a
+// folder left in its place was moved aside to make room, the project opens saying where that folder is now: the server's answer named
+// it only in its cleanup log.
+test("opening a cleaned-up worktree's project says where a folder left in its place was moved",async({page,request})=>{
+  const boot=await open(page,request),path=join(boot.cwd,"ui");
+  await request.post("/api/projects",{data:{path,name:"Cleaned Worktree",managedWorktree:{root:boot.cwd,branch:"trebell/cleaned",baseBranch:"main",submodules:"none",createdAt:Date.now(),cleanedAt:Date.now(),cleanupReason:"unchanged"}}});
+  const notice=`The folder left where this worktree was is now at ${path}.left-m4k2, with everything in it. The worktree was made again in its place.`,asked=[];
+  await page.route(/\/api\/worktree\/ensure$/,route=>{asked.push(route.request().postDataJSON());return json(route,{restored:true,notice})});
+  await openProjects(page);
+  await projectCard(page,"Cleaned Worktree").locator(".project-open").click();
+  await expect(page.getByTestId("composer-alert")).toHaveText(notice);
+  expect(asked).toEqual([{path,environmentId:null}]);
+});

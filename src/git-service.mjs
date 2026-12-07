@@ -659,9 +659,11 @@ export const branchGoneReason=branch=>`The worktree's branch ${branch} no longer
 // A managed worktree made again where it was, on its branch, once it is gone (a cleanup removed it, or it was lost some other way). A
 // worktree lost otherwise leaves two things that make git refuse an add into its folder, and once git has, they are cleared and the add
 // runs again: a folder still there and not empty (what a removal could not delete, such as an ignored node_modules, or a checkout whose
-// admin folder is gone), which is moved aside beside it with everything in it (setFolderAside; the answer's setAside names it), and the
-// entry git keeps for a worktree whose folder was deleted by hand, which git worktree remove clears once no folder is there. A branch
-// deleted since cannot be checked out again, and the failure says so.
+// admin folder is gone), which is moved aside beside it with everything in it (setFolderAside; the answer's setAside names it), only
+// when git refused the add for it (folderInTheWay), and the entry git keeps for a worktree whose folder was deleted by hand, which git
+// worktree remove clears once no folder is there. An add that still fails (the branch checked out in another worktree, say) moves the
+// folder back where it was, so the person finds it as they left it. A branch deleted since cannot be checked out again, and the failure
+// says so.
 export async function restoreWorktree(cwd,{branch,path,submodules="recursive"}){
   const info=await gitInfo(cwd);if(!info.isGit)throw new Error("Source workspace is not a Git repository");
   const dest=resolve(path);const branchName=String(branch||"").trim();if(!branchName)throw new Error("Managed worktree branch is missing");
@@ -670,15 +672,22 @@ export async function restoreWorktree(cwd,{branch,path,submodules="recursive"}){
   try{await add()}
   catch(error){
     if(!(await git(info.root,["rev-parse","--verify","-q","refs/heads/"+branchName],{allowFailure:true})).ok)throw new Error(branchGoneReason(branchName),{cause:error});
-    setAside=await setFolderAside(dest);
+    if(folderInTheWay(error))setAside=await setFolderAside(dest);
     const registered=parseWorktrees((await git(info.root,["worktree","list","--porcelain"],{allowFailure:true})).stdout).some(item=>samePath(item.path,dest));
     if(!setAside&&!registered)throw error;
     if(registered)await inWorktreeTurn(info.root,()=>git(info.root,["worktree","remove","--force",dest],{allowFailure:true,timeout:180000}));
-    await add();
+    try{await add()}
+    catch(again){
+      if(!setAside)throw again;
+      const back=await rename(setAside,dest).then(()=>true,()=>false);
+      throw new Error(back?again.message:`${again.message}\nThe folder that was where the worktree was is now ${setAside}.`,{cause:again});
+    }
   }
   const submoduleArgs=worktreeSubmoduleArgs(submodules);if(submoduleArgs)await git(dest,submoduleArgs,{timeout:10*60_000,maxBuffer:16*1024*1024});
   return {worktree:dest,submodules,...(setAside?{setAside}:{}),info:await gitInfo(info.root,{fresh:true})};
 }
+// Whether git refused a worktree add because its folder is there and not empty: "'<folder>' already exists".
+export const folderInTheWay=error=>/already exists/.test(String(error?.message||error||""));
 // A folder left where a worktree is made again, not empty: moved to a free name beside it (<folder>.left-<time>), so nothing in it is
 // lost. Its new path, or null when no such folder is there (git adds into an empty one).
 async function setFolderAside(dest){

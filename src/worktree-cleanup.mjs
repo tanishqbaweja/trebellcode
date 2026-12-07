@@ -1,11 +1,14 @@
 import { lstat, readdir } from "node:fs/promises";
 import { join, posix, resolve } from "node:path";
-import { branchGoneReason, git, gitInfo, removeWorktree, restoreWorktree, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
+import { branchGoneReason, folderInTheWay, git, gitInfo, removeWorktree, restoreWorktree, worktreeTurn, worktreeTurnKey } from "./git-service.mjs";
 import { statusPath } from "./workspace.mjs";
 
 function key(path){const value=resolve(String(path||""));return process.platform==="win32"?value.toLowerCase():value}
 function remoteKey(path){const value=posix.normalize(String(path||"").replace(/\\/g,"/"));return value.length>1?value.replace(/\/$/,""):value}
 export function resolveCleanupPolicy(project,settings={}){return project?.worktreeCleanup??settings?.worktreeCleanup??{mode:"off"}}
+// The words for a managed worktree made again with a folder left in its place moved aside, to aside: where the folder is comes first,
+// as a row cut to its width shows the start of its text.
+export const setAsideNotice=aside=>`The folder left where this worktree was is now at ${aside}, with everything in it. The worktree was made again in its place.`;
 
 // ---- Work git status does not show ----------------------------------------------------------------------------------------
 // git status, and git worktree remove when not forced (it runs git status itself), pass over three kinds of work, which a cleanup
@@ -162,22 +165,30 @@ export class WorktreeCleanupService{
       gitInfo:cwd=>this.#remoteGitInfo(project,cwd),
       removeWorktree:async(root,path,{force=false}={})=>{const args=["worktree","remove"];if(force)args.push("--force");args.push(path);await this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,args,{timeoutMs:180000}));return this.#remoteGitInfo(project,root)},
       // As git-service's restoreWorktree: an add git refuses is followed by the same checks on the host (the branch still there, a folder
-      // left where the worktree was moved aside, git's entry for a lost worktree removed), and the add runs again.
+      // git refused the add for moved aside, git's entry for a lost worktree removed), the add runs again, and the folder goes back
+      // where it was when that add fails too.
       restoreWorktree:async(root,{branch,path,submodules="recursive"}={})=>{
         const add=()=>this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,["worktree","add",path,branch],{timeoutMs:180000}));
         let setAside=null;
         try{await add()}
         catch(error){
           if(!(await this.#remoteGit(project,root,["rev-parse","--verify","-q","refs/heads/"+branch],{allowFailure:true})).ok)throw new Error(branchGoneReason(branch),{cause:error});
-          const aside=remoteKey(path)+".left-"+Date.now().toString(36);
-          const moved=await this.environments.executeArgv(project.environmentId,{command:"sh",args:["-c",REMOTE_SET_ASIDE_SCRIPT,"sh",path,aside],cwd:root,timeoutMs:120000,maxOutput:4096});
-          if(Number(moved?.exitCode)!==0||moved?.timedOut)throw new Error("A folder is still where the worktree was ("+path+"), and it could not be moved aside: "+String(moved?.stderr||moved?.stdout||"the move failed").trim(),{cause:error});
-          if(String(moved?.stdout||"").split(/\r?\n/).includes("moved"))setAside=aside;
+          if(folderInTheWay(error)){
+            const aside=remoteKey(path)+".left-"+Date.now().toString(36);
+            const moved=await this.environments.executeArgv(project.environmentId,{command:"sh",args:["-c",REMOTE_SET_ASIDE_SCRIPT,"sh",path,aside],cwd:root,timeoutMs:120000,maxOutput:4096});
+            if(Number(moved?.exitCode)!==0||moved?.timedOut)throw new Error("A folder is still where the worktree was ("+path+"), and it could not be moved aside: "+String(moved?.stderr||moved?.stdout||"the move failed").trim(),{cause:error});
+            if(String(moved?.stdout||"").split(/\r?\n/).includes("moved"))setAside=aside;
+          }
           const listed=await this.#remoteGit(project,root,["worktree","list","--porcelain"],{allowFailure:true});
           const registered=listed.stdout.split(/\r?\n/).some(line=>line.startsWith("worktree ")&&remoteKey(line.slice(9))===remoteKey(path));
           if(!setAside&&!registered)throw error;
           if(registered)await this.#remoteWorktreeTurn(project,root,()=>this.#remoteGit(project,root,["worktree","remove","--force",path],{allowFailure:true,timeoutMs:180000}));
-          await add();
+          try{await add()}
+          catch(again){
+            if(!setAside)throw again;
+            const back=await this.environments.executeArgv(project.environmentId,{command:"mv",args:["--",setAside,path],cwd:root,timeoutMs:120000,maxOutput:4096}).catch(()=>null);
+            throw new Error(Number(back?.exitCode)===0&&!back?.timedOut?again.message:`${again.message}\nThe folder that was where the worktree was is now ${setAside}.`,{cause:again});
+          }
         }
         if(submodules!=="none"){const args=["submodule","update","--init"];if(submodules!=="top-level")args.push("--recursive");await this.#remoteGit(project,path,args,{timeoutMs:300000})}
         return {worktree:path,submodules,...(setAside?{setAside}:{}),info:await this.#remoteGitInfo(project,root)};
@@ -220,6 +231,8 @@ export class WorktreeCleanupService{
     }
     const restored=await ops.restoreWorktree(project.managedWorktree.root,{branch:project.managedWorktree.branch,path:project.path,submodules:project.managedWorktree.submodules});
     if(restored?.setAside)this.log(`made worktree ${project.path} again; the folder left there is now ${restored.setAside}`);
-    const updated=this.state.touchProject(project.path,{environmentId:project.environmentId||null,managedWorktree:{...project.managedWorktree,cleanedAt:null,cleanupReason:null}});return {restored:true,project:updated,result:restored};
+    const updated=this.state.touchProject(project.path,{environmentId:project.environmentId||null,managedWorktree:{...project.managedWorktree,cleanedAt:null,cleanupReason:null}});
+    // What the thread or the Projects page that asked says: where the folder left in the worktree's place is now.
+    return {restored:true,project:updated,result:restored,...(restored?.setAside?{notice:setAsideNotice(restored.setAside)}:{})};
   }
 }

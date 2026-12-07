@@ -32,8 +32,9 @@ async function freePort(){
 // window's link: while on, the relay's notices to it wait in held (each a function that delivers it). realFiles makes the worktree a
 // git repository whose checkpoint is real and restored as the server restores it (CheckpointService), with the turn's work on its files
 // after it; files() reads them. failRestoreMidway has git restore write the files and then fail, as on a file another program holds.
-// restoreRefusal answers the restore with the server's 409 for a turn that started after the app read the thread.
-async function rewindFixture(page,{restoreError=null,revertError=null,hold=null,worktree=true,holdNotices=null,realFiles=false,failRestoreMidway=false,restoreRefusal=null,sharedWith=null}={}){
+// restoreRefusal answers the restore with the server's 409 for a turn that started after the app read the thread. ensureNotice is what
+// the server says on making the thread's lost worktree again (a folder left in its place moved aside), as the thread opens.
+async function rewindFixture(page,{restoreError=null,revertError=null,hold=null,worktree=true,holdNotices=null,realFiles=false,failRestoreMidway=false,restoreRefusal=null,sharedWith=null,ensureNotice=null}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-native-rewind-")),home=join(root,"home"),repo=join(root,worktree?"managed-worktree":"native-project");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
@@ -75,7 +76,7 @@ async function rewindFixture(page,{restoreError=null,revertError=null,hold=null,
     await page.route(/\/api\/state$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({settings:{onboardingComplete:true,appearance:"dark",appearanceMode:"dark",panelAnimationMs:0,agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",defaultPermissionMode:"supervised",defaultWorkspaceMode:"current",followUpMode:"queue"},projects:[project],activeProjectId:project.id,threadMeta:{[thread.id]:uiMeta}})}));
     await page.route(/\/api\/models$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({models:["gpt-5.6"],metadata:{provider:"agentrouter",models:[{id:"gpt-5.6",name:"GPT-5.6",provider:"agentrouter",agent:"Trebell Native"}]}})}));
     await page.route(/\/api\/projects(?:\?.*)?$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(route.request().method()==="POST"?{project}:{projects:[project]})}));
-    await page.route(/\/api\/worktree\/ensure$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({ok:true})}));
+    await page.route(/\/api\/worktree\/ensure$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(ensureNotice?{restored:true,notice:ensureNotice}:{ok:true})}));
     await page.route(/\/api\/git\/info(?:\?.*)?$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({isGit:true,branch:"trebell/native-rewind",root})}));
     await page.route(/\/api\/thread-meta(?:\?.*)?$/,async route=>{if(route.request().method()==="POST"){const body=route.request().postDataJSON();uiMeta={...uiMeta,...(body?.patch||{})}}await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(uiMeta)})});
     await page.route(/\/api\/checkpoints\/restore$/,async route=>{
@@ -175,6 +176,20 @@ test("Trebell Native can rewind conversation and files in a managed worktree",as
     expect(fixture.restoreBody).toEqual({id:fixture.checkpoint.id,threadId:fixture.thread.id});expect(fixture.threadStore.get(fixture.thread.id).turns).toHaveLength(0);
     expect(fixture.nativeDialogs).toEqual([]);
     await page.screenshot({animations:"disabled",path:auditDir+"native-managed-rewind-after-1280x800.png",fullPage:true});
+  }finally{await fixture.close()}
+});
+
+// A thread whose managed worktree was lost and is made again as it opens, with a folder left in its place moved aside to a new name,
+// says where that folder is now, in a row of the thread: the server's answer named it only in its cleanup log.
+test("a thread whose lost worktree is made again as it opens says where the folder left in its place was moved",async({page})=>{
+  const notice="The folder left where this worktree was is now at C:\\work\\app-trebell.left-m4k2, with everything in it. The worktree was made again in its place.";
+  const fixture=await rewindFixture(page,{ensureNotice:notice});
+  try{
+    // The row starts with where the folder is, and opened shows all of it.
+    const row=page.locator(".tool-event").filter({hasText:"The folder left where this worktree was is now at C:\\work\\app-trebell.left-m4k2"});
+    await expect(row).toBeVisible();await row.locator("summary").click();
+    await expect(row.locator("pre")).toHaveText(notice);
+    await page.screenshot({animations:"disabled",path:auditDir+"native-managed-worktree-moved-folder-1280x800.png"});
   }finally{await fixture.close()}
 });
 

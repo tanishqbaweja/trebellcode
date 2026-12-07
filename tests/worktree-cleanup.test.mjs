@@ -293,6 +293,8 @@ test("a folder left where a managed worktree was is moved aside with everything 
     const aside=restored.result.setAside;
     assert.ok(aside&&dirname(aside)===dirname(f.worktree),"the folder was moved beside the worktree: "+aside);
     assert.equal(readFileSync(join(aside,"node_modules","pkg","index.js"),"utf8"),"module.exports=1;\n","with everything in it");
+    // The thread or the Projects page that asked says where the folder is now.
+    assert.equal(restored.notice,"The folder left where this worktree was is now at "+aside+", with everything in it. The worktree was made again in its place.");
   }finally{await rm(f.home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
@@ -336,4 +338,47 @@ test("over an environment a lost managed worktree whose folder or entry is still
   assert.deepEqual(order,["worktree add","set aside","worktree remove","worktree add"]);
   assert.deepEqual(calls.find(call=>call.args?.[1]==="remove").args,["worktree","remove","--force",worktree]);
   assert.ok(restored.result.setAside.startsWith(worktree+".left-"));
+});
+
+// A lost worktree whose branch git will not check out there (it is checked out in another worktree) cannot be made again. Its folder,
+// which git refused first ("already exists") and which was moved aside for the add to run again, was left beside it under another name
+// although the worktree was not made: it goes back where it was, with everything in it, and the failure is git's.
+test("a lost managed worktree that still cannot be made again leaves the folder in its place where it was",{timeout:120_000},async()=>{
+  const f=await fixture("aside-back");
+  try{
+    await mkdir(join(f.worktree,"node_modules","pkg"),{recursive:true});await writeFile(join(f.worktree,"node_modules","pkg","index.js"),"module.exports=1;\n");
+    await rm(join(f.worktree,"base.txt"));await rm(join(f.worktree,".git"));await git(f.root,["worktree","prune"]);
+    // The worktree's branch is checked out in another worktree meanwhile.
+    await git(f.root,["worktree","add",f.worktree+"-other",f.branch]);
+    await assert.rejects(()=>new WorktreeCleanupService({state:f.state}).ensure(f.worktree),/already (checked out|used by worktree)/);
+    assert.equal(readFileSync(join(f.worktree,"node_modules","pkg","index.js"),"utf8"),"module.exports=1;\n","the folder is where it was, with everything in it");
+    assert.deepEqual(readdirSync(dirname(f.worktree)).filter(name=>name.includes(".left-")),[],"and nothing is left beside it");
+  }finally{await rm(f.home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// The same over an environment: the folder moved aside on the host goes back when the add that follows fails too.
+test("over an environment a lost managed worktree that still cannot be made again moves the folder in its place back",async()=>{
+  const root="/srv/repo",worktree="/srv/repo-trebell-feature",environmentId="ssh-1",calls=[];
+  const project={id:"remote-project",path:worktree,environmentId,lastOpenedAt:Date.now(),managedWorktree:{root,branch:"feature",baseBranch:"main",submodules:"none",createdAt:Date.now(),cleanedAt:null,cleanupReason:null}};
+  const state={settings:()=>({}),projectSettings:()=>({effective:{}}),projects:()=>[structuredClone(project)],touchProject:()=>{throw new Error("nothing may be recorded")}};
+  let adds=0;
+  const environments={
+    get:id=>id===environmentId?{id,type:"ssh",cwd:root}:null,
+    executeArgv:async(_id,request)=>{
+      calls.push(structuredClone(request));const args=request.args||[];
+      if(request.command==="sh")return {exitCode:0,stdout:"moved\n",stderr:""};
+      if(request.command==="mv")return {exitCode:0,stdout:"",stderr:""};
+      const command=args[0];
+      if(command==="rev-parse"&&args[1]==="--show-toplevel")return request.cwd===worktree?{exitCode:128,stdout:"",stderr:"not a git repository"}:{exitCode:0,stdout:root+"\n",stderr:""};
+      if(command==="rev-parse"&&args[1]==="--git-common-dir")return {exitCode:0,stdout:".git\n",stderr:""};
+      if(command==="rev-parse"&&args.includes("refs/heads/feature"))return {exitCode:0,stdout:"abc\n",stderr:""};
+      if(command==="worktree"&&args[1]==="add"){adds++;return adds===1?{exitCode:128,stdout:"",stderr:`fatal: '${worktree}' already exists\n`}:{exitCode:128,stdout:"",stderr:"fatal: 'feature' is already used by worktree at '/srv/elsewhere'\n"}}
+      if(command==="worktree"&&args[1]==="list")return {exitCode:0,stdout:`worktree ${root}\nHEAD abc\nbranch refs/heads/main\n\n`,stderr:""};
+      throw new Error(`unexpected remote ${request.command} ${args.join(" ")} in ${request.cwd}`);
+    },
+  };
+  await assert.rejects(()=>new WorktreeCleanupService({state,environments}).ensure(worktree,environmentId),/already used by worktree/);
+  const aside=calls.find(call=>call.command==="sh").args[4];
+  assert.ok(aside.startsWith(worktree+".left-"));
+  assert.deepEqual(calls.filter(call=>call.command==="mv").map(call=>call.args),[["--",aside,worktree]],"the folder goes back where it was");
 });
