@@ -35,10 +35,17 @@ const RESTORE_UNDO_KEEP_COUNT=8,RESTORE_UNDO_KEEP_MS=30*60_000;
 // the repository's own files only; a submodule the checkpoint captured goes back in its own repository, by a restore of its own.
 const RESTORE_TOP_ONLY=Object.freeze(["--no-recurse-submodules"]);
 // A send waits for its checkpoint before its turn starts (App.jsx startTurn, turn-support.js startDetachedTurn), as do the verification
-// turns the server and the relay start. A capture still going after this long (a very large repository, a git that hangs, a lock
-// another program keeps) is stopped: its git is killed, nothing of it is recorded, and the caller hears why, so the turn runs without a
-// checkpoint, as one does after a capture that failed, and no Restore is offered for it.
-const CHECKPOINT_CAPTURE_LIMIT_MS=10_000;
+// turns the server and the relay start. It waits no longer than this: a capture still going then (a very large repository, a git that
+// hangs, a lock another program keeps) no longer holds the turn, which runs without a checkpoint and says why, as one does after a
+// capture that failed, and no Restore is offered for it. Nothing of such a capture is recorded (create).
+const CHECKPOINT_CAPTURE_LIMIT_MS=30_000;
+// How long a capture past its limit may go on hashing the files in the background (#captureLocal) before its git is ended: minutes, for
+// a repository whose first capture takes that long, and a bound, so that a git that hangs does not run on.
+const CHECKPOINT_BACKGROUND_LIMIT_MS=10*60_000;
+// A capture's own files in Trebell's checkpoints folder (index-<id>, staged-<id>, compare-index-<id> and their locks) that no capture of
+// this process uses and that are older than this were left by a Trebell or a git ended before it could remove them (#sweepStrays).
+const STRAY_CAPTURE_FILE_AGE_MS=60*60_000;
+const captureStopped=()=>new Error("The file capture was stopped, so this turn runs without a file checkpoint.");
 // The repositories whose last capture keeps its index for the next (carriedEntries): the ones captured most lately.
 const LAST_CAPTURES_KEPT=32;
 // What Trebell keeps of the file checkpoints: the newest CHECKPOINTS_KEPT (sqlite-state-collections) across every thread, each while
@@ -292,10 +299,14 @@ async function restorableFolder(state,checkpoint,threadId,environmentId){
 
 export class CheckpointService{
   #undos=new Map();#forgetting=Promise.resolve();
+  // The captures running (create), the one capture of each repository going on in the background (#claimBackground), the ids whose
+  // files in Trebell's checkpoints folder are in use, and when that folder was last swept (#sweepStrays).
+  #captures=new Set();#background=new Map();#inUse=new Set();#swept=0;#closed=false;
   constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS}={}){
     this.state=state;this.env=env;this.gitFn=gitFn;this.gitInfoFn=gitInfoFn;this.environments=environments;this.sleepFn=sleepFn;this.captureLimitMs=captureLimitMs;
   }
-  // options.signal: a capture's, so a stopped capture starts no further git command and one it started is killed (git-service run).
+  // options.signal: a capture's, so a stopped capture starts no further git command and one it started is ended with every process it
+  // started (git-service run).
   async #captureGit(cwd,args,options={}){
     let lastError=null;
     for(let attempt=0;attempt<3;attempt++){
@@ -343,10 +354,12 @@ export class CheckpointService{
   async #cleanupRemoteTemp(environmentId,path,cwd){
     if(!path)return;await this.#remoteExec(environmentId,{command:"rm",args:["-rf","--",path],cwd,allowFailure:true,timeoutMs:30000,maxOutput:64*1024}).catch(()=>{});
   }
+  // The add that hashes the files may run as long as a capture in the background may (CHECKPOINT_BACKGROUND_LIMIT_MS), not git's usual
+  // two minutes: the turn waits for it no longer than its limit anyway.
   async #stageCheckpoint(root,indexEnv,signal){
-    const stageArgs=["add","-A","--","."],childEnv={...indexEnv,...CHECKPOINT_STAGE_CONFIG};
+    const stageArgs=["add","-A","--","."],childEnv={...indexEnv,...CHECKPOINT_STAGE_CONFIG},timeout=CHECKPOINT_BACKGROUND_LIMIT_MS;
     let stageError;
-    try{return await this.#captureGit(root,this.#durable(stageArgs),{env:childEnv,signal})}
+    try{return await this.#captureGit(root,this.#durable(stageArgs),{env:childEnv,signal,timeout})}
     catch(error){
       stageError=error;
       if(!/does not have a commit checked out/i.test(String(error?.message||error||"")))throw error;
@@ -364,7 +377,7 @@ export class CheckpointService{
       if(!head.ok)exclusions.push(":(exclude,literal)"+entry);
     }
     if(!exclusions.length)throw stageError;
-    return this.#captureGit(root,this.#durable([...stageArgs,...exclusions]),{env:childEnv,signal});
+    return this.#captureGit(root,this.#durable([...stageArgs,...exclusions]),{env:childEnv,signal,timeout});
   }
   async #stageRemoteCheckpoint(environmentId,root,indexPath,bound=null){
     const stageArgs=["add","-A","--","."],stage=args=>[...CHECKPOINT_REMOTE_STAGE,...this.#durable(args)];
@@ -383,11 +396,42 @@ export class CheckpointService{
     if(!exclusions.length)throw stageError;
     return this.#remoteGit(environmentId,root,stage([...stageArgs,...exclusions]),{indexPath,bound});
   }
-  // A capture's ref, written while the capture runs. One the capture was stopped while it wrote, or right after, goes again (only while
-  // it still names the capture's commit), so nothing of a stopped capture stays.
-  async #writeCaptureRef(write,remove,signal){
-    try{await write()}catch(error){if(signal.aborted)await remove().catch(()=>{});throw error}
-    if(signal.aborted){await remove().catch(()=>{});signal.throwIfAborted()}
+  // A capture's ref in each repository it captured (each submodule's, then its own), written one after another. A ref write is never
+  // stopped once it has started: a stop that landed while git wrote one left the ref, which no checkpoint names, or its lock in the
+  // person's repository. The writes stop between refs once the turn no longer waits for the capture (late); then, and when a write
+  // fails, each ref written goes again, only while it still names the capture's commit, with the lock of the failed write
+  // (<ref>.lock, which only this capture makes) where one was left, so nothing of a capture no checkpoint names stays in a repository.
+  async #writeLocalRefs(ref,refs,baseEnv,late){
+    const written=[];
+    try{
+      for(const [folder,commit] of refs){
+        if(late.aborted)break;
+        await this.#captureGit(folder,this.#durable(["update-ref",ref,commit]),{env:baseEnv});
+        written.push([folder,commit]);
+      }
+    }catch(error){
+      const failed=refs[written.length];
+      for(const [folder,commit] of [...written,failed])await this.gitFn(folder,["update-ref","-d",ref,commit],{env:baseEnv,allowFailure:true}).catch(()=>{});
+      const common=await this.gitFn(failed[0],["rev-parse","--git-common-dir"],{env:baseEnv,allowFailure:true}).catch(()=>null),dir=String(common?.stdout||"").trim();
+      if(common?.ok&&dir)await rm(resolve(failed[0],dir,...ref.split("/"))+".lock",{force:true}).catch(()=>{});
+      throw error;
+    }
+    if(!late.aborted)return;
+    for(const [folder,commit] of written)await this.gitFn(folder,["update-ref","-d",ref,commit],{env:baseEnv,allowFailure:true}).catch(()=>{});
+    throw captureStopped();
+  }
+  // The same over an environment: the ref is written only while the turn still waits, with the whole time a ref write may take rather
+  // than what the capture has left, and goes again when the turn no longer waits by its end or the write fails.
+  async #writeRemoteRef(environmentId,root,ref,commit,signal){
+    signal.throwIfAborted();
+    const takeBack=async()=>{
+      await this.#remoteGit(environmentId,root,["update-ref","-d",ref,commit],{allowFailure:true}).catch(()=>{});
+      const common=await this.#remoteGit(environmentId,root,["rev-parse","--git-common-dir"],{allowFailure:true}).catch(()=>null),dir=String(common?.stdout||"").trim();
+      if(common?.ok&&dir)await this.#remoteExec(environmentId,{command:"rm",args:["-f","--",posix.join(posix.resolve(root,dir),ref)+".lock"],cwd:root,allowFailure:true,timeoutMs:30000,maxOutput:64*1024}).catch(()=>{});
+    };
+    try{await this.#remoteGit(environmentId,root,this.#durable(["update-ref",ref,commit]))}
+    catch(error){await takeBack();throw error}
+    if(signal.aborted){await this.#remoteGit(environmentId,root,["update-ref","-d",ref,commit],{allowFailure:true}).catch(()=>{});throw captureStopped()}
   }
   async #createRemote({cwd,threadId=null,label=null,environmentId},bound){
     const info=await this.#remoteGitInfo(environmentId,cwd,bound);if(!info.isGit)return {supported:false,reason:"not_git",environmentId};
@@ -399,23 +443,19 @@ export class CheckpointService{
       const tree=(await this.#remoteGit(environmentId,info.root,this.#durable(["write-tree"]),{indexPath,bound})).stdout.trim();
       const args=["commit-tree",tree,"-m",label||"Trebell Code checkpoint"];if(head.ok)args.push("-p",head.stdout.trim());
       const commit=(await this.#commitTree(gitArgs=>this.#remoteGit(environmentId,info.root,gitArgs,{bound}),args)).stdout.trim(),ref=`refs/trebell/checkpoints/${id}`;
-      await this.#writeCaptureRef(()=>this.#remoteGit(environmentId,info.root,this.#durable(["update-ref",ref,commit]),{bound}),()=>this.#remoteGit(environmentId,info.root,["update-ref","-d",ref,commit],{allowFailure:true}),bound.signal);
+      await this.#writeRemoteRef(environmentId,info.root,ref,commit,bound.signal);
       const dropped=[],item=this.state.addCheckpoint({id,threadId,root:info.root,commit,ref,label:label||null,environmentId},dropped);
       this.#forgetRefs(dropped);
       return {supported:true,...item};
     }finally{await this.#cleanupRemoteTemp(environmentId,tmpDir,info.root)}
   }
-  async #createLocal({cwd,threadId=null,label=null,environmentId=null},{signal,deadline}){
-    const baseEnv=this.#localGitEnv(),captured=await this.#captureLocal(cwd,label,baseEnv,signal,deadline);
+  async #createLocal({cwd,threadId=null,label=null,environmentId=null},bound){
+    const baseEnv=this.#localGitEnv(),captured=await this.#captureLocal(cwd,label,baseEnv,bound);
     if(!captured)return {supported:false,reason:"not_git"};
     const {id,root,commit,index,submodules}=captured,ref=`refs/trebell/checkpoints/${id}`;
     // Each submodule captured gets the checkpoint's ref in its own repository, which keeps its commit as the checkpoint's ref keeps the
-    // rest; a capture stopped as they are written leaves none of them.
-    const refs=[...submodules.map(sub=>[sub.root,sub.commit]),[root,commit]];
-    await this.#writeCaptureRef(
-      async()=>{for(const [folder,named] of refs)await this.#captureGit(folder,this.#durable(["update-ref",ref,named]),{env:baseEnv,signal})},
-      async()=>{for(const [folder,named] of refs)await this.gitFn(folder,["update-ref","-d",ref,named],{env:baseEnv,allowFailure:true}).catch(()=>{})},
-      signal);
+    // rest.
+    await this.#writeLocalRefs(ref,[...submodules.map(sub=>[sub.root,sub.commit]),[root,commit]],baseEnv,bound.late);
     const kept=submodules.map(({path,commit:at,index:staged})=>({path,commit:at,...(staged?{index:staged}:{})}));
     const dropped=[],item=this.state.addCheckpoint({id,threadId,root,commit,ref,label:label||null,environmentId:environmentId||null,...(index?{index}:{}),...(kept.length?{submodules:kept}:{})},dropped);
     this.#forgetRefs(dropped);
@@ -466,31 +506,74 @@ export class CheckpointService{
       return;
     }
   }
-  // The checkpoint taken before a turn, or {supported:false} outside a git repository. A capture still going at captureLimitMs is
-  // stopped (CHECKPOINT_CAPTURE_LIMIT_MS) and fails in words the window shows after "Could not create file checkpoint; file restore for
-  // this turn is unavailable: ". The answer comes at the limit even while a step no signal stops (a file read on a drive that stalls)
-  // still waits: whatever follows that step finds the capture stopped. The refusal settles before the stop, so it is the answer.
+  // The checkpoint taken before a turn, or {supported:false} outside a git repository. The turn waits for it no longer than
+  // captureLimitMs (CHECKPOINT_CAPTURE_LIMIT_MS): a capture still going then fails in words the window shows after "Could not create
+  // file checkpoint; file restore for this turn is unavailable: ", the answer coming at the limit even while a step no signal stops (a
+  // file read on a drive that stalls) still waits. Nothing of such a capture is recorded: one on this computer goes on in the
+  // background only to hash the files for the repository's next capture (#captureLocal), and one over an environment stops. Every
+  // capture is ended as Trebell closes (close), and one in the background once it has had CHECKPOINT_BACKGROUND_LIMIT_MS.
   async create({cwd,threadId=null,label=null,environmentId=null}){
     if(environmentId&&!this.#remoteProfile(environmentId))throw new Error("Checkpoint environment is unavailable");
-    const stop=new AbortController(),limit=this.captureLimitMs,bound={signal:stop.signal,deadline:Date.now()+limit},request={cwd,threadId,label,environmentId};
-    const capture=this.#usesRemoteIo(environmentId)?this.#createRemote(request,bound):this.#createLocal(request,bound);
-    capture.catch(()=>{});
+    if(this.#closed)throw captureStopped();
+    const limit=this.captureLimitMs,late=new AbortController(),stop=new AbortController(),request={cwd,threadId,label,environmentId};
+    const bound={late:late.signal,stop:stop.signal,deadline:Date.now()+limit};
+    const capture=this.#usesRemoteIo(environmentId)?this.#createRemote(request,{signal:AbortSignal.any([late.signal,stop.signal]),deadline:bound.deadline}):this.#createLocal(request,bound);
+    const running={late,stop,done:capture.then(()=>{},()=>{})},backstop=setTimeout(()=>stop.abort(),limit+CHECKPOINT_BACKGROUND_LIMIT_MS);
+    backstop.unref?.();this.#captures.add(running);
+    running.done.then(()=>{clearTimeout(backstop);this.#captures.delete(running)});
     let timer=null;
-    const late=new Promise((_resolve,reject)=>{timer=setTimeout(()=>{reject(new Error(`Capturing the files took longer than ${limit/1000} second${limit===1000?"":"s"}, so this turn runs without a file checkpoint.`));stop.abort()},limit)});
-    try{return await Promise.race([capture,late])}finally{clearTimeout(timer)}
+    const over=new Promise((_resolve,reject)=>{timer=setTimeout(()=>{late.abort();reject(new Error(`Capturing the files took longer than ${limit/1000} second${limit===1000?"":"s"}, so this turn runs without a file checkpoint.`))},limit)});
+    try{return await Promise.race([capture,over])}finally{clearTimeout(timer)}
+  }
+  // Every capture ended as Trebell closes, each git with every process it started, and nothing more recorded; settles once each capture
+  // has ended and removed its files.
+  async close(){
+    this.#closed=true;
+    for(const running of this.#captures){running.late.abort();running.stop.abort()}
+    await Promise.all([...this.#captures].map(running=>running.done));
+  }
+  // The one capture of a repository (key) going on in the background: null when another already is, else the function that ends its
+  // turn, which a capture of the repository that starts meanwhile waits for (#captureLocal).
+  #claimBackground(key){
+    if(this.#background.has(key))return null;
+    let release;const done=new Promise(resolve=>{release=resolve});this.#background.set(key,done);
+    return ()=>{if(this.#background.get(key)===done)this.#background.delete(key);release()};
+  }
+  // index-<id>, staged-<id> and compare-index-<id> files (and their locks) in Trebell's own checkpoints folder that no capture of this
+  // process uses and that are older than STRAY_CAPTURE_FILE_AGE_MS: what a capture left when Trebell or its git was ended before it could
+  // remove them. Looked for at most once in that time. Nothing else in the folder is touched: an undo-<id> folder can hold the bytes of
+  // files a restore could not put back.
+  async #sweepStrays(dir){
+    const now=Date.now();if(now-this.#swept<STRAY_CAPTURE_FILE_AGE_MS)return;this.#swept=now;
+    for(const name of await readdir(dir).catch(()=>[])){
+      const id=/^(?:index|staged|compare-index)-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.lock)?$/.exec(name)?.[1];
+      if(!id||this.#inUse.has(id))continue;
+      const info=await stat(join(dir,name)).catch(()=>null);
+      if(info?.isFile()&&now-info.mtimeMs>STRAY_CAPTURE_FILE_AGE_MS)await rm(join(dir,name),{force:true}).catch(()=>{});
+    }
   }
   // The worktree as it is, as a commit of every file add -A takes (tracked and untracked ones, not ignored ones), with the root and the
   // path of the repository's own index; null outside a git repository. Nothing records it: create() gives it a ref and a checkpoint.
-  // deadline: when a capture bound by its time limit has to be done, by which the submodules it goes into must be (#captureSubmodules).
-  async #captureLocal(cwd,label,baseEnv,signal=null,deadline=null){
+  // bound: the capture's {late, stop, deadline}. Once stop aborts, git is ended with every process it started. Once late aborts (the
+  // turn no longer waits for the capture), the capture goes on only to hash the files into its index, which it keeps as the
+  // repository's last capture, so the next one starts from it (#keepLastCapture), and ends without a commit: a repository whose capture
+  // takes longer than the limit still gets its checkpoints on the turns after. One capture of a repository goes on so at a time
+  // (#claimBackground): another past its limit then is stopped, and one that starts meanwhile waits for it, its own limit running.
+  // deadline: when the capture has to be done, by which the submodules it goes into must be (#captureSubmodules).
+  async #captureLocal(cwd,label,baseEnv,{late,stop,deadline}){
     // One rev-parse gives the root, the repository's own index and HEAD; an unborn branch prints the first two and exits 1.
-    const found=await this.gitFn(cwd,["rev-parse","--show-toplevel","--git-path","index","--verify","-q","HEAD"],{allowFailure:true,env:baseEnv,signal});
+    const found=await this.gitFn(cwd,["rev-parse","--show-toplevel","--git-path","index","--verify","-q","HEAD"],{allowFailure:true,env:baseEnv,signal:stop});
     const [root="",repositoryIndex="",headLine=""]=String(found.stdout||"").split(/\r?\n/).map(line=>line.trim());
     if(!root||!repositoryIndex||(!found.ok&&found.code!==1)) return null;
-    const info={root},head={ok:found.ok&&Boolean(headLine),stdout:headLine};
-    const id=randomUUID();
+    const info={root},head={ok:found.ok&&Boolean(headLine),stdout:headLine},key=folderKey(root,null);
+    for(let running;(running=this.#background.get(key))&&!late.aborted;)await Promise.race([running,new Promise(resolve=>late.addEventListener("abort",resolve,{once:true}))]);
+    if(late.aborted)throw captureStopped();
+    const own=new AbortController(),signal=AbortSignal.any([stop,own.signal]);
+    let release=null;
+    const onLate=()=>{if(!release)release=this.#claimBackground(key);if(!release)own.abort()};
+    late.addEventListener("abort",onLate,{once:true});
+    const id=randomUUID();this.#inUse.add(id);
     const tmpDir=join(trebellHome(this.env),"checkpoints");
-    await mkdir(tmpDir,{recursive:true});
     const indexPath=join(tmpDir,`index-${id}`),lastPath=this.#lastCaptureIndex(info.root);
     const childEnv={...baseEnv,GIT_INDEX_FILE:indexPath};
     const source=resolve(cwd,repositoryIndex);
@@ -511,31 +594,42 @@ export class CheckpointService{
       else if(head.ok) await this.#captureGit(info.root,["read-tree","HEAD"],{env:childEnv,signal}); else await this.#captureGit(info.root,["read-tree","--empty"],{env:childEnv,signal});
       carried=carry&&await this.#carryUntracked(info.root,indexPath,lastPath,childEnv,signal);
       await this.#stageCheckpoint(info.root,childEnv,signal);
-      return (await this.#captureGit(info.root,this.#durable(["write-tree"]),{env:childEnv,signal})).stdout.trim();
+      // Past the limit the files are hashed, and no tree is made of them.
+      return late.aborted?null:(await this.#captureGit(info.root,this.#durable(["write-tree"]),{env:childEnv,signal})).stdout.trim();
     };
+    // Past the limit, once the files are hashed: the index kept for the next capture, and nothing more made.
+    const endLate=async()=>{await this.#keepLastCapture(indexPath,lastPath);throw captureStopped()};
     try{
-      const indexTree=await this.#indexTree(info.root,source,baseEnv,signal,join(tmpDir,`staged-${id}`));
+      await mkdir(tmpDir,{recursive:true});
+      const indexTree=late.aborted?null:await this.#indexTree(info.root,source,baseEnv,signal,join(tmpDir,`staged-${id}`));
       let tree;
       try{tree=await prepare(true)}
       catch(error){
         // An object a carried entry names can be gone (git prunes one no checkpoint holds any more): the capture starts again without
         // the last capture's files, whose index goes.
-        if(!carried||signal?.aborted)throw error;
+        if(!carried||signal.aborted)throw error;
         await rm(lastPath,{force:true}).catch(()=>{});
         tree=await prepare(false);
       }
+      if(late.aborted)return await endLate();
       const commitTree=args=>this.#commitTree(gitArgs=>this.#captureGit(info.root,gitArgs,{env:childEnv,signal}),args).then(made=>made.stdout.trim());
       const args=["commit-tree",tree,"-m",label||"Trebell Code checkpoint"];
       if(head.ok) args.push("-p",head.stdout.trim());
       // What was staged rides on the checkpoint as its last parent, a commit of its own, so the checkpoint's ref keeps it too.
       if(indexTree)args.push("-p",await commitTree(["commit-tree",indexTree,...(head.ok?["-p",head.stdout.trim()]:[]),"-m","Trebell Code checkpoint: the staged files"]));
       const commit=await commitTree(args);
-      const submodules=await this.#captureSubmodules(info.root,indexPath,label,baseEnv,signal,deadline);
+      if(late.aborted)return await endLate();
+      const submodules=await this.#captureSubmodules(info.root,indexPath,label,baseEnv,{late,stop:signal,deadline});
+      if(late.aborted)return await endLate();
       await this.#keepLastCapture(indexPath,lastPath);
       return {id,root:info.root,commit,...(indexTree?{index:indexTree}:{}),submodules,repositoryIndex:source};
     }finally{
+      late.removeEventListener("abort",onLate);
+      // git has ended by now (git-service run waits for every process a stopped command started), so nothing writes these again.
       await rm(indexPath,{force:true}).catch(()=>{});
       await rm(indexPath+".lock",{force:true}).catch(()=>{});
+      this.#inUse.delete(id);release?.();
+      await this.#sweepStrays(tmpDir);
     }
   }
   // Where a repository's last capture keeps its index (carriedEntries): one file a folder, named by the folder as Trebell compares one.
@@ -578,22 +672,22 @@ export class CheckpointService{
   // Each is {path (from root), root, commit, index}, a submodule's own submodules after it, and only those captured by deadline, less a
   // moment for the checkpoint's refs: one cut short there, or failing, is not kept, and a restore leaves it as it is. Only a repository
   // with a .gitmodules has submodules.
-  async #captureSubmodules(root,indexPath,label,baseEnv,signal,deadline){
+  async #captureSubmodules(root,indexPath,label,baseEnv,{late,stop,deadline}){
     if(!await lstatOrNull(join(root,".gitmodules")))return [];
     const index=readIndex(await readFile(indexPath).catch(()=>Buffer.alloc(0)));if(!index)return [];
     const until=deadline==null?null:deadline-Math.min(1000,this.captureLimitMs/10),found=[];
     for(const entry of index.entries){
       if((entry.mode&0o170000)!==0o160000||entry.flags&STAGE||!isUtf8(entry.name))continue;
-      if(until!=null&&Date.now()>=until)break;
+      if(late.aborted||(until!=null&&Date.now()>=until))break;
       const path=entry.name.toString("utf8"),subRoot=join(root,path);
       if(!await lstatOrNull(join(subRoot,".git")))continue;
-      const stop=new AbortController(),relay=()=>stop.abort(),timer=until==null?null:setTimeout(()=>stop.abort(),until-Date.now());
-      signal?.addEventListener("abort",relay,{once:true});
+      const cut=new AbortController(),relay=()=>cut.abort(),timer=until==null?null:setTimeout(()=>cut.abort(),until-Date.now());
+      stop.addEventListener("abort",relay,{once:true});
       try{
-        const sub=await this.#captureLocal(subRoot,label,baseEnv,stop.signal,until);
+        const sub=await this.#captureLocal(subRoot,label,baseEnv,{late,stop:cut.signal,deadline:until});
         if(sub?.commit)found.push({path,root:sub.root,commit:sub.commit,...(sub.index?{index:sub.index}:{})},...sub.submodules.map(inner=>({...inner,path:path+"/"+inner.path})));
-      }catch(error){if(signal?.aborted)throw error}
-      finally{clearTimeout(timer);signal?.removeEventListener("abort",relay)}
+      }catch(error){if(stop.aborted)throw error}
+      finally{clearTimeout(timer);stop.removeEventListener("abort",relay)}
     }
     return found;
   }

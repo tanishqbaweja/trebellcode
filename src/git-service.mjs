@@ -54,19 +54,39 @@ export function gitEnvironment(env=process.env){
   next.LC_MESSAGES="C";
   return next;
 }
-// signal: an AbortSignal that stops the command, its process killed, once it aborts (a checkpoint's capture past its time limit).
+// A command's whole tree of processes ended, settled once the ending has run. Ending the process Node started is not enough: git.exe
+// in Git for Windows' cmd folder (the one a desktop install puts on PATH) is a launcher, and the git that does the work
+// (mingw64\bin\git.exe) is its child, which went on writing after the launcher was killed, as do a clean filter's or a hook's
+// processes under any git. On Windows taskkill /T /F ends the tree; elsewhere the command leads a process group of its own (run starts
+// it so), which is ended as one.
+function endProcessTree(child){
+  if(process.platform!=="win32"){
+    try{process.kill(-child.pid,"SIGKILL")}catch{try{child.kill("SIGKILL")}catch{}}
+    return Promise.resolve();
+  }
+  return new Promise(done=>execFile("taskkill",["/T","/F","/PID",String(child.pid)],{windowsHide:true},()=>{try{child.kill("SIGKILL")}catch{}done()}));
+}
+// signal: an AbortSignal that stops the command once it aborts (a checkpoint capture ended as Trebell closes, or past its bound in the
+// background): its whole tree of processes is ended (endProcessTree), and so is it when it runs past timeout. Such a command fails only
+// once its tree is gone, so whatever its caller then removes is not written again behind it.
 // input: text the command reads on its standard input, which then ends (git update-ref --stdin).
 async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false,signal,input=null}={}){
+  let running=null,ending=null,timer=null;
+  // The tree is ended only while the command runs: once Node has seen it exit, its process id may be another's.
+  const end=()=>{const child=running?.child;if(child&&!ending&&child.exitCode===null&&child.signalCode===null)ending=endProcessTree(child)};
   try{
-    const running=execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer,...(signal?{signal}:{})});
+    signal?.throwIfAborted();
+    running=execFileAsync(command,args,{cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,maxBuffer,...(signal?{timeout:0,detached:process.platform!=="win32"}:{timeout})});
+    if(signal){signal.addEventListener("abort",end,{once:true});if(timeout>0)timer=setTimeout(end,timeout)}
     // A command that never starts or ends before reading it all leaves the pipe broken: its own failure says why.
     if(input!=null){running.child.stdin.on("error",()=>{});running.child.stdin.end(input)}
     const result=await running;
     return {ok:true,stdout:result.stdout||"",stderr:result.stderr||""};
   }catch(error){
+    if(ending)await ending;
     if(!allowFailure) throw new Error(gitReason(error.stderr||error.stdout||error.message||String(error)));
     return {ok:false,stdout:error.stdout||"",stderr:error.stderr||error.message||"",code:error.code??1};
-  }
+  }finally{clearTimeout(timer);signal?.removeEventListener("abort",end)}
 }
 export async function git(cwd,args,opts={}){ return run("git",args,{cwd,...opts}); }
 

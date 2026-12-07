@@ -16,6 +16,28 @@ import { withGermanColoredGit } from "./fixtures/git-catalog.mjs";
 const UNDER_LOAD={timeout:300_000};
 const RETRY={recursive:true,force:true,maxRetries:30,retryDelay:100};
 
+// A git command stopped by its signal (a checkpoint capture ended as Trebell closes) was killed alone: git.exe in Git for Windows' cmd
+// folder is a launcher whose child, mingw64\bin\git.exe, went on writing, as does whatever any git starts (a clean filter, a hook, an
+// alias). Here an alias starts a process of its own that writes a file two seconds on. The stop ends it with git, before the command's
+// failure comes back.
+test("a git command stopped by its signal ends every process it started before its failure comes back",UNDER_LOAD,async()=>{
+  const dir=await mkdtemp(join(tmpdir(),"trebell-git-stop-")),slashed=path=>path.replace(/\\/g,"/");
+  try{
+    await git(dir,["init"]);
+    const script=join(dir,"late-writer.cjs"),pidFile=join(dir,"pid.txt"),marker=join(dir,"late.txt");
+    await writeFile(script,`const fs=require("fs");fs.writeFileSync(process.argv[2],String(process.pid));setTimeout(()=>fs.writeFileSync(process.argv[3],"written after the stop"),2000);setTimeout(()=>{},10000);\n`);
+    const stop=new AbortController();
+    const running=git(dir,["-c",`alias.slow=!"${slashed(process.execPath)}" "${slashed(script)}" "${slashed(pidFile)}" "${slashed(marker)}"`,"slow"],{signal:stop.signal,allowFailure:true});
+    for(const started=Date.now();!existsSync(pidFile)||!(await readFile(pidFile,"utf8")).trim();await new Promise(resolve=>setTimeout(resolve,50)))if(Date.now()-started>60_000)assert.fail("the alias's process never started");
+    const pid=Number(await readFile(pidFile,"utf8"));
+    stop.abort();
+    assert.equal((await running).ok,false);
+    assert.throws(()=>process.kill(pid,0),{code:"ESRCH"},"the process the alias started is gone when the failure comes back");
+    await new Promise(resolve=>setTimeout(resolve,2500));
+    assert.equal(existsSync(marker),false,"nothing the command started writes after the stop");
+  }finally{await rm(dir,RETRY)}
+});
+
 test("a commit git refuses fails with git's reason, and a commit with nothing to commit says so",UNDER_LOAD,async()=>{
   const dir=await mkdtemp(join(tmpdir(),"trebell-commit-"));
   try{

@@ -4133,6 +4133,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       await Promise.allSettled([
         cloneJobs.shutdown(),
         terminals?.shutdown(),
+        // A file capture still hashing in the background ends with every git process it started.
+        checkpoints.close(),
         // A catalog still booting is stopped too, as restartAppServer does, so that no Codex app-server outlives the server.
         stopCodexAppServers().then(()=>appServerStart).then(()=>stopCodexAppServers()),
         eventJournal.close(),

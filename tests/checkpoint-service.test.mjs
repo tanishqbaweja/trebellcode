@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CheckpointService, isTransientCheckpointGitError } from "../src/checkpoint-service.mjs";
@@ -188,19 +188,22 @@ test("checkpoint capture retries a transient Git failure without restarting the 
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
-// A send waits for its checkpoint before its turn starts. A capture still going at its limit (here 250 ms; a git that hangs, a lock
-// another program keeps) is stopped: its git is told to stop, nothing is recorded, and the answer says the turn runs without a
-// checkpoint. A step that ignores the stop and ends late leads to nothing more either.
-test("a checkpoint capture past its time limit is stopped, records nothing, and says the turn runs without a checkpoint",async()=>{
+// A send waits for its checkpoint before its turn starts, no longer than the capture's limit (here 250 ms): a capture still going then
+// (a git hashing a very large repository, one that hangs) no longer holds the turn, and the answer says the turn runs without a
+// checkpoint. Nothing of it is recorded, and it is not killed: it goes on in the background only to hash the files, so the
+// repository's next capture starts from them, with no write-tree, commit or ref after. One such capture of a repository goes on at a
+// time: one that starts meanwhile waits for it, its own limit running, and one more that reaches its limit then is stopped. Trebell
+// closing ends a capture still going, its git told to stop, and settles once it has ended.
+test("a capture past its time limit no longer holds the turn and records nothing, going on only to hash the files, one at a time in a repository",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-checkpoint-limit-"));
   try{
-    let recorded=0,addSignal=null;const calls=[];
+    let recorded=0;const calls=[],adds=[];
     const state={addCheckpoint:item=>{recorded++;return {...item,createdAt:1}},checkpoints:()=>[],updateCheckpoint:()=>null};
-    // The add waits until it is stopped, as a git held up by a lock does until it is killed.
+    // Each add goes on until the test ends it, as a git hashing a large repository does, or until it is stopped.
     const gitFn=async(_cwd,args,options={})=>{
       const command=gitCommand(args);calls.push(command);
       if(command==="rev-parse")return {ok:true,stdout:"/repo\n.git/index\nhead42\n",stderr:""};
-      if(command==="add"){addSignal=options.signal;return new Promise((_resolve,reject)=>options.signal.addEventListener("abort",()=>reject(new Error("killed")),{once:true}))}
+      if(command==="add")return new Promise((resolve,reject)=>{adds.push({signal:options.signal,end:()=>resolve({ok:true,stdout:"",stderr:""})});options.signal.addEventListener("abort",()=>reject(new Error("killed")),{once:true})});
       if(command==="write-tree")return {ok:true,stdout:"tree42\n",stderr:""};
       if(command==="commit-tree")return {ok:true,stdout:"commit42\n",stderr:""};
       return {ok:true,stdout:"",stderr:""};
@@ -210,42 +213,58 @@ test("a checkpoint capture past its time limit is stopped, records nothing, and 
     await assert.rejects(()=>service.create({cwd:"/repo",threadId:"thread-slow"}),{message:"Capturing the files took longer than 0.25 seconds, so this turn runs without a file checkpoint."});
     const took=performance.now()-started;
     assert.ok(took>=240&&took<5000,`answered after ${took.toFixed(0)} ms`);
-    assert.equal(addSignal?.aborted,true,"the add's git was told to stop");
-    await new Promise(resolve=>setTimeout(resolve,100));
-    assert.equal(recorded,0,"no checkpoint is recorded");assert.deepEqual(calls,["rev-parse","read-tree","add"],"nothing runs after the stop");
-    // A step that does not stop (it ignores the signal) is not waited for, and once it ends nothing follows it.
-    let release=null;calls.length=0;
-    const stuck=new CheckpointService({state,env,captureLimitMs:250,gitFn:async(cwd,args,options)=>{
-      if(gitCommand(args)==="add"){calls.push("add");return new Promise(resolve=>{release=()=>resolve({ok:true,stdout:"",stderr:""})})}
-      return gitFn(cwd,args,options);
-    }});
-    await assert.rejects(()=>stuck.create({cwd:"/repo",threadId:"thread-stuck"}),/took longer than 0\.25 seconds/);
-    release();await new Promise(resolve=>setTimeout(resolve,100));
-    assert.equal(recorded,0);assert.deepEqual(calls,["rev-parse","read-tree","add"],"the late add leads to no write-tree, commit or ref");
+    assert.equal(adds.length,1);assert.equal(adds[0].signal.aborted,false,"the add goes on in the background");
+    await assert.rejects(()=>service.create({cwd:"/repo",threadId:"thread-waiting"}),/took longer than 0\.25 seconds/);
+    assert.equal(adds.length,1,"a capture that started meanwhile waited, and started no add of its own");
+    calls.length=0;adds[0].end();await new Promise(resolve=>setTimeout(resolve,200));
+    assert.equal(calls.some(command=>["write-tree","commit-tree","update-ref"].includes(command)),false,"the add that ends late leads to no write-tree, commit or ref: "+calls.join(" "));
+    assert.equal(recorded,0,"no checkpoint is recorded");
+    // Two captures of one repository reach their limit together: one goes on, the other is stopped.
+    adds.length=0;
+    await Promise.all([1,2].map(turn=>assert.rejects(()=>service.create({cwd:"/repo",threadId:"thread-"+turn}),/took longer than 0\.25 seconds/)));
+    assert.equal(adds.length,2);assert.deepEqual(adds.map(add=>add.signal.aborted).sort(),[false,true],"one add goes on and the other is stopped");
+    // Trebell closing stops the one still going, and settles once it has ended; no capture starts after.
+    await service.close();
+    assert.equal(adds.every(add=>add.signal.aborted),true,"the add still going was told to stop");
+    await assert.rejects(()=>service.create({cwd:"/repo",threadId:"thread-after"}),{message:"The file capture was stopped, so this turn runs without a file checkpoint."});
+    assert.equal(recorded,0);
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
-// The same with git itself: a repository whose clean filter takes seconds holds the capture's add, which is killed at the limit, and
-// the repository is left with no checkpoint ref and Trebell with no checkpoint.
-test("a real capture held up by a slow clean filter is stopped at its limit and leaves no ref",async()=>{
+// With git itself: a repository whose untracked files each take a second to hash (a clean filter, as a very large repository takes
+// minutes) never got a checkpoint, as every capture was stopped at its limit with its work thrown away. The capture past its limit
+// now hashes them in the background and keeps them for the next, which gets its checkpoint within its limit, and the stopped capture
+// leaves no ref.
+test("a repository whose capture takes longer than its limit gets its checkpoint on a later turn",{timeout:240_000},async()=>{
   const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-limit-filter-")),home=join(root,"home"),repo=join(root,"repo");
   try{
     await mkdir(repo,{recursive:true});
     await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
     await writeFile(join(repo,"tracked.txt"),"base\n");await git(repo,["add","."]);await git(repo,["commit","-m","Base"]);
-    await git(repo,["config","filter.slow.clean","sleep 3; cat"]);await writeFile(join(repo,".gitattributes"),"*.slow filter=slow\n");await writeFile(join(repo,"data.slow"),"slow\n");
-    const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);
+    await git(repo,["config","filter.slow.clean","sleep 1; cat"]);await writeFile(join(repo,".gitattributes"),"*.slow filter=slow\n");
+    // Files the person wrote a while before the turns, as theirs are.
+    const before=new Date(Date.now()-120_000);
+    for(let at=0;at<6;at++){await writeFile(join(repo,`data-${at}.slow`),`untracked data ${at}\n`);await utimes(join(repo,`data-${at}.slow`),before,before)}
+    await utimes(join(repo,".gitattributes"),before,before);
+    const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env),service=new CheckpointService({state,env,captureLimitMs:3000});
     const started=performance.now();
-    await assert.rejects(()=>new CheckpointService({state,env,captureLimitMs:1000}).create({cwd:repo,threadId:"thread-filter"}),{message:"Capturing the files took longer than 1 second, so this turn runs without a file checkpoint."});
-    assert.ok(performance.now()-started<2500,"answered at the limit, not when the filter ends");
-    assert.equal((await git(repo,["for-each-ref","refs/trebell"])).stdout,"","no checkpoint ref");
+    await assert.rejects(()=>service.create({cwd:repo,threadId:"thread-filter"}),{message:"Capturing the files took longer than 3 seconds, so this turn runs without a file checkpoint."});
+    assert.ok(performance.now()-started<5000,"answered at the limit, not when the filter ends");
     assert.deepEqual(state.checkpoints(),[],"no checkpoint recorded");
+    for(const waiting=Date.now();!(await readdir(join(home,"checkpoints")).catch(()=>[])).some(name=>/^last-[0-9a-f]+\.index$/.test(name));await new Promise(resolve=>setTimeout(resolve,200)))
+      if(Date.now()-waiting>90_000)assert.fail("the capture past its limit kept nothing for the next one");
+    const checkpoint=await service.create({cwd:repo,threadId:"thread-filter"});
+    assert.equal(checkpoint.supported,true);assert.equal(state.checkpoints().length,1);
+    assert.equal((await git(repo,["show",checkpoint.commit+":data-5.slow"])).stdout,"untracked data 5\n");
+    assert.equal((await git(repo,["for-each-ref","--format=%(refname)","refs/trebell"])).stdout.trim(),checkpoint.ref,"the stopped capture left no ref");
+    await service.close();state.close();
   }finally{await rm(root,{recursive:true,force:true,maxRetries:40,retryDelay:250})}
 });
 
-// The stop can come while git writes the checkpoint's ref: a ref git wrote before it was killed goes again, only while it still names
-// the capture's commit, so a stopped capture leaves no ref behind.
-test("a checkpoint ref written as its capture is stopped goes again",async()=>{
+// A ref write is never cut short: a stop that landed while git wrote the checkpoint's ref left the ref, which no checkpoint names, or its
+// lock in the person's repository. A write still going at the limit ends, and the ref then goes again, only while it still names the
+// capture's commit; nothing is recorded.
+test("a checkpoint ref write still going at the limit is let end, and its ref goes again",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-checkpoint-limit-ref-"));
   try{
     const removed=[];let written=null,recorded=0;
@@ -255,17 +274,68 @@ test("a checkpoint ref written as its capture is stopped goes again",async()=>{
       if(command==="write-tree")return {ok:true,stdout:"tree42\n",stderr:""};
       if(command==="commit-tree")return {ok:true,stdout:"commit42\n",stderr:""};
       if(command==="update-ref"&&args.includes("-d")){removed.push(args.slice(args.indexOf("update-ref")));return {ok:true,stdout:"",stderr:""}}
-      // The ref is written, and git ends only as it is stopped.
-      if(command==="update-ref"){written=args.slice(args.indexOf("update-ref")+1);return new Promise(resolve=>options.signal.addEventListener("abort",()=>resolve({ok:true,stdout:"",stderr:""}),{once:true}))}
+      // The write takes half a second, past the limit.
+      if(command==="update-ref"){written={args:args.slice(args.indexOf("update-ref")+1),signal:options.signal};return new Promise(resolve=>setTimeout(()=>resolve({ok:true,stdout:"",stderr:""}),500))}
       return {ok:true,stdout:"",stderr:""};
     };
     const state={addCheckpoint:item=>{recorded++;return item},checkpoints:()=>[],updateCheckpoint:()=>null};
     await assert.rejects(()=>new CheckpointService({state,env:{...process.env,TREBELL_HOME:home},gitFn,captureLimitMs:250}).create({cwd:"/repo",threadId:"thread-slow-ref"}),/took longer than 0\.25 seconds/);
-    await new Promise(resolve=>setTimeout(resolve,100));
-    assert.ok(written,"the ref was written");assert.match(written[0],/^refs\/trebell\/checkpoints\//);assert.equal(written[1],"commit42");
-    assert.deepEqual(removed,[["update-ref","-d",written[0],"commit42"]],"the ref goes again, only while it names the capture's commit");
+    assert.ok(written,"the write had started");assert.equal(written.signal,undefined,"nothing can stop the write once it has started");
+    assert.deepEqual(removed,[],"the ref is not deleted under the write");
+    await new Promise(resolve=>setTimeout(resolve,600));
+    assert.match(written.args[0],/^refs\/trebell\/checkpoints\//);assert.equal(written.args[1],"commit42");
+    assert.deepEqual(removed,[["update-ref","-d",written.args[0],"commit42"]],"the ref goes again once written, only while it names the capture's commit");
     assert.equal(recorded,0,"no checkpoint is recorded");
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// The same with git itself: a reference-transaction hook that takes two seconds holds the ref write (a slow disk, a scanner holding
+// the file). The write ends, the ref goes again, and the repository is left with neither the ref nor its lock.
+test("a real checkpoint whose ref write is still going at the limit leaves neither its ref nor a lock in the repository",{timeout:120_000},async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-limit-hook-")),home=join(root,"home"),repo=join(root,"repo");
+  try{
+    await mkdir(repo,{recursive:true});
+    await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    await writeFile(join(repo,"tracked.txt"),"base\n");await git(repo,["add","."]);await git(repo,["commit","-m","Base"]);await writeFile(join(repo,"notes.txt"),"untracked\n");
+    await writeFile(join(repo,".git","hooks","reference-transaction"),"#!/bin/sh\nif [ \"$1\" = prepared ]; then sleep 2; fi\nexit 0\n",{mode:0o755});
+    const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env),service=new CheckpointService({state,env,captureLimitMs:1000});
+    await assert.rejects(()=>service.create({cwd:repo,threadId:"thread-hook"}),/took longer than 1 second/);
+    const left=async()=>({refs:(await git(repo,["for-each-ref","--format=%(refname)","refs/trebell"])).stdout.trim(),locks:(await readdir(join(repo,".git","refs"),{recursive:true})).filter(name=>name.endsWith(".lock"))});
+    let now=await left();
+    for(const waiting=Date.now();now.refs||now.locks.length;now=await left()){if(Date.now()-waiting>60_000)break;await new Promise(resolve=>setTimeout(resolve,250))}
+    assert.deepEqual(now,{refs:"",locks:[]},"neither the ref nor its lock is left");
+    assert.deepEqual(state.checkpoints(),[],"no checkpoint recorded");
+    await service.close();state.close();
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:40,retryDelay:250})}
+});
+
+// Trebell closing ends a capture still hashing in the background with every process its git started, and settles only once they are
+// gone and the capture's files are removed: nothing is written in Trebell's home behind it (a git left running wrote the capture's
+// index there after the capture had removed it). Capture files a Trebell or a git ended earlier left behind go once they are old; a
+// recent one, which another capture may be using, and anything else in the folder stay.
+test("closing ends a capture still hashing and leaves nothing of it in Trebell's home, and old capture files left there go",{timeout:240_000},async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-close-")),home=join(root,"home"),repo=join(root,"repo"),dir=join(home,"checkpoints");
+  try{
+    await mkdir(repo,{recursive:true});
+    await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    await writeFile(join(repo,"tracked.txt"),"base\n");await git(repo,["add","."]);await git(repo,["commit","-m","Base"]);
+    await git(repo,["config","filter.slow.clean","sleep 1; cat"]);await writeFile(join(repo,".gitattributes"),"*.slow filter=slow\n");
+    for(let at=0;at<8;at++)await writeFile(join(repo,`data-${at}.slow`),`untracked data ${at}\n`);
+    const old=new Date(Date.now()-2*60*60_000),id=()=>crypto.randomUUID();
+    await mkdir(join(dir,"undo-"+id()),{recursive:true});
+    const stale=["index-"+id(),"index-"+id()+".lock","staged-"+id(),"compare-index-"+id()],fresh="index-"+id(),kept=["other.txt",fresh];
+    for(const name of [...stale,...kept]){await writeFile(join(dir,name),"left\n");if(name!==fresh)await utimes(join(dir,name),old,old)}
+    const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env),service=new CheckpointService({state,env,captureLimitMs:1000});
+    await assert.rejects(()=>service.create({cwd:repo,threadId:"thread-close"}),/took longer than 1 second/);
+    await service.close();
+    const captureFiles=async()=>(await readdir(dir)).filter(name=>/^(index|staged|compare-index|last)-/.test(name)&&!kept.includes(name)).sort();
+    assert.deepEqual(await captureFiles(),[],"the capture's files are gone, and so are the old ones");
+    await new Promise(resolve=>setTimeout(resolve,3000));
+    assert.deepEqual(await captureFiles(),[],"and nothing is written there after");
+    for(const name of kept)assert.equal(await readFile(join(dir,name),"utf8"),"left\n",name+" stays");
+    assert.equal((await readdir(dir)).filter(name=>name.startsWith("undo-")).length,1,"an undo folder stays");
+    assert.deepEqual(state.checkpoints(),[]);state.close();
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:40,retryDelay:250})}
 });
 
 // Over an environment each command gets only the time the capture has left, and a capture past its limit stops there too: the add
