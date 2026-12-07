@@ -46,6 +46,9 @@ const CHECKPOINT_BACKGROUND_LIMIT_MS=10*60_000;
 // this process uses and that are older than this were left by a Trebell or a git ended before it could remove them (#sweepStrays).
 const STRAY_CAPTURE_FILE_AGE_MS=60*60_000;
 const captureStopped=()=>new Error("The file capture was stopped, so this turn runs without a file checkpoint.");
+// What each ref a capture writes after its submodules is taken to need (#captureSubmodules): what the capture's own durable write took,
+// at least REF_WRITE_LEAST_MS, with half again as much to spare, as git's times vary from one write to the next.
+const REF_WRITE_LEAST_MS=25,REF_WRITE_MARGIN=1.5;
 // The repositories whose last capture keeps its index for the next (carriedEntries): the ones captured most lately.
 const LAST_CAPTURES_KEPT=32;
 // What Trebell keeps of the file checkpoints: the newest CHECKPOINTS_KEPT (sqlite-state-collections) across every thread, each while
@@ -516,9 +519,11 @@ export class CheckpointService{
     if(environmentId&&!this.#remoteProfile(environmentId))throw new Error("Checkpoint environment is unavailable");
     if(this.#closed)throw captureStopped();
     const limit=this.captureLimitMs,late=new AbortController(),stop=new AbortController(),request={cwd,threadId,label,environmentId};
-    const bound={late:late.signal,stop:stop.signal,deadline:Date.now()+limit};
+    // detached: the captures of submodules that went on in the background without this checkpoint (#captureSubmodules), which the
+    // capture's end waits for.
+    const detached=[],bound={late:late.signal,stop:stop.signal,deadline:Date.now()+limit,detached};
     const capture=this.#usesRemoteIo(environmentId)?this.#createRemote(request,{signal:AbortSignal.any([late.signal,stop.signal]),deadline:bound.deadline}):this.#createLocal(request,bound);
-    const running={late,stop,done:capture.then(()=>{},()=>{})},backstop=setTimeout(()=>stop.abort(),limit+CHECKPOINT_BACKGROUND_LIMIT_MS);
+    const running={late,stop,done:capture.then(()=>{},()=>{}).then(()=>Promise.all(detached))},backstop=setTimeout(()=>stop.abort(),limit+CHECKPOINT_BACKGROUND_LIMIT_MS);
     backstop.unref?.();this.#captures.add(running);
     running.done.then(()=>{clearTimeout(backstop);this.#captures.delete(running)});
     let timer=null;
@@ -560,7 +565,7 @@ export class CheckpointService{
   // takes longer than the limit still gets its checkpoints on the turns after. One capture of a repository goes on so at a time
   // (#claimBackground): another past its limit then is stopped, and one that starts meanwhile waits for it, its own limit running.
   // deadline: when the capture has to be done, by which the submodules it goes into must be (#captureSubmodules).
-  async #captureLocal(cwd,label,baseEnv,{late,stop,deadline}){
+  async #captureLocal(cwd,label,baseEnv,{late,stop,deadline,detached}){
     // One rev-parse gives the root, the repository's own index and HEAD; an unborn branch prints the first two and exits 1.
     const found=await this.gitFn(cwd,["rev-parse","--show-toplevel","--git-path","index","--verify","-q","HEAD"],{allowFailure:true,env:baseEnv,signal:stop});
     const [root="",repositoryIndex="",headLine=""]=String(found.stdout||"").split(/\r?\n/).map(line=>line.trim());
@@ -572,6 +577,8 @@ export class CheckpointService{
     let release=null;
     const onLate=()=>{if(!release)release=this.#claimBackground(key);if(!release)own.abort()};
     late.addEventListener("abort",onLate,{once:true});
+    // The submodules with work of their own (#changedSubmodules), asked while the repository's own files are hashed.
+    const changedSubmodules=lstatOrNull(join(info.root,".gitmodules")).then(found=>found?this.#changedSubmodules(info.root,baseEnv,signal):new Set(),()=>new Set());
     const id=randomUUID();this.#inUse.add(id);
     const tmpDir=join(trebellHome(this.env),"checkpoints");
     const indexPath=join(tmpDir,`index-${id}`),lastPath=this.#lastCaptureIndex(info.root);
@@ -617,14 +624,16 @@ export class CheckpointService{
       if(head.ok) args.push("-p",head.stdout.trim());
       // What was staged rides on the checkpoint as its last parent, a commit of its own, so the checkpoint's ref keeps it too.
       if(indexTree)args.push("-p",await commitTree(["commit-tree",indexTree,...(head.ok?["-p",head.stdout.trim()]:[]),"-m","Trebell Code checkpoint: the staged files"]));
-      const commit=await commitTree(args);
+      // The checkpoint's commit, a durable write, timed: each ref written after the submodules takes about as long (#captureSubmodules).
+      const writing=performance.now(),commit=await commitTree(args),writeMs=performance.now()-writing;
       if(late.aborted)return await endLate();
-      const submodules=await this.#captureSubmodules(info.root,indexPath,label,baseEnv,{late,stop:signal,deadline});
+      const submodules=await this.#captureSubmodules(info.root,await changedSubmodules,indexPath,label,baseEnv,{late,stop:signal,deadline,detached},writeMs);
       if(late.aborted)return await endLate();
       await this.#keepLastCapture(indexPath,lastPath);
       return {id,root:info.root,commit,...(indexTree?{index:indexTree}:{}),submodules,repositoryIndex:source};
     }finally{
       late.removeEventListener("abort",onLate);
+      await changedSubmodules;
       // git has ended by now (git-service run waits for every process a stopped command started), so nothing writes these again.
       await rm(indexPath,{force:true}).catch(()=>{});
       await rm(indexPath+".lock",{force:true}).catch(()=>{});
@@ -667,27 +676,51 @@ export class CheckpointService{
       return written.ok&&String(written.stdout||"").trim()||null;
     }finally{await rm(copy,{force:true}).catch(()=>{});await rm(copy+".lock",{force:true}).catch(()=>{})}
   }
-  // The submodules checked out in the worktree just captured (its index at indexPath), each captured in its own repository as the
-  // worktree was: the checkpoint's tree names only the commit a submodule is at, so a change in its files was neither kept nor put back.
-  // Each is {path (from root), root, commit, index}, a submodule's own submodules after it, and only those captured by deadline, less a
-  // moment for the checkpoint's refs: one cut short there, or failing, is not kept, and a restore leaves it as it is. Only a repository
-  // with a .gitmodules has submodules.
-  async #captureSubmodules(root,indexPath,label,baseEnv,{late,stop,deadline}){
-    if(!await lstatOrNull(join(root,".gitmodules")))return [];
-    const index=readIndex(await readFile(indexPath).catch(()=>Buffer.alloc(0)));if(!index)return [];
-    const until=deadline==null?null:deadline-Math.min(1000,this.captureLimitMs/10),found=[];
-    for(const entry of index.entries){
-      if((entry.mode&0o170000)!==0o160000||entry.flags&STAGE||!isUtf8(entry.name))continue;
-      if(late.aborted||(until!=null&&Date.now()>=until))break;
-      const path=entry.name.toString("utf8"),subRoot=join(root,path);
+  // The submodules of the repository at root that hold work of their own, as git status --porcelain=v2 marks them: S, then M for
+  // modified tracked files or U for untracked ones (C alone, a submodule at another commit and nothing else, is not work of its own).
+  // --ignore-submodules=none sees past a submodule's own ignore setting, the repository's own untracked files are not looked for, and
+  // the repository's index is not written (GIT_OPTIONAL_LOCKS=0). null when git cannot tell.
+  async #changedSubmodules(root,baseEnv,signal){
+    const status=await this.gitFn(root,["status","--porcelain=v2","-z","--no-renames","--ignore-submodules=none","--untracked-files=no"],{env:{...baseEnv,GIT_OPTIONAL_LOCKS:"0"},signal,allowFailure:true,maxBuffer:64*1024*1024}).catch(()=>null);
+    if(!status?.ok)return null;
+    const changed=new Set();
+    for(const record of String(status.stdout||"").split("\0")){
+      // "1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>", or for an unmerged path "u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>".
+      const kind=record.slice(0,2),fields=record.split(" "),sub=fields[2]||"",at=kind==="1 "?8:kind==="u "?10:-1;
+      if(at>0&&sub[0]==="S"&&(sub[2]==="M"||sub[3]==="U"))changed.add(fields.slice(at).join(" "));
+    }
+    return changed;
+  }
+  // The submodules with work of their own (changed, #changedSubmodules; with no answer, every one the capture's index at indexPath
+  // names) that are checked out in the worktree just captured, each captured in its own repository as the worktree was: the checkpoint's
+  // tree names only the commit a submodule is at, so a change in its files was neither kept nor put back. One with nothing of its own is
+  // not captured, and a restore leaves it as it is. Each is {path (from root), root, commit, index}, a submodule's own submodules after
+  // it. The refs are written once every submodule is captured, one a repository (#writeLocalRefs), so the time kept for them before the
+  // deadline grows with how many there are, each taking about what this capture's own durable write took (writeMs). A submodule is begun
+  // only while there is time for it and every ref; one still going when that time is up is left out of this checkpoint and goes on in
+  // the background, as a capture past its limit does, so it is quick the next time (detached, which the capture's end waits for).
+  async #captureSubmodules(root,changed,indexPath,label,baseEnv,{late,stop,deadline,detached},writeMs){
+    let paths=changed?[...changed].sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b))):null;
+    if(!paths){
+      const index=readIndex(await readFile(indexPath).catch(()=>Buffer.alloc(0)));if(!index)return [];
+      paths=index.entries.filter(entry=>(entry.mode&0o170000)===0o160000&&!(entry.flags&STAGE)&&isUtf8(entry.name)).map(entry=>entry.name.toString("utf8"));
+    }
+    const perRef=Math.max(REF_WRITE_LEAST_MS,writeMs)*REF_WRITE_MARGIN,found=[];
+    for(const path of paths){
+      // Room for this submodule's ref and every one before it, the repository's own among them.
+      const until=deadline-(found.length+2)*perRef;
+      if(late.aborted||Date.now()>=until)break;
+      const subRoot=join(root,path);
       if(!await lstatOrNull(join(subRoot,".git")))continue;
-      const cut=new AbortController(),relay=()=>cut.abort(),timer=until==null?null:setTimeout(()=>cut.abort(),until-Date.now());
-      stop.addEventListener("abort",relay,{once:true});
+      const cut=new AbortController(),relay=()=>cut.abort(),timer=setTimeout(()=>cut.abort(),until-Date.now()),left=new Promise(resolve=>cut.signal.addEventListener("abort",()=>resolve(null),{once:true}));
+      late.addEventListener("abort",relay,{once:true});
+      const capture=this.#captureLocal(subRoot,label,baseEnv,{late:cut.signal,stop,deadline:until,detached});
+      detached?.push(capture.then(()=>{},()=>{}));
       try{
-        const sub=await this.#captureLocal(subRoot,label,baseEnv,{late,stop:cut.signal,deadline:until});
+        const sub=await Promise.race([capture,left]);
         if(sub?.commit)found.push({path,root:sub.root,commit:sub.commit,...(sub.index?{index:sub.index}:{})},...sub.submodules.map(inner=>({...inner,path:path+"/"+inner.path})));
       }catch(error){if(stop.aborted)throw error}
-      finally{clearTimeout(timer);stop.removeEventListener("abort",relay)}
+      finally{clearTimeout(timer);late.removeEventListener("abort",relay)}
     }
     return found;
   }

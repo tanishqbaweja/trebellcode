@@ -1299,3 +1299,58 @@ test("a person's submodule.recurse=true does not take a restore into a submodule
     state.close();
   }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
+
+// Every checked-out submodule was captured in its own repository on every turn, so a repository with many submodules waited seconds
+// for checkpoints of submodules with nothing in them, and one with forty got none in time. Only a submodule with work of its own is
+// captured now: git status marks one with modified tracked files M and one with untracked files U. Here forty submodules, two of them
+// changed, one each way.
+test("a capture goes into only the submodules with work of their own, here two of forty",{timeout:600_000},async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-many-submodules-")),home=join(root,"home"),source=join(root,"library"),repo=join(root,"repo");
+  try{
+    await mkdir(source,{recursive:true});await git(source,["init"]);await git(source,["config","user.email","trebell@example.test"]);await git(source,["config","user.name","Trebell Test"]);
+    await writeFile(join(source,"lib.txt"),"library\n");await git(source,["add","."]);await git(source,["commit","-m","library"]);
+    await mkdir(repo,{recursive:true});await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    await writeFile(join(repo,"top.txt"),"top\n");await git(repo,["add","."]);await git(repo,["commit","-m","top"]);
+    for(let at=0;at<40;at++)await git(repo,["-c","protocol.file.allow=always","submodule","add",source,`vendor/lib-${String(at).padStart(2,"0")}`]);
+    await git(repo,["commit","-m","forty libraries"]);
+    await writeFile(join(repo,"vendor","lib-07","lib.txt"),"the person's change\n");await writeFile(join(repo,"vendor","lib-31","notes.txt"),"the person's notes\n");
+    await writeFile(join(repo,"top.txt"),"top, edited\n");
+    const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env),service=new CheckpointService({state,env});
+    const checkpoint=await service.create({cwd:repo,threadId:"thread-many"});
+    assert.deepEqual(checkpoint.submodules?.map(sub=>sub.path),["vendor/lib-07","vendor/lib-31"]);
+    assert.equal((await git(join(repo,"vendor","lib-07"),["show",checkpoint.submodules[0].commit+":lib.txt"])).stdout,"the person's change\n");
+    assert.equal((await git(join(repo,"vendor","lib-31"),["show",checkpoint.submodules[1].commit+":notes.txt"])).stdout,"the person's notes\n");
+    for(const path of ["vendor/lib-00","vendor/lib-39"])assert.equal((await git(join(repo,path),["for-each-ref","refs/trebell"])).stdout,"",path+" has no checkpoint ref");
+    await service.close();state.close();
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:40,retryDelay:250})}
+});
+
+// The refs of a capture with submodules are written once the submodules are captured, one a repository, so the time kept for them grows
+// with how many there are, at what this capture's own durable writes took: a fixed second was not enough for dozens, and the capture
+// ran past its limit with no checkpoint at all. A submodule still being captured when only that time is left goes on without this
+// checkpoint. Here every durable write takes 100 ms and thirty submodules are changed: the checkpoint comes within its limit, with as
+// many of them as fit.
+test("the time a capture keeps for its refs grows with how many submodules it captured, so its checkpoint comes within its limit",{timeout:120_000},async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-ref-time-")),home=join(root,"home"),repo=join(root,"repo"),paths=[];
+  try{
+    await mkdir(repo,{recursive:true});await writeFile(join(repo,".gitmodules"),"");
+    for(let at=0;at<30;at++){const path=`vendor/lib-${String(at).padStart(2,"0")}`;paths.push(path);await mkdir(join(repo,path),{recursive:true});await writeFile(join(repo,path,".git"),"gitdir: elsewhere\n")}
+    const slowly=answer=>new Promise(resolve=>setTimeout(()=>resolve(answer),100)),refs=[];let recorded=0;
+    const gitFn=async(cwd,args)=>{
+      const command=gitCommand(args);
+      if(command==="rev-parse"&&args.includes("--show-toplevel"))return {ok:true,stdout:cwd+"\n.git/index\nhead42\n",stderr:""};
+      if(command==="status")return {ok:true,stdout:cwd===repo?paths.map(path=>`1 .M S.M. 160000 160000 160000 ${"1".repeat(40)} ${"1".repeat(40)} ${path}\0`).join(""):"",stderr:""};
+      if(command==="write-tree")return {ok:true,stdout:"tree42\n",stderr:""};
+      if(command==="commit-tree")return slowly({ok:true,stdout:"commit42\n",stderr:""});
+      if(command==="update-ref"&&!args.includes("-d")){refs.push(cwd);return slowly({ok:true,stdout:"",stderr:""})}
+      return {ok:true,stdout:"",stderr:""};
+    };
+    const state={addCheckpoint:item=>{recorded++;return {...item,createdAt:1}},checkpoints:()=>[],updateCheckpoint:()=>null};
+    const service=new CheckpointService({state,env:{...process.env,TREBELL_HOME:home},gitFn,captureLimitMs:4000});
+    const started=performance.now(),checkpoint=await service.create({cwd:repo,threadId:"thread-refs"});
+    assert.ok(performance.now()-started<4000,"the checkpoint came within its limit");
+    assert.equal(recorded,1);assert.ok(checkpoint.submodules.length>=1&&checkpoint.submodules.length<30,"as many submodules as fit: "+checkpoint.submodules.length);
+    assert.equal(refs.length,checkpoint.submodules.length+1,"one ref a repository");
+    await service.close();
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
