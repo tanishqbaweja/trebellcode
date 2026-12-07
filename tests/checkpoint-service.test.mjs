@@ -575,6 +575,9 @@ test("remote checkpoints capture, diff, and restore through the pinned environme
   const changed=await service.changedPaths(checkpoint.id,{threadId:"thread-remote"});assert.deepEqual(changed.paths,["new-after-turn.txt","src/a.js"]);assert.equal(changed.root,"/srv/repo");
   const restored=await service.restore(checkpoint.id,{threadId:"thread-remote"});assert.equal(restored.ok,true);assert.equal(restored.info.root,"/srv/repo");
   assert.ok(calls.some(call=>call.command==="env"&&call.args[0].startsWith("GIT_INDEX_FILE=/tmp/trebell-checkpoint.fixture/index")&&call.args.includes("read-tree")));
+  // The restore goes into no submodule there either, whatever the host's submodule.recurse says.
+  const restore=calls.find(call=>call.command==="git"&&gitCommand(call.args)==="restore");
+  assert.ok(restore?.args.includes("--no-recurse-submodules"),JSON.stringify(restore));
   assert.ok(calls.some(call=>call.command==="rm"&&call.cwd==="/srv/repo"&&call.args.at(-1)==="new-after-turn.txt"));
   assert.equal(calls.some(call=>/^[A-Za-z]:\\/.test(String(call.cwd||""))),false,"remote checkpoints must not fall back to local Windows paths");
 });
@@ -1187,6 +1190,42 @@ test("a restore puts back the files of a submodule the checkpoint captured, and 
     assert.deepEqual(await files(),turn,"the undo gives the turn's work back");
     await service.forgetThread("thread-owner");
     assert.equal((await git(library,["for-each-ref","refs/trebell/checkpoints"])).stdout,"","the submodule's ref goes with the checkpoint");
+    state.close();
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// A person's submodule.recurse=true took git restore into every submodule, as --recurse-submodules does, and it wrote the commit the
+// checkpoint names over the submodule's files: the uncommitted work of a submodule the checkpoint did not capture (one taken before
+// Trebell captured submodules, or one with nothing to capture) was lost, and the undo could not give it back. A restore now goes into a
+// submodule only when the checkpoint captured it.
+test("a person's submodule.recurse=true does not take a restore into a submodule the checkpoint did not capture",{timeout:240_000},async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-submodule-recurse-")),home=join(root,"home"),source=join(root,"library"),repo=join(root,"repo"),worktree=join(root,"worktree");
+  try{
+    await mkdir(source,{recursive:true});await git(source,["init"]);await git(source,["config","user.email","trebell@example.test"]);await git(source,["config","user.name","Trebell Test"]);
+    await writeFile(join(source,"lib.txt"),"library\n");await git(source,["add","."]);await git(source,["commit","-m","library"]);
+    await mkdir(repo,{recursive:true});await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    await git(repo,["checkout","-b","main"]);await writeFile(join(repo,"top.txt"),"top\n");await git(repo,["add","."]);await git(repo,["commit","-m","top"]);
+    await git(repo,["-c","protocol.file.allow=always","submodule","add",source,"vendor/library"]);await git(repo,["commit","-m","library"]);
+    await git(repo,["branch","feature"]);await git(repo,["worktree","add",worktree,"feature"]);
+    await git(worktree,["-c","protocol.file.allow=always","submodule","update","--init"]);
+    await git(repo,["config","submodule.recurse","true"]);
+    const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);
+    state.touchProject(worktree,{managedWorktree:{root:repo,branch:"feature",baseBranch:"main",submodules:"top-level",createdAt:Date.now()}});
+    state.updateThreadMeta("thread-owner",{cwd:worktree,archived:false});
+    const library=join(worktree,"vendor","library"),head=(await git(library,["rev-parse","HEAD"])).stdout;
+    await writeFile(join(worktree,"top.txt"),"top at the checkpoint\n");
+    const service=new CheckpointService({state,env});
+    const checkpoint=await service.create({cwd:worktree,threadId:"thread-owner",label:"Before change"});
+    state.updateCheckpoint(checkpoint.id,{submodules:undefined});
+    // After the checkpoint the turn edits top.txt, and the person changes the library in its submodule and has not committed it.
+    await writeFile(join(worktree,"top.txt"),"the turn's edit\n");await writeFile(join(library,"lib.txt"),"the person's uncommitted library work\n");
+    const restored=await service.restore(checkpoint.id,{threadId:"thread-owner"});
+    assert.equal(await readFile(join(worktree,"top.txt"),"utf8"),"top at the checkpoint\n","the repository's own files go back");
+    assert.equal(await readFile(join(library,"lib.txt"),"utf8"),"the person's uncommitted library work\n","the submodule keeps the person's work");
+    assert.equal((await git(library,["rev-parse","HEAD"])).stdout,head,"and stays at its commit");
+    await service.undoRestore(restored.undoId,{threadId:"thread-owner"});
+    assert.equal(await readFile(join(worktree,"top.txt"),"utf8"),"the turn's edit\n");
+    assert.equal(await readFile(join(library,"lib.txt"),"utf8"),"the person's uncommitted library work\n");
     state.close();
   }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });

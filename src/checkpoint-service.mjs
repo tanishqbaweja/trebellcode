@@ -30,6 +30,10 @@ const CHECKPOINT_FALLBACK_IDENTITY=["-c","user.name=Trebell Code","-c","user.ema
 const isMissingIdentityError=error=>/identity unknown|unable to auto-detect email address|empty ident name/i.test(String(error?.message||error||""));
 // The restores that can still be taken back (undoRestore), and for how long: Edit from here takes one back within seconds.
 const RESTORE_UNDO_KEEP_COUNT=8,RESTORE_UNDO_KEEP_MS=30*60_000;
+// A person's submodule.recurse=true has git restore go into every submodule as --recurse-submodules would, writing over its files with
+// the commit the checkpoint names for it, so the uncommitted work of a submodule the checkpoint did not capture was lost. A restore writes
+// the repository's own files only; a submodule the checkpoint captured goes back in its own repository, by a restore of its own.
+const RESTORE_TOP_ONLY=Object.freeze(["--no-recurse-submodules"]);
 // A send waits for its checkpoint before its turn starts (App.jsx startTurn, turn-support.js startDetachedTurn), as do the verification
 // turns the server and the relay start. A capture still going after this long (a very large repository, a git that hangs, a lock
 // another program keeps) is stopped: its git is killed, nothing of it is recorded, and the caller hears why, so the turn runs without a
@@ -641,10 +645,11 @@ export class CheckpointService{
     }
   }
   // The files of a checkpoint reached over an environment go back in root, the folder restorableFolder answered. Such a checkpoint
-  // records no index, so the index stays as the restore found it ("as found"): git restore writes the files without staging them.
+  // records no index, so the index stays as the restore found it ("as found"): git restore writes the files without staging them, and
+  // goes into no submodule (RESTORE_TOP_ONLY).
   async #restoreRemote(cp,root){
     const environmentId=cp.environmentId,info=await this.#remoteGitInfo(environmentId,root);if(!info.isGit)throw new Error("Checkpoint repository is unavailable");
-    await this.#remoteGit(environmentId,root,["restore","--source",cp.commit,"--worktree","--","."]);
+    await this.#remoteGit(environmentId,root,["restore","--source",cp.commit,"--worktree",...RESTORE_TOP_ONLY,"--","."]);
     const trackedAtCheckpoint=new Set(String((await this.#remoteGit(environmentId,root,["ls-tree","-r","--name-only","-z",cp.commit])).stdout||"").split("\0").filter(Boolean));
     const untracked=String((await this.#remoteGit(environmentId,root,["ls-files","--others","--exclude-standard","-z"])).stdout||"").split("\0").filter(Boolean);
     for(const rel of untracked){if(trackedAtCheckpoint.has(rel))continue;await this.#remoteExec(environmentId,{command:"rm",args:["-rf","--",rel],cwd:root,allowFailure:true,timeoutMs:30000,maxOutput:64*1024})}
@@ -661,7 +666,7 @@ export class CheckpointService{
     const copy=join(kept.dir,"index-"+randomUUID());
     try{
       if(kept.index)await writeFile(copy,kept.index);
-      await this.gitFn(root,["restore","--source",cp.commit,"--worktree",...(kept.sparse?[]:["--ignore-skip-worktree-bits"]),"--","."],{env:{...baseEnv,GIT_INDEX_FILE:copy}});
+      await this.gitFn(root,["restore","--source",cp.commit,"--worktree",...RESTORE_TOP_ONLY,...(kept.sparse?[]:["--ignore-skip-worktree-bits"]),"--","."],{env:{...baseEnv,GIT_INDEX_FILE:copy}});
     }finally{await rm(copy,{force:true}).catch(()=>{});await rm(copy+".lock",{force:true}).catch(()=>{})}
     const tracked=new Set(String((await this.gitFn(root,["ls-tree","-r","--name-only","-z",cp.commit],{env:baseEnv})).stdout||"").split("\0").filter(Boolean)),failed=[];
     for(const file of kept.files)if(file.untracked&&!tracked.has(file.rel))await rm(join(root,file.rel),{force:true}).catch(error=>failed.push(file.rel+" ("+(error?.code||error?.message||error)+")"));
