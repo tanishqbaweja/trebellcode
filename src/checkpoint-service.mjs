@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isUtf8 } from "node:buffer";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
-import { chmod, copyFile, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, open, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { trebellHome } from "./paths.mjs";
+import { ASSUME_UNCHANGED, carryCandidates, entryName, entryTable, EXTENDED, indexClock, mergedIndex, nameList, seedIndex, SKIP_WORKTREE, STAGE, untrackedIndex } from "./checkpoint-index.mjs";
 import { git, gitInfo } from "./git-service.mjs";
 import { buildRuntimeEnvironment } from "./runtime-environment.mjs";
 
@@ -49,7 +50,7 @@ const captureStopped=()=>new Error("The file capture was stopped, so this turn r
 // What each ref a capture writes after its submodules is taken to need (#captureSubmodules): what the capture's own durable write took,
 // at least REF_WRITE_LEAST_MS, with half again as much to spare, as git's times vary from one write to the next.
 const REF_WRITE_LEAST_MS=25,REF_WRITE_MARGIN=1.5;
-// The repositories whose last capture keeps its index for the next (carriedEntries): the ones captured most lately.
+// The repositories whose last capture keeps its untracked entries for the next (#keepLastCapture): the ones captured most lately.
 const LAST_CAPTURES_KEPT=32;
 // What Trebell keeps of the file checkpoints: the newest CHECKPOINTS_KEPT (sqlite-state-collections) across every thread, each while
 // its thread is there. A checkpoint's ref (refs/trebell/checkpoints/<id>) keeps its files in the repository, untracked ones too, so the
@@ -128,14 +129,9 @@ export function isTransientCheckpointGitError(error){
   return asciiLowered(thrownText(error)).split("\n").some(lineIsRace);
 }
 
-// ---- The index files a capture reads and writes (git's gitformat-index): "DIRC", the version (2, 3 or 4) and the count of entries;
-// then each entry: the times, device, inode, mode, ids and size git compares a file with, its object id, its flags (assume-unchanged,
-// extended, stage, name length) and, when extended (version 3 and later), a second set (skip-worktree, intent-to-add), then its name,
-// in versions 2 and 3 whole and padded with NULs to 8 bytes, in version 4 as how much of the name before it to drop (git's varint) and
-// what to add; then extensions (a name, a length and the data); then a checksum of everything before it. readIndex reads one whole: its
-// entries (each with its offset, flags and name) and extensions, or null for one it cannot read so, trying both hash sizes and trusting
-// only a walk that ends exactly at the checksum.
-const ASSUME_UNCHANGED=0x8000,EXTENDED=0x4000,STAGE=0x3000,SKIP_WORKTREE=0x4000,INTENT_TO_ADD=0x2000;
+// ---- An index read whole (git's gitformat-index; checkpoint-index.mjs reads the ones a capture makes without copying an entry): its
+// entries, each with its offset, flags, mode and name, and its extensions, or null for one it cannot read so, trying both hash sizes and
+// trusting only a walk that ends exactly at the checksum. A restore reads the repository's own index so, to find its flagged files.
 function readIndex(buffer){
   if(buffer.length<12||buffer.toString("latin1",0,4)!=="DIRC")return null;
   const version=buffer.readUInt32BE(4),count=buffer.readUInt32BE(8);
@@ -164,66 +160,13 @@ function readIndex(buffer){
   };
   return walk(20)??walk(32);
 }
-const indexChecksum=(body,hashSize)=>createHash(hashSize===20?"sha1":"sha256").update(body).digest();
-const uint32=value=>{const out=Buffer.alloc(4);out.writeUInt32BE(value);return out};
-// An index of these entries (readIndex's, from any version), already in git's order (by name, then stage): version 3 when one has a
-// second set of flags, version 2 otherwise, with no extensions (git makes again what it needs of them).
-function writeIndex(entries,hashSize){
-  const parts=[Buffer.from("DIRC","latin1"),uint32(entries.some(entry=>entry.ext)?3:2),uint32(entries.length)];
-  for(const entry of entries){
-    const fixed=40+hashSize,ext=entry.ext?2:0,out=Buffer.alloc((fixed+2+ext+entry.name.length+8)&~7);
-    entry.source.copy(out,0,entry.at,entry.at+fixed);
-    out.writeUInt16BE((entry.flags&(ASSUME_UNCHANGED|STAGE))|(ext?EXTENDED:0)|Math.min(entry.name.length,0xfff),fixed);
-    if(ext)out.writeUInt16BE(entry.ext,fixed+2);
-    entry.name.copy(out,fixed+2+ext);parts.push(out);
-  }
-  const body=Buffer.concat(parts);return Buffer.concat([body,indexChecksum(body,hashSize)]);
-}
-
-// A copy of the repository's own index can seed a checkpoint's: read-tree --reset HEAD over it gives the same entries as a fresh read
-// of HEAD but keeps the stat data of files whose content matches, so add -A hashes only the files that changed instead of every file.
-// A split or sparse index points at other files, so it takes the fresh read (null). An entry flagged assume-unchanged, or skip-worktree
-// outside a sparse checkout (sparse(), asked only for an index with such an entry), keeps add -A from reading a file even when it
-// changed: that entry loses its flag and its times, so add -A reads that file, as the fresh read made it read every file, and every
-// other entry still keeps its stat data. Its size stays: a file whose size differs is then taken as changed and hashed once, where
-// with no size git reads it to compare and then again to add it. A sparse checkout's skip-worktree entries keep the flag: they are
-// the files left out of the checkout, and git takes the flag off one itself once the file is there. With an entry changed, the fsmonitor
-// data goes (it would have git take the entry as unchanged), and the checksum is made again (one of zeros, index.skipHash, stays).
-async function captureSeed(buffer,sparse){
-  const index=readIndex(buffer);
-  if(!index||index.entries.some(entry=>(entry.mode&0o170000)===0o040000)||index.extensions.some(item=>item.name==="link"||item.name==="sdir"))return null;
-  const flagged=index.entries.filter(entry=>entry.flags&ASSUME_UNCHANGED||entry.ext&SKIP_WORKTREE);
-  if(!flagged.length)return buffer;
-  const clearSkip=flagged.some(entry=>entry.ext&SKIP_WORKTREE)&&!await sparse(),out=Buffer.from(buffer);let changed=false;
-  for(const entry of flagged){
-    const skip=clearSkip&&entry.ext&SKIP_WORKTREE;if(!(entry.flags&ASSUME_UNCHANGED)&&!skip)continue;
-    if(entry.flags&ASSUME_UNCHANGED)out.writeUInt16BE(entry.flags&~ASSUME_UNCHANGED,entry.flagsAt);
-    if(skip)out.writeUInt16BE(entry.ext&~SKIP_WORKTREE,entry.extAt);
-    out.fill(0,entry.at,entry.at+16);changed=true;
-  }
-  if(!changed)return buffer;
-  const monitor=index.extensions.find(item=>item.name==="FSMN"),end=buffer.length-index.hashSize;
-  const body=monitor?Buffer.concat([out.subarray(0,monitor.at),out.subarray(monitor.end,end)]):out.subarray(0,end);
-  return Buffer.concat([body,buffer.subarray(end).every(byte=>byte===0)?Buffer.alloc(index.hashSize):indexChecksum(body,index.hashSize)]);
-}
-
-// The untracked files of a repository's last capture are kept, with the stat data git read them with, in that capture's own index
-// (#lastCaptureIndex): the index a capture starts from (the repository's own, reset to HEAD) has none, so add -A hashed every untracked
-// file on every turn. carriedEntries gives the entries of the last capture the next one can take on: each a file or link of stage 0
-// that the index being made (current) lacks, with neither its name nor one of its folders a file there (one name cannot be both); a
-// name that is not UTF-8 is left to add -A.
-function carriedEntries(last,current){
-  if(last.hashSize!==current.hashSize)return [];
-  const names=new Set(),folders=new Set();
-  for(const entry of current.entries){const name=entry.name.toString("utf8");names.add(name);for(let at=name.indexOf("/");at>=0;at=name.indexOf("/",at+1))folders.add(name.slice(0,at))}
-  const blocked=name=>{if(names.has(name)||folders.has(name))return true;for(let at=name.indexOf("/");at>=0;at=name.indexOf("/",at+1))if(names.has(name.slice(0,at)))return true;return false};
-  return last.entries.filter(entry=>!(entry.flags&STAGE)&&!(entry.ext&(SKIP_WORKTREE|INTENT_TO_ADD))&&[0o100644,0o100755,0o120000].includes(entry.mode)&&isUtf8(entry.name)&&!blocked(entry.name.toString("utf8")));
-}
-// Two lists of entries in git's order, with no name in both: one list in git's order.
-function mergedEntries(one,two){
-  const out=[];let a=0,b=0;
-  while(a<one.length||b<two.length)out.push(b>=two.length||(a<one.length&&Buffer.compare(one[a].name,two[b].name)<0)?one[a++]:two[b++]);
-  return out;
+// The time on the clock of the file system a folder is on, read from a file made and removed there; null when none can be made (a
+// folder that cannot be written).
+async function folderTime(folder){
+  const probe=join(folder,"trebell-clock-"+randomUUID());
+  try{await writeFile(probe,"",{flag:"wx"});return (await stat(probe)).mtimeMs}
+  catch{return null}
+  finally{await rm(probe,{force:true}).catch(()=>{})}
 }
 
 // A path in the worktree as a restore may find it: its lstat, or null when nothing is there.
@@ -305,8 +248,9 @@ export class CheckpointService{
   // The captures running (create), the one capture of each repository going on in the background (#claimBackground), the ids whose
   // files in Trebell's checkpoints folder are in use, and when that folder was last swept (#sweepStrays).
   #captures=new Set();#background=new Map();#inUse=new Set();#swept=0;#closed=false;
-  constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS}={}){
-    this.state=state;this.env=env;this.gitFn=gitFn;this.gitInfoFn=gitInfoFn;this.environments=environments;this.sleepFn=sleepFn;this.captureLimitMs=captureLimitMs;
+  // folderTimeFn: the time on the clock of the file system a folder is on (folderTime), which a capture's racy check is judged by.
+  constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS,folderTimeFn=folderTime}={}){
+    this.state=state;this.env=env;this.gitFn=gitFn;this.gitInfoFn=gitInfoFn;this.environments=environments;this.sleepFn=sleepFn;this.captureLimitMs=captureLimitMs;this.folderTimeFn=folderTimeFn;
   }
   // options.signal: a capture's, so a stopped capture starts no further git command and one it started is ended with every process it
   // started (git-service run).
@@ -544,14 +488,14 @@ export class CheckpointService{
     let release;const done=new Promise(resolve=>{release=resolve});this.#background.set(key,done);
     return ()=>{if(this.#background.get(key)===done)this.#background.delete(key);release()};
   }
-  // index-<id>, staged-<id> and compare-index-<id> files (and their locks) in Trebell's own checkpoints folder that no capture of this
-  // process uses and that are older than STRAY_CAPTURE_FILE_AGE_MS: what a capture left when Trebell or its git was ended before it could
-  // remove them. Looked for at most once in that time. Nothing else in the folder is touched: an undo-<id> folder can hold the bytes of
-  // files a restore could not put back.
+  // index-<id>, staged-<id> and compare-index-<id> files (their locks too, and a last capture's file being made, index-<id>.last) in
+  // Trebell's own checkpoints folder that no capture of this process uses and that are older than STRAY_CAPTURE_FILE_AGE_MS: what a
+  // capture left when Trebell or its git was ended before it could remove them. Looked for at most once in that time. Nothing else in
+  // the folder is touched: an undo-<id> folder can hold the bytes of files a restore could not put back.
   async #sweepStrays(dir){
     const now=Date.now();if(now-this.#swept<STRAY_CAPTURE_FILE_AGE_MS)return;this.#swept=now;
     for(const name of await readdir(dir).catch(()=>[])){
-      const id=/^(?:index|staged|compare-index)-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.lock)?$/.exec(name)?.[1];
+      const id=/^(?:index|staged|compare-index)-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.lock|\.last)?$/.exec(name)?.[1];
       if(!id||this.#inUse.has(id))continue;
       const info=await stat(join(dir,name)).catch(()=>null);
       if(info?.isFile()&&now-info.mtimeMs>STRAY_CAPTURE_FILE_AGE_MS)await rm(join(dir,name),{force:true}).catch(()=>{});
@@ -584,28 +528,35 @@ export class CheckpointService{
     const indexPath=join(tmpDir,`index-${id}`),lastPath=this.#lastCaptureIndex(info.root);
     const childEnv={...baseEnv,GIT_INDEX_FILE:indexPath};
     const source=resolve(cwd,repositoryIndex);
-    // Whether the repository is a sparse checkout, asked only of an index with a skip-worktree entry (captureSeed). Only git's "true"
+    // Whether the repository is a sparse checkout, asked only of an index with a skip-worktree entry (seedIndex). Only git's "true"
     // keeps those flags: add -A leaves out the files a sparse checkout leaves out with or without them, so taking them off is never
     // wrong, only slower.
     const sparse=()=>this.gitFn(info.root,["config","--type=bool","core.sparseCheckout"],{allowFailure:true,env:baseEnv,signal}).then(answer=>answer.ok&&String(answer.stdout||"").trim()==="true",()=>false);
-    let carried=false;
+    // seconds: the repository index's time, to the second; clock: the time on the worktree's own clock before add -A reads the files,
+    // which the untracked entries this capture keeps are judged by (#carryUntracked).
+    let carried=false,seconds=null,clock=null;
     // git trusts an entry's stat data only when the entry is older than the index file it reads, and compares the content of one as
     // new as that file (racily clean: written again in the same second, at the same size). The copy takes the repository index's time,
     // to the second and read before the content, so those entries are compared as git status compares them.
     const prepare=async carry=>{
-      const seed=head.ok?await stat(source).then(async({mtimeMs})=>{
-        const buffer=await captureSeed(await readFile(source),sparse);if(!buffer)return false;
-        const seconds=Math.floor(mtimeMs/1000);await writeFile(indexPath,buffer);await utimes(indexPath,seconds,seconds);return true;
+      const known=await stat(source).catch(()=>null);seconds=known?Math.floor(known.mtimeMs/1000):null;
+      const seed=head.ok&&known?await readFile(source).then(buffer=>seedIndex(buffer,sparse)).then(async buffer=>{
+        if(!buffer)return false;
+        await writeFile(indexPath,buffer);await utimes(indexPath,seconds,seconds);return true;
       }).catch(()=>rm(indexPath,{force:true}).then(()=>false,()=>false)):false;
       if(seed)await this.#captureGit(info.root,["read-tree","--reset","HEAD"],{env:childEnv,signal});
       else if(head.ok) await this.#captureGit(info.root,["read-tree","HEAD"],{env:childEnv,signal}); else await this.#captureGit(info.root,["read-tree","--empty"],{env:childEnv,signal});
-      carried=carry&&await this.#carryUntracked(info.root,indexPath,lastPath,childEnv,signal);
+      await this.#versionTwo(info.root,indexPath,childEnv,signal);
+      carried=carry&&await this.#carryUntracked(info.root,indexPath,lastPath,childEnv,signal,seconds);
+      // Taken in the folder of the repository's own index, the clock git judges its tracked files by; else that index's time, earlier.
+      clock=await Promise.resolve().then(()=>this.folderTimeFn(dirname(source))).catch(()=>null)??known?.mtimeMs??null;
       await this.#stageCheckpoint(info.root,childEnv,signal);
       // Past the limit the files are hashed, and no tree is made of them.
       return late.aborted?null:(await this.#captureGit(info.root,this.#durable(["write-tree"]),{env:childEnv,signal})).stdout.trim();
     };
     // Past the limit, once the files are hashed: the index kept for the next capture, and nothing more made.
-    const endLate=async()=>{await this.#keepLastCapture(indexPath,lastPath);throw captureStopped()};
+    const keep=()=>this.#keepLastCapture(info.root,indexPath,lastPath,{head,clock,env:childEnv,signal});
+    const endLate=async()=>{await keep();throw captureStopped()};
     try{
       await mkdir(tmpDir,{recursive:true});
       const indexTree=late.aborted?null:await this.#indexTree(info.root,source,baseEnv,signal,join(tmpDir,`staged-${id}`));
@@ -629,40 +580,68 @@ export class CheckpointService{
       if(late.aborted)return await endLate();
       const submodules=await this.#captureSubmodules(info.root,await changedSubmodules,indexPath,label,baseEnv,{late,stop:signal,deadline,detached},writeMs);
       if(late.aborted)return await endLate();
-      await this.#keepLastCapture(indexPath,lastPath);
+      await keep();
       return {id,root:info.root,commit,...(indexTree?{index:indexTree}:{}),submodules,repositoryIndex:source};
     }finally{
       late.removeEventListener("abort",onLate);
       await changedSubmodules;
       // git has ended by now (git-service run waits for every process a stopped command started), so nothing writes these again.
-      await rm(indexPath,{force:true}).catch(()=>{});
-      await rm(indexPath+".lock",{force:true}).catch(()=>{});
+      for(const path of [indexPath,indexPath+".lock",indexPath+".last"])await rm(path,{force:true}).catch(()=>{});
       this.#inUse.delete(id);release?.();
       await this.#sweepStrays(tmpDir);
     }
   }
-  // Where a repository's last capture keeps its index (carriedEntries): one file a folder, named by the folder as Trebell compares one.
+  // Where a repository's last capture keeps its untracked entries (#keepLastCapture): one file a folder, named by the folder as Trebell
+  // compares one.
   #lastCaptureIndex(root){return join(trebellHome(this.env),"checkpoints","last-"+createHash("sha1").update(folderKey(root,null)).digest("hex").slice(0,20)+".index")}
-  // A capture's index kept as its repository's last, and only the LAST_CAPTURES_KEPT folders captured most lately keep theirs.
-  async #keepLastCapture(indexPath,lastPath){
-    try{await rename(indexPath,lastPath)}catch{return}
-    const dir=dirname(lastPath),names=(await readdir(dir).catch(()=>[])).filter(name=>/^last-[0-9a-f]+\.index$/.test(name));
-    if(names.length<=LAST_CAPTURES_KEPT)return;
-    const dated=await Promise.all(names.map(async name=>({name,at:(await stat(join(dir,name)).catch(()=>null))?.mtimeMs??0})));
+  // A capture's index of version 4 (a repository with index.version=4 or feature.manyFiles) written again as version 2, the one Trebell
+  // reads entries from in place (checkpoint-index entryTable); git keeps an index's version when it writes the index again.
+  async #versionTwo(root,indexPath,childEnv,signal){
+    const header=Buffer.alloc(8),handle=await open(indexPath,"r").catch(()=>null);if(!handle)return;
+    try{await handle.read(header,0,8,0)}finally{await handle.close()}
+    if(header.toString("latin1",0,4)==="DIRC"&&header.readUInt32BE(4)===4)await this.#captureGit(root,["update-index","--index-version","2"],{env:childEnv,signal});
+  }
+  // What the repository's next capture starts from (#carryUntracked): this capture's untracked entries, the ones HEAD lacks (as git
+  // diff-index --cached names them), with their stat data and clock, the time on the worktree's own clock before add -A read them, in a
+  // file of their own (checkpoint-index untrackedIndex) a few kilobytes for most repositories, where the whole index was tens of
+  // megabytes in a large one. It is written whole, then put in place; only the LAST_CAPTURES_KEPT repositories captured most lately keep
+  // theirs, and one that cannot be made leaves the one before it, whose entries carry their own clock.
+  async #keepLastCapture(root,indexPath,lastPath,{head,clock,env,signal}){
+    const made=indexPath+".last";
+    try{
+      if(clock==null)return;
+      const names=head.ok?Buffer.from((await this.#captureGit(root,["diff-index","--cached","-z","--name-only","--no-renames","--diff-filter=A",head.stdout,"--"],{env,signal,maxBuffer:256*1024*1024})).stdout,"utf8"):null;
+      const table=await readFile(indexPath).then(entryTable);if(!table)return;
+      await writeFile(made,await untrackedIndex(table,names,clock));await rename(made,lastPath);
+    }catch{return}
+    finally{await rm(made,{force:true}).catch(()=>{})}
+    const dir=dirname(lastPath),kept=(await readdir(dir).catch(()=>[])).filter(name=>/^last-[0-9a-f]+\.index$/.test(name));
+    if(kept.length<=LAST_CAPTURES_KEPT)return;
+    const dated=await Promise.all(kept.map(async name=>({name,at:(await stat(join(dir,name)).catch(()=>null))?.mtimeMs??0})));
     for(const {name} of dated.sort((a,b)=>b.at-a.at).slice(LAST_CAPTURES_KEPT))await rm(join(dir,name),{force:true}).catch(()=>{});
   }
-  // The last capture's untracked files (carriedEntries) taken into the index being made, with their stat data, so add -A reads only
-  // the ones that changed; only those git would add now, so one ignored since (git check-ignore) is left out. Whether any was taken.
-  async #carryUntracked(root,indexPath,lastPath,childEnv,signal){
-    const last=await readFile(lastPath).then(readIndex,()=>null);if(!last)return false;
-    const current=await readFile(indexPath).then(readIndex,()=>null);if(!current)return false;
-    const candidates=carriedEntries(last,current);if(!candidates.length)return false;
-    const checked=await this.#captureGit(root,["check-ignore","-z","--stdin","--no-index"],{env:childEnv,signal,allowFailure:true,input:Buffer.concat(candidates.flatMap(entry=>[entry.name,Buffer.alloc(1)]))});
+  // The last capture's untracked entries (its own file at lastPath, carryCandidates) taken into the index being made, with their stat
+  // data, so add -A reads only the files that changed: only those git would add now (one ignored since is left out, git check-ignore).
+  // For untracked files Trebell relies on git's own stat rules, the ones git applies to the person's tracked files: a file written again
+  // with its size kept and an older modification time put back (as cp -p, tar or unzip can leave it) is taken as unchanged, as git
+  // takes a tracked file so changed. What git does find is a file written again as it was read, in the same tick of its file system's
+  // clock (racily clean), by comparing an entry's time with the time of the index file it reads, so the index made here takes a time
+  // on the worktree's own clock: the last capture's clock, read from a file made there just before that capture's add -A, so that it ticks
+  // as coarsely as the worktree's times do (a second, or two on FAT), or the repository index's time, the earlier of them. The clock of
+  // Trebell's home, where the index is, is never the one: it can be another drive, a network share or a WSL path whose clock lags or leads
+  // the worktree's. Whether any entry was taken.
+  async #carryUntracked(root,indexPath,lastPath,childEnv,signal,seconds){
+    const last=await readFile(lastPath).then(entryTable,()=>null),since=last?indexClock(last):null;if(!last?.count||since==null)return false;
+    const current=await readFile(indexPath).then(entryTable,()=>null);if(!current)return false;
+    const candidates=await carryCandidates(current,last);if(!candidates.length)return false;
+    const checked=await this.#captureGit(root,["check-ignore","-z","--stdin","--no-index"],{env:childEnv,signal,allowFailure:true,input:nameList(last,candidates)});
     // check-ignore exits 1 when it finds none ignored, and 128 when it cannot tell.
     if(!checked.ok&&checked.code!==1)return false;
-    const ignored=new Set(String(checked.stdout||"").split("\0").filter(Boolean)),kept=candidates.filter(entry=>!ignored.has(entry.name.toString("utf8")));
+    const ignored=new Set(String(checked.stdout||"").split("\0").filter(Boolean)),kept=candidates.filter(({entry})=>!ignored.has(entryName(last,entry).toString("utf8")));
     if(!kept.length)return false;
-    await writeFile(indexPath,writeIndex(mergedEntries(current.entries,kept),current.hashSize));
+    const parts=mergedIndex(current,last,kept),handle=await open(indexPath,"w");
+    try{for(let at=0;at<parts.length;at+=512)await handle.writev(parts.slice(at,at+512))}finally{await handle.close()}
+    const time=Math.min(since/1000,seconds??Infinity);await utimes(indexPath,time,time);
     return true;
   }
   // The repository's own index as a tree: what the person had staged when the checkpoint was taken, which a restore puts back

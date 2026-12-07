@@ -1169,6 +1169,51 @@ test("a capture whose last untracked files' objects are gone starts again withou
   }finally{await rm(r.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
+// A file written again in the same tick of the worktree's clock as the last capture read it, at the same size, has the stat data the
+// entry kept for it has: only git's racy check (an entry as new as its index file is compared by content) finds the change, and that
+// check was made against the clock of Trebell's home, where the index file is. A worktree on a network share or a WSL path whose clock
+// lags Trebell's then had the change missed: here the worktree's clock is most of a year behind, on a file system that keeps whole
+// seconds, so the file and the capture that read it both have 10:00:05. The check is made against the worktree's own clock now.
+test("an untracked file written again in the tick the last capture read it is captured again, on a worktree whose clock lags Trebell's",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-checkpoint-clock-")),home=join(root,"home"),repo=join(root,"repo"),notes=join(root,"repo","notes.txt");
+  try{
+    await mkdir(repo,{recursive:true});
+    await git(repo,["init"]);await git(repo,["config","user.email","trebell@example.test"]);await git(repo,["config","user.name","Trebell Test"]);
+    await writeFile(join(repo,"tracked.txt"),"base\n");await git(repo,["add","."]);await git(repo,["commit","-m","Base"]);
+    const tick=new Date("2026-01-05T10:00:05Z");let clock=tick.getTime();
+    await writeFile(notes,"AAAA first version of the notes\n");await utimes(notes,tick,tick);
+    const state={addCheckpoint:item=>({...item,createdAt:Date.now()}),checkpoints:()=>[],updateCheckpoint:()=>null};
+    const service=new CheckpointService({state,env:{...process.env,TREBELL_HOME:home},captureLimitMs:300_000,folderTimeFn:async()=>clock});
+    const first=await service.create({cwd:repo,threadId:"thread-clock"});
+    assert.equal((await git(repo,["show",first.commit+":notes.txt"])).stdout,"AAAA first version of the notes\n");
+    // Written again in that second, at the same size: the file system gives it the same time.
+    await writeFile(notes,"BBBB other version of the notes\n");await utimes(notes,tick,tick);clock+=60_000;
+    const second=await service.create({cwd:repo,threadId:"thread-clock"});
+    assert.equal((await git(repo,["show",second.commit+":notes.txt"])).stdout,"BBBB other version of the notes\n");
+    await service.close();
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+// What a repository's last capture keeps for the next is its untracked entries only, with the time on the worktree's clock its add -A
+// read them after: it kept its whole index, tens of megabytes in a large repository, for each of 32 repositories. The time is read from a
+// file made and removed in the repository's own git folder, so nothing of it stays there.
+test("a repository's last capture keeps only its untracked entries for the next, and leaves nothing in the git folder",async()=>{
+  const r=await readingRepository("trebell-checkpoint-last-entries-");
+  try{
+    for(let index=0;index<12;index++)await writeFile(join(r.repo,`file-${index}.txt`),"base "+index+"\n");
+    await r.git(["add","."]);await r.git(["commit","-m","Base"]);
+    await writeFile(join(r.repo,"notes.txt"),"untracked notes\n");await mkdir(join(r.repo,"drafts"));await writeFile(join(r.repo,"drafts","one.txt"),"untracked draft\n");
+    await settle();
+    await r.service.create({cwd:r.repo,threadId:"thread-last-entries"});
+    const dir=join(r.root,"home","checkpoints"),kept=(await readdir(dir)).filter(name=>/^last-[0-9a-f]+\.index$/.test(name));
+    assert.equal(kept.length,1);
+    const file=await readFile(join(dir,kept[0]));
+    assert.equal(file.readUInt32BE(8),2,"two entries, the untracked files'");
+    assert.ok(file.includes("drafts/one.txt")&&file.includes("notes.txt")&&!file.includes("file-3.txt"));
+    assert.deepEqual((await readdir(join(r.repo,".git"))).filter(name=>name.startsWith("trebell-")),[],"no file is left in the git folder");
+  }finally{await rm(r.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
 // ---- What a restore does to the index. It set the index to the checkpoint's whole tree, so every file there, untracked ones too, was
 // left staged. A checkpoint now records what was staged when it was taken, and a restore puts the index back to that: git status reads
 // as it read then.
