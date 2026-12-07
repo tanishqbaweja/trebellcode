@@ -131,6 +131,8 @@ export async function carryCandidates(current,last){
   const found=[];let from=0,folderEnd=-1,folderStart=-1,folderBlocked=false;
   for(let index=0;index<last.count;index++){
     if((index&LOOKUP_SLICE)===LOOKUP_SLICE)await nextTurn();
+    // The pass holds only for names in git's order, each after the one before: a file that is not so is not taken at all.
+    if(index&&last.buffer.compare(last.buffer,last.nameStart[index-1],last.nameEnd[index-1],last.nameStart[index],last.nameEnd[index])<=0)return [];
     const flags=flagsOf(last,index),mode=last.buffer.readUInt32BE(last.at[index]+24);
     if(flags&(STAGE|EXTENDED)||(mode!==0o100644&&mode!==0o100755&&mode!==0o120000))continue;
     const key=last.buffer,start=last.nameStart[index],end=last.nameEnd[index];

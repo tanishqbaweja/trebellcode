@@ -253,9 +253,10 @@ async function restorableFolder(state,checkpoint,threadId,environmentId){
 
 export class CheckpointService{
   #undos=new Map();#forgetting=Promise.resolve();
-  // The captures running (create), the one capture of each repository going on in the background (#claimBackground), the ids whose
-  // files in Trebell's checkpoints folder are in use, and when that folder was last swept (#sweepStrays).
-  #captures=new Set();#background=new Map();#inUse=new Set();#swept=0;#closed=false;
+  // The captures running (create), the one capture of each repository going on in the background (#claimBackground), each
+  // repository's last capture being kept after its answer (#captureLocal), the ids whose files in Trebell's checkpoints folder are in
+  // use, and when that folder was last swept (#sweepStrays).
+  #captures=new Set();#background=new Map();#keeping=new Map();#inUse=new Set();#swept=0;#closed=false;
   // folderTimeFn: the time on the clock of the file system a folder is on (folderTime), which a capture's racy check is judged by.
   constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS,folderTimeFn=folderTime}={}){
     this.state=state;this.env=env;this.gitFn=gitFn;this.gitInfoFn=gitInfoFn;this.environments=environments;this.sleepFn=sleepFn;this.captureLimitMs=captureLimitMs;this.folderTimeFn=folderTimeFn;
@@ -547,7 +548,9 @@ export class CheckpointService{
     const [root="",repositoryIndex="",headLine=""]=String(found.stdout||"").split(/\r?\n/).map(line=>line.trim());
     if(!root||!repositoryIndex||(!found.ok&&found.code!==1)) return null;
     const info={root},head={ok:found.ok&&Boolean(headLine),stdout:headLine},key=folderKey(root,null);
-    for(let running;(running=this.#background.get(key))&&!late.aborted;)await Promise.race([running,new Promise(resolve=>late.addEventListener("abort",resolve,{once:true}))]);
+    // A capture of this repository going on in the background, or one keeping what it read for the next, is waited for: what it keeps is
+    // what this capture starts from.
+    for(let running;(running=this.#background.get(key)||this.#keeping.get(key))&&!late.aborted;)await Promise.race([running,new Promise(resolve=>late.addEventListener("abort",resolve,{once:true}))]);
     if(late.aborted)throw captureStopped();
     const own=new AbortController(),signal=AbortSignal.any([stop,own.signal]);
     let release=null;
@@ -586,9 +589,11 @@ export class CheckpointService{
       // Past the limit the files are hashed, and no tree is made of them.
       return late.aborted?null:(await this.#captureGit(info.root,this.#durable(["write-tree"]),{env:childEnv,signal})).stdout.trim();
     };
-    // Past the limit, once the files are hashed: the index kept for the next capture, and nothing more made.
+    // Past the limit, once the files are hashed: the index kept for the next capture, and nothing more made. A capture that ends in
+    // time keeps it after its answer (keeping), so the turn does not wait for it, and its files go once it is kept.
     const keep=()=>this.#keepLastCapture(info.root,indexPath,lastPath,{head,clock,env:childEnv,signal});
     const endLate=async()=>{await keep();throw captureStopped()};
+    let keeping=null;
     try{
       await mkdir(tmpDir,{recursive:true});
       const indexTree=late.aborted?null:await this.#indexTree(info.root,source,baseEnv,signal,join(tmpDir,`staged-${id}`));
@@ -612,15 +617,21 @@ export class CheckpointService{
       if(late.aborted)return await endLate();
       const submodules=await this.#captureSubmodules(info.root,await changedSubmodules,indexPath,label,baseEnv,{late,stop:signal,deadline,detached},writeMs);
       if(late.aborted)return await endLate();
-      await keep();
+      if(detached){
+        const kept=keeping=keep();this.#keeping.set(key,kept);
+        kept.then(()=>{if(this.#keeping.get(key)===kept)this.#keeping.delete(key)});
+      }else await keep();
       return {id,root:info.root,commit,...(indexTree?{index:indexTree}:{}),submodules,repositoryIndex:source};
     }finally{
       late.removeEventListener("abort",onLate);
-      await changedSubmodules;
       // git has ended by now (git-service run waits for every process a stopped command started), so nothing writes these again.
-      for(const path of [indexPath,indexPath+".lock",indexPath+".last"])await rm(path,{force:true}).catch(()=>{});
-      this.#inUse.delete(id);release?.();
-      await this.#sweepStrays(tmpDir);
+      const cleanUp=async()=>{
+        await changedSubmodules;
+        for(const path of [indexPath,indexPath+".lock",indexPath+".last"])await rm(path,{force:true}).catch(()=>{});
+        this.#inUse.delete(id);release?.();
+        await this.#sweepStrays(tmpDir);
+      };
+      if(keeping)detached.push(keeping.then(cleanUp,cleanUp));else await cleanUp();
     }
   }
   // Where a repository's last capture keeps its untracked entries (#keepLastCapture): one file a folder, named by the folder as Trebell
