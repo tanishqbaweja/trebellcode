@@ -563,9 +563,9 @@ export class CheckpointService{
     const indexPath=join(tmpDir,`index-${id}`),lastPath=this.#lastCaptureIndex(info.root);
     const childEnv={...baseEnv,GIT_INDEX_FILE:indexPath};
     const source=resolve(cwd,repositoryIndex);
-    // Whether the repository is a sparse checkout, asked only of an index with a skip-worktree entry (seedIndex). Only git's "true"
-    // keeps those flags: add -A leaves out the files a sparse checkout leaves out with or without them, so taking them off is never
-    // wrong, only slower.
+    // Whether the repository is a sparse checkout, asked only of an index whose flagged entries are all skip-worktree (seedIndex). Only
+    // git's "true" lets such an index seed the capture: add -A leaves the files a sparse checkout leaves out as HEAD has them, with the
+    // flag or without it, and anywhere else the flag keeps add -A from reading a file that changed, so the capture reads HEAD afresh.
     const sparse=()=>this.gitFn(info.root,["config","--type=bool","core.sparseCheckout"],{allowFailure:true,env:baseEnv,signal}).then(answer=>answer.ok&&String(answer.stdout||"").trim()==="true",()=>false);
     // seconds: the repository index's time, to the second; clock: the time on the worktree's own clock before add -A reads the files,
     // which the index being made is judged by and the untracked entries this capture keeps are judged by next time (#carryUntracked).

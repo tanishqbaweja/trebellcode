@@ -1087,9 +1087,10 @@ async function readingRepository(prefix){
     show:async(commit,name)=>(await repoGit(["show",commit+":"+name])).stdout};
 }
 
-// An index with an entry flagged assume-unchanged or skip-worktree made every capture read every file again (the fresh read of HEAD).
-// Now it still seeds the capture: only the flagged files are read, and their changes are in the checkpoint.
-test("a repository index with flagged entries still seeds the capture: only the flagged files are read again",async()=>{
+// An index with an entry flagged assume-unchanged or skip-worktree (outside a sparse checkout) does not seed the capture: the capture
+// reads HEAD afresh, as the checkpoint's tree must equal a fresh read of HEAD and add -A (perf-budget-processes B8), so it reads every
+// file, and the flagged files' changes are in the checkpoint.
+test("a repository index with flagged entries is read afresh from HEAD, and the flagged files' changes are in the checkpoint",async()=>{
   const r=await readingRepository("trebell-checkpoint-flagged-");
   try{
     for(let index=0;index<12;index++)await writeFile(join(r.repo,`file-${index}.txt`),"base "+index+"\n");
@@ -1099,7 +1100,7 @@ test("a repository index with flagged entries still seeds the capture: only the 
     await writeFile(join(r.repo,"file-0.txt"),"flagged assume-unchanged, and changed\n");await writeFile(join(r.repo,"file-1.txt"),"flagged skip-worktree, and changed\n");
     await r.forget();
     const checkpoint=await r.service.create({cwd:r.repo,threadId:"thread-flagged"});
-    assert.deepEqual(await r.reads(),["file-0.txt","file-1.txt"],"only the flagged files are read");
+    assert.deepEqual(await r.reads(),Array.from({length:12},(_,index)=>`file-${index}.txt`).sort(),"every file is read, as a fresh read of HEAD reads them");
     assert.equal(await r.show(checkpoint.commit,"file-0.txt"),"flagged assume-unchanged, and changed\n");
     assert.equal(await r.show(checkpoint.commit,"file-1.txt"),"flagged skip-worktree, and changed\n");
     assert.equal(await r.show(checkpoint.commit,"file-7.txt"),"base 7\n");

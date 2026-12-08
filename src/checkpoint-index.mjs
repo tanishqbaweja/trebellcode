@@ -57,27 +57,17 @@ function readExtensions(buffer,offset,hashSize){
 
 // A copy of the repository's own index can seed a checkpoint's: read-tree --reset HEAD over it gives the same entries as a fresh read
 // of HEAD but keeps the stat data of files whose content matches, so add -A hashes only the files that changed instead of every file.
-// A split or sparse index points at other files, so it takes the fresh read (null). An entry flagged assume-unchanged, or skip-worktree
-// outside a sparse checkout (sparse(), asked only for an index with such an entry), keeps add -A from reading a file even when it
-// changed: that entry loses its flag and its times, so add -A reads that file, as the fresh read made it read every file, and every
-// other entry still keeps its stat data. Its size stays: a file whose size differs is then taken as changed and hashed once, where
-// with no size git reads it to compare and then again to add it. A sparse checkout's skip-worktree entries keep the flag: they are
-// the files left out of the checkout, and git takes the flag off one itself once the file is there. With an entry changed, the fsmonitor
-// data goes (it would have git take the entry as unchanged), and the checksum is zeros.
+// It seeds only where that gives the tree a fresh read of HEAD and add -A gives (null otherwise, for the fresh read, which reads every
+// file): a split or sparse index points at other files, and an entry flagged assume-unchanged, or skip-worktree outside a sparse
+// checkout (sparse(), asked only of an index with such an entry), keeps add -A from reading a file even when it changed. A sparse
+// checkout's skip-worktree entries are the files it leaves out, which add -A leaves as HEAD has them with the flag or without it, so
+// such an index seeds the capture.
 export async function seedIndex(buffer,sparse){
   const walk=await walkIndex(buffer);
   if(!walk||walk.folders||walk.extensions.some(item=>item.name==="link"||item.name==="sdir"))return null;
-  if(!walk.flagged.length)return buffer;
-  const clearSkip=walk.flagged.some(entry=>entry.ext&SKIP_WORKTREE)&&!await sparse(),out=Buffer.from(buffer);let changed=false;
-  for(const entry of walk.flagged){
-    const skip=clearSkip&&entry.ext&SKIP_WORKTREE;if(!(entry.flags&ASSUME_UNCHANGED)&&!skip)continue;
-    if(entry.flags&ASSUME_UNCHANGED)out.writeUInt16BE(entry.flags&~ASSUME_UNCHANGED,entry.flagsAt);
-    if(skip)out.writeUInt16BE(entry.ext&~SKIP_WORKTREE,entry.extAt);
-    out.fill(0,entry.at,entry.at+16);changed=true;
-  }
-  if(!changed)return buffer;
-  const monitor=walk.extensions.find(item=>item.name==="FSMN"),end=buffer.length-walk.hashSize;
-  return Buffer.concat([...(monitor?[out.subarray(0,monitor.at),out.subarray(monitor.end,end)]:[out.subarray(0,end)]),Buffer.alloc(walk.hashSize)]);
+  if(walk.flagged.some(entry=>entry.flags&ASSUME_UNCHANGED))return null;
+  if(walk.flagged.length&&!await sparse())return null;
+  return buffer;
 }
 
 // Where each entry of a version 2 or 3 index is (at, and its name from nameStart to nameEnd), in typed arrays rather than an object an
