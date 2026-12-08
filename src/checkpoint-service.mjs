@@ -3,7 +3,7 @@ import { isUtf8 } from "node:buffer";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { chmod, copyFile, lstat, mkdir, open, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { trebellHome } from "./paths.mjs";
-import { ASSUME_UNCHANGED, carryCandidates, entryName, entryTable, EXTENDED, indexClock, mergedIndex, nameList, seedIndex, SKIP_WORKTREE, STAGE, untrackedIndex } from "./checkpoint-index.mjs";
+import { ASSUME_UNCHANGED, carryCandidates, entryName, entryTable, EXTENDED, indexClock, mergedIndex, nameList, sameEntries, seedIndex, SKIP_WORKTREE, STAGE, untrackedIndex, wholeTree } from "./checkpoint-index.mjs";
 import { git, gitInfo } from "./git-service.mjs";
 import { buildRuntimeEnvironment } from "./runtime-environment.mjs";
 
@@ -47,6 +47,8 @@ const CHECKPOINT_BACKGROUND_LIMIT_MS=10*60_000;
 // this process uses and that are older than this were left by a Trebell or a git ended before it could remove them (#sweepStrays).
 const STRAY_CAPTURE_FILE_AGE_MS=60*60_000;
 const captureStopped=()=>new Error("The file capture was stopped, so this turn runs without a file checkpoint.");
+// The ref that keeps what was staged when a checkpoint was taken on this computer, beside its checkpoint's own (ref).
+const stagedRefOf=ref=>"refs/trebell/staged/"+String(ref).slice("refs/trebell/checkpoints/".length);
 // What each ref a capture writes after its submodules is taken to need (#captureSubmodules): what the capture's own durable write took,
 // at least REF_WRITE_LEAST_MS, with half again as much to spare, as git's times vary from one write to the next.
 const REF_WRITE_LEAST_MS=25,REF_WRITE_MARGIN=1.5;
@@ -258,8 +260,11 @@ export class CheckpointService{
   // use, and when that folder was last swept (#sweepStrays).
   #captures=new Set();#background=new Map();#keeping=new Map();#inUse=new Set();#swept=0;#closed=false;
   // folderTimeFn: the time on the clock of the file system a folder is on (folderTime), which a capture's racy check is judged by.
-  constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS,folderTimeFn=folderTime}={}){
+  // keepLastFn: what keeps a capture's untracked entries for the repository's next capture, after the capture's answer (given
+  // {indexPath, lastPath, tracked, clock}): #keepLastCapture, unless a test holds it.
+  constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS,folderTimeFn=folderTime,keepLastFn=null}={}){
     this.state=state;this.env=env;this.gitFn=gitFn;this.gitInfoFn=gitInfoFn;this.environments=environments;this.sleepFn=sleepFn;this.captureLimitMs=captureLimitMs;this.folderTimeFn=folderTimeFn;
+    this.keepLastFn=keepLastFn||(({indexPath,lastPath,tracked,clock})=>this.#keepLastCapture(indexPath,lastPath,{tracked,clock}));
   }
   // options.signal: a capture's, so a stopped capture starts no further git command and one it started is ended with every process it
   // started (git-service run).
@@ -360,28 +365,33 @@ export class CheckpointService{
     if(!exclusions.length)throw stageError;
     return this.#remoteGit(environmentId,root,stage([...stageArgs,...exclusions]),{indexPath,bound});
   }
-  // A capture's ref in each repository it captured (each submodule's, then its own), written one after another. A ref write is never
-  // stopped once it has started: a stop that landed while git wrote one left the ref, which no checkpoint names, or its lock in the
-  // person's repository. The writes stop between refs once the turn no longer waits for the capture (late); then, and when a write
-  // fails, each ref written goes again, only while it still names the capture's commit, with the lock of the failed write
+  // A capture's refs in each repository it captured (each submodule's, then its own), written one repository after another: the
+  // checkpoint's (ref) naming its commit and, when it recorded what was staged, the staged ref (stagedRef) naming that tree, which
+  // keeps the staged files' objects for a restore (#putIndexBack), both in one git update-ref --stdin, one transaction. A ref write is
+  // never stopped once it has started: a stop that landed while git wrote one left the ref, which no checkpoint names, or its lock in the
+  // person's repository. The writes stop between repositories once the turn no longer waits for the capture (late); then, and when a
+  // write fails, each ref written goes again, only while it still names what the capture wrote, with the locks of the failed write
   // (<ref>.lock, which only this capture makes) where one was left, so nothing of a capture no checkpoint names stays in a repository.
+  // refs: each repository's [folder, commit, staged tree or null].
   async #writeLocalRefs(ref,refs,baseEnv,late){
+    const stagedRef=stagedRefOf(ref),named=([,commit,staged])=>[[ref,commit],...(staged?[[stagedRef,staged]]:[])];
+    const takeBack=async entry=>{for(const [name,value] of named(entry))await this.gitFn(entry[0],["update-ref","-d",name,value],{env:baseEnv,allowFailure:true}).catch(()=>{})};
     const written=[];
     try{
-      for(const [folder,commit] of refs){
+      for(const entry of refs){
         if(late.aborted)break;
-        await this.#captureGit(folder,this.#durable(["update-ref",ref,commit]),{env:baseEnv});
-        written.push([folder,commit]);
+        await this.#captureGit(entry[0],this.#durable(["update-ref","--stdin"]),{env:baseEnv,input:named(entry).map(([name,value])=>`create ${name} ${value}\n`).join("")});
+        written.push(entry);
       }
     }catch(error){
       const failed=refs[written.length];
-      for(const [folder,commit] of [...written,failed])await this.gitFn(folder,["update-ref","-d",ref,commit],{env:baseEnv,allowFailure:true}).catch(()=>{});
+      for(const entry of [...written,failed])await takeBack(entry);
       const common=await this.gitFn(failed[0],["rev-parse","--git-common-dir"],{env:baseEnv,allowFailure:true}).catch(()=>null),dir=String(common?.stdout||"").trim();
-      if(common?.ok&&dir)await rm(resolve(failed[0],dir,...ref.split("/"))+".lock",{force:true}).catch(()=>{});
+      if(common?.ok&&dir)for(const [name] of named(failed))await rm(resolve(failed[0],dir,...name.split("/"))+".lock",{force:true}).catch(()=>{});
       throw error;
     }
     if(!late.aborted)return;
-    for(const [folder,commit] of written)await this.gitFn(folder,["update-ref","-d",ref,commit],{env:baseEnv,allowFailure:true}).catch(()=>{});
+    for(const entry of written)await takeBack(entry);
     throw captureStopped();
   }
   // The same over an environment: the ref is written only while the turn still waits, with the whole time a ref write may take rather
@@ -435,7 +445,7 @@ export class CheckpointService{
     const {id,root,commit,index,submodules}=captured,ref=`refs/trebell/checkpoints/${id}`;
     // Each submodule captured gets the checkpoint's ref in its own repository, which keeps its commit as the checkpoint's ref keeps the
     // rest.
-    await this.#writeLocalRefs(ref,[...submodules.map(sub=>[sub.root,sub.commit]),[root,commit]],baseEnv,bound.late);
+    await this.#writeLocalRefs(ref,[...submodules.map(sub=>[sub.root,sub.commit,sub.index||null]),[root,commit,index||null]],baseEnv,bound.late);
     const kept=submodules.map(({path,commit:at,index:staged})=>({path,commit:at,...(staged?{index:staged}:{})}));
     const dropped=[],item=this.state.addCheckpoint({id,threadId,root,commit,ref,label:label||null,environmentId:environmentId||null,...(index?{index}:{}),...(kept.length?{submodules:kept}:{})},dropped);
     this.#forgetRefs(dropped);
@@ -462,8 +472,15 @@ export class CheckpointService{
     for(const item of items){
       if(!item?.root||!item.commit||!String(item.ref||"").startsWith("refs/trebell/checkpoints/"))continue;
       const environmentId=item.environmentId||null;add(environmentId,item.root,item.ref,item.commit);
-      // A submodule the checkpoint captured keeps the same ref in its own repository.
-      for(const sub of Array.isArray(item.submodules)?item.submodules:[])if(sub?.path&&sub.commit)add(environmentId,join(item.root,sub.path),item.ref,sub.commit);
+      // What was staged keeps its own ref beside the checkpoint's on this computer (#writeLocalRefs); over an environment it is a parent
+      // of the checkpoint's commit, which goes with it.
+      const local=!this.#usesRemoteIo(environmentId);
+      if(local&&item.index)add(environmentId,item.root,stagedRefOf(item.ref),item.index);
+      // A submodule the checkpoint captured keeps the same refs in its own repository.
+      for(const sub of Array.isArray(item.submodules)?item.submodules:[])if(sub?.path&&sub.commit){
+        add(environmentId,join(item.root,sub.path),item.ref,sub.commit);
+        if(local&&sub.index)add(environmentId,join(item.root,sub.path),stagedRefOf(item.ref),sub.index);
+      }
     }
     for(const {environmentId,root,refs} of groups.values()){
       const folders=[root,...(this.state.projects?.()||[]).filter(project=>project?.managedWorktree?.root&&(project.environmentId||null)===environmentId&&folderKey(project.path,environmentId)===folderKey(root,environmentId)).map(project=>project.managedWorktree.root)];
@@ -563,28 +580,32 @@ export class CheckpointService{
     const indexPath=join(tmpDir,`index-${id}`),lastPath=this.#lastCaptureIndex(info.root);
     const childEnv={...baseEnv,GIT_INDEX_FILE:indexPath};
     const source=resolve(cwd,repositoryIndex);
-    // Whether the repository is a sparse checkout, asked only of an index with a skip-worktree entry (seedIndex). Only git's "true"
-    // keeps those flags: add -A leaves out the files a sparse checkout leaves out with or without them, so taking them off is never
-    // wrong, only slower.
+    // Whether the repository is a sparse checkout, asked only of an index whose flagged entries are all skip-worktree (seedIndex). Only
+    // git's "true" lets such an index seed the capture: add -A leaves the files a sparse checkout leaves out as HEAD has them, with the
+    // flag or without it, and anywhere else the flag keeps add -A from reading a file that changed, so the capture reads HEAD afresh.
     const sparse=()=>this.gitFn(info.root,["config","--type=bool","core.sparseCheckout"],{allowFailure:true,env:baseEnv,signal}).then(answer=>answer.ok&&String(answer.stdout||"").trim()==="true",()=>false);
     // seconds: the repository index's time, to the second; clock: the time on the worktree's own clock before add -A reads the files,
-    // which the index being made is judged by and the untracked entries this capture keeps are judged by next time (#carryUntracked).
-    let carried=false,seconds=null,clock=null;
+    // which the index being made is judged by and the untracked entries this capture keeps are judged by next time (#carryUntracked);
+    // tracked: the index read-tree made from HEAD, whose names are the tracked files (#keepLastCapture); staged: the repository's own
+    // index as the capture first read it, whose tree is what was staged (#indexTree).
+    let carried=false,seconds=null,clock=null,tracked=null,staged=null;
     // git trusts an entry's stat data only when the entry is older than the index file it reads, and compares the content of one as
     // new as that file (racily clean: written again in the same second, at the same size). The copy takes the repository index's time,
     // to the second and read before the content, so those entries are compared as git status compares them.
     const prepare=async carry=>{
       const known=await stat(source).catch(()=>null);seconds=known?Math.floor(known.mtimeMs/1000):null;
-      const seed=head.ok&&known?await readFile(source).then(buffer=>seedIndex(buffer,sparse)).then(async buffer=>{
+      const bytes=known?await readFile(source).catch(()=>null):null;staged??=bytes;
+      const seed=head.ok&&bytes?await seedIndex(bytes,sparse).then(async buffer=>{
         if(!buffer)return false;
         await writeFile(indexPath,buffer);await utimes(indexPath,seconds,seconds);return true;
       }).catch(()=>rm(indexPath,{force:true}).then(()=>false,()=>false)):false;
       if(seed)await this.#captureGit(info.root,["read-tree","--reset","HEAD"],{env:childEnv,signal});
       else if(head.ok) await this.#captureGit(info.root,["read-tree","HEAD"],{env:childEnv,signal}); else await this.#captureGit(info.root,["read-tree","--empty"],{env:childEnv,signal});
       await this.#versionTwo(info.root,indexPath,childEnv,signal);
+      tracked=await readFile(indexPath).then(entryTable,()=>null);
       // Taken in the folder of the repository's own index, the clock git judges its tracked files by; else that index's time, earlier.
       clock=await Promise.resolve().then(()=>this.folderTimeFn(dirname(source))).catch(()=>null)??known?.mtimeMs??null;
-      carried=carry&&await this.#carryUntracked(info.root,indexPath,lastPath,childEnv,signal);
+      carried=carry&&Boolean(tracked)&&await this.#carryUntracked(info.root,indexPath,lastPath,childEnv,signal,tracked);
       // add -A judges every entry by the index file's time, which is now on the worktree's clock: the files read-tree already compared
       // with the repository index's time, and the carried ones, whose own capture's clock judged them (#carryUntracked).
       if(clock!=null)await utimes(indexPath,clock/1000,clock/1000).catch(()=>{});
@@ -594,12 +615,11 @@ export class CheckpointService{
     };
     // Past the limit, once the files are hashed: the index kept for the next capture, and nothing more made. A capture that ends in
     // time keeps it after its answer (keeping), so the turn does not wait for it, and its files go once it is kept.
-    const keep=()=>this.#keepLastCapture(info.root,indexPath,lastPath,{head,clock,env:childEnv,signal});
+    const keep=()=>this.keepLastFn({indexPath,lastPath,tracked,clock});
     const endLate=async()=>{await keep();throw captureStopped()};
     let keeping=null;
     try{
       await mkdir(tmpDir,{recursive:true});
-      const indexTree=late.aborted?null:await this.#indexTree(info.root,source,baseEnv,signal,join(tmpDir,`staged-${id}`));
       let tree;
       try{tree=await prepare(true)}
       catch(error){
@@ -610,11 +630,12 @@ export class CheckpointService{
         tree=await prepare(false);
       }
       if(late.aborted)return await endLate();
+      const indexTree=await this.#indexTree(info.root,staged,tracked,baseEnv,signal,join(tmpDir,`staged-${id}`));
+      if(late.aborted)return await endLate();
       const commitTree=args=>this.#commitTree(gitArgs=>this.#captureGit(info.root,gitArgs,{env:childEnv,signal}),args).then(made=>made.stdout.trim());
       const args=["commit-tree",tree,"-m",label||"Trebell Code checkpoint"];
       if(head.ok) args.push("-p",head.stdout.trim());
-      // What was staged rides on the checkpoint as its last parent, a commit of its own, so the checkpoint's ref keeps it too.
-      if(indexTree)args.push("-p",await commitTree(["commit-tree",indexTree,...(head.ok?["-p",head.stdout.trim()]:[]),"-m","Trebell Code checkpoint: the staged files"]));
+      // What was staged is kept by a ref of its own, written with the checkpoint's (#writeLocalRefs).
       // The checkpoint's commit, a durable write, timed: each ref written after the submodules takes about as long (#captureSubmodules).
       const writing=performance.now(),commit=await commitTree(args),writeMs=performance.now()-writing;
       if(late.aborted)return await endLate();
@@ -647,18 +668,18 @@ export class CheckpointService{
     try{await handle.read(header,0,8,0)}finally{await handle.close()}
     if(header.toString("latin1",0,4)==="DIRC"&&header.readUInt32BE(4)===4)await this.#captureGit(root,["update-index","--index-version","2"],{env:childEnv,signal});
   }
-  // What the repository's next capture starts from (#carryUntracked): this capture's untracked entries, the ones HEAD lacks (as git
-  // diff-index --cached names them), with their stat data and clock, the time on the worktree's own clock before add -A read them, in a
+  // What the repository's next capture starts from (#carryUntracked): this capture's untracked entries, the ones the index read-tree
+  // made from HEAD lacks (tracked), with their stat data and clock, the time on the worktree's own clock before add -A read them, in a
   // file of their own (checkpoint-index untrackedIndex) a few kilobytes for most repositories, where the whole index was tens of
-  // megabytes in a large one. It is written whole, then put in place; only the LAST_CAPTURES_KEPT repositories captured most lately keep
-  // theirs, and one that cannot be made leaves the one before it, whose entries carry their own clock.
-  async #keepLastCapture(root,indexPath,lastPath,{head,clock,env,signal}){
+  // megabytes in a large one, found with no git process. It is written whole, then put in place; only the LAST_CAPTURES_KEPT
+  // repositories captured most lately keep theirs, and one that cannot be made leaves the one before it, whose entries carry their own
+  // clock.
+  async #keepLastCapture(indexPath,lastPath,{tracked,clock}){
     const made=indexPath+".last";
     try{
-      if(clock==null)return;
-      const names=head.ok?Buffer.from((await this.#captureGit(root,["diff-index","--cached","-z","--name-only","--no-renames","--diff-filter=A",head.stdout,"--"],{env,signal,maxBuffer:256*1024*1024})).stdout,"utf8"):null;
-      const table=await readFile(indexPath).then(entryTable);if(!table)return;
-      await writeFile(made,await untrackedIndex(table,names,clock));await rename(made,lastPath);
+      if(clock==null||!tracked)return;
+      const table=await readFile(indexPath).then(entryTable);if(!table||table.hashSize!==tracked.hashSize)return;
+      await writeFile(made,await untrackedIndex(table,tracked,clock));await rename(made,lastPath);
     }catch{return}
     finally{await rm(made,{force:true}).catch(()=>{})}
     const dir=dirname(lastPath),kept=(await readdir(dir).catch(()=>[])).filter(name=>/^last-[0-9a-f]+\.index$/.test(name));
@@ -677,9 +698,9 @@ export class CheckpointService{
   // Trebell's home, where the index file is, is never the one: it can be another drive, a network share or a WSL path whose clock lags or
   // leads the worktree's; nor is the repository index's time, older than most untracked files, which made add -A read every one of them
   // again on every capture. Whether any entry was taken.
-  async #carryUntracked(root,indexPath,lastPath,childEnv,signal){
+  // current: the index read-tree made, at indexPath.
+  async #carryUntracked(root,indexPath,lastPath,childEnv,signal,current){
     const last=await readFile(lastPath).then(entryTable,()=>null),since=last?indexClock(last):null;if(!last?.count||since==null)return false;
-    const current=await readFile(indexPath).then(entryTable,()=>null);if(!current)return false;
     const candidates=await carryCandidates(current,last);if(!candidates.length)return false;
     const checked=await this.#captureGit(root,["check-ignore","-z","--stdin","--no-index"],{env:childEnv,signal,allowFailure:true,input:nameList(last,candidates)});
     // check-ignore exits 1 when it finds none ignored, and 128 when it cannot tell.
@@ -694,11 +715,14 @@ export class CheckpointService{
     try{for(let at=0;at<parts.length;at+=512)await handle.writev(parts.slice(at,at+512))}finally{await handle.close()}
     return true;
   }
-  // The repository's own index as a tree: what the person had staged when the checkpoint was taken, which a restore puts back
-  // (#putIndexBack). It is written from a copy (at copy), so the repository's own index is neither locked nor written. null for an
-  // index git cannot write a tree of (a merge with conflicts), and for no index file at all: then a restore leaves the index as it is.
-  async #indexTree(root,source,baseEnv,signal,copy){
-    const bytes=await readFile(source).catch(()=>null);if(!bytes)return null;
+  // The repository's own index (bytes, as the capture read it) as a tree: what the person had staged when the checkpoint was taken,
+  // which a restore puts back (#putIndexBack). With nothing staged (the index holds what HEAD holds, checkpoint-index sameEntries) it is
+  // HEAD's tree, which the index read-tree made from HEAD names (tracked, wholeTree), and no git process is started for it. Else it is
+  // written from a copy (at copy), so the repository's own index is neither locked nor written. null for an index git cannot write a
+  // tree of (a merge with conflicts), and for no index file at all: then a restore leaves the index as it is.
+  async #indexTree(root,bytes,tracked,baseEnv,signal,copy){
+    if(!bytes)return null;
+    if(tracked&&await sameEntries(await entryTable(bytes),tracked)){const head=wholeTree(tracked);if(head)return head}
     try{
       await writeFile(copy,bytes);
       const written=await this.#captureGit(root,this.#durable(["write-tree"]),{env:{...baseEnv,GIT_INDEX_FILE:copy},signal,allowFailure:true});

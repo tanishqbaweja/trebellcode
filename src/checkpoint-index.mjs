@@ -57,27 +57,17 @@ function readExtensions(buffer,offset,hashSize){
 
 // A copy of the repository's own index can seed a checkpoint's: read-tree --reset HEAD over it gives the same entries as a fresh read
 // of HEAD but keeps the stat data of files whose content matches, so add -A hashes only the files that changed instead of every file.
-// A split or sparse index points at other files, so it takes the fresh read (null). An entry flagged assume-unchanged, or skip-worktree
-// outside a sparse checkout (sparse(), asked only for an index with such an entry), keeps add -A from reading a file even when it
-// changed: that entry loses its flag and its times, so add -A reads that file, as the fresh read made it read every file, and every
-// other entry still keeps its stat data. Its size stays: a file whose size differs is then taken as changed and hashed once, where
-// with no size git reads it to compare and then again to add it. A sparse checkout's skip-worktree entries keep the flag: they are
-// the files left out of the checkout, and git takes the flag off one itself once the file is there. With an entry changed, the fsmonitor
-// data goes (it would have git take the entry as unchanged), and the checksum is zeros.
+// It seeds only where that gives the tree a fresh read of HEAD and add -A gives (null otherwise, for the fresh read, which reads every
+// file): a split or sparse index points at other files, and an entry flagged assume-unchanged, or skip-worktree outside a sparse
+// checkout (sparse(), asked only of an index with such an entry), keeps add -A from reading a file even when it changed. A sparse
+// checkout's skip-worktree entries are the files it leaves out, which add -A leaves as HEAD has them with the flag or without it, so
+// such an index seeds the capture.
 export async function seedIndex(buffer,sparse){
   const walk=await walkIndex(buffer);
   if(!walk||walk.folders||walk.extensions.some(item=>item.name==="link"||item.name==="sdir"))return null;
-  if(!walk.flagged.length)return buffer;
-  const clearSkip=walk.flagged.some(entry=>entry.ext&SKIP_WORKTREE)&&!await sparse(),out=Buffer.from(buffer);let changed=false;
-  for(const entry of walk.flagged){
-    const skip=clearSkip&&entry.ext&SKIP_WORKTREE;if(!(entry.flags&ASSUME_UNCHANGED)&&!skip)continue;
-    if(entry.flags&ASSUME_UNCHANGED)out.writeUInt16BE(entry.flags&~ASSUME_UNCHANGED,entry.flagsAt);
-    if(skip)out.writeUInt16BE(entry.ext&~SKIP_WORKTREE,entry.extAt);
-    out.fill(0,entry.at,entry.at+16);changed=true;
-  }
-  if(!changed)return buffer;
-  const monitor=walk.extensions.find(item=>item.name==="FSMN"),end=buffer.length-walk.hashSize;
-  return Buffer.concat([...(monitor?[out.subarray(0,monitor.at),out.subarray(monitor.end,end)]:[out.subarray(0,end)]),Buffer.alloc(walk.hashSize)]);
+  if(walk.flagged.some(entry=>entry.flags&ASSUME_UNCHANGED))return null;
+  if(walk.flagged.length&&!await sparse())return null;
+  return buffer;
 }
 
 // Where each entry of a version 2 or 3 index is (at, and its name from nameStart to nameEnd), in typed arrays rather than an object an
@@ -103,6 +93,39 @@ export async function entryTable(buffer){
     if(extensions)return {buffer,version,hashSize,count,at,nameStart,nameEnd,entriesEnd:offset,extensions};
   }
   return null;
+}
+// The tree an index names whole in git's cache tree (the extension TREE), as read-tree leaves the index it writes from one tree: that
+// tree. The root's record comes first: an empty path and a NUL, how many entries it covers, a space, how many subtrees it has and a
+// newline, then its object id (none where the count is -1, a root git must write again). null for an index without one, or whose root
+// does not cover every entry.
+export function wholeTree(table){
+  const tree=table.extensions.find(item=>item.name==="TREE");if(!tree)return null;
+  const data=table.buffer.subarray(tree.at+8,tree.end),line=data.indexOf(0x0a);
+  if(data[0]!==0||line<0||line+1+table.hashSize>data.length)return null;
+  const [covered,subtrees]=data.toString("latin1",1,line).split(" ");
+  if(!/^\d+$/.test(covered)||!/^\d+$/.test(subtrees||"")||Number(covered)!==table.count)return null;
+  return data.toString("hex",line+1,line+1+table.hashSize);
+}
+// Whether the repository's own index (index) holds what the index read-tree made from HEAD (tracked) holds, so that the tree of what was
+// staged is HEAD's: the same names in the same order, each of stage 0, not intent-to-add, with the same mode and object id. The flags
+// that leave a tree as it is (assume-unchanged, skip-worktree) and the stat data are not compared. A split or sparse index (link, sdir)
+// holds entries elsewhere or a folder in one, so it is never the same here.
+export async function sameEntries(index,tracked){
+  if(!index||!tracked||index.count!==tracked.count||index.hashSize!==tracked.hashSize)return false;
+  if(index.extensions.some(item=>item.name==="link"||item.name==="sdir"))return false;
+  const plain=(table,entry)=>{
+    const flags=flagsOf(table,entry);if(flags&STAGE)return false;
+    return !(flags&EXTENDED&&table.buffer.readUInt16BE(table.at[entry]+FIXED+table.hashSize+2)&INTENT_TO_ADD);
+  };
+  for(let entry=0;entry<index.count;entry++){
+    if((entry&LOOKUP_SLICE)===LOOKUP_SLICE)await nextTurn();
+    if(compareName(tracked,entry,index.buffer,index.nameStart[entry],index.nameEnd[entry])!==0)return false;
+    const mine=index.at[entry],theirs=tracked.at[entry];
+    if(index.buffer.readUInt32BE(mine+24)!==tracked.buffer.readUInt32BE(theirs+24))return false;
+    if(index.buffer.compare(tracked.buffer,theirs+FIXED,theirs+FIXED+tracked.hashSize,mine+FIXED,mine+FIXED+index.hashSize)!==0)return false;
+    if(!plain(index,entry)||!plain(tracked,entry))return false;
+  }
+  return true;
 }
 const entryEnd=(table,index)=>index+1<table.count?table.at[index+1]:table.entriesEnd;
 const flagsOf=(table,index)=>table.buffer.readUInt16BE(table.at[index]+FIXED+table.hashSize);
@@ -193,26 +216,24 @@ export function mergedIndex(current,last,carried){
 }
 
 // What a repository's last capture keeps for the next (its last-<hash>.index): an index of version 2 holding only the capture's
-// untracked entries (the ones HEAD lacks), copied with their stat data, and the extension TCLK, the time (milliseconds, a double) on the
-// worktree's own clock before that capture's add -A read them (capture: the index, names: the untracked names, NUL-separated, from git
-// diff-index --cached, in git's order, or null for every entry of an index with no HEAD).
-export async function untrackedIndex(capture,names,clock){
-  const parts=[],picked=[];let from=0;
-  const take=index=>{const flags=flagsOf(capture,index);if(!(flags&(STAGE|EXTENDED)))picked.push(capture.buffer.subarray(capture.at[index],entryEnd(capture,index)))};
-  if(names==null){for(let index=0;index<capture.count;index++)take(index)}
-  else{
-    let start=0,seen=0;
-    for(let end=names.indexOf(0,start);end>=0;start=end+1,end=names.indexOf(0,start)){
-      if((++seen&LOOKUP_SLICE)===LOOKUP_SLICE)await nextTurn();
-      if(end===start)continue;
-      from=firstFrom(capture,names,start,end,from);
-      if(holds(capture,from,names,start,end))take(from);
-    }
+// untracked entries, copied with their stat data, and the extension TCLK, the time (milliseconds, a double) on the worktree's own clock
+// before that capture's add -A read them. capture is the capture's index, tracked the one read-tree made from HEAD before it (empty for
+// a repository with no commit): an entry of a file or link of stage 0 that tracked lacks is untracked, found in one pass over both in
+// git's order, with no git process asked.
+export async function untrackedIndex(capture,tracked,clock){
+  const picked=[];let at=0;
+  for(let index=0;index<capture.count;index++){
+    if((index&LOOKUP_SLICE)===LOOKUP_SLICE)await nextTurn();
+    const start=capture.nameStart[index],end=capture.nameEnd[index];
+    while(at<tracked.count&&compareName(tracked,at,capture.buffer,start,end)<0)at++;
+    if(holds(tracked,at,capture.buffer,start,end))continue;
+    const mode=capture.buffer.readUInt32BE(capture.at[index]+24);
+    if(flagsOf(capture,index)&(STAGE|EXTENDED)||(mode!==0o100644&&mode!==0o100755&&mode!==0o120000))continue;
+    picked.push(capture.buffer.subarray(capture.at[index],entryEnd(capture,index)));
   }
   const header=Buffer.alloc(12);header.write("DIRC",0,"latin1");header.writeUInt32BE(2,4);header.writeUInt32BE(picked.length,8);
   const time=Buffer.alloc(16);time.write("TCLK",0,"latin1");time.writeUInt32BE(8,4);time.writeDoubleBE(clock,8);
-  parts.push(header,...picked,time,Buffer.alloc(capture.hashSize));
-  return Buffer.concat(parts);
+  return Buffer.concat([header,...picked,time,Buffer.alloc(capture.hashSize)]);
 }
 // The time an untrackedIndex was made with, or null for a file without it.
 export function indexClock(table){
