@@ -282,15 +282,19 @@ async function checkpointFixture(prefix){
 }
 const checkpointState=()=>({addCheckpoint:item=>({...item,createdAt:1}),checkpoints:()=>[],updateCheckpoint:()=>null});
 
-test("B8: a checkpoint of a project folder starts at most 6 git processes",{timeout:60_000},async()=>{
+test("B8: a checkpoint of a project folder with files staged starts at most 7 git processes",{timeout:60_000},async()=>{
   const dir=await checkpointFixture("trebell-checkpoint-budget-");
   try{
     const {calls,gitFn}=countingGit();
     const service=new CheckpointService({state:checkpointState(),env:{...process.env,TREBELL_HOME:dir+"-home"},gitFn,gitInfoFn:(cwd,options)=>gitInfo(cwd,{...options,gitFn})});
     const checkpoint=await service.create({cwd:dir});assert.equal(checkpoint.supported,true);
-    // One rev-parse for the root, the index and HEAD, then read-tree, add, write-tree, commit-tree and update-ref. It was 13: gitInfo's
-    // 7 for the root alone and a rev-parse HEAD of its own.
-    assert.ok(calls.length<=6,calls.length+" git processes: "+calls.join(", "));
+    // One rev-parse for the root, the index and HEAD, then read-tree, add, write-tree, commit-tree and one update-ref for the
+    // checkpoint's ref and the one keeping what was staged. It was 13: gitInfo's 7 for the root alone and a rev-parse HEAD of its own.
+    // Raised from 6 to 7, measured 7: this fixture has files staged (a.txt staged and then changed again, forced.log added, dropped.log
+    // taken out), and a second write-tree writes their tree from a copy of the repository's index, so that a restore can put back what
+    // was staged. a.txt's staged content is held nowhere but the index, and only that tree's ref keeps it from git's pruning once the
+    // index changes. With nothing staged the tree is HEAD's and takes no process (the next test, at 6).
+    assert.ok(calls.length<=7,calls.length+" git processes: "+calls.join(", "));
     assert.ok(calls.includes("read-tree --reset HEAD"),"the index was seeded from the repository's own");
   }finally{await rm(dir,{recursive:true,force:true,maxRetries:20,retryDelay:250});await rm(dir+"-home",{recursive:true,force:true})}
 });
