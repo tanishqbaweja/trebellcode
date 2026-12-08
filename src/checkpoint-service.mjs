@@ -260,8 +260,11 @@ export class CheckpointService{
   // use, and when that folder was last swept (#sweepStrays).
   #captures=new Set();#background=new Map();#keeping=new Map();#inUse=new Set();#swept=0;#closed=false;
   // folderTimeFn: the time on the clock of the file system a folder is on (folderTime), which a capture's racy check is judged by.
-  constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS,folderTimeFn=folderTime}={}){
+  // keepLastFn: what keeps a capture's untracked entries for the repository's next capture, after the capture's answer (given
+  // {indexPath, lastPath, tracked, clock}): #keepLastCapture, unless a test holds it.
+  constructor({state,env=process.env,gitFn=git,gitInfoFn=gitInfo,environments=null,sleepFn=ms=>new Promise(resolve=>setTimeout(resolve,ms)),captureLimitMs=CHECKPOINT_CAPTURE_LIMIT_MS,folderTimeFn=folderTime,keepLastFn=null}={}){
     this.state=state;this.env=env;this.gitFn=gitFn;this.gitInfoFn=gitInfoFn;this.environments=environments;this.sleepFn=sleepFn;this.captureLimitMs=captureLimitMs;this.folderTimeFn=folderTimeFn;
+    this.keepLastFn=keepLastFn||(({indexPath,lastPath,tracked,clock})=>this.#keepLastCapture(indexPath,lastPath,{tracked,clock}));
   }
   // options.signal: a capture's, so a stopped capture starts no further git command and one it started is ended with every process it
   // started (git-service run).
@@ -612,7 +615,7 @@ export class CheckpointService{
     };
     // Past the limit, once the files are hashed: the index kept for the next capture, and nothing more made. A capture that ends in
     // time keeps it after its answer (keeping), so the turn does not wait for it, and its files go once it is kept.
-    const keep=()=>this.#keepLastCapture(indexPath,lastPath,{tracked,clock});
+    const keep=()=>this.keepLastFn({indexPath,lastPath,tracked,clock});
     const endLate=async()=>{await keep();throw captureStopped()};
     let keeping=null;
     try{

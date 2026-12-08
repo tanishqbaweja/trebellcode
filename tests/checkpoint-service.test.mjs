@@ -275,7 +275,7 @@ test("a checkpoint ref write still going at the limit is let end, and its ref go
       if(command==="commit-tree")return {ok:true,stdout:"commit42\n",stderr:""};
       if(command==="update-ref"&&args.includes("-d")){removed.push(args.slice(args.indexOf("update-ref")));return {ok:true,stdout:"",stderr:""}}
       // The write takes half a second, past the limit.
-      if(command==="update-ref"){written={args:args.slice(args.indexOf("update-ref")+1),signal:options.signal};return new Promise(resolve=>setTimeout(()=>resolve({ok:true,stdout:"",stderr:""}),500))}
+      if(command==="update-ref"){written={args:args.slice(args.indexOf("update-ref")+1),input:options.input,signal:options.signal};return new Promise(resolve=>setTimeout(()=>resolve({ok:true,stdout:"",stderr:""}),500))}
       return {ok:true,stdout:"",stderr:""};
     };
     const state={addCheckpoint:item=>{recorded++;return item},checkpoints:()=>[],updateCheckpoint:()=>null};
@@ -283,8 +283,11 @@ test("a checkpoint ref write still going at the limit is let end, and its ref go
     assert.ok(written,"the write had started");assert.equal(written.signal,undefined,"nothing can stop the write once it has started");
     assert.deepEqual(removed,[],"the ref is not deleted under the write");
     await new Promise(resolve=>setTimeout(resolve,600));
-    assert.match(written.args[0],/^refs\/trebell\/checkpoints\//);assert.equal(written.args[1],"commit42");
-    assert.deepEqual(removed,[["update-ref","-d",written.args[0],"commit42"]],"the ref goes again once written, only while it names the capture's commit");
+    // One transaction (update-ref --stdin) creates the ref, and only it: the repository has no index here, so nothing staged is kept.
+    assert.deepEqual(written.args,["--stdin"]);
+    const [verb,ref,commit]=String(written.input).trim().split(" ");
+    assert.equal(verb,"create");assert.match(ref,/^refs\/trebell\/checkpoints\//);assert.equal(commit,"commit42");assert.equal(written.input,`create ${ref} commit42\n`);
+    assert.deepEqual(removed,[["update-ref","-d",ref,"commit42"]],"the ref goes again once written, only while it names the capture's commit");
     assert.equal(recorded,0,"no checkpoint is recorded");
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
@@ -1222,8 +1225,8 @@ test("an untracked file written again in the tick the last capture read it is ca
 // What a repository's last capture keeps for the next is its untracked entries only, with the time on the worktree's clock its add -A
 // read them after: it kept its whole index, tens of megabytes in a large repository, for each of 32 repositories. The time is read from a
 // file made and removed in the repository's own git folder, so nothing of it stays there.
-// What a capture keeps for the repository's next is kept after its answer, so the turn does not wait for it (it asks git which entries
-// are untracked and reads the whole index), and the next capture of that repository waits for it instead, to start from it.
+// What a capture keeps for the repository's next is kept after its answer, so the turn does not wait for it (it reads the whole index
+// and finds the untracked entries in it), and the next capture of that repository waits for it instead, to start from it.
 test("a capture keeps what it read for the next after its answer, and the next capture of the repository waits for that",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-checkpoint-keep-after-"));
   try{
@@ -1233,12 +1236,12 @@ test("a capture keeps what it read for the next after its answer, and the next c
       if(command==="rev-parse")return {ok:true,stdout:"/repo\n.git/index\nhead42\n",stderr:""};
       if(command==="write-tree")return {ok:true,stdout:"tree42\n",stderr:""};
       if(command==="commit-tree")return {ok:true,stdout:"commit42\n",stderr:""};
-      // Which entries are untracked: answered once the test lets it.
-      if(command==="diff-index")return new Promise(resolve=>{release=()=>resolve({ok:true,stdout:"",stderr:""})});
       return {ok:true,stdout:"",stderr:""};
     };
     const state={addCheckpoint:item=>({...item,createdAt:1}),checkpoints:()=>[],updateCheckpoint:()=>null};
-    const service=new CheckpointService({state,env:{...process.env,TREBELL_HOME:home},gitFn,captureLimitMs:10_000,folderTimeFn:async()=>Date.now()});
+    // The keeping: done once the test lets it.
+    const keepLastFn=()=>new Promise(resolve=>{release=resolve});
+    const service=new CheckpointService({state,env:{...process.env,TREBELL_HOME:home},gitFn,captureLimitMs:10_000,folderTimeFn:async()=>Date.now(),keepLastFn});
     const first=await service.create({cwd:"/repo",threadId:"thread-keep"});
     assert.equal(first.supported,true,"the checkpoint is answered while what it keeps is still being kept");assert.ok(release,"the keeping had begun");
     const reads=()=>calls.filter(command=>command==="read-tree").length,second=service.create({cwd:"/repo",threadId:"thread-keep"});
