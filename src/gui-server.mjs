@@ -1731,7 +1731,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         worktreeSubmodules:sourceProject.worktreeSubmodules??null,worktreeCleanup:sourceProject.worktreeCleanup??null,settingsOverrides:sourceProject.settingsOverrides||{},
         icon:sourceProject.icon??null,scripts:sourceProject.scripts||[],preferredScriptId:sourceProject.preferredScriptId??null,hooks:sourceProject.hooks||[],
       }:{};
-      state.touchProject(created.worktree,{...inherited,environmentId:environmentId||null,managedWorktree:{root:created.info?.root||info.root,branch,baseBranch:info.branch,submodules,createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:true}});
+      state.touchProject(created.worktree,{...inherited,environmentId:environmentId||null,managedWorktree:{root:created.info?.root||info.root,branch:created.branch||branch,baseBranch:info.branch,submodules,createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:true}});
       const setup=(sourceProject?.scripts||[]).find(script=>script.runOnWorktreeCreate);
       let setupSession=null;
       if(setup&&!mock&&terminals){
@@ -1748,7 +1748,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           if(settled.exitCode!==0)throw new Error(`Delegated worktree setup failed with exit code ${settled.exitCode??"unknown"}`);
         }
       }
-      return {cwd:created.worktree,branch,isolation:"worktree",worktree:true,baseBranch:info.branch,environmentId:environmentId||null,setupSessionId:setupSession?.id||null};
+      return {cwd:created.worktree,branch:created.branch||branch,isolation:"worktree",worktree:true,baseBranch:info.branch,environmentId:environmentId||null,setupSessionId:setupSession?.id||null};
     }catch(error){
       if(created?.worktree)await cleanupDelegationWorktree({sourceCwd,worktreePath:created.worktree,environmentId,removeLocal:removeWorktree,runRemoteGit:environmentId?action=>inSourceControlEnvironment(environmentId,()=>sourceControlGitAction(sourceCwd,action)):null}).catch(()=>{});
       throw error;
@@ -2821,7 +2821,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
     }
     if(url.pathname==="/api/worktree/ensure"&&req.method==="POST"){
-      try{const body=await readJsonBody(req);if(!body.path)throw new Error("path is required");return json(res,200,await worktreeCleanup.ensure(body.path))}
+      // On the environment the worktree is pinned to, when the caller names one (a project of a WSL or SSH host made again).
+      try{const body=await readJsonBody(req);if(!body.path)throw new Error("path is required");return json(res,200,await worktreeCleanup.ensure(body.path,body.environmentId||null))}
       catch(error){return json(res,400,{error:error.message});}
     }
     if(url.pathname==="/api/project-actions/suggestions"&&req.method==="GET"){
@@ -2941,6 +2942,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             startPoint:body.baseBranch||body.startPoint||null,
             path:body.path||null,
             force:Boolean(body.force),
+            // A task's worktree is on a branch Trebell named (the app's worktreeNames), which may give way to a free name; one the
+            // person typed in Source Control's New worktree is made as typed or not at all.
+            freeName:body.task===true,
           }),{signal}));
           if(body.action==="init")state.touchProject(cwd,{environmentId});
           if(body.action==="worktree-create"&&body.path){
@@ -2957,7 +2961,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
               preferredScriptId:sourceProject.preferredScriptId??null,
               hooks:sourceProject.hooks||[],
             }:{};
-            state.touchProject(environmentPath(body.path,environmentId),{...inherited,environmentId,managedWorktree:{root:result.info?.root||cwd,branch:String(body.branch||""),baseBranch:String(body.baseBranch||result.info?.branch||""),submodules:"none",createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:body.task===true}});
+            state.touchProject(environmentPath(body.path,environmentId),{...inherited,environmentId,managedWorktree:{root:result.info?.root||cwd,branch:String(result?.branch||body.branch||""),baseBranch:String(body.baseBranch||result.info?.branch||""),submodules:"none",createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:body.task===true}});
           }
           return json(res,200,{ok:true,result});
         }
@@ -2977,7 +2981,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             const projectConfig=await projectActionSuggestions(cwd).catch(()=>({projectFile:{}}));
             const scoped=sourceProject?state.projectSettings(sourceProject.path,null):{defaults:state.environmentDefaults(null),overrides:{}};
             const submodules=scoped.overrides.worktreeSubmodules||projectConfig?.projectFile?.submodules||scoped.defaults.worktreeSubmodules||"recursive";
-            result=await tracedSourceControlMutation("git.worktree-create",{cwd},()=>createWorktree(cwd,{branch:body.branch,path:body.path,baseBranch:body.baseBranch||null,submodules,signal}));
+            result=await tracedSourceControlMutation("git.worktree-create",{cwd},()=>createWorktree(cwd,{branch:body.branch,path:body.path,baseBranch:body.baseBranch||null,submodules,freeName:body.task===true,signal}));
             const inherited=sourceProject?{
               defaultModel:sourceProject.defaultModel??null,
               permissionMode:sourceProject.permissionMode??null,
@@ -2990,7 +2994,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
               preferredScriptId:sourceProject.preferredScriptId??null,
               hooks:sourceProject.hooks||[],
             }:{};
-            state.touchProject(result.worktree,{...inherited,environmentId:null,managedWorktree:{root:result.info.root,branch:String(body.branch||""),baseBranch:String(body.baseBranch||result.info.branch||""),submodules,createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:body.task===true}});
+            state.touchProject(result.worktree,{...inherited,environmentId:null,managedWorktree:{root:result.info.root,branch:String(result.branch||body.branch||""),baseBranch:String(body.baseBranch||result.info.branch||""),submodules,createdAt:Date.now(),cleanedAt:null,cleanupReason:null,task:body.task===true}});
             const setup=(sourceProject?.scripts||[]).find(script=>script.runOnWorktreeCreate);
             if(setup&&!mock&&terminals){
               const spec=commandShellSpec(setup.command,env);
@@ -3194,15 +3198,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/checkpoints"){
       if(req.method==="GET") return json(res,200,{checkpoints:checkpoints.list(url.searchParams.get("threadId")||null)});
       if(req.method==="POST"){
+        let body=null;
         try{
-          const body=await readJsonBody(req);
+          body=await readJsonBody(req);
           const meta=body.threadId?state.threadMeta(String(body.threadId)):null;
           const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?(body.environmentId||null):(meta?.environmentId??null);
           const checkpoint=await checkpoints.create({...body,environmentId});
           recordCheckpointTrace(checkpoint?.supported===false?"checkpoint.skipped":"checkpoint.created",checkpoint?.supported===false?"unsupported":"completed",checkpoint,{threadId:body.threadId||null,reason:checkpoint?.reason||null});
           return json(res,200,checkpoint);
         }catch(error){
-          recordCheckpointTrace("checkpoint.create_failed","error",null,{message:error.message});
+          // A capture that failed or was stopped at its time limit (CheckpointService.create) is recorded with its thread, whose turn
+          // then runs without a checkpoint: the thread's trace keeps why after the window's own notice is gone.
+          recordCheckpointTrace("checkpoint.create_failed","error",null,{threadId:body?.threadId?String(body.threadId):null,message:error.message});
           return json(res,400,{error:error.message});
         }
       }
@@ -3230,7 +3237,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           if(result.undoId)filesPutBack=await checkpoints.undoRestore(result.undoId,{threadId}).then(()=>true,error=>{recordCheckpointTrace("checkpoint.restore_failed","error",result.checkpoint,{checkpointId:body.id,threadId,message:error.message});return false});
           return json(res,409,{error:"Stop the running turn first.",filesPutBack});
         }
-        recordCheckpointTrace("checkpoint.restored","completed",result.checkpoint,{checkpointId:body.id,threadId});
+        // The trace says what the repository's index is now: the one the checkpoint recorded, or the one the restore found.
+        recordCheckpointTrace("checkpoint.restored","completed",result.checkpoint,{checkpointId:body.id,threadId,reason:result.index?"index "+result.index:null});
         return json(res,200,result);
       }catch(error){
         recordCheckpointTrace("checkpoint.restore_failed","error",null,{checkpointId:body?.id||null,threadId,message:error.message});
@@ -4030,7 +4038,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(message?.method==="thread/deleted"&&params.threadId){
         codexThreadModels.delete(params.threadId);noteCodexTurnEnded(params.threadId);codexAppServerExits.delete(String(params.threadId));const meta=state.threadMeta(params.threadId);state.removeThreadMeta(params.threadId);
         setTimeout(()=>releaseCodexThreadServer(params.threadId).catch(()=>{}),0);
-        if(meta?.cwd)worktreeCleanup.sweep({reason:"thread-delete",path:meta.cwd}).catch(error=>cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(error.message+"\n")}));
+        // The thread's checkpoints and their refs go first, while its worktree, which reaches its repository, is still there.
+        checkpoints.forgetThread(params.threadId).then(()=>meta?.cwd?worktreeCleanup.sweep({reason:"thread-delete",path:meta.cwd}):null).catch(error=>cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(error.message+"\n")}));
       }
       if(message?.method==="thread/archived"&&params.threadId){codexAppServerExits.delete(String(params.threadId));setTimeout(()=>releaseCodexThreadServer(params.threadId).catch(()=>{}),0)}
       if(route?.requestMethod==="thread/unsubscribe"&&!message?.error&&route.requestParams?.threadId){
@@ -4075,7 +4084,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     nativeModelContextWindow:resolveNativeModelContextWindow,
     version:TREBELL_VERSION,
       log:(message)=>{relayLog.push({at:Date.now(),stream:"Trebell Code",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},
-    onThreadDeleted:thread=>thread?.cwd?worktreeCleanup.sweep({reason:"thread-delete",path:thread.cwd}):null,
+    // A deleted thread's checkpoints and their refs go first, while its worktree, which reaches its repository, is still there.
+    onThreadDeleted:async thread=>{await checkpoints.forgetThread(thread?.id);if(thread?.cwd)return worktreeCleanup.sweep({reason:"thread-delete",path:thread.cwd})},
     journal:eventJournal,
     checkpoints,
     prepareDelegationWorkspace:({parentThreadId,parentThread,spec})=>prepareCodexDelegationWorkspace(parentThreadId,spec,parentThread),
@@ -4150,6 +4160,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       await Promise.allSettled([
         cloneJobs.shutdown(),
         terminals?.shutdown(),
+        // A file capture still hashing in the background ends with every git process it started.
+        checkpoints.close(),
         // A catalog still booting is stopped too, as restartAppServer does, so that no Codex app-server outlives the server.
         stopCodexAppServers().then(()=>appServerStart).then(()=>stopCodexAppServers()),
         eventJournal.close(),

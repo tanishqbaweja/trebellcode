@@ -365,7 +365,7 @@ async function monitorWorktreeSetup({setWorktreeSetup},sessionId){
   try{settled=await setupEnd(sessionId,"worktree setup")}
   catch(failure){card({phase:"failed",detail:failure.message});throw failure}
   const failed=settled.exitCode!==0;
-  card(settled.timeout?{phase:"failed",detail:"Setup is still running after 30 minutes."}:{phase:failed?"failed":"done",detail:failed?`Setup exited with code ${settled.exitCode??"unknown"}`:"Setup completed",exitCode:settled.exitCode});
+  card(settled.timeout?{phase:"failed",detail:"Setup is still running after 30 minutes."}:{phase:failed?"failed":"done",detail:failed?`Setup exited with code ${settled.exitCode??"unknown"}`:"Setup completed"});
   return settled;
 }
 
@@ -392,7 +392,8 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
   card({phase:"creating",branch,path,scriptName:null,sessionId:null,detail:"Creating an isolated Git worktree",cancel});
   try{
     const response=await api("/api/git/action",{method:"POST",body:{action:"worktree-create",cwd:info.root,branch,path,baseBranch:info.branch,task:true,actionId}});
-    const worktree=response.result?.worktree||path;
+    // The branch the server made, which has a free name of its own when another branch blocks the one asked for (git-service freeBranchName).
+    const worktree=response.result?.worktree||path,made=response.result?.branch||branch;
     // The worktree is this send's own workspace: what the person picked in the composer for it (since any time) stays when its
     // project opens, which put its project's default access level back after the send, for the turns after it.
     await touchProject(worktree,undefined,{owns,since:-Infinity});
@@ -400,11 +401,10 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
     if(setup?.session?.id){
       card({
         phase:"running",
-        branch,
+        branch:made,
         path:worktree,
         scriptName:setup.scriptName||"Setup",
         sessionId:setup.session.id,
-        waitForSetup:Boolean(setup.waitForSetup),
         detail:setup.waitForSetup?"Agent will start after setup completes":"Setup is running in the background",
       });
       if(!owns||owns()){askTerminalKeyboard(pressed);setPanel("terminal");setTimeout(()=>window.dispatchEvent(new CustomEvent("trebell:terminal-refresh",{detail:setup.session.id})),0)}
@@ -424,7 +424,7 @@ export async function prepareWorktree(deps,basePath,modelId,{owns=null,pressed}=
         });
       }
     }else{
-      card({phase:"done",branch,path:worktree,scriptName:null,sessionId:null,detail:"Worktree created"});
+      card({phase:"done",branch:made,path:worktree,detail:"Worktree created"});
     }
     return worktree;
   }catch(error){

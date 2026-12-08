@@ -1344,7 +1344,7 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
       {settingsSection==="workspace"&&<div className="settings-section-slot" {...targetProps("workspace-defaults")}><ScopedSettingsCard settings={settings} models={models} currentModel={model} modelDefault={modelDefault} onChanged={onScopedSettingsChanged} scopeEnvironmentId={workspaceScope.environmentId} scopeProjectId={workspaceScope.projectId} onScopeChange={setWorkspaceScope} onCatalog={setWorkspaceScopeCatalog} showScopeTargets={false}/></div>}
       {settingsSection==="workspace"&&<div className="settings-card storage-settings" {...targetProps("workspace-storage")}>
         <h3><HardDrive size={14} aria-hidden="true"/> Storage cleanup</h3>
-        <p>Automatic cleanup is opt-in. Trebell only removes its own local attachment cache, stopped terminal history, and managed worktrees that already pass the safe worktree cleanup rules. User project files and Git branches are never deleted by these retention fields.</p>
+        <p>Automatic cleanup is opt-in and removes only Trebell's attachment cache, stopped terminal history and managed worktrees that pass the safe cleanup rules, never project files or Git branches. Trebell keeps the newest 200 file checkpoints; older ones and a deleted thread's are removed with their Git refs.</p>
         <div className="environment-two">
           <label>Attachment cache retention
             <input key={"attachment-retention-"+(settings.storageCleanup?.attachmentsAfterDays??"off")} type="number" min="1" max="3650" defaultValue={settings.storageCleanup?.attachmentsAfterDays??""} placeholder="Off" onBlur={event=>saveStorageRetention("attachmentsAfterDays",event.target)}/>
