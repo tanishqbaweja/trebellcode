@@ -1098,6 +1098,8 @@ test("source control's switch, branch at a start point, pull, automatic pull, wo
     seen.push([command+" "+args.slice(0,2).join(" "),options.timeout]);
     const answer=stdout=>({ok:true,code:0,stdout,stderr:""});
     if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--show-toplevel")return answer("/srv/app\n");
+    // the new worktree's branch is not there yet: git's answer to rev-parse --verify -q refs/heads/<name> (exit code 1, nothing written)
+    if(command==="git"&&args[0]==="rev-parse"&&args[1]==="--verify"&&String(args.at(-1)).startsWith("refs/heads/"))return {ok:false,code:1,stdout:"",stderr:""};
     if(command==="git"&&args[0]==="branch")return answer("main\n");
     if(command==="git"&&args[0]==="for-each-ref")return answer(args.includes("refs/heads")?"main\n":"origin/main\n");
     if(command==="git"&&args[0]==="status")return answer("## main...origin/main\n");

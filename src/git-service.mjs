@@ -127,7 +127,9 @@ export function runProcessTree(command,args,{cwd,env=process.env,timeout=0,maxBu
 // past its bound), as a process tree of its own that the abort or its deadline ends whole (runProcessTree): git.exe in Git for
 // Windows' cmd folder is a launcher whose child does the work, and a filter's or a hook's processes run under any git, so ending the
 // process Node started is not enough. Such a run fails only once its tree is gone, so whatever its caller then removes is not
-// written again behind it, and a cancelled run fails with its AbortError even where failures are allowed: the action stops there.
+// written again behind it. A cancelled run fails with its AbortError, so the action stops there and its caller can tell a cancel
+// from git's own refusal; where failures are allowed (a checkpoint capture's commands), it answers as a failed run instead, once
+// its tree is gone.
 // input: text the command reads on its standard input, which then ends (git update-ref --stdin, check-ignore --stdin).
 async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*1024*1024,allowFailure=false,signal=null,input=null}={}){
   const options={cwd,env:command==="git"?gitEnvironment(env):withoutInheritedRepository(env),windowsHide:true,timeout,maxBuffer};
@@ -142,7 +144,7 @@ async function run(command,args,{cwd,env=process.env,timeout=120000,maxBuffer=8*
     }
     return {ok:true,stdout:result.stdout||"",stderr:result.stderr||""};
   }catch(error){
-    if(error?.name==="AbortError")throw error;
+    if(error?.name==="AbortError"&&!allowFailure)throw error;
     if(!allowFailure) throw new Error(gitReason(error.stderr||error.stdout||error.message||String(error)));
     return {ok:false,stdout:error.stdout||"",stderr:error.stderr||error.message||"",code:error.code??1};
   }
