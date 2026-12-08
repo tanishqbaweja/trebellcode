@@ -1152,6 +1152,30 @@ test("a capture reads only the untracked files that changed since the repository
   }finally{await rm(r.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
+// Untracked files are mostly newer than the repository's own index, which git writes only when the person's own git does. Judged by
+// that index's time, every one of them was read again on every capture (here through a clean filter, as a repository whose capture
+// takes longer than its limit reads them), so such a repository never got its checkpoint. A carried entry is judged by its own
+// capture's clock, and the next capture reads none of them.
+test("untracked files newer than the repository's own index are not read again by the next capture",async()=>{
+  const r=await readingRepository("trebell-checkpoint-newer-untracked-");
+  try{
+    // The tracked file is a second older than the repository's index, so no capture reads it for being as new as that index.
+    await writeFile(join(r.repo,"tracked.txt"),"base\n");await settle();await r.git(["add","."]);await r.git(["commit","-m","Base"]);
+    await settle();
+    const untracked=Array.from({length:6},(_,index)=>`newer-${index}.txt`);
+    for(const name of untracked)await writeFile(join(r.repo,name),"untracked "+name+"\n");
+    await settle();await r.forget();
+    await r.service.create({cwd:r.repo,threadId:"thread-newer"});
+    assert.deepEqual(await r.reads(),[...untracked].sort(),"the first capture reads each untracked file");
+    const dir=join(r.root,"home","checkpoints");
+    for(const waiting=Date.now();!(await readdir(dir)).some(name=>/^last-[0-9a-f]+\.index$/.test(name));await new Promise(resolve=>setTimeout(resolve,100)))if(Date.now()-waiting>30_000)assert.fail("nothing was kept");
+    await settle();await r.forget();
+    const second=await r.service.create({cwd:r.repo,threadId:"thread-newer"});
+    assert.deepEqual(await r.reads(),[],"the next capture reads none of them again");
+    assert.equal(await r.show(second.commit,"newer-4.txt"),"untracked newer-4.txt\n");
+  }finally{await rm(r.root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
 // The objects the last capture's untracked files name can be gone (git prunes what no checkpoint holds any more): the capture then
 // starts again without them, and the checkpoint still has every file.
 test("a capture whose last untracked files' objects are gone starts again without them",async()=>{

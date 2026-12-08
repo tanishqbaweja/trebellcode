@@ -568,7 +568,7 @@ export class CheckpointService{
     // wrong, only slower.
     const sparse=()=>this.gitFn(info.root,["config","--type=bool","core.sparseCheckout"],{allowFailure:true,env:baseEnv,signal}).then(answer=>answer.ok&&String(answer.stdout||"").trim()==="true",()=>false);
     // seconds: the repository index's time, to the second; clock: the time on the worktree's own clock before add -A reads the files,
-    // which the untracked entries this capture keeps are judged by (#carryUntracked).
+    // which the index being made is judged by and the untracked entries this capture keeps are judged by next time (#carryUntracked).
     let carried=false,seconds=null,clock=null;
     // git trusts an entry's stat data only when the entry is older than the index file it reads, and compares the content of one as
     // new as that file (racily clean: written again in the same second, at the same size). The copy takes the repository index's time,
@@ -582,9 +582,12 @@ export class CheckpointService{
       if(seed)await this.#captureGit(info.root,["read-tree","--reset","HEAD"],{env:childEnv,signal});
       else if(head.ok) await this.#captureGit(info.root,["read-tree","HEAD"],{env:childEnv,signal}); else await this.#captureGit(info.root,["read-tree","--empty"],{env:childEnv,signal});
       await this.#versionTwo(info.root,indexPath,childEnv,signal);
-      carried=carry&&await this.#carryUntracked(info.root,indexPath,lastPath,childEnv,signal,seconds);
       // Taken in the folder of the repository's own index, the clock git judges its tracked files by; else that index's time, earlier.
       clock=await Promise.resolve().then(()=>this.folderTimeFn(dirname(source))).catch(()=>null)??known?.mtimeMs??null;
+      carried=carry&&await this.#carryUntracked(info.root,indexPath,lastPath,childEnv,signal);
+      // add -A judges every entry by the index file's time, which is now on the worktree's clock: the files read-tree already compared
+      // with the repository index's time, and the carried ones, whose own capture's clock judged them (#carryUntracked).
+      if(clock!=null)await utimes(indexPath,clock/1000,clock/1000).catch(()=>{});
       await this.#stageCheckpoint(info.root,childEnv,signal);
       // Past the limit the files are hashed, and no tree is made of them.
       return late.aborted?null:(await this.#captureGit(info.root,this.#durable(["write-tree"]),{env:childEnv,signal})).stdout.trim();
@@ -668,12 +671,13 @@ export class CheckpointService{
   // For untracked files Trebell relies on git's own stat rules, the ones git applies to the person's tracked files: a file written again
   // with its size kept and an older modification time put back (as cp -p, tar or unzip can leave it) is taken as unchanged, as git
   // takes a tracked file so changed. What git does find is a file written again as it was read, in the same tick of its file system's
-  // clock (racily clean), by comparing an entry's time with the time of the index file it reads, so the index made here takes a time
-  // on the worktree's own clock: the last capture's clock, read from a file made there just before that capture's add -A, so that it ticks
-  // as coarsely as the worktree's times do (a second, or two on FAT), or the repository index's time, the earlier of them. The clock of
-  // Trebell's home, where the index is, is never the one: it can be another drive, a network share or a WSL path whose clock lags or leads
-  // the worktree's. Whether any entry was taken.
-  async #carryUntracked(root,indexPath,lastPath,childEnv,signal,seconds){
+  // clock (racily clean), by comparing an entry's time with the time its stat data was read after. For a carried entry that is its own
+  // capture's clock, read from a file made in the repository's git folder just before that capture's add -A, so that it ticks as coarsely
+  // as the worktree's times do (a second, or two on FAT): an entry not older than it loses its times here and is read again. The clock of
+  // Trebell's home, where the index file is, is never the one: it can be another drive, a network share or a WSL path whose clock lags or
+  // leads the worktree's; nor is the repository index's time, older than most untracked files, which made add -A read every one of them
+  // again on every capture. Whether any entry was taken.
+  async #carryUntracked(root,indexPath,lastPath,childEnv,signal){
     const last=await readFile(lastPath).then(entryTable,()=>null),since=last?indexClock(last):null;if(!last?.count||since==null)return false;
     const current=await readFile(indexPath).then(entryTable,()=>null);if(!current)return false;
     const candidates=await carryCandidates(current,last);if(!candidates.length)return false;
@@ -682,9 +686,12 @@ export class CheckpointService{
     if(!checked.ok&&checked.code!==1)return false;
     const ignored=new Set(String(checked.stdout||"").split("\0").filter(Boolean)),kept=candidates.filter(({entry})=>!ignored.has(entryName(last,entry).toString("utf8")));
     if(!kept.length)return false;
+    for(const {entry} of kept){
+      const at=last.at[entry],read=last.buffer.readUInt32BE(at+8)*1000+last.buffer.readUInt32BE(at+12)/1e6;
+      if(read>=since)last.buffer.fill(0,at,at+16);
+    }
     const parts=mergedIndex(current,last,kept),handle=await open(indexPath,"w");
     try{for(let at=0;at<parts.length;at+=512)await handle.writev(parts.slice(at,at+512))}finally{await handle.close()}
-    const time=Math.min(since/1000,seconds??Infinity);await utimes(indexPath,time,time);
     return true;
   }
   // The repository's own index as a tree: what the person had staged when the checkpoint was taken, which a restore puts back
