@@ -256,7 +256,7 @@ test("a repository whose capture takes longer than its limit gets its checkpoint
     const checkpoint=await service.create({cwd:repo,threadId:"thread-filter"});
     assert.equal(checkpoint.supported,true);assert.equal(state.checkpoints().length,1);
     assert.equal((await git(repo,["show",checkpoint.commit+":data-5.slow"])).stdout,"untracked data 5\n");
-    assert.equal((await git(repo,["for-each-ref","--format=%(refname)","refs/trebell"])).stdout.trim(),checkpoint.ref,"the stopped capture left no ref");
+    assert.equal((await git(repo,["for-each-ref","--format=%(refname)","refs/trebell"])).stdout.trim(),checkpoint.ref+"\nrefs/trebell/staged/"+checkpoint.id,"the stopped capture left no ref: the ones there are this checkpoint's and the one keeping what was staged");
     await service.close();state.close();
   }finally{await rm(root,{recursive:true,force:true,maxRetries:40,retryDelay:250})}
 });

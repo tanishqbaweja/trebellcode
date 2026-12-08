@@ -295,6 +295,22 @@ test("B8: a checkpoint of a project folder starts at most 6 git processes",{time
   }finally{await rm(dir,{recursive:true,force:true,maxRetries:20,retryDelay:250});await rm(dir+"-home",{recursive:true,force:true})}
 });
 
+// A checkpoint also records what was staged, which a restore puts back. With nothing staged (the repository's index holds what HEAD
+// holds, as it does after a commit while the files are only edited) that is HEAD's tree, which the index read-tree made names, so it
+// takes no git process of its own.
+test("B8: a checkpoint of a project folder with nothing staged starts at most 6 git processes",{timeout:60_000},async()=>{
+  const dir=await fixtureRepository("trebell-checkpoint-unstaged-budget-");
+  try{
+    await writeFile(join(dir,"a.txt"),"changed, not staged\n");
+    const {calls,gitFn}=countingGit();
+    const service=new CheckpointService({state:checkpointState(),env:{...process.env,TREBELL_HOME:dir+"-home"},gitFn,gitInfoFn:(cwd,options)=>gitInfo(cwd,{...options,gitFn})});
+    const checkpoint=await service.create({cwd:dir});assert.equal(checkpoint.supported,true);
+    assert.ok(calls.length<=6,calls.length+" git processes: "+calls.join(", "));
+    assert.equal(checkpoint.index,(await git(dir,["rev-parse","HEAD^{tree}"])).stdout.trim(),"what was staged is HEAD's tree");
+    assert.equal((await git(dir,["show",checkpoint.commit+":a.txt"])).stdout,"changed, not staged\n");
+  }finally{await rm(dir,{recursive:true,force:true,maxRetries:20,retryDelay:250});await rm(dir+"-home",{recursive:true,force:true})}
+});
+
 test("B8: a checkpoint's tree equals a fresh read of HEAD plus add -A, in every index state",{timeout:180_000},async()=>{
   const dir=await checkpointFixture("trebell-checkpoint-tree-");
   try{
