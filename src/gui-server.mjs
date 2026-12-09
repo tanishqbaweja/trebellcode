@@ -3333,9 +3333,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       return json(res,200,await environmentWorkspaceDiff(url.searchParams.get("path")||process.cwd(),{environments,environmentId}));
     }
     if(url.pathname==="/api/visualization"&&(req.method==="GET"||req.method==="HEAD")){
+      // A visualization is any HTML file under the root the address names. The app shows it in a frame sandboxed to scripts alone,
+      // and it is sandboxed the same way when opened as a page of its own, as a page on another site can open it: its scripts never
+      // run with the app's origin, whose requests the request guard lets through.
       const headers={
         "content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff",
-        "content-security-policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+        "content-security-policy":"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
       };
       try{
         const environmentId=url.searchParams.has("environmentId")?requestedEnvironmentId(url.searchParams.get("environmentId"),{fallback:false}):requestedEnvironmentId(null);
