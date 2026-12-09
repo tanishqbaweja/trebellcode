@@ -2291,6 +2291,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const refused=requestGuard.refusal(req);
     if(refused)return refuseRequest(res,refused);
     const url=new URL(req.url || "/",`http://127.0.0.1:${port}`);
+    // A page on another site can still have the browser load any address as a script or a picture, which sends no Origin, and see
+    // whether it loaded and what a script sets, and the workspace's raw address answers any file on the disk. Every API answer is
+    // for Trebell's own pages alone, which load it from their own origin, so the browser keeps it from another site's page.
+    if(url.pathname.startsWith("/api/"))res.setHeader("cross-origin-resource-policy","same-origin");
 
     // A ui-state.json that is there but could not be read or understood leaves the store on defaults that it never saves (trebell-state
     // #unreadable). The app does not open them as the person's workspace: it shows its startup failure with this answer's words, which
