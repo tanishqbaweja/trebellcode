@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { createServer as createTcpServer } from "node:net";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
@@ -88,6 +89,7 @@ import { buildRuntimeEnvironment } from "./runtime-environment.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { generateTextWithHarness, HARNESS_TEXT_TIMEOUT_MS } from "./harness-text-generation.mjs";
 import { gitTextStyleNote } from "./git-text-style.mjs";
+import { createLocalRequestGuard, refuseRequest, refuseUpgrade, UI_DEV_ORIGINS } from "./local-request-guard.mjs";
 
 const TREBELL_VERSION = await readFile(join(packageRoot,"package.json"),"utf8")
   .then(text=>String(JSON.parse(text).version||"0.0.0"))
@@ -612,7 +614,8 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
   return remote?`${home?home.replace(/[\\/]+$/,"")+"/projects":"~/.claude/projects"} in ${remote.name}`:join(home||join(homedir(),".claude"),"projects");
 }
 // harnessRun: the process runner of the harness checks (AgentRuntimeManager's runFn), which a test gives to count what they start.
-export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null}={}){
+// devOrigins: the origins of the UI dev server's page (UI_DEV_ORIGINS), which only a server started for development answers.
+export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,devOrigins=[]}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
   const fetchImpl=offlineE2E?offlineE2eFetch(fetchFn):fetchFn;
@@ -2032,7 +2035,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   function sourceControlTextStatus(error){return error?.code==="HARNESS_TEXT_TIMEOUT"?504:400}
 
+  // A page on another site, or on a site whose name was made to resolve to 127.0.0.1, is refused before any route or socket sees its
+  // request (local-request-guard.mjs says which and why). Its port is the one the server listens on once it does.
+  const requestGuard=createLocalRequestGuard({host,port:()=>server.address()?.port??port,devOrigins,publicServer:env.TREBELL_GUI_PUBLIC==="1"});
   const server=createServer(async(req,res)=>{
+    const refused=requestGuard.refusal(req);
+    if(refused)return refuseRequest(res,refused);
     const url=new URL(req.url || "/",`http://127.0.0.1:${port}`);
 
     if(url.pathname==="/api/state" && req.method==="GET") return json(res,200,state.snapshot({includeCollections:false,threadMetaView:"catalog",threadMetaLimit:250}));
@@ -3541,7 +3549,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return {key:server.poolKey,url:server.targetUrl};
   }
 
-  const terminalWs=terminals?.attachWebSocket(server);
+  // The socket servers (the terminals', Codex's and the agent's) take their handshakes from here, never from the HTTP server itself:
+  // only those the request guard lets through reach them. A browser lets any page open a socket to any address, and the handshake
+  // names the page's site in Origin, which the guard checks.
+  const upgrades=new EventEmitter();
+  server.on("upgrade",(req,socket,head)=>{
+    const refused=requestGuard.refusal(req,{upgrade:true});
+    if(refused)return refuseUpgrade(socket,refused);
+    upgrades.emit("upgrade",req,socket,head);
+  });
+  const terminalWs=terminals?.attachWebSocket(upgrades);
   // A Codex thread as the windows list it: one whose first message began a goal shows the objective, as its message does. A thread
   // whose preview stays as it was is passed on as the same object. The goal Trebell keeps for the thread says where an earlier
   // release's instruction ends; its record is read only for a preview that could hold one (codex-goal-start.mjs).
@@ -3551,7 +3568,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const preview=codexMessageAsTyped(thread.preview,goalObjective);
     return preview!==thread.preview?{...thread,preview}:thread;
   };
-  const relay=attachCodexRelay(server,{
+  const relay=attachCodexRelay(upgrades,{
     // A mock server runs no Codex: its requests go to the app-server port it was given, where a test's stand-in answers. A real one
     // has no such fallback, since a program on a fixed port is not this Trebell's Codex.
     targetUrl:()=>appServer?.targetUrl||(mock&&appPort?`ws://127.0.0.1:${appPort}`:null),
@@ -3742,7 +3759,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
     },
   });
-  const agentRelay=mock?null:attachAgentRelay(server,{
+  const agentRelay=mock?null:attachAgentRelay(upgrades,{
     runtimeManager:agentRuntimes,
     threadStore:agentThreads,
     terminals,
@@ -3841,7 +3858,9 @@ export async function mainGui(argv=process.argv.slice(2)){
   // A slow IPv4 connect where IPv6 does not route gets a second, not 250 ms (connect-attempt-timeout.mjs).
   extendConnectAttemptTimeout();
   const opts=parseArgs(argv);
-  const gui=await createGuiServer(opts);
+  // Started from the source (npm run gui:server, which npm run ui:dev's proxy reaches, or npm run gui), the server answers the UI dev
+  // server's page as well. The desktop app's server does not (desktop/main.mjs): it has no dev server of its own.
+  const gui=await createGuiServer({...opts,devOrigins:UI_DEV_ORIGINS});
   console.log(`Trebell Code GUI running at ${gui.url}`);
   if(opts.open) openBrowser(gui.url);
   const shutdown=async()=>{await gui.close();process.exit(0);};
