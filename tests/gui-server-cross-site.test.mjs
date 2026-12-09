@@ -143,6 +143,23 @@ test("a page on another site cannot use the agent or terminal socket or a route 
     assert.deepEqual(sandbox?.split(/\s+/),["sandbox","allow-scripts"],"the page's policy: "+policy);
   });
 
+  await t.test("a page on another site cannot run a script file on the disk through the workspace's raw address, nor learn whether a file is there",async()=>{
+    // A page can have the browser load any address as a script or a picture without asking (no Origin is sent), and it sees whether
+    // the load worked and what a script sets: a file that sets a global, or a CommonJS file given a module object first, hands it
+    // its values, and the raw address answers any file under the root it names. The browser keeps an answer from another site's
+    // page only when the answer says it is for its own origin alone (Cross-Origin-Resource-Policy: same-origin).
+    await writeFile(join(home,"config.js"),"module.exports={secret:'kept on the disk'};\n");
+    const include={"sec-fetch-site":"cross-site","sec-fetch-mode":"no-cors","sec-fetch-dest":"script"};
+    const script=await send(port,{path:"/api/workspace/raw?"+new URLSearchParams({root:home,path:join(home,"config.js")}),headers:include});
+    assert.deepEqual({status:script.status,type:script.type},{status:200,type:"text/javascript; charset=utf-8"},script.text.slice(0,120));
+    assert.equal(script.headers["cross-origin-resource-policy"],"same-origin","the script is answered to any page");
+    const missing=await send(port,{path:"/api/workspace/raw?"+new URLSearchParams({root:home,path:join(home,"not-there.js")}),headers:include});
+    assert.equal(missing.headers["cross-origin-resource-policy"],"same-origin","a missing file's answer ("+missing.status+") tells any page it is missing");
+    // Every answer of the API is for Trebell's own pages alone, as its state is.
+    const state=await send(port,{path:"/api/state",headers:{...include,"sec-fetch-dest":"image"}});
+    assert.equal(state.headers["cross-origin-resource-policy"],"same-origin","the state is answered to any page");
+  });
+
   await t.test("Trebell's own clients still open both sockets and post: its processes, which send no Origin, and its pages on 127.0.0.1 and localhost",async()=>{
     // desktop/main.mjs loads gui.url in its window, so the desktop window is the page on 127.0.0.1.
     assert.equal(new URL(gui.url).origin,own);
