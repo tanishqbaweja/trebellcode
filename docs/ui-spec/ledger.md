@@ -1,18 +1,22 @@
-# Carry-over ledger, part 1: the classic UI's e2e suite
+# Carry-over ledger: the classic UI's behaviours
 
-The new UI replaces the classic one only when it does everything the classic does. This ledger lists every behaviour of today's UI that a Playwright test in `ui/e2e` pins: one row per behaviour, the classic tests that pin it, and, as the new UI grows, the spec item and the new test that carry it over. Part 1 covers the e2e suite; later parts add what other tests pin.
+The new UI replaces the classic one only when it does everything the classic does. This ledger lists the behaviours of today's UI: one row per behaviour, the classic tests that pin it (or, for a behaviour no test pins, the code it comes from), and, as the new UI grows, the spec item and the new test that carry it over. Part 1 covers what the Playwright tests in `ui/e2e` pin. Part 2 adds what the unit tests that import a module of `ui/src` pin, grouped by the module each test file is about, and the behaviours no test pins, grouped by area.
 
-**Counts.** The suite has 1,422 tests declared in 166 spec files, 1,652 in a run (159 declarations sit in loops over modes, widths or cases and make 389 tests). 798 rows cite them all: M1 208, M2 126, M3 128, M4 241, M5 95; 797 keep, 1 drop.
+**Counts.** Part 1: the e2e suite has 1,422 tests declared in 166 spec files, 1,652 in a run (159 declarations sit in loops over modes, widths or cases and make 389 tests), and 798 rows cite them all: M1 208, M2 126, M3 128, M4 241, M5 95; 797 keep, 1 drop. Part 2: the 129 unit test files that import a module of `ui/src` (106 modules in all) declare 840 tests, 842 in a run (two declarations sit in loops of two cases), and 331 rows under 100 modules cite them all; 55 more rows name a behaviour no test pins. Part 2's 386 rows: M1 160, M2 93, M3 22, M4 105, M5 6; 384 keep, 2 drop; 92 are marked (server) and 38 (moves to the server). In all, 1,184 rows: M1 368, M2 219, M3 150, M4 346, M5 101; 1,181 keep, 3 drop.
 
-**Re-run.** `node scripts/ui-ledger.mjs` parses the spec files without running them and prints the counts per file and in total, with how each kind of declaration was counted; `--list` lists every test (file, line, describe path, title); `node scripts/ui-ledger.mjs --check` reports every test no row cites and every citation that names no test, and exits with 1 if it finds either. It also exits with 1, naming the file, when it cannot see every test of a spec file: a test taken from a module it cannot follow to Playwright's test, a `test.skip`, `test.fixme` or `test.fail` call it cannot read as a test or as a condition, or a file in which it finds no test. Run `--check` after any change to `ui/e2e` or to this file; for a test no row cites it prints a citation ready to paste.
+**Re-run.** `node scripts/ui-ledger.mjs` parses the test files of both suites without running them and prints the counts per file and in total, with how each kind of declaration was counted; `--list` lists every test (file, line, describe path, title, and for a unit test the modules of `ui/src` its file imports); `node scripts/ui-ledger.mjs --check` reports every test no row cites, every citation that names no test, every row that names no source and every `no test:` source that names no lines of a file, and exits with 1 if it finds any. It also exits with 1, naming the file, when it cannot see every test of a test file: a test taken from a module it cannot follow to Playwright's or node:test's test, a `test.skip`, `test.fixme` or `test.fail` call it cannot read as a test or as a condition, a unit test that declares a subtest, an `import()` of a computed name that may load a module of `ui/src`, or a file in which it finds no test. A unit test file is one of `tests/*.test.mjs`, the files `npm test` runs, that imports a module of `ui/src`, directly or through a helper module of `tests/`; a test file that only reads `ui/src` as text imports none and is not listed. Run `--check` after any change to `ui/e2e`, to a unit test that imports `ui/src`, or to this file; for a test no row cites it prints a citation ready to paste.
 
-**Columns.** *id* is `LEDGER-<area>-<n>`; an id never changes or moves to another row, and a new row takes the next number of its area. *Classic sources* cite tests by spec file and title: `file "title"` is the test with exactly that title, `file "start of a title"…` the one test whose title starts so, `file (all n)` every test of the file, which must have exactly n. Titles of one file are separated by commas and files by semicolons; inside quotes a backslash takes the next character as it is. Parts a loop fills in show as `${...}`, as the title is written. *Spec item* and *new test* stay empty until the new UI's spec and tests exist. *Status* is `keep` (to port) for every behaviour a person can see or use, and `drop` only for a pure implementation detail of the classic UI, with the reason in the row; no feature row is dropped. The single exception is LEDGER-CONV-18: its test runs only live and is stale, since it pins a behaviour the app no longer has (a live coding prompt to Trebell Native on OpenAI is not streamed), so the row is dropped, and today's behaviour, that a coding prompt's answer streams, is LEDGER-CONV-14.
+**Columns.** *id* is `LEDGER-<area>-<n>`; an id never changes or moves to another row, and a new row takes the next number of its area. *Classic sources* cite tests by test file and title: `file "title"` is the test with exactly that title, `file "start of a title"…` the one test whose title starts so, `file (all n)` every test of the file, which must have exactly n. A spec file is named from `ui/e2e` and a unit test file from the repository's root (`tests/turn-outcome.test.mjs "…"`). Titles of one file are separated by commas and files by semicolons; inside quotes a backslash takes the next character as it is. Parts a loop fills in show as `${...}`, as the title is written. A behaviour no test pins names where it comes from instead: `no test:` and one or more `file:line` or `file:line-line` from the repository's root, which `--check` requires to be lines of that file; lines move as the code changes, so read the code there before relying on it. *Spec item* and *new test* stay empty until the new UI's spec and tests exist. *Status* is `keep` (to port) for every behaviour a person can see or use, and `drop` only for a pure implementation detail of the classic UI, with the reason in the row; no feature row is dropped. Part 2 drops two such details, LEDGER-PROJ-51 and LEDGER-REC-17. The single other exception is LEDGER-CONV-18: its test runs only live and is stale, since it pins a behaviour the app no longer has (a live coding prompt to Trebell Native on OpenAI is not streamed), so the row is dropped, and today's behaviour, that a coding prompt's answer streams, is LEDGER-CONV-14.
+
+**Where the logic runs.** In part 2, *(server)* at the end of a behaviour marks one the server works out today, whose tests reach `ui/src` only to read how the window shows it: the new UI keeps it by showing what the server sends. *(moves to the server)* marks logic the window runs today that a later milestone moves to the server: the send sequence and the thread and turn options it builds, the answers to the agent's tool calls, verification planning, the window's own follow-up queue, auto-settle and restart continuation. Such a row stays, and its new test pins the behaviour wherever the logic then runs. A row with neither mark is the window's own.
 
 **Milestones** say when the new UI must first have the behaviour: M1 projects, threads, the composer and a live Native turn (with its approvals and questions); M2 the threads of the other harnesses; M3 Settings (harness setup and Native's providers included), welcome and onboarding, and usage; M4 everything else (the right panel, the terminal, the palette and find, keyboard shortcuts, the desktop, recovery, and the composer's and conversation's further features such as Cite, stash, goals, Edit from here and multi-model runs); M5 polish (fit and look at every size, zoom and theme, focus after an action) and accessibility. A behaviour of another harness on a later surface takes the later milestone.
 
 **Areas** follow the product: conversation, composer, requests (approvals and questions), sidebar and threads (with the workspace header), projects (with environments and worktrees), harness setup (with Codex's Tools page), Native settings and providers, settings, usage, welcome (with onboarding), right panel (files, diff, git, browser, context, goal, agents, runtime), terminal, palette and find (with back and forward), keyboard, desktop, recovery and errors, accessibility, performance (with the budgets and the parts loaded after the first paint). A feature's own failure states stay in its area.
 
-## Conversation (CONV, 136 rows)
+## Part 1: behaviours the e2e suite pins (798 rows)
+
+### Conversation (CONV, 136 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -153,7 +157,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-CONV-135 | conversation | Edit from here confirmed from the keyboard leaves the focus in the composer that holds the message, in a worktree and in a project. | native-rewind.spec.js "Edit from here confirmed from the"… |  |  | M5 | keep |
 | LEDGER-CONV-136 | conversation | Long paths keep a change's kinds whole and a command's facts on one line, at 1280x800 with the inspector and 1600x980, dark and light. | shell-fixes.spec.js "long paths keep a change's kinds"… |  |  | M5 | keep |
 
-## Composer (COMP, 114 rows)
+### Composer (COMP, 114 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -272,7 +276,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-COMP-113 | composer | A / or @ menu and the model picker moved over the terminal drawer stay drawn while the window is in the background with the keyboard in the composer, and are hidden with the keyboard in the terminal. | shell-fixes.spec.js "a / or @ menu and"… |  |  | M5 | keep |
 | LEDGER-COMP-114 | composer | Queue buttons pressed from the keyboard keep it sensible: Remove hands it to the next follow-up's Remove, the one before, or the composer (also once its own follow-up has gone while Codex starts another, and where the person puts it after a refused Remove); Move up and Move down keep it on the moved follow-up; Edit puts it in the composer and Send now moves it to the next Send now. | turn-controls.spec.js "Remove pressed from the keyboard in"…, "Move up and Move down pressed"…, "Edit and Send now pressed from"…, "a Remove Codex refuses, pressed from"…, "a Remove pressed from the keyboard"… |  |  | M5 | keep |
 
-## Requests (approvals and questions) (REQ, 43 rows)
+### Requests (approvals and questions) (REQ, 43 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -320,7 +324,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-REQ-42 | requests | Under the pointer Allow once keeps its accent fill and Allow anyway its red tint, in light and dark mode. | agent-requests.spec.js "under the pointer Allow once keeps"… |  |  | M5 | keep |
 | LEDGER-REQ-43 | requests | An agent's question that comes while the rename question is open leaves Tab to the rename question, then keeps it in its own. | workspace-header.spec.js "an agent's question that comes while"… |  |  | M5 | keep |
 
-## Sidebar and threads (THREAD, 65 rows)
+### Sidebar and threads (THREAD, 65 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -390,7 +394,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-THREAD-64 | sidebar and threads | History's first-page failure stands 12 px clear of the threads it keeps below it, as Load older threads does. | thread-catalog-pagination.spec.js "History's first-page failure stands 12 px"… |  |  | M5 | keep |
 | LEDGER-THREAD-65 | sidebar and threads | The header gives the whole thread title and branch name on hover when it cuts them. | workspace-header.spec.js "the header gives the whole thread"… |  |  | M5 | keep |
 
-## Projects (PROJ, 49 rows)
+### Projects (PROJ, 49 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -444,7 +448,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-PROJ-48 | projects | A long project name wraps on its card and shows in full on hover with the card header aligned, and a long path and branch can be read in full on the card. | projects-environments.spec.js "wraps on its card, shows in"…, "and a long branch can be"… |  |  | M5 | keep |
 | LEDGER-PROJ-49 | projects | Project and environment configuration forms stay readable when expanded. | visual.spec.js "project and environment configuration forms stay"… |  |  | M5 | keep |
 
-## Harness setup (HARN, 63 rows)
+### Harness setup (HARN, 63 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -512,7 +516,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-HARN-62 | harness setup | Tools keeps the keyboard on the control pressed while Codex answers it and in the list once the action takes the control away, handing it to the next marketplace's Upgrade (not its Remove) when Remove takes a marketplace away, also when Tools was drawn again meanwhile. | tools-reliability.spec.js "Tools Shared plugins keeps the keyboard"…, "Tools Marketplaces hands the keyboard on"…, "Tools drawn again while a Remove"… |  |  | M5 | keep |
 | LEDGER-HARN-63 | harness setup | Tools' Plugins keeps its search row inside the card, in line with the plugins under it, at every width while Codex answers Search or Reconcile. | tools-reliability.spec.js "Tools Plugins keeps its search row"… |  |  | M5 | keep |
 
-## Native settings and providers (NATIVE, 11 rows)
+### Native settings and providers (NATIVE, 11 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -528,7 +532,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-NATIVE-10 | Native settings and providers | Trebell Native shows in Settings as a built-in harness backed by the chosen model provider. | visual.spec.js "Trebell Native is a built-in provider-backed"… |  |  | M3 | keep |
 | LEDGER-NATIVE-11 | Native settings and providers | Switching Native's inference provider keeps the open chat and the sidebar's threads, and a failed switch rolls the choice back without a storm of refreshes. | visual.spec.js "provider switch failure rolls back optimistic"…, "switching Trebell Native inference provider preserves"… |  |  | M3 | keep |
 
-## Settings (SET, 41 rows)
+### Settings (SET, 41 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -574,7 +578,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-SET-40 | settings | The Settings page draws whole and readable in each section, dark and light (the visual review people look at). | visual.spec.js "settings page visual audit" |  |  | M5 | keep |
 | LEDGER-SET-41 | settings | Light mode stays coherent across the workspace and its panels, and a custom theme across the chat, the panels and the command palette. | visual.spec.js "light mode stays visually coherent across"…, "custom theme stays coherent across chat"… |  |  | M5 | keep |
 
-## Usage (USAGE, 22 rows)
+### Usage (USAGE, 22 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -601,7 +605,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-USAGE-21 | usage | A failed usage clear keeps the recorded usage visible, and a failed environment refresh keeps the last valid filter list. | visual.spec.js "usage clear failures keep recorded usage"…, "usage environment refresh failures preserve the"… |  |  | M3 | keep |
 | LEDGER-USAGE-22 | usage | Usage's daily bars use the viewer's calendar day, the day the turn's own time shows, also in a time zone east of UTC. | visual.spec.js "usage daily bars use the viewer's"… |  |  | M3 | keep |
 
-## Welcome (WELCOME, 9 rows)
+### Welcome (WELCOME, 9 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -615,7 +619,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-WELCOME-8 | welcome | Onboarding and the licenses page look intentional (the visual review people look at). | visual.spec.js "onboarding and license surfaces are visually"… |  |  | M5 | keep |
 | LEDGER-WELCOME-9 | welcome | A new task's welcome fits the room the terminal drawer leaves, none of it cut, from a short drawer to its tallest, at desktop and phone sizes. | welcome-drawer-room.spec.js "a new task's welcome fits the"… |  |  | M5 | keep |
 
-## Right panel (PANEL, 132 rows)
+### Right panel (PANEL, 132 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -752,7 +756,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-PANEL-131 | right panel | The overlay drawer opened as the window narrows, by its toggle or by Ctrl+Alt+B, gives the keyboard to the tab it shows, and Enter there keeps that tab. | shell-fixes.spec.js "the overlay drawer opened as the"… |  |  | M5 | keep |
 | LEDGER-PANEL-132 | right panel | The docked inspector's resize handle reaches as wide as the inspector shows, its grow key and a pull to widen never narrow it, and a key or pull that leaves it as wide as it shows keeps the width set for a wider window, also with the sidebar widened and zoomed in. | shell-fixes.spec.js "the docked inspector's resize handle reaches"…, "a key or a pull that"… |  |  | M5 | keep |
 
-## Terminal (TERM, 15 rows)
+### Terminal (TERM, 15 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -772,7 +776,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-TERM-14 | terminal | A terminal's close button is reached with Tab and named for it, and Enter, a click or Delete on the tab closes that terminal, with focus on the one left. | terminal-panel.spec.js "a terminal's close button is reached"… |  |  | M5 | keep |
 | LEDGER-TERM-15 | terminal | The terminal tab row fades at an edge only where tabs lie past it (as it scrolls, as the drawer narrows and the tabs grow, never when they fit, even without their end padding), a cut tab brought into view by Tab or a click sits clear of the fade, and the shown tab stays in view in a narrow window. | terminal-panel.spec.js "in a 900 px window with"…, "the terminal tab row fades at"…, "in a narrow drawer beside the"…, "a terminal tab row whose tabs"… |  |  | M5 | keep |
 
-## Palette and find (PAL, 16 rows)
+### Palette and find (PAL, 16 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -793,14 +797,14 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-PAL-15 | palette and find | Focus after a palette command goes where the work is: a command that opens a page focuses its heading (or its App title, or the heading once a loading page shows) and Tab carries on inside the page, Terminal focuses the terminal it opened, and a command that keeps the view, or closing the palette, gives focus back to where it was. | palette-navigation.spec.js "a command that opens another page"…, "a command that opens a page"…, "a page that is still loading"…, "Terminal moves focus into the terminal"…, "a command that keeps the view"…; shell-fixes.spec.js "the command palette gives focus back"… |  |  | M5 | keep |
 | LEDGER-PAL-16 | palette and find | A question a palette command asks keeps the keyboard: Escape closes that question alone with focus back where the palette was opened, and Tab and Shift+Tab move between its field and buttons. | workspace-header.spec.js "Escape in the question a palette"…, "Tab and Shift+Tab move between the"… |  |  | M5 | keep |
 
-## Keyboard (KEY, 2 rows)
+### Keyboard (KEY, 2 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
 | LEDGER-KEY-1 | keyboard | Two commands on one key: the shipped shortcuts have no clash, a shortcut another command takes over says which one runs instead (Mod is Ctrl here, so Command palette on Mod+N takes Ctrl+N from New thread), and a key saved for an action this project does not have stays with the command it would take. | settings-shortcuts.spec.js "the shipped shortcuts show no clash", "a shortcut another command takes over"…, "Mod is Ctrl here, so Command"…, "a key saved for an action"… |  |  | M4 | keep |
 | LEDGER-KEY-2 | keyboard | Key hints show the keys in effect: the palette shows each command's key as Settings has it, the header and sidebar name the keys of the palette and the sidebar toggle, the appearance and theme cycle keys are offered on no row they do not run, and Terminal offers Toggle terminal's key only while the terminal is closed. | settings-shortcuts.spec.js "the command palette shows each command's"…, "the header and the sidebar name"…, "the palette offers the appearance and"…, "the palette's Terminal row offers Toggle"…; shell-fixes.spec.js "the More actions menu shows the"… |  |  | M4 | keep |
 
-## Desktop (DESK, 7 rows)
+### Desktop (DESK, 7 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -812,7 +816,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-DESK-6 | desktop | Open in: the More actions menu opens the editor the header's picker chose, a failed Open stays visible beside the picker, and the picker drops its failure once a later Open, another editor or another project replaces it. | shell-fixes.spec.js "the More actions menu opens the"…, "the row's Open-in picker drops its"…; visual.spec.js "open externally failures stay visible beside"… |  |  | M4 | keep |
 | LEDGER-DESK-7 | desktop | Desktop background mode rolls back when its setting cannot be saved, and a failed read of the desktop bridge stays visible instead of looking like defaults. | visual.spec.js "desktop background mode rolls back when"…, "desktop bridge read failures stay visible"… |  |  | M4 | keep |
 
-## Recovery and errors (REC, 12 rows)
+### Recovery and errors (REC, 12 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -829,7 +833,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-REC-11 | recovery and errors | Restart recovery never continues an interrupted turn it cannot vouch for: uncertain tool state is shown without continuing, and failures of its catalog or its requests stay visible without blocking the harness or continuing unsafely. | visual.spec.js "restart recovery never continues an unverified"…, "restart recovery surfaces uncertain tool state"…, "restart recovery catalog failures stay visible"…, "restart recovery API failures remain visible"… |  |  | M4 | keep |
 | LEDGER-REC-12 | recovery and errors | An action's error stays on screen to be read when the theme is switched with the header's button. | workspace-header.spec.js "switching the theme with the header's"… |  |  | M4 | keep |
 
-## Accessibility (A11Y, 9 rows)
+### Accessibility (A11Y, 9 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -843,7 +847,7 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-A11Y-8 | accessibility | The major surfaces draw their real content with no sideways overflow. | visual.spec.js "major workspace surfaces render their real"… |  |  | M5 | keep |
 | LEDGER-A11Y-9 | accessibility | A populated chat and its overlays stay visually usable (the visual review people look at). | visual.spec.js "populated chat and overlays remain visually"… |  |  | M5 | keep |
 
-## Performance (PERF, 52 rows)
+### Performance (PERF, 52 rows)
 
 | id | area | behaviour | classic sources | spec item | new test | milestone | status |
 |---|---|---|---|---|---|---|---|
@@ -899,3 +903,958 @@ The new UI replaces the classic one only when it does everything the classic doe
 | LEDGER-PERF-50 | performance | Large workspace trees and diffs draw bounded windows that grow as needed. | workspace-window.spec.js "large workspace trees and diffs render"… |  |  | M4 | keep |
 | LEDGER-PERF-51 | performance | A right-panel tab's load failure is inset like the tab's own content, clear of the panel's divider and the window's edge, wide and narrow, dark and light, and maximized. | lazy-chunks.spec.js "a right-panel tab that cannot load"… |  |  | M5 | keep |
 | LEDGER-PERF-52 | performance | The Reload of a Cite that cannot load is reached by Tab and Shift+Tab from text selected in any reply, and Tab from it goes on beside the reply in a thread taller than the window. | lazy-chunks.spec.js "the Reload of a Cite whose"…, "Tab and Shift+Tab from the Reload"… |  |  | M5 | keep |
+
+## Part 2: behaviours the unit tests pin, by module (331 rows)
+
+Each section is the module of `ui/src` its test files are about, named in the heading; a test file that imports several modules sits under the one its tests are about. Every test of the 129 files is cited once.
+
+### Unit tests: `activity-details.js` (27 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-137 | conversation | An opened command step shows the command line it really ran, not a descriptive title, and its exit code, folder and duration, each only when the harness reported it, the duration in the unit that fits. | tests/ui-activity-details.test.mjs "a command prints the line it"…, "a command's facts: exit code, folder"…, "durations read in the unit that"… |  |  | M1 | keep |
+| LEDGER-CONV-138 | conversation | An opened file change lists every file with what happened to it and its diff: a new file reads as all added lines, an unchanged one as none, and an added file's diff is never signed twice. | tests/ui-activity-details.test.mjs "a file change lists every file"…, "an added file whose diff already"…, "text before and after an edit:"… |  |  | M1 | keep |
+| LEDGER-CONV-139 | conversation | A long diff in a step, and a turn's workspace diff, is capped with a count of the lines left out. | tests/ui-activity-details.test.mjs "a long diff is capped with"…, "a turn's workspace diff is capped"… |  |  | M1 | keep |
+| LEDGER-CONV-140 | conversation | A command that exited non-zero counts as failed whichever harness ran it. | tests/ui-activity-details.test.mjs "a command that exited non-zero failed,"… |  |  | M1 | keep |
+| LEDGER-CONV-141 | conversation | A turn's finished steps count every step with an outcome, notice rows and calls its turn ended before they started included, but not a plan still waiting for its checks, so the Runtime tab counts the turn complete. | tests/ui-activity-details.test.mjs "finished steps count every step with"…, "a call its turn ended before"… |  |  | M1 | keep |
+| LEDGER-CONV-142 | conversation | A Native exact edit that went through reads as a file change with the diff Trebell returned, whether it was one replacement or an edits list. | tests/ui-activity-details.test.mjs "a Native exact edit that went"… |  |  | M1 | keep |
+| LEDGER-HARN-64 | harness setup | OpenCode's default model follows OpenCode's own order (configured, then recently used, read from its state folder by the same rules on every platform, then a provider default), and its model preferences go through OpenCode's config API, the state file only for a server Trebell started. (server) | tests/opencode-agent-session.test.mjs "OpenCode's default model follows OpenCode's own"…, "OpenCode's recent models are read from"…, "OpenCode model preferences use the config"…, "a Trebell-started OpenCode defaults to the"… |  |  | M2 | keep |
+| LEDGER-CONV-143 | conversation | An OpenCode retry that is hours away, or one of an endless series, ends the turn with the provider's reason instead of leaving it hanging. (server) | tests/opencode-agent-session.test.mjs "an OpenCode retry that is far"…, "a retry OpenCode would only make"… |  |  | M2 | keep |
+| LEDGER-CONV-144 | conversation | Edit from here on an OpenCode thread rewinds into a fork before the turn and leaves the files alone: every turn carries a message id Trebell names as its rewind point, also when OpenCode never answers, and the fork's turns move to its copies of the messages. (server) | tests/opencode-agent-session.test.mjs "OpenCode turns carry a message ID"…, "Edit from here rewinds an OpenCode"…, "a forked OpenCode thread's turns move"… |  |  | M4 | keep |
+| LEDGER-REQ-44 | requests | A new OpenCode session carries the access level's permission rules and no fixed title; a change of access level applies before the next turn and reaches a subagent's session too (OpenCode's own rules for it still last), and a session another server reopens keeps its rules whatever order OpenCode lists its trusted folders in. (server) | tests/opencode-agent-session.test.mjs "a new OpenCode session carries the"…, "an access level the thread changes"…, "a session another OpenCode server reopens"… |  |  | M2 | keep |
+| LEDGER-COMP-115 | composer | A message that names one of OpenCode's commands runs that command with only the person's own text as its arguments and without Trebell's context; a command that exits non-zero reads failed on its row, a command OpenCode refuses or fails fails its turn, and an ordinary prompt counts as delivered once OpenCode records the person's message. (server) | tests/opencode-agent-session.test.mjs "a message naming one of OpenCode's"…, "an OpenCode command that exits non-zero"…, "a slash command OpenCode reports as"…, "an OpenCode prompt is delivered once"… |  |  | M2 | keep |
+| LEDGER-CONV-145 | conversation | A context overflow OpenCode compacted and carried on from leaves no error on its turn, while one it did not compact after still shows. (server) | tests/opencode-agent-session.test.mjs "a context overflow OpenCode compacted and"… |  |  | M2 | keep |
+| LEDGER-REC-13 | recovery and errors | An OpenCode session the server no longer has is a lost session, and any other failure to open it is OpenCode's own. (server) | tests/opencode-agent-session.test.mjs "an OpenCode session the server no"… |  |  | M2 | keep |
+| LEDGER-HARN-65 | harness setup | OpenCode's catalog carries model and provider names, reasoning levels, and the agents and commands a new chat offers, and a reasoning level is sent as the model's OpenCode variant, only for a model that has one. (server) | tests/opencode-agent-session.test.mjs "a reasoning level is sent as"…, "OpenCode's catalog carries model and provider"… |  |  | M2 | keep |
+| LEDGER-CONV-146 | conversation | OpenCode's reasoning streams as the model's thinking, apart from its reply, and OpenCode 1.x reply text streams into the conversation without the part's last update repeating it. (server) | tests/opencode-agent-session.test.mjs "OpenCode's reasoning text streams as the"…, "OpenCode 1.x text deltas stream into"… |  |  | M2 | keep |
+| LEDGER-CONV-147 | conversation | A failed OpenCode turn says why once: a model OpenCode cannot use with OpenCode's own reason, not its generic server error, a failed reply with one clear error that names the model, a prompt the server rejects with that reason, and a session error during a turn that still finishes once, after the turn. (server) | tests/opencode-agent-session.test.mjs "a model OpenCode cannot use fails"…, "a failed OpenCode reply ends the"…, "a session error during an OpenCode"…, "an OpenCode prompt the server rejects"… |  |  | M2 | keep |
+| LEDGER-CONV-148 | conversation | Stopping an OpenCode turn ends it as cancelled, not failed, and closing the session ends a waiting OpenCode turn at once. (server) | tests/opencode-agent-session.test.mjs "cancelling an OpenCode turn ends it"…, "closing the session ends a waiting"… |  |  | M2 | keep |
+| LEDGER-CONV-149 | conversation | An OpenCode turn that outlasts Node's fetch header timeout still returns its reply, through a transport that keeps headers, status, empty bodies and cancellation. (server) | tests/opencode-agent-session.test.mjs "an OpenCode turn that outlasts Node's"…, "the long-request transport keeps headers, status,"… |  |  | M2 | keep |
+| LEDGER-REQ-45 | requests | OpenCode's permission requests are always answered, so a turn never waits forever: one Auto allows is answered once, so nothing is remembered after a switch to Supervised while the person's own Always allow is kept, and one the app never answered is refused while the session handles later requests. (server) | tests/opencode-agent-session.test.mjs "OpenCode permission requests (permission.asked) are answered,"…, "OpenCode requests Auto allows are answered"…, "an OpenCode permission request the app"… |  |  | M2 | keep |
+| LEDGER-REQ-46 | requests | An OpenCode call the access level refused reads not allowed, with why, on its row, and the refusal carries its reason so the model answers instead of OpenCode ending the run; only a Stop is sent bare. (server) | tests/opencode-agent-session.test.mjs "an OpenCode call whose request the"…, "an OpenCode refusal carries its reason"… |  |  | M2 | keep |
+| LEDGER-REQ-47 | requests | A subagent's permission requests, questions and far-off retries, which OpenCode runs in a child session, never hold the turn. (server) | tests/opencode-agent-session.test.mjs "a subagent's permission requests, questions and"… |  |  | M2 | keep |
+| LEDGER-REQ-48 | requests | OpenCode's questions go to Trebell's question prompt and are dismissed rather than left waiting. (server) | tests/opencode-agent-session.test.mjs "OpenCode questions go to Trebell's question"… |  |  | M2 | keep |
+| LEDGER-HARN-66 | harness setup | An OpenCode 2.x server met where 1.x is expected is reported as incompatible instead of offering no models. (server) | tests/opencode-agent-session.test.mjs "an OpenCode 2.x server is reported"… |  |  | M2 | keep |
+| LEDGER-HARN-67 | harness setup | An OpenCode server that fails to start is not left running and its password never reaches the error, and a session closed while its server starts stops that server. (server) | tests/opencode-agent-session.test.mjs "an OpenCode server that fails to"…, "an OpenCode session closed while its"… |  |  | M2 | keep |
+| LEDGER-COMP-116 | composer | A message steered into an OpenCode turn joins the busy session with the turn's model, agent and instructions and the turn ends with the loop's last answer; one sent as the loop ends is answered by the next loop, which the turn waits for; an empty one is refused in Trebell's words; one OpenCode refuses leaves the turn's answer and tells the person, and a stopped steered turn ends as cancelled. (server) | tests/opencode-agent-session.test.mjs "a message steered into an OpenCode turn joins"…, "an empty message steered into a"…, "a message steered into an OpenCode turn as"…, "a steered message OpenCode refuses leaves"… |  |  | M2 | keep |
+| LEDGER-COMP-117 | composer | OpenCode gets images, PDFs and other files as file parts, and audio and video by their saved path. (server) | tests/opencode-agent-session.test.mjs "OpenCode gets images, PDFs and other"… |  |  | M2 | keep |
+| LEDGER-CONV-150 | conversation | An OpenCode 2 call reads pending while its input streams and running once called, titled from its input as OpenCode 1.x titles it, and a command that exits non-zero reads failed from the exit code OpenCode keeps for it. (server) | tests/opencode2-tool-rows.test.mjs (all 2) |  |  | M2 | keep |
+
+### Unit tests: `activity-item.js` (58 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-151 | conversation | A step's row reads as the conversation has always named that step, and belongs to its turn. | tests/ui-activity-item.test.mjs "a row reads as the conversation"… |  |  | M1 | keep |
+| LEDGER-CONV-152 | conversation | A command that exited non-zero reads failed whichever harness ran it, and a Native command that exited 0 reads done. | tests/ui-activity-item.test.mjs "a command that exited non-zero reads"…; tests/turn-rows-calls.test.mjs "a Trebell Native command that exited"… |  |  | M1 | keep |
+| LEDGER-CONV-153 | conversation | A step that did not run because it was declined or not allowed reads declined or not allowed, with why, and not as failed. | tests/ui-activity-item.test.mjs "a step that did not run"… |  |  | M1 | keep |
+| LEDGER-CONV-154 | conversation | Only steps go on a turn's card; messages and thoughts are rows of the conversation itself. | tests/ui-activity-item.test.mjs "only steps make a card: messages"… |  |  | M1 | keep |
+| LEDGER-CONV-155 | conversation | A step of a turn that has ended no longer reads running; its other statuses stay. | tests/ui-activity-item.test.mjs "a step of an ended turn"… |  |  | M1 | keep |
+| LEDGER-CONV-156 | conversation | A compaction reads compacting while it runs and compacted once done, also from a stored item with no status. | tests/ui-activity-item.test.mjs "a compaction reads compacting while it"… |  |  | M1 | keep |
+| LEDGER-PERF-53 | performance | A row kept for later holds bounded text (a command's output its end, other text its start, a list its first entries), says once how much each cut left out, also when kept again, and lets go of the long text it was cut from. | tests/ui-activity-item.test.mjs "a kept row holds bounded text:"…, "a row kept again reads as"…, "a kept row lets go of"… |  |  | M1 | keep |
+| LEDGER-CONV-157 | conversation | A Trebell tool that answered with text shows that text as its output, a kept row keeping its start, and so does a harness's tool whose item says its output is text, such as an OpenCode read; other harnesses' tools keep the item's JSON. | tests/ui-activity-item.test.mjs "a Trebell tool that answered with"…, "a harness's tool whose item says"… |  |  | M1 | keep |
+| LEDGER-CONV-158 | conversation | Live step updates merge the same way in the rows on screen and in the record a turn's card is sealed from. | tests/ui-activity-item.test.mjs "live rows merge the same way"… |  |  | M1 | keep |
+| LEDGER-CONV-159 | conversation | A step that runs on past its turn takes what it says from its progress updates, not from each chunk of output it streams, and keeps its row as more output streams after its kept output was cut to its end. | tests/ui-activity-item.test.mjs "a step past its turn takes"…, "a step past its turn whose"… |  |  | M2 | keep |
+| LEDGER-CONV-160 | conversation | A Claude to-do update that a thread stored as a file change is no step when the thread is read again, unless it failed. | tests/ui-activity-item.test.mjs "a TodoWrite a Claude thread stored"… |  |  | M2 | keep |
+| LEDGER-CONV-161 | conversation | A harness's own retry is one running row per turn, not a failed step, and it settles once the turn goes on or ends. | tests/ui-activity-item.test.mjs "a harness's own retry is one"… |  |  | M1 | keep |
+| LEDGER-REQ-49 | requests | An approval answer to an ACP harness keeps to its request: allow-once offered first, reject-once only, and each harness's own choices. (server) | tests/acp-harness-parity.test.mjs "approval answers keep to the request:"… |  |  | M2 | keep |
+| LEDGER-CONV-162 | conversation | ACP file reads keep Windows line endings, and commands, modes and Grok's answers map to what each harness expects. (server) | tests/acp-harness-parity.test.mjs "file reads keep Windows line endings"… |  |  | M2 | keep |
+| LEDGER-CONV-163 | conversation | A Grok usage limit fails the turn as a usage limit in Trebell's words, then Grok's own detail when it gave one, and Grok's other errors read as Grok's own words. (server) | tests/acp-harness-parity.test.mjs "Grok's usage limit and errors read"…, "a Grok turn its rate limit"…, "a Grok usage limit fails the"… |  |  | M2 | keep |
+| LEDGER-COMP-118 | composer | The composer leaves out Grok's approval switches and its context view, and keeps every command of the other harnesses. (server) | tests/acp-harness-parity.test.mjs "the composer leaves out Grok's approval"… |  |  | M2 | keep |
+| LEDGER-HARN-68 | harness setup | Each ACP harness's model list keeps its names, defaults and effort levels: Grok's and Cursor's come from the harness, Antigravity's from its sessions with Gemini 3.8 Flash at its three levels standing in until a session lists them, and a changed Antigravity list reaches the open app once, as a models update, also when its model option changes. (server) | tests/acp-harness-parity.test.mjs "Antigravity's stand-in list is Gemini 3.8"…, "model lists keep each harness's names,"…, "Grok and Cursor model lists come"…, "a changed Antigravity model list is"…, "an Antigravity session's model list reaches"… |  |  | M2 | keep |
+| LEDGER-COMP-119 | composer | A model the harness does not list for this sign-in is refused before any switch, saying what to choose instead. (server) | tests/acp-harness-parity.test.mjs "a model the harness does not"… |  |  | M2 | keep |
+| LEDGER-COMP-120 | composer | Mode and model changes go through the agent's config options, and read-only modes are found in either shape a harness gives them. (server) | tests/acp-harness-parity.test.mjs "mode and model changes use the"… |  |  | M2 | keep |
+| LEDGER-CONV-164 | conversation | An ACP tool's updates merge into its state and carry each harness's output, exit code and diff, and its card keeps its title and kind to the end. (server) | tests/acp-harness-parity.test.mjs "tool updates merge into the tool's"…, "ACP tool cards keep their title"… |  |  | M2 | keep |
+| LEDGER-CONV-165 | conversation | A Grok Build MCP call shows the server, the tool's own name, its arguments and its answer, and an answer that is an error as failed. (server) | tests/acp-harness-parity.test.mjs "a Grok Build MCP call shows"… |  |  | M2 | keep |
+| LEDGER-HARN-69 | harness setup | Antigravity unpacks into a run folder Trebell owns, which is removed afterwards, and runs that died are swept. (server) | tests/acp-harness-parity.test.mjs "Antigravity unpacks into a Trebell-owned run"… |  |  | M2 | keep |
+| LEDGER-CONV-166 | conversation | A Cursor reply made only of a lost-connection diagnostic is a failure, and one that quotes it is not. (server) | tests/acp-harness-parity.test.mjs "a Cursor reply made only of"… |  |  | M2 | keep |
+| LEDGER-USAGE-23 | usage | A Grok usage period with nothing metered shows no window. (server) | tests/acp-harness-parity.test.mjs "a Grok period with nothing metered"… |  |  | M3 | keep |
+| LEDGER-THREAD-66 | sidebar and threads | Grok and Antigravity resume a thread's conversation and keep its id without replaying its history, and Cursor loads its conversation, one the harness no longer has being a lost session, not a silent new one. (server) | tests/acp-harness-parity.test.mjs "Grok and Antigravity resume the thread's"…, "Cursor loads its conversation, and one"… |  |  | M2 | keep |
+| LEDGER-COMP-121 | composer | Cursor keeps the thread's model in every session and sets effort with the model's own option; its Fast switch follows the composer's Speed, and its other model settings (context, thinking) are listed and kept per model; each turn brings the composer's effort, speed and model settings after the thread's model, and a setting stays as it is until a turn names one. (server) | tests/acp-harness-parity.test.mjs "Cursor pins the thread's model in"…, "Cursor's Fast switch follows the composer's"…, "Cursor's other model settings (context, thinking)"…, "turn/start brings the composer's effort, speed"… |  |  | M2 | keep |
+| LEDGER-COMP-122 | composer | Grok gets Trebell's client type, lists its commands and runs the chosen effort through its model setting. (server) | tests/acp-harness-parity.test.mjs "Grok gets Trebell's client type, lists"… |  |  | M2 | keep |
+| LEDGER-REQ-50 | requests | Each ACP harness runs in its access level's mode: Antigravity in that mode on every turn, never sent the alias as a model, and Read only in the harness's read-only mode, Antigravity's default mode with its own edit answered Deny unasked so nothing is written, while a harness without such a mode gets no prompt. (server) | tests/acp-harness-parity.test.mjs "Antigravity runs each turn in its"…, "Read only keeps Antigravity in its"…, "Read only runs in the harness's"… |  |  | M2 | keep |
+| LEDGER-REQ-51 | requests | An ACP harness gets only what Trebell offers of the client: Antigravity may read client files but never write them (a write it asks for is refused unasked and writes nothing), a file it reads with binary data or a NUL byte is refused and any other is served as text, in any encoding, here and in a remote environment, no harness gets the terminal, other requests are refused without a second approval, and a remote environment's reader serves only files inside its workspace. (server) | tests/acp-harness-parity.test.mjs "Antigravity is offered the client's reads"…, "only Antigravity is offered the client's"…, "a remote environment's reader gives a"…, "a file Antigravity reads through the"… |  |  | M2 | keep |
+| LEDGER-COMP-123 | composer | Antigravity is granted Trebell's attachments folder, its client files stay inside the roots through links, and text attachments and pasted text reach it as embedded content. (server) | tests/acp-harness-parity.test.mjs "Antigravity is granted Trebell's attachments folder,"…, "an Antigravity turn's pasted text reaches"… |  |  | M2 | keep |
+| LEDGER-REQ-52 | requests | ACP harnesses' questions reach the person and get answers in the harness's terms: Cursor's questions, plans and to-dos, Grok's questions and plan exits, Antigravity's choices as questions and never approvals, and in Grok Auto what Grok asks about goes to the person with Grok's choices even where Trebell's policy would allow it. (server) | tests/acp-harness-parity.test.mjs "Cursor's questions, plans and todos reach"…, "Grok's questions and plan exits get"…, "Grok Auto sends what Grok asks"…, "in Grok Auto the requests Grok"… |  |  | M2 | keep |
+| LEDGER-CONV-167 | conversation | Grok's answer after a finished turn opens a wake turn, which Grok's end of turn closes. (server) | tests/acp-harness-parity.test.mjs "Grok's answer after a finished turn"… |  |  | M2 | keep |
+| LEDGER-REQ-53 | requests | Stop withdraws an ACP harness's waiting approval card and answers it as cancelled, for Grok with its Ctrl+C marker, and stops Grok once the turn settles. (server) | tests/acp-harness-parity.test.mjs "Stop answers a waiting approval as"…, "Stop withdraws an ACP harness's waiting"… |  |  | M2 | keep |
+| LEDGER-REC-14 | recovery and errors | A harness that exits mid-turn fails the turn and leaves a dead session behind. (server) | tests/acp-harness-parity.test.mjs "a harness that exits mid-turn fails"… |  |  | M2 | keep |
+| LEDGER-COMP-124 | composer | A slash command the harness lists goes alone, without Trebell's working context or runtime notes. (server) | tests/acp-harness-parity.test.mjs "a slash command the harness lists"… |  |  | M2 | keep |
+| LEDGER-HARN-70 | harness setup | A remote OpenCode starts on the thread's model and runs each turn as the chosen agent, and its model list comes from a throwaway session's model option, whose current value is OpenCode's default. (server) | tests/acp-harness-parity.test.mjs "remote OpenCode starts on the thread's"…, "a remote OpenCode model list is"… |  |  | M2 | keep |
+| LEDGER-CONV-168 | conversation | An ACP harness's call reads its real end: one still pending when its turn is stopped or fails ends stopped before the turn's end, one its completed turn never started stays pending, one an earlier build stored pending in a cut-off turn reads stopped, one the person declined that then failed reads declined, and one its access level refused reads not allowed, never failed. (server) | tests/acp-harness-parity.test.mjs "a call still pending when its"…, "a call an earlier build stored"…, "an ACP harness's call the person"… |  |  | M2 | keep |
+| LEDGER-COMP-125 | composer | A new access level relaunches Grok in that mode and resumes the same conversation, as a dead Grok process does. (server) | tests/acp-harness-parity.test.mjs "a new access level relaunches Grok"… |  |  | M2 | keep |
+| LEDGER-CONV-169 | conversation | An Antigravity or Grok revert cuts the thread, and the next turn starts a fresh session handed the conversation the thread kept, none when the revert goes back to the start. (server) | tests/acp-harness-parity.test.mjs "an Antigravity revert cuts the thread"…, "a Grok revert cuts the thread"… |  |  | M4 | keep |
+| LEDGER-CONV-170 | conversation | Grok compacts with its own /compact, run as a turn that records the compaction, and a remote OpenCode thread compacts with OpenCode's /compact and reverts into a fresh session on its ACP server. (server) | tests/acp-harness-parity.test.mjs "Grok compacts with its own /compact"…, "a remote OpenCode thread compacts with"… |  |  | M2 | keep |
+| LEDGER-COMP-126 | composer | Cursor threads offer the composer's Plan mode and remember it per thread: a Plan turn runs in Cursor's plan mode, any other in its agent mode, and Read only in its ask mode. (server) | tests/acp-harness-parity.test.mjs "Cursor runs a Plan turn in"…, "Cursor threads offer the composer's Plan"… |  |  | M2 | keep |
+| LEDGER-CONV-171 | conversation | A Claude Code subagent's step opens to its report, taken from its structured result as Claude Code got it, with where it worked, or from its text, without the hand-back frame, the agent's line, the run's totals and the tools-used note. | tests/claude-subagent-report.test.mjs (all 3) |  |  | M2 | keep |
+| LEDGER-CONV-172 | conversation | A command Muse Code's report still runs when a message takes the report over keeps running in the window past the report's end, until its own end settles it on the report's card. | tests/muse-report-command-window.test.mjs "a command Muse Code's report still"… |  |  | M2 | keep |
+| LEDGER-CONV-173 | conversation | A Native turn that Trebell's close ends keeps the usage of the request its provider had answered. (server) | tests/native-restart-during-approval.test.mjs "a turn Trebell's close ends keeps"… |  |  | M1 | keep |
+| LEDGER-REC-15 | recovery and errors | A Native command whose approval was waiting when Trebell closed or was killed reads not run after the restart, and says why, while a command whose card was answered is not marked as waiting, so a later kill does not call it not run. (server) | tests/native-restart-during-approval.test.mjs "a command whose approval waited when Trebell closed"…, "a command whose approval waited when Trebell was"…, "a command whose card was answered"… |  |  | M1 | keep |
+| LEDGER-CONV-174 | conversation | A write waiting on its card reads "Write w3.txt, waiting for approval", and "Wrote w3.txt" only once it is done. | tests/turn-rows-calls.test.mjs "a write waiting on its card"… |  |  | M1 | keep |
+| LEDGER-CONV-175 | conversation | A call that did not run keeps that live and its row says why, and a stopped or failed turn's running calls are cut off with it, while a completed turn's are left alone. | tests/turn-rows-calls.test.mjs "a call that did not run"…, "a stopped or failed turn's running"… |  |  | M1 | keep |
+| LEDGER-CONV-176 | conversation | Native tells the model in plain words about calls that never ran: an approval wait that ended without an answer is not run, a call to an MCP server that is not connected is not run and safe to try again, and a wait that ran out claims nothing of a call that may still be running. (server) | tests/turn-rows-calls.test.mjs "a call whose approval wait ended"…, "a call to an MCP server"…, "a wait that ran out says"… |  |  | M1 | keep |
+| LEDGER-CONV-177 | conversation | A Claude Code step reads its real end, live and after a reload: a command Stop cut off reads stopped, one whose card was still waiting reads not run, a call a steer cut off reads stopped while one that failed on its own still reads failed, and a command whose card Claude Code withdrew, which then ran and failed, reads failed, not declined. (server) | tests/turn-rows-claude-relay.test.mjs "a Claude Code command Stop cut"…, "a Claude Code call a steer"…, "a Claude Code command whose card Claude"… |  |  | M2 | keep |
+| LEDGER-USAGE-24 | usage | A Plan mode turn that ran Sonnet 5.5 with Haiku picked is filed under Sonnet 5.5. (server) | tests/turn-rows-claude-relay.test.mjs "a Plan mode turn that ran"… |  |  | M3 | keep |
+| LEDGER-THREAD-67 | sidebar and threads | What Claude Code says of its session between turns leaves the thread's time and place in the list alone. (server) | tests/turn-rows-claude-relay.test.mjs "what Claude Code says of its"… |  |  | M2 | keep |
+| LEDGER-CONV-178 | conversation | A Claude Code command whose card waited as its task was archived reads not run, in Trebell's words: nobody declined it, and it never ran. (server) | tests/turn-rows-claude-relay.test.mjs "a Claude Code command whose card waited"… |  |  | M2 | keep |
+| LEDGER-CONV-179 | conversation | The end of a turn Claude started for a Monitor's line says it only answered progress, while the person's turn and the report do not. (server) | tests/turn-rows-claude-relay.test.mjs "the end of a turn Claude"… |  |  | M2 | keep |
+| LEDGER-REQ-54 | requests | A Supervised write's card waits past five minutes until it is answered, and its row says it waits, then that it wrote. (server) | tests/turn-rows-native-relay.test.mjs "a Supervised write's card waits past"… |  |  | M1 | keep |
+| LEDGER-CONV-180 | conversation | A Native command the Stop cut off reads stopped, and one whose card the Stop answered, or whose card waited as its task was archived, reads not run in Trebell's words, declined by nobody, live and stored. (server) | tests/turn-rows-native-relay.test.mjs "a command the Stop cut off"…, "a command whose card waited as"… |  |  | M1 | keep |
+| LEDGER-CONV-181 | conversation | A rate-limited Native request says Trebell waits on the provider and when it tries again. (server) | tests/turn-rows-native-relay.test.mjs "a rate-limited request says Trebell waits"… |  |  | M1 | keep |
+| LEDGER-CONV-182 | conversation | A compaction the provider refuses says why in plain words, not its raw body. (server) | tests/turn-rows-native-relay.test.mjs "a compaction the provider refuses says"… |  |  | M1 | keep |
+| LEDGER-CONV-183 | conversation | The Trebell context a message went with is a row of its turn, stored with it, and there is none when nothing was added. (server) | tests/turn-rows-native-relay.test.mjs "the Trebell context a message went"… |  |  | M1 | keep |
+
+### Unit tests: `activity-window.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-54 | performance | A turn's activity mounts only its newest bounded page by default, pages backward and forward within that bound, and an older page stays anchored while live events append. | tests/ui-activity-window.test.mjs (all 3) |  |  | M1 | keep |
+
+### Unit tests: `approval-scope.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-REQ-55 | requests | An approval belongs to the connection it arrived on and is answered there: once a newer connection is live the old one's approvals leave the screen, and a resolved notice resolves only the request of that id from the same connection. | tests/ui-approval-scope.test.mjs "an approval keeps the socket it"…, "once a newer socket is live,"…, "a resolved notification only resolves the"…, "App answers an approval on its"… |  |  | M1 | keep |
+| LEDGER-REQ-56 | requests | The conversation shows the open thread's approval first and names the other thread that asks. | tests/ui-approval-scope.test.mjs "the conversation shows the open thread's"… |  |  | M1 | keep |
+
+### Unit tests: `approval-utils.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-REQ-57 | requests | An approval's answer takes the shape its request needs: current decisions for current approvals, review decisions for Codex's older ones, and a permission request granted only the access it asked for, or denied with an empty profile. | tests/approval-utils.test.mjs (all 3) |  |  | M1 | keep |
+
+### Unit tests: `assistant-stream-sync.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-184 | conversation | A streamed reply grows only where its shown text ends: deltas without an offset append, Native draft deltas append where the text shown ends, and an offset of 0 starts a new draft over a stale or set-aside one, which a reset clears. | tests/assistant-stream-sync.test.mjs (all 3) |  |  | M1 | keep |
+
+### Unit tests: `auto-compaction.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-185 | conversation | Automatic compaction before a send stays off unless its setting turns it on, triggers at the configured share of the context, and clamps a threshold set too low or too high. (moves to the server) | tests/auto-compaction.test.mjs (all 3) |  |  | M1 | keep |
+| LEDGER-COMP-127 | composer | Claude Code's context meter reads the latest root request's prompt against Claude Code's window for the model, apart from the turn's total and cost: an assistant snapshot fills in a prompt the stream sent as zeros or did not stream, with no made-up frame, and a Claude Code that cannot report its window leaves the meter at its token count. (server) | tests/claude-context-meter.test.mjs "the context is the latest root"…, "an assistant snapshot fills in a"…, "a Claude Code that cannot report"…, "the relay hands Claude's context on"… |  |  | M2 | keep |
+| LEDGER-USAGE-25 | usage | A Claude turn that fails before a request of its own records only its own cost, never the turn before's tokens or cost, while the meter still shows the context. (server) | tests/claude-context-meter.test.mjs "a Claude turn that fails before"… |  |  | M2 | keep |
+
+### Unit tests: `auto-settle.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-68 | sidebar and threads | Auto-settle polls only while a thread that may settle has linked pull requests. (moves to the server) | tests/auto-settle.test.mjs "auto-settle polling only runs when an"… |  |  | M4 | keep |
+
+### Unit tests: `auto-verification-continuation.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-186 | conversation | Automatic verification continues with one command or test step per saved record, or a focused behavioural step in the same thread, and never with a browser, visual, integration or review step. (moves to the server) | tests/ui-auto-verification-continuation.test.mjs "automatic verification continuation starts one command"…, "automatic verification continuation starts a focused"…, "automatic verification continuation refuses browser visual"… |  |  | M4 | keep |
+| LEDGER-CONV-187 | conversation | A failed automatic continuation can be tried again; each check turn's reading is a new record, yet a chain checks a step only once by itself, and a check the person did not allow stops it. (moves to the server) | tests/ui-auto-verification-continuation.test.mjs "failed automatic verification continuation remains retryable", "each check turn's reading is a"… |  |  | M4 | keep |
+| LEDGER-CONV-188 | conversation | Automatic repair starts exactly once for a failed saved record, leaves incomplete or verified plans alone, and a repair request that failed can be tried again. (moves to the server) | tests/ui-auto-verification-repair.test.mjs (all 3) |  |  | M4 | keep |
+
+### Unit tests: `background-send-outcome.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-128 | composer | A multi-model send's row names the models it started by their picker names, opens each one's thread and says the picker stays on them, and opens to the models started and, for each model that did not start, what failed and where its draft went. | tests/background-send-outcome.test.mjs (all 2) |  |  | M4 | keep |
+
+### Unit tests: `background-terminals.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-133 | right panel: runtime | The Runtime tab's list of the agent's background processes reads every bounded page once, without duplicates, and labels each process's resources compactly. | tests/background-terminals.test.mjs (all 2) |  |  | M4 | keep |
+
+### Unit tests: `changed-name-fit.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-134 | right panel: git | A changed file's name that does not fit its row keeps where it parts from the others and its end in the room a narrow row has, measured as drawn so wide glyphs stay whole with the ellipsis, while a name that fits is drawn whole and a row with no room draws the end alone. | tests/ui-changed-name-fit.test.mjs "names that part far from their"…, "this checkout's long untracked names keep"…, "wide glyphs are measured as they"…, "a name that fits is drawn"… |  |  | M5 | keep |
+| LEDGER-PANEL-135 | right panel: git | Changed files' names that share a start keep the folder segments that tell them apart, a character where each differs from every other name, and their extension. | tests/ui-changed-name-fit.test.mjs "a name another changed file shares"…, "each name keeps a character where"… |  |  | M5 | keep |
+
+### Unit tests: `clipboard.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-189 | conversation | Copy uses the Clipboard API where there is one and falls back to the older copy command, gives the keyboard back to the control that had it, and says so when no way to copy exists. | tests/clipboard.test.mjs (all 4) |  |  | M1 | keep |
+
+### Unit tests: `codex-goal-command.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-190 | conversation | A new Codex goal's first turn sends Codex an instruction to begin, then the objective, while the message and its checkpoint keep the objective as the person wrote it. (moves to the server) | tests/codex-goal-start-display.test.mjs "a goal's first message to Codex"…, "a new Codex goal's first turn"… |  |  | M4 | keep |
+| LEDGER-CONV-191 | conversation | Codex's record of a goal's first message reads back as the objective in the thread's history: only Trebell's present instruction at the very start of a message, with an objective after it, comes off, and only once, and an earlier release's instruction only before what the person typed, as one short line ending in a colon and a space. | tests/codex-goal-start-display.test.mjs "Codex's record of a goal's first"…, "only Trebell's present instruction at the"…, "an earlier instruction comes off only"… |  |  | M4 | keep |
+| LEDGER-THREAD-69 | sidebar and threads | Threads that Codex goals began, now or under an earlier release, are listed by their objective. (server) | tests/codex-goal-start-display.test.mjs "threads Codex goals began, now or"… |  |  | M4 | keep |
+
+### Unit tests: `codex-model-events.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-192 | conversation | Codex's model events read plainly in the turn's activity: a reroute names its source, target and reason, safety buffering updates one bounded row, verification is said in words while opaque moderation data never shows, and unrelated or malformed notices add nothing. | tests/codex-model-events.test.mjs (all 4) |  |  | M2 | keep |
+
+### Unit tests: `codex-projects.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PROJ-50 | projects | Codex's projects match Trebell's by Trebell's own ownership record before a folder that merely matches, compare paths whatever their separators and case, reuse a matching folder without making a duplicate, and make one Trebell project when none exists, once. | tests/codex-projects.test.mjs "Codex project matching handles Windows path"…, "Codex project bridge prefers Trebell ownership"…, "Codex project bridge reuses matching roots"…, "Codex project bridge creates one idempotent"… |  |  | M2 | keep |
+| LEDGER-PROJ-51 | projects | The module's project helpers keep their older Codex names as aliases. | tests/codex-projects.test.mjs "runtime project helpers keep Codex compatibility"… |  |  | M2 | drop: the classic UI's module exports its project helpers under a second, older name, which no behaviour depends on |
+
+### Unit tests: `codex-turn-options.js` (12 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-129 | composer | A Codex thread's own settings come from Codex as the thread resumes and as its settings change, and the open thread's effort and tier apply while the composer is on its model, the person's picks otherwise. | tests/codex-turn-options.test.mjs "a Codex thread's own settings come"…, "the open thread's effort and tier"… |  |  | M2 | keep |
+| LEDGER-COMP-130 | composer | A Codex prompt names each attachment by its saved path, and images and audio also go as items of their own. (moves to the server) | tests/codex-turn-options.test.mjs "Codex attachments are named with their"… |  |  | M2 | keep |
+| LEDGER-COMP-131 | composer | A queued Codex follow-up is edited as the draft it was, its attachments back, and a message in the earlier attachment line's shape gives back its text and files, a shown name kept inside its quotes and the path read back whatever it holds. | tests/codex-turn-options.test.mjs "a queued Codex follow-up is edited"…, "a Codex message in the earlier"…, "a Codex attachment line keeps a"… |  |  | M2 | keep |
+| LEDGER-COMP-132 | composer | /goal is read as Codex's own terminal client reads it: only as its own lower-case word at the start, parted from what follows by any whitespace, its action words in any case and only as the whole argument, any other text being the objective as typed, and every send whose first word is /goal reads as a goal command. | tests/codex-turn-options.test.mjs "/goal parses like the Codex TUI", "/goal counts only as its own"…, "/goal's action words count in any"…, "every send whose first word is"… |  |  | M4 | keep |
+| LEDGER-COMP-133 | composer | A Codex without goals is told by its refusal of the goal methods, not by any goal error. | tests/codex-turn-options.test.mjs "a Codex without goals is told"… |  |  | M4 | keep |
+| LEDGER-CONV-193 | conversation | Codex errors read plainly: details first, limits and sign-in with a hint, a retry keeping the turn going and counted from the first slash with a whole number on each side, an error's kind by its name or its one key, and a failed turn's error reported when the turn completes. | tests/codex-turn-options.test.mjs "Codex error notifications read plainly: details"…, "a Codex error's variant is its"…, "a Codex retry's count is the"…, "a failed Codex turn reports its"… |  |  | M2 | keep |
+| LEDGER-PANEL-136 | right panel: goal | A Codex goal's line names its status in words and its objective, and a thread without a goal says so. | tests/codex-turn-options.test.mjs "a Codex goal's line names its"… |  |  | M4 | keep |
+| LEDGER-COMP-134 | composer | A Codex model's tier named in the person's Codex config is its default: the model list gives it to each model that lists that tier, and is unchanged when the config names none, the Speed picker shows it while nothing is picked, and no turn sends it. | tests/codex-configured-service-tier.test.mjs (all 3) |  |  | M2 | keep |
+| LEDGER-CONV-194 | conversation | A Codex turn whose retries ran out on HTTP 429 fails as a usage limit and points to Usage, while retries that ran out on another status, or on none, stay a provider error, and a retry still on its way reads as one. | tests/codex-retry-limit.test.mjs (all 2) |  |  | M2 | keep |
+| LEDGER-COMP-135 | composer | A long message still names every attachment after its text, at the composer's limit for Codex and in Muse Code's turn input, and the draft gets them all back. (server) | tests/attachments-named-in-prompt.test.mjs "a Codex prompt at the composer's"…, "Muse Code's turn input names every"… |  |  | M2 | keep |
+| LEDGER-COMP-136 | composer | A send whose attached image or file is gone is refused by its name with what to do, not with Node's bare error, before its turn exists and before the harness is sent anything, and the thread goes on. (server) | tests/attachments-named-in-prompt.test.mjs "an attached image whose saved file"…, "a send whose attached image is"…, "a send whose attached file is"… |  |  | M1 | keep |
+| LEDGER-COMP-137 | composer | Each harness is told an attached document's extracted text its own way: the relay keeps the text on the document's link (none for another file or a remote environment's), Claude Code and Muse Code get it after the path with the person's words still last for Claude, OpenCode 2 after the saved path, OpenCode 1.x as the file's text and never its bytes, Cursor and Grok on the line after the link, Antigravity embedded after the line that names it, and Codex in its line, which a queued follow-up and a reopened message read back as the path. (server) | tests/document-text-prompts.test.mjs (all 7) |  |  | M2 | keep |
+
+### Unit tests: `collaboration-mode.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-138 | composer | Codex's collaboration modes are listed once per mode, and a mode's payload carries the selected model, the built-in instructions and the chosen effort, since Codex gives the mode precedence over effort. (moves to the server) | tests/collaboration-mode.test.mjs (all 3) |  |  | M2 | keep |
+
+### Unit tests: `components/ReplyCiteButton.jsx` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-139 | composer | The Cite chip gives an excerpt's or a whole reply's length, and never a thread id or name. | tests/reply-cite-chip.test.mjs (all 2) |  |  | M4 | keep |
+
+### Unit tests: `composer-mentions.js` (6 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-140 | composer | The @ menu opens for the @ word at the caret, also right after an opening bracket or quote, and takes the whole word around the caret, its query being the part up to the caret. | tests/composer-mentions.test.mjs "file mention parser targets only the"…, "an @ right after an opening"…, "file mention parser takes the whole"… |  |  | M1 | keep |
+| LEDGER-COMP-141 | composer | A picked file replaces the whole @ word around the caret and keeps the text and punctuation around it. | tests/composer-mentions.test.mjs "file mention insertion replaces the active"…, "a file picked with the caret inside"…, "a file picked with the caret before"… |  |  | M1 | keep |
+| LEDGER-COMP-142 | composer | A pick that lands after the draft was typed on meanwhile finds its word again and keeps what was typed before and after it, also when letters like the word's own sit at its ends. | tests/composer-mentions.test.mjs "a pick put into the draft"…, "a pick put into a draft typed on before"…, "a pick put into a draft typed on next"… |  |  | M1 | keep |
+| LEDGER-COMP-143 | composer | The draft names a picked file from its @ up to whitespace, the end or the punctuation after it, a path with a space included, and a word that goes on past the path still names the file at a caret in the path or right after it. | tests/composer-mentions.test.mjs "a draft names a picked file"…, "a word that goes on past"… |  |  | M1 | keep |
+| LEDGER-COMP-144 | composer | The @ menu offers what the workspace search finds for the word as it reads now: no file already on the draft for a word that begins with its path (an edited path or another @ word offers it again), only the files the whole word names when it begins with a file on the draft, and a pick keeps what follows a file's path only when that begins no found file's name. | tests/composer-mentions.test.mjs "a file on the draft is"…, "the @ menu offers of the"…, "the @ menu keeps of the"…, "on a word that begins with a file on the draft the @ menu offers of"…, "on a word that begins with a file on the draft the @ menu offers a"…, "a pick on a word that"… |  |  | M1 | keep |
+| LEDGER-COMP-145 | composer | The @ menu ranks exact and prefix matches of file names first. | tests/composer-mentions.test.mjs "file mention ranking prefers exact and"… |  |  | M1 | keep |
+
+### Unit tests: `composer-state.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-146 | composer | The draft set aside while a queued follow-up is edited comes back after it, its text, attachments and context, without duplicates. | tests/composer-state.test.mjs "the draft set aside while a"… |  |  | M1 | keep |
+| LEDGER-COMP-147 | composer | A video attachment is recognised by the common video extensions. | tests/composer-state.test.mjs "video attachment detection covers common video"… |  |  | M1 | keep |
+
+### Unit tests: `context-focus.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-148 | composer | The repository focus a send asks for keeps the original source paths of files mentioned with @, counts a workspace file attached twice once, and leaves out context with no source. (moves to the server) | tests/context-focus.test.mjs (all 2) |  |  | M1 | keep |
+
+### Unit tests: `context-provenance.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-195 | conversation | The repository context sent with a message keeps scoped instructions apart from untrusted repository evidence, an older packet counting as untrusted, and drops from the evidence only the header line that repeats the request the person can see. (moves to the server) | tests/context-provenance.test.mjs "full repository evidence drops only the"…, "visible-task removal only touches the evidence"…, "repository context keeps scoped instructions separate"…, "legacy repository packets default to untrusted"… |  |  | M1 | keep |
+| LEDGER-CONV-196 | conversation | Native gets its repository context as instructions and a compact seed map instead of source excerpts, without repeating the visible task, keeping a continuity task that differs from the follow-up, and stores exactly that compact context. (moves to the server) | tests/context-provenance.test.mjs "Native repository context keeps instructions but"…, "Native repository context does not repeat"…, "Native repository context retains a continuity"…, "Native delivery projection stores the exact"… |  |  | M1 | keep |
+| LEDGER-CONV-197 | conversation | Native's seed names the detected test entry points in one untrusted line of at most 200 bytes, never partial commands or extra lines, kept intact at the seed's size cap and without ranked files, empty with neither, and carries the Context Engine's Git line after the task and test files after the source paths as related tests, with no directive. (moves to the server) | tests/context-provenance.test.mjs "Native repository seed appends one untrusted"…, "Native test entry point line stays"…, "Native seed keeps test entry points"…, "Native seed keeps the test entry"…, "Native seed carries the Context Engine's"…, "Native seed lists test files after"… |  |  | M1 | keep |
+
+### Unit tests: `context-task.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-198 | conversation | A message that only continues the work inherits the previous context task, a new specific task does not inherit a stale one, and the memory stays anchored to the last specific task instead of nesting. (moves to the server) | tests/context-task.test.mjs (all 3) |  |  | M1 | keep |
+
+### Unit tests: `conversation-order.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-199 | conversation | A turn's rows keep their order around its activity card: a turn a new message started has its reply below the card, one started without a message keeps the previous reply above it, a card of no turn leaves every turn's rows above it, a message still waiting to be sent reads below the card of the turn running before it with its own send's card below it, and a steer reads below the card after the rows before it while the card stays below the turn's first message. | tests/conversation-order.test.mjs (all 5) |  |  | M1 | keep |
+
+### Unit tests: `conversation-row.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-55 | performance | A conversation row is drawn again only when something it shows changes: a message rebuilt with the same visible fields is not, while a visible or navigation change, a new turn heading or outcome pill, or a message that turns out not to have been sent is. | tests/conversation-row.test.mjs (all 4) |  |  | M1 | keep |
+
+### Unit tests: `conversation-virtualization.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-56 | performance | A long conversation is drawn in chunks bounded and aligned from its newest end, a small one unchunked: a find target resolves to its chunk, height estimates stay positive and bounded so placeholders hold still, and the closed activity cards a row carries add to its chunk's estimate without changing the chunk keys. | tests/ui-conversation-virtualization.test.mjs (all 5) |  |  | M1 | keep |
+
+### Unit tests: `desktop-tool-availability.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-DESK-8 | desktop | Computer control is offered to the agent only on Windows. (moves to the server) | tests/desktop-tool-availability.test.mjs "desktop tool availability advertises computer control"… |  |  | M4 | keep |
+
+### Unit tests: `display-labels.js` (5 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-REC-16 | recovery and errors | A failure names its action before its reason, and only once. | tests/ui-display-labels.test.mjs "a failure names its action before"… |  |  | M1 | keep |
+| LEDGER-WELCOME-10 | welcome | A history import's failures read as their kind, the runtime's message and the stage, and its summary names each imported kind once, with counts only when they are not zero. | tests/ui-display-labels.test.mjs "each import failure reads as its"…, "an import summary names the imported"… |  |  | M3 | keep |
+| LEDGER-HARN-71 | harness setup | A list card's count names one thing in the singular and any other number in the plural, and speaks for the rows on screen or a list that loaded empty, waiting otherwise. | tests/ui-display-labels.test.mjs "a count names one thing in"…, "a list card's count speaks for"… |  |  | M3 | keep |
+| LEDGER-HARN-72 | harness setup | A runtime identifier reads as words while prose comes through unchanged, a coding agent is named by its product name (an unknown id as words), and an MCP server's sign-in state is named for a person, never left blank. | tests/ui-display-labels.test.mjs "a runtime identifier reads as words,"…, "a coding agent is named by"…, "an MCP server's sign-in state is"… |  |  | M3 | keep |
+| LEDGER-HARN-73 | harness setup | Every harness, Muse Code included, is in the registry with its capabilities, environment, runtime notes' name, recipes and thread catalog entry, named in every label map the server and the window keep, and in each kind list it belongs to: custom models, sign-in, composer choices, sessions started when needed, the Settings cards and search. (server) | tests/harness-registry.test.mjs (all 4) |  |  | M2 | keep |
+
+### Unit tests: `fanout-utils.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-149 | composer | Shift-click in the model picker adds or removes a model for a multi-model run while a plain click goes back to one model, a multi-model run needs a Git branch, and its worktrees are found again whatever their slashes or case. | tests/fanout-utils.test.mjs (all 3) |  |  | M4 | keep |
+
+### Unit tests: `focus-poll.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-57 | performance | The Git poll runs every 3.5 s while the window has focus and every 30 s while it does not, polls at once when focus comes back or a hidden page shows, never polls a hidden page or overlaps a task still running, stops when disposed, and keeps the focused pace when the window cannot say whether it has focus. | tests/ui-focus-poll.test.mjs (all 5) |  |  | M4 | keep |
+
+### Unit tests: `format-bytes.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-SET-42 | settings | Sizes (in Settings, Codex's Tools page and the Files tab) keep a readable unit instead of rounding to 0.0 MB, and a missing or negative size reads as unavailable. | tests/ui-format-bytes.test.mjs (all 2) |  |  | M3 | keep |
+
+### Unit tests: `guardian-review.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-REQ-58 | requests | A Codex auto-review denial is shown from the notice's own shape and answered in the protocol's, nested fields in its case, and its summary never shows what was sent on stdin. | tests/guardian-review.test.mjs (all 3) |  |  | M2 | keep |
+
+### Unit tests: `harness-check.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-HARN-74 | harness setup | A harness's state comes from the runtime poll's answer, a probe that answered nothing included, with the harness list standing in while the poll has not answered or keeps failing; with neither the state is pending while the list loads, then unknown with the list's error, and each state reads as words with a tooltip that says why a neutral one is neutral. | tests/ui-harness-check.test.mjs (all 4) |  |  | M3 | keep |
+
+### Unit tests: `harness-turn-options.js` (7 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-150 | composer | Each harness's thread and turn go in the composer's access level, Auto-accept edits included and never turned into Supervised, with only the composer choices that harness takes. (moves to the server) | tests/harness-turn-options.test.mjs "every relay harness starts its thread"…, "a Native thread and turn go"…, "each harness's turn carries the access"… |  |  | M1 | keep |
+| LEDGER-THREAD-70 | sidebar and threads | A reopened thread, Native's or a relay harness's, keeps its saved model when the catalog lands. | tests/harness-turn-options.test.mjs "a reopened relay thread keeps its"…, "a reopened Native thread keeps its"… |  |  | M1 | keep |
+| LEDGER-COMP-151 | composer | A turn with no effort, speed or model settings tells the harness to use its own defaults. (moves to the server) | tests/harness-turn-options.test.mjs "a turn with no effort, speed"… |  |  | M1 | keep |
+| LEDGER-COMP-152 | composer | A new chat shows the harness's own menus and drops another harness's, and an opened thread shows what its session listed over the harness's menus. | tests/harness-turn-options.test.mjs "a new chat shows the harness's"…, "an opened thread shows what its"… |  |  | M1 | keep |
+| LEDGER-COMP-153 | composer | The Speed picker names what it changes for the harness. | tests/harness-turn-options.test.mjs "the Speed picker names what it"… |  |  | M1 | keep |
+| LEDGER-NATIVE-12 | Native settings and providers | Native's Speed: on Anthropic Standard sends the same request as before and Fast adds only fast mode's endpoint, beta header and speed, a fast-mode 429 is waited out by its retry-after and sent again fast, never at standard speed, and only Anthropic's own API gets fast mode; on OpenAI Fast sends the processing tier and Standard none; a streamed fast turn keeps the speed it reported. (server) | tests/native-fast-mode.test.mjs "Native on Anthropic: Standard sends the"…, "a request that asks for no"…, "a streamed fast turn keeps usage.speed"…, "a fast-mode 429 is waited out"…, "an Anthropic-wire relay never gets fast"…, "Native on OpenAI: Fast sends the"… |  |  | M3 | keep |
+| LEDGER-COMP-154 | composer | The Speed option shows Fast on Anthropic's fast-mode models, from the model list where it says so, and on OpenAI's tiered models, and says in plain words what Fast does and that it costs more. (server) | tests/native-fast-mode.test.mjs "the Speed option shows Fast on"…, "the Speed option says in plain"… |  |  | M1 | keep |
+
+### Unit tests: `header-fit.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-71 | sidebar and threads | The workspace header's title counts as whole when it shows all of itself and readable when it shows at least the readable width, measured to the fraction of a pixel against its text's whole width, at the zoom the page is laid out at (any display scaling or window zoom), as Chrome draws it. | tests/ui-header-fit.test.mjs "a title is whole when it"…, "the title is measured to the"…, "at a zoom other than 100%"…, "the zoom the page is laid"…, "where the scale is only emulated,"…, "a box two layout units or"… |  |  | M5 | keep |
+| LEDGER-THREAD-72 | sidebar and threads | The header fits by levels: it takes the first level that shows the title whole, folding actions into More actions from the end of the row, one more per level and only those it holds, else the first that leaves the title readable, and fits again from the first level, so a wider window gets its labels back. | tests/ui-header-fit.test.mjs "the header takes the first level"…, "a header is fitted again from"…, "the actions fold from the end"…, "each level past the last non-folding"…, "a header folds only as many"… |  |  | M5 | keep |
+| LEDGER-THREAD-73 | sidebar and threads | From the level where the project crumb keeps only its icon, the crumb gets its short name back wherever the title keeps what that level gave it, the theme and palette buttons stepping into More actions for it, never cutting a title its icon leaves whole; a title any level shows whole shows whole, so a wider column never cuts a title a narrower one showed whole. | tests/ui-header-fit.test.mjs "from the level where the project"…, "the crumb's shortened name never cuts"…, "a title any level shows whole"… |  |  | M5 | keep |
+
+### Unit tests: `inspector-labels.js` (6 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-137 | right panel: git | The branch line of git status reads as how far the branch is from its upstream. | tests/ui-inspector-labels.test.mjs "the branch header of git status"… |  |  | M4 | keep |
+| LEDGER-PANEL-138 | right panel: git | Pull request checks read as a name and passed, failed, pending, skipped or cancelled, whatever the host sends, GitLab's canceling included as cancelled, not pending. | tests/ui-inspector-labels.test.mjs "pull request checks read as a"…, "a cancelled pull request check reads"… |  |  | M4 | keep |
+| LEDGER-PANEL-139 | right panel | The right panel's errors name the failed action before the server's reason, never twice, and a reason followed by another sentence ends as a sentence. | tests/ui-inspector-labels.test.mjs "a reason followed by another sentence"…, "a reason that already names what"…, "inspector errors name the failed action"… |  |  | M4 | keep |
+| LEDGER-PANEL-140 | right panel: git | Paths split into folder and name, an untracked folder keeping its name, and sibling paths lead with the segments that tell them apart. | tests/ui-inspector-labels.test.mjs "sibling names keep the part where"…, "a path splits into its folder"…, "sibling paths lead with the segments"… |  |  | M4 | keep |
+| LEDGER-PANEL-141 | right panel: git | Git status lines split into their code and path, paths are unquoted back to their names, badges drop the column padding and name the status, and untracked paths get a badge of their own that does not collide with git's unmerged U. | tests/ui-inspector-labels.test.mjs "git status paths are unquoted back"…, "a git status line splits into"…, "untracked paths get one badge that"…, "git status badges drop the column"… |  |  | M4 | keep |
+| LEDGER-PANEL-142 | right panel: files | A file change, the turn's diff or its end changes the open thread's workspace view, and nothing else does. | tests/ui-inspector-labels.test.mjs "a file change, the turn's diff"… |  |  | M4 | keep |
+
+### Unit tests: `keybindings.js` (8 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-KEY-3 | keyboard | Shortcut rules: conditions take boolean contexts, negation and parentheses, a match needs the exact modifier set, a key whose condition is false is skipped, and older shortcuts keep working while conditional rules override them. | tests/keybindings.test.mjs "when expressions support boolean contexts, negation"…, "legacy shortcuts remain compatible while conditional"…, "shortcut matching requires the exact modifier"…, "resolver skips a matching key when"… |  |  | M4 | keep |
+| LEDGER-KEY-4 | keyboard | Default keys hold in their own contexts: queue a follow-up in a running thread or one whose queue a Stop holds, Ctrl+B for the sidebar outside dialogs, Mod+Z undo only outside text fields, the pull request copy keys with Mod and respecting terminal focus, Settle from the composer but not the terminal, and thread navigation and the terminal's own New with their own defaults. | tests/keybindings.test.mjs "queued follow-up shortcut resolves for a"…, "main sidebar toggle matches Ctrl+B outside"…, "thread undo uses Mod+Z only when"…, "pull request copy shortcuts use mod"…, "settle shortcut is available from the"…, "thread navigation and terminal-local new use"… |  |  | M4 | keep |
+| LEDGER-KEY-5 | keyboard | Number keys jump between models while the model picker is open, the terminal's focus and close keys resolve by focus, Mod+F finds in thread for harnesses with thread search, Mod+[ and Mod+] move through history without taking editor or terminal input, right panel and preview commands resolve only in their contexts, and terminal split keys win over Diff while the terminal has focus. | tests/keybindings.test.mjs "shared numeric shortcuts prefer model jumps"…, "terminal focus and close shortcuts resolve"…, "find in thread uses Mod+F for"…, "app navigation history uses Mod brackets"…, "right panel and preview commands resolve"…, "terminal split shortcuts take precedence over"… |  |  | M4 | keep |
+| LEDGER-KEY-6 | keyboard | An unbound command stays editable in Settings and runs nothing until it gets a key. | tests/keybindings.test.mjs "unbound commands stay editable and simply"… |  |  | M4 | keep |
+| LEDGER-KEY-7 | keyboard | A project action's shortcut survives being normalised and holds only in a project that has that action. | tests/keybindings.test.mjs "dynamic project action keybindings survive normalization"…, "a project action's shortcut holds only"… |  |  | M4 | keep |
+| LEDGER-KEY-8 | keyboard | Settings refuses a shortcut or condition it cannot use and says what to change: a shortcut that stops on a modifier or names one that does not exist, a key the browser names otherwise (with the name that works), a condition the parser refuses, or one naming a context the app never sets (with the one meant when it is close); a refused rule runs nothing, and the contexts Settings accepts are those the app sets for a key press. | tests/keybindings.test.mjs "a shortcut that stops on a"…, "a shortcut naming a key the"…, "a condition the parser refuses says"…, "a condition naming a context the"…, "a saved shortcut or condition the"…, "the contexts Settings accepts are the"… |  |  | M4 | keep |
+| LEDGER-KEY-9 | keyboard | One shortcut has one signature however it is written, Mod being Ctrl off macOS and Cmd on it, the shipped shortcuts never shadow each other, and a rule is flagged only when later rules on its key take every context it runs in. | tests/keybindings.test.mjs "one shortcut has one signature however"…, "the shipped shortcuts never shadow each"…, "a rule is flagged only when"… |  |  | M4 | keep |
+| LEDGER-KEY-10 | keyboard | The copy, search and sidebar commands are named for what they do, their ids, keys and conditions kept. | tests/keybindings.test.mjs "the copy, search and sidebar commands"… |  |  | M4 | keep |
+
+### Unit tests: `latest-value-buffer.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-58 | performance | Rapid updates of a value are drawn once per key, a flush delivers what waits at once and leaves nothing for the scheduled one, and a reset cancels pending work. | tests/latest-value-buffer.test.mjs (all 3) |  |  | M1 | keep |
+
+### Unit tests: `layout-preferences.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-74 | sidebar and threads | The sidebar, the right panel and the terminal start at useful proportions for coding and are kept within usable sizes. | tests/layout-preferences.test.mjs (all 2) |  |  | M1 | keep |
+
+### Unit tests: `lazy-tool-exposure.js` (8 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-200 | conversation | The tools a Native task gets follow its wording: a plain coding task gets no unrelated specialised groups, specialised wording exposes only the relevant groups and never one that is unavailable, the selection maps to stable Trebell namespace names for later turns, and the window's selection is Native's shared one, every Native session having background processes. (moves to the server) | tests/lazy-tool-exposure.test.mjs (all 5) |  |  | M1 | keep |
+| LEDGER-CONV-201 | conversation | The app's Native and the benchmark runner's are one program for each provider: the same settings and requests, no setting of the runner's own and every environment name registered, a draft observer changes no request byte, and the comparison catches a setting changed on one side only. (moves to the server) | tests/native-one-config-parity.test.mjs (all 4) |  |  | M1 | keep |
+| LEDGER-COMP-155 | composer | Native's context reading is its last answered request, not the turn's sum: a turn of six 45K requests reads 45K, so the window neither compacts nor drops the next message's seed, one whose last request holds 240K compacts before the next message at the default 85%, and a failed turn's usage carries its last answered request. (server) | tests/native-one-config-repairs.test.mjs "a gpt-6-luna turn of six 45K"…, "a gpt-6-luna turn whose last request"…, "a failed Native turn's usage carries"… |  |  | M1 | keep |
+| LEDGER-CONV-202 | conversation | A gpt-6-luna compaction brief runs at the provider's own effort under the 4,096-token cap, whatever the Thinking level. (server) | tests/native-one-config-repairs.test.mjs "a gpt-6-luna compaction brief runs at"… |  |  | M1 | keep |
+| LEDGER-COMP-156 | composer | Native's OpenAI default model is gpt-6-luna when the catalog lists it, else the catalog's own. (server) | tests/native-one-config-repairs.test.mjs "Native's OpenAI default model is gpt-6-luna"… |  |  | M1 | keep |
+| LEDGER-CONV-203 | conversation | Source-control tools are given when a message asks for Git work, not for a link or the words' other senses, the rule reading a message as long as the composer holds in linear time, and a Codex thread whose first message asks for Git work starts with them, as the window picks every harness's first tools by the shared rule. (moves to the server) | tests/native-one-config-repairs.test.mjs "source-control tools follow Git work the"…, "a Codex thread whose first message"…, "the source-control rule reads a message"… |  |  | M1 | keep |
+| LEDGER-CONV-204 | conversation | Native's configuration says what each value rests on: the gate and gpt-6-luna's effort on fresh tasks, the ceilings, background processes, long context and reasoning context on the readouts, the compactions as app defaults, and the source-control rule as new. (server) | tests/native-one-config-repairs.test.mjs "the settings evidence says what each"…, "the long context on gpt-6-luna rests"…, "the reasoning context rests on the"… |  |  | M1 | keep |
+| LEDGER-CONV-205 | conversation | Native's developer text has no web-research sentence, in the app and the runner alike, while other harnesses' threads keep it. (moves to the server) | tests/native-one-config-repairs.test.mjs "Native's developer text has no web-research"… |  |  | M1 | keep |
+
+### Unit tests: `markdown-blocks.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-206 | conversation | A streamed reply renders exactly as its whole text would at every delta and every character (fences, lists, tables, links, link and footnote definitions, carriage returns and a cut fence included); a block counts as finished only after a blank line and the next block's complete first line, a stream that starts again is cut afresh, and the first render of a text is the whole render. | tests/ui-markdown-blocks.test.mjs (all 6) |  |  | M1 | keep |
+
+### Unit tests: `markdown-breaks.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-207 | conversation | A single newline in a thought, or in a reply written one item per line, becomes one line break in any phrasing and any line ending, a hard break stays one break, and lists, code and single-line text gain none. | tests/ui-markdown-breaks.test.mjs "a single newline in a thought"…, "a hard break stays one break", "lists, code and single-line text gain"…, "a reply written one item per"… |  |  | M1 | keep |
+| LEDGER-CONV-208 | conversation | Raw HTML in a thought keeps its lines and an HTML block reads as a paragraph of them, staying next to its paragraph in a list item written without blank lines, while code, inline code and parts with no children are left alone. | tests/ui-markdown-breaks.test.mjs "raw HTML in a thought keeps"…, "in a list item written without"…, "text and raw HTML are split,"… |  |  | M1 | keep |
+
+### Unit tests: `markdown-links.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-209 | conversation | Only absolute web and mail links in a reply become links. | tests/ui-markdown-links.test.mjs "only absolute web and mail links"… |  |  | M1 | keep |
+
+### Unit tests: `mcp-elicitation.js` (4 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-REQ-59 | requests | A Codex MCP app approval keeps the connector's details and its choices of how long to remember. | tests/mcp-elicitation.test.mjs "Codex MCP app approvals preserve connector"… |  |  | M2 | keep |
+| LEDGER-REQ-60 | requests | User verification answers need a signed native proof, device-backed verification is offered only where Codex's proof protocol is real, and device verification stays apart from ordinary URL steps. | tests/mcp-elicitation.test.mjs "user verification responses require a signed"…, "device-backed user verification is exposed only"…, "MCP elicitation kinds keep device verification"… |  |  | M2 | keep |
+| LEDGER-REQ-61 | requests | An MCP form shows typed fields and sends validated content: a required multi-select left empty is refused as an empty required field is, and an optional one is left out. | tests/mcp-elicitation.test.mjs "generic MCP form elicitations expose typed"…, "a required multi-select left empty is"… |  |  | M2 | keep |
+| LEDGER-REQ-62 | requests | An ACP harness's form is answered with accept, decline or cancel in the protocol's shape. | tests/mcp-elicitation.test.mjs "ACP elicitations use protocol-shaped accept, decline"… |  |  | M2 | keep |
+
+### Unit tests: `model-choice.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-157 | composer | A new chat lands on the catalog's own default model (OpenAI's measured gpt-6-luna, a harness's default or its first model), while Native on a provider that names no default lands on no model, so the composer asks, unless a saved choice is listed. | tests/model-choice.test.mjs "Native on a provider that names"…, "a catalog's own default lands as"… |  |  | M1 | keep |
+| LEDGER-COMP-158 | composer | The model picker offers a provider's models newest first: a model's versions highest first, its families in the provider's order or newest first by date, Anthropic's one family per model with the newest family first, a date that ends an id never read as a version, and every model listed once. | tests/model-choice.test.mjs "a provider's models are offered newest"…, "families the provider dates go newest"…, "Anthropic's models are offered one family"…, "a date that ends a model's"… |  |  | M1 | keep |
+
+### Unit tests: `native-queue.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-159 | composer | Native threads, project and general, use the harness's durable queue: a queued submission becomes a Trebell draft without losing its local attachments, a refresh keeps Trebell's own draft details for matching items, and an item from another client never pretends remote media can be edited. | tests/native-queue.test.mjs "Trebell Native uses the durable runtime"…, "native queue submissions become Trebell drafts"…, "queue payloads from another client do"…, "refreshing a native queue preserves Trebell-only"… |  |  | M1 | keep |
+| LEDGER-COMP-160 | composer | A queued follow-up waits for a safe turn boundary only while a required tool is still missing, an ordinary request failure is not taken for a missing queue, and queued items can be reordered without changing the list they came from. | tests/native-queue.test.mjs "queued follow-ups wait for a safe"…, "native queue fallback detection ignores ordinary"…, "queued submissions can be reordered without"… |  |  | M1 | keep |
+
+### Unit tests: `navigation-history.js` (4 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PAL-17 | palette and find | Back and forward history names the page, the thread and the right panel tab only while the panel is open, starts at the page shown, records each page moved to once, drops the pages ahead after going back, and keeps only its last entries. | tests/navigation-history.test.mjs "the key names the page, the"…, "a first open starts the history"…, "pages moved to are pushed once"…, "the history keeps its last entries"… |  |  | M4 | keep |
+| LEDGER-PAL-18 | palette and find | The app's Back and Forward stop at the ends and count a step still on its way; a browser step lands on the entry its state names, a state not of the app's being ignored, an app entry the history does not hold becomes the history, and the browser state keeps what else it holds. | tests/navigation-history.test.mjs "the app's own Back and Forward"…, "a browser step lands on the"…, "an entry of the app's that"…, "the browser state keeps what else"… |  |  | M4 | keep |
+| LEDGER-PAL-19 | palette and find | After a reload the entry reloaded shows the page the app opened on and the entries around it stay, an entry the browser went to while the app was starting keeps its own page, and a stored history that does not hold the browser's entry, or is damaged, starts afresh. | tests/navigation-history.test.mjs "after a reload the entry reloaded"…, "an entry the browser went to"…, "a stored history that does not"… |  |  | M4 | keep |
+| LEDGER-PAL-20 | palette and find | A Back that could not show its thread names what it showed instead, and while a step opens its thread only the person's own page, panel or thread change counts as a move. | tests/navigation-history.test.mjs "a Back that could not show"…, "while a step opens its thread,"… |  |  | M4 | keep |
+
+### Unit tests: `palette-actions.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PAL-21 | palette and find | The palette offers the commands that apply, in its order with their keys and state: every command in an open thread of a Git project, fewer for a general chat, a thread still opening or a harness without delegation or tools, Open workspace folder and the desktop's own browser and settings in the desktop app, and each command runs what the app handed the palette. | tests/palette-actions.test.mjs (all 4) |  |  | M4 | keep |
+
+### Unit tests: `persistent-queue.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-161 | composer | The window's own follow-up queue keeps context source paths and leaves out the harness's queued entries; an entry left sending across a restart needs an explicit retry, while one still on its way in this window keeps its mark when its thread opens again. (moves to the server) | tests/persistent-queue.test.mjs "persistent local queue keeps context source"…, "queue entries left dispatching across a"…, "a queue entry still on its"… |  |  | M1 | keep |
+| LEDGER-COMP-162 | composer | A message another window holds for its automatic compaction keeps that hold until the window could hold it no longer, however old its end when the queue read has no time, and the holding window reloaded marks it to retry at once; a window renews its hold while it waits, and the message leaves the queue only once the renewal on its way has landed. (moves to the server) | tests/persistent-queue.test.mjs "a message another window holds for"…, "a queue read with no time"…, "a window renews its hold on"… |  |  | M1 | keep |
+
+### Unit tests: `preview-open.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-143 | right panel: browser | An address asked for before the Browser panel listens waits for the panel, once, the latest address asked for being the one it opens on, and an empty one asks for nothing. | tests/ui-preview-open.test.mjs (all 2) |  |  | M4 | keep |
+
+### Unit tests: `project-enrichment.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PROJ-52 | projects | One rule decides whether a project is remote, its environment's type or else whether it names one: a project names its environment from the server, then the environments list, never calling a remote one local, and its card's detail line follows the same rule. | tests/ui-project-enrichment.test.mjs "one rule decides whether a project"…, "a project names its environment from"…, "a project card's detail line follows"… |  |  | M1 | keep |
+| LEDGER-PROJ-53 | projects | A project card names the branch, a detached HEAD or a folder outside Git, nothing before Git answers, and leaves out a last-opened time that is missing or unreadable instead of reading Invalid Date. | tests/ui-project-enrichment.test.mjs "a last-opened time that is missing"…, "a project card names the branch,"… |  |  | M1 | keep |
+| LEDGER-PERF-59 | performance | Project details are filled in within bounds: Git is never probed for a project that names an environment without its details, the workers never exceed their number, base records draw at once with the last good details, prior fields stay when one request fails, and refresh error summaries stay short. | tests/ui-project-enrichment.test.mjs "enrichment never probes Git for a"…, "bounded project enrichment never exceeds the"…, "base project records render immediately with"…, "project enrichment preserves prior fields when"…, "project refresh error summaries stay bounded" |  |  | M1 | keep |
+
+### Unit tests: `project-restore.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PROJ-54 | projects | Undoing a project's removal puts back every field the person saved and none the server works out or the card adds, in the project's environment (the local machine when none is named); Undo is offered unless the project is still cloning or its environment cannot take it, and the question before a removal Undo cannot put back says why and what is lost. | tests/ui-project-restore.test.mjs (all 4) |  |  | M1 | keep |
+
+### Unit tests: `project-window.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PROJ-55 | projects | The Projects page mounts a bounded first page with the full match counts, searches names, paths, branches, remotes and actions, keeps the active project in the window even when it is older, and counts each group over the whole filtered list, not only the cards drawn. | tests/ui-project-window.test.mjs (all 4) |  |  | M1 | keep |
+
+### Unit tests: `provider-labels.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-NATIVE-13 | Native settings and providers | xAI and the Meta Model API are official Native providers on their Responses APIs, with Settings' labels. (server) | tests/native-xai-meta-providers.test.mjs "xAI and the Meta Model API"… |  |  | M3 | keep |
+| LEDGER-NATIVE-14 | Native settings and providers | A key for xAI or Meta is checked against the provider's model list before it is kept, xAI's language models with their reasoning efforts and only Meta's chat models listed, and in mock mode it is saved without contacting the provider, the mock models being listed. (server) | tests/native-xai-meta-providers.test.mjs "an xAI key is checked against"…, "a Meta key is checked against"…, "Settings' key save checks an xAI"…, "in mock mode a key for"… |  |  | M3 | keep |
+| LEDGER-CONV-210 | conversation | A Native turn on xAI or Meta sends a stateless Responses request and carries the turn's reasoning back, and a model that refuses the include field gets the request again without it and without replayed reasoning, later requests leaving both out. (server) | tests/native-xai-meta-providers.test.mjs "a Native turn on ${name} sends"…, "a model that refuses include gets"… |  |  | M1 | keep |
+
+### Unit tests: `provider-session-status.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-211 | conversation | A Claude or ACP compaction's lifecycle maps to the session's status as the provider reports it, by compaction id for ACP, without guessing. | tests/provider-session-status.test.mjs (all 2) |  |  | M2 | keep |
+
+### Unit tests: `reasoning-text.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-212 | conversation | A thought's text joins Codex's summary parts and raw content, or takes the relay's one content part. | tests/reasoning-text.test.mjs "a reasoning item's text joins Codex's"… |  |  | M1 | keep |
+| LEDGER-CONV-213 | conversation | A collapsed thought shows one plain line, its latest while it streams and its first once done: without the mark a heading, list item, numbered item or quote opens with, keeping a link's or image's words and leaving out code ticks and emphasis marks but not a lone *, _ or ~, skipping lines that hold only marks, none for a thought with no words, a carriage return that ends no line kept, and in time in step with its length. | tests/reasoning-text.test.mjs "a collapsed thought shows its latest"…, "a collapsed thought's line leaves out"…, "a collapsed thought's line keeps a"…, "a collapsed thought's latest line skips"…, "a collapsed thought's line reads a"…, "a collapsed thought's line takes time"… |  |  | M1 | keep |
+| LEDGER-CONV-214 | conversation | A finished thought becomes a conversation row, and one without text becomes none. | tests/reasoning-text.test.mjs "a finished thought becomes a conversation"… |  |  | M1 | keep |
+
+### Unit tests: `rpc.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-REQ-63 | requests | The Codex connection says, as it starts, that it supports MCP forms. | tests/rpc-client.test.mjs "Codex RPC initialization advertises MCP form"… |  |  | M2 | keep |
+| LEDGER-REC-17 | recovery and errors | Codex notices reach extra listeners beside the app's own, and are published to the page as a browser event. | tests/rpc-client.test.mjs "Codex RPC notifications support independent subscribers"…, "Codex RPC notifications are also published"… |  |  | M1 | drop: internal plumbing of the classic UI's Codex connection, which hands notices to extra listeners and to the page as a browser event for its own panels; the new UI wires its notices its own way |
+| LEDGER-REC-18 | recovery and errors | A request that may start the thread's harness waits as long as the relay lets that start take, longer than a minute, others a minute, and a connection that closes under a request names the harness it reaches, as a request made with no connection does. | tests/rpc-client.test.mjs "Codex RPC waits for a request"…, "Codex RPC names the harness it"…, "every relay request that may start"… |  |  | M1 | keep |
+
+### Unit tests: `runtime-status.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-144 | right panel: runtime | The runtime status never borrows the selected instance from another harness. | tests/ui-runtime-status.test.mjs "runtime status selection never borrows the"… |  |  | M4 | keep |
+
+### Unit tests: `runtime-trace-filters.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-145 | right panel: runtime | The execution trace filters by thread, turn, runtime, category and a bounded time span, and its filter options keep the values found as new categories and turns arrive. | tests/ui-runtime-trace-filters.test.mjs (all 2) |  |  | M4 | keep |
+
+### Unit tests: `settings-search.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-SET-43 | settings | Settings search finds setting groups by plain words: the Custom models card by price and cost words, the Model provider card by API key words and every provider id, each keyboard shortcut and project action shortcut, and it ignores tiny queries. | tests/settings-search.test.mjs (all 5) |  |  | M3 | keep |
+
+### Unit tests: `sidebar-layout.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-75 | sidebar and threads | The sidebar collapses on its own only in a window too narrow for it beside the conversation, and never on a width that was not measured. | tests/ui-sidebar-layout.test.mjs (all 2) |  |  | M5 | keep |
+
+### Unit tests: `sidebar-virtualization.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-60 | performance | A long sidebar group is drawn in chunks, a small one unchunked, the chunks staying bounded and stable as newer threads arrive at the top, and the active thread resolves to its chunk. | tests/ui-sidebar-virtualization.test.mjs (all 3) |  |  | M1 | keep |
+
+### Unit tests: `source-control-context.js` (5 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-146 | right panel: git | A Windows project path names one repository whatever its slashes, case or trailing separator. | tests/ui-source-control-context.test.mjs "a Windows project path names one"… |  |  | M4 | keep |
+| LEDGER-PANEL-147 | right panel: git | Git text is written by the harness's profile, or Native's model provider, and an error from the previous harness's writer clears when the harness changes. | tests/ui-source-control-context.test.mjs "the Git text writer is the"…, "a Git text error from the"… |  |  | M4 | keep |
+| LEDGER-PANEL-148 | right panel: git | Source Control scopes its errors and its Git text to their context: a thread change clears the thread's errors and a repository change every error, commit and pull request text are cancelled per kind, and a change of context cancels both. | tests/ui-source-control-context.test.mjs "a thread change clears only the"…, "commit text and pull request text"…, "Source Control scopes its errors and"… |  |  | M4 | keep |
+| LEDGER-PANEL-149 | right panel: git | Linked pull requests answered after a thread change update that thread, not the open one. | tests/ui-source-control-context.test.mjs "linked pull requests answered after a"… |  |  | M4 | keep |
+| LEDGER-PANEL-150 | right panel: goal | The Goal panel starts afresh for another thread, and a late answer never lands in it. | tests/ui-source-control-context.test.mjs "the goal panel starts afresh for"… |  |  | M4 | keep |
+
+### Unit tests: `source-control-window.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-61 | performance | Source control lists keep small collections whole, bound large ones and offer the next increment, and keep an active item outside the first page. | tests/ui-source-control-window.test.mjs (all 3) |  |  | M4 | keep |
+
+### Unit tests: `startup-runtime.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-REC-19 | recovery and errors | The first load applies its harness and model catalog unless a harness switch began meanwhile, whose replaced harness's models then stay off the composer. | tests/ui-startup-runtime.test.mjs (all 2) |  |  | M1 | keep |
+
+### Unit tests: `syntax-language.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-151 | right panel: files | The file viewer colours code files with their own language's grammar, each grammar its own syntax, and shows prose, logs and unknown types as plain text. | tests/ui-syntax-language.test.mjs (all 3) |  |  | M4 | keep |
+
+### Unit tests: `terminal-screen.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-TERM-16 | terminal | The terminal reads ConPTY's output as lines: moves to column 1 of a later row become line breaks, title and cursor sequences leave no text, a clear drops what came before, a cursor-forward becomes spaces, a lone carriage return starts a new line, a sequence or carriage return cut between two messages is finished by the next, and a line ConPTY wraps at the edge after a scroll reads as one line, without the character it writes twice. | tests/terminal-screen.test.mjs "ConPTY's moves to column 1 of"…, "a clear drops the output before"…, "a control sequence or a carriage"…, "a line ConPTY wraps at the"… |  |  | M4 | keep |
+| LEDGER-TERM-17 | terminal | The terminal keeps its last lines near a character cap, counts what it dropped and cleans up with a clear; a long run of small messages costs each only its own text, a very long line keeps its end, and a snapshot replaces the screen while the chunks change only at the end as output streams. | tests/terminal-screen.test.mjs "the screen keeps its last lines,"…, "a long run of small messages"…, "a snapshot replaces the screen, and"…, "one very long line keeps only"… |  |  | M4 | keep |
+
+### Unit tests: `text-frame-buffer.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-62 | performance | Bursts of streamed text and command output are drawn once per frame, each command's output under its own key in one batch, one command settles without flushing another, and a reset keeps stale deltas out of a completed turn. | tests/text-frame-buffer.test.mjs (all 4) |  |  | M1 | keep |
+
+### Unit tests: `textarea-size.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-163 | composer | The composer's box grows with its draft between a minimum and a maximum height, then scrolls, measured without its scrollbar. | tests/textarea-size.test.mjs (all 3) |  |  | M1 | keep |
+
+### Unit tests: `theme-utils.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-SET-44 | settings | Compact Trebell themes are normalised, and VS Code colour themes import into Trebell's palette, their JSONC comments and trailing commas outside strings dropped and the rest read as JSON. | tests/theme-utils.test.mjs "normalizes compact Trebell themes", "imports VS Code color-theme JSON into"…, "reads VS Code's JSONC theme files:"… |  |  | M3 | keep |
+| LEDGER-SET-45 | settings | A custom theme gets usable light and dark counterparts: a light theme in dark mode gets a dark canvas and readable secondary text, a foreground made for the other mode is moved until it reads, every canvas, accent and foreground keeps text readable in both modes, and text on a fill the person picked stays white unless white reads under 4.5:1 there, where it turns black. | tests/theme-utils.test.mjs "custom theme variables derive usable light"…, "a light theme shown in dark"…, "a theme's foreground made for the"…, "every canvas, accent and foreground combination"…, "text on a fill a person"… |  |  | M3 | keep |
+
+### Unit tests: `thread-catalog.js` (5 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-76 | sidebar and threads | The thread list keeps other harnesses' threads when the active one reloads, a provider change inside a harness never erases its threads, hidden or temporary rows stay out even when listed again, and a Native thread's identity stays apart from its inference provider. | tests/ui-thread-catalog.test.mjs "thread catalog preserves rows from other"…, "provider changes inside the same runtime"…, "hidden or ephemeral runtime rows stay"…, "Trebell Native thread identity stays separate"…, "catalog metadata keeps runtime identity separate"… |  |  | M1 | keep |
+| LEDGER-THREAD-77 | sidebar and threads | Threads are rebuilt from their saved details, leaving archived and deleted ones out and recovering their harness from older details, and a missing thread's error is recognised as Codex's lost rollout even for a saved row. | tests/ui-thread-catalog.test.mjs "thread catalog reconstructs durable rows from"…, "legacy metadata can recover runtime ownership"…, "missing runtime thread errors recognize Codex"… |  |  | M1 | keep |
+| LEDGER-THREAD-78 | sidebar and threads | A thread another harness owns is named by its owner, so a harness switch neither shows nor continues it, and a switch keeps a thread of the harness it lands on that was opened while it ran, closing the one it replaced. | tests/ui-thread-catalog.test.mjs "a thread another harness owns is"…, "a harness switch keeps a thread"… |  |  | M2 | keep |
+| LEDGER-THREAD-79 | sidebar and threads | The open thread's header title is the one its sidebar row shows once the first message names it, a saved thread with no name or first message is titled as its row, and only a new chat is a new task. | tests/ui-thread-catalog.test.mjs "the open thread's header title is"…, "a saved thread with no name"… |  |  | M1 | keep |
+| LEDGER-PERF-63 | performance | A listed thread whose catalog the server already holds is not posted again after a load, while a change the sidebar shows still is. | tests/ui-thread-catalog.test.mjs "a listed thread whose catalog the"… |  |  | M1 | keep |
+
+### Unit tests: `thread-history.js` (10 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-215 | conversation | Paged history becomes the conversation in time order: items keep their turn and checkpoint links, an overlapping page adds no duplicates, and a thread resumed while a turn runs names only the turn its outcome page lists as running. | tests/thread-history.test.mjs "paginated Codex turns become chronological visible"…, "paginated Codex item entries retain turn"…, "prepending an overlapping history page does"…, "active resumed threads restore only explicit"…, "an item-paged thread resumed while a"… |  |  | M1 | keep |
+| LEDGER-CONV-216 | conversation | A thread's thoughts are rows in their place, and a thought with no text is none. | tests/thread-history.test.mjs "a thread's thoughts are conversation rows"… |  |  | M1 | keep |
+| LEDGER-CONV-217 | conversation | A find hit older than the pages loaded leads the list apart from them until a later hit replaces it, an older page shrinks the gap until it reaches the detached turn and the two join in order, and the turns not loaded are counted from metadata pages. | tests/thread-history.test.mjs "a find hit older than the"…, "an older page shrinks the gap"…, "unloaded turns are counted from metadata"… |  |  | M1 | keep |
+| LEDGER-CONV-218 | conversation | A turn's session handoff is a row of its own in turn and item pages, and a live one joins its turn once. | tests/thread-history.test.mjs "a turn's session handoff item is"… |  |  | M2 | keep |
+| LEDGER-CONV-219 | conversation | A sent message's files come back with it from history, off its text, from turn and item pages, Codex's present attachment lines included. | tests/thread-history.test.mjs "a sent message's files come back"…, "a Codex message sent with the"… |  |  | M1 | keep |
+| LEDGER-CONV-220 | conversation | A Muse Code turn the quota stopped says Muse Code is out of usage until its allowance resets, at the latest reset Trebell knows of, in the person's own time when it can be read and else to wait for the reset, with Muse's own words kept; only Meta's quota refusal is a usage limit, a plain 429 stays Muse's own failure, and a usage report Trebell cannot read is skipped with a log line. (server) | tests/muse-failures.test.mjs "Meta's quota refusal is a usage"…, "a usage limit lifts at the"…, "the out-of-usage message names the reset"…, "a turn the quota stopped says"…, "a usage report Trebell cannot read"… |  |  | M2 | keep |
+| LEDGER-CONV-221 | conversation | A Muse Code turn that could not run signed out says Muse Code is signed out and to sign in with muse login, keeping Muse's own words, once through the relay even when the check after it finds no models. (server) | tests/muse-failures.test.mjs "a turn Muse could not run"…, "through the relay, a turn Muse"… |  |  | M2 | keep |
+| LEDGER-CONV-222 | conversation | Muse Code's retries are the turn's retry row and the turn goes on, a retried model request said from its status or kind of failure and one Trebell cannot read skipped with a log line, while through the relay a quota stop fails the turn with the usage limit. (server) | tests/muse-failures.test.mjs "turn/retryScheduled is the turn's retry row,"…, "turn/modelRetryScheduled, Muse's retry of a model"…, "through the relay, Muse retrying the"… |  |  | M2 | keep |
+| LEDGER-REC-20 | recovery and errors | A Muse Code delivery gap fails the running turn and leaves the session dead, said once while idle; a host that exits fails the turn once with its exit, keeping a reply Muse already wrote, and a failed turn settles its running tools failed and withdraws the approvals and questions it left open, a workflow child's too. (server) | tests/muse-failures.test.mjs "a delivery gap (view/gap) fails the"…, "a host that exits during a"…, "a failed turn settles its running"…, "through the relay, a turn whose"… |  |  | M2 | keep |
+| LEDGER-REC-21 | recovery and errors | A Muse Code host that died between turns is relaunched by the next message, resuming its conversation or carrying on in a fresh session handed the earlier messages, and a message whose host fails is refused once in Muse's words, the next one going once Muse Code works again. (server) | tests/muse-failures.test.mjs "a Muse Code host that died"…, "through the relay, a message whose"… |  |  | M2 | keep |
+
+### Unit tests: `thread-list-query.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-80 | sidebar and threads | Each listed thread gets its place in its section, a Codex section someone ordered in Codex's order and any other by recent activity, and a search hit beyond the listed page gets its section's place, so it moves as a listed thread does. | tests/thread-list-query.test.mjs "each listed thread gets its place"…, "a Codex search's thread beyond the"… |  |  | M1 | keep |
+| LEDGER-THREAD-81 | sidebar and threads | The thread list reads every bounded page the same way for every harness, drops overlapping ids, and stops on a repeated cursor or the page bound. | tests/thread-list-query.test.mjs "thread listing is provider-independent", "thread listing drains bounded pages and"…, "thread listing stops on repeated cursors"… |  |  | M1 | keep |
+| LEDGER-PAL-22 | palette and find | Native's thread search keeps compact excerpts and the matching thread's identity. | tests/thread-list-query.test.mjs "native thread search keeps compact excerpts"… |  |  | M4 | keep |
+
+### Unit tests: `thread-list-state.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-82 | sidebar and threads | A new thread goes first in the sidebar, listed once even when its start notice comes before the reply and never as a second copy; thread ids compare as strings, a missing thread leaves the list alone, and one-shot Git text threads are never listed. | tests/ui-thread-list-state.test.mjs (all 5) |  |  | M1 | keep |
+
+### Unit tests: `thread-message-search.js` (4 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PAL-23 | palette and find | The palette's message search reads only the person's messages and final agent messages from each thread's last items, kept while the thread is unchanged, and shows a compact excerpt around the match. | tests/thread-message-search.test.mjs "thread message search indexes only user"…, "thread message search returns a compact"…, "the message search reads each thread's"… |  |  | M4 | keep |
+| LEDGER-PAL-24 | palette and find | Message search matches linked pull requests by number, repository, title and URL, and finds them first. | tests/thread-message-search.test.mjs "thread search matches linked pull requests"… |  |  | M4 | keep |
+| LEDGER-THREAD-83 | sidebar and threads | The sidebar search matches a thread's title and its project's name, not the folders around the project. | tests/thread-message-search.test.mjs "the sidebar search matches a thread's"… |  |  | M1 | keep |
+| LEDGER-PAL-25 | palette and find | Message search uses the harness's own thread search where there is one, adding the threads it finds that the list does not hold, and one that could not read everything says so while giving what it found. | tests/thread-message-search.test.mjs "the message search takes the harness's"…, "a message search that could not"… |  |  | M4 | keep |
+
+### Unit tests: `thread-order.js` (5 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-84 | sidebar and threads | Move up and Move down are offered only where they can work: never for a thread alone in its section, the first thread up or the last down, a thread its harness keeps no place for (Codex outside a section, another harness's thread), or a thread not in the ordered list. | tests/ui-thread-order.test.mjs "a thread alone in its section"…, "only a thread its runtime keeps"…, "threads move within their own section:"…, "a thread that is not in"… |  |  | M1 | keep |
+| LEDGER-THREAD-85 | sidebar and threads | A move steps past the neighbour the sidebar shows and lands right next to it, showing at once with the group's threads taking the places it held; a thread goes first in a section it joins, and general chats and project threads are separate groups. | tests/ui-thread-order.test.mjs "a thread goes first in a"…, "General chats and project threads are"…, "a move steps past the neighbour"…, "a move shows at once: the"… |  |  | M1 | keep |
+| LEDGER-THREAD-86 | sidebar and threads | An undo puts each thread back before the thread after it, whatever order they were picked in, handing the harness that thread only when it held a place a person gave it, and a Codex section's first ordering writes the order shown in as few moves as it takes. | tests/ui-thread-order.test.mjs "an undo hands its runtime the"…, "a Codex section's first ordering writes"…, "an undo of several threads puts"… |  |  | M1 | keep |
+| LEDGER-THREAD-87 | sidebar and threads | Search results keep the list's order, with threads the list does not hold after them. | tests/ui-thread-order.test.mjs "search results keep the list's order,"… |  |  | M1 | keep |
+| LEDGER-THREAD-88 | sidebar and threads | A bulk action names each thread it could not change with the harness's reason, and says one reason once, by the count, when every thread was refused for it. | tests/ui-thread-order.test.mjs "a bulk action names each thread"…, "a bulk action refused for every"… |  |  | M4 | keep |
+
+### Unit tests: `thread-references.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-89 | sidebar and threads | A thread menu's copy actions take the thread's own folder and saved branch first. | tests/thread-references.test.mjs "thread menu references prefer the thread"… |  |  | M1 | keep |
+
+### Unit tests: `thread-scroll.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-223 | conversation | A thread keeps where it was read for the last 100 threads, following its end or reading earlier content, and comes back at its new end only when it was at the end. | tests/thread-scroll.test.mjs "thread scroll capture distinguishes following-end from"…, "thread scroll restore follows the new"…, "thread scroll position cache is LRU-bounded"… |  |  | M1 | keep |
+| LEDGER-CONV-224 | conversation | An older page added above keeps the first visible message in place: the anchor yields to a scroll it did not make while still correcting layout drift, a restore the end of the rows cuts short says how far the anchor still sits from its spot, and the hold gives back what lies below as the view scrolls up, never growing. | tests/thread-scroll.test.mjs "history prepend anchors preserve the first"…, "the history anchor yields to a"…, "a restore that the end of"…, "a history hold gives back what"… |  |  | M1 | keep |
+| LEDGER-CONV-225 | conversation | The welcome is found as the conversation column's last child, and a welcome counts as at its end, so what takes its place shows from its end. | tests/thread-scroll.test.mjs "the conversation's welcome is read from"…, "a welcome counts as at its"… |  |  | M1 | keep |
+
+### Unit tests: `thread-sidebar-groups.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-90 | sidebar and threads | A thread shows as running from the open window's state, the turn events seen or its listed status, and a listing that has not loaded a thread leaves the turn events seen for it. | tests/thread-sidebar-groups.test.mjs "a thread shows as running from"…, "a listing that has not loaded"… |  |  | M1 | keep |
+| LEDGER-THREAD-91 | sidebar and threads | The sidebar puts each thread in exactly one group, in display order, a thread of any other section in a group named after it and never nowhere, in the order its harness keeps within a section and its own where it has no place. | tests/thread-sidebar-groups.test.mjs "sidebar grouping classifies each thread exactly"…, "a thread in any other section"…, "a group shows its threads in"…, "sidebar grouping preserves source order inside"… |  |  | M1 | keep |
+
+### Unit tests: `thread-snooze.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-92 | sidebar and threads | Snooze takes minutes, hours and 24-hour days, a local date and time round-trips in the host's time zone, and the next wake is set only for the earliest real deadline. | tests/thread-snooze.test.mjs (all 3) |  |  | M4 | keep |
+
+### Unit tests: `thread-timeline.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-226 | conversation | Codex's timeline, the history read when nothing else serves, keeps tool order without conversation messages, pages backwards only to the latest turn's start, and adds older pages in front when a long turn crosses a page boundary. | tests/thread-timeline.test.mjs (all 3) |  |  | M2 | keep |
+
+### Unit tests: `thread-turn-notes.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-93 | sidebar and threads | The window's notes of a thread's failed send and sent Stops end with the thread: an archive or delete in any window takes both, a session that ends takes the Stops and keeps the failed send, a thread read running one turn keeps only that turn's Stop while a not-loaded status ends none, and the notes keep to a bound, the oldest going first. | tests/thread-turn-notes.test.mjs (all 4) |  |  | M1 | keep |
+
+### Unit tests: `time-format.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-94 | sidebar and threads | Thread times read the same written in seconds or milliseconds, also for sorting and dates, and history rows show a compact day and time. | tests/ui-time-format.test.mjs (all 3) |  |  | M1 | keep |
+
+### Unit tests: `tool-activity.js` (7 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-227 | conversation | Tool steps are named by what they do from each harness's documented arguments, Native's own calls included, and a Native edits-list edit by its file like a single replacement. | tests/ui-tool-activity.test.mjs "Native's own tool calls are named"…, "a Native edit sent as an"…, "each harness's documented tool arguments name"… |  |  | M1 | keep |
+| LEDGER-CONV-228 | conversation | An edit or write that failed or was declined names what it attempted, not a change that happened. | tests/ui-tool-activity.test.mjs "an edit or write that failed"… |  |  | M1 | keep |
+| LEDGER-CONV-229 | conversation | A listing or search with no query, files or folder reads "Looked through the files", and a tool whose name says nothing about its action keeps its name, missing arguments never inventing one. | tests/ui-tool-activity.test.mjs "a listing or search whose arguments"…, "tools whose name says nothing about"… |  |  | M1 | keep |
+| LEDGER-CONV-230 | conversation | Arguments sent as JSON text or a command array read the same, arguments come from the item's input when they are not an object (JSON text that is no object counting as none), and a command line is a command's items joined by spaces or its text followed by its arguments. | tests/ui-tool-activity.test.mjs "arguments sent as a JSON string"…, "arguments come from the item's input"…, "a command line is a listed"… |  |  | M1 | keep |
+| LEDGER-CONV-231 | conversation | Search steps use one wording: the text, read from its documented names with Native's first, before the file pattern, a file finder's pattern as its file pattern, and the folder by its last part, none for a first folder of only dots. | tests/ui-tool-activity.test.mjs "search rows use one wording for"…, "a search's text, file pattern and"…, "a search names its folder by"…, "a search names its text before"…, "a file finder's pattern is its"… |  |  | M1 | keep |
+| LEDGER-CONV-232 | conversation | A file read is named from each harness's documented names, Native's first, the first that holds text winning, trimmed. | tests/ui-tool-activity.test.mjs "a file is read from each"… |  |  | M1 | keep |
+| LEDGER-CONV-233 | conversation | A tool's name is read whatever its case, spaces, hyphens or underscores, a server's tool is never a local read or search, and an ACP kind names the action when the name does not, the stronger of the two winning. | tests/ui-tool-activity.test.mjs "a tool's name is read whatever"…, "an ACP kind names the action"… |  |  | M1 | keep |
+
+### Unit tests: `tool-event-status.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-234 | conversation | A completed step keeps its real outcome: failed or declined as recorded, stopped for a call its turn cut off, which is no failure, and completed otherwise; failed tools share the error rows' look, while a step that was not allowed did not fail. | tests/tool-event-status.test.mjs (all 4) |  |  | M1 | keep |
+
+### Unit tests: `turn-activity.js` (8 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-235 | conversation | A turn's card holds its steps in order, never its messages or thoughts: a step with no id is left out, one listed twice kept once where it first stood, the same id in two turns makes two rows, and turns read whole give each its steps or an empty list. | tests/ui-turn-activity.test.mjs "a turn's card holds its steps"…, "a step with no id is"…, "turns read whole give each turn"…, "the same step id in two"… |  |  | M1 | keep |
+| LEDGER-CONV-236 | conversation | A page asked for one turn keeps only that turn's entries, a turn the entries name gets its list even without steps so its completeness is kept, and steps of ended turns are not running while the active turn's keep their status. | tests/ui-turn-activity.test.mjs "a page asked for one turn"…, "a turn the entries name gets"…, "steps of ended turns are not"… |  |  | M1 | keep |
+| LEDGER-CONV-237 | conversation | Paged steps merge in order: older rows go before those held, known ones update where they stand and twice is once, a turn read back from its end keeps its order as pages bring the steps between, a replace makes the incoming rows the turn's with its completeness, and an item page's oldest turn is whole only when its message is on the page or nothing older is left, the turn a page may have cut being that oldest one while older pages remain. | tests/ui-turn-activity.test.mjs "older rows go before the rows"…, "a turn find read from its"…, "replace makes the incoming rows the"…, "an item page's oldest turn is"…, "the turn a page may have"… |  |  | M1 | keep |
+| LEDGER-CONV-238 | conversation | The card's head counts steps and failures, and says when steps are not all loaded. | tests/ui-turn-activity.test.mjs "the card head counts steps and"… |  |  | M1 | keep |
+| LEDGER-CONV-239 | conversation | A compaction's turn is one whose steps are all compactions, as Compact's turn and a harness's /compact are. | tests/ui-turn-activity.test.mjs "a compaction's turn is one whose"… |  |  | M1 | keep |
+| LEDGER-CONV-240 | conversation | The card that opens by itself is the newest turn's, and none while a sent message waits for its turn. | tests/ui-turn-activity.test.mjs "the card that opens by itself"… |  |  | M1 | keep |
+| LEDGER-CONV-241 | conversation | A harness's call that has not started reads pending, one its turn ended before it started did not run, and every harness's running step still ends done. | tests/muse-work-rows.test.mjs "a harness's call that has not"… |  |  | M2 | keep |
+| LEDGER-CONV-242 | conversation | Muse Code's work that runs on past its turn says so on each of its rows (a workflow, its agents, a command sent to the background, a command its report still runs when a message takes over), so the open window, and a window opening the thread again, keep those rows running at the turn's end until the work's own end settles them, while history settles other rows as before. (server) | tests/muse-work-rows.test.mjs "a row of work that runs"…, "Muse Code's workflow, its agents and"…, "a read of a thread whose"…, "a command Muse Code's report still"… |  |  | M2 | keep |
+
+### Unit tests: `turn-outcome.js` (14 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-243 | conversation | The outcome pill reads like the conversation's durations: only finished turns have an outcome, imported zero durations are no measurement, and the pill says done with the time when one was measured and always names a stop or failure. | tests/turn-outcome.test.mjs "turn durations read like the conversation"…, "only finished turns have an outcome,"…, "the outcome pill says done, with"… |  |  | M1 | keep |
+| LEDGER-CONV-244 | conversation | History pages add outcomes without replacing what this window measured or recorded and carry each turn's error and completed turns; a page with a later completion of a turn replaces the earlier record, error and all, a completion records its own error, a replay keeps the first, and a turn that starts again is ended no more. | tests/turn-outcome.test.mjs "history pages add outcomes without replacing"…, "history pages carry a turn's error,"…, "a page holding a later completion"…, "a completion records its own error,"… |  |  | M1 | keep |
+| LEDGER-CONV-245 | conversation | A turn's first reply carries the harness heading, naming the model this window sent it with between the harness and the mode, and its last reply carries the outcome. | tests/turn-outcome.test.mjs "a turn's first reply carries the"…, "a turn's heading names the model"… |  |  | M1 | keep |
+| LEDGER-CONV-246 | conversation | The last reply of a failed or stopped turn says the turn's error once, also when a steered message split its replies, worded as the card words it (a Codex code with no text included), unless the live card lists that failure, and a turn that recorded no error has no message. | tests/turn-outcome.test.mjs "the last reply of a turn"…, "a turn whose replies a steered"…, "a turn's error reads as the"…, "a Codex error with a code"… |  |  | M1 | keep |
+| LEDGER-CONV-247 | conversation | A turn that failed, was stopped or completed with no reply ends with a row of its own after its last row: the card's own turn's below the card and an earlier turn's above it, a failure the card lists not repeated (the card lists the ones it shows an error row for), a stop's row shown while the card is on screen, and a turn with no rows of its own ending after the turn before it. | tests/turn-outcome.test.mjs "a turn that failed, was stopped"…, "the card's own turn's outcome row"…, "the turns whose failure the card"…, "a stop has its row while"…, "a turn with no rows of its own ends"…, "a turn completed with no reply"…, "the card's own turn's no-reply row"… |  |  | M1 | keep |
+| LEDGER-CONV-248 | conversation | A turn with no rows of its own is placed only where the loaded history holds both sides of it, and the turn order takes older pages in front and new turns at the end, each turn once. | tests/turn-outcome.test.mjs "a turn with no rows of its own is"…, "the turn order takes older pages"… |  |  | M1 | keep |
+| LEDGER-CONV-249 | conversation | A turn whose steps are not all loaded never reads as finished without a reply, nor does a turn the history import made, whose imported reply keeps its pill, while a completed compaction has no row and its stop or failure still does. | tests/turn-outcome.test.mjs "a turn whose steps are not"…, "a completed compaction, a turn whose"…, "a turn the history import made"… |  |  | M1 | keep |
+| LEDGER-CONV-250 | conversation | A past turn's card reads where the live card did: after its message with a steered message above it, a goal turn's card before its first row and below the history gap when that row opens the newest pages, a turn an item page cut at the top of the newest pages, a turn with no rows where its end row would be and none where that is not known, each card before its end row, no past card for the live card's turn, and a session handoff row before the turn's steps. | tests/turn-outcome.test.mjs "a past card reads where the"…, "a goal turn with no message"…, "the turn an item page cut,"…, "a turn with no rows of its own has"…, "at one row the turns keep"…, "the live card's turn has no"…, "a turn's session handoff row comes"… |  |  | M1 | keep |
+| LEDGER-CONV-251 | conversation | A Native turn on Anthropic that the provider stops: a stopped stream with a partial tool call runs no tool and a second stop in a row ends the turn with the refusal status, a stopped response followed by a normal answer completes the turn without sending the stopped text back, an empty stopped response is no empty answer, and stops not in a row each get their note. (server) | tests/native-anthropic-refusal.test.mjs "a stopped stream with a partial"…, "a stopped response followed by a"…, "a stopped response with nothing in"…, "stops that are not in a"… |  |  | M1 | keep |
+| LEDGER-CONV-252 | conversation | An Anthropic session gives its loop the lane's refusal handling and never keeps a stopped compaction brief, and without the lane setting the loop reads a stopped response as before. (server) | tests/native-anthropic-refusal.test.mjs "an Anthropic session gives its loop"…, "without the lane setting, the loop"… |  |  | M1 | keep |
+| LEDGER-CONV-253 | conversation | The window shows a turn the provider stopped twice in plain words, on Anthropic only. | tests/native-anthropic-refusal.test.mjs "the window shows a turn the"… |  |  | M1 | keep |
+| LEDGER-CONV-254 | conversation | A Native turn opened again reads as it did live: its time kept to the millisecond with the pill as it was (whole seconds for a turn stored in seconds, a measured time keeping its tenth), its model and mode named, and the thread's context reading kept. (server) | tests/native-reopen-facts.test.mjs (all 3) |  |  | M1 | keep |
+| LEDGER-CONV-255 | conversation | A Cursor turn whose last message is only a lost-connection dump fails with the dump as its error, after commentary and a tool call too, the commentary kept as its reply, or with no reply when nothing was written, while a message that quotes the dump in prose, or a dump Cursor went on from, ends the turn normally. (server) | tests/cursor-transport-after-commentary.test.mjs "a Cursor turn whose last message"…, "a Cursor message that quotes the"…, "the turn that ends in Cursor's"…, "a Cursor turn that loses its"… |  |  | M2 | keep |
+| LEDGER-CONV-256 | conversation | A Grok turn that fails after commentary and a tool call keeps what Grok wrote as its reply, and the thread opened again says why it failed. (server) | tests/cursor-transport-after-commentary.test.mjs "a Grok turn that fails after"… |  |  | M2 | keep |
+
+### Unit tests: `turn-support.js` (12 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-164 | composer | A file gone from a multi-model or background send is handed to the composer to take off, with no card, keeping the draft or the task, a remote environment's copy that is gone is refused by its name with the environment's name, and a refusal that is no gone file still says why on a card. (moves to the server) | tests/attachment-gone-followups.test.mjs "a multi-model send whose attached file"…, "a background send whose attached file"…, "a refusal that is no file"…, "a remote environment's copy that is"… |  |  | M4 | keep |
+| LEDGER-COMP-165 | composer | Send now of a queued follow-up whose attached file is gone takes the file off that follow-up and sends nothing. (moves to the server) | tests/attachment-gone-followups.test.mjs "Send now of a queued follow-up"… |  |  | M1 | keep |
+| LEDGER-CONV-257 | conversation | A new Codex goal's first turn asks for the work toward it, and the Goal panel keeps the objective as written. (moves to the server) | tests/codex-goal-commands.test.mjs "a new Codex goal's first turn"… |  |  | M4 | keep |
+| LEDGER-COMP-166 | composer | /goal with an objective longer than Codex takes is refused before anything is stopped, made or sent, and says both numbers. (moves to the server) | tests/codex-goal-commands.test.mjs "/goal with an objective longer than"… |  |  | M4 | keep |
+| LEDGER-COMP-167 | composer | /goal stops only what it must: an objective or a resume sent while a turn runs stops that turn and starts once it has ended, clear and pause stop a running turn only when the goal drives it, a goal whose running turn could not be stopped keeps the draft and says why, and a stopped turn whose end does not come within 10 s leaves the goal's start to Codex. (moves to the server) | tests/codex-goal-commands.test.mjs "/goal with an objective sent while"…, "/goal resume sent while a turn"…, "/goal clear and /goal pause stop"…, "a goal whose running turn could"…, "a stopped turn whose end does"… |  |  | M4 | keep |
+| LEDGER-COMP-168 | composer | /goal alone notes the thread's goal in one line with its status in words, opens the Goal panel and stops nothing. (moves to the server) | tests/codex-goal-commands.test.mjs "/goal alone notes the thread's goal"… |  |  | M4 | keep |
+| LEDGER-COMP-169 | composer | /goal waits for a compaction: a new goal or a resume sent while Codex compacts the thread starts once the compaction ends, clear and pause leave the compaction this window asked for running, and a turn that compacts as it works is stopped at once, an ordinary one for a new goal or a resume and a goal's own for each goal command. (moves to the server) | tests/codex-goal-compaction.test.mjs (all 3) |  |  | M4 | keep |
+| LEDGER-COMP-170 | composer | A project recipe runs on the model picked in the composer, or on its own model without asking, and one that names no model, sent before a model is picked from a catalog with no default, asks for one and keeps the command. (moves to the server) | tests/recipe-model-choice.test.mjs (all 2) |  |  | M4 | keep |
+| LEDGER-COMP-171 | composer | A multi-model run's worktree is named after the whole model id. (moves to the server) | tests/turn-rows.test.mjs "a fan-out worktree is named after"… |  |  | M4 | keep |
+| LEDGER-USAGE-26 | usage | A Claude Code turn is filed under the model that ran it, counted from its process's running totals. (server) | tests/turn-rows.test.mjs "a Claude Code turn is filed"… |  |  | M2 | keep |
+| LEDGER-CONV-258 | conversation | The rate-limit row and the context row say what happened in Trebell's words. (server) | tests/turn-rows.test.mjs "the rate-limit row and the context"… |  |  | M1 | keep |
+| LEDGER-PROJ-56 | projects | A worktree made for a send keeps the access level, model and workspace mode picked for that send when its project opens. (moves to the server) | tests/worktree-send-picks.test.mjs "a worktree made for a send"… |  |  | M4 | keep |
+
+### Unit tests: `turn-verification.js` (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-259 | conversation | Verification after a turn retries only the race with the checkpoint link and returns the saved plan, and stays quiet when no verification record is needed. (moves to the server) | tests/ui-turn-verification.test.mjs "turn verification retries only the checkpoint-link"…, "turn verification stays quiet when no"… |  |  | M4 | keep |
+| LEDGER-CONV-260 | conversation | A turn's verification reads in plain words: the assessment's outcome once its checks ran, not a waiting plan, each step by what it checks and never its id, a check turn whose check was not allowed naming no next check but that checking stopped, a check no check turn takes left to the person, and a check turn's reading settling the waiting plan rows of the turns before it. | tests/ui-turn-verification.test.mjs "a turn whose checks already ran"…, "a step reads in plain words"…, "a check turn whose check was"…, "a plan row names a check"…, "a check turn's reading settles the"… |  |  | M4 | keep |
+
+### Unit tests: `usage-account.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-USAGE-27 | usage | Usage reads Codex's rate limits from its named multi-bucket snapshots and formats protocol values without inventing missing data, and a Native custom model's cost estimate stays with the inference provider recorded for it. | tests/usage-account.test.mjs (all 3) |  |  | M3 | keep |
+
+### Unit tests: `usage-pricing.js` (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-USAGE-28 | usage | Usage costs read each harness's record shape as one meaning of input, charge each cached token once at the cache price, cost a cache read or write with no price of its own as input, give no estimate when the prices name neither input nor output, and apply a price saved for Native's Meta model to Native's Meta turns only. | tests/usage-pricing.test.mjs "the live check's Native and Muse"…, "each harness's own record shape reads"…, "a cache read or write without"…, "a price saved for Native's Meta"… |  |  | M3 | keep |
+| LEDGER-SET-46 | settings | A price for a listed model adds no second copy of it to the model list and leaves its listing as it was. | tests/usage-pricing.test.mjs "a price for a listed model"… |  |  | M3 | keep |
+| LEDGER-USAGE-29 | usage | Muse Code on an API key has no subscription windows, as Claude Code on one has none, whatever a signed-in turn reported before. | tests/usage-pricing.test.mjs "Muse Code on an API key"… |  |  | M3 | keep |
+
+### Unit tests: `verification-evidence-view.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-152 | right panel: goal | The Goal panel's verification evidence shows reviewable facts without raw evidence that may hold secrets, and handles missing records with stable failure summaries. | tests/verification-evidence-view.test.mjs (all 2) |  |  | M4 | keep |
+
+### Unit tests: `verification-repair.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-261 | conversation | Verification repair uses the harness's own repair method where there is one, else a normal turn in the same thread, and never overlaps a running turn. (moves to the server) | tests/ui-verification-repair.test.mjs (all 3) |  |  | M4 | keep |
+
+### Unit tests: `visibility-poll.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-64 | performance | Polling pauses while the window is hidden, resumes when it shows, and never overlaps a task still running. | tests/ui-visibility-poll.test.mjs (all 2) |  |  | M4 | keep |
+
+### Unit tests: `visualization-utils.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-262 | conversation | A reply's inline visualization is found from Codex's current directive and its older content references, and a file with an unsafe extension is ignored. | tests/visualization-utils.test.mjs (all 2) |  |  | M2 | keep |
+
+### Unit tests: `web-link.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-CONV-263 | conversation | A link from the server opens only when it is a web or mail link, in a new tab that cannot reach back to the app, and the window opens such links only that way. | tests/web-link.test.mjs (all 2) |  |  | M1 | keep |
+
+### Unit tests: `windows-sandbox.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-HARN-75 | harness setup | Codex's Windows sandbox setup shows its states as Codex reports them, a managed implementation limits the setup buttons, and world-writable warnings stay concrete without overstating protection. | tests/windows-sandbox.test.mjs (all 3) |  |  | M3 | keep |
+
+### Unit tests: `workspace-label.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-95 | sidebar and threads | A workspace shows its folder's own name, a filesystem root its path rather than missing details, a branch names the workspace first, and no folder at all reads as missing details. | tests/ui-workspace-label.test.mjs (all 3) |  |  | M1 | keep |
+
+### Unit tests: `workspace-view-window.js` (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PERF-65 | performance | The Files tree and change lists mount bounded windows that expand without losing the full count, and a large diff's text is shown progressively without discarding its source. | tests/ui-workspace-view-window.test.mjs (all 3) |  |  | M4 | keep |
+
+
+## Part 2: behaviours no test pins, by area (55 rows)
+
+Behaviours a person can see or use that no test of either suite pins, found by walking the feature tables of the UI map and the code: each row's sources say where the behaviour comes from.
+
+### No test: sidebar and threads (11 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-THREAD-96 | sidebar and threads | A thread row shows a running mark while its turn runs, a dot for its section (pinned, snoozed or settled), a chip naming the owning harness on another harness's thread and one for a pull request linked or detected from its saved branch, and under its title when a snoozed thread wakes, "No project" for a general chat, or its model and last activity, with the full date on hover. | no test: ui/src/components/ThreadSidebar.jsx:118-121 |  |  | M1 | keep |
+| LEDGER-THREAD-97 | sidebar and threads | The thread menu's actions follow the thread's section: Pin or Unpin, Snooze… or Wake thread, Settle or Un-settle, and Fork thread only where the harness can fork. | no test: ui/src/components/ThreadSidebar.jsx:130-133 |  |  | M1 | keep |
+| LEDGER-THREAD-98 | sidebar and threads | A thread of another harness offers Open in its harness in place of the actions that change it (no Pin, Snooze, Settle, Fork, Move, Archive or Delete), keeps its copy actions, and cannot be picked for a bulk action, saying to open it first. | no test: ui/src/components/ThreadSidebar.jsx:116, ui/src/components/ThreadSidebar.jsx:129, ui/src/components/ThreadSidebar.jsx:140 |  |  | M2 | keep |
+| LEDGER-THREAD-99 | sidebar and threads | The thread menu offers Copy ID always, Copy branch when the thread has a branch, and Copy path when it has a folder and is not a general chat. | no test: ui/src/components/ThreadSidebar.jsx:137-139 |  |  | M1 | keep |
+| LEDGER-THREAD-100 | sidebar and threads | The sidebar's bulk mode starts with the first thread of the running harness picked, counts what is picked, and offers Pin, Snooze, Settle and Archive for all of them. | no test: ui/src/components/ThreadSidebar.jsx:293-306 |  |  | M4 | keep |
+| LEDGER-THREAD-101 | sidebar and threads | The thread list says what it knows: No matching threads for a search, No threads yet with a hint to start a task once the list has loaded, otherwise that it is loading or could not load the threads and which harness has not connected; a list that fails to load or refresh says so with the reason and a Retry that reads Retrying… while it runs, keeping the rows it had. | no test: ui/src/components/ThreadSidebar.jsx:267, ui/src/components/ThreadSidebar.jsx:270-271, ui/src/components/ThreadSidebar.jsx:314 |  |  | M1 | keep |
+| LEDGER-THREAD-102 | sidebar and threads | The sidebar's head: the brand goes back to the threads, Collapse sidebar names its shortcut, Search or jump to opens the palette and shows its key, and the Threads heading counts the threads listed. | no test: ui/src/components/ThreadSidebar.jsx:275-283, ui/src/components/ThreadSidebar.jsx:286 |  |  | M1 | keep |
+| LEDGER-THREAD-103 | sidebar and threads | The sidebar's footer leads to New task, Projects and Settings, then Browser, Agents (where the harness delegates), History, Usage, Tools (Codex only) and Environments, each marked while its page or tab shows and naming its shortcut. | no test: ui/src/components/ThreadSidebar.jsx:317-331 |  |  | M1 | keep |
+| LEDGER-THREAD-104 | sidebar and threads | The footer's harness button shows the running harness with a dot for its connection, and Native's provider under it, says the connection and Configure in its title, and opens Native's model provider settings, or Settings for another harness. | no test: ui/src/components/ThreadSidebar.jsx:333 |  |  | M1 | keep |
+| LEDGER-THREAD-105 | sidebar and threads | The undo toast counts down the seconds left to undo the thread action. | no test: ui/src/App.jsx:752-756, ui/src/App.jsx:5650 |  |  | M1 | keep |
+| LEDGER-THREAD-106 | sidebar and threads | The header's project crumb opens Projects, titled "No project · choose a project" on a general chat, and its branch button opens Source control, naming the branch, or detached. | no test: ui/src/App.jsx:5538, ui/src/App.jsx:5551 |  |  | M1 | keep |
+
+### No test: composer (8 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-COMP-172 | composer | Up arrow in a composer with no attachments or context brings back the thread's earlier messages one at a time, newest first, starting from an empty draft, and Down goes forward again to the empty draft, each only from the draft's first or last line. | no test: ui/src/App.jsx:1042-1050, ui/src/App.jsx:3065 |  |  | M1 | keep |
+| LEDGER-COMP-173 | composer | The composer's model after a reload is the open thread's own, else the last model the composer had for that harness, else the project's default, else the catalog's, whichever of them is listed. | no test: ui/src/App.jsx:2440-2449 |  |  | M1 | keep |
+| LEDGER-COMP-174 | composer | Send's title says why it is off: a draft over the limit, a harness switch under way, a connection that is not ready, a model blocker, a send on its way, or attachments still uploading. | no test: ui/src/App.jsx:1263 |  |  | M1 | keep |
+| LEDGER-COMP-175 | composer | In the desktop app, Capture desktop screenshot attaches the screen to the draft as a Desktop snapshot chip with its size, and says when no screenshot can be taken. | no test: ui/src/App.jsx:1250, ui/src/App.jsx:4919-4925 |  |  | M4 | keep |
+| LEDGER-COMP-176 | composer | /model opens Native's model provider settings, and on a harness that lists no model opens its settings, where a model is added by its id. | no test: ui/src/turn-support.js:303-306 |  |  | M1 | keep |
+| LEDGER-COMP-177 | composer | /ps opens the Runtime tab's background processes and /stop stops them, saying it stopped them or why it could not, and both say so where the harness has no background process controls. | no test: ui/src/turn-support.js:292-302 |  |  | M4 | keep |
+| LEDGER-COMP-178 | composer | /terminal opens the terminal, /diff the Diff tab, /git Source control, /preview the Browser, /agents the Agents tab (or says the harness has no delegated agents), /palette the command palette, and /new and /clear a new task. | no test: ui/src/turn-support.js:307-311, ui/src/turn-support.js:335-337 |  |  | M4 | keep |
+| LEDGER-COMP-179 | composer | /feedback uploads the open Codex thread and its logs as feedback, the words after it being the reason, says it was uploaded or why not, and needs an existing Codex thread. | no test: ui/src/turn-support.js:314-321 |  |  | M2 | keep |
+
+### No test: requests (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-REQ-64 | requests | An approval card is titled by what it asks (additional access, file changes, a network host's access, or the harness's own title), shows the command when its summary does not already and the files it changes, and offers the harness's own choices when it sent some, else Deny, Allow commands this session or Allow edits this session (Allow session for anything else) and Allow once. | no test: ui/src/App.jsx:733-747 |  |  | M1 | keep |
+
+### No test: projects (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PROJ-57 | projects | A project card offers the package scripts its project has that are not yet actions, by name or command, to import as project actions, the first imported becoming the preferred one. | no test: ui/src/components/ProjectsPage.jsx:567-584, ui/src/components/ProjectsPage.jsx:664 |  |  | M4 | keep |
+| LEDGER-PROJ-58 | projects | Test on an enabled environment probes it and says Connected or Probe failed with the details. | no test: ui/src/components/EnvironmentsPage.jsx:129-131, ui/src/components/EnvironmentsPage.jsx:142 |  |  | M4 | keep |
+| LEDGER-PROJ-59 | projects | The Environments page lists the host's capabilities: this machine ready, WSL with its distributions or why it is missing, and SSH with its client's version, saying while it checks or that host discovery failed. | no test: ui/src/components/EnvironmentsPage.jsx:156-166 |  |  | M4 | keep |
+
+### No test: settings (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-SET-47 | settings | Settings turns desktop notifications on or off ("Notify when turns finish or need attention", on until turned off) and allows their sound, off until turned on. | no test: ui/src/components/SettingsPage.jsx:1378, ui/src/App.jsx:1869-1872 |  |  | M3 | keep |
+| LEDGER-SET-48 | settings | Settings' Pull request lifecycle turns on auto-settle, which moves an idle thread to Settled once every pull request linked to it is merged or closed, and never an open, unsynced, running or archived thread. | no test: ui/src/components/SettingsPage.jsx:1379 |  |  | M4 | keep |
+| LEDGER-SET-49 | settings | Settings' Restart recovery, off until turned on, continues supported active threads after a restart. | no test: ui/src/components/SettingsPage.jsx:1380 |  |  | M4 | keep |
+
+### No test: usage (2 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-USAGE-30 | usage | Codex's limits card shows each limit's primary and secondary windows with what is left, its credits (unlimited, a balance, available or none) and its spend control, marks a limit that was reached, and warns when ordinary included usage is blocked. | no test: ui/src/components/UsagePage.jsx:257-263 |  |  | M3 | keep |
+| LEDGER-USAGE-31 | usage | Codex's usage card sums up the lifetime tokens, the peak day, the current streak and the longest turn, estimates the open thread's tokens, and shows the workspace's messages. | no test: ui/src/components/UsagePage.jsx:267-274 |  |  | M3 | keep |
+
+### No test: welcome (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-WELCOME-11 | welcome | Onboarding sets up in four steps: the workspace folder (or a project chosen or cloned after setup), whether the inference provider is ready, the default permissions the composer can change per task, and the conversation history to import; finishing with the provider not ready opens Settings to connect it. | no test: ui/src/components/OnboardingModal.jsx:99-108 |  |  | M3 | keep |
+
+### No test: right panel (17 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-153 | right panel: git | The Git panel shows the branch's own pull request with Review, and Link this PR on a thread that has not linked it, or Linked when it has. | no test: ui/src/components/SourceControlPanel.jsx:523 |  |  | M4 | keep |
+| LEDGER-PANEL-154 | right panel: git | Pull requests on this thread lists the thread's linked pull requests with their count, grouped by stack where they form one, with Sync and Unlink, or says none is linked yet. | no test: ui/src/components/SourceControlPanel.jsx:535 |  |  | M4 | keep |
+| LEDGER-PANEL-155 | right panel: git | A pull request's Files say how many are viewed and where the marks are kept, and its Checks say when it has none. | no test: ui/src/components/SourceControlPanel.jsx:545, ui/src/components/SourceControlPanel.jsx:548 |  |  | M4 | keep |
+| LEDGER-PANEL-156 | right panel: git | Push sets the upstream when the branch has none, and a Git action that takes time says what it is doing with Cancel, which reads Cancelling… once pressed. | no test: ui/src/components/SourceControlPanel.jsx:519, ui/src/components/SourceControlPanel.jsx:521 |  |  | M4 | keep |
+| LEDGER-PANEL-157 | right panel: browser | The Browser panel sizes the agent browser from the Desktop, Laptop, Tablet and Mobile presets or a custom size, and Rotate viewport swaps its width and height. | no test: ui/src/components/PreviewPage.jsx:9-14, ui/src/components/PreviewPage.jsx:327 |  |  | M4 | keep |
+| LEDGER-PANEL-158 | right panel: browser | The Browser panel keeps each project's recent pages, without their sign-in details, and offers the last twelve under Recent pages. | no test: ui/src/components/PreviewPage.jsx:15, ui/src/components/PreviewPage.jsx:20, ui/src/components/PreviewPage.jsx:329 |  |  | M4 | keep |
+| LEDGER-PANEL-159 | right panel: browser | The Browser panel detects local dev servers when it opens and on Detect, and a server's button opens its page in the preview. | no test: ui/src/components/PreviewPage.jsx:107-117, ui/src/components/PreviewPage.jsx:331-333 |  |  | M4 | keep |
+| LEDGER-PANEL-160 | right panel: browser | The preview opens only a web address with a host, else it says "Enter a valid web address, such as http://localhost:3000.", and with nothing open it says how to open one. | no test: ui/src/components/PreviewPage.jsx:16-19, ui/src/components/PreviewPage.jsx:338 |  |  | M4 | keep |
+| LEDGER-PANEL-161 | right panel: browser | While the Browser preview is open the zoom keys zoom it, between half and twice its size, instead of the window. | no test: ui/src/components/PreviewPage.jsx:144-150, desktop/main.mjs:104-110 |  |  | M4 | keep |
+| LEDGER-PANEL-162 | right panel: context | The Context tab's repository explorer searches symbols, files or source text, each with its own example and its own answer when nothing matches. | no test: ui/src/components/ContextInspector.jsx:41-45, ui/src/components/ContextInspector.jsx:58-64 |  |  | M4 | keep |
+| LEDGER-PANEL-163 | right panel: context | A file opened in the repository explorer shows its related tests and files, and loads its diagnostics and proposed fixes. | no test: ui/src/components/ContextInspector.jsx:65-89, ui/src/components/ContextInspector.jsx:156-168 |  |  | M4 | keep |
+| LEDGER-PANEL-164 | right panel: context | The repository explorer shows the architecture map, the project's commands and the verification plan. | no test: ui/src/components/ContextInspector.jsx:90-99, ui/src/components/ContextInspector.jsx:118-141 |  |  | M4 | keep |
+| LEDGER-PANEL-165 | right panel: context | The Context tab shows the latest send's selected context, with what was indexed, reused and reparsed, its relations, workspace and budget, and the exact context injected: the repository's instructions apart from its evidence, or an older packet as it was. | no test: ui/src/components/ContextInspector.jsx:203-215, ui/src/components/ContextInspector.jsx:228-232 |  |  | M4 | keep |
+| LEDGER-PANEL-166 | right panel: runtime | The Runtime tab sums up the harness: its connection, how many of the current activity's steps are complete (or No activity yet), the pending approval, the harness and whether it is ready, CPU, memory, disk and the context. | no test: ui/src/components/RuntimeSurface.jsx:22-37 |  |  | M4 | keep |
+| LEDGER-PANEL-167 | right panel: runtime | The Runtime tab's capability matrix marks which controls the harness has: queue, fork, rewind, compaction, MCP injection, language intelligence, sandbox, detached tasks, multi-model runs, background processes, delegation, harness tools, steering and runtime profiles. | no test: ui/src/components/RuntimeSurface.jsx:38-58 |  |  | M4 | keep |
+| LEDGER-PANEL-168 | right panel: agents | The Agents tab counts helper tasks working, idle and sleeping, starts one from the open thread with one clear task, its permissions and its isolation (its own worktree unless the thread's folder is chosen), picks the thread's mode where the harness offers modes, and groups the helper tasks by the open agent, the current thread and the others, or says there are none yet. | no test: ui/src/components/AgentsPage.jsx:164-190 |  |  | M4 | keep |
+| LEDGER-PANEL-169 | right panel: goal | The header's goal button opens the Goal panel, titled with the goal's objective or Set thread goal. | no test: ui/src/App.jsx:5558 |  |  | M4 | keep |
+
+### No test: terminal (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-TERM-18 | terminal | A terminal's recent output, its last 8,000 characters, can be attached to the composer, and a failed attach says why. | no test: ui/src/components/TerminalPanel.jsx:280-287, ui/src/components/TerminalPanel.jsx:354 |  |  | M4 | keep |
+
+### No test: palette and find (1 row)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PAL-26 | palette and find | Copy conversation copies the thread's messages as text, each marked You or Trebell Code, and says when it could not copy. | no test: ui/src/palette-actions.js:37, ui/src/turn-support.js:761-765 |  |  | M4 | keep |
+
+### No test: keyboard and desktop (3 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-KEY-11 | keyboard | Ctrl+Alt+A cycles the theme and Ctrl+Alt+Shift+A the appearance mode. | no test: ui/src/keybindings.js:45-46 |  |  | M4 | keep |
+| LEDGER-DESK-9 | desktop | The desktop app notifies when a turn finishes or fails, a background task finishes, a delegated task starts, an approval or an app approval is needed, the agent asks a question, Codex's auto review denies or warns, a goal completes or stops, and a Windows sandbox setup ends. | no test: ui/src/App.jsx:3241-3260, ui/src/App.jsx:3312, ui/src/App.jsx:3441-3443, ui/src/App.jsx:3540-3556, ui/src/App.jsx:3593, ui/src/App.jsx:3608 |  |  | M4 | keep |
+| LEDGER-DESK-10 | desktop | The desktop window's bar is room to drag the frameless window by. | no test: ui/src/App.jsx:5528, ui/src/styles.css:33 |  |  | M4 | keep |
+
+### No test: the agent's tool calls the window answers (4 rows)
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-PANEL-170 | right panel: browser | The window answers the agent's browser tools in the desktop app (open, back, forward, reload, snapshot, runtime, click, type, set viewport and screenshot), and elsewhere says the agent browser is only in the desktop app. (moves to the server) | no test: ui/src/turn-support.js:48-65 |  |  | M4 | keep |
+| LEDGER-DESK-11 | desktop | The window answers the agent's computer tools only in the Windows desktop app, and moves the mouse, clicks, scrolls or types only in Full access, saying so otherwise; a screenshot needs no Full access. (moves to the server) | no test: ui/src/turn-support.js:66-83 |  |  | M4 | keep |
+| LEDGER-PANEL-171 | right panel: git | The agent links a pull request to the open thread through Trebell's source-control tool, which needs a thread to be open. (moves to the server) | no test: ui/src/turn-support.js:84-89 |  |  | M4 | keep |
+| LEDGER-PANEL-172 | right panel: agents | The window answers the agent's delegate tool only where the harness can delegate and take dynamic tools. (moves to the server) | no test: ui/src/turn-support.js:97-107 |  |  | M4 | keep |
