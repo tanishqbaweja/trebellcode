@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,9 +13,9 @@ import { createGuiServer } from "../src/gui-server.mjs";
 
 // The GUI server listens on 127.0.0.1, yet a page on any site that is open in the person's browser while Trebell Code runs can reach
 // it. A browser lets a page open a WebSocket to any address, and send a form or a fetch whose body is text/plain anywhere without
-// asking first (the page only cannot read the answer), and a page on a site whose name is made to resolve to 127.0.0.1 (DNS
-// rebinding) is let read the answers as well. The browser names the page's site in Origin and the name the page asked for in Host,
-// and the page can change neither. These tests send what such pages send, and what Trebell's own clients send.
+// asking first (the page only cannot read the answer), and a page on a site whose name was made to resolve to 127.0.0.1 (DNS
+// rebinding) can read the answers as well. The browser names the page's site in Origin and the name the page asked for in Host, and
+// the page can change neither. These tests send what such pages send, and what Trebell's own clients send.
 const SITE="http://evil.example";
 const TEXT_PLAIN={origin:SITE,"content-type":"text/plain;charset=UTF-8","sec-fetch-site":"cross-site"};
 // The page of Trebell's own UI dev server (ui/vite.config.mjs: 127.0.0.1, port 5173), which posts to this server through the dev
@@ -39,7 +39,7 @@ function send(port,{method="GET",path="/",headers={},body=null}={}){
     const data=body==null?null:Buffer.from(body);
     const req=request({host:"127.0.0.1",port,method,path,agent:false,headers:{...headers,...(data?{"content-length":String(data.length)}:{})}},res=>{
       let text="";res.setEncoding("utf8");res.on("data",chunk=>{text+=chunk});
-      res.once("end",()=>resolve({status:res.statusCode,type:String(res.headers["content-type"]||""),text}));
+      res.once("end",()=>resolve({status:res.statusCode,type:String(res.headers["content-type"]||""),headers:res.headers,text}));
     });
     req.once("error",reject);req.end(data||undefined);
   });
@@ -129,6 +129,18 @@ test("a page on another site cannot use the agent or terminal socket or a route 
     // The page and the name it asked for are the same site here, so only Host tells this page from Trebell's own.
     const outcome=await trySocket(socketBase+"/api/agent/ws",{origin:"http://"+rebound,headers:{Host:rebound}},initialize);
     assert.deepEqual({status:outcome.status,answered:outcome.answered},{status:403,answered:false},"the socket opened and answered initialize");
+  });
+
+  await t.test("a page on another site cannot have an HTML file on the disk run with Trebell's origin by opening it as a visualization",async()=>{
+    // A page can open any address as a page (a navigation sends no Origin), and an HTML file it got onto the disk, such as a
+    // download, opens as a visualization. Run with Trebell's origin, its scripts could use the app's own requests, which the guard
+    // lets through; sandboxed to scripts alone, as the app's frame for a visualization is, they run with no origin.
+    await mkdir(join(home,"Downloads"),{recursive:true});
+    await writeFile(join(home,"Downloads","page.html"),"<!doctype html><script>document.title='ran'</script>");
+    const opened=await send(port,{path:"/api/visualization?"+new URLSearchParams({root:home,path:"Downloads/page.html"}),headers:{"sec-fetch-site":"cross-site","sec-fetch-mode":"navigate","sec-fetch-dest":"document"}});
+    assert.equal(opened.status,200,opened.text);
+    const policy=String(opened.headers["content-security-policy"]||""),sandbox=policy.split(";").map(item=>item.trim()).find(item=>/^sandbox\b/.test(item));
+    assert.deepEqual(sandbox?.split(/\s+/),["sandbox","allow-scripts"],"the page's policy: "+policy);
   });
 
   await t.test("Trebell's own clients still open both sockets and post: its processes, which send no Origin, and its pages on 127.0.0.1 and localhost",async()=>{
