@@ -26,3 +26,12 @@ Text between the tables ends the first one.
 | LEDGER-FIX-10 | fixture | Tests on other names for Playwright's test. | bindings.spec.js "declared on the imported test", "declared on an extended test", "declared through the namespace" |  |  | M2 | keep |
 | LEDGER-FIX-11 | fixture | Titles with quotes, a pipe, a backtick, ellipses and markdown marks. | titles.spec.js "the \"Files \| Changes\" switch agrees with the tabs", "Ctrl+\` opens the terminal", "says Sending… until"…, "ends with an ellipsis…", "a \*starred\* and \_underscored\_ word" |  |  | M5 | keep |
 | LEDGER-FIX-12 | fixture | A test may pin two behaviours, and three dots mark a title's start as well. | titles.spec.js "Ctrl+\` opens"... |  |  | M5 | drop: the fixture shows a second citation |
+
+## Imports, named bodies, helpers and scopes
+
+| id | area | behaviour | classic sources | spec item | new test | milestone | status |
+|---|---|---|---|---|---|---|---|
+| LEDGER-FIX-13 | fixture | Tests on Playwright's test from its default export, playwright/test and local fixture modules. | imports.spec.js (all 6) |  |  | M2 | keep |
+| LEDGER-FIX-14 | fixture | Skip, fixme and fail with a named body, and a condition beside them. | named-bodies.spec.js (all 6); fail-only.spec.js "an only test expected to fail"… |  |  | M2 | keep |
+| LEDGER-FIX-15 | fixture | Helpers' tests under the describe path of their calls, or of none. | helper-paths.spec.js "group A › the ${name} case", "group B › group for ${name} › inner ${name}", "declared from two groups", "passed ${name}", "declared in an object's method" |  |  | M2 | keep |
+| LEDGER-FIX-16 | fixture | Loop lists found through the scopes around the loop. | scopes.spec.js "one mode only › draws in ${mode}", "fits in ${mode}", "follows the passed ${mode}" |  |  | M2 | keep |

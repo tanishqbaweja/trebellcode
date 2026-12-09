@@ -7,15 +7,23 @@
 //   node scripts/ui-ledger.mjs --json     everything above as JSON
 //   node scripts/ui-ledger.mjs --check    tests no ledger row cites and citations that name no test; exit code 1 if any
 //   --dir <folder> and --ledger <file> read another suite or ledger (the unit test uses them on fixtures).
+// A spec file whose tests the script cannot all see is named by every report, and --check fails on it, so that the check
+// never passes on a suite it has not read in full: a file whose test comes from a module the script cannot follow to
+// Playwright's test, a file with a test.skip, test.fixme or test.fail call it cannot read as a test or as a condition,
+// and a file in which it finds no test.
 // Exit code 2 means the arguments, a spec file or the ledger could not be read.
-import { readFileSync, readdirSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
 
 const root=fileURLToPath(new URL("..",import.meta.url));
 // Playwright's default testMatch, which ui/playwright.config.mjs keeps: a file under testDir named *.spec.* or *.test.*.
 export const SPEC_FILE=/\.(spec|test)\.[cm]?[jt]sx?$/;
+// Playwright's test module under both names a spec can import it by: @playwright/test, and playwright/test, which is the
+// module @playwright/test passes on from the playwright package.
+const PLAYWRIGHT_MODULES=new Set(["@playwright/test","playwright/test"]);
+const notExported="the module does not export it as Playwright's test or a test made from it with test.extend() or mergeTests()";
 // A callback given to one of these array methods runs for the list's items, so a test declared in it is parameterised.
 const ITERATING=new Set(["forEach","map","flatMap","filter","some","every","find","reduce"]);
 // forEach, map and flatMap run their callback once per item, and entries, keys and values give as many items as the
@@ -24,6 +32,7 @@ const LENGTH_KEEPING=new Set(["forEach","map","flatMap","entries","keys","values
 const MODIFIERS=new Set(["skip","fixme","fail","slow"]);
 const DESCRIBE_FLAGS=new Set(["serial","parallel","only","skip","fixme"]);
 const HOOKS=new Set(["beforeEach","afterEach","beforeAll","afterAll"]);
+const FUNCTIONS=new Set(["FunctionDeclaration","FunctionExpression","ArrowFunctionExpression","ObjectMethod","ClassMethod","ClassPrivateMethod"]);
 const isFunction=node=>Boolean(node)&&(node.type==="ArrowFunctionExpression"||node.type==="FunctionExpression");
 
 function parserPlugins(file){
@@ -31,6 +40,7 @@ function parserPlugins(file){
   if(/\.[cm]?ts$/.test(file))return ["typescript"];
   return ["jsx"];
 }
+const parseModule=(source,file)=>parse(source,{sourceType:"module",plugins:parserPlugins(file),errorRecovery:false});
 
 // A title as written: literal text stays as it is and each computed part shows as ${its source}, so a title built in a
 // loop reads as one template, for example "keeps the pick (${mode})".
@@ -42,85 +52,275 @@ function titleText(node,source){
   return "${"+source.slice(node.start,node.end)+"}";
 }
 
+const SKIPPED_KEYS=new Set(["loc","start","end","extra","leadingComments","trailingComments","innerComments","range",
+  // TypeScript's type annotations hold no code that runs.
+  "typeAnnotation","typeParameters","typeArguments","returnType","superTypeParameters","predicate"]);
+function children(node){
+  const list=[];
+  for(const key of Object.keys(node)){
+    if(SKIPPED_KEYS.has(key))continue;
+    const value=node[key];
+    if(Array.isArray(value)){for(const item of value)if(item&&typeof item.type==="string")list.push(item)}
+    else if(value&&typeof value.type==="string")list.push(value);
+  }
+  return list;
+}
+
+// Scopes as JavaScript makes them: a file, a block, a function (its parameters, its var declarations and what its body
+// declares), a for loop's own variables, a switch and a catch clause. A name is looked up from the innermost scope
+// outwards, so a name declared again in an inner scope hides the outer one there, as it does when the file runs.
+const newScope=parent=>({parent,names:new Map()});
+function lookup(scope,name){
+  for(let current=scope;current;current=current.parent)if(current.names.has(name))return current.names.get(name);
+  return null;
+}
+function bind(scope,name,details){
+  const binding={name,scope,init:null,...details};
+  scope.names.set(name,binding);
+  return binding;
+}
+const holdsFunction=binding=>binding.kind==="function"||isFunction(binding.init);
+
+function patternNames(pattern,names=[]){
+  if(!pattern)return names;
+  if(pattern.type==="Identifier")names.push(pattern.name);
+  else if(pattern.type==="ObjectPattern")for(const property of pattern.properties)patternNames(property.type==="RestElement"?property.argument:property.value,names);
+  else if(pattern.type==="ArrayPattern")for(const element of pattern.elements)patternNames(element,names);
+  else if(pattern.type==="RestElement")patternNames(pattern.argument,names);
+  else if(pattern.type==="AssignmentPattern")patternNames(pattern.left,names);
+  else if(pattern.type==="TSParameterProperty")patternNames(pattern.parameter,names);
+  return names;
+}
+
+// unit holds what one module's walk shares: the binding each declaration made (declared), the module's path (from) for
+// following its imports, and the modules already read in this run (modules).
+function declareVariables(declaration,scope,unit){
+  for(const item of declaration.declarations){
+    if(item.id.type==="Identifier")unit.declared.set(item,bind(scope,item.id.name,{kind:declaration.kind,init:item.init||null}));
+    else for(const name of patternNames(item.id))bind(scope,name,{kind:declaration.kind});
+  }
+}
+
+// Declares what a list of statements declares at its own level: let, const, function and class declarations, exported
+// or not. A file's or a function's var declarations (vars) belong to all of it, wherever they sit outside inner functions.
+function declareStatements(statements,scope,unit,{vars=false}={}){
+  for(const statement of statements){
+    const node=statement.type==="ExportNamedDeclaration"||statement.type==="ExportDefaultDeclaration"?statement.declaration:statement;
+    if(node?.type==="VariableDeclaration"&&node.kind!=="var")declareVariables(node,scope,unit);
+    else if((node?.type==="FunctionDeclaration"||node?.type==="ClassDeclaration")&&node.id)
+      unit.declared.set(node,bind(scope,node.id.name,{kind:node.type==="FunctionDeclaration"?"function":"class",init:node}));
+  }
+  const hoist=node=>{
+    if(!node||typeof node.type!=="string"||FUNCTIONS.has(node.type))return;
+    if(node.type==="VariableDeclaration"&&node.kind==="var")declareVariables(node,scope,unit);
+    for(const child of children(node))hoist(child);
+  };
+  if(vars)for(const statement of statements)hoist(statement);
+}
+
+function declareImports(program,scope,unit){
+  for(const node of program.body){
+    if(node.type!=="ImportDeclaration"||node.importKind==="type"||node.importKind==="typeof")continue;
+    for(const spec of node.specifiers){
+      if(spec.importKind==="type"||spec.importKind==="typeof")continue;
+      const imported=spec.type==="ImportSpecifier"?spec.imported.name??spec.imported.value:spec.type==="ImportDefaultSpecifier"?"default":"*";
+      bind(scope,spec.local.name,{kind:"import",source:node.source.value,imported,unit,line:node.loc.start.line});
+    }
+  }
+}
+
+const MODULE_EXTENSIONS=["",".js",".mjs",".cjs",".ts",".mts",".cts",".jsx",".tsx"];
+const isFile=path=>{try{return statSync(path).isFile()}catch{return false}};
+// The file a relative import names: as written, with an extension added, as a folder's index, or for a .js name the .ts
+// file, which TypeScript lets an import name by its .js name.
+function resolveModule(from,source){
+  const base=resolve(dirname(from),source);
+  const candidates=[...MODULE_EXTENSIONS.map(extension=>base+extension),...MODULE_EXTENSIONS.slice(1).map(extension=>join(base,"index"+extension))];
+  if(/\.[cm]?js$/.test(base))candidates.push(base.replace(/js$/,"ts"),base.replace(/js$/,"tsx"));
+  return candidates.find(isFile)||null;
+}
+
+// What an import gives as far as Playwright's test goes: the names its module exports as Playwright's test or a test
+// made from it (tests), and when the script cannot follow the import, why not (why). Playwright's module exports its
+// test as test and as its default export.
+function importedModule(binding){
+  if(binding.module)return binding.module;
+  const {source,unit}=binding;
+  let module;
+  if(PLAYWRIGHT_MODULES.has(source))module={tests:new Set(["test","default"]),playwright:true};
+  else if(!/^(\.{1,2}(\/|$)|\/)/.test(source))module={tests:new Set(),why:"it is a package other than Playwright's test module"};
+  else if(!unit.from)module={tests:new Set(),why:"the script was not told the spec file's folder"};
+  else{
+    const path=resolveModule(unit.from,source);
+    module=path?moduleExports(path,unit.modules):{tests:new Set(),why:"there is no such file"};
+  }
+  binding.module=module;
+  return module;
+}
+
+// The names a local module exports as Playwright's test or a test made from it, following the module's own imports and
+// re-exports. Each module is read once per run; one that cannot be read or parsed exports none, and says why.
+function moduleExports(path,modules){
+  if(modules.has(path))return modules.get(path)||{tests:new Set(),why:"the module imports itself back"};
+  modules.set(path,null);
+  const unit={declared:new Map(),from:path,modules},scope=newScope(null),tests=new Set();
+  let program;
+  try{program=parseModule(readFileSync(path,"utf8"),path).program}
+  catch(error){
+    const result={tests,why:"the module cannot be read or parsed ("+(error?.message||error)+")"};
+    modules.set(path,result);
+    return result;
+  }
+  declareImports(program,scope,unit);
+  declareStatements(program.body,scope,unit,{vars:true});
+  for(const node of program.body){
+    if(node.type==="ExportNamedDeclaration"&&node.exportKind!=="type"){
+      if(node.declaration?.type==="VariableDeclaration")for(const item of node.declaration.declarations)if(isTestBinding(unit.declared.get(item)))tests.add(item.id.name);
+      for(const spec of node.specifiers){
+        if(spec.type==="ExportNamespaceSpecifier"||spec.exportKind==="type")continue;
+        const exported=spec.exported.name??spec.exported.value,local=spec.type==="ExportDefaultSpecifier"?"default":spec.local.name??spec.local.value;
+        if(isTestBinding(node.source?{kind:"import",source:node.source.value,imported:local,unit}:lookup(scope,local)))tests.add(exported);
+      }
+    }
+    else if(node.type==="ExportAllDeclaration"&&!node.exported&&node.exportKind!=="type"){
+      for(const name of importedModule({source:node.source.value,unit}).tests)if(name!=="default")tests.add(name);
+    }
+    else if(node.type==="ExportDefaultDeclaration"&&isTestValue(node.declaration,scope))tests.add("default");
+  }
+  const result={tests};
+  modules.set(path,result);
+  return result;
+}
+
+// Whether a name holds Playwright's test or a test made from it: imported from Playwright's module (as test, or as its
+// default export, which is the test itself), imported from a local module that exports one, or a variable holding one.
+function isTestBinding(binding){
+  if(!binding)return false;
+  if(binding.isTest===undefined){
+    // No test while it is worked out, so that a name defined through itself is none.
+    binding.isTest=false;
+    binding.isTest=binding.kind==="import"?importedModule(binding).tests.has(binding.imported)
+      :binding.kind!=="function"&&binding.kind!=="class"&&isTestValue(binding.init,binding.scope);
+  }
+  return binding.isTest;
+}
+
+// The members of a name that are Playwright's test: test on Playwright's module imported whole or as its default export
+// (the test itself, which carries every export as a member), and a local module's tests on that module imported whole.
+function testMembers(binding){
+  if(binding?.kind!=="import"||(binding.imported!=="*"&&binding.imported!=="default"))return new Set();
+  const module=importedModule(binding);
+  return module.playwright?new Set(["test"]):binding.imported==="*"?module.tests:new Set();
+}
+
+// Whether an expression gives Playwright's test or a test made from it: such a name, a module's test member,
+// test.extend(...) of one, or mergeTests(...).
+function isTestValue(node,scope){
+  if(!node)return false;
+  switch(node.type){
+    case "Identifier":return isTestBinding(lookup(scope,node.name));
+    case "MemberExpression":return !node.computed&&node.object.type==="Identifier"&&testMembers(lookup(scope,node.object.name)).has(node.property.name);
+    case "CallExpression":{
+      const callee=node.callee;
+      if(callee.type==="MemberExpression"&&!callee.computed&&callee.property.name==="extend")return isTestValue(callee.object,scope);
+      const binding=callee.type==="Identifier"?lookup(scope,callee.name):null;
+      return binding?.kind==="import"&&PLAYWRIGHT_MODULES.has(binding.source)&&binding.imported==="mergeTests";
+    }
+    case "TSAsExpression":case "TSSatisfiesExpression":case "TSNonNullExpression":case "ParenthesizedExpression":return isTestValue(node.expression,scope);
+  }
+  return false;
+}
+
 // The member chain of a call's callee, for example test.describe.serial(...) gives ["test","describe","serial"], or null
-// when the callee does not start at a name bound to Playwright's test.
-function testChain(callee,bindings){
+// when the callee does not start at Playwright's test.
+function testChain(callee,scope){
   const chain=[];let node=callee;
   while(node&&(node.type==="MemberExpression"||node.type==="OptionalMemberExpression")&&!node.computed){chain.unshift(node.property.name);node=node.object}
   if(node?.type!=="Identifier")return null;
-  if(bindings.tests.has(node.name))return ["test",...chain];
-  if(bindings.namespaces.has(node.name)&&chain[0]==="test")return chain;
-  return null;
+  const binding=lookup(scope,node.name);
+  if(chain.length&&testMembers(binding).has(chain[0]))return ["test",...chain.slice(1)];
+  return isTestBinding(binding)?["test",...chain]:null;
 }
 
-function findBindings(ast){
-  const tests=new Set(),namespaces=new Set();
-  for(const node of ast.program.body){
-    if(node.type!=="ImportDeclaration"||node.source.value!=="@playwright/test")continue;
-    for(const spec of node.specifiers){
-      if(spec.type==="ImportSpecifier"&&(spec.imported.name??spec.imported.value)==="test")tests.add(spec.local.name);
-      else if(spec.type==="ImportNamespaceSpecifier"||spec.type==="ImportDefaultSpecifier")namespaces.add(spec.local.name);
+// The type an expression has when the file runs, as far as the file shows it: "string", "function", "object" (null
+// included, as typeof says), "other" (a boolean, a number or undefined), "absent" (no argument) or "unknown".
+function typeOf(node,scope,seen=new Set()){
+  if(!node)return "absent";
+  switch(node.type){
+    case "StringLiteral":case "TemplateLiteral":return "string";
+    case "ArrowFunctionExpression":case "FunctionExpression":case "ClassExpression":return "function";
+    case "ObjectExpression":case "ArrayExpression":case "NewExpression":case "RegExpLiteral":case "NullLiteral":return "object";
+    case "BooleanLiteral":case "NumericLiteral":case "BigIntLiteral":case "UpdateExpression":return "other";
+    case "UnaryExpression":return node.operator==="typeof"?"string":"other";
+    case "BinaryExpression":{
+      if(node.operator!=="+")return "other";
+      const left=typeOf(node.left,scope,seen),right=typeOf(node.right,scope,seen);
+      return left==="string"||right==="string"?"string":left==="unknown"||right==="unknown"?"unknown":"other";
     }
-  }
-  // A test made with test.extend(...) declares tests the same way, so its name counts as Playwright's test too.
-  for(let grew=true;grew;){
-    grew=false;
-    for(const node of ast.program.body){
-      const declaration=node.type==="ExportNamedDeclaration"?node.declaration:node;
-      if(declaration?.type!=="VariableDeclaration")continue;
-      for(const item of declaration.declarations){
-        const init=item.init;
-        if(item.id.type!=="Identifier"||tests.has(item.id.name)||init?.type!=="CallExpression")continue;
-        const chain=testChain(init.callee,{tests,namespaces});
-        if(chain?.length===2&&chain[1]==="extend"){tests.add(item.id.name);grew=true}
-      }
+    case "LogicalExpression":case "ConditionalExpression":{
+      const [first,second]=node.type==="LogicalExpression"?[node.left,node.right]:[node.consequent,node.alternate];
+      const left=typeOf(first,scope,seen),right=typeOf(second,scope,seen);
+      return left===right?left:"unknown";
     }
+    case "Identifier":{
+      const binding=lookup(scope,node.name);
+      if(!binding)return node.name==="undefined"?"other":"unknown";
+      if(binding.kind==="function"||binding.kind==="class")return "function";
+      if(!binding.init||seen.has(binding))return "unknown";
+      return typeOf(binding.init,binding.scope,new Set([...seen,binding]));
+    }
+    case "TSAsExpression":case "TSSatisfiesExpression":case "TSNonNullExpression":case "ParenthesizedExpression":return typeOf(node.expression,scope,seen);
   }
-  return {tests,namespaces};
+  return "unknown";
 }
 
-function moduleConstants(ast){
-  const constants=new Map();
-  for(const node of ast.program.body){
-    const declaration=node.type==="ExportNamedDeclaration"?node.declaration:node;
-    if(declaration?.type!=="VariableDeclaration")continue;
-    for(const item of declaration.declarations)if(item.id.type==="Identifier"&&item.init)constants.set(item.id.name,item.init);
-  }
-  return constants;
+// Playwright makes a test of test.skip/fixme/fail(title, body) and (title, details, body), checking as the file runs
+// that the title is a string, the details an object and the body a function; any other call of them is a condition on
+// the file, group or test it sits in: (), (condition), (condition, reason) or (callback, reason). The script reads the
+// arguments' types from the file. When the file leaves both readings open it says so rather than guess, since a guess
+// either way could add a test that is not there or hide one and mark the tests around it.
+function modifierReading(args,scope){
+  const [title,second,third]=[0,1,2].map(index=>typeOf(args[index],scope)),may=(type,wanted)=>type===wanted||type==="unknown";
+  if(!may(title,"string")||!(may(second,"function")||(args.length>=3&&may(second,"object")&&may(third,"function"))))return "condition";
+  return title==="string"||second==="function"||args.length>=3?"test":"unclear";
 }
 
-// How many items a loop's list has, when the file writes the list out: an array literal, a module-level constant that
-// holds one, Object.keys/values/entries of an object literal, Array.from({length:n}), or a length-keeping call on such a
-// list. Anything else (a list built at run time) gives null: the script then cannot say how many tests the loop makes.
-function listLength(node,constants,seen=new Set()){
+// How many items a loop's list has, when the file writes the list out: an array literal, a name that holds one (looked
+// up through the scopes around the loop, so a name declared again inside hides the outer list), Object.keys/values/entries
+// of an object literal, Array.from({length:n}), or a length-keeping call on such a list. Anything else (a list built at
+// run time, or a parameter) gives null: the script then cannot say how many tests the loop makes.
+function listLength(node,scope,seen=new Set()){
   if(!node)return null;
   if(node.type==="ArrayExpression"){
     let length=0;
     for(const element of node.elements){
       if(!element)return null;
-      if(element.type==="SpreadElement"){const spread=listLength(element.argument,constants,seen);if(spread==null)return null;length+=spread}
+      if(element.type==="SpreadElement"){const spread=listLength(element.argument,scope,seen);if(spread==null)return null;length+=spread}
       else length++;
     }
     return length;
   }
   if(node.type==="ObjectExpression")return node.properties.every(property=>property.type==="ObjectProperty")?node.properties.length:null;
   if(node.type==="StringLiteral")return [...node.value].length;
+  if(node.type==="TSAsExpression"||node.type==="TSSatisfiesExpression"||node.type==="TSNonNullExpression")return listLength(node.expression,scope,seen);
   if(node.type==="Identifier"){
-    if(seen.has(node.name)||!constants.has(node.name))return null;
-    return listLength(constants.get(node.name),constants,new Set([...seen,node.name]));
+    const binding=lookup(scope,node.name);
+    if(!binding?.init||binding.kind==="function"||binding.kind==="class"||seen.has(binding))return null;
+    return listLength(binding.init,binding.scope,new Set([...seen,binding]));
   }
   if(node.type==="CallExpression"&&node.callee.type==="MemberExpression"&&!node.callee.computed){
     const object=node.callee.object,method=node.callee.property.name;
-    if(object.type==="Identifier"&&object.name==="Object"&&["keys","values","entries"].includes(method))return listLength(node.arguments[0],constants,seen);
-    if(object.type==="Identifier"&&object.name==="Array"&&method==="from"){
+    const global=name=>object.type==="Identifier"&&object.name===name&&!lookup(scope,name);
+    if(global("Object")&&["keys","values","entries"].includes(method))return listLength(node.arguments[0],scope,seen);
+    if(global("Array")&&method==="from"){
       const source=node.arguments[0];
       if(source?.type==="ObjectExpression"){
         const length=source.properties.find(property=>property.type==="ObjectProperty"&&!property.computed&&(property.key.name??property.key.value)==="length");
         return length?.value.type==="NumericLiteral"?length.value.value:null;
       }
-      return listLength(source,constants,seen);
+      return listLength(source,scope,seen);
     }
-    if(LENGTH_KEEPING.has(method))return listLength(object,constants,seen);
+    if(LENGTH_KEEPING.has(method))return listLength(object,scope,seen);
   }
   return null;
 }
@@ -139,25 +339,19 @@ function countedLoop(node){
   return passes==null?null:Math.max(0,passes);
 }
 
-const SKIPPED_KEYS=new Set(["loc","start","end","extra","leadingComments","trailingComments","innerComments","range"]);
-function children(node){
-  const list=[];
-  for(const key of Object.keys(node)){
-    if(SKIPPED_KEYS.has(key))continue;
-    const value=node[key];
-    if(Array.isArray(value)){for(const item of value)if(item&&typeof item.type==="string")list.push(item)}
-    else if(value&&typeof value.type==="string")list.push(value);
-  }
-  return list;
-}
+const groupSkip=group=>group.flags.includes("skip")?"skip":group.flags.includes("fixme")?"fixme":null;
+const sameGroups=(first,second)=>first.length===second.length&&first.every((group,index)=>group===second[index]);
 
-// Parses one spec file's source and returns its tests, the conditions that skip or mark them, its describe groups and
-// the facts the counts need. Nothing in the file runs.
-export function specTests(source,file){
-  const ast=parse(source,{sourceType:"module",plugins:parserPlugins(file),errorRecovery:false});
-  const bindings=findBindings(ast),constants=moduleConstants(ast);
-  const tests=[],groups=[],conditions=[],calls=new Map();
-  const fileScope={kind:"file",conditions:[]};
+// Parses one spec file's source and returns its tests, the conditions that skip or mark them, its describe groups, the
+// facts the counts need, and the problems that keep the script from seeing all of its tests. Nothing in the file runs.
+// dir, the suite's folder, lets the script follow the file's imports of local modules; modules shares what it read of
+// them between the files of one run.
+export function specTests(source,file,{dir=null,modules=new Map()}={}){
+  const ast=parseModule(source,file);
+  const unit={declared:new Map(),from:dir?resolve(dir,file):null,modules},fileScope=newScope(null);
+  declareImports(ast.program,fileScope,unit);
+  declareStatements(ast.program.body,fileScope,unit,{vars:true});
+  const tests=[],groups=[],conditions=[],problems=[],calls=new Map(),reported=new Set(),fileLevel={conditions:[],mode:null};
   const lineOf=node=>node.loc.start.line;
 
   function condition(chain,node,context){
@@ -165,126 +359,238 @@ export function specTests(source,file){
     const item={kind:chain[1],line:lineOf(node),scope:context.test?"test":context.hook?"hook":context.group?"describe":"file",
       when:always?"always":callback?"fixture callback":source.slice(args[0].start,args[0].end),reason:args[1]?titleText(args[1],source):""};
     conditions.push(item);
-    (context.test?.conditions||context.group?.conditions||fileScope.conditions).push(item);
+    (context.test?.conditions||context.group?.conditions||fileLevel.conditions).push(item);
   }
 
+  // The describe path and the skip marks are set once the whole file is read, since a test in a helper takes them from
+  // the helper's calls.
   function declare(chain,node,context){
     const args=node.arguments,body=args.find(isFunction);
-    const kind=chain.length===1?"test":chain.slice(1).join(".");
-    const test={file,line:lineOf(node),describe:context.describe.filter(group=>group.title!=="").map(group=>group.title),title:titleText(args[0],source),kind,
-      skipped:/skip|fixme/.test(kind)?kind.replace(".only",""):context.skipped||null,
+    const test={file,line:lineOf(node),describe:null,title:titleText(args[0],source),kind:chain.length===1?"test":chain.slice(1).join("."),skipped:null,
       loops:context.loops.map(loop=>({line:loop.line,kind:loop.kind,passes:loop.passes})),conditional:context.conditional.length>0,
-      helper:context.helper?.name||null,helperAnonymous:Boolean(context.helper?.anonymous),groups:context.describe,conditions:[]};
+      helper:context.fn?.name||null,fn:context.fn,groups:context.describe,conditions:[]};
     tests.push(test);
-    if(body)visit(body.body,{...context,test});
+    if(body)visitFunctionBody(body,{...context,test});
   }
 
+  // A group's body is its first argument when that is a function (a group with no title), else its last.
   function describe(chain,node,context){
-    const args=node.arguments,body=args.find(isFunction),flags=chain.slice(2);
-    const group={title:isFunction(args[0])?"":titleText(args[0],source),line:lineOf(node),flags,conditions:[],
+    const args=node.arguments,flags=chain.slice(2),titleless=typeOf(args[0],context.scope)==="function";
+    const body=titleless?args[0]:args.length>=3?args[2]:args[1];
+    const group={title:titleless?"":titleText(args[0],source),line:lineOf(node),flags,conditions:[],
       mode:flags.includes("serial")?"serial":flags.includes("parallel")?"parallel":null};
     groups.push(group);
-    const skipped=flags.includes("skip")?"skip":flags.includes("fixme")?"fixme":context.skipped;
-    if(body)visit(body.body,{...context,describe:[...context.describe,group],group,skipped});
+    const inner={...context,describe:[...context.describe,group],group};
+    if(isFunction(body))return visitFunctionBody(body,inner);
+    // A group whose body is a function's name runs that function once, inside the group.
+    if(body?.type==="Identifier"){const binding=lookup(context.scope,body.name);if(binding)recordCall(binding,node,inner)}
   }
 
   function playwrightCall(chain,node,context){
-    const args=node.arguments,name=chain[1];
-    if(chain.length===1||(chain.length===2&&name==="only")){if(!context.test&&!context.hook)return declare(chain,node,context)}
-    else if(MODIFIERS.has(name)&&chain.length<=3&&(chain.length===2||chain[2]==="only")){
-      // Playwright makes a test of test.skip/fixme/fail(title, body) and test.skip/fixme/fail(title, details, body);
-      // with any other arguments the call is a condition on the file, group or test it sits in.
-      const declares=name!=="slow"&&!isFunction(args[0])&&(isFunction(args[1])||(args[1]?.type==="ObjectExpression"&&isFunction(args[2])));
-      if(declares&&!context.test&&!context.hook)return declare(chain,node,context);
-      if(!declares&&chain.length===2)return condition(chain,node,context);
+    const args=node.arguments,name=chain[1],inBody=Boolean(context.test||context.hook);
+    if(chain.length===1||(chain.length===2&&name==="only")||(chain.length===3&&name==="fail"&&chain[2]==="only")){if(!inBody)return declare(chain,node,context)}
+    else if(MODIFIERS.has(name)&&(chain.length===2||(chain.length===3&&chain[2]==="only"))){
+      // Inside a test or a hook Playwright reads every such call as a condition on the running test.
+      const reading=inBody||name==="slow"?"condition":modifierReading(args,context.scope);
+      if(reading==="test")return declare(chain,node,context);
+      if(reading==="unclear"){
+        problems.push({line:lineOf(node),text:source.slice(node.start,node.end).replace(/\s+/g," ").slice(0,80)+" could declare a test or only mark the tests around it, and the file does not show which; for a test write its title as a string or its body as a function, and for a condition its reason as a string"});
+        return;
+      }
+      if(chain.length===2)return condition(chain,node,context);
     }
     else if(name==="describe"&&chain.length===3&&chain[2]==="configure"){
       const mode=args[0]?.type==="ObjectExpression"?args[0].properties.find(property=>(property.key?.name??property.key?.value)==="mode"):null;
-      if(mode?.value?.type==="StringLiteral"){if(context.group)context.group.mode=mode.value.value;else fileScope.mode=mode.value.value}
+      if(mode?.value?.type==="StringLiteral"){if(context.group)context.group.mode=mode.value.value;else fileLevel.mode=mode.value.value}
       return;
     }
-    else if(name==="describe"&&chain.slice(2).every(flag=>DESCRIBE_FLAGS.has(flag))){if(!context.test&&!context.hook)return describe(chain,node,context)}
-    else if(HOOKS.has(name)&&chain.length===2){const body=args.find(isFunction);if(body)visit(body.body,{...context,hook:true});return}
-    for(const child of children(node))visit(child,context);
+    else if(name==="describe"&&chain.slice(2).every(flag=>DESCRIBE_FLAGS.has(flag))){if(!inBody)return describe(chain,node,context)}
+    else if(HOOKS.has(name)&&chain.length===2){const body=args.find(isFunction);if(body)visitFunctionBody(body,{...context,hook:true});return}
+    visit(node.callee,{...context,naming:null,argument:false});
+    for(const arg of args)visit(arg,{...context,naming:null,argument:true});
   }
 
-  function loop(node,context,kind,passes,body,head=[]){
-    for(const child of head)visit(child,context);
-    visit(body,{...context,loops:[...context.loops,{line:lineOf(node),kind,passes}]});
+  // A call of a helper outside test bodies, with what the tests the helper declares take from where it is called: the
+  // passes of the loops around the call, the function the call sits in and the describe groups around it.
+  function recordCall(binding,node,context){
+    if(context.test||context.hook)return;
+    if(!calls.has(binding))calls.set(binding,[]);
+    calls.get(binding).push({line:lineOf(node),loops:context.loops.map(loop=>loop.passes),fn:context.fn,groups:context.describe});
+  }
+
+  // test called on a module imported whole (or by its default export) that the script cannot follow to Playwright's test,
+  // in the shape of a declaration (fixtures.test(title, body), fixtures.test.describe(...)): the import, or null.
+  function unfollowedTest(callee,args,scope){
+    const chain=[];let node=callee;
+    while(node&&(node.type==="MemberExpression"||node.type==="OptionalMemberExpression")&&!node.computed){chain.unshift(node.property.name);node=node.object}
+    if(node?.type!=="Identifier"||chain[0]!=="test"||(chain.length===1&&args.length<2))return null;
+    const binding=lookup(scope,node.name);
+    return binding?.kind==="import"&&(binding.imported==="*"||binding.imported==="default")&&!importedModule(binding).playwright?binding:null;
+  }
+
+  // Visits a function's body in a scope of its own: its parameters, its name when it is a named function expression, its
+  // var declarations and what its body declares.
+  function visitFunctionBody(fn,context){
+    const scope=newScope(context.scope);
+    if(fn.type==="FunctionExpression"&&fn.id)bind(scope,fn.id.name,{kind:"function",init:fn});
+    for(const param of fn.params)for(const name of patternNames(param))bind(scope,name,{kind:"param"});
+    const inner={...context,scope,naming:null,argument:false};
+    if(fn.body.type!=="BlockStatement")return visit(fn.body,inner);
+    declareStatements(fn.body.body,scope,unit,{vars:true});
+    for(const statement of fn.body.body)visit(statement,inner);
   }
 
   function visit(node,context){
     if(!node||typeof node.type!=="string")return;
     switch(node.type){
+      case "ImportDeclaration":case "ExportAllDeclaration":case "TSInterfaceDeclaration":case "TSTypeAliasDeclaration":case "TSDeclareFunction":return;
+      case "ExportNamedDeclaration":if(node.source)return;break;
+      case "Identifier":
+        // A helper used other than by calling it (passed on, kept or exported) may run anywhere, any number of times.
+        if(!context.test&&!context.hook){const binding=lookup(context.scope,node.name);if(binding&&holdsFunction(binding))binding.escapes=true}
+        return;
+      case "MemberExpression":case "OptionalMemberExpression":
+        visit(node.object,context);
+        if(node.computed)visit(node.property,context);
+        return;
+      case "ObjectProperty":case "ClassProperty":case "ClassPrivateProperty":case "ClassAccessorProperty":
+        if(node.computed)visit(node.key,{...context,naming:null,argument:false});
+        visit(node.value,{...context,naming:null,argument:false});
+        return;
       case "CallExpression":case "OptionalCallExpression":{
-        const chain=testChain(node.callee,bindings);
+        const chain=testChain(node.callee,context.scope);
         if(chain)return playwrightCall(chain,node,context);
         const callee=node.callee,method=callee.type==="MemberExpression"&&!callee.computed?callee.property.name:null,callback=node.arguments.find(isFunction);
+        const head={...context,naming:null,argument:false},passed={...context,naming:null,argument:true};
         if(method&&ITERATING.has(method)&&callback){
-          const passes=LENGTH_KEEPING.has(method)?listLength(callee.object,constants):null;
-          return loop(node,context,"."+method+"()",passes,callback.body,[callee.object,...node.arguments.filter(arg=>arg!==callback)]);
+          visit(callee.object,head);
+          for(const arg of node.arguments)if(arg!==callback)visit(arg,passed);
+          const passes=LENGTH_KEEPING.has(method)?listLength(callee.object,context.scope):null;
+          return visitFunctionBody(callback,{...context,loops:[...context.loops,{line:lineOf(node),kind:"."+method+"()",passes}]});
         }
-        if(callee.type==="Identifier"&&!context.test&&!context.hook){
-          if(!calls.has(callee.name))calls.set(callee.name,[]);
-          calls.get(callee.name).push({line:lineOf(node),loops:context.loops.map(loop=>loop.passes),helper:context.helper?.name||null});
+        if(callee.type==="Identifier"){const binding=lookup(context.scope,callee.name);if(binding)recordCall(binding,node,context)}
+        // A function called where it is written runs there, as a callback does.
+        else visit(callee,isFunction(callee)?passed:head);
+        const unfollowed=!context.test&&!context.hook?unfollowedTest(callee,node.arguments,context.scope):null;
+        if(unfollowed&&!reported.has(unfollowed)){
+          reported.add(unfollowed);
+          problems.push({line:lineOf(node),text:"the script cannot follow "+unfollowed.name+".test, from \""+unfollowed.source+"\" imported whole, to Playwright's test: "+(importedModule(unfollowed).why||notExported)});
         }
-        break;
-      }
-      case "ForOfStatement":case "ForInStatement":
-        return loop(node,context,node.type==="ForOfStatement"?"for...of":"for...in",listLength(node.right,constants),node.body,[node.right]);
-      case "ForStatement":return loop(node,context,"for",countedLoop(node),node.body,[node.init,node.test,node.update]);
-      case "WhileStatement":case "DoWhileStatement":return loop(node,context,node.type==="WhileStatement"?"while":"do...while",null,node.body,[node.test]);
-      case "IfStatement":
-        visit(node.test,context);
-        for(const branch of [node.consequent,node.alternate])visit(branch,{...context,conditional:[...context.conditional,lineOf(node)]});
+        for(const arg of node.arguments)visit(arg,passed);
         return;
-      case "ConditionalExpression":
+      }
+      case "BlockStatement":case "StaticBlock":{
+        const scope=newScope(context.scope);
+        declareStatements(node.body,scope,unit);
+        for(const statement of node.body)visit(statement,{...context,scope});
+        return;
+      }
+      case "SwitchStatement":{
+        visit(node.discriminant,context);
+        const scope=newScope(context.scope),inner={...context,scope};
+        declareStatements(node.cases.flatMap(item=>item.consequent),scope,unit);
+        for(const item of node.cases){visit(item.test,inner);for(const statement of item.consequent)visit(statement,inner)}
+        return;
+      }
+      case "CatchClause":{
+        const scope=newScope(context.scope);
+        for(const name of patternNames(node.param))bind(scope,name,{kind:"catch"});
+        return visit(node.body,{...context,scope});
+      }
+      case "ForOfStatement":case "ForInStatement":{
+        visit(node.right,context);
+        const scope=newScope(context.scope);
+        if(node.left.type==="VariableDeclaration")for(const item of node.left.declarations)for(const name of patternNames(item.id))bind(scope,name,{kind:"loop"});
+        const loop={line:lineOf(node),kind:node.type==="ForOfStatement"?"for...of":"for...in",passes:listLength(node.right,context.scope)};
+        return visit(node.body,{...context,scope,loops:[...context.loops,loop]});
+      }
+      case "ForStatement":{
+        const scope=newScope(context.scope),head={...context,scope};
+        if(node.init?.type==="VariableDeclaration"&&node.init.kind!=="var")declareVariables(node.init,scope,unit);
+        for(const part of [node.init,node.test,node.update])visit(part,head);
+        return visit(node.body,{...head,loops:[...context.loops,{line:lineOf(node),kind:"for",passes:countedLoop(node)}]});
+      }
+      case "WhileStatement":case "DoWhileStatement":
+        visit(node.test,context);
+        return visit(node.body,{...context,loops:[...context.loops,{line:lineOf(node),kind:node.type==="WhileStatement"?"while":"do...while",passes:null}]});
+      case "IfStatement":case "ConditionalExpression":
         visit(node.test,context);
         for(const branch of [node.consequent,node.alternate])visit(branch,{...context,conditional:[...context.conditional,lineOf(node)]});
         return;
       case "LogicalExpression":
         visit(node.left,context);visit(node.right,{...context,conditional:[...context.conditional,lineOf(node)]});
         return;
-      case "FunctionDeclaration":case "FunctionExpression":case "ArrowFunctionExpression":
-        // A function the walk did not enter as a describe body, a test body or a loop callback: tests declared in it
-        // belong to whoever calls it, so they are marked with its name and counted by its calls.
-        if(context.test||context.hook)break;
-        {
-          // A nameless function passed to some other call may run any number of times, so its tests' passes stay unknown.
-          const name=node.id?.name||context.naming||null;
-          visit(node.body,{...context,helper:{name:name||"a callback at line "+lineOf(node),anonymous:!name},loops:[],conditional:[],naming:null});
-        }
-        return;
       case "VariableDeclarator":
-        visit(node.init,{...context,naming:node.id.type==="Identifier"?node.id.name:null});
+        visit(node.init,{...context,naming:unit.declared.get(node)||null,argument:false});
         return;
+      case "FunctionDeclaration":case "FunctionExpression":case "ArrowFunctionExpression":case "ObjectMethod":case "ClassMethod":case "ClassPrivateMethod":{
+        if(context.test||context.hook)return visitFunctionBody(node,context);
+        // A function the walk did not enter as a describe, test, hook or loop body: its tests belong to whoever runs it.
+        // A helper (a function declaration, or a function a variable holds) runs once per call, under the describe groups
+        // around the call; a function passed to another call runs where it is written, an unknown number of times; any
+        // other function (an object's method, say) may run anywhere.
+        const binding=node.type==="FunctionDeclaration"?unit.declared.get(node)||null:context.naming;
+        const kind=binding?"helper":context.argument?"callback":"detached";
+        const fn={kind,binding,name:binding?binding.name:(kind==="callback"?"a callback":"a function")+" at line "+lineOf(node),parent:context.fn};
+        return visitFunctionBody(node,{...context,fn,loops:[],conditional:[],...(kind==="callback"?{}:{describe:[]})});
+      }
     }
-    for(const child of children(node))visit(child,{...context,naming:null});
+    for(const child of children(node))visit(child,{...context,naming:null,argument:false});
   }
 
-  visit(ast.program,{describe:[],group:null,loops:[],conditional:[],helper:null,test:null,hook:false,skipped:null,naming:null});
+  const start={scope:fileScope,describe:[],group:null,loops:[],conditional:[],fn:null,test:null,hook:false,naming:null,argument:false};
+  for(const statement of ast.program.body)visit(statement,start);
 
-  // A helper's tests are made once for each call of it outside test bodies, times the passes of the loops around the call.
-  const helperRuns=(name,seen=new Set())=>{
-    if(seen.has(name))return null;
+  // Where a function's body runs: one list of the describe groups around it per call of the function, through the helpers
+  // that make the calls, or null when that cannot be told (a function that may run anywhere, a helper used other than by
+  // calls, or one that calls itself). A callback runs where it is written, inside the function around it.
+  const baseOf=fn=>{while(fn?.kind==="callback")fn=fn.parent;return fn||null};
+  const groupsOf=(fn,seen=new Set())=>{
+    if(!fn)return [[]];
+    if(fn.kind!=="helper"||fn.binding.escapes||seen.has(fn.binding))return null;
+    const lists=[];
+    for(const call of calls.get(fn.binding)||[]){
+      const outer=groupsOf(baseOf(call.fn),new Set([...seen,fn.binding]));
+      if(!outer)return null;
+      for(const list of outer)lists.push([...list,...call.groups]);
+    }
+    return lists;
+  };
+  // How many times a function's body runs: once for the file's own top, and for a helper once per call outside test
+  // bodies times the passes of the loops around the call; null when that cannot be told.
+  const runsOf=(fn,seen=new Set())=>{
+    if(!fn)return 1;
+    if(fn.kind!=="helper"||fn.binding.escapes||seen.has(fn.binding))return null;
     let total=0;
-    for(const call of calls.get(name)||[]){
-      if(call.loops.some(passes=>passes==null))return null;
-      const outer=call.helper?helperRuns(call.helper,new Set([...seen,name])):1;
-      if(outer==null)return null;
+    for(const call of calls.get(fn.binding)||[]){
+      const outer=runsOf(call.fn,new Set([...seen,fn.binding]));
+      if(outer==null||call.loops.some(passes=>passes==null))return null;
       total+=call.loops.reduce((product,passes)=>product*passes,1)*outer;
     }
     return total;
   };
   for(const test of tests){
-    const inner=test.loops.some(loop=>loop.passes==null)?null:test.loops.reduce((product,loop)=>product*loop.passes,1);
-    const outer=test.helperAnonymous?null:test.helper?helperRuns(test.helper):1;
+    // A test's describe path is known when every call of the helper it sits in has the same groups around it.
+    const lists=groupsOf(baseOf(test.fn)),known=Boolean(lists)&&lists.every(list=>sameGroups(list,lists[0]));
+    const path=[...(known&&lists.length?lists[0]:[]),...test.groups];
+    const inner=test.loops.some(loop=>loop.passes==null)?null:test.loops.reduce((product,loop)=>product*loop.passes,1),outer=runsOf(test.fn);
+    test.describe=path.filter(group=>group.title!=="").map(group=>group.title);
+    test.skipped=/skip|fixme/.test(test.kind)?test.kind.replace(".only",""):path.map(groupSkip).findLast(Boolean)||null;
     test.runs=inner==null||outer==null?null:inner*outer;
     test.parameterised=test.loops.length>0||Boolean(test.helper)||/\$\{/.test(test.title)||test.describe.some(title=>/\$\{/.test(title));
-    test.conditions=[...fileScope.conditions,...test.groups.flatMap(group=>group.conditions),...test.conditions].map(({kind,line,scope,when,reason})=>({kind,line,scope,when,reason}));
-    delete test.groups;delete test.helperAnonymous;
+    test.conditions=[...fileLevel.conditions,...path.flatMap(group=>group.conditions),...test.conditions].map(({kind,line,scope,when,reason})=>({kind,line,scope,when,reason}));
+    test.pathKnown=known;
+    delete test.groups;delete test.fn;
   }
-  return {file,tests,groups:groups.map(({title,line,flags,mode})=>({title,line,flags,mode})),conditions,mode:fileScope.mode||null};
+
+  // An import of test that the script cannot follow to Playwright's test hides every test declared on it.
+  for(const binding of fileScope.names.values()){
+    if(binding.kind!=="import"||(binding.imported!=="test"&&binding.name!=="test")||isTestBinding(binding)||importedModule(binding).playwright)continue;
+    const what=binding.imported==="default"?"the default export":binding.imported==="*"?"the whole module":binding.imported;
+    problems.push({line:binding.line,text:"the script cannot follow "+what+", imported from \""+binding.source+"\", to Playwright's test: "+(importedModule(binding).why||notExported)});
+  }
+  return {file,tests,groups:groups.map(({title,line,flags,mode})=>({title,line,flags,mode})),conditions,mode:fileLevel.mode,
+    problems:problems.sort((first,second)=>first.line-second.line).map(item=>"line "+item.line+": "+item.text)};
 }
 
 function scriptFiles(dir,wanted){
@@ -303,19 +609,24 @@ function scriptFiles(dir,wanted){
 export function specFiles(dir){return scriptFiles(dir,name=>SPEC_FILE.test(name))}
 
 export function suiteTests(dir){
+  const modules=new Map();
   return specFiles(dir).map(file=>{
-    try{return specTests(readFileSync(join(dir,file),"utf8"),file)}
+    let parsed;
+    try{parsed=specTests(readFileSync(join(dir,file),"utf8"),file,{dir,modules})}
     catch(error){throw new Error(file+" cannot be parsed: "+(error?.message||error))}
+    // A spec file in which the script finds no test most likely gets its tests in a way the script does not follow.
+    if(!parsed.tests.length&&!parsed.problems.length)parsed.problems.push("the script finds no test in it");
+    return parsed;
   });
 }
 
 // A helper module (a script in the suite's folder that is not a spec file) that declares tests adds them to every spec
 // that calls it, which this script does not follow, so such a module is reported instead of being left uncounted.
 export function testsOutsideSpecs(dir){
-  const found=[];
+  const found=[],modules=new Map();
   for(const file of scriptFiles(dir,name=>/\.[cm]?[jt]sx?$/.test(name)&&!SPEC_FILE.test(name))){
     let parsed;
-    try{parsed=specTests(readFileSync(join(dir,file),"utf8"),file)}catch{continue}
+    try{parsed=specTests(readFileSync(join(dir,file),"utf8"),file,{dir,modules})}catch{continue}
     if(parsed.tests.length)found.push({file,tests:parsed.tests.length,lines:parsed.tests.map(test=>test.line)});
   }
   return found;
@@ -333,6 +644,7 @@ export function suiteCounts(suite){
     looped:looped.length,loopedRuns:sum(looped),inHelper:inHelper.length,inHelperRuns:sum(inHelper),
     unknownRuns:all.filter(test=>test.runs==null).length,
     loopedUnknown:looped.filter(test=>test.runs==null).length,inHelperUnknown:inHelper.filter(test=>test.runs==null).length,
+    pathUnknown:all.filter(test=>test.pathKnown===false).length,uncountable:suite.filter(file=>file.problems?.length).length,
     only:all.filter(test=>/(^|\.)only$/.test(test.kind)).length,
     declaredSkip:all.filter(test=>test.kind.startsWith("skip")).length,
     declaredFixme:all.filter(test=>test.kind.startsWith("fixme")).length,
@@ -430,7 +742,8 @@ export function citedTests(ref,byFile){
 
 // Checks the ledger against the suite: every test must be cited, and every citation must name what it says it names
 // (one test for a title, every test of the file for (all n)). outside lists helper modules that declare tests
-// (testsOutsideSpecs), which the ledger cannot cite and the check therefore refuses.
+// (testsOutsideSpecs), which the ledger cannot cite and the check therefore refuses. A spec file whose tests the script
+// cannot all see (uncountable) fails the check too, whatever the ledger cites, since a test it cannot see no row can cite.
 export function checkLedger(suite,ledgerText,{outside=[]}={}){
   const {rows,problems}=parseLedger(ledgerText);
   for(const item of outside)problems.push(item.file+" declares "+item.tests+" test"+(item.tests>1?"s":"")+" outside a spec file (line "+item.lines.join(", ")+"); move them into a spec file so they can be counted and cited");
@@ -445,7 +758,8 @@ export function checkLedger(suite,ledgerText,{outside=[]}={}){
   }
   const uncited=suite.flatMap(file=>file.tests.filter(test=>!cited.has(test)).map(test=>({test,cite:citation(test,file.tests)})));
   const twice=[...cited].filter(([,ids])=>new Set(ids).size>1).map(([test,ids])=>({test,ids:[...new Set(ids)]}));
-  return {rows,uncited,missing,problems,twice,ok:!uncited.length&&!missing.length&&!problems.length};
+  const uncountable=suite.filter(file=>file.problems?.length).map(file=>({file:file.file,problems:file.problems}));
+  return {rows,uncited,missing,problems,twice,uncountable,ok:!uncited.length&&!missing.length&&!problems.length&&!uncountable.length};
 }
 
 const quoteTitle=text=>"\""+text.replace(/[\\"|`*_<>\[\]]/g,"\\$&")+"\"";
@@ -484,26 +798,31 @@ function pad(value,width){return String(value).padStart(width)}
 
 function countsReport(suite,dir,outside=[]){
   const counts=suiteCounts(suite),lines=[],plus=counts.inRunKnown?"":"+";
-  lines.push("Classic e2e suite "+dir+", parsed without running: "+counts.files+" files, "+counts.declared+" tests declared, "+counts.inRun+plus+" in a run.");
+  lines.push("Classic e2e suite "+dir+", parsed without running: "+counts.files+" files, "+counts.declared+" tests declared, "+counts.inRun+plus+" in a run."
+    +(counts.uncountable?" "+counts.uncountable+" spec file"+(counts.uncountable>1?"s cannot":" cannot")+" be counted in full, as listed at the end.":""));
   lines.push("");
   lines.push("declared  in a run  file");
   for(const file of suite){
     const runs=file.tests.reduce((total,test)=>total+(test.runs??1),0),unknown=file.tests.some(test=>test.runs==null);
-    lines.push(pad(file.tests.length,8)+pad(runs+(unknown?"+":""),10)+"  "+file.file);
+    lines.push(pad(file.tests.length,8)+pad(runs+(unknown?"+":""),10)+"  "+file.file+(file.problems?.length?" (cannot be counted)":""));
   }
   lines.push(pad(counts.declared,8)+pad(counts.inRun+plus,10)+"  total");
   lines.push("");
   lines.push("How each kind was counted. A declared test is one call that declares a test (test(), test.only(), or");
-  lines.push("test.skip/fixme/fail(title, body)), which is what the ledger cites; a test in a run is what Playwright makes of it.");
+  lines.push("test.skip/fixme/fail(title, body), the body written out or named), which is what the ledger cites; a test in a run");
+  lines.push("is what Playwright makes of it. Tests are found on Playwright's test however a spec gets it: from @playwright/test or");
+  lines.push("playwright/test under any name or as the default export, or from a local module that exports it or a test made from it.");
   const rule=(number,text)=>lines.push(pad(number,6)+"  "+text),more=text=>lines.push("        "+text);
   rule(counts.plain,"declared outside any loop or helper function: one test each, declared and in a run.");
   rule(counts.looped,"declared inside a loop (for...of, for...in, for, while, or a forEach/map/flatMap callback): one declared test");
   more("each, its title as written, with ${...} for the parts each pass fills in. In a run they make "+counts.loopedRuns+(counts.loopedUnknown?"+":"")+" tests,");
   more("one per pass, the passes counted from the list the loop walks when the file writes it out.");
   if(counts.loopedUnknown)more(counts.loopedUnknown+" whose list is built at run time count as 1, shown with a +.");
-  rule(counts.inHelper,"declared inside a helper function: one declared test each. In a run they make "+counts.inHelperRuns+(counts.inHelperUnknown?"+":"")+" tests, one per");
-  more("call of the helper outside test bodies, times the passes of the loops around the call.");
+  rule(counts.inHelper,"declared inside a helper function: one declared test each, under the describe groups around the helper's calls.");
+  more("In a run they make "+counts.inHelperRuns+(counts.inHelperUnknown?"+":"")+" tests, one per call of the helper outside test bodies, times the passes of the");
+  more("loops around the call.");
   if(counts.inHelperUnknown)more(counts.inHelperUnknown+" in a callback whose calls cannot be counted count as 1, shown with a +.");
+  if(counts.pathUnknown)more(counts.pathUnknown+" have no known describe path: their helper is called from different groups or may run anywhere.");
   rule(counts.declared,"declared in all, "+counts.inRun+plus+" in a run.");
   lines.push("Marks, counted within the above (shown by --list):");
   rule(counts.only,"test.only");
@@ -517,6 +836,7 @@ function countsReport(suite,dir,outside=[]){
   more("make each test's describe path.");
   rule("","Hooks, test.step, test.use, test.setTimeout, test.info, test.describe.configure and the conditions above.");
   for(const item of outside)lines.push("Not counted: "+item.file+" declares "+item.tests+" test"+(item.tests>1?"s":"")+" outside a spec file (line "+item.lines.join(", ")+").");
+  for(const file of suite)for(const problem of file.problems||[])lines.push("Cannot be counted: "+file.file+": "+problem+".");
   return lines.join("\n");
 }
 
@@ -524,9 +844,11 @@ function listReport(suite){
   const lines=[];
   for(const file of suite)for(const test of file.tests){
     const marks=[test.runs!==1?"x"+(test.runs??"?"):"",test.kind!=="test"?test.kind:"",test.skipped&&test.kind==="test"?"in a "+test.skipped+" group":"",
-      test.conditional?"conditional":"",test.helper?"in "+test.helper:"",...test.conditions.map(item=>item.kind+" when "+item.when)].filter(Boolean);
+      test.conditional?"conditional":"",test.helper?"in "+test.helper:"",test.pathKnown===false?"describe path unknown":"",
+      ...test.conditions.map(item=>item.kind+" when "+item.when)].filter(Boolean);
     lines.push(file.file+":"+test.line+"  "+(marks.length?"["+marks.join("; ")+"] ":"")+testPath(test));
   }
+  for(const file of suite)for(const problem of file.problems||[])lines.push(file.file+"  [cannot be counted] "+problem);
   return lines.join("\n");
 }
 
@@ -545,6 +867,10 @@ function checkReport(result,suite,ledgerPath){
   if(result.problems.length){
     lines.push("","Ledger lines that cannot be read ("+result.problems.length+"):");
     for(const item of result.problems)lines.push("  "+item);
+  }
+  if(result.uncountable.length){
+    lines.push("","Spec files the script cannot count in full ("+result.uncountable.length+"):");
+    for(const item of result.uncountable)for(const problem of item.problems)lines.push("  "+item.file+": "+problem);
   }
   if(result.twice.length)lines.push("","Tests cited by more than one row: "+result.twice.length+" (allowed: a test can pin more than one behaviour).");
   if(result.ok)lines.push("","Every test is cited by a row, and every citation names a test.");
