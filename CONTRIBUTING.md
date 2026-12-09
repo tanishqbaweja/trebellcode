@@ -66,6 +66,8 @@ npm run gui:server
 npm run ui:dev
 ```
 
+So that Vite's page can use it, a server started from the source answers the pages of http://127.0.0.1:5173 and http://localhost:5173 as its own, whether or not Vite is running, as it cannot tell Vite's page from another one on that port. While it runs, any page served on port 5173 can use it, so give your other projects' development servers another port, or use the desktop app, whose server does not answer that port.
+
 Trebell Native needs a model provider API key, which you add in **Settings, Agents & models**. Each other harness signs in with its own CLI, or runs on its vendor's key when you choose that. The [README](README.md#model-provider) explains both.
 
 Building the installer is described in [Building a Windows release](docs/technical/TECHNICAL_OVERVIEW.md#building-a-windows-release).

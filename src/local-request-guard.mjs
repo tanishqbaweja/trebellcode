@@ -9,11 +9,16 @@
 
 // The page of Trebell's own UI dev server (npm run ui:dev; ui/vite.config.mjs: 127.0.0.1, port 5173). It posts to this server through
 // the dev server's /api proxy, which rewrites Host but not Origin, and opens the agent and Codex sockets on this server directly. Only
-// a server started from the source for development is given them (mainGui): 5173 is also where most other web projects run their own
-// dev servers, a page of which must not drive Trebell, and the desktop app has no dev server of its own.
+// a server started from the source is given them (mainGui), whether or not the dev server runs, as it cannot tell. 5173 is also where
+// most other web projects run their dev servers, whose pages can then use that server too (CONTRIBUTING.md says so), so the desktop
+// app's server, which has no dev server of its own, is not given them.
 export const UI_DEV_ORIGINS=Object.freeze(["http://127.0.0.1:5173","http://localhost:5173"]);
 
-// A read changes nothing, and the browser does not let a page on another site read its answer, since the server never allows that.
+// Reads are let through whatever page sends them. A browser sends no Origin with the read for a picture, a script or a link, whether
+// Trebell's own page or another site's asks for it, so Origin cannot tell them apart, and a page on another site cannot read the
+// answer: no answer allows another site, and every API answer is for Trebell's own pages alone. Such a read still runs, though, and a
+// few run a program in the folder their address names (git status for /api/git/info, gh for the pull request reads), so a page on
+// another site can have those run without seeing what they found.
 const READS=new Set(["GET","HEAD","OPTIONS"]);
 const OWN_NAMES=["127.0.0.1","localhost","[::1]"];
 
