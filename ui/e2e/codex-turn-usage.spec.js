@@ -41,12 +41,14 @@ const FIELDS=["totalTokens","inputTokens","cachedInputTokens","cacheWriteInputTo
 const request=(input,output,{cached=0,write=0,reasoning=0}={})=>({totalTokens:input+output,inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:write,outputTokens:output,reasoningOutputTokens:reasoning});
 const add=(...items)=>Object.fromEntries(FIELDS.map(key=>[key,items.reduce((sum,item)=>sum+(item[key]||0),0)]));
 
-test("The Usage page counts every model request of a Codex turn that called tools",async({page})=>{
+test("The Usage page counts every model request of a Codex turn that called tools",async({page,baseURL})=>{
   test.setTimeout(60_000);
   // The app talks to a Trebell server of this test's own, whose Codex relay reaches the fake Codex: the turn's usage is what that
   // server records from Codex's updates, and the Usage page reads it from there.
   const codex=await fakeCodexAppServer(),home=await mkdtemp(join(e2eHome(),"codex-turn-usage-")),port=await freePort();
-  const gui=await createGuiServer({port,appPort:codex.port,mock:true,env:{...process.env,TREBELL_HOME:join(home,"home"),CODEX_HOME:join(home,"codex-home"),CLAUDE_CONFIG_DIR:join(home,"claude-config"),OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",GEMINI_API_KEY:"",GOOGLE_API_KEY:"",HARBOR_TELEMETRY:"0"}});
+  // The page comes from the run's own server, on another port, and opens this server's Codex socket. A server takes a socket only
+  // from its own pages and the pages it is told of (devOrigins), so it is told of that one.
+  const gui=await createGuiServer({port,appPort:codex.port,mock:true,devOrigins:[new URL(baseURL).origin],env:{...process.env,TREBELL_HOME:join(home,"home"),CODEX_HOME:join(home,"codex-home"),CLAUDE_CONFIG_DIR:join(home,"claude-config"),OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",GEMINI_API_KEY:"",GOOGLE_API_KEY:"",HARBOR_TELEMETRY:"0"}});
   const threadId="codex-turn-usage-thread",turnId="codex-turn-usage-turn";
   const serverRecord=async()=>(await fetch(gui.url+"/api/usage?days=1").then(response=>response.json())).records.find(item=>item.turnId===turnId)||null;
   try{

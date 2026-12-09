@@ -107,7 +107,9 @@ async function startHarness(page,name){
   mkdirSync(cwd,{recursive:true});
   const thread={id:"codex-approvals-goals-thread",name,preview:name,cwd,createdAt:now-60,updatedAt:now,turns:[]};
   const codex=await fakeCodex(thread),port=await freePort();
-  const gui=await createGuiServer({port,appPort:codex.port,mock:true,env:{...process.env,TREBELL_HOME:join(home,"home"),CODEX_HOME:join(home,"codex-home"),CLAUDE_CONFIG_DIR:join(home,"claude-config"),OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",GEMINI_API_KEY:"",GOOGLE_API_KEY:"",HARBOR_TELEMETRY:"0"}});
+  // The page comes from the run's own server, on another port, and opens this server's Codex socket. A server takes a socket only
+  // from its own pages and the pages it is told of (devOrigins), so it is told of that one.
+  const gui=await createGuiServer({port,appPort:codex.port,mock:true,devOrigins:[new URL(test.info().project.use.baseURL).origin],env:{...process.env,TREBELL_HOME:join(home,"home"),CODEX_HOME:join(home,"codex-home"),CLAUDE_CONFIG_DIR:join(home,"claude-config"),OPENAI_API_KEY:"",ANTHROPIC_API_KEY:"",GEMINI_API_KEY:"",GOOGLE_API_KEY:"",HARBOR_TELEMETRY:"0"}});
   // What the test's server knows of the thread: a Codex thread in the project folder.
   await fetch(gui.url+"/api/thread-meta",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:thread.id,patch:{runtime:"codex",runtimeInstanceId:"codex-default",environmentId:null,cwd}})});
   const json=(route,value)=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(value)});

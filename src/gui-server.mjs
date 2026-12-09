@@ -637,7 +637,8 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
 // desktop app's server, whose env is its own process's, asks for it; a mock or offline server never reads the machine's.
 // stopConfirmMs: how long a Stop waits for the stopped turn to end before it is answered as unanswered, which offers Force stop.
 // retryStallMs: how long a Codex turn that announced a retry may hear nothing more of Codex's work (watchCodexRetry).
-// devOrigins: the origins of the UI dev server's page (UI_DEV_ORIGINS), which only a server started for development answers.
+// devOrigins: the origins of pages served from elsewhere that the server answers as its own: the UI dev server's page (UI_DEV_ORIGINS),
+// which only a server started from the source answers, or in a browser test the page of the run's own server, on another port.
 export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,stopConfirmMs=15_000,retryStallMs=15*60_000,devOrigins=[],pathRefresh=false}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
