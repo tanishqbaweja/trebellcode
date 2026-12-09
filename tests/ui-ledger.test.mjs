@@ -5,11 +5,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { checkLedger, citation, citedTests, main, parseLedger, parseSources, specTests, suiteCounts, suiteTests, testsOutsideSpecs } from "../scripts/ui-ledger.mjs";
+import { checkLedger, citation, citedTests, main, parseLedger, parseSources, specTests, suiteCounts, suiteTests, testsOutsideSpecs, testsOutsideUnitFiles, unitCounts, unitTests } from "../scripts/ui-ledger.mjs";
 
 const exec=promisify(execFile);
 const root=fileURLToPath(new URL("..",import.meta.url));
-const fixtures=join(root,"tests","fixtures","ui-ledger"),suiteDir=join(fixtures,"e2e");
+const fixtures=join(root,"tests","fixtures","ui-ledger"),suiteDir=join(fixtures,"e2e"),unitRoot=join(fixtures,"unit");
 const parsed=file=>specTests(readFileSync(join(suiteDir,file),"utf8"),file,{dir:suiteDir});
 const titled=(tests,title)=>{const found=tests.filter(item=>item.title===title);assert.equal(found.length,1,"one test titled "+title);return found[0]};
 const run=(...argv)=>{const lines=[];const code=main(argv,{log:line=>lines.push(line),cwd:root});return {code,output:lines.join("\n")}};
@@ -288,4 +288,156 @@ test("a spec file that does not parse, a missing ledger or an unknown argument e
   assert.match(typo.output,/Unknown or incomplete argument "--chek"/);
   assert.equal(run("--check","--list","--dir",suiteDir).code,2);
   assert.equal(run("--dir").code,2);
+});
+
+test("node:test's tests are found under every name a file gives them, also as .skip, .todo and .only, in describe and suite groups and in loops, and their options and the test context's t.skip() and t.todo() only mark them",()=>{
+  const {tests,groups,problems}=unitTests(unitRoot).find(file=>file.file==="tests/labels.test.mjs");
+  assert.deepEqual(problems,[]);
+  assert.deepEqual(tests.map(item=>[[...item.describe,item.title].join(" › "),item.kind,item.runs]),[
+    ["a plain test","test",1],["a skipped test","skip",1],["a todo test","todo",1],["an only test","only",1],
+    ["skipped by its option","test",1],["skipped when a condition holds","test",1],["not skipped by a false option","test",1],
+    ["skips itself","test",1],["skips itself when told to","test",1],["marks itself todo","test",1],
+    ["namedAfterItsBody","test",1],["<anonymous>","test",1],["declared with it","test",1],["declared through the namespace","test",1],
+    ["declared through the default export's it","test",1],["a group › in the group","test",1],["a group › an inner group › in the inner group","test",1],
+    ["a skipped group › skipped with its group","test",1],["a suite with options › marked by its suite's option","test",1],
+    ["a group on the default export › in the default export's group","test",1],["draws in ${mode}","test",2],
+  ]);
+  assert.deepEqual(tests.filter(item=>item.conditions.length).map(item=>[item.title,item.conditions.map(mark=>[mark.kind,mark.scope,mark.when,mark.reason])]),[
+    ["skipped by its option",[["skip","test","always","not on this machine"]]],
+    ["skipped when a condition holds",[["skip","test",'process.platform !== "win32" && "lays out Windows folders"',""]]],
+    ["skips itself",[["skip","test","always","always"]]],
+    ["skips itself when told to",[["skip","test","a condition in its body","told to"]]],
+    ["marks itself todo",[["todo","test","always",""]]],
+    ["marked by its suite's option",[["todo","describe","always",""]]],
+  ]);
+  assert.deepEqual(tests.filter(item=>item.skipped).map(item=>[item.title,item.skipped]),[["a skipped test","skip"],["a todo test","todo"],["skipped with its group","skip"]]);
+  assert.deepEqual(groups.map(group=>[group.title,group.flags]),[["a group",[]],["an inner group",[]],["a skipped group",["skip"]],["a suite with options",[]],["a group on the default export",[]]]);
+});
+
+test("the unit suite is every file of tests/*.test.mjs that imports a module of ui/src, directly, by import() of a path written out or through a helper module of tests/, each with the modules it imports, and no file that only reads ui/src as text, imports none or sits in a subfolder",()=>{
+  const suite=unitTests(unitRoot);
+  assert.deepEqual(suite.map(file=>[file.file,file.ui,file.helpers,file.tests.length,file.problems]),[
+    ["tests/dynamic.test.mjs",["labels.js"],[],1,[]],
+    ["tests/labels.test.mjs",["components/Card.jsx","labels.js"],[],21,[]],
+    ["tests/through-helper.test.mjs",["turns.js"],["tests/support/ui-helpers.mjs"],1,[]],
+  ]);
+  const counts=unitCounts(suite);
+  assert.deepEqual([counts.files,counts.declared,counts.inRun,counts.plain,counts.looped,counts.loopedRuns,counts.inHelper,counts.modules,counts.uncountable],[3,23,24,22,1,2,0,3,0]);
+  assert.deepEqual([counts.only,counts.declaredSkip,counts.declaredTodo,counts.inSkippedGroup,counts.conditionallySkipped,counts.markedTodo,counts.groups],[1,1,1,1,4,2,5]);
+  assert.deepEqual(testsOutsideUnitFiles(unitRoot,suite),[]);
+});
+
+test("--list names each unit test with the modules of ui/src its file imports, the counts name the unit suite and how each kind was counted, and --json carries each test's citation",()=>{
+  const list=run("--list","--root",unitRoot);
+  assert.equal(list.code,0);
+  assert.equal(list.output.split("\n").length,23);
+  assert.match(list.output,/^tests\/labels\.test\.mjs:10 {2}a plain test {2}\[ui\/src: components\/Card\.jsx, labels\.js\]$/m);
+  assert.match(list.output,/^tests\/labels\.test\.mjs:20 {2}\[skip when a condition in its body\] skips itself when told to {2}\[ui\/src: /m);
+  assert.match(list.output,/^tests\/labels\.test\.mjs:49 {2}\[x2\] draws in \$\{mode\} {2}\[ui\/src: components\/Card\.jsx, labels\.js\]$/m);
+  assert.match(list.output,/^tests\/through-helper\.test\.mjs:5 {2}reaches ui\/src through a helper {2}\[ui\/src: turns\.js\]$/m);
+  const counts=run("--root",unitRoot);
+  assert.equal(counts.code,0);
+  assert.match(counts.output,/^Unit tests that import ui\/src, tests\/\*\.test\.mjs of tests\/fixtures\/ui-ledger\/unit, parsed without running: 3 files, 23 tests declared, 24 in a run; they import 3 modules of ui\/src\.$/m);
+  assert.match(counts.output,/^\s+21\s+22\s+tests\/labels\.test\.mjs$/m);
+  assert.match(counts.output,/^\s+2\s+test\.skip or test\.todo \(1 skip, 1 todo\)$/m);
+  assert.doesNotMatch(counts.output,/Classic e2e suite|cannot be counted/);
+  const json=JSON.parse(run("--json","--root",unitRoot).output);
+  assert.equal(json.files,undefined);
+  assert.deepEqual(json.unit.files.map(file=>file.file),["tests/dynamic.test.mjs","tests/labels.test.mjs","tests/through-helper.test.mjs"]);
+  assert.equal(json.unit.files[1].tests[11].cite,'tests/labels.test.mjs "\\<anonymous\\>"');
+  assert.equal(json.unit.counts.declared,23);
+});
+
+test("a sources cell names the lines of a behaviour no test pins after no test:, one file or several, and what cannot be read is named",()=>{
+  assert.deepEqual(parseSources("no test: ui/src/App.jsx:775-797, `ui/src/components/ThreadSidebar.jsx:115`"),{refs:[],problems:[],
+    sources:[{path:"ui/src/App.jsx",from:775,to:797},{path:"ui/src/components/ThreadSidebar.jsx",from:115,to:115}]});
+  assert.deepEqual(parseSources("no test: ui/src/App.jsx").problems,['cannot read "ui/src/App.jsx" after "no test:", which takes file:line or file:line-line']);
+  assert.deepEqual(parseSources('tests/turn-outcome.test.mjs "a title", "a start"…').refs,[{file:"tests/turn-outcome.test.mjs",text:"a title",prefix:false},{file:"tests/turn-outcome.test.mjs",text:"a start",prefix:true}]);
+});
+
+test("--check passes on a ledger that cites every unit test and names lines of a file for each row no test pins, and names every unit test no row cites, every row with no source and every source that names no lines",()=>{
+  const suite=unitTests(unitRoot);
+  const passing=checkLedger(suite,readFileSync(join(fixtures,"ledger-unit.md"),"utf8"),{repository:unitRoot});
+  assert.equal(passing.ok,true);
+  assert.deepEqual([passing.uncited,passing.missing,passing.sources,passing.problems],[[],[],[],[]]);
+  assert.deepEqual(passing.rows.filter(row=>row.sources.length).map(row=>[row.id,row.sources]),[
+    ["LEDGER-FIX-6",[{path:"ui/src/labels.js",from:2,to:4},{path:"ui/src/components/Card.jsx",from:2,to:2}]],
+    ["LEDGER-FIX-7",[{path:"ui/src/turns.js",from:2,to:2}]],
+  ]);
+  const check=run("--check","--root",unitRoot,"--ledger",join(fixtures,"ledger-unit.md"));
+  assert.equal(check.code,0);
+  assert.match(check.output,/7 rows cite 23 of the 23 unit tests declared in 3 test files that import ui\/src \(24 in a run\)\./);
+  assert.match(check.output,/^2 of the rows name no test and the file:line they come from instead\.$/m);
+  assert.match(check.output,/Every test is cited by a row, every citation names a test, and every row that names no test names lines of a file\./);
+  const gaps=checkLedger(suite,readFileSync(join(fixtures,"ledger-unit-gaps.md"),"utf8"),{repository:unitRoot});
+  assert.equal(gaps.ok,false);
+  assert.equal(gaps.uncited.length,21);
+  assert.deepEqual(gaps.uncited.slice(0,1).map(item=>[item.test.file,item.test.line,item.cite]),[["tests/labels.test.mjs",11,'tests/labels.test.mjs "a skipped test"']]);
+  assert.deepEqual(gaps.missing,['LEDGER-FIX-9 (line 13): tests/server-only.test.mjs "a server test" names no unit test file of the suite (a tests/*.test.mjs that imports ui/src)']);
+  assert.deepEqual(gaps.sources,[
+    "LEDGER-FIX-3 (line 7): no test: ui/src/missing.js:1: there is no such file",
+    "LEDGER-FIX-4 (line 8): no test: ui/src/labels.js:3-40: the file has 4 lines",
+    "LEDGER-FIX-5 (line 9): no test: ui/src/labels.js:3-2: the lines run backwards",
+    "LEDGER-FIX-6 (line 10): no test: ../ledger-unit.md:1 names a file outside the repository",
+    "LEDGER-FIX-10 (line 14): no test: ui/src/labels.js:0: the file has 4 lines",
+  ]);
+  assert.deepEqual(gaps.problems,[
+    "line 6 (LEDGER-FIX-2): the row names no source; cite the tests that pin it, or write no test: and the file:line it comes from",
+    'line 11 (LEDGER-FIX-7): "no test:" names no file:line',
+    'line 12 (LEDGER-FIX-8): "no test:" in a cell that names tests',
+  ]);
+  const failing=run("--check","--root",unitRoot,"--ledger",join(fixtures,"ledger-unit-gaps.md"));
+  assert.equal(failing.code,1);
+  assert.match(failing.output,/^Tests no row cites \(21\):$/m);
+  assert.match(failing.output,/^Sources that name no lines of a file \(5\):$/m);
+  assert.match(failing.output,/^ {2}tests\/labels\.test\.mjs:11 {2}cite as: tests\/labels\.test\.mjs "a skipped test"$/m);
+  // A run that reads only the e2e suite reads the sources of rows no test pins in this repository.
+  const own="| id | classic sources | status |\n|---|---|---|\n| LEDGER-FIX-1 | no test: scripts/ui-ledger.mjs:1-3 | keep |\n| LEDGER-FIX-2 | no test: scripts/ui-ledger.mjs:100000 | keep |\n";
+  assert.deepEqual(checkLedger([],own).sources,[`LEDGER-FIX-2 (line 4): no test: scripts/ui-ledger.mjs:100000: the file has ${readFileSync(join(root,"scripts","ui-ledger.mjs"),"utf8").split("\n").length-1} lines`]);
+});
+
+test("a unit test file whose tests the script cannot all see is named by the counts and fails --check: a subtest, a test from a wrapper it cannot follow, an import() of a computed name that may reach ui/src, no test found, and a helper module that declares tests",()=>{
+  const dir=join(fixtures,"unit-uncountable"),suite=unitTests(dir),subtest=" declares a subtest, which the script does not count; declare the test at the top of the file or in a describe group";
+  assert.deepEqual(suite.map(file=>[file.file,file.problems]),[
+    ["tests/computed.test.mjs",['line 6: import(new URL("../ui/src/" + name, import.meta.url)) may load a module of ui/src, which the script cannot name; import the module by its path written out']],
+    ["tests/no-tests.test.mjs",["the script finds no test in it"]],
+    ["tests/shared.test.mjs",[]],
+    ["tests/subtests.test.mjs",['line 7: t.test("a subtest", () => {})'+subtest,'line 10: test("a test inside a test", () => {})'+subtest]],
+    ["tests/wrapped.test.mjs",['line 2: the script cannot follow the default export, imported from "./support/wrapper.mjs", to node:test\'s test: the module does not export node:test\'s test']],
+  ]);
+  assert.deepEqual(suite.flatMap(file=>file.tests.map(item=>file.file+": "+item.title)),[
+    "tests/computed.test.mjs: loads a module by a computed name","tests/shared.test.mjs: a test of its own",
+    "tests/subtests.test.mjs: declares a subtest on its context","tests/subtests.test.mjs: declares a test while it runs","tests/subtests.test.mjs: a plain test beside them",
+  ]);
+  const outside=testsOutsideUnitFiles(dir,suite);
+  assert.deepEqual(outside,[{file:"tests/support/shared-cases.mjs",tests:1,lines:[5],unit:true},{file:"tests/support/wrapper.mjs",tests:1,lines:[6],unit:true}]);
+  const result=checkLedger(suite,readFileSync(join(fixtures,"ledger-unit-uncountable.md"),"utf8"),{outside,repository:dir});
+  assert.deepEqual([result.uncited,result.missing,result.sources],[[],[],[]]);
+  assert.equal(result.ok,false);
+  assert.deepEqual(result.uncountable.map(item=>item.file),["tests/computed.test.mjs","tests/no-tests.test.mjs","tests/subtests.test.mjs","tests/wrapped.test.mjs"]);
+  assert.match(result.problems[0],/^tests\/support\/shared-cases\.mjs declares 1 test outside a test file \(line 5\); move them into a test file/);
+  const check=run("--check","--root",dir,"--ledger",join(fixtures,"ledger-unit-uncountable.md"));
+  assert.equal(check.code,1);
+  assert.match(check.output,/^Unit test files the script cannot count in full \(4\):$/m);
+  assert.match(check.output,/^ {2}tests\/no-tests\.test\.mjs: the script finds no test in it$/m);
+  assert.doesNotMatch(check.output,/Every test is cited|^Spec files/m);
+  const counts=run("--root",dir);
+  assert.match(counts.output,/5 files, 5 tests declared, 5 in a run; they import 1 module of ui\/src\. 4 test files cannot be counted in full, as listed at the end\./);
+  assert.match(counts.output,/^Not counted: tests\/support\/wrapper\.mjs declares 1 test outside a test file \(line 6\)\.$/m);
+  assert.match(run("--list","--root",dir).output,/^tests\/wrapped\.test\.mjs {2}\[cannot be counted\] line 2: the script cannot follow the default export/m);
+});
+
+test("a run that names --dir and --root reads both suites and --check cites from both, a run that names neither reads both of this repository's, and a --root that cannot be read exits with 2",()=>{
+  const both=run("--check","--dir",suiteDir,"--root",unitRoot,"--ledger",join(fixtures,"ledger-complete.md"));
+  assert.equal(both.code,1);
+  assert.match(both.output,/16 rows cite 72 of the 72 tests declared in 14 spec files \(93 in a run\) and 0 of the 23 unit tests declared in 3 test files that import ui\/src \(24 in a run\)\./);
+  assert.match(both.output,/^Tests no row cites \(23\):$/m);
+  const own=run();
+  assert.equal(own.code,0);
+  assert.match(own.output,/^Classic e2e suite ui\/e2e, parsed without running: /m);
+  assert.match(own.output,/^Unit tests that import ui\/src, tests\/\*\.test\.mjs, parsed without running: \d+ files, \d+ tests declared/m);
+  const missing=run("--root",join(fixtures,"no-such-root"));
+  assert.equal(missing.code,2);
+  assert.match(missing.output,/^Cannot read the unit tests in /);
+  assert.equal(run("--root").code,2);
 });

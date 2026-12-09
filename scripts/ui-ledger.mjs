@@ -1,29 +1,49 @@
-// Lists every test of the classic UI's Playwright suite (ui/e2e) by parsing the spec files, without running them, and
-// checks the carry-over ledger (docs/ui-spec/ledger.md), the list of the classic UI's behaviours the new UI has to carry
-// over, against that list: every test must be cited by a ledger row, and every citation must name a test that exists.
+// Lists the tests that pin the classic UI by parsing them, without running them, and checks the carry-over ledger
+// (docs/ui-spec/ledger.md), the list of the classic UI's behaviours the new UI has to carry over, against them: every test
+// must be cited by a ledger row, every citation must name a test that exists, and a row for a behaviour no test pins must
+// name the file:line it comes from, inside that file. Two suites are read: the classic UI's Playwright suite (ui/e2e) and
+// the unit tests that import a module of ui/src (tests/*.test.mjs, run by Node's test runner).
 //
 //   node scripts/ui-ledger.mjs            counts per file and in total, and how each kind of declaration was counted
-//   node scripts/ui-ledger.mjs --list     every test: file:line, its kind, its describe path and title
+//   node scripts/ui-ledger.mjs --list     every test: file:line, its kind, its describe path and title, and for a unit test
+//                                         the ui/src modules its file imports
 //   node scripts/ui-ledger.mjs --json     everything above as JSON
-//   node scripts/ui-ledger.mjs --check    tests no ledger row cites and citations that name no test; exit code 1 if any
-//   --dir <folder> and --ledger <file> read another suite or ledger (the unit test uses them on fixtures).
-// A spec file whose tests the script cannot all see is named by every report, and --check fails on it, so that the check
-// never passes on a suite it has not read in full: a file whose test comes from a module the script cannot follow to
-// Playwright's test, a file with a test.skip, test.fixme or test.fail call it cannot read as a test or as a condition,
+//   node scripts/ui-ledger.mjs --check    tests no ledger row cites, citations that name no test, rows that name no source
+//                                         and sources that name no line of a file; exit code 1 if any
+//   --dir <folder> reads another e2e suite, --root <folder> the unit tests of another repository (its tests/*.test.mjs that
+//   import its ui/src), and --ledger <file> another ledger. A run that names --dir or --root reads only the suites it
+//   names, and one that names neither reads both of this repository's (the unit test uses them on fixtures). The file:line
+//   sources of rows no test pins are read in the repository --root names, or else in this one.
+// A test file whose tests the script cannot all see is named by every report, and --check fails on it, so that the check
+// never passes on a suite it has not read in full: a file whose test comes from a module the script cannot follow to the
+// suite's test runner, a spec file with a test.skip, test.fixme or test.fail call it cannot read as a test or as a
+// condition, a unit test that declares a subtest, a unit test file whose import() of a computed name may reach ui/src,
 // and a file in which it finds no test.
-// Exit code 2 means the arguments, a spec file or the ledger could not be read.
+// Exit code 2 means the arguments, a test file or the ledger could not be read.
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
 
 const root=fileURLToPath(new URL("..",import.meta.url));
 // Playwright's default testMatch, which ui/playwright.config.mjs keeps: a file under testDir named *.spec.* or *.test.*.
 export const SPEC_FILE=/\.(spec|test)\.[cm]?[jt]sx?$/;
-// Playwright's test module under both names a spec can import it by: @playwright/test, and playwright/test, which is the
-// module @playwright/test passes on from the playwright package.
-const PLAYWRIGHT_MODULES=new Set(["@playwright/test","playwright/test"]);
-const notExported="the module does not export it as Playwright's test or a test made from it with test.extend() or mergeTests()";
+// The files package.json's test script gives Node's test runner, tests/*.test.mjs: the files of tests/ itself, not of its
+// subfolders, which hold fixtures.
+export const UNIT_FILE=/\.test\.mjs$/;
+// The test runners of the two suites. For each: how the problems name its test and its module, the modules a file imports
+// it from, the exports that declare a test (a module's default export included) and those that make a group, the members
+// of the module imported whole that declare a test, and its hooks. Playwright's test module has two names: @playwright/test,
+// and playwright/test, the module @playwright/test passes on from the playwright package. node:test's default export is its
+// test, which carries the module's other exports as members (test.it, test.describe, test.before and so on).
+const PLAYWRIGHT={name:"Playwright's test",module:"Playwright's test module",modules:new Set(["@playwright/test","playwright/test"]),
+  tests:new Set(["test","default"]),groups:new Set(),members:new Set(["test"]),hooks:new Set(["beforeEach","afterEach","beforeAll","afterAll"]),
+  notExported:"the module does not export it as Playwright's test or a test made from it with test.extend() or mergeTests()"};
+const NODE_TEST={name:"node:test's test",module:"node:test",modules:new Set(["node:test"]),
+  tests:new Set(["test","default","it"]),groups:new Set(["describe","suite"]),members:new Set(["test","it"]),hooks:new Set(["before","after","beforeEach","afterEach"]),
+  notExported:"the module does not export node:test's test"};
+// node:test's skip, todo and only always declare a test or a group: node:test has no form of them that only marks others.
+const NODE_MODIFIERS=new Set(["skip","todo","only"]);
 // A callback given to one of these array methods runs for the list's items, so a test declared in it is parameterised.
 const ITERATING=new Set(["forEach","map","flatMap","filter","some","every","find","reduce"]);
 // forEach, map and flatMap run their callback once per item, and entries, keys and values give as many items as the
@@ -31,7 +51,6 @@ const ITERATING=new Set(["forEach","map","flatMap","filter","some","every","find
 const LENGTH_KEEPING=new Set(["forEach","map","flatMap","entries","keys","values"]);
 const MODIFIERS=new Set(["skip","fixme","fail","slow"]);
 const DESCRIBE_FLAGS=new Set(["serial","parallel","only","skip","fixme"]);
-const HOOKS=new Set(["beforeEach","afterEach","beforeAll","afterAll"]);
 const FUNCTIONS=new Set(["FunctionDeclaration","FunctionExpression","ArrowFunctionExpression","ObjectMethod","ClassMethod","ClassPrivateMethod"]);
 const isFunction=node=>Boolean(node)&&(node.type==="ArrowFunctionExpression"||node.type==="FunctionExpression");
 
@@ -93,7 +112,7 @@ function patternNames(pattern,names=[]){
 }
 
 // unit holds what one module's walk shares: the binding each declaration made (declared), the module's path (from) for
-// following its imports, and the modules already read in this run (modules).
+// following its imports, the modules already read in this run (modules) and the test runner of the suite (runner).
 function declareVariables(declaration,scope,unit){
   for(const item of declaration.declarations){
     if(item.id.type==="Identifier")unit.declared.set(item,bind(scope,item.id.name,{kind:declaration.kind,init:item.init||null}));
@@ -140,30 +159,31 @@ function resolveModule(from,source){
   return candidates.find(isFile)||null;
 }
 
-// What an import gives as far as Playwright's test goes: the names its module exports as Playwright's test or a test
-// made from it (tests), and when the script cannot follow the import, why not (why). Playwright's module exports its
-// test as test and as its default export.
+// What an import gives as far as the suite's test runner goes: the names its module exports as the runner's test or a test
+// made from it (tests), whether it is the runner's own module (runner), and when the script cannot follow the import, why
+// not (why). Playwright's module exports its test as test and as its default export; node:test exports its test as test,
+// it and its default export, and its groups and hooks are read from the runner (testChain).
 function importedModule(binding){
   if(binding.module)return binding.module;
-  const {source,unit}=binding;
+  const {source,unit}=binding,runner=unit.runner;
   let module;
-  if(PLAYWRIGHT_MODULES.has(source))module={tests:new Set(["test","default"]),playwright:true};
-  else if(!/^(\.{1,2}(\/|$)|\/)/.test(source))module={tests:new Set(),why:"it is a package other than Playwright's test module"};
+  if(runner.modules.has(source))module={tests:runner.tests,runner:true};
+  else if(!/^(\.{1,2}(\/|$)|\/)/.test(source))module={tests:new Set(),why:"it is a package other than "+runner.module};
   else if(!unit.from)module={tests:new Set(),why:"the script was not told the spec file's folder"};
   else{
     const path=resolveModule(unit.from,source);
-    module=path?moduleExports(path,unit.modules):{tests:new Set(),why:"there is no such file"};
+    module=path?moduleExports(path,unit.modules,runner):{tests:new Set(),why:"there is no such file"};
   }
   binding.module=module;
   return module;
 }
 
-// The names a local module exports as Playwright's test or a test made from it, following the module's own imports and
+// The names a local module exports as the runner's test or a test made from it, following the module's own imports and
 // re-exports. Each module is read once per run; one that cannot be read or parsed exports none, and says why.
-function moduleExports(path,modules){
+function moduleExports(path,modules,runner){
   if(modules.has(path))return modules.get(path)||{tests:new Set(),why:"the module imports itself back"};
   modules.set(path,null);
-  const unit={declared:new Map(),from:path,modules},scope=newScope(null),tests=new Set();
+  const unit={declared:new Map(),from:path,modules,runner},scope=newScope(null),tests=new Set();
   let program;
   try{program=parseModule(readFileSync(path,"utf8"),path).program}
   catch(error){
@@ -205,13 +225,18 @@ function isTestBinding(binding){
   return binding.isTest;
 }
 
-// The members of a name that are Playwright's test: test on Playwright's module imported whole or as its default export
-// (the test itself, which carries every export as a member), and a local module's tests on that module imported whole.
-function testMembers(binding){
-  if(binding?.kind!=="import"||(binding.imported!=="*"&&binding.imported!=="default"))return new Set();
-  const module=importedModule(binding);
-  return module.playwright?new Set(["test"]):binding.imported==="*"?module.tests:new Set();
+// What the members of a module imported whole or by its default export declare: on the runner's own module its test (test,
+// and node:test's it), its groups (node:test's describe and suite) and node:test's hooks, since the default export is the
+// test itself and carries every export as a member; on a local module imported whole the tests it exports. Any other name
+// has none.
+const NO_MEMBERS={tests:new Set(),groups:new Set(),hooks:new Set()};
+function memberKinds(binding){
+  if(binding?.kind!=="import"||(binding.imported!=="*"&&binding.imported!=="default"))return NO_MEMBERS;
+  const module=importedModule(binding),runner=binding.unit.runner;
+  if(module.runner)return {tests:runner.members,groups:runner.groups,hooks:runner===NODE_TEST?runner.hooks:new Set()};
+  return binding.imported==="*"?{tests:module.tests,groups:new Set(),hooks:new Set()}:NO_MEMBERS;
 }
+const testMembers=binding=>memberKinds(binding).tests;
 
 // Whether an expression gives Playwright's test or a test made from it: such a name, a module's test member,
 // test.extend(...) of one, or mergeTests(...).
@@ -224,7 +249,7 @@ function isTestValue(node,scope){
       const callee=node.callee;
       if(callee.type==="MemberExpression"&&!callee.computed&&callee.property.name==="extend")return isTestValue(callee.object,scope);
       const binding=callee.type==="Identifier"?lookup(scope,callee.name):null;
-      return binding?.kind==="import"&&PLAYWRIGHT_MODULES.has(binding.source)&&binding.imported==="mergeTests";
+      return binding?.kind==="import"&&binding.unit.runner===PLAYWRIGHT&&PLAYWRIGHT.modules.has(binding.source)&&binding.imported==="mergeTests";
     }
     case "TSAsExpression":case "TSSatisfiesExpression":case "TSNonNullExpression":case "ParenthesizedExpression":return isTestValue(node.expression,scope);
   }
@@ -232,13 +257,22 @@ function isTestValue(node,scope){
 }
 
 // The member chain of a call's callee, for example test.describe.serial(...) gives ["test","describe","serial"], or null
-// when the callee does not start at Playwright's test.
+// when the callee does not start at the runner's test. A node:test group, describe.skip(...) say, gives
+// ["test","describe","skip"], as Playwright's test.describe.skip(...) does, and a node:test hook imported by its name,
+// after(...) say, gives ["test","after"], as test.after(...) does.
 function testChain(callee,scope){
   const chain=[];let node=callee;
   while(node&&(node.type==="MemberExpression"||node.type==="OptionalMemberExpression")&&!node.computed){chain.unshift(node.property.name);node=node.object}
   if(node?.type!=="Identifier")return null;
-  const binding=lookup(scope,node.name);
-  if(chain.length&&testMembers(binding).has(chain[0]))return ["test",...chain.slice(1)];
+  const binding=lookup(scope,node.name),members=memberKinds(binding);
+  if(chain.length&&members.tests.has(chain[0]))return ["test",...chain.slice(1)];
+  if(chain.length&&members.groups.has(chain[0]))return ["test","describe",...chain.slice(1)];
+  if(chain.length&&members.hooks.has(chain[0]))return ["test",...chain];
+  if(binding?.kind==="import"&&importedModule(binding).runner){
+    const runner=binding.unit.runner;
+    if(runner.groups.has(binding.imported))return ["test","describe",...chain];
+    if(runner===NODE_TEST&&runner.hooks.has(binding.imported))return ["test",binding.imported,...chain];
+  }
   return isTestBinding(binding)?["test",...chain]:null;
 }
 
@@ -339,20 +373,21 @@ function countedLoop(node){
   return passes==null?null:Math.max(0,passes);
 }
 
-const groupSkip=group=>group.flags.includes("skip")?"skip":group.flags.includes("fixme")?"fixme":null;
+const groupSkip=group=>["skip","fixme","todo"].find(flag=>group.flags.includes(flag))||null;
 const sameGroups=(first,second)=>first.length===second.length&&first.every((group,index)=>group===second[index]);
 
-// Parses one spec file's source and returns its tests, the conditions that skip or mark them, its describe groups, the
+// Parses one test file's source and returns its tests, the conditions that skip or mark them, its describe groups, the
 // facts the counts need, and the problems that keep the script from seeing all of its tests. Nothing in the file runs.
-// dir, the suite's folder, lets the script follow the file's imports of local modules; modules shares what it read of
-// them between the files of one run.
-export function specTests(source,file,{dir=null,modules=new Map()}={}){
+// dir, the folder file is named from, lets the script follow the file's imports of local modules; modules shares what it
+// read of them between the files of one run; runner is the suite's test runner, Playwright's by default.
+export function specTests(source,file,{dir=null,modules=new Map(),runner=PLAYWRIGHT}={}){
   const ast=parseModule(source,file);
-  const unit={declared:new Map(),from:dir?resolve(dir,file):null,modules},fileScope=newScope(null);
+  const unit={declared:new Map(),from:dir?resolve(dir,file):null,modules,runner},fileScope=newScope(null);
   declareImports(ast.program,fileScope,unit);
   declareStatements(ast.program.body,fileScope,unit,{vars:true});
   const tests=[],groups=[],conditions=[],problems=[],calls=new Map(),reported=new Set(),fileLevel={conditions:[],mode:null};
-  const lineOf=node=>node.loc.start.line;
+  const lineOf=node=>node.loc.start.line,nodeTest=runner===NODE_TEST;
+  const callText=call=>source.slice(call.start,call.end).replace(/\s+/g," ").slice(0,80);
 
   function condition(chain,node,context){
     const args=node.arguments,always=!args.length,callback=isFunction(args[0]);
@@ -362,28 +397,67 @@ export function specTests(source,file,{dir=null,modules=new Map()}={}){
     (context.test?.conditions||context.group?.conditions||fileLevel.conditions).push(item);
   }
 
+  // node:test lets a test or group leave its title out, test(body) or test(options, body), and then names it by its body's
+  // function name, or <anonymous>. scope is where the call sits, so that a body held in a variable is found there.
+  const untitled=(args,scope)=>nodeTest&&(typeOf(args[0],scope)==="function"||args[0]?.type==="ObjectExpression");
+  const bodyName=body=>(isFunction(body)?body.id?.name:body?.type==="Identifier"?body.name:null)||"<anonymous>";
+  const testTitle=(args,scope)=>untitled(args,scope)?bodyName(args.find(isFunction)||args.find(arg=>arg?.type==="Identifier")):titleText(args[0],source);
+
+  // node:test's options skip and todo mark the test or group they are given to: always when true or a reason, else when
+  // the expression holds as the file runs. false or an empty reason marks nothing.
+  function optionConditions(args,place,target){
+    const options=args.find(arg=>arg?.type==="ObjectExpression");
+    for(const property of options?.properties||[]){
+      const key=property.type==="ObjectProperty"&&!property.computed?property.key.name??property.key.value:null,value=property.value;
+      if((key!=="skip"&&key!=="todo")||((value.type==="BooleanLiteral"||value.type==="StringLiteral")&&!value.value))continue;
+      const item={kind:key,line:lineOf(property),scope:place,when:value.type==="BooleanLiteral"||value.type==="StringLiteral"?"always":source.slice(value.start,value.end),
+        reason:value.type==="StringLiteral"?value.value:""};
+      conditions.push(item);target.push(item);
+    }
+  }
+
   // The describe path and the skip marks are set once the whole file is read, since a test in a helper takes them from
   // the helper's calls.
-  function declare(chain,node,context){
-    const args=node.arguments,body=args.find(isFunction);
-    const test={file,line:lineOf(node),describe:null,title:titleText(args[0],source),kind:chain.length===1?"test":chain.slice(1).join("."),skipped:null,
+  function declare(chain,call,context){
+    const args=call.arguments,body=args.find(isFunction);
+    const test={file,line:lineOf(call),describe:null,title:testTitle(args,context.scope),kind:chain.length===1?"test":chain.slice(1).join("."),skipped:null,
       loops:context.loops.map(loop=>({line:loop.line,kind:loop.kind,passes:loop.passes})),conditional:context.conditional.length>0,
       helper:context.fn?.name||null,fn:context.fn,groups:context.describe,conditions:[]};
     tests.push(test);
-    if(body)visitFunctionBody(body,{...context,test});
+    if(nodeTest)optionConditions(args,"test",test.conditions);
+    if(body)visitFunctionBody(body,{...context,test},{testContext:nodeTest});
   }
 
-  // A group's body is its first argument when that is a function (a group with no title), else its last.
-  function describe(chain,node,context){
-    const args=node.arguments,flags=chain.slice(2),titleless=typeOf(args[0],context.scope)==="function";
-    const body=titleless?args[0]:args.length>=3?args[2]:args[1];
-    const group={title:titleless?"":titleText(args[0],source),line:lineOf(node),flags,conditions:[],
+  // A node:test test or group declared while a test or hook runs is a subtest of the running test, which the script does
+  // not count, so it says so rather than leave the subtest out unseen.
+  function subtest(call){
+    problems.push({line:lineOf(call),text:callText(call)+" declares a subtest, which the script does not count; declare the test at the top of the file or in a describe group"});
+  }
+
+  // A call on a node:test test's context, the first argument of its body: t.skip() and t.todo() mark the running test,
+  // always or when a condition inside its body holds, and t.test() declares a subtest. Returns whether it was such a call.
+  function contextCall(method,call,context,owner){
+    if(method==="test"){subtest(call);return true}
+    if((method!=="skip"&&method!=="todo")||!context.test)return false;
+    const item={kind:method,line:lineOf(call),scope:"test",when:context.conditional.length>owner.depth?"a condition in its body":"always",
+      reason:call.arguments[0]?titleText(call.arguments[0],source):""};
+    conditions.push(item);context.test.conditions.push(item);
+    return true;
+  }
+
+  // A Playwright group's body is its first argument when that is a function (a group with no title), else its last; a
+  // node:test group's is its function argument, and one with no title takes its body's name, as a test does.
+  function describe(chain,call,context){
+    const args=call.arguments,flags=chain.slice(2),titleless=nodeTest?untitled(args,context.scope):typeOf(args[0],context.scope)==="function";
+    const body=nodeTest?args.find(isFunction)||args.findLast(arg=>arg?.type==="Identifier"):titleless?args[0]:args.length>=3?args[2]:args[1];
+    const group={title:titleless?(nodeTest?bodyName(body):""):titleText(args[0],source),line:lineOf(call),flags,conditions:[],
       mode:flags.includes("serial")?"serial":flags.includes("parallel")?"parallel":null};
     groups.push(group);
+    if(nodeTest)optionConditions(args,"describe",group.conditions);
     const inner={...context,describe:[...context.describe,group],group};
     if(isFunction(body))return visitFunctionBody(body,inner);
     // A group whose body is a function's name runs that function once, inside the group.
-    if(body?.type==="Identifier"){const binding=lookup(context.scope,body.name);if(binding)recordCall(binding,node,inner)}
+    if(body?.type==="Identifier"){const binding=lookup(context.scope,body.name);if(binding)recordCall(binding,call,inner)}
   }
 
   function playwrightCall(chain,node,context){
@@ -394,7 +468,7 @@ export function specTests(source,file,{dir=null,modules=new Map()}={}){
       const reading=inBody||name==="slow"?"condition":modifierReading(args,context.scope);
       if(reading==="test")return declare(chain,node,context);
       if(reading==="unclear"){
-        problems.push({line:lineOf(node),text:source.slice(node.start,node.end).replace(/\s+/g," ").slice(0,80)+" could declare a test or only mark the tests around it, and the file does not show which; for a test write its title as a string or its body as a function, and for a condition its reason as a string"});
+        problems.push({line:lineOf(node),text:callText(node)+" could declare a test or only mark the tests around it, and the file does not show which; for a test write its title as a string or its body as a function, and for a condition its reason as a string"});
         return;
       }
       if(chain.length===2)return condition(chain,node,context);
@@ -405,8 +479,19 @@ export function specTests(source,file,{dir=null,modules=new Map()}={}){
       return;
     }
     else if(name==="describe"&&chain.slice(2).every(flag=>DESCRIBE_FLAGS.has(flag))){if(!inBody)return describe(chain,node,context)}
-    else if(HOOKS.has(name)&&chain.length===2){const body=args.find(isFunction);if(body)visitFunctionBody(body,{...context,hook:true});return}
+    else if(runner.hooks.has(name)&&chain.length===2){const body=args.find(isFunction);if(body)visitFunctionBody(body,{...context,hook:true});return}
     visit(node.callee,{...context,naming:null,argument:false});
+    for(const arg of args)visit(arg,{...context,naming:null,argument:true});
+  }
+
+  // node:test's declarations: test() and it(), also as .skip, .todo and .only, and describe() and suite() groups with the
+  // same; each always declares, and inside a running test or hook it declares a subtest. The hooks' bodies run as hooks.
+  function nodeTestCall(chain,call,context){
+    const args=call.arguments,name=chain[1],inBody=Boolean(context.test||context.hook);
+    if(chain.length===1||(chain.length===2&&NODE_MODIFIERS.has(name)))return inBody?subtest(call):declare(chain,call,context);
+    if(name==="describe"&&chain.slice(2).every(flag=>NODE_MODIFIERS.has(flag)))return inBody?subtest(call):describe(chain,call,context);
+    if(runner.hooks.has(name)&&chain.length===2){const body=args.find(isFunction);if(body)visitFunctionBody(body,{...context,hook:true});return}
+    visit(call.callee,{...context,naming:null,argument:false});
     for(const arg of args)visit(arg,{...context,naming:null,argument:true});
   }
 
@@ -418,22 +503,30 @@ export function specTests(source,file,{dir=null,modules=new Map()}={}){
     calls.get(binding).push({line:lineOf(node),loops:context.loops.map(loop=>loop.passes),fn:context.fn,groups:context.describe});
   }
 
-  // test called on a module imported whole (or by its default export) that the script cannot follow to Playwright's test,
-  // in the shape of a declaration (fixtures.test(title, body), fixtures.test.describe(...)): the import, or null.
+  // The runner's test called on a module imported whole (or by its default export) that the script cannot follow to that
+  // test, in the shape of a declaration (fixtures.test(title, body), fixtures.test.describe(...)): the import and the
+  // member called, or null.
   function unfollowedTest(callee,args,scope){
     const chain=[];let node=callee;
     while(node&&(node.type==="MemberExpression"||node.type==="OptionalMemberExpression")&&!node.computed){chain.unshift(node.property.name);node=node.object}
-    if(node?.type!=="Identifier"||chain[0]!=="test"||(chain.length===1&&args.length<2))return null;
+    if(node?.type!=="Identifier"||!runner.members.has(chain[0])||(chain.length===1&&args.length<2))return null;
     const binding=lookup(scope,node.name);
-    return binding?.kind==="import"&&(binding.imported==="*"||binding.imported==="default")&&!importedModule(binding).playwright?binding:null;
+    return binding?.kind==="import"&&(binding.imported==="*"||binding.imported==="default")&&!importedModule(binding).runner?{binding,member:chain[0]}:null;
   }
 
   // Visits a function's body in a scope of its own: its parameters, its name when it is a named function expression, its
-  // var declarations and what its body declares.
-  function visitFunctionBody(fn,context){
+  // var declarations and what its body declares. node:test passes a test its context as the first argument (testContext),
+  // whose calls mark the test or declare subtests; depth is how many conditions are around the body, so that a call under
+  // one more is known to be conditional.
+  function visitFunctionBody(fn,context,{testContext=false}={}){
     const scope=newScope(context.scope);
     if(fn.type==="FunctionExpression"&&fn.id)bind(scope,fn.id.name,{kind:"function",init:fn});
-    for(const param of fn.params)for(const name of patternNames(param))bind(scope,name,{kind:"param"});
+    fn.params.forEach((param,index)=>{
+      for(const name of patternNames(param)){
+        const binding=bind(scope,name,{kind:"param"});
+        if(testContext&&index===0&&param.type==="Identifier")Object.assign(binding,{testContext:true,depth:context.conditional.length});
+      }
+    });
     const inner={...context,scope,naming:null,argument:false};
     if(fn.body.type!=="BlockStatement")return visit(fn.body,inner);
     declareStatements(fn.body.body,scope,unit,{vars:true});
@@ -459,9 +552,11 @@ export function specTests(source,file,{dir=null,modules=new Map()}={}){
         return;
       case "CallExpression":case "OptionalCallExpression":{
         const chain=testChain(node.callee,context.scope);
-        if(chain)return playwrightCall(chain,node,context);
+        if(chain)return nodeTest?nodeTestCall(chain,node,context):playwrightCall(chain,node,context);
         const callee=node.callee,method=callee.type==="MemberExpression"&&!callee.computed?callee.property.name:null,callback=node.arguments.find(isFunction);
         const head={...context,naming:null,argument:false},passed={...context,naming:null,argument:true};
+        const owner=method&&callee.object.type==="Identifier"?lookup(context.scope,callee.object.name):null;
+        if(owner?.testContext&&contextCall(method,node,context,owner))return;
         if(method&&ITERATING.has(method)&&callback){
           visit(callee.object,head);
           for(const arg of node.arguments)if(arg!==callback)visit(arg,passed);
@@ -472,9 +567,10 @@ export function specTests(source,file,{dir=null,modules=new Map()}={}){
         // A function called where it is written runs there, as a callback does.
         else visit(callee,isFunction(callee)?passed:head);
         const unfollowed=!context.test&&!context.hook?unfollowedTest(callee,node.arguments,context.scope):null;
-        if(unfollowed&&!reported.has(unfollowed)){
-          reported.add(unfollowed);
-          problems.push({line:lineOf(node),text:"the script cannot follow "+unfollowed.name+".test, from \""+unfollowed.source+"\" imported whole, to Playwright's test: "+(importedModule(unfollowed).why||notExported)});
+        if(unfollowed&&!reported.has(unfollowed.binding)){
+          const {binding,member}=unfollowed;
+          reported.add(binding);
+          problems.push({line:lineOf(node),text:"the script cannot follow "+binding.name+"."+member+", from \""+binding.source+"\" imported whole, to "+runner.name+": "+(importedModule(binding).why||runner.notExported)});
         }
         for(const arg of node.arguments)visit(arg,passed);
         return;
@@ -575,7 +671,7 @@ export function specTests(source,file,{dir=null,modules=new Map()}={}){
     const path=[...(known&&lists.length?lists[0]:[]),...test.groups];
     const inner=test.loops.some(loop=>loop.passes==null)?null:test.loops.reduce((product,loop)=>product*loop.passes,1),outer=runsOf(test.fn);
     test.describe=path.filter(group=>group.title!=="").map(group=>group.title);
-    test.skipped=/skip|fixme/.test(test.kind)?test.kind.replace(".only",""):path.map(groupSkip).findLast(Boolean)||null;
+    test.skipped=/skip|fixme|todo/.test(test.kind)?test.kind.replace(".only",""):path.map(groupSkip).findLast(Boolean)||null;
     test.runs=inner==null||outer==null?null:inner*outer;
     test.parameterised=test.loops.length>0||Boolean(test.helper)||/\$\{/.test(test.title)||test.describe.some(title=>/\$\{/.test(title));
     test.conditions=[...fileLevel.conditions,...path.flatMap(group=>group.conditions),...test.conditions].map(({kind,line,scope,when,reason})=>({kind,line,scope,when,reason}));
@@ -583,11 +679,11 @@ export function specTests(source,file,{dir=null,modules=new Map()}={}){
     delete test.groups;delete test.fn;
   }
 
-  // An import of test that the script cannot follow to Playwright's test hides every test declared on it.
+  // An import of test (or node:test's it) that the script cannot follow to the runner's test hides every test declared on it.
   for(const binding of fileScope.names.values()){
-    if(binding.kind!=="import"||(binding.imported!=="test"&&binding.name!=="test")||isTestBinding(binding)||importedModule(binding).playwright)continue;
+    if(binding.kind!=="import"||(!runner.members.has(binding.imported)&&!runner.members.has(binding.name))||isTestBinding(binding)||importedModule(binding).runner)continue;
     const what=binding.imported==="default"?"the default export":binding.imported==="*"?"the whole module":binding.imported;
-    problems.push({line:binding.line,text:"the script cannot follow "+what+", imported from \""+binding.source+"\", to Playwright's test: "+(importedModule(binding).why||notExported)});
+    problems.push({line:binding.line,text:"the script cannot follow "+what+", imported from \""+binding.source+"\", to "+runner.name+": "+(importedModule(binding).why||runner.notExported)});
   }
   return {file,tests,groups:groups.map(({title,line,flags,mode})=>({title,line,flags,mode})),conditions,mode:fileLevel.mode,
     problems:problems.sort((first,second)=>first.line-second.line).map(item=>"line "+item.line+": "+item.text)};
@@ -632,8 +728,91 @@ export function testsOutsideSpecs(dir){
   return found;
 }
 
+// The imports a module makes as written: its imports and re-exports, and import() of a plain string. An import() of a
+// computed name is kept apart (computed) with its text, since the script cannot tell what it loads. cache keeps each
+// module's answer for the run.
+function moduleImports(path,cache){
+  if(cache.has(path))return cache.get(path);
+  const source=readFileSync(path,"utf8"),named=[],computed=[];
+  const walk=node=>{
+    if(!node||typeof node.type!=="string")return;
+    if((node.type==="ImportDeclaration"||((node.type==="ExportNamedDeclaration"||node.type==="ExportAllDeclaration")&&node.source))&&node.importKind!=="type"&&node.exportKind!=="type")named.push(node.source.value);
+    const loaded=node.type==="ImportExpression"?node.source:node.type==="CallExpression"&&node.callee.type==="Import"?node.arguments[0]:null;
+    if(loaded){
+      const plain=loaded.type==="StringLiteral"?loaded.value:loaded.type==="TemplateLiteral"&&!loaded.expressions.length?loaded.quasis[0].value.cooked:null;
+      if(plain!=null)named.push(plain);else computed.push({line:node.loc.start.line,text:source.slice(loaded.start,loaded.end)});
+    }
+    for(const child of children(node))walk(child);
+  };
+  walk(parseModule(source,path).program);
+  const result={named,computed};
+  cache.set(path,result);
+  return result;
+}
+
+const inFolder=(folder,path)=>{const rel=relative(folder,path);return rel&&!rel.startsWith("..")&&!isAbsolute(rel)?rel.replace(/\\/g,"/"):null};
+// An import() whose computed name holds ui/src, or the parts "ui" and "src" in a row, may load a module of ui/src.
+const MAY_NAME_UI=/ui\/src|["'`]ui["'`]\s*,\s*["'`]src["'`]/;
+
+// The modules of ui/src a test file imports, directly or through the helper modules of tests/ it imports, named from
+// ui/src (modules); those helpers, named from the repository (helpers); and the import() calls of a computed name that may
+// load a module of ui/src, which the script cannot name (unnamed).
+function uiImports(file,root,cache){
+  const uiSrc=join(root,"ui","src"),testsDir=join(root,"tests"),modules=new Set(),helpers=new Set(),unnamed=[];
+  const follow=(path,seen)=>{
+    const {named,computed}=moduleImports(path,cache);
+    for(const item of computed)if(MAY_NAME_UI.test(item.text))unnamed.push({file:relative(root,path).replace(/\\/g,"/"),...item});
+    for(const source of named){
+      if(!/^\.{1,2}(\/|$)/.test(source))continue;
+      const target=resolveModule(path,source)||resolve(dirname(path),source),module=inFolder(uiSrc,target);
+      if(module){modules.add(module);continue}
+      if(!inFolder(testsDir,target)||!/\.[cm]?[jt]sx?$/.test(target)||!isFile(target)||seen.has(target))continue;
+      seen.add(target);helpers.add(relative(root,target).replace(/\\/g,"/"));
+      follow(target,seen);
+    }
+  };
+  const path=join(root,file);
+  follow(path,new Set([path]));
+  return {modules:[...modules].sort(),helpers:[...helpers].sort(),unnamed};
+}
+
+// The unit tests: the tests of every file of tests/*.test.mjs that imports a module of ui/src, read with node:test as the
+// runner. Each file names the modules of ui/src it imports (ui) and the helper modules of tests/ it imports them through
+// (helpers). A file whose import() of a computed name may load a module of ui/src is listed too, as one the script cannot
+// count in full, since it cannot tell whether the file belongs to the suite.
+export function unitTests(root){
+  const cache=new Map(),modules=new Map(),suite=[];
+  const files=readdirSync(join(root,"tests"),{withFileTypes:true}).filter(entry=>entry.isFile()&&UNIT_FILE.test(entry.name)).map(entry=>"tests/"+entry.name).sort();
+  for(const file of files){
+    let imports,parsed;
+    try{
+      imports=uiImports(file,root,cache);
+      if(!imports.modules.length&&!imports.unnamed.length)continue;
+      parsed=specTests(readFileSync(join(root,file),"utf8"),file,{dir:root,modules,runner:NODE_TEST});
+    }
+    catch(error){throw new Error(file+" cannot be parsed: "+(error?.message||error))}
+    for(const item of imports.unnamed)parsed.problems.push((item.file===file?"":item.file+" ")+"line "+item.line+": import("+item.text.replace(/\s+/g," ").slice(0,80)+") may load a module of ui/src, which the script cannot name; import the module by its path written out");
+    if(!parsed.tests.length&&!parsed.problems.length)parsed.problems.push("the script finds no test in it");
+    const {file:name,...rest}=parsed;
+    suite.push({file:name,ui:imports.modules,helpers:imports.helpers,...rest});
+  }
+  return suite;
+}
+
+// A helper module of tests/ that a unit test file imports and that declares tests itself adds them to that file's run,
+// which this script does not follow, so such a module is reported instead of being left uncounted.
+export function testsOutsideUnitFiles(root,suite){
+  const found=[],modules=new Map();
+  for(const file of [...new Set(suite.flatMap(item=>item.helpers))].sort()){
+    let parsed;
+    try{parsed=specTests(readFileSync(join(root,file),"utf8"),file,{dir:root,modules,runner:NODE_TEST})}catch{continue}
+    if(parsed.tests.length)found.push({file,tests:parsed.tests.length,lines:parsed.tests.map(test=>test.line),unit:true});
+  }
+  return found;
+}
+
 // The counts the script prints: tests declared (each call that declares a test, which is what the ledger cites) and tests
-// in a run (what Playwright makes of them, a declaration in a loop counting once per pass). The first three buckets
+// in a run (what the test runner makes of them, a declaration in a loop counting once per pass). The first three buckets
 // share out every declared test; the marks are counted within them.
 export function suiteCounts(suite){
   const all=suite.flatMap(file=>file.tests),sum=list=>list.reduce((total,test)=>total+(test.runs??1),0);
@@ -649,7 +828,7 @@ export function suiteCounts(suite){
     declaredSkip:all.filter(test=>test.kind.startsWith("skip")).length,
     declaredFixme:all.filter(test=>test.kind.startsWith("fixme")).length,
     declaredFail:all.filter(test=>test.kind.startsWith("fail")).length,
-    inSkippedGroup:all.filter(test=>test.skipped&&!/^(skip|fixme)/.test(test.kind)).length,
+    inSkippedGroup:all.filter(test=>test.skipped&&!/^(skip|fixme|todo)/.test(test.kind)).length,
     conditional:all.filter(test=>test.conditional).length,
     conditionallySkipped:all.filter(test=>test.conditions.some(item=>item.kind==="skip"||item.kind==="fixme")).length,
     groups:suite.reduce((total,file)=>total+file.groups.length,0),
@@ -659,25 +838,50 @@ export function suiteCounts(suite){
   };
 }
 
-// Ledger citations. A row's "classic sources" cell names the tests it carries over by spec file and title:
+// The unit suite's counts: the suite's, with node:test's todo marks counted beside skip, and how many modules of ui/src
+// the files import in all.
+export function unitCounts(suite){
+  const all=suite.flatMap(file=>file.tests);
+  return {...suiteCounts(suite),declaredTodo:all.filter(test=>test.kind.startsWith("todo")).length,
+    markedTodo:all.filter(test=>test.conditions.some(item=>item.kind==="todo")).length,modules:new Set(suite.flatMap(file=>file.ui)).size};
+}
+
+// Ledger citations. A row's "classic sources" cell names the tests it carries over by test file and title:
 //   queue.spec.js "Codex follow-ups use the native persistent queue"   the test with exactly this title
 //   native-providers.spec.js "the model menu opens on the checked"…    the one test whose title starts so ("..." works too)
 //   queue.spec.js (all 2)                                              every test of the file, which must have exactly 2
+//   tests/turn-outcome.test.mjs "a turn with no reply says how"…       a unit test, its file named from the repository
 // Titles of one file follow its name, separated by commas, and files are separated by semicolons. Inside quotes a
 // backslash takes the next character as it is (\" and \| in particular). A title that only its describe path tells apart
 // is cited with that path, its parts joined by " › ". Titles are cited rather than lines because lines move whenever a
 // test is added above them, while a title changes only when its test does.
+// A behaviour no test pins names where it comes from instead, after "no test:", by file and line or lines, files named
+// from the repository: no test: ui/src/App.jsx:775-797, ui/src/components/ThreadSidebar.jsx:115
 const PATH_JOIN=" › ";
 const testPath=test=>[...test.describe,test.title].join(PATH_JOIN);
 const FILE_NAME=/^`?([\w.\/-]+\.(?:spec|test)\.[cm]?[jt]sx?)`?/;
+const NO_TEST="no test:";
+const SOURCE_LINES=/^`?([\w.\/-]+?):(\d+)(?:-(\d+))?`?(?=[\s,;]|$)/;
+// A unit test file's name as the ledger cites it: tests/<name>.test.mjs.
+const UNIT_CITE=/^tests\/[^/]+\.test\.mjs$/;
 
 export function parseSources(cell){
-  const refs=[],problems=[],text=String(cell||"");
-  let index=0,file=null;
+  const refs=[],sources=[],problems=[],text=String(cell||"");
+  let index=0,file=null,noTest=false;
   while(index<text.length){
     const char=text[index];
     if(char===";"){file=null;index++;continue}
     if(/[\s,]/.test(char)){index++;continue}
+    if(text.startsWith(NO_TEST,index)){
+      if(noTest||refs.length){problems.push("\"no test:\" in a cell that names "+(noTest?"it already":"tests"));break}
+      noTest=true;index+=NO_TEST.length;continue;
+    }
+    if(noTest){
+      const lines=SOURCE_LINES.exec(text.slice(index));
+      if(!lines){problems.push("cannot read \""+text.slice(index,index+40)+"\" after \"no test:\", which takes file:line or file:line-line");break}
+      sources.push({path:lines[1],from:Number(lines[2]),to:Number(lines[3]??lines[2])});
+      index+=lines[0].length;continue;
+    }
     if(char==='"'){
       let end=index+1,value="";
       while(end<text.length&&text[end]!=='"'){if(text[end]==="\\"&&end+1<text.length){value+=text[end+1];end+=2}else value+=text[end++]}
@@ -693,7 +897,8 @@ export function parseSources(cell){
     if(name){file=name[1];index+=name[0].length;continue}
     problems.push("cannot read \""+text.slice(index,index+40)+"\"");break;
   }
-  return {refs,problems};
+  if(noTest&&!sources.length&&!problems.length)problems.push("\"no test:\" names no file:line");
+  return {refs,sources,problems};
 }
 
 function splitRow(line){
@@ -708,7 +913,8 @@ function splitRow(line){
 }
 
 // Reads the ledger's table rows: a row is a table line whose first cell is an id LEDGER-<area>-<n>, and its citations
-// come from the column the table's header names "classic sources".
+// come from the column the table's header names "classic sources". A row must name a source there: the tests that pin
+// its behaviour, or the file:line it comes from after "no test:".
 export const LEDGER_ID=/^LEDGER-[A-Z][A-Z0-9]*-\d+$/;
 export function parseLedger(text){
   const rows=[],problems=[];let header=null;
@@ -722,7 +928,8 @@ export function parseLedger(text){
     if(!header){problems.push("line "+number+": "+cells[0]+" is in a table with no \"classic sources\" column");return}
     const sources=parseSources(cells[header.sources]);
     for(const problem of sources.problems)problems.push("line "+number+" ("+cells[0]+"): "+problem);
-    rows.push({id:cells[0],line:number,refs:sources.refs,status:header.status>=0?cells[header.status]||"":""});
+    if(!sources.refs.length&&!sources.sources.length&&!sources.problems.length)problems.push("line "+number+" ("+cells[0]+"): the row names no source; cite the tests that pin it, or write no test: and the file:line it comes from");
+    rows.push({id:cells[0],line:number,refs:sources.refs,sources:sources.sources,status:header.status>=0?cells[header.status]||"":""});
   });
   const seen=new Map();
   for(const row of rows){if(seen.has(row.id))problems.push("line "+row.line+": "+row.id+" is also the id of line "+seen.get(row.id));else seen.set(row.id,row.line)}
@@ -732,6 +939,7 @@ export function parseLedger(text){
 function refText(ref){
   return ref.file+" "+(ref.all!=null?"(all "+ref.all+")":"\""+ref.text+"\""+(ref.prefix?"…":""));
 }
+const sourceText=source=>source.path+":"+source.from+(source.to!==source.from?"-"+source.to:"");
 
 export function citedTests(ref,byFile){
   const tests=byFile.get(ref.file)||[];
@@ -740,26 +948,45 @@ export function citedTests(ref,byFile){
   return tests.filter(test=>ref.prefix?subject(test).startsWith(ref.text):subject(test)===ref.text);
 }
 
-// Checks the ledger against the suite: every test must be cited, and every citation must name what it says it names
-// (one test for a title, every test of the file for (all n)). outside lists helper modules that declare tests
-// (testsOutsideSpecs), which the ledger cannot cite and the check therefore refuses. A spec file whose tests the script
-// cannot all see (uncountable) fails the check too, whatever the ledger cites, since a test it cannot see no row can cite.
-export function checkLedger(suite,ledgerText,{outside=[]}={}){
+// The lines of a text file, not counting the empty one after a final line break; null when it cannot be read.
+function lineCount(path){
+  try{const text=readFileSync(path,"utf8");return text.split(/\r?\n/).length-(/\r?\n$/.test(text)?1:0)}
+  catch{return null}
+}
+
+// Checks the ledger against the suites (one list of the e2e suite's and the unit suite's files): every test must be cited,
+// and every citation must name what it says it names (one test for a title, every test of the file for (all n)). outside
+// lists helper modules that declare tests (testsOutsideSpecs, testsOutsideUnitFiles), which the ledger cannot cite and the
+// check therefore refuses. A test file whose tests the script cannot all see (uncountable) fails the check too, whatever
+// the ledger cites, since a test it cannot see no row can cite. The file:line sources of rows no test pins must name lines
+// of a file of the repository (repository, this one by default).
+export function checkLedger(suite,ledgerText,{outside=[],repository=root}={}){
   const {rows,problems}=parseLedger(ledgerText);
-  for(const item of outside)problems.push(item.file+" declares "+item.tests+" test"+(item.tests>1?"s":"")+" outside a spec file (line "+item.lines.join(", ")+"); move them into a spec file so they can be counted and cited");
-  const byFile=new Map(suite.map(file=>[file.file,file.tests])),cited=new Map(),missing=[];
+  for(const item of outside){
+    const where=item.unit?"a test file":"a spec file";
+    problems.push(item.file+" declares "+item.tests+" test"+(item.tests>1?"s":"")+" outside "+where+" (line "+item.lines.join(", ")+"); move them into "+where+" so they can be counted and cited");
+  }
+  const byFile=new Map(suite.map(file=>[file.file,file.tests])),cited=new Map(),missing=[],sources=[],lines=new Map();
   for(const row of rows)for(const ref of row.refs){
     const where=row.id+" (line "+row.line+"): "+refText(ref);
-    if(!byFile.has(ref.file)){missing.push(where+" names no spec file of the suite");continue}
+    if(!byFile.has(ref.file)){missing.push(where+(UNIT_CITE.test(ref.file)?" names no unit test file of the suite (a tests/*.test.mjs that imports ui/src)":" names no spec file of the suite"));continue}
     const found=citedTests(ref,byFile);
     if(ref.all!=null&&found.length!==ref.all){missing.push(where+": the file has "+found.length+" tests");continue}
     if(ref.all==null&&found.length!==1){missing.push(where+(found.length?" matches "+found.length+" tests; a title names one":" matches no test"));continue}
     for(const test of found){if(!cited.has(test))cited.set(test,[]);cited.get(test).push(row.id)}
   }
+  for(const row of rows)for(const source of row.sources){
+    const where=row.id+" (line "+row.line+"): no test: "+sourceText(source),path=resolve(repository,source.path);
+    if(!inFolder(repository,path)){sources.push(where+" names a file outside the repository");continue}
+    if(!lines.has(path))lines.set(path,isFile(path)?lineCount(path):null);
+    const count=lines.get(path);
+    if(count==null){sources.push(where+": there is no such file");continue}
+    if(source.from<1||source.to<source.from||source.to>count)sources.push(where+": "+(source.to<source.from?"the lines run backwards":"the file has "+count+" lines"));
+  }
   const uncited=suite.flatMap(file=>file.tests.filter(test=>!cited.has(test)).map(test=>({test,cite:citation(test,file.tests)})));
   const twice=[...cited].filter(([,ids])=>new Set(ids).size>1).map(([test,ids])=>({test,ids:[...new Set(ids)]}));
   const uncountable=suite.filter(file=>file.problems?.length).map(file=>({file:file.file,problems:file.problems}));
-  return {rows,uncited,missing,problems,twice,uncountable,ok:!uncited.length&&!missing.length&&!problems.length&&!uncountable.length};
+  return {rows,uncited,missing,sources,problems,twice,uncountable,ok:!uncited.length&&!missing.length&&!sources.length&&!problems.length&&!uncountable.length};
 }
 
 const quoteTitle=text=>"\""+text.replace(/[\\"|`*_<>\[\]]/g,"\\$&")+"\"";
@@ -840,22 +1067,72 @@ function countsReport(suite,dir,outside=[]){
   return lines.join("\n");
 }
 
+function unitCountsReport(suite,shown,outside=[]){
+  const counts=unitCounts(suite),lines=[],plus=counts.inRunKnown?"":"+";
+  lines.push("Unit tests that import ui/src, tests/*.test.mjs"+(shown==="."?"":" of "+shown)+", parsed without running: "+counts.files+" files, "+counts.declared+" tests declared, "+counts.inRun+plus+" in a run;"
+    +" they import "+counts.modules+" module"+(counts.modules===1?"":"s")+" of ui/src."+(counts.uncountable?" "+counts.uncountable+" test file"+(counts.uncountable>1?"s cannot":" cannot")+" be counted in full, as listed at the end.":""));
+  lines.push("");
+  lines.push("declared  in a run  file");
+  for(const file of suite){
+    const runs=file.tests.reduce((total,test)=>total+(test.runs??1),0),unknown=file.tests.some(test=>test.runs==null);
+    lines.push(pad(file.tests.length,8)+pad(runs+(unknown?"+":""),10)+"  "+file.file+(file.problems?.length?" (cannot be counted)":""));
+  }
+  lines.push(pad(counts.declared,8)+pad(counts.inRun+plus,10)+"  total");
+  lines.push("");
+  lines.push("How each kind was counted. A file is listed when it is one of tests/*.test.mjs, the files package.json's test script");
+  lines.push("runs, and imports a module of ui/src, directly or through a helper module of tests/ (--list names the modules). A");
+  lines.push("declared test is one call that declares a test (test() or it(), also as .skip, .todo or .only, titled as written or");
+  lines.push("after its body's name as node:test titles it), which is what the ledger cites; a test in a run is what node:test makes");
+  lines.push("of it. Tests are found on node:test's test however a file gets it: its default export, test or it under any name, the");
+  lines.push("module imported whole, or a local module that exports it.");
+  const rule=(number,text)=>lines.push(pad(number,6)+"  "+text),more=text=>lines.push("        "+text);
+  rule(counts.plain,"declared outside any loop or helper function: one test each, declared and in a run.");
+  rule(counts.looped,"declared inside a loop: one declared test each, its title as written, with ${...} for the parts each pass fills");
+  more("in. In a run they make "+counts.loopedRuns+(counts.loopedUnknown?"+":"")+" tests, one per pass, the passes counted from the list the loop walks.");
+  if(counts.loopedUnknown)more(counts.loopedUnknown+" whose list is built at run time count as 1, shown with a +.");
+  rule(counts.inHelper,"declared inside a helper function: in a run they make "+counts.inHelperRuns+(counts.inHelperUnknown?"+":"")+" tests, one per call of the helper.");
+  if(counts.inHelperUnknown)more(counts.inHelperUnknown+" in a callback whose calls cannot be counted count as 1, shown with a +.");
+  rule(counts.declared,"declared in all, "+counts.inRun+plus+" in a run.");
+  lines.push("Marks, counted within the above (shown by --list):");
+  rule(counts.only,"test.only");
+  rule(counts.declaredSkip+counts.declaredTodo,"test.skip or test.todo ("+counts.declaredSkip+" skip, "+counts.declaredTodo+" todo)");
+  rule(counts.inSkippedGroup,"inside describe.skip or describe.todo");
+  rule(counts.conditional,"declared under an if, ?: or && (conditional)");
+  rule(counts.conditionallySkipped,"skipped by a skip option or by t.skip(), always or when a condition holds");
+  rule(counts.markedTodo,"marked todo by a todo option or by t.todo()");
+  lines.push("Not tests:");
+  rule(counts.groups,"describe and suite groups: their titles make each test's describe path.");
+  rule("","Hooks (before, after, beforeEach, afterEach), mocks and the test context's other calls.");
+  for(const item of outside)lines.push("Not counted: "+item.file+" declares "+item.tests+" test"+(item.tests>1?"s":"")+" outside a test file (line "+item.lines.join(", ")+").");
+  for(const file of suite)for(const problem of file.problems||[])lines.push("Cannot be counted: "+file.file+": "+problem+".");
+  return lines.join("\n");
+}
+
+// One line per test; a unit test's line ends with the modules of ui/src its file imports.
 function listReport(suite){
   const lines=[];
-  for(const file of suite)for(const test of file.tests){
-    const marks=[test.runs!==1?"x"+(test.runs??"?"):"",test.kind!=="test"?test.kind:"",test.skipped&&test.kind==="test"?"in a "+test.skipped+" group":"",
-      test.conditional?"conditional":"",test.helper?"in "+test.helper:"",test.pathKnown===false?"describe path unknown":"",
-      ...test.conditions.map(item=>item.kind+" when "+item.when)].filter(Boolean);
-    lines.push(file.file+":"+test.line+"  "+(marks.length?"["+marks.join("; ")+"] ":"")+testPath(test));
+  for(const file of suite){
+    const imports=file.ui?"  [ui/src: "+file.ui.join(", ")+"]":"";
+    for(const test of file.tests){
+      const marks=[test.runs!==1?"x"+(test.runs??"?"):"",test.kind!=="test"?test.kind:"",test.skipped&&test.kind==="test"?"in a "+test.skipped+" group":"",
+        test.conditional?"conditional":"",test.helper?"in "+test.helper:"",test.pathKnown===false?"describe path unknown":"",
+        ...test.conditions.map(item=>item.kind+" when "+item.when)].filter(Boolean);
+      lines.push(file.file+":"+test.line+"  "+(marks.length?"["+marks.join("; ")+"] ":"")+testPath(test)+imports);
+    }
   }
   for(const file of suite)for(const problem of file.problems||[])lines.push(file.file+"  [cannot be counted] "+problem);
   return lines.join("\n");
 }
 
-function checkReport(result,suite,ledgerPath){
-  const counts=suiteCounts(suite),lines=[];
-  const citedCount=counts.declared-result.uncited.length;
-  lines.push("Ledger "+ledgerPath+": "+result.rows.length+" rows cite "+citedCount+" of the "+counts.declared+" tests declared in "+counts.files+" spec files ("+counts.inRun+" in a run).");
+// suites holds the e2e suite's files (e2e) and the unit suite's (unit), each null when the run did not read it.
+function checkReport(result,suites,ledgerPath){
+  const lines=[],uncited=new Set(result.uncited.map(item=>item.test)),parts=[];
+  const citedIn=suite=>suite.reduce((total,file)=>total+file.tests.filter(test=>!uncited.has(test)).length,0);
+  if(suites.e2e){const counts=suiteCounts(suites.e2e);parts.push(citedIn(suites.e2e)+" of the "+counts.declared+" tests declared in "+counts.files+" spec files ("+counts.inRun+" in a run)")}
+  if(suites.unit){const counts=suiteCounts(suites.unit);parts.push(citedIn(suites.unit)+" of the "+counts.declared+" unit tests declared in "+counts.files+" test files that import ui/src ("+counts.inRun+" in a run)")}
+  lines.push("Ledger "+ledgerPath+": "+result.rows.length+" rows cite "+parts.join(" and ")+".");
+  const noTest=result.rows.filter(row=>row.sources.length).length;
+  if(noTest)lines.push(noTest+" of the rows name"+(noTest>1?"":"s")+" no test and the file:line "+(noTest>1?"they come":"it comes")+" from instead.");
   if(result.uncited.length){
     lines.push("","Tests no row cites ("+result.uncited.length+"):");
     for(const {test,cite} of result.uncited)lines.push("  "+test.file+":"+test.line+"  cite as: "+cite);
@@ -864,26 +1141,32 @@ function checkReport(result,suite,ledgerPath){
     lines.push("","Citations that name no test of the suite ("+result.missing.length+"):");
     for(const item of result.missing)lines.push("  "+item);
   }
+  if(result.sources.length){
+    lines.push("","Sources that name no lines of a file ("+result.sources.length+"):");
+    for(const item of result.sources)lines.push("  "+item);
+  }
   if(result.problems.length){
     lines.push("","Ledger lines that cannot be read ("+result.problems.length+"):");
     for(const item of result.problems)lines.push("  "+item);
   }
-  if(result.uncountable.length){
-    lines.push("","Spec files the script cannot count in full ("+result.uncountable.length+"):");
-    for(const item of result.uncountable)for(const problem of item.problems)lines.push("  "+item.file+": "+problem);
+  const unitFiles=new Set((suites.unit||[]).map(file=>file.file));
+  for(const [label,list] of [["Spec files",result.uncountable.filter(item=>!unitFiles.has(item.file))],["Unit test files",result.uncountable.filter(item=>unitFiles.has(item.file))]]){
+    if(!list.length)continue;
+    lines.push("",label+" the script cannot count in full ("+list.length+"):");
+    for(const item of list)for(const problem of item.problems)lines.push("  "+item.file+": "+problem);
   }
   if(result.twice.length)lines.push("","Tests cited by more than one row: "+result.twice.length+" (allowed: a test can pin more than one behaviour).");
-  if(result.ok)lines.push("","Every test is cited by a row, and every citation names a test.");
+  if(result.ok)lines.push("",noTest?"Every test is cited by a row, every citation names a test, and every row that names no test names lines of a file.":"Every test is cited by a row, and every citation names a test.");
   return lines.join("\n");
 }
 
-const USAGE="Usage: node scripts/ui-ledger.mjs [--list | --json | --check] [--dir <e2e folder>] [--ledger <ledger.md>]";
+const USAGE="Usage: node scripts/ui-ledger.mjs [--list | --json | --check] [--dir <e2e folder>] [--root <repository>] [--ledger <ledger.md>]";
 
-// Returns the exit code: 0, 1 when --check finds a test no row cites or a citation that names no test, 2 when the
-// arguments, the suite or the ledger cannot be read. An unknown argument is refused, so that a mistyped --check never
-// passes as a plain count.
+// Returns the exit code: 0, 1 when --check finds a test no row cites, a citation that names no test, a row that names no
+// source or a source that names no lines of a file, 2 when the arguments, a suite or the ledger cannot be read. An unknown
+// argument is refused, so that a mistyped --check never passes as a plain count.
 export function main(argv=process.argv.slice(2),{log=console.log,cwd=process.cwd()}={}){
-  const flags=new Set(["--list","--json","--check"]),values=new Set(["--dir","--ledger"]),options={};
+  const flags=new Set(["--list","--json","--check"]),values=new Set(["--dir","--root","--ledger"]),options={};
   for(let index=0;index<argv.length;index++){
     const arg=argv[index];
     if(flags.has(arg))options[arg]=true;
@@ -891,23 +1174,31 @@ export function main(argv=process.argv.slice(2),{log=console.log,cwd=process.cwd
     else{log("Unknown or incomplete argument "+JSON.stringify(arg)+".\n"+USAGE);return 2}
   }
   if([...flags].filter(flag=>options[flag]).length>1){log("Pick one of --list, --json and --check.\n"+USAGE);return 2}
-  const dir=resolve(cwd,options["--dir"]||join(root,"ui","e2e")),ledgerPath=resolve(cwd,options["--ledger"]||join(root,"docs","ui-spec","ledger.md"));
-  const shown=relative(cwd,dir).replace(/\\/g,"/")||".";
-  let suite,outside;
-  try{suite=suiteTests(dir);outside=testsOutsideSpecs(dir)}catch(error){log("Cannot read the suite in "+dir+": "+(error?.message||error));return 2}
+  // A run that names neither suite reads both of this repository's; one that names a suite reads only what it names.
+  const both=!options["--dir"]&&!options["--root"],shown=path=>relative(cwd,path).replace(/\\/g,"/")||".";
+  const dir=options["--dir"]||both?resolve(cwd,options["--dir"]||join(root,"ui","e2e")):null;
+  const repository=options["--root"]||both?resolve(cwd,options["--root"]||root):null;
+  const ledgerPath=resolve(cwd,options["--ledger"]||join(root,"docs","ui-spec","ledger.md"));
+  let e2e=null,unit=null,e2eOutside=[],unitOutside=[];
+  if(dir){try{e2e=suiteTests(dir);e2eOutside=testsOutsideSpecs(dir)}catch(error){log("Cannot read the suite in "+dir+": "+(error?.message||error));return 2}}
+  if(repository){try{unit=unitTests(repository);unitOutside=testsOutsideUnitFiles(repository,unit)}catch(error){log("Cannot read the unit tests in "+repository+": "+(error?.message||error));return 2}}
+  const suite=[...(e2e||[]),...(unit||[])],outside=[...e2eOutside,...unitOutside];
   if(options["--json"]){
-    log(JSON.stringify({dir:shown,counts:suiteCounts(suite),outside,files:suite.map(file=>({...file,tests:file.tests.map(test=>({...test,cite:citation(test,file.tests)}))}))},null,1));
+    const files=list=>list.map(file=>({...file,tests:file.tests.map(test=>({...test,cite:citation(test,file.tests)}))}));
+    const json=e2e?{dir:shown(dir),counts:suiteCounts(e2e),outside:e2eOutside,files:files(e2e)}:{};
+    if(unit)json.unit={root:shown(repository),counts:unitCounts(unit),outside:unitOutside,files:files(unit)};
+    log(JSON.stringify(json,null,1));
     return 0;
   }
   if(options["--list"]){log(listReport(suite));return 0}
   if(options["--check"]){
     let text;
     try{text=readFileSync(ledgerPath,"utf8")}catch(error){log("Cannot read the ledger "+ledgerPath+": "+(error?.message||error));return 2}
-    const result=checkLedger(suite,text,{outside});
-    log(checkReport(result,suite,relative(cwd,ledgerPath).replace(/\\/g,"/")));
+    const result=checkLedger(suite,text,{outside,repository:repository||root});
+    log(checkReport(result,{e2e,unit},shown(ledgerPath)));
     return result.ok?0:1;
   }
-  log(countsReport(suite,shown,outside));
+  log([e2e?countsReport(e2e,shown(dir),e2eOutside):null,unit?unitCountsReport(unit,shown(repository),unitOutside):null].filter(Boolean).join("\n\n"));
   return 0;
 }
 
