@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { WebSocket, WebSocketServer } from "ws";
 import { createGuiServer } from "../src/gui-server.mjs";
 
@@ -47,8 +48,9 @@ function send(port,{method="GET",path="/",headers={},body=null}={}){
 // Opens a WebSocket as a page would and, once it is open, asks probe whether the server answers on it. The outcome is
 // {status:101,answered} for a socket the server took, or {status,text} with the server's refusal. probe gets the socket and what it
 // received from its first moment: a terminal's socket sends its snapshot with the handshake's answer, before the socket reads as open.
-async function trySocket(url,{origin=null,headers={}}={},probe=null){
-  const ws=new WebSocket(url,{...(origin?{origin}:{}),headers,handshakeTimeout:15_000});ws.on("error",()=>{});
+// Any other option is the ws client's own, passed on as given.
+async function trySocket(url,{origin=null,headers={},...options}={},probe=null){
+  const ws=new WebSocket(url,{...options,...(origin?{origin}:{}),headers,handshakeTimeout:15_000});ws.on("error",()=>{});
   const received=[];ws.on("message",raw=>{try{received.push(JSON.parse(String(raw)))}catch{}});
   const outcome=await new Promise(resolve=>{
     ws.once("open",()=>resolve({status:101}));
@@ -80,6 +82,17 @@ async function firstOfType(received,type,timeoutMs=20_000){
 }
 const snapshot=(_ws,received)=>firstOfType(received,"snapshot");
 const initialize=ws=>answer(ws,{id:1,method:"initialize",params:{clientInfo:{name:"cross-site-test",version:"0"}}}).then(reply=>Boolean(reply?.result));
+// The options a script of Trebell's opens its sockets with: those of each `new WebSocket(address,options)` in it, as it writes them,
+// worked out with base, the server's address that the script is given. The Windows release runs such scripts against the packaged
+// app's server (scripts/make-windows-release.ps1), and one whose socket that server refuses stops the release, so what they send is
+// read from them, not restated here. A socket opened in a way this cannot read fails the test instead of going unchecked.
+async function socketOptionsIn(file,base){
+  const source=await readFile(join(repoRoot,file),"utf8");
+  const read=[...source.matchAll(/new WebSocket\([\w.]+(?:,(\{[^{}]*\}))?\)/g)].map(([,options])=>options?runInNewContext("("+options+")",{base,URL}):{});
+  assert.equal(read.length,source.split("new WebSocket(").length-1,file+" opens a socket in a way this test cannot read");
+  assert.ok(read.length>0,file+" opens no socket");
+  return read;
+}
 const stashTexts=async port=>JSON.parse((await send(port,{path:"/api/stashes"})).text).stashes.map(stash=>stash.text);
 
 test("a page on another site cannot use the agent or terminal socket or a route that acts, nor read the server through a name that resolves to 127.0.0.1, and Trebell's own clients still can",{timeout:180_000},async t=>{
@@ -175,6 +188,14 @@ test("a page on another site cannot use the agent or terminal socket or a route 
     }
     for(const host of [`127.0.0.1:${port}`,`localhost:${port}`])assert.equal((await send(port,{path:"/api/state",headers:{host}})).status,200,"state read with Host "+host);
   });
+
+  await t.test("the agent check that the Windows release runs on the packaged app opens the agent socket as it does and is answered",async()=>{
+    // scripts/make-windows-release.ps1 gives tests/installed-agent-check.mjs the packaged app's address, http://127.0.0.1:<port>. The
+    // app's server is made as this one is (desktop/main.mjs), without the UI dev server's page.
+    for(const options of await socketOptionsIn("tests/installed-agent-check.mjs",own)){
+      assert.deepEqual(await trySocket(socketBase+"/api/agent/ws",options,initialize),{status:101,answered:true},"agent socket opened with "+JSON.stringify(options));
+    }
+  });
 });
 
 test("a page on another site cannot open the Codex socket and nothing it sends reaches Codex, while Trebell's own clients are answered",{timeout:60_000},async t=>{
@@ -195,6 +216,14 @@ test("a page on another site cannot open the Codex socket and nothing it sends r
   await t.test("Trebell's own processes and its pages on 127.0.0.1 and localhost are answered",async()=>{
     for(const page of [{},{origin:`http://127.0.0.1:${port}`},{origin:`http://localhost:${port}`}])assert.deepEqual(await trySocket(url,page,initialize),{status:101,answered:true},JSON.stringify(page));
     assert.ok(received.includes("initialize"));
+  });
+
+  await t.test("the relay check that the Windows release runs on the packaged app opens the Codex socket as it does and is answered",async()=>{
+    // scripts/make-windows-release.ps1 runs tests/installed-relay-check.mjs on every release, given the packaged app's address,
+    // http://127.0.0.1:<port>. The app's server is made as this one is (desktop/main.mjs), without the UI dev server's page.
+    for(const options of await socketOptionsIn("tests/installed-relay-check.mjs",`http://127.0.0.1:${port}`)){
+      assert.deepEqual(await trySocket(url,options,initialize),{status:101,answered:true},"Codex socket opened with "+JSON.stringify(options));
+    }
   });
 });
 
