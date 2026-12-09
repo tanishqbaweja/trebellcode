@@ -111,7 +111,9 @@ try{
   assert.equal(boot?.agentRuntime,"native");assert.equal(boot?.provider,"vyceai");assert.equal(boot?.agentRuntimeReady,true);assert.match(String(boot?.wsUrl||""),/\/api\/agent\/ws$/);
 
   const toolCalls=[];let assistant="";
-  ws=new WebSocket(boot.wsUrl,{origin:"http://trebell-installed-agent.local"});
+  // The socket is opened as the app's own window opens it, from its page at the address this check was given, as the server refuses
+  // any other site's page (src/local-request-guard.mjs). tests/gui-server-cross-site.test.mjs opens it the way this line does.
+  ws=new WebSocket(boot.wsUrl,{origin:new URL(base).origin});
   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error("packaged Trebell Native websocket timed out")),15000);ws.once("open",()=>{clearTimeout(timer);resolve()});ws.once("error",reject)});
   rpc=new RpcClient(ws,async msg=>{
     const p=msg.params||{};

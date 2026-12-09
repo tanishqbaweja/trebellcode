@@ -29,7 +29,9 @@ assert.equal(boot.agentRuntime,"codex","packaged relay smoke must run against th
 assert.equal(boot.appServerReady,true);
 assert.match(boot.wsUrl,/\/api\/codex\/ws$/);
 
-const ws=new WebSocket(boot.wsUrl,{origin:"http://trebell-installed-test.local"});
+// The socket is opened as the app's own window opens it, from its page at the address this check was given, as the server refuses
+// any other site's page (src/local-request-guard.mjs). tests/gui-server-cross-site.test.mjs opens it the way this line does.
+const ws=new WebSocket(boot.wsUrl,{origin:new URL(base).origin});
 try{
   await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(new Error("installed relay websocket did not open")),10000);
