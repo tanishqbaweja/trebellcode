@@ -16,9 +16,11 @@
 //   sources of rows no test pins are read in the repository --root names, or else in this one.
 // A test file whose tests the script cannot all see is named by every report, and --check fails on it, so that the check
 // never passes on a suite it has not read in full: a file whose test comes from a module the script cannot follow to the
-// suite's test runner, a spec file with a test.skip, test.fixme or test.fail call it cannot read as a test or as a
-// condition, a unit test that declares a subtest, a unit test file whose import() of a computed name may reach ui/src,
-// and a file in which it finds no test.
+// suite's test runner, a file that uses that test other than by calling it or one of its members by name (passed to a
+// function, kept, returned or picked by a computed key), a spec file with a test.skip, test.fixme or test.fail call it
+// cannot read as a test or as a condition, a unit test that declares a subtest, a unit test file whose import() of a
+// computed name may reach ui/src (one whose name holds ui/src, and in a file that imports no module of ui/src by a path
+// written out any of them), and a file in which it finds no test.
 // Exit code 2 means the arguments, a test file or the ledger could not be read.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -53,6 +55,17 @@ const MODIFIERS=new Set(["skip","fixme","fail","slow"]);
 const DESCRIBE_FLAGS=new Set(["serial","parallel","only","skip","fixme"]);
 const FUNCTIONS=new Set(["FunctionDeclaration","FunctionExpression","ArrowFunctionExpression","ObjectMethod","ClassMethod","ClassPrivateMethod"]);
 const isFunction=node=>Boolean(node)&&(node.type==="ArrowFunctionExpression"||node.type==="FunctionExpression");
+// A function's own members that call it, or make a function that does, with arguments the script does not read.
+const INDIRECT_CALLS=new Set(["call","apply","bind"]);
+const WRAPPERS=new Set(["TSAsExpression","TSSatisfiesExpression","TSNonNullExpression","ParenthesizedExpression"]);
+
+// The name a member chain starts from, test in test.describe.serial, or null when a member is computed or the chain
+// starts from anything but a name.
+function chainHead(node){
+  while(node&&WRAPPERS.has(node.type))node=node.expression;
+  while(node&&(node.type==="MemberExpression"||node.type==="OptionalMemberExpression")&&!node.computed)node=node.object;
+  return node?.type==="Identifier"?node:null;
+}
 
 function parserPlugins(file){
   if(/\.[cm]?tsx$/.test(file))return ["typescript","jsx"];
@@ -389,6 +402,20 @@ export function specTests(source,file,{dir=null,modules=new Map(),runner=PLAYWRI
   const lineOf=node=>node.loc.start.line,nodeTest=runner===NODE_TEST;
   const callText=call=>source.slice(call.start,call.end).replace(/\s+/g," ").slice(0,80);
 
+  // The script reads the runner's test, or a module or name whose members include it, where it is called or one of its
+  // members is called by name, and follows a name declared to hold it and a mergeTests() that takes it. Any other use
+  // (passed to a function, kept, returned or picked by a computed key) may declare tests the script cannot see, so it is
+  // reported instead. read holds the uses of the name that the script reads.
+  const read=new WeakSet(),reportedUses=new Set();
+  const carriesTest=binding=>Boolean(binding)&&(isTestBinding(binding)||memberKinds(binding).tests.size>0);
+  const readHere=node=>{const head=chainHead(node);if(head)read.add(head)};
+  function usedOtherwise(node){
+    const key=lineOf(node)+" "+node.name;
+    if(reportedUses.has(key))return;
+    reportedUses.add(key);
+    problems.push({line:lineOf(node),text:node.name+" is used other than by calling it or one of its members by name (passed on, kept, returned or picked by a computed key), so the script cannot see a test declared through that use; declare each test by calling "+node.name+" or one of its members by name"});
+  }
+
   function condition(chain,node,context){
     const args=node.arguments,always=!args.length,callback=isFunction(args[0]);
     const item={kind:chain[1],line:lineOf(node),scope:context.test?"test":context.hook?"hook":context.group?"describe":"file",
@@ -528,6 +555,14 @@ export function specTests(source,file,{dir=null,modules=new Map(),runner=PLAYWRI
       }
     });
     const inner={...context,scope,naming:null,argument:false};
+    // A parameter's default value runs when the function is called without it, in the function's own scope.
+    const defaults=pattern=>{
+      if(pattern?.type==="AssignmentPattern"){visit(pattern.right,inner);defaults(pattern.left)}
+      else if(pattern?.type==="ObjectPattern")for(const property of pattern.properties){if(property.type==="ObjectProperty"&&property.computed)visit(property.key,inner);defaults(property.type==="RestElement"?property.argument:property.value)}
+      else if(pattern?.type==="ArrayPattern")for(const element of pattern.elements)defaults(element);
+      else if(pattern?.type==="RestElement"||pattern?.type==="TSParameterProperty")defaults(pattern.argument||pattern.parameter);
+    };
+    for(const param of fn.params)defaults(param);
     if(fn.body.type!=="BlockStatement")return visit(fn.body,inner);
     declareStatements(fn.body.body,scope,unit,{vars:true});
     for(const statement of fn.body.body)visit(statement,inner);
@@ -538,10 +573,13 @@ export function specTests(source,file,{dir=null,modules=new Map(),runner=PLAYWRI
     switch(node.type){
       case "ImportDeclaration":case "ExportAllDeclaration":case "TSInterfaceDeclaration":case "TSTypeAliasDeclaration":case "TSDeclareFunction":return;
       case "ExportNamedDeclaration":if(node.source)return;break;
-      case "Identifier":
+      case "Identifier":{
+        const binding=lookup(context.scope,node.name);
         // A helper used other than by calling it (passed on, kept or exported) may run anywhere, any number of times.
-        if(!context.test&&!context.hook){const binding=lookup(context.scope,node.name);if(binding&&holdsFunction(binding))binding.escapes=true}
+        if(!context.test&&!context.hook&&binding&&holdsFunction(binding))binding.escapes=true;
+        if(!read.has(node)&&carriesTest(binding))usedOtherwise(node);
         return;
+      }
       case "MemberExpression":case "OptionalMemberExpression":
         visit(node.object,context);
         if(node.computed)visit(node.property,context);
@@ -551,8 +589,15 @@ export function specTests(source,file,{dir=null,modules=new Map(),runner=PLAYWRI
         visit(node.value,{...context,naming:null,argument:false});
         return;
       case "CallExpression":case "OptionalCallExpression":{
+        readHere(node.callee);
         const chain=testChain(node.callee,context.scope);
-        if(chain)return nodeTest?nodeTestCall(chain,node,context):playwrightCall(chain,node,context);
+        if(chain){
+          const indirect=chain.slice(1).find(member=>INDIRECT_CALLS.has(member)),name=chainHead(node.callee).name;
+          if(indirect)problems.push({line:lineOf(node),text:callText(node)+" calls "+name+" through "+indirect+", so the script cannot see a test declared through it; declare each test by calling "+name+" or one of its members by name"});
+          return nodeTest?nodeTestCall(chain,node,context):playwrightCall(chain,node,context);
+        }
+        // A mergeTests() of tests makes a test the script follows, so the tests it takes are read there.
+        if(isTestValue(node,context.scope))for(const arg of node.arguments)readHere(arg);
         const callee=node.callee,method=callee.type==="MemberExpression"&&!callee.computed?callee.property.name:null,callback=node.arguments.find(isFunction);
         const head={...context,naming:null,argument:false},passed={...context,naming:null,argument:true};
         const owner=method&&callee.object.type==="Identifier"?lookup(context.scope,callee.object.name):null;
@@ -617,6 +662,8 @@ export function specTests(source,file,{dir=null,modules=new Map(),runner=PLAYWRI
         visit(node.left,context);visit(node.right,{...context,conditional:[...context.conditional,lineOf(node)]});
         return;
       case "VariableDeclarator":
+        // A name declared to hold the runner's test is followed to it, so the test is read there.
+        if(node.id.type==="Identifier"&&isTestValue(node.init,context.scope))readHere(node.init);
         visit(node.init,{...context,naming:unit.declared.get(node)||null,argument:false});
         return;
       case "FunctionDeclaration":case "FunctionExpression":case "ArrowFunctionExpression":case "ObjectMethod":case "ClassMethod":case "ClassPrivateMethod":{
@@ -728,40 +775,68 @@ export function testsOutsideSpecs(dir){
   return found;
 }
 
+// The names an expression reads: its identifiers, apart from the names of members and of an object's keys.
+function usedNames(node,names=new Set()){
+  if(!node||typeof node.type!=="string")return names;
+  if(node.type==="Identifier")names.add(node.name);
+  else if(node.type==="MemberExpression"||node.type==="OptionalMemberExpression"){usedNames(node.object,names);if(node.computed)usedNames(node.property,names)}
+  else if(node.type==="ObjectProperty"){if(node.computed)usedNames(node.key,names);usedNames(node.value,names)}
+  else for(const child of children(node))usedNames(child,names);
+  return names;
+}
+
+// An import() whose computed name holds ui/src, or the parts "ui" and "src" in a row, may load a module of ui/src.
+const MAY_NAME_UI=/ui\/src|["'`]ui["'`]\s*,\s*["'`]src["'`]/;
+
 // The imports a module makes as written: its imports and re-exports, and import() of a plain string. An import() of a
-// computed name is kept apart (computed) with its text, since the script cannot tell what it loads. cache keeps each
-// module's answer for the run.
+// computed name is kept apart (computed) with its text, since the script cannot tell what it loads, and with whether it
+// names ui/src (namesUi): in its own text, or in a value the module gives a name the text reads, followed through the
+// names that value reads in turn. cache keeps each module's answer for the run.
 function moduleImports(path,cache){
   if(cache.has(path))return cache.get(path);
-  const source=readFileSync(path,"utf8"),named=[],computed=[];
+  const source=readFileSync(path,"utf8"),named=[],loads=[],values=new Map();
+  const text=node=>source.slice(node.start,node.end);
+  const give=(name,value)=>{if(!values.has(name))values.set(name,[]);values.get(name).push(value)};
   const walk=node=>{
     if(!node||typeof node.type!=="string")return;
     if((node.type==="ImportDeclaration"||((node.type==="ExportNamedDeclaration"||node.type==="ExportAllDeclaration")&&node.source))&&node.importKind!=="type"&&node.exportKind!=="type")named.push(node.source.value);
+    // Every value the module gives a name, wherever it does, since the script does not tell which one an import() reads.
+    if(node.type==="VariableDeclarator"&&node.id.type==="Identifier"&&node.init)give(node.id.name,node.init);
+    if(node.type==="AssignmentExpression"&&node.left.type==="Identifier")give(node.left.name,node.right);
     const loaded=node.type==="ImportExpression"?node.source:node.type==="CallExpression"&&node.callee.type==="Import"?node.arguments[0]:null;
     if(loaded){
       const plain=loaded.type==="StringLiteral"?loaded.value:loaded.type==="TemplateLiteral"&&!loaded.expressions.length?loaded.quasis[0].value.cooked:null;
-      if(plain!=null)named.push(plain);else computed.push({line:node.loc.start.line,text:source.slice(loaded.start,loaded.end)});
+      if(plain!=null)named.push(plain);else loads.push({line:node.loc.start.line,node:loaded});
     }
     for(const child of children(node))walk(child);
   };
   walk(parseModule(source,path).program);
+  const madeOf=(node,seen)=>{
+    const parts=[text(node)];
+    for(const name of usedNames(node)){
+      if(seen.has(name))continue;
+      seen.add(name);
+      for(const value of values.get(name)||[])parts.push(madeOf(value,seen));
+    }
+    return parts.join("\n");
+  };
+  const computed=loads.map(({line,node})=>({line,text:text(node),namesUi:MAY_NAME_UI.test(madeOf(node,new Set()))}));
   const result={named,computed};
   cache.set(path,result);
   return result;
 }
 
 const inFolder=(folder,path)=>{const rel=relative(folder,path);return rel&&!rel.startsWith("..")&&!isAbsolute(rel)?rel.replace(/\\/g,"/"):null};
-// An import() whose computed name holds ui/src, or the parts "ui" and "src" in a row, may load a module of ui/src.
-const MAY_NAME_UI=/ui\/src|["'`]ui["'`]\s*,\s*["'`]src["'`]/;
 
 // The modules of ui/src a test file imports, directly or through the helper modules of tests/ it imports, named from
 // ui/src (modules); those helpers, named from the repository (helpers); and the import() calls of a computed name that may
-// load a module of ui/src, which the script cannot name (unnamed).
+// load a module of ui/src, which the script cannot name (unnamed): one whose name holds ui/src, and in a file that
+// imports no module of ui/src by a path written out any of them, since such a file may then be one of the suite's.
 function uiImports(file,root,cache){
-  const uiSrc=join(root,"ui","src"),testsDir=join(root,"tests"),modules=new Set(),helpers=new Set(),unnamed=[];
+  const uiSrc=join(root,"ui","src"),testsDir=join(root,"tests"),modules=new Set(),helpers=new Set(),loads=[];
   const follow=(path,seen)=>{
     const {named,computed}=moduleImports(path,cache);
-    for(const item of computed)if(MAY_NAME_UI.test(item.text))unnamed.push({file:relative(root,path).replace(/\\/g,"/"),...item});
+    for(const item of computed)loads.push({file:relative(root,path).replace(/\\/g,"/"),...item});
     for(const source of named){
       if(!/^\.{1,2}(\/|$)/.test(source))continue;
       const target=resolveModule(path,source)||resolve(dirname(path),source),module=inFolder(uiSrc,target);
@@ -773,13 +848,13 @@ function uiImports(file,root,cache){
   };
   const path=join(root,file);
   follow(path,new Set([path]));
-  return {modules:[...modules].sort(),helpers:[...helpers].sort(),unnamed};
+  return {modules:[...modules].sort(),helpers:[...helpers].sort(),unnamed:loads.filter(item=>item.namesUi||!modules.size)};
 }
 
 // The unit tests: the tests of every file of tests/*.test.mjs that imports a module of ui/src, read with node:test as the
 // runner. Each file names the modules of ui/src it imports (ui) and the helper modules of tests/ it imports them through
 // (helpers). A file whose import() of a computed name may load a module of ui/src is listed too, as one the script cannot
-// count in full, since it cannot tell whether the file belongs to the suite.
+// count in full, since it cannot tell whether the file belongs to the suite or which modules of ui/src it loads.
 export function unitTests(root){
   const cache=new Map(),modules=new Map(),suite=[];
   const files=readdirSync(join(root,"tests"),{withFileTypes:true}).filter(entry=>entry.isFile()&&UNIT_FILE.test(entry.name)).map(entry=>"tests/"+entry.name).sort();
@@ -791,7 +866,9 @@ export function unitTests(root){
       parsed=specTests(readFileSync(join(root,file),"utf8"),file,{dir:root,modules,runner:NODE_TEST});
     }
     catch(error){throw new Error(file+" cannot be parsed: "+(error?.message||error))}
-    for(const item of imports.unnamed)parsed.problems.push((item.file===file?"":item.file+" ")+"line "+item.line+": import("+item.text.replace(/\s+/g," ").slice(0,80)+") may load a module of ui/src, which the script cannot name; import the module by its path written out");
+    for(const item of imports.unnamed)parsed.problems.push((item.file===file?"":item.file+" ")+"line "+item.line+": import("+item.text.replace(/\s+/g," ").slice(0,80)+") "
+      +(item.namesUi?"may load a module of ui/src, which the script cannot name":"loads a module the script cannot name, and the file imports no module of ui/src by a path written out, so it may be one of the suite's")
+      +"; import the module by its path written out");
     if(!parsed.tests.length&&!parsed.problems.length)parsed.problems.push("the script finds no test in it");
     const {file:name,...rest}=parsed;
     suite.push({file:name,ui:imports.modules,helpers:imports.helpers,...rest});

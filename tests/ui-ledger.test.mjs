@@ -441,3 +441,64 @@ test("a run that names --dir and --root reads both suites and --check cites from
   assert.match(missing.output,/^Cannot read the unit tests in /);
   assert.equal(run("--root").code,2);
 });
+
+// The problem a use of the runner's test other than a call of it, or of one of its members by name, gives.
+const usedOtherwise=(line,name)=>"line "+line+": "+name+" is used other than by calling it or one of its members by name (passed on, kept, returned or picked by a computed key), so the script cannot see a test declared through that use; declare each test by calling "+name+" or one of its members by name";
+
+test("a unit test file that uses test other than by calling it or one of its members by name cannot be counted in full: test passed to a function, kept in an object, a name or a parameter's default, returned, picked by a computed key or called through call, while a name declared to hold it is followed",()=>{
+  const files=new Map(unitTests(join(fixtures,"unit-hidden")).map(file=>[file.file,file]));
+  assert.deepEqual(files.get("tests/passed-on.test.mjs").problems,[usedOtherwise(9,"test"),usedOtherwise(13,"test")]);
+  assert.deepEqual(files.get("tests/kept.test.mjs").problems,[usedOtherwise(7,"test"),usedOtherwise(9,"test"),usedOtherwise(12,"test"),usedOtherwise(15,"nodeTest"),usedOtherwise(18,"test")]);
+  assert.deepEqual(files.get("tests/indirect.test.mjs").problems,[usedOtherwise(5,"test"),
+    'line 6: test.call(undefined, "called through call", () => {}) calls test through call, so the script cannot see a test declared through it; declare each test by calling test or one of its members by name']);
+  for(const name of ["tests/passed-on.test.mjs","tests/kept.test.mjs","tests/indirect.test.mjs"])assert.equal(files.get(name).tests.length,1,name+" shows one test");
+  const followed=files.get("tests/followed.test.mjs");
+  assert.deepEqual(followed.problems,[]);
+  assert.deepEqual(followed.tests.map(item=>[...item.describe,item.title].join(" › ")),[
+    "declared on a name that holds test","declared on a name that holds the module's test","a skipped test","a group on the module › in the module's group","a plain test",
+  ]);
+  assert.deepEqual(testsOutsideUnitFiles(join(fixtures,"unit-hidden"),[...files.values()]),[]);
+});
+
+test("a unit test file's import() of a computed name may load a module of ui/src when its text, or what the file gives a name the text uses, names ui/src, and any such import() may in a file that imports no module of ui/src by a path written out, so --check fails on both",()=>{
+  const dir=join(fixtures,"unit-hidden"),suite=unitTests(dir),files=new Map(suite.map(file=>[file.file,file]));
+  assert.deepEqual(suite.map(file=>file.file),["tests/followed.test.mjs","tests/given-path.test.mjs","tests/indirect.test.mjs","tests/kept.test.mjs","tests/known-import.test.mjs","tests/passed-on.test.mjs","tests/var-import.test.mjs"]);
+  const unnamed=(line,text)=>"line "+line+": import("+text+") may load a module of ui/src, which the script cannot name; import the module by its path written out";
+  assert.deepEqual(files.get("tests/var-import.test.mjs").problems,[unnamed(7,"target")]);
+  assert.deepEqual(files.get("tests/known-import.test.mjs").problems,[unnamed(14,"other")]);
+  assert.deepEqual(files.get("tests/given-path.test.mjs").problems,["line 6: import(path) loads a module the script cannot name, and the file imports no module of ui/src by a path written out, so it may be one of the suite's; import the module by its path written out"]);
+  assert.deepEqual([files.get("tests/var-import.test.mjs").ui,files.get("tests/given-path.test.mjs").ui,files.get("tests/known-import.test.mjs").ui],[[],[],["labels.js"]]);
+  assert.deepEqual(files.get("tests/var-import.test.mjs").tests.map(item=>item.title),["loads its module through a name"]);
+  const ledger=join(fixtures,"ledger-unit-hidden.md"),result=checkLedger(suite,readFileSync(ledger,"utf8"),{repository:dir});
+  assert.deepEqual([result.uncited,result.missing,result.sources,result.problems],[[],[],[],[]]);
+  assert.equal(result.ok,false);
+  assert.deepEqual(result.uncountable.map(item=>item.file),["tests/given-path.test.mjs","tests/indirect.test.mjs","tests/kept.test.mjs","tests/known-import.test.mjs","tests/passed-on.test.mjs","tests/var-import.test.mjs"]);
+  const check=run("--check","--root",dir,"--ledger",ledger);
+  assert.equal(check.code,1);
+  assert.match(check.output,/^Unit test files the script cannot count in full \(6\):$/m);
+  assert.match(check.output,/^ {2}tests\/var-import\.test\.mjs: line 7: import\(target\) may load a module of ui\/src/m);
+  assert.doesNotMatch(check.output,/Every test is cited/);
+  assert.match(run("--root",dir).output,/7 files, 11 tests declared, 11 in a run; they import 1 module of ui\/src\. 6 test files cannot be counted in full, as listed at the end\./);
+  assert.match(run("--list","--root",dir).output,/^tests\/passed-on\.test\.mjs {2}\[cannot be counted\] line 9: test is used other than by calling it/m);
+});
+
+test("a spec file that uses Playwright's test other than by calling it or one of its members by name cannot be counted in full, while a name declared to hold it and a mergeTests() of it are followed",()=>{
+  const source=[
+    'import { test as base, mergeTests } from "@playwright/test";',
+    'import { declareCases } from "./cases.js";',
+    "const test = base.extend({ fixture: async ({}, use) => use(1) });",
+    "const merged = mergeTests(base, test);",
+    "const alias = test;",
+    'test("a test of its own", async () => {});',
+    'alias("declared on a name that holds the test", async () => {});',
+    'merged("declared on a merged test", async () => {});',
+    "declareCases(test);",
+    'test[process.env.FLAG ? "skip" : "fixme"]("picked by a computed key", async () => {});',
+    "export { base };",
+  ].join("\n");
+  const {tests,problems}=specTests(source,"hidden.spec.js");
+  assert.deepEqual(tests.map(item=>item.title),["a test of its own","declared on a name that holds the test","declared on a merged test"]);
+  assert.deepEqual(problems,[usedOtherwise(9,"test"),usedOtherwise(10,"test"),usedOtherwise(11,"base")]);
+  assert.deepEqual(parsed("bindings.spec.js").problems,[]);
+  assert.deepEqual(parsed("imports.spec.js").problems,[]);
+});
