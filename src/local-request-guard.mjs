@@ -16,9 +16,11 @@ export const UI_DEV_ORIGINS=Object.freeze(["http://127.0.0.1:5173","http://local
 
 // Reads are let through whatever page sends them. A browser sends no Origin with the read for a picture, a script or a link, whether
 // Trebell's own page or another site's asks for it, so Origin cannot tell them apart, and a page on another site cannot read the
-// answer: no answer allows another site, and every API answer is for Trebell's own pages alone. Such a read still runs, though, and a
-// few run a program in the folder their address names (git status for /api/git/info, gh for the pull request reads), so a page on
-// another site can have those run without seeing what they found.
+// answer: no answer allows another site, and every API answer is for Trebell's own pages alone. Such a read still runs, though, and
+// some run a program in the folder their address names: git for /api/git/info and the context's git reads, gh for the pull request
+// reads, and the folder's own Pyright or TypeScript for the context's diagnostics and language reads. So a page on another site that
+// knows the path of a folder someone else made, such as an unpacked download, can have that folder's own code run, without seeing
+// what it found.
 const READS=new Set(["GET","HEAD","OPTIONS"]);
 const OWN_NAMES=["127.0.0.1","localhost","[::1]"];
 
