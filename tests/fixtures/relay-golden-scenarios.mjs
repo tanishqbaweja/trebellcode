@@ -5,9 +5,9 @@
 // as the OpenCode relay app (ui/e2e/opencode-relay-app.js) and opencode1-relay.mjs run it. Every id and text a script gives is fixed,
 // so the frames differ between runs only where the relay, the thread store or a session makes an id or reads a clock.
 // Each script moves the clock (tick) between the events of its turn, each time by a number of milliseconds no other tick of the script
-// moves it, so the turn's start, a tool's start and end and the reply's end each read a moment of their own in the golden (Native's
-// tool runs between two model calls with no tick, so its start and end read one). A tick waits first for what the event before it
-// does, the frame it makes or the fake's next call, so it falls between the same two events in every run.
+// moves it, so the turn's start, a tool's start and end and the reply's end each read a moment of their own in the golden. A tick waits
+// first for what the event before it does, the frame it makes or the fake's next call, so it falls between the same two events in
+// every run.
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AgentRuntimeManager } from "../../src/agent-runtime-manager.mjs";
@@ -29,8 +29,10 @@ const textOf=frame=>JSON.stringify(frame);
 // Trebell Native: the model says what it will do, reads session.js and answers. Both calls stream through the session's hook. The first
 // call's text shows as a draft until its tool call withdraws it; the answer's first part shows at once, the next waits for the relay's
 // 50 ms batch, which the script ticks through, and the rest goes out with the final reply: the ticks after it add up to less than 50 ms.
-// The hook reaches the relay as the session calls it, so a tick in a call falls between the same two events in every run. The tool runs
-// in the session between the two calls with no tick of its own, so its start and end read one moment.
+// The hook reaches the relay as the session calls it, so a tick in a call falls between the same two events in every run. The read runs
+// in the session between the two calls, after the relay stamps its start and before it stamps its end. The tool gateway reports the
+// read's start to the relay's journal (Trebell's server gives the relay one), so the script ticks there and the read's end reads a
+// moment of its own.
 export const NATIVE_PREAMBLE="I will read session.js first, since the question is what the file exports and the file is short enough to read whole.\n\nThen I will say what its class does and how its one method answers.";
 export const NATIVE_ANSWER=[
   "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\n",
@@ -49,9 +51,13 @@ export const nativeTurn={
       const step=script.shift();if(!step)throw new Error("unexpected provider call");
       const hook=request[NATIVE_REPLY_STREAM];return step(request,typeof hook==="function"?hook:()=>{});
     };
-    return {repo,script,relayOptions:{runtimeManager,threadStore,state,contextEngine:new ContextEngine(),nativeProviderTurn},close(){threadStore.close?.();state.close?.()}};
+    // The relay's journal keeps nothing here: it hands each entry to the script (onJournal).
+    let heard=null;const journal={record:entry=>heard?.(entry)};
+    return {repo,script,onJournal:hear=>{heard=hear},relayOptions:{runtimeManager,threadStore,state,contextEngine:new ContextEngine(),nativeProviderTurn,journal},close(){threadStore.close?.();state.close?.()}};
   },
-  async play({window,tick,repo,script}){
+  async play({window,tick,repo,script,onJournal}){
+    // The read takes 5 ms: the gateway's entry for its start reaches the journal while it runs.
+    onJournal(entry=>{if(entry.name==="shared_tool.started"&&entry.data?.name==="read_file")tick(5)});
     const settings={model:"gpt-5.6",modelProvider:"openai",permissionProfile:"auto"};
     const {thread}=await window.request("thread/start",{...settings,cwd:repo,projectless:false,dynamicTools:[]});
     script.push(

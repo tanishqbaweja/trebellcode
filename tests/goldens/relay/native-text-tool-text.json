@@ -324,7 +324,7 @@
             "size": 58
           }
         },
-        "completedAtMs": "<clock+1005ms>"
+        "completedAtMs": "<clock+1010ms>"
       }
     },
     {
@@ -398,7 +398,7 @@
           "delivery": null,
           "questions": null
         },
-        "completedAtMs": "<clock+1090ms>"
+        "completedAtMs": "<clock+1095ms>"
       }
     },
     {
@@ -413,7 +413,7 @@
           "model": "gpt-5.6",
           "permissionProfile": "auto",
           "completedAt": "<clock+1s>",
-          "durationMs": 98,
+          "durationMs": 103,
           "error": null,
           "items": [
             {
@@ -652,7 +652,7 @@
               "model": "gpt-5.6",
               "permissionProfile": "auto",
               "completedAt": "<clock+1s>",
-              "durationMs": 98,
+              "durationMs": 103,
               "error": null,
               "items": [
                 {
@@ -726,7 +726,7 @@
             "model": "gpt-5.6",
             "permissionProfile": "auto",
             "completedAt": "<clock+1s>",
-            "durationMs": 98,
+            "durationMs": 103,
             "error": null,
             "items": [
               {
@@ -802,7 +802,7 @@
             "model": "gpt-5.6",
             "permissionProfile": "auto",
             "completedAt": "<clock+1s>",
-            "durationMs": 98,
+            "durationMs": 103,
             "error": null,
             "items": [],
             "modelTurns": 2,
@@ -1127,7 +1127,7 @@
               "model": "gpt-5.6",
               "permissionProfile": "auto",
               "completedAt": "<clock+1s>",
-              "durationMs": 98,
+              "durationMs": 103,
               "error": null,
               "items": [
                 {
