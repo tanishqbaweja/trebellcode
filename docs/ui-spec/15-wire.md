@@ -489,12 +489,15 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `draft`: `{text, attachments, contextChips}`: the files the window already sent to the server's attachment routes, as `{path, name, mime, size}`, and the mentions picked in the composer, as `{type:"mention", path}`.
   - `harness`, `model`, `provider` (Native's), `thinking` (the reasoning effort), `speed` (the service tier), `modelOptions`, `permissionMode` (`supervised`, `edits`, `auto`, `full`, `read-only`), `workspaceMode` (`current`; `worktree` from M4), `collaborationMode`, `providerAgent`, `goal` (M4).
   - `desktopTools`: `{browser, computer}`, whether this window can answer the browser and computer tools.
-- **States:** accepted (answered with its id) / under way (WIRE-SUBMIT-02) / started (its turn exists) / failed or cancelled (WIRE-SUBMIT-04).
-- **Data:** today the window builds the thread and the turn and runs the send (`createThreadFor`, `ui/src/App.jsx:4264-4288`; `startTurn`, `:4399-4496`; window-work.md sections 5 and 6); the parameter modules (S1-4a, S1-4b); the submit itself (S1-10a) and its other steps (S1-10b); the message's `clientId`, null today (`src/agent-thread-store.mjs:302`); the access levels (`presetFor`, `ui/src/App.jsx:499-505`); the tool groups a new thread is given by whether the window can answer them (WW-NEW-2).
+  - `followUp`: what to do when the thread's turn is running: `queue` (the follow-up waits in the thread's queue and starts as its own turn once the running one ends), `steer` (it goes into the running turn), or null. The composer picks it, by the `followUpMode` setting or the person's choice (04-composer).
+- **States:** accepted (answered with its id) / under way (WIRE-SUBMIT-02) / started (its turn exists), queued or steered / failed or cancelled (WIRE-SUBMIT-04).
+- **Data:** today the window builds the thread and the turn and runs the send (`createThreadFor`, `ui/src/App.jsx:4264-4288`; `startTurn`, `:4399-4496`; window-work.md sections 5 and 6); the parameter modules (S1-4a, S1-4b); the submit itself (S1-10a) and its other steps (S1-10b); the message's `clientId`, null today (`src/agent-thread-store.mjs:302`); the access levels (`presetFor`, `ui/src/App.jsx:499-505`); the tool groups a new thread is given by whether the window can answer them (WW-NEW-2); Native's own queue, whose follow-up holds its input and starts with the thread's settings (`thread/queue/add` and `thread/queue/start`, `src/agent-relay.mjs:2596-2602`, `:2625-2634`), and Native's steering (`turn/steer`, `:2853-2863`); the follow-up setting (`followUpMode`, `src/trebell-state.mjs:23`).
 - **Rules:**
   - The server builds `thread/start` and `turn/start` from these fields with the shared modules, so a submit and the classic window's send give the same parameters for the same input.
   - Every refusal comes as `trebell/submission/failed`, never as the request's error; only params that cannot be read are refused at once, with the error -32602, and then nothing starts.
-  - In version 1 a submit to a thread whose turn runs is refused (`turn-running`): follow-ups, queued or steered, come with version 2 (S2-5).
+  - `followUp` matters only while the thread's turn runs. A submit to a running thread with no `followUp` is refused (`turn-running`). A `queue` follow-up whose turn has ended by the time the server takes it starts a turn at once, as a send to an idle thread does.
+  - In version 1 follow-ups go to Trebell Native's own queue and steering; every harness gets them with one server queue in version 2 (S2-5).
+  - Queued follow-ups are listed, edited, removed, reordered and sent at once with today's `thread/queue/*` methods (WW-QUEUE-19, WW-QUEUE-23).
   - In M1 only `harness` `native` is taken; another is refused (`harness-not-supported`) until S2-3.
 - **Example:**
 
@@ -507,9 +510,11 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - a. Given the input table of S1-4a and S1-4b (Native in a project and in a General chat, each access level, Thinking, Speed, attachments), when each is submitted, then the `thread/start` and `turn/start` the server sends equal the ones recorded from the classic window for the same input.
   - b. Given a checkpoint step scripted to take 2 s, when the window submits, then the answer with the submission's id comes before the checkpoint step starts.
   - c. Given M1, when a submit names `harness` `codex`, then the submission fails with `harness-not-supported` and the draft comes back.
-  - d. Given a thread whose turn runs, when the window submits to it, then the submission fails with `turn-running`.
+  - d. Given a Native thread whose turn runs, when the window submits to it with no `followUp`, then the submission fails with `turn-running`.
+  - e. Given a Native thread whose turn runs, when the window submits with `followUp` `queue`, then the follow-up is in the thread's queue (`thread/queue/changed`), and once the running turn ends it starts as a turn of its own, once.
+  - f. Given a Native thread whose turn runs, when the window submits with `followUp` `steer`, then the message goes into the running turn and shows as the person's message in that turn.
 - **Test hooks:** schemas `submitParams`, `submitResult`.
-- **Sources:** `ui/src/App.jsx:499-505`, `:4264-4288`, `:4399-4496`; WW-NEW-1 to WW-NEW-9, WW-SEND-1 to WW-SEND-26.
+- **Sources:** `ui/src/App.jsx:499-505`, `:4264-4288`, `:4399-4496`; `src/agent-relay.mjs:2596-2634`, `:2853-2863`; WW-NEW-1 to WW-NEW-9, WW-SEND-1 to WW-SEND-26, WW-QUEUE-19, WW-QUEUE-23; LEDGER-CONV-5, LEDGER-COMP-35, LEDGER-COMP-49.
 
 ### WIRE-SUBMIT-02 `trebell/submission/phase`
 
@@ -528,6 +533,13 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `goal` | Sets the goal the send carries (M4) | |
   | `turn` | Starts the turn | `turnId`, and the submission ends |
 
+  A follow-up to a running turn has one step instead of `thread` to `turn`:
+
+  | Step | What the server does | Ends with |
+  |---|---|---|
+  | `queue` | Puts the follow-up in the thread's queue | `detail.queuedSubmissionId`, and the submission ends |
+  | `steer` | Sends the follow-up into the running turn | `turnId` of the running turn, and the submission ends |
+
 - **States:** per step: running / done / skipped / failed.
 - **Data:** today's send steps in the window: the clone wait (WW-SEND-3), the file checks (WW-SEND-4), compaction first (WW-SEND-7), the thread and its record (WW-NEW-6, WW-NEW-8), the checkpoint (WW-SEND-12), the context packet (WW-SEND-11), the goal (WW-SEND-13), the turn (WW-SEND-19); S1-10a, S1-10b.
 - **Rules:**
@@ -535,7 +547,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `checkpoint` and `context` may run at the same time: the context is asked for while the checkpoint is made (LEDGER-PERF-45).
   - A `checkpoint` or `context` step that fails does not end the submission: the turn goes on without file restore, or without repository context, and the event's `detail.notice` says so.
   - Every event after the thread exists carries `threadId`.
-  - A submission ends with exactly one of: the `turn` step done, or `trebell/submission/failed`.
+  - A submission ends with exactly one of: the `turn`, `queue` or `steer` step done, or `trebell/submission/failed`.
+  - A queued follow-up that later starts is a turn like any other: its frames come as the turn's, and the queue says it left (`thread/queue/changed`).
   - Events go only to the window that submitted.
   - `turn/started` for the submission's turn may come before the `turn` step's done event: the window matches them by the turn's id, or by its message's client id.
 - **Example:** a new thread in a project:
@@ -557,6 +570,13 @@ In the examples, `→` marks a message from the window to the server and `←` o
   ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"checkpoint","state":"failed","threadId":"th-52","detail":{"notice":"Could not save a checkpoint, so this turn's file changes cannot be put back."},"atMs":1765350400910}}
   ```
 
+  A follow-up queued behind a running turn:
+
+  ```
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-3c11","step":"queue","state":"running","threadId":"th-41","atMs":1765350420000}}
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-3c11","step":"queue","state":"done","threadId":"th-41","detail":{"queuedSubmissionId":"q-77e0"},"atMs":1765350420015}}
+  ```
+
 - **Checks:**
   - a. Given a new thread in a project, then the steps come in the table's order, each running and then done, with `checkpoint` and `context` allowed to interleave, and `context` done with `detail.files` equal to the fixture's 14.
   - b. Given a checkpoint scripted to fail, then its step is `failed` with a notice and the turn still starts.
@@ -573,6 +593,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Rules:**
   - A thread the submission already created stays, with no turn; the draft goes back into its composer (LAYOUT-EMPTY-01).
   - One press of Stop leads to one cancel and at most one `turn/interrupt`.
+  - A follow-up's submission ends as soon as it is queued or steered, so there is nothing left to cancel: a queued follow-up is taken out of the queue with `thread/queue/delete`, and Stop is the running turn's.
 - **Example:**
 
   ```
@@ -602,7 +623,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-SUBMIT-04 `trebell/submission/failed`
 
 - **Milestone:** M1.
-- **What is sent, and when:** the end of a submission that did not start its turn: `{submissionId, threadId, reason, error:{code, message}, draft}`. `reason` is `cancelled` (the person stopped it), `refused` (the server would not start it) or `error` (a step failed). `error.code` names a refusal: `harness-switching`, `harness-not-supported`, `model-not-offered`, `turn-running`, `not-connected` (the harness is not running), `clone-failed`, `files-missing`, `files-unreadable`, `not-yet` (a mode of a later milestone). `error.message` says what happened and what to do, in plain words. `draft` is the draft as submitted.
+- **What is sent, and when:** the end of a submission that did not start its turn: `{submissionId, threadId, reason, error:{code, message}, draft}`. `reason` is `cancelled` (the person stopped it), `refused` (the server would not start it) or `error` (a step failed). `error.code` names a refusal: `harness-switching`, `harness-not-supported`, `model-not-offered`, `turn-running` (a turn runs and the submit named no follow-up), `cannot-steer` (the harness cannot take a message into its running turn), `steer-refused` (the turn ended, or changed, before the message went in), `not-connected` (the harness is not running), `clone-failed`, `files-missing`, `files-unreadable`, `not-yet` (a mode of a later milestone). `error.message` says what happened and what to do, in plain words. `draft` is the draft as submitted.
 - **States:** cancelled / refused / error.
 - **Data:** today's send refusals and failure (WW-SEND-2, WW-SEND-26; `ui/src/App.jsx:4483-4495`); the file check names missing files (`POST /api/attachments/validate`, WW-SEND-4); S1-10a.
 - **Rules:**
@@ -855,7 +876,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-COEXIST-03 Follow-up queues
 
 - **Milestone:** M1 (the rule), M2 (one queue for every harness).
-- **What is sent, and when:** nothing new in M1: the new UI never reads or writes the classic window's own queue, `trebellQueue` in a thread's record, which the classic keeps for the harnesses without a queue of their own and for Codex threads in a project. Trebell Native's follow-ups wait in the server's queue (`thread/queue/*`), which the classic already uses for Native and which the server starts itself, so a Native follow-up queued in the classic is sent once whichever UI is open. From M2 one server queue serves every harness and takes over the follow-ups the classic saved (S2-5).
+- **What is sent, and when:** the new UI never reads or writes the classic window's own queue, `trebellQueue` in a thread's record, which the classic keeps for the harnesses without a queue of their own and for Codex threads in a project. Trebell Native's follow-ups wait in the server's queue (`thread/queue/*`), which the classic already uses for Native and which the server starts itself; the new UI queues there through the submit (WIRE-SUBMIT-01), so a Native follow-up queued in either UI is in one queue and is sent once, whichever UI is open. From M2 one server queue serves every harness and takes over the follow-ups the classic saved (S2-5).
 - **States:** none of its own.
 - **Data:** Native's own queue (`nativeQueue`, `src/runtime-capabilities.mjs:36`); the classic's choice of queue (`shouldUseRuntimeNativeQueue`, `ui/src/native-queue.js:21-24`); its own queue (`ui/src/App.jsx:3188-3233`; window-work.md section 7); the relay starts a Native thread's next follow-up itself (`autoStartNextNativeQueue`, `src/agent-relay.mjs:1752-1764`, `:1938`).
 - **Rules:**
@@ -864,6 +885,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Checks:**
   - a. Given the new UI used on a thread with a classic queue saved, then no `POST /api/thread-meta` from the new UI names `trebellQueue`.
   - b. Given a Native follow-up queued in the classic and only the new UI open, when the running turn ends, then the follow-up starts once.
+  - c. Given a classic window and the new UI open on one Native thread, when each queues a follow-up during its turn, then both are in the thread's one queue, and each starts once, in the order queued.
 - **Test hooks:** the e2e suite records `POST /api/thread-meta` bodies.
 - **Sources:** `src/runtime-capabilities.mjs:36`; `ui/src/native-queue.js:21-24`; `src/agent-relay.mjs:1752-1764`; WW-QUEUE-1 to WW-QUEUE-23.
 
@@ -906,7 +928,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 - Progress notes of Native's loop (`trebell/turn/progress`): version 1 sends none; model calls and retries are phases (WIRE-PHASE-01). Which other loop events, if any, become notes is still open.
 - Plans and task lists as stored `turnPlan` items: version 2 (S2-6).
-- Follow-ups while a turn runs, queued or steered, through the submit: version 2 (S2-5).
+- Follow-ups while a turn runs for harnesses other than Trebell Native, queued or steered, through the submit: version 2 (S2-5).
 - Codex's frames in the timeline shape and the submit on the Codex socket: version 2 (S2-3).
 - Lighter history pages and item bodies on demand: S4-4.
 

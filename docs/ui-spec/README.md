@@ -88,7 +88,7 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | S1-7b | Native's turn phases, usage after each model call, the stopping state and reasoning where the provider returns it. |
 | S1-8 | Item ids and offsets on every streamed text for timeline windows, open items kept in the turn's live record, the timeline resume and `trebell/item/read`. |
 | S1-9 | The relay's segmentation of a turn's text at tool calls, used by Native in M1. |
-| S1-10a | The submit protocol (`trebell/turn/submit` and the submission events), thread creation and turn start through the modules of S1-4a and S1-4b, the thread's record. |
+| S1-10a | The submit protocol (`trebell/turn/submit` and the submission events, with Native's follow-ups queued or steered), thread creation and turn start through the modules of S1-4a and S1-4b, the thread's record. |
 | S1-10b | The send's other steps inside the submit: the clone wait, the file checks, automatic compaction, the checkpoint, the context packet and the goal. |
 | S1-11 | The thread feed (`trebell/threads/list`, `trebell/threads/changed`, `trebell/thread/seen`) for every harness's threads. |
 | S1-12 | Native command output while the command runs. |
