@@ -3,8 +3,9 @@
 // (WIRE-HELLO-01), then the initialized notification, each after the answer before it. A server without the hello answers -32601,
 // and one that speaks none of the window's versions -32602: either is an answer the window takes (the version notice says so), not
 // a failed connection. A socket that does not open within 12 s is given up; a dropped one connects again, 500 ms after the first
-// failure and backing off to 5 s (WW-TIME-23, WW-TIME-50). The client reports its state through onChange, which the app keeps in
-// its store.
+// failure and backing off to 5 s (WW-TIME-23, WW-TIME-50), and starts classic: it holds no hello answer of the socket before it. The
+// server's own requests are answered on the socket they came on, and one the app does not take is refused at once (WIRE-REQUEST-01).
+// The client reports its state through onChange, which the app keeps in its store.
 
 import type { ConnectionState } from "../store/store";
 
@@ -17,6 +18,12 @@ export const HELLO_FEATURES: readonly string[] = Object.freeze(["timeline", "str
 export const OPEN_TIMEOUT_MS = 12_000;
 export const METHOD_NOT_FOUND = -32601;
 export const INVALID_PARAMS = -32602;
+
+/**
+ * Why the window refuses a request of the server's it does not answer (WW-REQ-10). The turn that asked reads it (a Native tool call's
+ * result, a harness's failed approval), so it says that nothing was done and names no method for a model to repeat.
+ */
+export const REFUSED_REQUEST_MESSAGE = "This Trebell Code window does not answer this request, so nothing was done.";
 
 // A request that may have to start the thread's harness first waits as long as that start may take, as the classic's do
 // (ui/src/rpc.js HARNESS_START_METHODS): any other gets a minute.
@@ -99,10 +106,13 @@ export interface AgentSocketOptions {
   readonly onChange: (patch: Partial<ConnectionState>) => void;
   readonly onNotification?: (message: RpcNotification) => void;
   /**
-   * The server's own requests (approvals, questions, forms, app tool calls). One left unanswered waits on Trebell's server, which asks
-   * it again of another window once this one closes; an answer the window cannot give would decline it instead.
+   * The server's own requests (approvals, questions, forms, the agent's calls of Trebell's app tools). The relay gives each to one
+   * window, takes an answer only from it, and asks another window only once that one closes, so a request a window keeps unanswered
+   * waits there: an approval until the page closes, a tool call for 5 minutes. The app returns true for a request it takes, which it
+   * then answers with answer() or refuses with refuse(); every other is refused at once with -32601 (WW-REQ-10), and so is every
+   * request while the app gives no handler.
    */
-  readonly onServerRequest?: (message: RpcServerRequest) => void;
+  readonly onServerRequest?: (request: RpcServerRequest) => boolean;
   readonly createSocket?: (url: string) => SocketLike;
   readonly setTimer?: (run: () => void, ms: number) => unknown;
   readonly clearTimer?: (timer: unknown) => void;
@@ -119,6 +129,15 @@ interface Pending {
 
 type HelloPatch = Pick<ConnectionState, "hello" | "protocol" | "features" | "serverProtocols" | "clockOffsetMs"> & { serverVersion?: string };
 
+// What a new socket holds of the hello before its own is answered: nothing, as a window that has not said hello (WIRE-HELLO-01). The
+// clock's offset stays, since the server's clock has not moved with the socket.
+const NOT_SAID_HELLO: Pick<ConnectionState, "hello" | "protocol" | "features" | "serverProtocols"> = Object.freeze({
+  hello: "waiting",
+  protocol: null,
+  features: Object.freeze([]),
+  serverProtocols: Object.freeze([]),
+});
+
 export class AgentSocket {
   readonly #options: AgentSocketOptions;
   readonly #accepts: readonly string[];
@@ -126,6 +145,8 @@ export class AgentSocket {
   readonly #clearTimer: (timer: unknown) => void;
   readonly #now: () => number;
   readonly #pending = new Map<number, Pending>();
+  // The socket each request of the server's came on, until it is answered: the relay takes its answer from that socket alone.
+  readonly #asked = new WeakMap<RpcServerRequest, SocketLike>();
   #socket: SocketLike | null = null;
   #ready = false;
   #failures = 0;
@@ -175,11 +196,36 @@ export class AgentSocket {
     if (this.#socket && this.ready) this.#write(this.#socket, { method, params });
   }
 
+  /** Answers a request of the server's on the socket it came on; false when that socket has closed or the request was answered. */
+  answer(request: RpcServerRequest, result: unknown): boolean {
+    return this.#reply(request, { id: request.id, result });
+  }
+
+  /** Refuses a request of the server's on the socket it came on, with the error's code and message; false as answer() says. */
+  refuse(request: RpcServerRequest, code: number, message: string): boolean {
+    return this.#reply(request, { id: request.id, error: { code, message } });
+  }
+
+  // A request is answered once, and only on the socket it came on. A socket that closed took its requests with it: the relay asks an
+  // approval, a question or a form again of another window, and fails a tool call, which may have run.
+  #reply(request: RpcServerRequest, message: object): boolean {
+    const socket = this.#asked.get(request);
+    if (!socket) return false;
+    this.#asked.delete(request);
+    if (socket.readyState !== OPEN) return false;
+    try {
+      this.#write(socket, message);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   #connect(): void {
     this.#retry = null;
     if (this.#stopped) return;
     this.#ready = false;
-    this.#options.onChange({ status: "connecting", attempt: this.#failures, hello: "waiting" });
+    this.#options.onChange({ status: "connecting", attempt: this.#failures, ...NOT_SAID_HELLO });
     let socket: SocketLike;
     try {
       socket = (this.#options.createSocket ?? (url => new WebSocket(url)))(this.#options.url);
@@ -285,7 +331,7 @@ export class AgentSocket {
     const frame = message as { id?: unknown; method?: unknown; params?: unknown; result?: unknown; error?: unknown };
     const hasId = Object.prototype.hasOwnProperty.call(frame, "id");
     if (typeof frame.method === "string") {
-      if (hasId && (typeof frame.id === "string" || typeof frame.id === "number")) this.#options.onServerRequest?.({ id: frame.id, method: frame.method, params: frame.params });
+      if (hasId && (typeof frame.id === "string" || typeof frame.id === "number")) this.#serverRequest(socket, Object.freeze({ id: frame.id, method: frame.method, params: frame.params }));
       else if (!hasId) this.#options.onNotification?.({ method: frame.method, params: frame.params });
       return;
     }
@@ -296,6 +342,18 @@ export class AgentSocket {
     this.#clearTimer(pending.timer);
     if (frame.error !== undefined && frame.error !== null) pending.reject(new RpcAnswerError(pending.method, frame.error as RpcErrorBody));
     else pending.resolve(frame.result);
+  }
+
+  // The app is offered the request first; one it does not take is refused at once, so it never waits on this window (WW-REQ-10).
+  #serverRequest(socket: SocketLike, request: RpcServerRequest): void {
+    this.#asked.set(request, socket);
+    let taken = false;
+    try {
+      taken = this.#options.onServerRequest?.(request) === true;
+    } catch {
+      // A handler that fails has not taken the request, so it is refused below like any other.
+    }
+    if (!taken) this.refuse(request, METHOD_NOT_FOUND, REFUSED_REQUEST_MESSAGE);
   }
 
   #closed(socket: SocketLike): void {

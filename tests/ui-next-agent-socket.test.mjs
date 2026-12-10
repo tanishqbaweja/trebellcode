@@ -1,22 +1,59 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse } from "@babel/parser";
 import { WebSocketServer } from "ws";
 import { attachAgentRelay } from "../src/agent-relay.mjs";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { ContextEngine } from "../src/context-engine.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
-import { CodexRpcClient, requestTimeoutMs as classicTimeoutMs } from "../ui/src/rpc.js";
 import { AgentSocket, CLIENT_NAME, HELLO_FEATURES, OPEN_TIMEOUT_MS, reconnectDelayMs, requestTimeoutMs } from "../ui-next/src/socket/agent-socket.ts";
+import { INITIAL_CONNECTION } from "../ui-next/src/store/store.ts";
 
 // The new UI's client of the agent socket (ui-next/src/socket/agent-socket.ts, WIRE-SOCKET-01): its first messages on a connection
 // are initialize (the classic's params under the new UI's own name), trebell/hello and initialized, each after the answer before it.
 // Until the server answers the hello (S1-6), it answers -32601, which the window takes as an older server's answer, not a failure.
+// The server's own requests are answered on the socket they came on, and the window refuses at once each one it does not take
+// (WIRE-REQUEST-01, WW-REQ-10), so none waits on it.
+
+// What the window says when it refuses a request: the turn that asked reads it, so it says nothing was done and names no method.
+const REFUSED={code:-32601,message:"This Trebell Code window does not answer this request, so nothing was done."};
+
+// The classic client (ui/src/rpc.js), read as source and never imported: a test file that imports ui/src is one of the tests that pin
+// the classic UI, which the carry-over ledger has to cite (scripts/ui-ledger.mjs --check), and these tests are the new UI's. It gives the
+// initialize params the classic sends for a version, and how long the classic waits for a method's answer.
+async function classicRpc(){
+  const program=parse(await readFile(new URL("../ui/src/rpc.js",import.meta.url),"utf8"),{sourceType:"module"}).program,nodes=[];
+  const walk=node=>{if(!node||typeof node.type!=="string")return;nodes.push(node);for(const value of Object.values(node))for(const child of [value].flat())if(child&&typeof child==="object")walk(child)};
+  walk(program);
+  // The value of an expression made of literals, as the classic's source writes it; this.<name> is read from self.
+  const value=(node,self={})=>{
+    switch(node?.type){
+      case "StringLiteral":case "NumericLiteral":case "BooleanLiteral":return node.value;
+      case "ObjectExpression":return Object.fromEntries(node.properties.map(property=>[property.key.name??property.key.value,value(property.value,self)]));
+      case "ArrayExpression":return node.elements.map(element=>value(element,self));
+      case "BinaryExpression":if(node.operator==="*")return value(node.left,self)*value(node.right,self);break;
+      case "NewExpression":if(node.callee.name==="Set")return new Set(value(node.arguments[0],self));break;
+      case "MemberExpression":if(node.object.type==="ThisExpression"&&Object.hasOwn(self,node.property.name))return self[node.property.name];break;
+    }
+    throw new Error("ui/src/rpc.js has an expression this test cannot read: "+node?.type);
+  };
+  const declared=name=>nodes.find(node=>node.type==="VariableDeclarator"&&node.id.name===name)?.init;
+  const harnessStart=value(declared("HARNESS_START_METHODS")),wait=declared("requestTimeoutMs")?.body;
+  assert.equal(wait?.type,"ConditionalExpression","the classic's requestTimeoutMs chooses between two waits");
+  assert.deepEqual([wait.test.callee?.object?.name,wait.test.callee?.property?.name],["HARNESS_START_METHODS","has"],"by whether the method may start the harness");
+  const initialize=nodes.find(node=>node.type==="CallExpression"&&node.callee.type==="MemberExpression"&&node.callee.object.type==="ThisExpression"&&node.callee.property.name==="request"&&node.arguments[0]?.value==="initialize");
+  assert.ok(initialize,"the classic sends initialize");
+  return {
+    harnessStart,
+    timeoutMs:method=>value(harnessStart.has(method)?wait.consequent:wait.alternate),
+    initializeParams:clientVersion=>value(initialize.arguments[1],{clientVersion}),
+  };
+}
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(check,timeoutMs=10_000,what="the condition"){
@@ -74,11 +111,12 @@ test("a fresh connection sends initialize, trebell/hello and initialized, each a
 
 test("initialize carries the classic client's params under the new UI's own client name",async t=>{
   const server=await standIn({answer:todaysRelay});t.after(()=>server.close());
-  // The classic client (ui/src/rpc.js) on the same stand-in, then the new UI's.
-  const classic=new CodexRpcClient(server.url,{clientVersion:"9.9.9"});await classic.connect();classic.close();
   const {socket,state}=client(server.url);t.after(()=>socket.stop());socket.start();
   await until(()=>state.status==="ready");
-  const [classicInit,nextInit]=server.connections.map(connection=>connection.messages.find(message=>message.method==="initialize").params);
+  const nextInit=server.connections[0].messages.find(message=>message.method==="initialize").params;
+  // What the classic client (ui/src/rpc.js) sends for the same version, as its source writes it.
+  const classicInit=(await classicRpc()).initializeParams("9.9.9");
+  assert.deepEqual([classicInit.clientInfo.name,classicInit.clientInfo.version],["trebell-code","9.9.9"]);
   assert.equal(nextInit.clientInfo.name,CLIENT_NAME);
   assert.equal(CLIENT_NAME,"trebell-code-next");
   assert.notEqual(classicInit.clientInfo.name,nextInit.clientInfo.name);
@@ -126,10 +164,18 @@ test("Trebell's own relay answers the window's handshake, and the window is read
   assert.ok(await socket.request("thread/list",{limit:1}));
 });
 
-test("a dropped socket connects again 500 ms after the drop and says hello again",async t=>{
-  const server=await standIn({answer:todaysRelay});t.after(()=>server.close());
+test("a dropped socket connects again 500 ms after the drop and says hello again, starting classic: the dropped socket's hello answer is gone until the new one's comes",async t=>{
+  // The first socket's hello is answered with version 1's timeline, the second's by a server that speaks only versions 2 and 3, and
+  // the third's as today's relay answers it.
+  const hellos=[
+    {result:{protocol:1,features:["timeline"],server:{version:"2.1.6"},serverNowMs:Date.now()}},
+    {error:{code:-32602,message:"This server speaks versions 2 and 3 of the new UI's protocol.",data:{protocols:[2,3]}}},
+  ];
+  const server=await standIn({answer:(message,connection)=>{const hello=hellos[server.connections.indexOf(connection)];return message.method==="trebell/hello"&&hello?hello:todaysRelay(message)},answerDelayMs:30});
+  t.after(()=>server.close());
   const {socket,changes,state}=client(server.url);t.after(()=>socket.stop());socket.start();
   await until(()=>state.status==="ready");
+  assert.deepEqual({hello:state.hello,protocol:state.protocol,features:state.features},{hello:"answered",protocol:1,features:["timeline"]});
   const droppedAt=Date.now();server.connections[0].socket.close();
   await until(()=>server.connections.length===2&&state.status==="ready",10_000,"the second connection");
   const reopenedAfter=server.connections[1].openedAt-droppedAt;
@@ -137,6 +183,21 @@ test("a dropped socket connects again 500 ms after the drop and says hello again
   assert.ok(changes.some(change=>change.status==="dropped"&&change.attempt===1),"the drop is reported as the first failed attempt");
   assert.deepEqual(server.connections[1].messages.map(message=>message.method),["initialize","trebell/hello","initialized"]);
   assert.equal(state.attempt,0);
+  assert.deepEqual({hello:state.hello,protocol:state.protocol,features:state.features,serverProtocols:state.serverProtocols},{hello:"otherVersion",protocol:null,features:[],serverProtocols:[2,3]});
+  server.connections[1].socket.close();
+  await until(()=>server.connections.length===3&&state.status==="ready",10_000,"the third connection");
+  assert.deepEqual({hello:state.hello,serverProtocols:state.serverProtocols},{hello:"noHello",serverProtocols:[]});
+  // The store's connection after each change, from its first state: from each socket's connecting until it is ready, the window keeps
+  // no hello answer of a socket before it (WIRE-HELLO-01: the flag lives with the socket).
+  const states=[];changes.reduce((before,change)=>{const after={...before,...change};states.push(after);return after},INITIAL_CONNECTION);
+  const connecting=states.flatMap((item,index)=>item.status==="connecting"?[index]:[]);
+  assert.equal(connecting.length,3);
+  for(const start of connecting){
+    const end=states.findIndex((item,index)=>index>start&&item.status==="ready");
+    assert.ok(end>start,"each socket gets ready");
+    for(const item of states.slice(start,end))assert.deepEqual({hello:item.hello,protocol:item.protocol,features:item.features,serverProtocols:item.serverProtocols},
+      {hello:"waiting",protocol:null,features:[],serverProtocols:[]},"while "+item.status+" after connecting");
+  }
 });
 
 // Fake timers and sockets: the client's waits and its sockets are its options, so the attempts can be followed without waiting.
@@ -172,9 +233,9 @@ test("attempts that keep failing back off from 500 ms to 5 s, and a socket that 
 });
 
 test("a request waits 60 s for its answer, or 10 minutes for a method that may start the harness, as the classic's do",async()=>{
-  const source=await readFile(new URL("../ui/src/rpc.js",import.meta.url),"utf8");
-  const listed=JSON.parse(/HARNESS_START_METHODS\s*=\s*new Set\((\[[^\]]*\])\)/.exec(source)[1]);
-  for(const method of [...listed,"thread/list","thread/read","trebell/hello","initialize"])assert.equal(requestTimeoutMs(method),classicTimeoutMs(method),method);
+  const classic=await classicRpc();
+  assert.ok(classic.harnessStart.has("turn/start")&&classic.harnessStart.has("thread/start"),"the classic's methods that may start the harness");
+  for(const method of [...classic.harnessStart,"thread/list","thread/read","trebell/hello","initialize"])assert.equal(requestTimeoutMs(method),classic.timeoutMs(method),method);
   assert.equal(requestTimeoutMs("turn/start"),600_000);
   assert.equal(requestTimeoutMs("thread/list"),60_000);
   // A request the server never answers fails once its time is up.
@@ -188,17 +249,121 @@ test("a request waits 60 s for its answer, or 10 minutes for a method that may s
   socket.stop();
 });
 
-test("the server's own requests and notifications go to the app, and the client answers neither by itself",async t=>{
+// The relay gives each of its requests to one window, takes an answer only from that window, and asks another only once that window
+// closes (src/agent-relay.mjs, serverRequest and the socket's close): a request a window keeps unanswered waits there, so the window
+// refuses at once every request it does not take.
+test("a request of the server's that the app does not take is refused at once with -32601 on the socket it came on, and notifications go to the app",async t=>{
   const server=await standIn({answer:todaysRelay});t.after(()=>server.close());
-  const requests=[],notifications=[];
-  const {socket,state}=client(server.url,{onServerRequest:message=>requests.push(message),onNotification:message=>notifications.push(message)});t.after(()=>socket.stop());
-  socket.start();await until(()=>state.status==="ready");
-  const [connection]=server.connections;
-  connection.socket.send(JSON.stringify({id:"agent-7",method:"item/tool/requestApproval",params:{threadId:"th-1"}}));
-  connection.socket.send(JSON.stringify({method:"thread/status/changed",params:{threadId:"th-1"}}));
-  await until(()=>requests.length&&notifications.length,5_000,"the request and the notification");
-  assert.deepEqual(requests,[{id:"agent-7",method:"item/tool/requestApproval",params:{threadId:"th-1"}}]);
+  const notifications=[],offered=[];
+  // As the app starts its socket (ui-next/src/socket/connection.ts), with no handler for requests, and with one that takes none.
+  const plain=client(server.url,{onNotification:message=>notifications.push(message)});t.after(()=>plain.socket.stop());
+  const declining=client(server.url,{onServerRequest:request=>{offered.push(request.id);return false}});t.after(()=>declining.socket.stop());
+  plain.socket.start();await until(()=>plain.state.status==="ready");
+  declining.socket.start();await until(()=>declining.state.status==="ready");
+  const [first,second]=server.connections,sentAt=Date.now();
+  first.socket.send(JSON.stringify({id:"agent-7",method:"item/tool/requestApproval",params:{threadId:"th-1"}}));
+  first.socket.send(JSON.stringify({id:"agent-8",method:"item/tool/call",params:{threadId:"th-1",namespace:"trebell_browser",tool:"snapshot",arguments:{}}}));
+  first.socket.send(JSON.stringify({method:"thread/status/changed",params:{threadId:"th-1"}}));
+  second.socket.send(JSON.stringify({id:"agent-9",method:"item/tool/requestUserInput",params:{threadId:"th-1"}}));
+  const answered=connection=>connection.messages.filter(message=>message.method===undefined&&message.id!==undefined);
+  await until(()=>answered(first).length===2&&answered(second).length===1,5_000,"the refusals");
+  assert.deepEqual(answered(first).map(({at,...message})=>message),[{id:"agent-7",error:REFUSED},{id:"agent-8",error:REFUSED}]);
+  assert.deepEqual(answered(second).map(({at,...message})=>message),[{id:"agent-9",error:REFUSED}]);
+  assert.deepEqual(offered,["agent-9"],"the app's handler is offered the request first");
+  for(const message of [...answered(first),...answered(second)])assert.ok(message.at-sentAt<1_000,"refused at once: "+(message.at-sentAt)+" ms");
+  await until(()=>notifications.length,5_000,"the notification");
   assert.deepEqual(notifications,[{method:"thread/status/changed",params:{threadId:"th-1"}}]);
+});
+
+test("a request the app takes waits for the app's answer, which goes once, on the socket the request came on and never on a later one",async t=>{
+  const server=await standIn({answer:todaysRelay});t.after(()=>server.close());
+  const requests=[];
+  const {socket,state}=client(server.url,{onServerRequest:request=>{requests.push(request);return true}});t.after(()=>socket.stop());
+  socket.start();await until(()=>state.status==="ready");
+  const [first]=server.connections;
+  first.socket.send(JSON.stringify({id:"agent-1",method:"item/tool/requestUserInput",params:{threadId:"th-1",questions:[]}}));
+  first.socket.send(JSON.stringify({id:"agent-2",method:"item/tool/requestApproval",params:{threadId:"th-1"}}));
+  await until(()=>requests.length===2,5_000,"both requests");
+  assert.deepEqual(requests.map(({id,method,params})=>({id,method,params})),[
+    {id:"agent-1",method:"item/tool/requestUserInput",params:{threadId:"th-1",questions:[]}},
+    {id:"agent-2",method:"item/tool/requestApproval",params:{threadId:"th-1"}},
+  ]);
   await sleep(200);
-  assert.equal(connection.messages.some(message=>message.id==="agent-7"),false,"the approval waits on the server for a window that can answer it");
+  assert.equal(first.messages.some(message=>message.id==="agent-1"||message.id==="agent-2"),false,"a request the app takes waits for its answer");
+  assert.equal(socket.answer(requests[0],{answers:{q1:{answers:["node --test"]}}}),true);
+  await until(()=>first.messages.some(message=>message.id==="agent-1"),5_000,"the answer");
+  assert.equal(socket.answer(requests[0],{answers:{}}),false,"a request is answered once");
+  assert.equal(socket.refuse(requests[0],-32601,"Refused."),false);
+  // The socket drops before the approval is answered, and the next one is ready: the dropped socket's request has gone with it.
+  first.socket.close();
+  await until(()=>server.connections.length===2&&state.status==="ready",10_000,"the second connection");
+  assert.equal(socket.answer(requests[1],{decision:"accept"}),false,"an answer whose socket has closed is not sent");
+  assert.equal(socket.refuse(requests[1],-32601,"Refused."),false);
+  await sleep(200);
+  assert.deepEqual(first.messages.filter(message=>message.id==="agent-1").map(({at,...message})=>message),[{id:"agent-1",result:{answers:{q1:{answers:["node --test"]}}}}]);
+  assert.equal(server.connections.some(connection=>connection.messages.some(message=>message.id==="agent-2")),false,"nor on the new socket");
+});
+
+// A window of the classic UI, as a plain socket: its requests, and the messages the server sends it.
+async function plainWindow(url){
+  const socket=new WebSocket(url);await new Promise((resolve,reject)=>{socket.addEventListener("open",resolve,{once:true});socket.addEventListener("error",reject,{once:true})});
+  const messages=[],pending=new Map();let nextId=0;
+  socket.addEventListener("message",event=>{
+    const message=JSON.parse(String(event.data));
+    if(message.method===undefined&&pending.has(message.id)){const settle=pending.get(message.id);pending.delete(message.id);if(message.error)settle.reject(new Error(message.error.message));else settle.resolve(message.result);return}
+    messages.push(message);
+  });
+  return {socket,messages,
+    request:(method,params={})=>new Promise((resolve,reject)=>{const id=++nextId;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}))}),
+    close:()=>new Promise(resolve=>{if(socket.readyState===socket.CLOSED)return resolve();socket.addEventListener("close",resolve,{once:true});socket.close()})};
+}
+
+test("on Trebell's own relay, a classic window's approval asked again of the new UI's window when the classic window closes is refused at once, and the turn goes on instead of waiting there",{timeout:60_000},async t=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-next-socket-refuse-")),repo=join(root,"repo");await mkdir(repo,{recursive:true});
+  const env={...process.env,TREBELL_HOME:join(root,"home")},state=new TrebellStateStore(env);
+  state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
+  const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env),toolResults=[];let calls=0;
+  // A scripted model, so no provider is reached: it asks to run a command that writes ran.txt, which Supervised asks the person about,
+  // then ends its turn with what it was told.
+  const nativeProviderTurn=async request=>{
+    calls++;
+    const reply=(text,toolCalls=[])=>({id:"refused-"+calls,provider:request.provider,model:request.model,text,toolCalls,finishReason:toolCalls.length?"tool_calls":"stop",usage:{}});
+    if(request.toolChoice==="none")return reply('{"status":"complete","unresolved":[],"reason":"The command was not run."}');
+    if(request.messages.at(-1)?.role==="tool"){toolResults.push(JSON.stringify(request.messages.at(-1).content));return reply("The command was not run.")}
+    return reply("",[{id:"run-"+calls,namespace:"trebell_terminal",name:"run",arguments:JSON.stringify({command:process.execPath,args:["-e","require('fs').writeFileSync('ran.txt','A')"],cwd:".",timeout_ms:30000})}]);
+  };
+  const httpServer=createServer((_req,res)=>{res.writeHead(404);res.end()});
+  const relay=attachAgentRelay(httpServer,{runtimeManager,threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,version:"socket-test"});
+  await new Promise(resolve=>httpServer.listen(0,"127.0.0.1",resolve));
+  const url=`ws://127.0.0.1:${httpServer.address().port}/api/agent/ws`;
+  let classic=null,next=null;
+  t.after(async()=>{next?.stop();await classic?.close();await relay.close();await new Promise(resolve=>httpServer.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})});
+  classic=await plainWindow(url);
+  const thread=(await classic.request("thread/start",{model:"model-a",modelProvider:"agentrouter",cwd:repo,projectless:false,permissionProfile:"supervised",dynamicTools:[]})).thread;
+  const turn=(await classic.request("turn/start",{threadId:thread.id,model:"model-a",modelProvider:"agentrouter",permissionProfile:"supervised",input:[{type:"text",text:"Write ran.txt"}]})).turn;
+  const asked=await until(()=>classic.messages.find(message=>message.method==="item/tool/requestApproval"),15_000,"the classic window's approval");
+  // A page of the new UI opens on the same server, its socket started as ui-next/src/socket/connection.ts starts it, with every frame
+  // it gets and sends recorded.
+  const frames=[],nextState={};
+  next=new AgentSocket({url,clientVersion:"9.9.9",accepts:HELLO_FEATURES,onChange:patch=>Object.assign(nextState,patch),createSocket:address=>{
+    const socket=new WebSocket(address),send=socket.send.bind(socket);
+    socket.send=data=>{frames.push({way:"sent",message:JSON.parse(data),at:Date.now()});send(data)};
+    socket.addEventListener("message",event=>frames.push({way:"got",message:JSON.parse(String(event.data)),at:Date.now()}));
+    return socket;
+  }});
+  next.start();await until(()=>nextState.status==="ready",15_000,"the new UI's socket ready");
+  // The classic window closes (a reload, say) while its approval waits: the relay asks it again of the newest window open.
+  await classic.close();
+  const given=await until(()=>frames.find(frame=>frame.way==="got"&&frame.message.id===asked.id),10_000,"the approval asked again of the new UI");
+  assert.equal(given.message.method,"item/tool/requestApproval");
+  const refusal=await until(()=>frames.find(frame=>frame.way==="sent"&&frame.message.id===asked.id),5_000,"the new UI's refusal");
+  assert.deepEqual(refusal.message,{id:asked.id,error:REFUSED});
+  assert.ok(refusal.at-given.at<1_000,"refused at once: "+(refusal.at-given.at)+" ms");
+  // The approval's wait ends with the refusal: the command does not run, the model is told so, and the turn goes on to its end.
+  const status=()=>threadStore.get(thread.id).turns.find(item=>item.id===turn.id)?.status;
+  await until(()=>status()!=="inProgress",15_000,"the end of the turn");
+  assert.equal(status(),"completed");
+  assert.equal(await readFile(join(repo,"ran.txt"),"utf8").then(()=>true,()=>false),false,"the command did not run");
+  assert.equal(toolResults.length,1,"the model gets one answer for its call");
+  assert.match(toolResults[0],/Not run/);
 });

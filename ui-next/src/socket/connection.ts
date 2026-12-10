@@ -26,6 +26,9 @@ async function readServerVersion(): Promise<void> {
 /** Starts the connection and returns the way to stop it. */
 export function startConnection(): () => void {
   void readServerVersion();
+  // The window takes none of the server's requests yet (the approval, question and form cards and the app's tools come with the
+  // requests chapter, R1-4), so it gives the socket no handler for them: the socket refuses each at once with -32601 (WW-REQ-10), and
+  // none waits on this window, where nobody could answer it.
   const socket = new AgentSocket({
     url: agentSocketUrl(window.location),
     clientVersion: VERSION,
