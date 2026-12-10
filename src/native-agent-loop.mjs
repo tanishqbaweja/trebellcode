@@ -22,6 +22,8 @@ const TERMINAL_TOOL_WATCHDOG_SETTLE_GRACE_MS=3_500;
 // retry, so a cut throws away everything it reasoned. At 32,768 the cuts were requests that run 33-46K uncapped.
 const ACTION_TURN_MAX_OUTPUT_TOKENS=65_536;
 const CONTROL_GATE_MAX_OUTPUT_TOKENS=8_192;
+// The final text of a turn that ends on an empty reply after its tools ran, on a lane with emptyReplyEndsWorkedTurn (Anthropic's).
+export const EMPTY_REPLY_AFTER_WORK_NOTE="Native finished without a final summary: the model's last replies were empty after the tool work above.";
 // What the loop says when a lane with providerRefusalRecovery (src/native-configuration.mjs nativeProviderLoopOptions: Anthropic's)
 // gets a response the provider stopped before it ended (finish reason "refusal"): to the model once, and to the person when the next
 // response is stopped as well and the turn ends. A compaction (one request, no turn of the person's) that is stopped keeps the
@@ -1360,6 +1362,12 @@ export async function runNativeAgentTurn({
   // The Anthropic lane's (nativeProviderLoopOptions): a reply keeps the content blocks Anthropic sent, its thinking among them, for the
   // provider to send back on later requests (keepAnthropicContent, src/provider-turn.mjs).
   providerThinkingReplay=false,
+  // The Anthropic lane's lean control (nativeProviderLoopOptions; every other lane keeps these defaults): false skips the turn-budget
+  // checkpoint; false lets no message's words start the global-constraint planning checkpoint, its commit gate or the batch-evidence
+  // audit; true ends a turn whose tools ran with a short note when the reply after the empty-reply recovery is empty too.
+  turnBudgetCheckpoint=true,
+  taskShapeCheckpoints=true,
+  emptyReplyEndsWorkedTurn=false,
   maxProviderAttempts=3,maxRateLimitRetries=6,maxNetworkRetries=NETWORK_RETRY_DELAYS_MS.length,networkRetryDelaysMs=NETWORK_RETRY_DELAYS_MS,waitForNetwork=true,networkWaitIntervalMs=NETWORK_WAIT_MS,maxServerRetries=SERVER_RETRY_DELAYS_MS.length,serverRetryDelaysMs=SERVER_RETRY_DELAYS_MS,retryBaseDelayMs=250,consumeSteering=null,isToolParallelSafe=null,maxParallelToolCalls=8,toolAllowlist=null,coolReadToolHistory=null,preserveToolSchemasOnFinalization=false,signal=null,onEvent=null,metadata=null,
   autoRerunVerification=false,semanticCompletionGate=false,abstractionRepairVerification=false,midTaskProgressCheckpoints=false,priorTerminalRuns=[],synthesizeTerminalReports=false,coolSyntheticTerminalReportOutput=true,directTerminalStatusCommands=false,directExactReplacementStatus=false,directExactWriteStatus=false,directExactReadStatus=false,directExactListStatus=false,directGitStatus=false,directProcessRunningStatus=false,directBrowserRuntimeStatus=false,directBrowserScreenshot=false,prepareProviderMessages=null,
 }={}){
@@ -1374,7 +1382,7 @@ export async function runNativeAgentTurn({
   // Under a profile that refuses every change, a request for one is answered, not pushed toward the change: the policy would refuse
   // whatever the change checkpoints, blocker challenges and completion gate push for. Live (2026-10-15), a Read only "create this
   // file" turn took 5 model calls, 3 of them a falsification pass of the profile's own refusal, where the first answer was right.
-  const budget=nativeAgentBudget({maxModelTurns,maxToolCalls,maxWallTimeMs}),completionRecoveryEpochLimit=boundedInteger(maxCompletionRecoveryEpochs,1,{min:1,max:16}),strictAbstractionRepairVerification=abstractionRepairVerification===true,conversation=[...(Array.isArray(messages)?messages:[])],visibleTools=providerVisibleTools(tools,toolAllowlist),directVisiblePairs=exposedToolPairs(visibleTools),taskMutationRequested=!changesRefused&&requestsTaskMutation(conversation),workspaceMutationRequested=!changesRefused&&requestsWorkspaceMutation(conversation),externalStateMutationRequested=!changesRefused&&requestsExternalStateMutation(conversation),batchEvidenceCommitAuditRequested=!changesRefused&&requestsBatchEvidenceCommitAudit(conversation),constraintPlanningRequested=requestsConstraintPlanning(conversation)||batchEvidenceCommitAuditRequested,quantitativeCalculationRequested=requestsDerivedQuantitativeCalculation(conversation),persistentArtifactTargets=changesRefused?[]:explicitPersistentArtifactTargets(conversation),structuredArtifactSemanticValidationRequested=persistentArtifactTargets.length>0&&requestsStructuredArtifactSemanticValidation(conversation),requestMetricsToolCache=new WeakMap(),requestMetricsMessageCache=new WeakMap(),requestMetricsCurrentTurnCache=new WeakMap(),requestMetricsHistoryHashCache={},requestMetricsClassificationCache=typeof coolReadToolHistory==="function"?null:{},openAiContinuationIdentity={};
+  const budget=nativeAgentBudget({maxModelTurns,maxToolCalls,maxWallTimeMs}),completionRecoveryEpochLimit=boundedInteger(maxCompletionRecoveryEpochs,1,{min:1,max:16}),strictAbstractionRepairVerification=abstractionRepairVerification===true,conversation=[...(Array.isArray(messages)?messages:[])],visibleTools=providerVisibleTools(tools,toolAllowlist),directVisiblePairs=exposedToolPairs(visibleTools),taskMutationRequested=!changesRefused&&requestsTaskMutation(conversation),workspaceMutationRequested=!changesRefused&&requestsWorkspaceMutation(conversation),externalStateMutationRequested=!changesRefused&&requestsExternalStateMutation(conversation),batchEvidenceCommitAuditRequested=taskShapeCheckpoints!==false&&!changesRefused&&requestsBatchEvidenceCommitAudit(conversation),constraintPlanningRequested=taskShapeCheckpoints!==false&&(requestsConstraintPlanning(conversation)||batchEvidenceCommitAuditRequested),quantitativeCalculationRequested=requestsDerivedQuantitativeCalculation(conversation),persistentArtifactTargets=changesRefused?[]:explicitPersistentArtifactTargets(conversation),structuredArtifactSemanticValidationRequested=persistentArtifactTargets.length>0&&requestsStructuredArtifactSemanticValidation(conversation),requestMetricsToolCache=new WeakMap(),requestMetricsMessageCache=new WeakMap(),requestMetricsCurrentTurnCache=new WeakMap(),requestMetricsHistoryHashCache={},requestMetricsClassificationCache=typeof coolReadToolHistory==="function"?null:{},openAiContinuationIdentity={};
   const initialConversationLength=conversation.length;
   const persistentArtifactRequested=persistentArtifactTargets.length>0,artifactTargetSummary=persistentArtifactTargets.slice(0,3).map(value=>`\`${value}\``).join(", "),persistentArtifactTargetTelemetry=persistentArtifactTargets.slice(0,3).map(value=>redactSecretText(value,{trim:true}).slice(0,240)),explicitArtifactAcceptanceRequirements=persistentArtifactRequested?explicitAcceptanceRequirementClauses(conversation):[],strictArtifactAcceptanceAudit=explicitArtifactAcceptanceRequirements.length>=2;
   const explicitlyRequired=explicitlyRequestedTools(conversation,visibleTools),executedToolKeys=new Set(),requiredToolRecoveries=new Set();
@@ -2089,7 +2097,7 @@ export async function runNativeAgentTurn({
       emit(onEvent,{name:"native.progress.persistent_artifact_semantic_audit",status:"running",model:String(model),provider:provider||null,data:{modelTurn:modelTurns,toolCalls,editRevision,auditAt:persistentArtifactAuditAt,targetCount:persistentArtifactTargets.length}});
     }
     const turnBudgetCheckpointAt=Math.min(36,Math.max(8,Math.ceil(budget.maxModelTurns*.75)));
-    if(!turnBudgetCheckpointInjected&&modelTurns>=turnBudgetCheckpointAt&&modelTurns<budget.maxModelTurns){
+    if(turnBudgetCheckpoint!==false&&!turnBudgetCheckpointInjected&&modelTurns>=turnBudgetCheckpointAt&&modelTurns<budget.maxModelTurns){
       const remaining=Math.max(0,budget.maxModelTurns-modelTurns);
       conversation.push({role:"developer",content:`Trebell turn-budget checkpoint: ${modelTurns}/${budget.maxModelTurns} model turns are already used (${remaining} remain). Finish strategically instead of opening new broad investigation. ${workspaceMutationRequested&&editRevision===0?"This task requires workspace changes but none have been made yet: synthesize the evidence into the smallest viable implementation now; if a final evidence gap is essential, batch those probes in one response, then edit.":workspaceMutationRequested?"Focus only on acceptance-critical repair and verification for the current implementation; batch any remaining independent checks and then answer.":"Synthesize the evidence you already have; batch only essential remaining checks and then answer."}`});
       turnBudgetCheckpointInjected=true;
@@ -2370,6 +2378,16 @@ export async function runNativeAgentTurn({
         conversation.push({role:"developer",content:"The previous provider response contained no tool calls and no user-visible assistant text. Complete the user's task with a concise final answer now. Do not repeat completed tool calls unless they are genuinely needed for accuracy."});
         emit(onEvent,{name:"native.model.empty_completion",status:"retrying",model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,data:{modelTurn:modelTurns,recoveryAttempt:emptyCompletionRecoveries}});
         continue;
+      }
+      // On a lane with emptyReplyEndsWorkedTurn (Anthropic's), a turn whose tools ran ends here with a short note: the work is in the
+      // workspace, and adaptive thinking can end a reply with thinking and no text. The empty reply's own content is not kept.
+      if(emptyReplyEndsWorkedTurn===true&&toolCalls>0){
+        const text=EMPTY_REPLY_AFTER_WORK_NOTE;
+        conversation.push({role:"assistant",content:text,toolCalls:[]});
+        emit(onEvent,{name:"native.model.empty_completion_ended",status:"completed",model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,data:{modelTurn:modelTurns,toolCalls,editRevision}});
+        const result={text,model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,messages:conversation,modelTurns,toolCalls,usage,startedAt,completedAt:Date.now(),durationMs:duration(started),lastResponse};
+        emit(onEvent,{name:"native.turn.completed",status:"completed",model:result.model,provider:result.provider,data:{modelTurns,toolCalls,durationMs:result.durationMs,usage}});
+        return result;
       }
       const error=new Error("Native provider returned an empty terminal response after the bounded final-answer recovery attempt.");error.code="native_empty_completion";
       emit(onEvent,{name:"native.turn.blocked",status:"blocked",model:String(lastResponse.model||model),provider:lastResponse.provider||provider||null,data:{reason:error.code,modelTurns,toolCalls}});

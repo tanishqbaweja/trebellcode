@@ -184,10 +184,11 @@ test("without the lane setting, the loop reads a stopped response as 2.1.6 did",
   });
   assert.equal(result.text,"Ran it.");assert.deepEqual(ran,["toolu_cut"]);
   assert.equal(events.filter(event=>event.name==="native.model.provider_refusal").length,0);
-  // The lane options (the thinking replay of 2026-11-09 beside the refusal handling): both on for Anthropic only.
+  // The lane options (the thinking replay of 2026-11-09 beside the refusal handling, and the lean control of 2026-12-10): on for
+  // Anthropic only.
   assert.deepEqual(nativeProviderLoopOptions("openai"),{providerRefusalRecovery:false,providerThinkingReplay:false});
   assert.deepEqual(nativeProviderLoopOptions("meta"),{providerRefusalRecovery:false,providerThinkingReplay:false});
-  assert.deepEqual(nativeProviderLoopOptions("anthropic"),{providerRefusalRecovery:true,providerThinkingReplay:true});
+  assert.deepEqual(nativeProviderLoopOptions("anthropic"),{providerRefusalRecovery:true,providerThinkingReplay:true,turnBudgetCheckpoint:false,taskShapeCheckpoints:false,emptyReplyEndsWorkedTurn:true});
 }));
 
 // Where the window shows a turn's error: a Native thread on Anthropic whose responses the provider stopped twice in a row ends failed

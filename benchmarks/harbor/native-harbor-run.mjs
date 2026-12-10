@@ -108,12 +108,14 @@ export async function createHarborNativeRun({root=process.cwd(),instruction,env=
     serviceTier:config.serviceTier==="default"?null:config.serviceTier,
     tools,
     permissionMode:"full",
+    systemPromptInputs:{tools,permissionMode:"full",projectless:false},
     toolOutputStore:outputStore,
     onEvent,
     onUpdate:update=>{if(update?.update?.sessionUpdate==="agent_message_chunk"&&typeof update.update.content?.text==="string")assistantChunks.push(update.update.content.text)},
     executeTool:toolCallLog.wrap(executor),
     initialMessages:[
-      {role:"system",content:nativeSystemPrompt({tools,permissionMode:"full",projectless:false})},
+      // The provider's own lane prompt (the Anthropic lane's is the lean one), as the app's relay sends it.
+      {role:"system",content:nativeSystemPrompt({tools,permissionMode:"full",projectless:false,provider})},
       {role:"developer",content:trebellDeveloperInstructions({projectless:false,dynamicTools:true,browser:selected.browser,delegation:selected.delegation})},
     ],
     providerTurn:async request=>{

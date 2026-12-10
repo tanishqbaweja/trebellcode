@@ -26,15 +26,15 @@ test("the record holds every OpenAI and Meta scenario and the Anthropic ones the
   for(const [name,record] of Object.entries(fixture)){assert.equal(record.unusedReplies,0,name);assert.ok(record.events.length>0,name)}
 });
 
-test("provider-openai and provider-meta: their lanes keep 2.1.6's options, with the Anthropic lane's refusal handling and thinking replay off",()=>{
+test("provider-openai and provider-meta: their lanes keep 2.1.6's options, with the Anthropic lane's refusal handling, thinking replay and lean control off",()=>{
   const off={providerRefusalRecovery:false,providerThinkingReplay:false};
   assert.deepEqual(nativeProviderLoopOptions("openai"),off);
   assert.deepEqual(nativeProviderLoopOptions("meta"),off);
-  assert.deepEqual(nativeProviderLoopOptions("anthropic"),{providerRefusalRecovery:true,providerThinkingReplay:true});
+  assert.deepEqual(nativeProviderLoopOptions("anthropic"),{providerRefusalRecovery:true,providerThinkingReplay:true,turnBudgetCheckpoint:false,taskShapeCheckpoints:false,emptyReplyEndsWorkedTurn:true});
   for(const provider of ["xai","gemini","agentrouter","justworker","hcnsec","vyceai",null])assert.deepEqual(nativeProviderLoopOptions(provider),off,String(provider));
   assert.deepEqual(nativeProviderTurnOptions("openai"),{promptCaching:false,streamResponses:true});
   assert.deepEqual(nativeProviderTurnOptions("meta"),{promptCaching:false,streamResponses:true,streamIdleTimeoutMs:1_800_000});
-  assert.deepEqual(nativeConfigurationSnapshot().providerLoopOptions,{openai:off,anthropic:{providerRefusalRecovery:true,providerThinkingReplay:true},meta:off});
+  assert.deepEqual(nativeConfigurationSnapshot().providerLoopOptions,{openai:off,anthropic:{providerRefusalRecovery:true,providerThinkingReplay:true,turnBudgetCheckpoint:false,taskShapeCheckpoints:false,emptyReplyEndsWorkedTurn:true},meta:off});
 });
 
 for(const lane of ["openai","meta"]){

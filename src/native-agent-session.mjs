@@ -12,6 +12,7 @@ import { replaceTextHunks } from "./native-replace-text.mjs";
 import { platformToolAllowedByAllowlist } from "./shared-tool-gateway.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { NATIVE_BUDGETS, NATIVE_COMPACTION, NATIVE_LOOP_OPTIONS, nativeProviderLoopOptions } from "./native-configuration.mjs";
+import { nativeSystemPrompt } from "./native-system-prompt.mjs";
 import { collapseRepeatedLines as collapseRepeatedOutputLines } from "./native-tool-output-store.mjs";
 
 // The file a document's text was extracted to, which the relay keeps on the document's link (prompt-attachments.mjs PROMPT_TEXT_PATH):
@@ -534,13 +535,13 @@ function nativePermissionModeMessage(from,to){
 }
 
 export class NativeAgentSession{
-  constructor({cwd=process.cwd(),providerTurn,executeTool,toolOutputStore=null,provider=null,model=null,contextWindow=null,openAiServerCompactionThreshold=null,semanticCompletionGate=NATIVE_LOOP_OPTIONS.semanticCompletionGate,reasoningEffort=null,serviceTier=null,tools=[],permissionMode="supervised",onUpdate=()=>{},onEvent=null,onClose=null,initialMessages=[],streamDrafts=false}={}){
+  constructor({cwd=process.cwd(),providerTurn,executeTool,toolOutputStore=null,provider=null,model=null,systemPromptInputs=null,contextWindow=null,openAiServerCompactionThreshold=null,semanticCompletionGate=NATIVE_LOOP_OPTIONS.semanticCompletionGate,reasoningEffort=null,serviceTier=null,tools=[],permissionMode="supervised",onUpdate=()=>{},onEvent=null,onClose=null,initialMessages=[],streamDrafts=false}={}){
     // Drafts (reply text shown while a provider call streams) are off unless the app asks for them; the benchmark runner never does.
     // They change no request (NATIVE_CONTAINER_ONLY in native-configuration.mjs). The gate and the budgets default to the shared ones.
     this.streamDrafts=streamDrafts===true;this.draft=null;
     if(typeof providerTurn!=="function")throw new Error("NativeAgentSession requires providerTurn");
     if(typeof executeTool!=="function")throw new Error("NativeAgentSession requires executeTool");
-    this.cwd=cwd;this.providerTurn=providerTurn;this.executeTool=executeTool;this.toolOutputStore=toolOutputStore;this.provider=provider;this.model=model;this.reasoningEffort=reasoningEffort?String(reasoningEffort):null;this.serviceTier=serviceTier?String(serviceTier):null;this.semanticCompletionGate=semanticCompletionGate===true;this.contextWindow=null;this.setContextWindow(contextWindow);const compactThreshold=Math.trunc(Number(openAiServerCompactionThreshold));this.openAiServerCompactionThreshold=Number.isFinite(compactThreshold)&&compactThreshold>0?compactThreshold:null;this.openAiServerCompactionArmed=false;this.maxOpenAiInputTokens=0;this.tools=Array.isArray(tools)?tools:[];this.permissionMode=permissionMode;this.statedPermissionMode=String(permissionMode||"supervised")||"supervised";this.onUpdate=onUpdate;this.onEvent=onEvent;this.onClose=onClose;const reconstructed=[...(Array.isArray(initialMessages)?initialMessages:[])],restartCooling=coolRestartProviderHistory(reconstructed,provider);this.messages=restartCooling.messages;this.restartHistoryCooling=restartCooling.count?restartCooling:null;this.sessionId=null;this.controller=null;this.modelController=null;this.pendingSteering=[];this.turnActive=false;this.closed=false;this.observationCache=new Map();this.processOutputCursors=new Map();this.steeringWake=null;this.lastProviderResponseId=null;this.previousTerminalRuns=recentPersistedTerminalRuns(this.messages);
+    this.cwd=cwd;this.providerTurn=providerTurn;this.executeTool=executeTool;this.toolOutputStore=toolOutputStore;this.provider=provider;this.model=model;this.systemPromptInputs=systemPromptInputs&&typeof systemPromptInputs==="object"?{...systemPromptInputs}:null;this.reasoningEffort=reasoningEffort?String(reasoningEffort):null;this.serviceTier=serviceTier?String(serviceTier):null;this.semanticCompletionGate=semanticCompletionGate===true;this.contextWindow=null;this.setContextWindow(contextWindow);const compactThreshold=Math.trunc(Number(openAiServerCompactionThreshold));this.openAiServerCompactionThreshold=Number.isFinite(compactThreshold)&&compactThreshold>0?compactThreshold:null;this.openAiServerCompactionArmed=false;this.maxOpenAiInputTokens=0;this.tools=Array.isArray(tools)?tools:[];this.permissionMode=permissionMode;this.statedPermissionMode=String(permissionMode||"supervised")||"supervised";this.onUpdate=onUpdate;this.onEvent=onEvent;this.onClose=onClose;const reconstructed=[...(Array.isArray(initialMessages)?initialMessages:[])],restartCooling=coolRestartProviderHistory(reconstructed,provider);this.messages=restartCooling.messages;this.restartHistoryCooling=restartCooling.count?restartCooling:null;this.sessionId=null;this.controller=null;this.modelController=null;this.pendingSteering=[];this.turnActive=false;this.closed=false;this.observationCache=new Map();this.processOutputCursors=new Map();this.steeringWake=null;this.lastProviderResponseId=null;this.previousTerminalRuns=recentPersistedTerminalRuns(this.messages);
   }
   async start({providerSessionId=null,model=null}={}){
     if(this.closed)throw new Error("Native session is closed");
@@ -554,7 +555,21 @@ export class NativeAgentSession{
   // shared/preserved-thinking-migration/causes.md, keep list). A change of model on Anthropic keeps them: Anthropic leaves out a block
   // the new model cannot read, unbilled, and asks for them to be passed back unchanged (shared/model-migration.md, Claude Opus 5.5,
   // breaking change 3).
-  setProvider(provider){const next=provider?String(provider):null;if(next!==this.provider){this.lastProviderResponseId=null;dropAnthropicContent(this.messages)}this.provider=next}
+  // It also gives the next lane its own system prompt (the Anthropic lane's is the lean one, src/native-system-prompt.mjs): the first
+  // message is rewritten when it is the prompt the session's inputs (systemPromptInputs, from the relay and the benchmark runner) give
+  // the provider it leaves, and left alone otherwise.
+  setProvider(provider){
+    const next=provider?String(provider):null;
+    if(next!==this.provider){
+      this.lastProviderResponseId=null;dropAnthropicContent(this.messages);
+      const first=this.messages?.[0],inputs=this.systemPromptInputs;
+      if(inputs&&first?.role==="system"&&first.content===nativeSystemPrompt({...inputs,provider:this.provider})){
+        const content=nativeSystemPrompt({...inputs,provider:next});
+        if(content!==first.content)this.messages[0]={...first,content};
+      }
+    }
+    this.provider=next;
+  }
   async setModel(model){const next=String(model||"")||null;if(next!==this.model)this.lastProviderResponseId=null;this.model=next;return {model:this.model}}
   setReasoningEffort(value){const next=value==null||String(value).trim()===""?null:String(value).trim();if(next!==this.reasoningEffort)this.lastProviderResponseId=null;this.reasoningEffort=next;return {reasoningEffort:this.reasoningEffort}}
   setServiceTier(value){const next=value==null||String(value).trim()===""?null:String(value).trim().toLowerCase();if(next!==this.serviceTier)this.lastProviderResponseId=null;this.serviceTier=next;return {serviceTier:this.serviceTier}}

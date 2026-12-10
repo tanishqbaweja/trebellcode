@@ -1553,10 +1553,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // The shared configuration's gate, window and server compaction threshold (native-configuration.mjs); turn/start applies the
         // window and threshold again for the model each message runs.
         ...nativeSessionSettings({provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model:model||thread.model||null}),
-        tools,executeTool,toolOutputStore:outputStore,
+        tools,executeTool,toolOutputStore:outputStore,systemPromptInputs:{tools,permissionMode:effectivePermissionMode,projectless},
         onClose:()=>mcpBroker.close(),
         providerTurn:request=>nativeProviderTurn(request),initialMessages:[
-          {role:"system",content:nativeSystemPrompt({tools,permissionMode:effectivePermissionMode,projectless})},
+          // The provider's own lane prompt (the Anthropic lane's is the lean one); the session gives a later provider its own.
+          {role:"system",content:nativeSystemPrompt({tools,permissionMode:effectivePermissionMode,projectless,provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null})},
           ...(thread.providerMeta?.developerInstructions?[{role:"developer",content:String(thread.providerMeta.developerInstructions)}]:[]),
           ...(compactedMessage?[compactedMessage]:[]),
           ...nativeMessagesFromThread(thread,{afterTurnId:compactionBoundary?.throughTurnId||null}),
