@@ -1,0 +1,13 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: var(--panel-w);
+  min-height: 0;
+  overflow: hidden;
+  border-left: var(--border-w) solid var(--border);
+  background: var(--sidebar);
+}
+
+.panel[hidden] {
+  display: none;
+}

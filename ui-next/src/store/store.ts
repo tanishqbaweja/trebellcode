@@ -1,0 +1,147 @@
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
+import { readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
+import type { ItemRecord, ThreadRecord, TurnRecord } from "./records";
+
+// The new UI's one store: the connection to Trebell's server, what the server reports of threads, turns and items, and the window's
+// own layout. The server decides (PRIN-THIN-01): the store keeps what it reported and the view, never anything the server needs.
+// Components read it only through selectors (useTrebell(selectX)), so each draws again only when the part it selected changes.
+
+/** The agent socket's states (WIRE-SOCKET-01): stopped is a socket closed on purpose, which does not connect again. */
+export type ConnectionStatus = "connecting" | "initializing" | "hello" | "ready" | "dropped" | "stopped";
+
+/**
+ * How the server answered the hello (WIRE-HELLO-01): waiting until it does; answered with the protocol and features it switched on;
+ * noHello for a server older than the hello (-32601), which the window tolerates; otherVersion for one that speaks none of the
+ * window's versions (-32602, with the versions it speaks).
+ */
+export type HelloOutcome = "waiting" | "answered" | "noHello" | "otherVersion";
+
+export interface ConnectionState {
+  readonly status: ConnectionStatus;
+  /** Attempts since the socket was last ready: 0 while connected, then 1, 2, ... as each attempt fails. */
+  readonly attempt: number;
+  readonly hello: HelloOutcome;
+  readonly protocol: number | null;
+  readonly features: readonly string[];
+  readonly serverProtocols: readonly number[];
+  /** The server's version, from /api/bootstrap as the app starts and from the hello's answer, kept for the error screen's report. */
+  readonly serverVersion: string | null;
+  /** The server's clock less the page's as the hello was answered, through which every server time is shown (PRIN-THIN-01). */
+  readonly clockOffsetMs: number | null;
+  /** Why the last attempt failed, as the socket or the server said it. */
+  readonly error: string | null;
+}
+
+export interface ThreadsState {
+  readonly byId: Readonly<Record<string, ThreadRecord>>;
+  /** Thread ids in the feed's order (by activity). */
+  readonly order: readonly string[];
+}
+
+export interface TurnsState {
+  /** Turns by turnKey(thread id, turn id). */
+  readonly byKey: Readonly<Record<string, TurnRecord>>;
+  /** Each thread's turn keys, oldest first. */
+  readonly byThread: Readonly<Record<string, readonly string[]>>;
+}
+
+export interface ItemsState {
+  /** Items by itemKey(thread id, turn id, item id): an item's id is unique only within its turn (WIRE-SHAPE-01). */
+  readonly byKey: Readonly<Record<string, ItemRecord>>;
+  /** Each turn's item keys by turnKey, in the order the items started. */
+  readonly byTurn: Readonly<Record<string, readonly string[]>>;
+}
+
+/** The right panel: closed or docked beside the main column (maximized and overlay come with the panel's own item). */
+export type PanelState = "closed" | "docked";
+
+export interface LayoutState {
+  readonly panel: PanelState;
+}
+
+export interface TrebellState {
+  readonly connection: ConnectionState;
+  readonly threads: ThreadsState;
+  readonly turns: TurnsState;
+  readonly items: ItemsState;
+  readonly layout: LayoutState;
+  patchConnection(patch: Partial<ConnectionState>): void;
+  setPanel(panel: PanelState): void;
+}
+
+/** The key of a turn in the store: its thread's id with its own. */
+export const turnKey = (threadId: string, turnId: string): string => JSON.stringify([threadId, turnId]);
+/** The key of an item in the store: the ids of its thread, its turn and itself, which together name it everywhere. */
+export const itemKey = (threadId: string, turnId: string, itemId: string): string => JSON.stringify([threadId, turnId, itemId]);
+
+export const INITIAL_CONNECTION: ConnectionState = Object.freeze({
+  status: "connecting",
+  attempt: 0,
+  hello: "waiting",
+  protocol: null,
+  features: Object.freeze([]),
+  serverProtocols: Object.freeze([]),
+  serverVersion: null,
+  clockOffsetMs: null,
+  error: null,
+});
+
+// Whether the right panel is open is kept per window (LAYOUT-PANEL-01), so in the window's session storage.
+function storedPanel(): PanelState {
+  const stored = readJson(sessionStore(), nextKey("panel"));
+  return stored !== null && typeof stored === "object" && (stored as { state?: unknown }).state === "docked" ? "docked" : "closed";
+}
+
+export function createTrebellStore() {
+  return createStore<TrebellState>()(set => ({
+    connection: INITIAL_CONNECTION,
+    threads: { byId: {}, order: [] },
+    turns: { byKey: {}, byThread: {} },
+    items: { byKey: {}, byTurn: {} },
+    layout: { panel: storedPanel() },
+    patchConnection: patch => set(state => ({ connection: { ...state.connection, ...patch } })),
+    setPanel: panel => {
+      writeNextJson(sessionStore(), "panel", { state: panel });
+      set(state => ({ layout: { ...state.layout, panel } }));
+    },
+  }));
+}
+
+export type TrebellStore = ReturnType<typeof createTrebellStore>;
+
+/** The app's store. Code outside React reads and changes it through getState(); components through useTrebell. */
+export const trebellStore: TrebellStore = createTrebellStore();
+
+/** The part of the store a component draws from, which it draws again only when that part changes. */
+export function useTrebell<T>(selector: (state: TrebellState) => T): T {
+  return useStore(trebellStore, selector);
+}
+
+const NONE: readonly string[] = Object.freeze([]);
+
+export const selectConnection = (state: TrebellState): ConnectionState => state.connection;
+export const selectConnectionStatus = (state: TrebellState): ConnectionStatus => state.connection.status;
+export const selectServerVersion = (state: TrebellState): string | null => state.connection.serverVersion;
+export const selectPanel = (state: TrebellState): PanelState => state.layout.panel;
+export const selectThreadOrder = (state: TrebellState): readonly string[] => state.threads.order;
+export const selectThread =
+  (threadId: string) =>
+  (state: TrebellState): ThreadRecord | null =>
+    state.threads.byId[threadId] ?? null;
+export const selectTurnKeys =
+  (threadId: string) =>
+  (state: TrebellState): readonly string[] =>
+    state.turns.byThread[threadId] ?? NONE;
+export const selectTurn =
+  (key: string) =>
+  (state: TrebellState): TurnRecord | null =>
+    state.turns.byKey[key] ?? null;
+export const selectItemKeys =
+  (threadId: string, turnId: string) =>
+  (state: TrebellState): readonly string[] =>
+    state.items.byTurn[turnKey(threadId, turnId)] ?? NONE;
+export const selectItem =
+  (key: string) =>
+  (state: TrebellState): ItemRecord | null =>
+    state.items.byKey[key] ?? null;

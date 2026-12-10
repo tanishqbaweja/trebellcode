@@ -1,0 +1,28 @@
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  width: var(--sidebar-w);
+  min-height: 0;
+  overflow: hidden;
+  border-right: var(--border-w) solid var(--border);
+  background: var(--sidebar);
+}
+
+.brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--top-h);
+  padding: 0 var(--space-4);
+  color: var(--text);
+  font-family: var(--font-title);
+  font-size: var(--fs-brand);
+  font-weight: var(--fw-title);
+}
+
+.mark {
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+}

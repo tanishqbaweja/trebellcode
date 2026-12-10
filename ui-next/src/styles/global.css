@@ -1,0 +1,76 @@
+/* The page itself. The window never scrolls as a whole: each region scrolls inside itself (LAYOUT-SHELL-01). Every colour, face and
+   size comes from the tokens (src/theme/tokens.css). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+  /* Numbers read in tabular figures, so a count or a clock does not jitter as it changes. */
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+/* An appearance change swaps every colour in one frame, with no transition (PRIN-LOOK-01): src/appearance/appearance.ts sets this for
+   the two frames of a switch. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition: none !important;
+}
+
+/* Reduced motion: no loop runs and no transition lasts (PRIN-MOTION-01), and the panels open and close at once. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --panel-animation-ms: 0ms !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

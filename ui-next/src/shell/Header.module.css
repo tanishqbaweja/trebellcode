@@ -1,0 +1,43 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-3) 0 var(--space-4);
+  app-region: drag;
+  -webkit-app-region: drag;
+}
+
+.start {
+  flex: 1;
+  min-width: 0;
+}
+
+.button {
+  display: inline-grid;
+  place-items: center;
+  width: var(--row-h);
+  height: var(--row-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.button:hover,
+.button[aria-expanded="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.icon {
+  width: var(--ic);
+  height: var(--ic);
+}

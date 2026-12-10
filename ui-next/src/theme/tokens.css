@@ -1,0 +1,140 @@
+/* The new UI's tokens: every colour, face, size, radius and timing its components use, and the only place they are written
+   (PRIN-LOOK-01, PRIN-DENSITY-01). The values are direction A, Trebell's website look, until the owner picks a direction: changing the
+   look changes this file, not the components. The root element's data-theme ("dark" or "light", set by the page's first script and by
+   src/appearance/appearance.ts) picks the colours; a subtree with its own data-theme takes that theme's colours. Accent green marks
+   live work only (the running step, the working line, the live rail), so nothing at rest is green. */
+
+/* Type, sizes and timing: the same in both themes. */
+:root {
+  /* Faces: Inter for the interface, Gabarito for titles, JetBrains Mono for code, bundled from their font packages (src/main.tsx). */
+  --font-ui: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-title: Gabarito, "Inter Variable", Inter, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  /* The system's own faces, for the error screen, which needs no font file it may not have loaded yet (LAYOUT-ERROR-01). */
+  --font-system: system-ui, sans-serif;
+  --font-system-mono: ui-monospace, monospace;
+
+  /* Text sizes and line heights by role. */
+  --fs-ui: 13.5px;
+  --fs-conv: 15px;
+  --fs-small: 12px;
+  --fs-brand: 15px;
+  --fs-title: 22px;
+  --lh-ui: 1.45;
+  --lh-conv: 1.6;
+  --lh-title: 1.25;
+  --fw-title: 600;
+  --fw-strong: 600;
+
+  /* Shape. */
+  --radius-card: 10px;
+  --radius-ctl: 6px;
+  --radius-send: 8px;
+  --border-w: 1px;
+  --focus-w: 2px;
+  --focus-offset: 2px;
+
+  /* The 8 px spacing grid. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Regions (01-layout): each region's default size and its limits (LAYOUT-SIZE-01), the main column's smallest width, the lane's
+     reading width and margins (LAYOUT-LANE-01), and the composer's tallest share of the main column and its gap (LAYOUT-COMPOSER-01). */
+  --row-h: 32px;
+  --ic: 16px;
+  --top-h: 48px;
+  --sidebar-w: 264px;
+  --sidebar-min-w: 210px;
+  --sidebar-max-w: 420px;
+  --panel-w: 440px;
+  --panel-min-w: 340px;
+  --panel-max-w: 820px;
+  --terminal-h: 330px;
+  --terminal-min-h: 190px;
+  --terminal-max-h: 620px;
+  --main-min-w: 400px;
+  --lane-w: 44rem;
+  --lane-margin: 24px;
+  --composer-gap: 12px;
+  --composer-max: 40%;
+  /* The narrow window's widths (LAYOUT-NARROW-01): at or below the first the sidebar's column is the medium width; at or below the
+     second it is the narrow width and the right panel opens as an overlay, at most the overlay's share of the window and width; below
+     the third the sidebar starts hidden. */
+  --narrow-medium: 1120px;
+  --narrow-narrow: 900px;
+  --narrow-hidden: 820px;
+  --sidebar-medium-w: 224px;
+  --sidebar-narrow-w: 196px;
+  --panel-overlay-share: 82%;
+  --panel-overlay-max-w: 520px;
+  --mark-l: 40px;
+  --mascot: 72px;
+  --report-max-h: 16rem;
+
+  /* Motion (PRIN-MOTION-01): the UI's own transitions, the one fade a new block gets, and the panel animation, which the person sets
+     from 0 to 400 ms (at once by default) and reduced motion makes 0. */
+  --dur-fast: 120ms;
+  --dur-base: 160ms;
+  --dur-fade: 200ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --panel-animation-ms: 0ms;
+}
+
+/* Dark. */
+:root,
+[data-theme="dark"] {
+  --canvas: #131312;
+  --sidebar: #171715;
+  --card: #1B1B19;
+  --raised: #242421;
+  --border: #2C2C28;
+  --border-strong: #3B3B36;
+  --text: #ECEBE6;
+  --text-2: #B8B6AD;
+  --text-3: #8D8B83;
+  --primary-bg: #ECEBE6;
+  --primary-fg: #131312;
+  --accent: #5FBF85;
+  --accent-soft: rgba(95, 191, 133, 0.14);
+  --needs: #E3A23B;
+  --needs-soft: rgba(227, 162, 59, 0.12);
+  --fail: #E5675A;
+  --add: #5FBF85;
+  --del: #E5675A;
+  --code-bg: #20201D;
+  --user-bg: #242421;
+  --hl: rgba(255, 255, 255, 0.04);
+  /* The focus ring is the secondary text colour, not the accent, which marks live work only. */
+  --focus-ring: var(--text-2);
+}
+
+/* Light. */
+[data-theme="light"] {
+  --canvas: #F7F5F1;
+  --sidebar: #F0EEE8;
+  --card: #FFFFFF;
+  --raised: #E8E5DD;
+  --border: #DFDBD1;
+  --border-strong: #CBC6BA;
+  --text: #1B1A17;
+  --text-2: #4B4943;
+  --text-3: #68655D;
+  --primary-bg: #1B1A17;
+  --primary-fg: #F7F5F1;
+  --accent: #1C7346;
+  --accent-soft: rgba(30, 122, 74, 0.10);
+  --needs: #8A5300;
+  --needs-soft: rgba(176, 110, 0, 0.10);
+  --fail: #B42318;
+  --add: #1C7346;
+  --del: #B42318;
+  --code-bg: #EFECE5;
+  --user-bg: #ECE9E1;
+  --hl: rgba(255, 255, 255, 0.6);
+  --focus-ring: var(--text-2);
+}

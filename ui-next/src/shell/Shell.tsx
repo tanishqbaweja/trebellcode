@@ -1,0 +1,47 @@
+import type { ReactNode } from "react";
+import type { ConnectionStatus, PanelState } from "../store/store";
+import { t } from "../strings/strings";
+import { Header } from "./Header";
+import { RightPanel } from "./RightPanel";
+import styles from "./Shell.module.css";
+import { Sidebar } from "./Sidebar";
+
+export interface ShellProps {
+  readonly panel: PanelState;
+  readonly connection: ConnectionStatus;
+  readonly onTogglePanel: () => void;
+  /** What the conversation lane shows for the route: Home, a thread, a page. */
+  readonly children: ReactNode;
+}
+
+/**
+ * The window's regions (LAYOUT-SHELL-01), in three columns: the sidebar, the main column (header, notices lane, conversation lane,
+ * the composer docked at the lane's foot, and the terminal drawer's place under it), and the right panel. Their sizes are the
+ * tokens' (LAYOUT-SIZE-01). Regions never overlap, and the page never scrolls as a whole: the lane scrolls inside itself.
+ */
+export function Shell({ panel, connection, onTogglePanel, children }: ShellProps) {
+  return (
+    <div className={styles.shell} data-tb="layout.shell" data-tb-connection={connection}>
+      <Sidebar />
+      <div className={styles.main}>
+        <Header panel={panel} onTogglePanel={onTogglePanel} />
+        {/* The notices lane takes no room while it has no notice (LAYOUT-NOTICES-01). */}
+        <div className={styles.notices} data-tb="layout.notices" />
+        {/* The lane's scroller spans the main column, so its scrollbar sits at the column's edge and a wheel beside the lane scrolls it. */}
+        <div className={styles.scroller} data-tb-area="conversation" aria-label={t("lane.label")} role="region">
+          <div className={styles.lane} data-tb="layout.lane" data-tb-width="reading">
+            {children}
+          </div>
+        </div>
+        <div className={styles.composerDock}>
+          {/* The composer's place, docked at the lane's foot and as wide as the lane; what it holds is the composer's own item. */}
+          <div className={styles.composer} data-tb="layout.composer" data-tb-state="docked" data-tb-area="composer" />
+        </div>
+        {/* The terminal drawer's place, under the composer (LAYOUT-TERMINAL-01): closed, taking no room and shown to no one until the
+            drawer and its button come (M4). */}
+        <div className={styles.terminal} data-tb="layout.terminal" data-tb-state="closed" data-tb-area="terminal" hidden />
+      </div>
+      <RightPanel state={panel} />
+    </div>
+  );
+}

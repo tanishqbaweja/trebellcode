@@ -9,6 +9,7 @@ node_modules/
 
 # Generated frontend bundles
 ui/dist/
+ui-next/dist/
 
 # Test and visual artifacts
 test-results/

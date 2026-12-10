@@ -1,0 +1,62 @@
+import { useState, type ComponentType } from "react";
+import { ErrorScreen } from "../app/ErrorScreen";
+import { Home } from "../screens/Home";
+import { ThreadPlaceholder } from "../screens/ThreadPlaceholder";
+import { Shell } from "../shell/Shell";
+import { t, type StringId } from "../strings/strings";
+
+// The gallery's entries: each draws a part of the new UI in one state, on the whole window, at /next/gallery/<id>. Tests open them by
+// address, and the strings check draws every entry that does not throw, so a part added here is checked for its strings too.
+
+export interface GalleryEntry {
+  readonly id: string;
+  readonly title: StringId;
+  /** An entry that fails while drawing, on purpose: the strings check leaves it out. */
+  readonly throws?: boolean;
+  readonly Component: ComponentType;
+}
+
+const noop = (): void => {};
+
+function ShellWithHome() {
+  return (
+    <Shell panel="closed" connection="ready" onTogglePanel={noop}>
+      <Home />
+    </Shell>
+  );
+}
+
+function ShellWithPanel() {
+  return (
+    <Shell panel="docked" connection="ready" onTogglePanel={noop}>
+      <Home />
+    </Shell>
+  );
+}
+
+function ShellWithThread() {
+  return (
+    <Shell panel="closed" connection="ready" onTogglePanel={noop}>
+      <ThreadPlaceholder />
+    </Shell>
+  );
+}
+
+function SampleErrorScreen() {
+  const [error] = useState(() => new Error(t("gallery.sampleError")));
+  const [at] = useState(() => new Date());
+  return <ErrorScreen error={error} occurredAt={at} serverVersion={null} />;
+}
+
+/** Fails while drawing, so the app's error boundary shows the error screen (LAYOUT-ERROR-01). */
+function Crash(): never {
+  throw new Error(t("gallery.crashError"));
+}
+
+export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
+  { id: "shell", title: "gallery.entry.shell", Component: ShellWithHome },
+  { id: "shell-panel", title: "gallery.entry.shellPanel", Component: ShellWithPanel },
+  { id: "thread", title: "gallery.entry.thread", Component: ShellWithThread },
+  { id: "error-screen", title: "gallery.entry.errorScreen", Component: SampleErrorScreen },
+  { id: "crash", title: "gallery.entry.crash", throws: true, Component: Crash },
+];

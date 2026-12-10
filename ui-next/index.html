@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-tb-density="comfortable">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/trebell-code-icon.svg" />
+    <title>Trebell Code</title>
+    <script>
+      /* The appearance the new UI applied last, from its own key (trebell-next:appearance), set before the stylesheets load so the
+         first frame is in the person's appearance. On a first run, while that key is missing, it is seeded once from the classic UI's
+         key (trebell-appearance-v1), which is only read here and never written. "system" follows the browser's light or dark choice,
+         and src/appearance/appearance.ts keeps following it once the app runs. */
+      (function(){
+        var root=document.documentElement,mode="system";
+        function read(key){try{var value=JSON.parse(localStorage.getItem(key)||"null");return value&&typeof value==="object"?value:null}catch(error){return null}}
+        var own=read("trebell-next:appearance");
+        if(own&&(own.mode==="light"||own.mode==="dark"||own.mode==="system"))mode=own.mode;
+        else{
+          var classic=read("trebell-appearance-v1");
+          if(classic){
+            mode=classic.mode==="light"||classic.mode==="dark"?classic.mode:"system";
+            try{localStorage.setItem("trebell-next:appearance",JSON.stringify({mode:mode,theme:"default"}))}catch(error){}
+          }
+        }
+        var dark=window.matchMedia?window.matchMedia("(prefers-color-scheme: dark)").matches:true;
+        var theme=mode==="system"?(dark===false?"light":"dark"):mode;
+        root.setAttribute("data-theme",theme);root.setAttribute("data-tb-theme",theme);root.style.colorScheme=theme;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

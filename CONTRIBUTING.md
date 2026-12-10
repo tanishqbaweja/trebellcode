@@ -68,6 +68,8 @@ npm run ui:dev
 
 So that Vite's page can use it, the server that `npm run gui:server` or `npm run gui` starts answers the pages of http://127.0.0.1:5173 and http://localhost:5173 as its own, whether or not Vite is running, as it cannot tell Vite's page from another one on that port. While it runs, any page served on port 5173 can use it, so give your other projects' development servers another port, or use the desktop app, whose server does not answer that port.
 
+The new UI (`ui-next/`, which the server serves at http://127.0.0.1:3210/next/) has a development server of its own. To work on it with hot reload, run `npm run ui-next:dev` beside the server you start for work on the interface, as above, and open http://127.0.0.1:5174/next/. It sends `/api` requests and the server's sockets to the server on port 3210. It always uses port 5174: when something else has that port, it stops and says so rather than move to another.
+
 Trebell Native needs a model provider API key, which you add in **Settings, Agents & models**. Each other harness signs in with its own CLI, or runs on its vendor's key when you choose that. The [README](README.md#model-provider) explains both.
 
 Building the installer is described in [Building a Windows release](docs/technical/TECHNICAL_OVERVIEW.md#building-a-windows-release).

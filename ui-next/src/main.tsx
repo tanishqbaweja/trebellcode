@@ -1,0 +1,34 @@
+// The faces, bundled from their font packages so nothing is fetched from the network (PRIN-LOOK-01): Inter for the interface,
+// Gabarito for titles, JetBrains Mono for code.
+import "@fontsource-variable/inter/index.css";
+import "@fontsource-variable/jetbrains-mono/index.css";
+import "@fontsource/gabarito/500.css";
+import "@fontsource/gabarito/600.css";
+import "@fontsource/gabarito/700.css";
+import "./theme/tokens.css";
+import "./styles/global.css";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./app/App";
+import { AppErrorBoundary } from "./app/AppErrorBoundary";
+import { startAppearance } from "./appearance/appearance";
+import { startRouter } from "./router/router";
+import { startConnection } from "./socket/connection";
+import { t } from "./strings/strings";
+
+document.title = t("app.name");
+startAppearance();
+startRouter();
+
+const container = document.getElementById("root");
+if (container) {
+  createRoot(container).render(
+    <StrictMode>
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    </StrictMode>,
+  );
+}
+
+startConnection();

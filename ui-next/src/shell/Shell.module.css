@@ -1,0 +1,59 @@
+/* The three columns: the sidebar at its width, the main column taking the rest, and the right panel at its own width when it shows. */
+.shell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  height: 100%;
+  overflow: hidden;
+  background: var(--canvas);
+}
+
+/* The main column's rows: header, notices lane (no room while empty), the lane's scroller, the composer's place, and the terminal
+   drawer's place (no room while it is closed). */
+.main {
+  display: grid;
+  grid-template-rows: var(--top-h) auto minmax(0, 1fr) auto auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.notices {
+  min-width: 0;
+}
+
+.scroller {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* The lane: a reading width, or the main column less its margins where that is less (LAYOUT-LANE-01). */
+.lane {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--lane-w), calc(100% - 2 * var(--lane-margin)));
+  min-height: 100%;
+  margin-inline: auto;
+  font-size: var(--fs-conv);
+  line-height: var(--lh-conv);
+}
+
+/* The lane leaves the composer's height and the gap under it (LAYOUT-COMPOSER-01); the composer shares the lane's edges. */
+.composerDock {
+  padding-bottom: var(--composer-gap);
+}
+
+.composer {
+  width: min(var(--lane-w), calc(100% - 2 * var(--lane-margin)));
+  margin-inline: auto;
+}
+
+/* The terminal drawer, open at its height across the main column; closed (always, until M4) it takes no room. */
+.terminal {
+  height: var(--terminal-h);
+  min-width: 0;
+  border-top: var(--border-w) solid var(--border);
+}
+
+.terminal[hidden] {
+  display: none;
+}

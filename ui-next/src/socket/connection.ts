@@ -1,0 +1,37 @@
+import { VERSION } from "../build-info";
+import { trebellStore } from "../store/store";
+import { AgentSocket, HELLO_FEATURES } from "./agent-socket";
+
+// The app's connection to Trebell's server: the agent socket, opened on the page's own origin whatever the active harness is (M1,
+// WIRE-SOCKET-01), and the server's version from /api/bootstrap, read once as the app starts and kept so the error screen asks for
+// nothing (LAYOUT-ERROR-01). Both report into the store.
+
+/** The agent socket's address on the page's own origin: ws: for an http: page, wss: for an https: one. */
+export function agentSocketUrl(location: Pick<Location, "protocol" | "host">): string {
+  return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/agent/ws`;
+}
+
+async function readServerVersion(): Promise<void> {
+  try {
+    const response = await fetch("/api/bootstrap", { headers: { accept: "application/json" } });
+    if (!response.ok) return;
+    const version = ((await response.json()) as { version?: unknown } | null)?.version;
+    // A hello the server answers names the version too and takes its place; this one only fills the place until then.
+    if (typeof version === "string" && trebellStore.getState().connection.serverVersion === null) trebellStore.getState().patchConnection({ serverVersion: version });
+  } catch {
+    // A server that does not answer leaves the version unknown; the error screen's report says so.
+  }
+}
+
+/** Starts the connection and returns the way to stop it. */
+export function startConnection(): () => void {
+  void readServerVersion();
+  const socket = new AgentSocket({
+    url: agentSocketUrl(window.location),
+    clientVersion: VERSION,
+    accepts: HELLO_FEATURES,
+    onChange: patch => trebellStore.getState().patchConnection(patch),
+  });
+  socket.start();
+  return () => socket.stop();
+}

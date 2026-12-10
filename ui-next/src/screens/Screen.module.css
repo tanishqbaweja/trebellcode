@@ -1,0 +1,6 @@
+/* A screen fills the lane's height, so its empty state sits in the middle of the lane. */
+.screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}

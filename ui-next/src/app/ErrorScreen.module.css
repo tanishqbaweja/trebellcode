@@ -1,0 +1,89 @@
+/* The error screen covers the window and scrolls inside itself when the window is small. It never animates (PERF-P6), and it draws
+   in the system's own faces, so it needs no font file the page may not have loaded before the break (LAYOUT-ERROR-01). */
+.screen {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-4);
+  background: var(--canvas);
+  color: var(--text);
+  font-family: var(--font-system);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(var(--lane-w), 100%);
+}
+
+.mark {
+  width: var(--mark-l);
+  height: var(--mark-l);
+}
+
+.heading {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  line-height: var(--lh-title);
+}
+
+.safe {
+  color: var(--text-2);
+}
+
+.message {
+  overflow-wrap: anywhere;
+  font-family: var(--font-system-mono);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.primary,
+.button {
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-ctl);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.primary {
+  border: 0;
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+  font-weight: var(--fw-strong);
+}
+
+.button {
+  border: var(--border-w) solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+}
+
+.button:hover {
+  background: var(--raised);
+}
+
+.report {
+  max-height: var(--report-max-h);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--code-bg);
+  color: var(--text-2);
+  font-family: var(--font-system-mono);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
