@@ -3778,12 +3778,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return json(res,200,{current:TREBELL_VERSION,latest:item.tag_name||null,url:item.html_url||null,name:item.name||null});
       }catch(error){return json(res,502,{current:TREBELL_VERSION,error:"Could not reach GitHub releases: "+(error?.message||String(error))});}
     }
+    // The list holds the packages bundled into the new UI this server serves at /next/, from the notices its build wrote.
     if(url.pathname==="/api/licenses"&&req.method==="GET"){
-      try{return json(res,200,await listLicenses({query:url.searchParams.get("q")||""}))}
+      try{return json(res,200,await listLicenses({query:url.searchParams.get("q")||"",nextDist}))}
       catch(error){return json(res,500,{error:error.message});}
     }
     if(url.pathname==="/api/licenses/detail"&&req.method==="GET"){
-      try{return json(res,200,await licenseDetail(url.searchParams.get("id")||""))}
+      try{return json(res,200,await licenseDetail(url.searchParams.get("id")||"",{nextDist}))}
       catch(error){return json(res,404,{error:error.message});}
     }
     if(url.pathname==="/api/diagnostics"){

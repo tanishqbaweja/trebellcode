@@ -45,6 +45,14 @@ Revision used by Trebell: npm package version `2.0.2`
 Destination/integration: dependency in `package.json`; `src/document-text-extract.mjs` reads an EPUB's named entities with it.
 Local modifications: none.
 
+## Libraries bundled into the new UI
+
+The new UI (`ui-next/`) bundles its libraries into its build, `ui-next/dist`, which the desktop app ships. Most of them are development
+dependencies, which the app does not carry in `node_modules`. When the new UI is built, `scripts/bundled-notices.mjs` writes the name,
+version, declared license and license text of every package the build bundles into `ui-next/dist/third-party-notices.json`, and the
+Open source licenses page lists them, marked as bundled in the new UI. A bundled package that has no license text stops the build until
+its source repository's license file is shipped in `third-party-licenses/<package name>/`, as below.
+
 ## License files of packages whose npm release has none
 
 The npm releases of these runtime dependencies include no LICENSE or NOTICE file. Trebell Code ships the license files of each

@@ -4,6 +4,7 @@ import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
 import reactCompiler from "babel-plugin-react-compiler";
 import { defineConfig } from "vite";
+import { bundledNotices } from "../scripts/bundled-notices.mjs";
 
 // The new UI (ui-next) is built for /next/, where Trebell's GUI server serves it beside the classic UI (src/gui-server.mjs), so /next
 // without a slash and every route under /next/ load the same page.
@@ -32,7 +33,9 @@ export default defineConfig({
   // The React compiler memoizes components and hooks at build time, so a stream that changes one row redraws that row alone without
   // hand-written memo calls. It stays while the production build takes under 30 seconds with it. Babel is handed the plugin itself,
   // not its name, which Babel would look up from the folder the build was started in.
-  plugins: [react({ babel: { plugins: [[reactCompiler, {}]] } })],
+  // The build writes the notices of the packages it bundles into dist (third-party-notices.json): the libraries only the new UI uses are
+  // development dependencies, which the desktop package does not carry, so the Licenses page lists them from there.
+  plugins: [react({ babel: { plugins: [[reactCompiler, {}]] } }), bundledNotices()],
   define: {
     __TB_BUILD_ID__: JSON.stringify(buildId()),
     __TB_VERSION__: JSON.stringify(version),

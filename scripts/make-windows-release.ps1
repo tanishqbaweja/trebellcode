@@ -235,6 +235,8 @@ Invoke-Native "npm" @("run","prepare:icon")
 
 Write-Host "`n[4/8] Building UI..." -ForegroundColor Cyan
 Invoke-Native "npm" @("run","ui:build")
+# The package carries the new UI's build too (package.json build.files), which the server serves at /next/.
+Invoke-Native "npm" @("run","ui-next:build")
 
 Write-Host "`n[5/8] Building unpacked Windows app for native smoke tests..." -ForegroundColor Cyan
 $UnpackedBuild = Invoke-UnpackedWindowsBuild $ElectronDist

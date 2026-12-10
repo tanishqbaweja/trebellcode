@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildUi, bundleReport } from "../scripts/perf/lib/bundle.mjs";
@@ -241,4 +243,45 @@ test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
     console.log("B11 bundle:",JSON.stringify({initialJs:report.initialJs,initialCss:report.initialCss,lazyJs:report.lazyJs}));
     for(const [part,limits] of Object.entries(B11))for(const [measure,limit] of Object.entries(limits))assert.ok(report[part][measure]<=limit,`${part} ${measure} ${report[part][measure]} is over ${limit}`);
   }finally{rmSync(buildDir,{recursive:true,force:true,maxRetries:8,retryDelay:100})}
+});
+
+// B11-next: the new UI's bundle (ui-next, built by its own config for /next/, where the server serves it), measured as B11 measures the
+// classic's: what /next/index.html loads before the app can run, its scripts with their static imports and its stylesheets, and the
+// scripts loaded later. Font files count in neither. The limits are the targets of docs/ui-spec/16-performance.md (PERF-BUDGET-01 and
+// PERF-BUDGET-02) until milestone 1 ends, when they become the sizes measured then plus 5% (PERF-BUDGET-03). Its first measure (U1-3,
+// 2026-12-10, the scaffold of U1-1): first-load JS 247.8 / 78.3 KB, first-load CSS 16.7 / 5.4 KB, lazy JS 3.7 / 1.3 KB.
+const B11_NEXT={initialJs:{rawKB:520,gzipKB:160},initialCss:{rawKB:90,gzipKB:20},lazyJs:{rawKB:750,gzipKB:240}};
+const nextBuildDir=join(repoRoot,".trebell-budgets-next"),nextOutDir=join(nextBuildDir,"ui-next-dist");
+
+test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},async()=>{
+  try{
+    const built=await buildUi({repoRoot,outDir:nextOutDir,configFile:join(repoRoot,"ui-next","vite.config.ts")});
+    assert.equal(built.base,"/next/","the new UI is built for /next/");
+    const report=bundleReport({outDir:nextOutDir,modules:built.modules,base:built.base});
+    console.log("B11-next bundle:",JSON.stringify({initialJs:report.initialJs,initialCss:report.initialCss,lazyJs:report.lazyJs}));
+    assert.ok(report.initialJs.files>=1,"the first-load set holds a script");
+    for(const [part,limits] of Object.entries(B11_NEXT))for(const [measure,limit] of Object.entries(limits))assert.ok(report[part][measure]<=limit,`${part} ${measure} ${report[part][measure]} is over ${limit}`);
+  }finally{rmSync(nextBuildDir,{recursive:true,force:true,maxRetries:8,retryDelay:100})}
+});
+
+// The first-load set is found under the build's own base: a build for /next/ names its files /next/assets/..., which a search under
+// /assets/ alone would miss, measuring 0 KB and passing. A build whose index.html names no script under its base fails, naming the
+// empty set (PERF-BUDGET-01, check b), rather than pass with nothing measured.
+test("the bundle measure finds the first-load set under the build's base, and fails when it holds no script",async t=>{
+  const outDir=await mkdtemp(join(tmpdir(),"trebell-bundle-report-"));
+  t.after(()=>rm(outDir,{recursive:true,force:true,maxRetries:8,retryDelay:100}));
+  await mkdir(join(outDir,"assets"));
+  const files={"index-a1.js":"import './shared-b2.js';console.log('first')","shared-b2.js":"export const shared=1","lazy-c3.js":"export const later=2","index-d4.css":"body{color:red}","face-e5.woff2":"wOF2"};
+  for(const [name,text] of Object.entries(files))await writeFile(join(outDir,"assets",name),text);
+  const modules={"assets/index-a1.js":{imports:["assets/shared-b2.js"],modules:[]},"assets/shared-b2.js":{imports:[],modules:[]},"assets/lazy-c3.js":{imports:[],modules:[]}};
+  const page=body=>writeFile(join(outDir,"index.html"),`<!doctype html><html><head>${body}</head><body></body></html>`);
+  await page('<link rel="icon" href="/next/icon.svg"><script type="module" crossorigin src="/next/assets/index-a1.js"></script><link rel="stylesheet" crossorigin href="/next/assets/index-d4.css">');
+  const report=bundleReport({outDir,modules,base:"/next/"});
+  assert.deepEqual([report.initialJs.files,report.initialCss.files,report.lazyJs.files,report.fonts.files],[2,1,1,1]);
+  assert.deepEqual(report.files.filter(row=>row.initial).map(row=>row.file).sort(),["index-a1.js","index-d4.css","shared-b2.js"]);
+  // The same build read under another base finds nothing it loads first.
+  assert.throws(()=>bundleReport({outDir,modules,base:"/"}),/first-load set is empty/);
+  // A page whose only file under its base is a stylesheet has no script to start the app.
+  await page('<link rel="stylesheet" href="/next/assets/index-d4.css"><script type="module" src="/assets/index-a1.js"></script>');
+  assert.throws(()=>bundleReport({outDir,modules,base:"/next/"}),/first-load set is empty/);
 });

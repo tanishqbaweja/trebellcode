@@ -86,7 +86,7 @@ Building the installer is described in [Building a Windows release](docs/technic
 npm test
 ```
 
-This runs every file in `tests/` with Node's test runner, two files at a time. It needs no API key. Before you open a pull request, run it in full.
+This runs every file in `tests/` and the new UI's unit tests, which sit beside the code they test (`ui-next/src/**/*.test.ts`), with Node's test runner, two files at a time. It also checks the new UI's TypeScript, as `npm run ui-next:typecheck` does. It needs no API key. Before you open a pull request, run it in full.
 
 While you work, run only the files you touched:
 
@@ -116,7 +116,7 @@ Playwright needs its Chromium once (`npx playwright install chromium`). To use y
 npm run test:budgets
 ```
 
-This builds the interface and checks budget B11 in [`tests/bundle-budgets.test.mjs`](tests/bundle-budgets.test.mjs): the kilobytes of JavaScript and CSS the first paint loads, and those of the chunks that load later, raw and gzipped. A change that makes the first paint load more code usually has to load that code later instead. The comments in that test say how earlier changes did it.
+This builds both interfaces and checks their budgets in [`tests/bundle-budgets.test.mjs`](tests/bundle-budgets.test.mjs), B11 for the classic UI and B11-next for the new UI at `/next/`: the kilobytes of JavaScript and CSS the first paint loads, and those of the chunks that load later, raw and gzipped. A change that makes the first paint load more code usually has to load that code later instead. The comments in that test say how earlier changes did it.
 
 ### Live tests
 
