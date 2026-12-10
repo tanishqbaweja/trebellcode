@@ -37,13 +37,14 @@ jobs:
       # same folder, so tests that compare paths of the repositories they make there would fail on the runner alone.
       # This runs what npm test runs, less tests/muse-updates.test.mjs: its stand-in Muse launcher goes through Windows
       # PowerShell, which starts too slowly on the runner (issue #15). It still runs with npm test on a developer's machine.
+      # The new UI's unit tests run with them from the same pattern as npm test's, which Node's test runner expands itself.
       - name: Run the unit and integration tests
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: |
           $files = Get-ChildItem tests -Filter *.test.mjs | Where-Object Name -ne 'muse-updates.test.mjs' | ForEach-Object { "tests/$($_.Name)" }
-          node --import tsx --test --test-concurrency=2 @files
+          node --import tsx --test --test-concurrency=2 @files "ui-next/src/**/*.test.ts"
 
   ui:
     name: UI build and bundle budgets
@@ -63,5 +64,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Build the interface
         run: npm run ui:build
-      - name: Check the bundle budgets (B11)
+      # The desktop package carries the new UI's build too, with the notices of the packages it bundles.
+      - name: Build the new interface
+        run: npm run ui-next:build
+      - name: Check the bundle budgets (B11 and B11-next)
         run: npm run test:budgets

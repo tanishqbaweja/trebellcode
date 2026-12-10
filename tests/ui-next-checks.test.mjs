@@ -35,6 +35,10 @@ test("npm test and npm run test:fast run the new UI's unit tests through tsx wit
     // Quoted, so that no shell expands the pattern (a POSIX shell would read ** as *): Node's test runner expands it on every platform.
     assert.ok(args.includes(`"${UNIT_TESTS}"`),`${name} runs ${UNIT_TESTS}`);
   }
+  // CI's unit job runs what npm test runs, so it hands the runner the same pattern.
+  const ciRuns=readFileSync(join(repoRoot,".github","workflows","ci.yml"),"utf8").split(/\r?\n/).map(line=>line.trim()).filter(line=>line.startsWith("node --import tsx --test "));
+  assert.equal(ciRuns.length,1,"CI's unit job starts the test runner once");
+  assert.ok(ciRuns[0].split(/\s+/).includes(`"${UNIT_TESTS}"`),`CI's unit job runs ${UNIT_TESTS}`);
   assert.ok(globSync(UNIT_TESTS,{cwd:repoRoot}).map(file=>file.replace(/\\/g,"/")).includes("ui-next/src/router/routes.test.ts"),"the pattern finds the new UI's unit tests");
   // The runner started as the script starts it finds them and they pass.
   const result=await run(["--import","tsx","--test","--test-reporter=tap",UNIT_TESTS]);

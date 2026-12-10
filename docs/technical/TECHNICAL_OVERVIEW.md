@@ -597,7 +597,7 @@ The release pipeline:
 1. installs dependencies including optional native packages, and Electron's binary;
 2. runs deterministic tests;
 3. materializes app icons;
-4. builds the frontend;
+4. builds both frontends: the classic UI and the new UI (`ui-next/dist`, which the server serves at `/next/`);
 5. builds an unpacked Windows app;
 6. runs installed desktop + Codex smoke tests, with the Codex CLI installed on the build machine;
 7. builds the NSIS installer/update metadata;
