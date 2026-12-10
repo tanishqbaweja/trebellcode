@@ -1,0 +1,1186 @@
+{
+  "sent": [
+    {
+      "id": 1,
+      "method": "thread/start",
+      "params": {
+        "cwd": "<root>\\repo",
+        "model": "default",
+        "permissionProfile": "full"
+      }
+    },
+    {
+      "id": 2,
+      "method": "turn/start",
+      "params": {
+        "threadId": "<id:1>",
+        "input": [
+          {
+            "type": "text",
+            "text": "What is in this folder?"
+          }
+        ]
+      }
+    }
+  ],
+  "frames": [
+    {
+      "method": "thread/started",
+      "params": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "claude",
+          "providerSessionId": "<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "default",
+          "agent": null,
+          "name": null,
+          "preview": null,
+          "providerMeta": {
+            "runtimeInstanceId": "claude-default",
+            "environmentId": null,
+            "permissionProfile": "full",
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "Claude Code"
+              }
+            },
+            "setup": {
+              "sessionId": "<id:2>",
+              "models": {
+                "currentModelId": "default",
+                "availableModels": []
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "bypassPermissions",
+                "availableModes": []
+              }
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "claude-default",
+          "turns": []
+        }
+      }
+    },
+    {
+      "id": 1,
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "claude",
+          "providerSessionId": "<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "default",
+          "agent": null,
+          "name": null,
+          "preview": null,
+          "providerMeta": {
+            "runtimeInstanceId": "claude-default",
+            "environmentId": null,
+            "permissionProfile": "full",
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "Claude Code"
+              }
+            },
+            "setup": {
+              "sessionId": "<id:2>",
+              "models": {
+                "currentModelId": "default",
+                "availableModels": []
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "bypassPermissions",
+                "availableModes": []
+              }
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "claude-default",
+          "turns": []
+        }
+      }
+    },
+    {
+      "method": "thread/preview/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "preview": "What is in this folder?"
+      }
+    },
+    {
+      "method": "turn/started",
+      "params": {
+        "threadId": "<id:1>",
+        "turn": {
+          "id": "<id:3>",
+          "status": "inProgress",
+          "startedAt": "<clock+0s>",
+          "startedAtMs": "<clock+0ms>",
+          "delivered": false,
+          "completedAt": null,
+          "durationMs": null,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/providerMetadata/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "type": "session_info_update",
+        "update": {
+          "sessionUpdate": "session_info_update",
+          "commands": [],
+          "agents": [],
+          "models": []
+        }
+      }
+    },
+    {
+      "id": 2,
+      "result": {
+        "turn": {
+          "id": "<id:3>",
+          "status": "inProgress",
+          "startedAt": "<clock+0s>",
+          "startedAtMs": "<clock+0ms>",
+          "delivered": false,
+          "completedAt": null,
+          "durationMs": null,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/providerMetadata/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "type": "session_info_update",
+        "update": {
+          "sessionUpdate": "session_info_update",
+          "commands": [],
+          "agents": [],
+          "models": [],
+          "model": "claude-test",
+          "tools": [],
+          "mcpServers": [],
+          "capabilities": []
+        }
+      }
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 25,
+            "inputTokens": 20,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 5,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 25,
+            "inputTokens": 20,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 5,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": null,
+          "cost": null
+        }
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "delta": "I will list the folder first."
+      }
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "item": {
+          "type": "commandExecution",
+          "id": "toolu_golden_ls",
+          "command": "ls",
+          "cwd": "",
+          "processId": null,
+          "source": "agent",
+          "status": "inProgress",
+          "commandActions": [],
+          "aggregatedOutput": null,
+          "exitCode": null,
+          "durationMs": null,
+          "rawInput": {
+            "command": "ls",
+            "description": "List the folder"
+          },
+          "locations": []
+        },
+        "startedAtMs": "<clock+0ms>"
+      }
+    },
+    {
+      "method": "item/commandExecution/outputDelta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "itemId": "toolu_golden_ls",
+        "delta": "session.js"
+      }
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "item": {
+          "type": "commandExecution",
+          "id": "toolu_golden_ls",
+          "command": "ls",
+          "cwd": "",
+          "processId": null,
+          "source": "agent",
+          "status": "completed",
+          "commandActions": [],
+          "aggregatedOutput": "session.js",
+          "exitCode": null,
+          "durationMs": null,
+          "rawInput": {
+            "command": "ls",
+            "description": "List the folder"
+          },
+          "locations": []
+        },
+        "completedAtMs": "<clock+0ms>"
+      }
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 63,
+            "inputTokens": 50,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 13,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 38,
+            "inputTokens": 30,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 8,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": null,
+          "cost": null
+        }
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "delta": "\n\nThe folder holds one file, session.js, which exports the SessionManager class."
+      }
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 4,
+            "inputTokens": 3,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 1,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 38,
+            "inputTokens": 30,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 8,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": null,
+          "cost": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        }
+      }
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "item": {
+          "type": "agentMessage",
+          "id": "assistant-<id:3>",
+          "text": "I will list the folder first.\n\nThe folder holds one file, session.js, which exports the SessionManager class.",
+          "phase": null,
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null
+        },
+        "completedAtMs": "<clock+0ms>"
+      }
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "<id:1>",
+        "turn": {
+          "id": "<id:3>",
+          "status": "completed",
+          "startedAt": "<clock+0s>",
+          "startedAtMs": "<clock+0ms>",
+          "completedAt": "<clock+0s>",
+          "durationMs": 0,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            },
+            {
+              "type": "commandExecution",
+              "id": "toolu_golden_ls",
+              "command": "ls",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "session.js",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "ls",
+                "description": "List the folder"
+              },
+              "locations": []
+            },
+            {
+              "type": "agentMessage",
+              "id": "assistant-<id:3>",
+              "text": "I will list the folder first.\n\nThe folder holds one file, session.js, which exports the SessionManager class.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          ],
+          "providerMessageId": "golden-assistant-2",
+          "providerUserMessageId": "<id:4>"
+        }
+      }
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "<id:1>",
+        "status": {
+          "type": "idle"
+        }
+      }
+    }
+  ],
+  "reads": [
+    {
+      "method": "thread/read",
+      "params": {
+        "threadId": "<id:1>",
+        "includeTurns": false
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "claude",
+          "providerSessionId": "<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "default",
+          "agent": null,
+          "name": null,
+          "preview": "What is in this folder?",
+          "providerMeta": {
+            "runtimeInstanceId": "claude-default",
+            "environmentId": null,
+            "permissionProfile": "full",
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "Claude Code"
+              }
+            },
+            "setup": {
+              "sessionId": "<id:2>",
+              "models": {
+                "currentModelId": "default",
+                "availableModels": []
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "bypassPermissions",
+                "availableModes": []
+              }
+            },
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "agents": [],
+              "models": [],
+              "model": "claude-test",
+              "tools": [],
+              "mcpServers": [],
+              "capabilities": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "claude-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 38,
+              "inputTokens": 30,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 8,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": null,
+            "cost": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          },
+          "turns": []
+        }
+      }
+    },
+    {
+      "method": "thread/read",
+      "params": {
+        "threadId": "<id:1>"
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "claude",
+          "providerSessionId": "<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "default",
+          "agent": null,
+          "name": null,
+          "preview": "What is in this folder?",
+          "providerMeta": {
+            "runtimeInstanceId": "claude-default",
+            "environmentId": null,
+            "permissionProfile": "full",
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "Claude Code"
+              }
+            },
+            "setup": {
+              "sessionId": "<id:2>",
+              "models": {
+                "currentModelId": "default",
+                "availableModels": []
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "bypassPermissions",
+                "availableModes": []
+              }
+            },
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "agents": [],
+              "models": [],
+              "model": "claude-test",
+              "tools": [],
+              "mcpServers": [],
+              "capabilities": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "claude-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 38,
+              "inputTokens": 30,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 8,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": null,
+            "cost": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          },
+          "turns": [
+            {
+              "id": "<id:3>",
+              "status": "completed",
+              "startedAt": "<clock+0s>",
+              "startedAtMs": "<clock+0ms>",
+              "completedAt": "<clock+0s>",
+              "durationMs": 0,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-<id:3>",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "What is in this folder?"
+                    }
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "toolu_golden_ls",
+                  "command": "ls",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "completed",
+                  "commandActions": [],
+                  "aggregatedOutput": "session.js",
+                  "exitCode": null,
+                  "durationMs": null,
+                  "rawInput": {
+                    "command": "ls",
+                    "description": "List the folder"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-<id:3>",
+                  "text": "I will list the folder first.\n\nThe folder holds one file, session.js, which exports the SessionManager class.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "golden-assistant-2",
+              "providerUserMessageId": "<id:4>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "<id:1>",
+        "limit": 20,
+        "sortDirection": "desc",
+        "itemsView": "full"
+      },
+      "result": {
+        "data": [
+          {
+            "id": "<id:3>",
+            "status": "completed",
+            "startedAt": "<clock+0s>",
+            "startedAtMs": "<clock+0ms>",
+            "completedAt": "<clock+0s>",
+            "durationMs": 0,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-<id:3>",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "What is in this folder?"
+                  }
+                ]
+              },
+              {
+                "type": "commandExecution",
+                "id": "toolu_golden_ls",
+                "command": "ls",
+                "cwd": "",
+                "processId": null,
+                "source": "agent",
+                "status": "completed",
+                "commandActions": [],
+                "aggregatedOutput": "session.js",
+                "exitCode": null,
+                "durationMs": null,
+                "rawInput": {
+                  "command": "ls",
+                  "description": "List the folder"
+                },
+                "locations": []
+              },
+              {
+                "type": "agentMessage",
+                "id": "assistant-<id:3>",
+                "text": "I will list the folder first.\n\nThe folder holds one file, session.js, which exports the SessionManager class.",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null
+              }
+            ],
+            "providerMessageId": "golden-assistant-2",
+            "providerUserMessageId": "<id:4>",
+            "itemsView": "full"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-turn-v1:base64url(<id:3>)"
+      }
+    },
+    {
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "<id:1>",
+        "limit": 1,
+        "sortDirection": "desc",
+        "itemsView": "notLoaded"
+      },
+      "result": {
+        "data": [
+          {
+            "id": "<id:3>",
+            "status": "completed",
+            "startedAt": "<clock+0s>",
+            "startedAtMs": "<clock+0ms>",
+            "completedAt": "<clock+0s>",
+            "durationMs": 0,
+            "error": null,
+            "items": [],
+            "providerMessageId": "golden-assistant-2",
+            "providerUserMessageId": "<id:4>",
+            "itemsView": "notLoaded"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-turn-v1:base64url(<id:3>)"
+      }
+    },
+    {
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "<id:1>",
+        "limit": 150,
+        "sortDirection": "desc"
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-<id:3>",
+              "text": "I will list the folder first.\n\nThe folder holds one file, session.js, which exports the SessionManager class.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          },
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "commandExecution",
+              "id": "toolu_golden_ls",
+              "command": "ls",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "session.js",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "ls",
+                "description": "List the folder"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"<id:3>\",\"assistant-<id:3>\"])"
+      }
+    },
+    {
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "<id:1>",
+        "sortDirection": "asc"
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "commandExecution",
+              "id": "toolu_golden_ls",
+              "command": "ls",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "session.js",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "ls",
+                "description": "List the folder"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-<id:3>",
+              "text": "I will list the folder first.\n\nThe folder holds one file, session.js, which exports the SessionManager class.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"<id:3>\",\"user-<id:3>\"])"
+      }
+    },
+    {
+      "method": "thread/resume",
+      "params": {
+        "threadId": "<id:1>",
+        "excludeTurns": true
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "claude",
+          "providerSessionId": "<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "default",
+          "agent": null,
+          "name": null,
+          "preview": "What is in this folder?",
+          "providerMeta": {
+            "runtimeInstanceId": "claude-default",
+            "environmentId": null,
+            "permissionProfile": "full",
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "Claude Code"
+              }
+            },
+            "setup": {
+              "sessionId": "<id:2>",
+              "models": {
+                "currentModelId": "default",
+                "availableModels": []
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "bypassPermissions",
+                "availableModes": []
+              }
+            },
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "agents": [],
+              "models": [],
+              "model": "claude-test",
+              "tools": [],
+              "mcpServers": [],
+              "capabilities": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "claude-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 38,
+              "inputTokens": 30,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 8,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": null,
+            "cost": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          },
+          "turns": [],
+          "historyMode": "paginated"
+        },
+        "itemsBackwardsCursor": "agent-item-v1:base64url([\"<id:3>\",\"assistant-<id:3>\"])",
+        "turnsBackwardsCursor": "agent-turn-v1:base64url(<id:3>)"
+      }
+    },
+    {
+      "method": "thread/resume",
+      "params": {
+        "threadId": "<id:1>",
+        "excludeTurns": false
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "claude",
+          "providerSessionId": "<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "default",
+          "agent": null,
+          "name": null,
+          "preview": "What is in this folder?",
+          "providerMeta": {
+            "runtimeInstanceId": "claude-default",
+            "environmentId": null,
+            "permissionProfile": "full",
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "Claude Code"
+              }
+            },
+            "setup": {
+              "sessionId": "<id:2>",
+              "models": {
+                "currentModelId": "default",
+                "availableModels": []
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "bypassPermissions",
+                "availableModes": []
+              }
+            },
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "agents": [],
+              "models": [],
+              "model": "claude-test",
+              "tools": [],
+              "mcpServers": [],
+              "capabilities": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "claude-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 38,
+              "inputTokens": 30,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 8,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": null,
+            "cost": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          },
+          "turns": [
+            {
+              "id": "<id:3>",
+              "status": "completed",
+              "startedAt": "<clock+0s>",
+              "startedAtMs": "<clock+0ms>",
+              "completedAt": "<clock+0s>",
+              "durationMs": 0,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-<id:3>",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "What is in this folder?"
+                    }
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "toolu_golden_ls",
+                  "command": "ls",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "completed",
+                  "commandActions": [],
+                  "aggregatedOutput": "session.js",
+                  "exitCode": null,
+                  "durationMs": null,
+                  "rawInput": {
+                    "command": "ls",
+                    "description": "List the folder"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-<id:3>",
+                  "text": "I will list the folder first.\n\nThe folder holds one file, session.js, which exports the SessionManager class.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "golden-assistant-2",
+              "providerUserMessageId": "<id:4>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/searchOccurrences",
+      "params": {
+        "threadId": "<id:1>",
+        "searchTerm": "SessionManager",
+        "limit": 50
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "<id:3>",
+            "itemId": "assistant-<id:3>",
+            "snippet": "... r holds one file, session.js, which exports the SessionManager class.",
+            "snippetMatchRange": {
+              "start": 52,
+              "end": 66
+            },
+            "turnCursor": "agent-turn-v1:base64url(<id:3>)"
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  ],
+  "framesWhileReading": []
+}

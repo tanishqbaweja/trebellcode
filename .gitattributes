@@ -1,3 +1,5 @@
 # Windows batch files need CRLF line endings when checked out.
 *.cmd text eol=crlf
 *.bat text eol=crlf
+# The relay's golden files are compared byte for byte (tests/relay-goldens.test.mjs), so they keep LF line endings on every checkout.
+tests/goldens/** text eol=lf

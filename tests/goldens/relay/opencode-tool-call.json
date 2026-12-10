@@ -1,0 +1,1139 @@
+{
+  "sent": [
+    {
+      "id": 1,
+      "method": "thread/start",
+      "params": {
+        "cwd": "<root>\\repo",
+        "approvalPolicy": "on-request",
+        "sandbox": "workspace-write"
+      }
+    },
+    {
+      "id": 2,
+      "method": "turn/start",
+      "params": {
+        "threadId": "<id:1>",
+        "input": [
+          {
+            "type": "text",
+            "text": "What is in this folder?"
+          }
+        ]
+      }
+    }
+  ],
+  "frames": [
+    {
+      "method": "thread/providerMetadata/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "type": "session_info_update",
+        "update": {
+          "sessionUpdate": "session_info_update",
+          "commands": [],
+          "skills": [],
+          "agents": [],
+          "status": {
+            "type": "idle"
+          }
+        }
+      }
+    },
+    {
+      "method": "thread/started",
+      "params": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "opencode",
+          "providerSessionId": "ses_main",
+          "cwd": "<root>\\repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": null,
+          "preview": null,
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "skills": [],
+              "agents": [],
+              "status": {
+                "type": "idle"
+              }
+            },
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "OpenCode"
+              }
+            },
+            "setup": {
+              "sessionId": "ses_main",
+              "models": {
+                "currentModelId": "opencode/big-pickle",
+                "availableModels": [
+                  {
+                    "modelId": "opencode/big-pickle",
+                    "name": "Big Pickle"
+                  }
+                ]
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "build",
+                "availableModes": []
+              },
+              "trebellRepositoryMcp": null
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "turns": []
+        }
+      }
+    },
+    {
+      "id": 1,
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "opencode",
+          "providerSessionId": "ses_main",
+          "cwd": "<root>\\repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": null,
+          "preview": null,
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "skills": [],
+              "agents": [],
+              "status": {
+                "type": "idle"
+              }
+            },
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "OpenCode"
+              }
+            },
+            "setup": {
+              "sessionId": "ses_main",
+              "models": {
+                "currentModelId": "opencode/big-pickle",
+                "availableModels": [
+                  {
+                    "modelId": "opencode/big-pickle",
+                    "name": "Big Pickle"
+                  }
+                ]
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "build",
+                "availableModes": []
+              },
+              "trebellRepositoryMcp": null
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "turns": []
+        }
+      }
+    },
+    {
+      "method": "thread/preview/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "preview": "What is in this folder?"
+      }
+    },
+    {
+      "method": "turn/started",
+      "params": {
+        "threadId": "<id:1>",
+        "turn": {
+          "id": "<id:2>",
+          "status": "inProgress",
+          "startedAt": "<clock+0s>",
+          "startedAtMs": "<clock+0ms>",
+          "delivered": false,
+          "completedAt": null,
+          "durationMs": null,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-<id:2>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "result": {
+        "turn": {
+          "id": "<id:2>",
+          "status": "inProgress",
+          "startedAt": "<clock+0s>",
+          "startedAtMs": "<clock+0ms>",
+          "delivered": false,
+          "completedAt": null,
+          "durationMs": null,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-<id:2>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:2>",
+        "delta": "I will list the folder first."
+      }
+    },
+    {
+      "method": "item/tool/progress",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:2>",
+        "item": {
+          "type": "commandExecution",
+          "id": "call_golden_ls",
+          "command": "Run command",
+          "cwd": "",
+          "processId": null,
+          "source": "agent",
+          "status": "inProgress",
+          "commandActions": [],
+          "aggregatedOutput": null,
+          "exitCode": null,
+          "durationMs": null,
+          "rawInput": {
+            "command": "ls"
+          },
+          "locations": []
+        }
+      }
+    },
+    {
+      "method": "item/commandExecution/outputDelta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:2>",
+        "itemId": "call_golden_ls",
+        "delta": "session.js\n"
+      }
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:2>",
+        "item": {
+          "type": "commandExecution",
+          "id": "call_golden_ls",
+          "command": "ls",
+          "cwd": "",
+          "processId": null,
+          "source": "agent",
+          "status": "completed",
+          "commandActions": [],
+          "aggregatedOutput": "session.js\n",
+          "exitCode": null,
+          "durationMs": null,
+          "rawInput": {
+            "command": "ls"
+          },
+          "locations": []
+        },
+        "completedAtMs": "<clock+0ms>"
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:2>",
+        "delta": "The folder holds one file, session.js, which exports the SessionManager class."
+      }
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:2>",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 4,
+            "inputTokens": 3,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 1,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 4,
+            "inputTokens": 3,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 1,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": 200000,
+          "cost": null
+        }
+      }
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:2>",
+        "item": {
+          "type": "agentMessage",
+          "id": "assistant-<id:2>",
+          "text": "I will list the folder first.The folder holds one file, session.js, which exports the SessionManager class.",
+          "phase": null,
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null
+        },
+        "completedAtMs": "<clock+0ms>"
+      }
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "<id:1>",
+        "turn": {
+          "id": "<id:2>",
+          "status": "completed",
+          "startedAt": "<clock+0s>",
+          "startedAtMs": "<clock+0ms>",
+          "completedAt": "<clock+0s>",
+          "durationMs": 0,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-<id:2>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            },
+            {
+              "type": "commandExecution",
+              "id": "call_golden_ls",
+              "command": "ls",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "session.js\n",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "ls"
+              },
+              "locations": []
+            },
+            {
+              "type": "agentMessage",
+              "id": "assistant-<id:2>",
+              "text": "I will list the folder first.The folder holds one file, session.js, which exports the SessionManager class.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          ],
+          "providerMessageId": "<id:3>"
+        }
+      }
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "<id:1>",
+        "status": {
+          "type": "idle"
+        }
+      }
+    }
+  ],
+  "reads": [
+    {
+      "method": "thread/read",
+      "params": {
+        "threadId": "<id:1>",
+        "includeTurns": false
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "opencode",
+          "providerSessionId": "ses_main",
+          "cwd": "<root>\\repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": null,
+          "preview": "What is in this folder?",
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "skills": [],
+              "agents": [],
+              "status": {
+                "type": "idle"
+              }
+            },
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "OpenCode"
+              }
+            },
+            "setup": {
+              "sessionId": "ses_main",
+              "models": {
+                "currentModelId": "opencode/big-pickle",
+                "availableModels": [
+                  {
+                    "modelId": "opencode/big-pickle",
+                    "name": "Big Pickle"
+                  }
+                ]
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "build",
+                "availableModes": []
+              },
+              "trebellRepositoryMcp": null
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 200000,
+            "cost": null
+          },
+          "turns": []
+        }
+      }
+    },
+    {
+      "method": "thread/read",
+      "params": {
+        "threadId": "<id:1>"
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "opencode",
+          "providerSessionId": "ses_main",
+          "cwd": "<root>\\repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": null,
+          "preview": "What is in this folder?",
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "skills": [],
+              "agents": [],
+              "status": {
+                "type": "idle"
+              }
+            },
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "OpenCode"
+              }
+            },
+            "setup": {
+              "sessionId": "ses_main",
+              "models": {
+                "currentModelId": "opencode/big-pickle",
+                "availableModels": [
+                  {
+                    "modelId": "opencode/big-pickle",
+                    "name": "Big Pickle"
+                  }
+                ]
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "build",
+                "availableModes": []
+              },
+              "trebellRepositoryMcp": null
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 200000,
+            "cost": null
+          },
+          "turns": [
+            {
+              "id": "<id:2>",
+              "status": "completed",
+              "startedAt": "<clock+0s>",
+              "startedAtMs": "<clock+0ms>",
+              "completedAt": "<clock+0s>",
+              "durationMs": 0,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-<id:2>",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "What is in this folder?"
+                    }
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "call_golden_ls",
+                  "command": "ls",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "completed",
+                  "commandActions": [],
+                  "aggregatedOutput": "session.js\n",
+                  "exitCode": null,
+                  "durationMs": null,
+                  "rawInput": {
+                    "command": "ls"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-<id:2>",
+                  "text": "I will list the folder first.The folder holds one file, session.js, which exports the SessionManager class.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "<id:3>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "<id:1>",
+        "limit": 20,
+        "sortDirection": "desc",
+        "itemsView": "full"
+      },
+      "result": {
+        "data": [
+          {
+            "id": "<id:2>",
+            "status": "completed",
+            "startedAt": "<clock+0s>",
+            "startedAtMs": "<clock+0ms>",
+            "completedAt": "<clock+0s>",
+            "durationMs": 0,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-<id:2>",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "What is in this folder?"
+                  }
+                ]
+              },
+              {
+                "type": "commandExecution",
+                "id": "call_golden_ls",
+                "command": "ls",
+                "cwd": "",
+                "processId": null,
+                "source": "agent",
+                "status": "completed",
+                "commandActions": [],
+                "aggregatedOutput": "session.js\n",
+                "exitCode": null,
+                "durationMs": null,
+                "rawInput": {
+                  "command": "ls"
+                },
+                "locations": []
+              },
+              {
+                "type": "agentMessage",
+                "id": "assistant-<id:2>",
+                "text": "I will list the folder first.The folder holds one file, session.js, which exports the SessionManager class.",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null
+              }
+            ],
+            "providerMessageId": "<id:3>",
+            "itemsView": "full"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-turn-v1:base64url(<id:2>)"
+      }
+    },
+    {
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "<id:1>",
+        "limit": 1,
+        "sortDirection": "desc",
+        "itemsView": "notLoaded"
+      },
+      "result": {
+        "data": [
+          {
+            "id": "<id:2>",
+            "status": "completed",
+            "startedAt": "<clock+0s>",
+            "startedAtMs": "<clock+0ms>",
+            "completedAt": "<clock+0s>",
+            "durationMs": 0,
+            "error": null,
+            "items": [],
+            "providerMessageId": "<id:3>",
+            "itemsView": "notLoaded"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-turn-v1:base64url(<id:2>)"
+      }
+    },
+    {
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "<id:1>",
+        "limit": 150,
+        "sortDirection": "desc"
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "<id:2>",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-<id:2>",
+              "text": "I will list the folder first.The folder holds one file, session.js, which exports the SessionManager class.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          },
+          {
+            "turnId": "<id:2>",
+            "item": {
+              "type": "commandExecution",
+              "id": "call_golden_ls",
+              "command": "ls",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "session.js\n",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "ls"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "<id:2>",
+            "item": {
+              "type": "userMessage",
+              "id": "user-<id:2>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"<id:2>\",\"assistant-<id:2>\"])"
+      }
+    },
+    {
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "<id:1>",
+        "sortDirection": "asc"
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "<id:2>",
+            "item": {
+              "type": "userMessage",
+              "id": "user-<id:2>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What is in this folder?"
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "<id:2>",
+            "item": {
+              "type": "commandExecution",
+              "id": "call_golden_ls",
+              "command": "ls",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "session.js\n",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "ls"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "<id:2>",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-<id:2>",
+              "text": "I will list the folder first.The folder holds one file, session.js, which exports the SessionManager class.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"<id:2>\",\"user-<id:2>\"])"
+      }
+    },
+    {
+      "method": "thread/resume",
+      "params": {
+        "threadId": "<id:1>",
+        "excludeTurns": true
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "opencode",
+          "providerSessionId": "ses_main",
+          "cwd": "<root>\\repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": null,
+          "preview": "What is in this folder?",
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "skills": [],
+              "agents": [],
+              "status": {
+                "type": "idle"
+              }
+            },
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "OpenCode"
+              }
+            },
+            "setup": {
+              "sessionId": "ses_main",
+              "models": {
+                "currentModelId": "opencode/big-pickle",
+                "availableModels": [
+                  {
+                    "modelId": "opencode/big-pickle",
+                    "name": "Big Pickle"
+                  }
+                ]
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "build",
+                "availableModes": []
+              },
+              "trebellRepositoryMcp": null
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 200000,
+            "cost": null
+          },
+          "turns": [],
+          "historyMode": "paginated"
+        },
+        "itemsBackwardsCursor": "agent-item-v1:base64url([\"<id:2>\",\"assistant-<id:2>\"])",
+        "turnsBackwardsCursor": "agent-turn-v1:base64url(<id:2>)"
+      }
+    },
+    {
+      "method": "thread/resume",
+      "params": {
+        "threadId": "<id:1>",
+        "excludeTurns": false
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "opencode",
+          "providerSessionId": "ses_main",
+          "cwd": "<root>\\repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": null,
+          "preview": "What is in this folder?",
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "session_info_update": {
+              "sessionUpdate": "session_info_update",
+              "commands": [],
+              "skills": [],
+              "agents": [],
+              "status": {
+                "type": "idle"
+              }
+            },
+            "initialize": {
+              "agentCapabilities": {
+                "loadSession": true,
+                "sessionCapabilities": {
+                  "fork": {},
+                  "resume": {},
+                  "close": {}
+                }
+              },
+              "agentInfo": {
+                "name": "OpenCode"
+              }
+            },
+            "setup": {
+              "sessionId": "ses_main",
+              "models": {
+                "currentModelId": "opencode/big-pickle",
+                "availableModels": [
+                  {
+                    "modelId": "opencode/big-pickle",
+                    "name": "Big Pickle"
+                  }
+                ]
+              },
+              "configOptions": [],
+              "modes": {
+                "currentModeId": "build",
+                "availableModes": []
+              },
+              "trebellRepositoryMcp": null
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 4,
+              "inputTokens": 3,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 1,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": 200000,
+            "cost": null
+          },
+          "turns": [
+            {
+              "id": "<id:2>",
+              "status": "completed",
+              "startedAt": "<clock+0s>",
+              "startedAtMs": "<clock+0ms>",
+              "completedAt": "<clock+0s>",
+              "durationMs": 0,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-<id:2>",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "What is in this folder?"
+                    }
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "call_golden_ls",
+                  "command": "ls",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "completed",
+                  "commandActions": [],
+                  "aggregatedOutput": "session.js\n",
+                  "exitCode": null,
+                  "durationMs": null,
+                  "rawInput": {
+                    "command": "ls"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-<id:2>",
+                  "text": "I will list the folder first.The folder holds one file, session.js, which exports the SessionManager class.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "<id:3>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/searchOccurrences",
+      "params": {
+        "threadId": "<id:1>",
+        "searchTerm": "SessionManager",
+        "limit": 50
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "<id:2>",
+            "itemId": "assistant-<id:2>",
+            "snippet": "... r holds one file, session.js, which exports the SessionManager class.",
+            "snippetMatchRange": {
+              "start": 52,
+              "end": 66
+            },
+            "turnCursor": "agent-turn-v1:base64url(<id:2>)"
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  ],
+  "framesWhileReading": []
+}

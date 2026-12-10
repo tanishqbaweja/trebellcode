@@ -315,8 +315,8 @@ export async function contextualAgentPrompt(input=[],additionalContext={},{parts
 
 // A tool's locations and a plan's entries are lists of objects; an entry that is not one (null, a string) is left out, not the update.
 const acpEntries=list=>(Array.isArray(list)?list:[]).filter(entry=>entry&&typeof entry==="object"&&!Array.isArray(entry));
-function acpToolItem(update){
-  const id=String(update.toolCallId||randomUUID()),locations=acpEntries(update.locations);
+function acpToolItem(update,newId=randomUUID){
+  const id=String(update.toolCallId||newId()),locations=acpEntries(update.locations);
   // A call ACP calls pending has not started yet (its input still streams, it waits on its approval, or a Muse Code workflow's agent is
   // only scheduled): its row reads pending, as a plan's step that has not started does. One still pending when its turn completed did
   // not run; one its turn was stopped or failed with ends stopped (the relay's finishTurn), as a harness may run a call it calls pending.
@@ -375,8 +375,8 @@ export function agentToolRefusal(update={},item={}){
   return plain?{status:"notAllowed",text:"Not run: "+plain}:null;
 }
 
-export function agentToolLifecycle(update,previousOutput=""){
-  const item=acpToolItem(update);
+export function agentToolLifecycle(update,previousOutput="",{newId=randomUUID}={}){
+  const item=acpToolItem(update,newId);
   // A call that was not allowed says so (agentToolRefusal), from its item on, live and in the thread's history.
   const refusal=agentToolRefusal(update,item);if(refusal)item.refusal=refusal;
   // Work its harness follows past the end of the turn that started it (a Muse Code workflow, subagent or command in the background)
@@ -411,21 +411,21 @@ export function acpPlanEvent(update={}){
   return null;
 }
 
-function usageFromPromptResult(result,fallback=null){
+function usageFromPromptResult(result,fallback=null,now=()=>Date.now()){
   const openCode=result?.raw?.info?.tokens;
   if(openCode){
     const input=Number(openCode.input||0),output=Number(openCode.output||0),reasoning=Number(openCode.reasoning||0),cached=Number(openCode.cache?.read||0),cacheWrite=Number(openCode.cache?.write||0);
-    return {usage:{totalTokens:Number(openCode.total)||(input+output+reasoning+cached+cacheWrite),inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:reasoning},cost:result.raw?.info?.cost!=null?{amount:Number(result.raw.info.cost),currency:"USD"}:null,at:Date.now()};
+    return {usage:{totalTokens:Number(openCode.total)||(input+output+reasoning+cached+cacheWrite),inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:reasoning},cost:result.raw?.info?.cost!=null?{amount:Number(result.raw.info.cost),currency:"USD"}:null,at:now()};
   }
   const native=result?.raw?.usage;
   if(native&&(Object.prototype.hasOwnProperty.call(native,"inputTokens")||Object.prototype.hasOwnProperty.call(native,"outputTokens")||Object.prototype.hasOwnProperty.call(native,"totalTokens"))){
     const input=Number(native.inputTokens||0),output=Number(native.outputTokens||0),cached=Number(native.cachedInputTokens||0),cacheWrite=Number(native.cacheWriteInputTokens||0),reasoning=Number(native.reasoningOutputTokens||0);
-    return {usage:{totalTokens:Number(native.totalTokens)||(input+output+reasoning),inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:reasoning},cost:null,at:Date.now()};
+    return {usage:{totalTokens:Number(native.totalTokens)||(input+output+reasoning),inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:reasoning},cost:null,at:now()};
   }
   const claude=result?.raw?.usage;
   if(claude){
     const input=Number(claude.input_tokens||0),output=Number(claude.output_tokens||0),cached=Number(claude.cache_read_input_tokens||0),cacheWrite=Number(claude.cache_creation_input_tokens||0);
-    return {usage:{totalTokens:input+output+cached+cacheWrite,inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:0},cost:result.raw?.total_cost_usd!=null?{amount:Number(result.raw.total_cost_usd),currency:"USD"}:null,at:Date.now()};
+    return {usage:{totalTokens:input+output+cached+cacheWrite,inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:0},cost:result.raw?.total_cost_usd!=null?{amount:Number(result.raw.total_cost_usd),currency:"USD"}:null,at:now()};
   }
   return fallback;
 }
@@ -757,13 +757,13 @@ export function paginateAgentQueue(queue=[],{cursor=null,limit=100}={}){
   return {data,nextCursor:next<(queue||[]).length?String(next):null};
 }
 
-function agentAttachments(state,threadId){
+function agentAttachments(state,threadId,{now=()=>Date.now(),newId=randomUUID}={}){
   const current=state?.threadMeta?.(threadId)?.attachments;
   const source=Array.isArray(current)?current:[];let changed=false;
   const attachments=source.map(item=>{
     const next={...item};
-    if(!next.id){next.id=randomUUID();changed=true}
-    if(!Number.isFinite(Number(next.createdAt))){next.createdAt=Math.floor(Date.now()/1000);changed=true}
+    if(!next.id){next.id=newId();changed=true}
+    if(!Number.isFinite(Number(next.createdAt))){next.createdAt=Math.floor(now()/1000);changed=true}
     return next;
   });
   if(changed)state?.updateThreadMeta?.(threadId,{attachments});
@@ -904,7 +904,10 @@ export function nativeRateLimitWaitMessage(data={},providerId=null){
 }
 
 // claudeSdk: the Claude Agent SDK the relay's Claude Code sessions drive, when not the installed one (tests pass a scripted one).
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000}={}){
+// now and newId: the relay's clock and id source. Every time it stamps on a frame or a stored item, and every id it makes for one,
+// comes from them, so a test can run a turn on a clock and ids of its own and compare what the windows receive byte for byte
+// (tests/relay-goldens.test.mjs). The default clock reads Date.now at each call, so a test that mocks Date still reaches the relay.
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID}={}){
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -1039,7 +1042,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     threadStore.addItem(threadId,turnId,item);
     if(done)return forgetToolItem(threadId,toolCallId);
     let calls=toolWrites.get(threadId);if(!calls)toolWrites.set(threadId,calls=new Map());
-    calls.set(toolCallId,{turnId,at:Date.now(),item:null,timer:null});
+    calls.set(toolCallId,{turnId,at:now(),item:null,timer:null});
   }
   // The turn a tool update goes to: the one that holds its call. An update that comes after the call's turn ended (a run its harness let
   // go on, a stop or a restart that cut it off) goes to that earlier turn, so a thread stores each call once, and one for a call its
@@ -1071,16 +1074,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
   }
   function deferToolItem(threadId,toolCallId,turnId,item){
-    const entry=toolWrites.get(threadId)?.get(toolCallId),now=Date.now();
-    if(!entry||entry.turnId!==turnId||(!entry.item&&now-entry.at>=TOOL_WRITE_MS))return writeToolItem(threadId,toolCallId,turnId,item);
+    const entry=toolWrites.get(threadId)?.get(toolCallId),nowMs=now();
+    if(!entry||entry.turnId!==turnId||(!entry.item&&nowMs-entry.at>=TOOL_WRITE_MS))return writeToolItem(threadId,toolCallId,turnId,item);
     // Each update is the item merged over the stored one, so the waiting updates merged in order store as the last of them would.
     entry.item=entry.item?{...entry.item,...item}:item;
-    if(!entry.timer){entry.timer=setTimeout(()=>flushToolItem(threadId,toolCallId),Math.max(0,entry.at+TOOL_WRITE_MS-now));entry.timer.unref?.()}
+    if(!entry.timer){entry.timer=setTimeout(()=>flushToolItem(threadId,toolCallId),Math.max(0,entry.at+TOOL_WRITE_MS-nowMs));entry.timer.unref?.()}
   }
   function flushToolItem(threadId,toolCallId){
     const entry=toolWrites.get(threadId)?.get(toolCallId);if(!entry)return;
     clearTimeout(entry.timer);entry.timer=null;if(!entry.item)return;
-    const item=entry.item;entry.item=null;entry.at=Date.now();
+    const item=entry.item;entry.item=null;entry.at=now();
     try{threadStore.addItem(threadId,entry.turnId,item)}catch(error){log("Could not store a tool's output: "+(error?.message||String(error)))}
   }
   function forgetToolItem(threadId,toolCallId){
@@ -1116,7 +1119,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       for(const item of cut){
         const key=threadId+":"+String(item.id);
         const ended=stoppedCards.has(key)?notRunCall(item,APPROVAL_STOPPED):closedCards.has(key)?notRunCall(item,closedCards.get(key)):item.awaitingApproval===true?notRunCall(item,"The turn ended before this was approved, so it did not run."):{...item,status:"stopped"};
-        const stopped=threadStore.addItem(threadId,turnId,ended);if(stopped)emit("item/completed",{threadId,turnId,item:stopped,completedAtMs:Date.now()});
+        const stopped=threadStore.addItem(threadId,turnId,ended);if(stopped)emit("item/completed",{threadId,turnId,item:stopped,completedAtMs:now()});
       }
     }
     const finished=threadStore.finishTurn(threadId,turnId,{status,error});clearRetryWatch(threadId);
@@ -1140,23 +1143,23 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function appendReasoning(threadId,turnId,text,messageId){
     let live=liveReasoning.get(threadId);
     if(live&&(live.turnId!==turnId||(messageId&&live.messageId&&messageId!==live.messageId))){endReasoning(threadId);live=null}
-    if(!live){live={id:"reasoning-"+randomUUID(),turnId,messageId:messageId||null,text:""};liveReasoning.set(threadId,live);emit("item/started",{threadId,turnId,item:reasoningItem(live),startedAtMs:Date.now()})}
+    if(!live){live={id:"reasoning-"+newId(),turnId,messageId:messageId||null,text:""};liveReasoning.set(threadId,live);emit("item/started",{threadId,turnId,item:reasoningItem(live),startedAtMs:now()})}
     live.text+=text;live.messageId||=messageId||null;
     emit("item/reasoning/textDelta",{threadId,turnId,itemId:live.id,delta:text,contentIndex:0});
   }
   function endReasoning(threadId,turnId=null){
     const live=liveReasoning.get(threadId);if(!live||(turnId&&live.turnId!==turnId))return;liveReasoning.delete(threadId);
     const item=reasoningItem(live);threadStore.addItem(threadId,live.turnId,item);
-    emit("item/completed",{threadId,turnId:live.turnId,item,completedAtMs:Date.now()});
+    emit("item/completed",{threadId,turnId:live.turnId,item,completedAtMs:now()});
   }
   // The goal and the continuity read only the thread's turn times, ids and statuses and its recovery state, and return objects of
   // their own, so they read the store's shared copy (each took a full copy of the thread, on every open and every turn start).
   function durableGoal(threadId){
     const raw=state?.threadMeta?.(threadId)?.goal;if(!raw)return null;
-    const thread=peekThread(threadId),createdAt=Number(raw.createdAt)||(Number(thread?.createdAt)||Math.floor(Date.now()/1000))*1000;
-    const goal=normalizeGoal({threadId,previous:{...raw,createdAt},patch:{},now:Number(raw.updatedAt)||Date.now()});
+    const thread=peekThread(threadId),createdAt=Number(raw.createdAt)||(Number(thread?.createdAt)||Math.floor(now()/1000))*1000;
+    const goal=normalizeGoal({threadId,previous:{...raw,createdAt},patch:{},now:Number(raw.updatedAt)||now()});
     const childAgentsUsed=threadStore.list().filter(item=>item?.parentThreadId===threadId).length;
-    return enrichGoal(goal,{usage:state?.threadUsage?.(threadId,{since:goal.createdAt}),turns:thread?.turns||[],childAgentsUsed,childAgentTelemetryComplete:true});
+    return enrichGoal(goal,{usage:state?.threadUsage?.(threadId,{since:goal.createdAt}),turns:thread?.turns||[],childAgentsUsed,childAgentTelemetryComplete:true,now:now()});
   }
   function durableContinuity(threadId){
     const thread=peekThread(threadId),meta=state?.threadMeta?.(threadId)||{};
@@ -1228,7 +1231,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // fresh sessions for a conversation the harness lost. Native threads keep their own path. Each call counts as use of the
   // session it returns, which the idle sweep reads (sessionUsed).
   const sessionStarts=new Map();
-  const usedSession=session=>{sessionUsed.set(session,Date.now());return session};
+  const usedSession=session=>{sessionUsed.set(session,now());return session};
   async function ensureSession(thread,context,options={}){
     if(thread?.runtime==="native")return usedSession(await startSession(thread,context,options));
     const starting=sessionStarts.get(thread?.id);
@@ -1288,12 +1291,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // Muse Code says itself while work outlives its turn (MuseAgentSession.pendingBackgroundWork), so no tool keeps its session for good.
   function keepSession(session){if(sessionLeftWork.has(session)||session instanceof MuseAgentSession)return;sessionLeftWork.add(session);armSessionSweep()}
   function sweepIdleSessions(){
-    const now=Date.now();
+    const nowMs=now();
     for(const [threadId,session] of sessions){
       // A Muse Code session whose workflows, subagents or background commands still run is kept: they run in its host. Its idle
       // time runs from its last use or the last word from that work, its end too, after which Muse reports on it in a turn of its own.
       if(!sweptSession(session)||session.busy||session.activePrompt||session.pendingBackgroundWork||threadRequests.has(threadId))continue;
-      if(now-Math.max(sessionUsed.get(session)||0,Number(session.workHeardAt)||0)<SESSION_IDLE_MS||threadMetadata(threadId)?.status?.type==="active")continue;
+      if(nowMs-Math.max(sessionUsed.get(session)||0,Number(session.workHeardAt)||0)<SESSION_IDLE_MS||threadMetadata(threadId)?.status?.type==="active")continue;
       if(waitsOn(threadId))continue;
       sessions.delete(threadId);releaseSession(session,error=>log("Could not close an idle harness session: "+(error?.message||String(error))));
       // The windows hear it as Codex tells them of a thread it unloads: what they keep of the thread's turns (the Stops they sent,
@@ -1508,17 +1511,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           if(["trebell_workspace","trebell_terminal","trebell_process"].includes(call.namespace))return nativeBuiltins(call);
           if(call.namespace==="trebell_source_control"&&call.name!=="link_pull_request"){
             if(!nativeSourceControl)throw new Error("Native source control is unavailable for this thread");
-            const startedAt=Date.now();journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"source-control",name:`source_control.${call.name}`,status:"running",data:{tool:call.name}});
+            const startedAt=now();journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"source-control",name:`source_control.${call.name}`,status:"running",data:{tool:call.name}});
             try{
               const result=await nativeSourceControl(call),gitInfo=result?.info||result;
-              journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"source-control",name:`source_control.${call.name}`,status:"completed",data:{tool:call.name,durationMs:Date.now()-startedAt}});
+              journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"source-control",name:`source_control.${call.name}`,status:"completed",data:{tool:call.name,durationMs:now()-startedAt}});
               emit("thread/sourceControl/updated",{threadId:thread.id,tool:call.name,gitInfo:gitInfo&&typeof gitInfo==="object"?gitInfo:null});
               return result;
             }
-            catch(error){journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"source-control",name:`source_control.${call.name}`,status:"failed",data:{tool:call.name,durationMs:Date.now()-startedAt,message:redactSecretText(error?.message||String(error),{environment:runtimeManager.env||process.env})}});throw error}
+            catch(error){journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"source-control",name:`source_control.${call.name}`,status:"failed",data:{tool:call.name,durationMs:now()-startedAt,message:redactSecretText(error?.message||String(error),{environment:runtimeManager.env||process.env})}});throw error}
           }
           const liveThread=threadStore.get(thread.id)||thread,activeTurn=[...(liveThread.turns||[])].reverse().find(item=>item?.status==="inProgress")||null;
-          return context.serverRequest("item/tool/call",{threadId:thread.id,turnId:activeTurn?.id||null,callId:call.id||randomUUID(),namespace:call.namespace,tool:call.name,arguments:call.arguments});
+          return context.serverRequest("item/tool/call",{threadId:thread.id,turnId:activeTurn?.id||null,callId:call.id||newId(),namespace:call.namespace,tool:call.name,arguments:call.arguments});
         },
         confirm:async({call,authorization})=>{
           // A session grant lives as long as this Native session: a new thread, or a restarted server, asks again.
@@ -1532,7 +1535,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           const card=nativeApprovalCard(call,authorization);
           // The call's row says its card waits until the card is answered, so a restart after Trebell was killed with it waiting,
           // when no close answered it, still shows it did not run (the thread store's reconcileRestart).
-          const waiting=call.id?String(call.id):"",cardId=call.id||randomUUID();markAwaitingApproval(thread.id,waiting,true);
+          const waiting=call.id?String(call.id):"",cardId=call.id||newId();markAwaitingApproval(thread.id,waiting,true);
           const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card.reason,trebellTitle:card.title,...(card.command?{command:card.command}:{}),trebellNotice:card.notice,toolCall:{toolCallId:cardId,title:`${call.namespace}/${call.name}`,kind:authorization.action?.kind||"other",rawInput:call.arguments,policy:{riskLevel:authorization.action?.riskLevel,reversibility:authorization.action?.reversibility,externalSideEffect:authorization.action?.externalSideEffect}}}).catch(unansweredApproval).finally(()=>markAwaitingApproval(thread.id,waiting,false));
           // A card a close of the session answered was declined by nobody: the call did not run, which the gateway then reports (notRun).
           const closed=closedCards.get(thread.id+":"+String(cardId));if(closed)throw new Error(closed);
@@ -1669,7 +1672,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // them waiting) for the first prompt that reaches the new session; a turn that fails before then leaves them waiting.
   function beginHistoryHandoff(thread,{previousSessionId,sessionId,reason}){
     const meta=threadMetadata(thread.id)?.providerMeta||{};
-    threadStore.update(thread.id,{providerMeta:{...meta,historyHandoff:{status:"pending",runtime:thread.runtime,previousSessionId,sessionId,reason:diagnosticText(reason),at:Date.now()}}});
+    threadStore.update(thread.id,{providerMeta:{...meta,historyHandoff:{status:"pending",runtime:thread.runtime,previousSessionId,sessionId,reason:diagnosticText(reason),at:now()}}});
     recordResumeFallback(thread,{previousSessionId,sessionId,reason});
   }
   // The waiting handoff as the prompt's trebell.thread_history entry for turnId's prompt: the thread's earlier conversation, without
@@ -1702,9 +1705,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function deliverHistoryHandoff(threadId,turnId,history){
     const meta=threadMetadata(threadId)?.providerMeta||{},handoff=meta.historyHandoff;if(handoff?.status!=="pending")return;
     handoffTurns.delete(threadId);
-    threadStore.update(threadId,{providerMeta:{...meta,historyHandoff:{...handoff,status:"delivered",turnId,deliveredAt:Date.now(),included:history?.included||0,omitted:history?.omitted||0}}});
+    threadStore.update(threadId,{providerMeta:{...meta,historyHandoff:{...handoff,status:"delivered",turnId,deliveredAt:now(),included:history?.included||0,omitted:history?.omitted||0}}});
     const item=sessionHandoffItem(turnId,handoff,history);
-    if(threadStore.addItem(threadId,turnId,item))emit("item/completed",{threadId,turnId,item,completedAtMs:Date.now()});
+    if(threadStore.addItem(threadId,turnId,item))emit("item/completed",{threadId,turnId,item,completedAtMs:now()});
   }
   // Claude Code says it has no conversation under the thread's id only when the turn's query opens, before any output: the same
   // session starts a fresh conversation and the turn goes there once more, with the earlier messages handed over and whatever was
@@ -1719,7 +1722,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       beginHistoryHandoff(thread,{previousSessionId,sessionId,reason:error?.message});
       const pending=pendingHistoryHandoff(thread.id,turn.id,{excludeTurnId});
       const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{home:documentHome});
-      return session.prompt([...prompt,...(Array.isArray(error?.steered)?error.steered:[]).flat()],{...promptOptions,messageId:randomUUID(),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)});
+      return session.prompt([...prompt,...(Array.isArray(error?.steered)?error.steered:[]).flat()],{...promptOptions,messageId:newId(),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)});
     };
   }
 
@@ -1779,7 +1782,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function keepTurnReply(threadId,turnId,text){
     const assistant=String(text||"").trim();if(!assistant)return;
     const item={type:"agentMessage",id:`assistant-${turnId}`,text:assistant,phase:null,memoryCitation:null,delivery:null,questions:null};
-    threadStore.addItem(threadId,turnId,item);emit("item/completed",{threadId,turnId,item,completedAtMs:Date.now()});
+    threadStore.addItem(threadId,turnId,item);emit("item/completed",{threadId,turnId,item,completedAtMs:now()});
   }
   // The turns Force stop ended (turn/forceStop), by id: what their prompts settle with later is not theirs to say.
   const forceEnded=new Set();
@@ -1811,11 +1814,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   const retryWatches=new Map(),stalledTurns=new Map();
   function watchRetry(threadId,turnId,retry,delayMs=0){
     const id=String(threadId);clearRetryWatch(id);
-    const watch={turnId,retry,limit:retryStallMs+Math.max(0,Number(delayMs)||0),heardAt:Date.now(),timer:null};
+    const watch={turnId,retry,limit:retryStallMs+Math.max(0,Number(delayMs)||0),heardAt:now(),timer:null};
     const check=()=>{
       if(retryWatches.get(id)!==watch)return;
-      if(turnWaits(id))watch.heardAt=Date.now();
-      const quiet=Date.now()-watch.heardAt;
+      if(turnWaits(id))watch.heardAt=now();
+      const quiet=now()-watch.heardAt;
       if(quiet<watch.limit){watch.timer=setTimeout(check,watch.limit-quiet);watch.timer.unref?.();return}
       retryWatches.delete(id);void stopStalledRetry(id,watch).catch(error=>log(error?.stack||String(error)));
     };
@@ -1825,7 +1828,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The harness at work on the turn after its retry: the request got through, and the watch ends.
   function heardFrom(threadId){clearRetryWatch(threadId)}
   // A wait of the thread's turn on the person that ended: the watch's clock starts again from here.
-  function waitEnded(threadId){const watch=retryWatches.get(String(threadId));if(watch)watch.heardAt=Date.now()}
+  function waitEnded(threadId){const watch=retryWatches.get(String(threadId));if(watch)watch.heardAt=now()}
   // Whether the thread's turn waits on the person: an approval, a question or a form of its own not answered yet (personWait).
   function turnWaits(threadId){const id=String(threadId||"");return [...pendingServer.values()].some(pending=>pending.threadId===id&&personWait(pending))}
   // A request of a thread's turn that waits on the person (PERSON_REQUESTS), unlike an app tool call the window runs, which is a call.
@@ -1883,11 +1886,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const persistUsage=(result,failure=null)=>{
       const current=threadMetadata(thread.id)||thread,raw=result?.raw||failure?.raw||null;
       const ran=turnModelFromUsage(session,raw?.modelUsage);
-      const record=fields=>state?.recordUsage?.({runtime:current.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:turn.id,at:Date.now(),...fields});
+      const record=fields=>state?.recordUsage?.({runtime:current.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:turn.id,at:now(),...fields});
       const rows=claudeTurnUsageRows(result?.usageByModel||failure?.usageByModel,raw?.total_cost_usd);
       if(rows.length){const runtime=current.runtime||runtimeManager.activeRuntime();rows.forEach((row,index)=>record({...(index?{id:`${runtime}:${thread.id}:${turn.id}:${row.model}`}:{}),model:row.model,usage:row.usage,cost:row.cost}));return}
-      const usage=usageFromPromptResult(result,session.__usage);if(!usage)return;
-      record({model:ran||current.model||model||null,usage:usage.usage,cost:usage.cost,at:usage.at||Date.now()});
+      const usage=usageFromPromptResult(result,session.__usage,now);if(!usage)return;
+      record({model:ran||current.model||model||null,usage:usage.usage,cost:usage.cost,at:usage.at||now()});
     };
     const persistModelTurns=value=>{
       if(thread.runtime!=="native")return;const count=Number(value);if(!Number.isFinite(count)||count<0)return;
@@ -1983,7 +1986,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       endFailureWait(threadId);failureWaits.set(threadId,wait);
       void harnessFailureMessage(harness,error).then(message=>wait.end(message),()=>wait.end());
       return ended;
-    }).finally(()=>{clearLiveToolOutput(thread.id);recoveryInFlight.delete(thread.id);if(undelivered.get(String(thread.id))===turn.id)undelivered.delete(String(thread.id));if(sessions.get(thread.id)===session)sessionUsed.set(session,Date.now())});
+    }).finally(()=>{clearLiveToolOutput(thread.id);recoveryInFlight.delete(thread.id);if(undelivered.get(String(thread.id))===turn.id)undelivered.delete(String(thread.id));if(sessions.get(thread.id)===session)sessionUsed.set(session,now())});
     promptSettlements.add(settlement);
     void settlement.finally(()=>promptSettlements.delete(settlement)).catch(error=>log(error?.stack||String(error)));
     return settlement;
@@ -2030,7 +2033,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const durable=await withDurableContext(thread.id,{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,unsent?{excludeTurnId:turn.id}:{});
         const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{remote:threadRunsRemote(thread),home:documentHome});
         const delivered=unsent?awaitDelivery(thread.id,turn.id):null;
-        const promptOptions={messageId:randomUUID(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
+        const promptOptions={messageId:newId(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
         settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:unsent?turn.id:null,delivered})});
       }catch(error){
         // The open window says what the turn stores, so the error reads the same live and after a reload.
@@ -2122,15 +2125,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }else if(type==="tool_call"){
       const toolSession=sessions.get(threadId);if(toolSession)toolSession.__assistantBreak=true;
       const key=threadId+":"+String(update.toolCallId||"");
-      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"");const {item}=lifecycle;
+      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
       if(turnId)writeToolItem(threadId,String(update.toolCallId||""),turnId,item,{done:lifecycle.terminal});
-      emit("item/started",{threadId,turnId,item,startedAtMs:Date.now()});
+      emit("item/started",{threadId,turnId,item,startedAtMs:now()});
       if(lifecycle.outputDelta)emit("item/commandExecution/outputDelta",{threadId,turnId,itemId:item.id,delta:lifecycle.outputDelta});
-      if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId,item,completedAtMs:Date.now()})}
+      if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId,item,completedAtMs:now()})}
       else if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);
     }else if(type==="tool_call_update"){
       const key=threadId+":"+String(update.toolCallId||"");
-      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"");const {item}=lifecycle;
+      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
       // A Native call that failed only because the close cut off its approval did not run: its row reads not run and says why.
       if(item.type==="dynamicToolCall"&&item.status==="failed"&&item.rawOutput?.error===APPROVAL_CUT_OFF){item.status="notRun";item.rawOutput=APPROVAL_CUT_OFF}
       const callTurnId=turnId&&toolUpdateTurn(threadId,String(update.toolCallId||""),turnId);if(turnId&&!callTurnId)return;
@@ -2138,7 +2141,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(callTurnId){if(lifecycle.terminal)writeToolItem(threadId,String(update.toolCallId||""),callTurnId,item,{done:true});else deferToolItem(threadId,String(update.toolCallId||""),callTurnId,item)}
       // A call that did not run printed nothing: its harness's words for the refusal are no output of it (notRunCall).
       if(lifecycle.outputDelta&&item.status!=="notRun")emit("item/commandExecution/outputDelta",{threadId,turnId:callTurnId,itemId:item.id,delta:lifecycle.outputDelta});
-      if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId:callTurnId,item,completedAtMs:Date.now()})}
+      if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId:callTurnId,item,completedAtMs:now()})}
       else{if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);emit("item/tool/progress",{threadId,turnId:callTurnId,item})}
     }else if(type==="plan"||type==="plan_update"||type==="plan_removed"){
       const planEvent=acpPlanEvent(update);
@@ -2156,7 +2159,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // usage: only a cost of its own that comes with them is. A Native session names itself (source): its last update can come as a
       // close takes it out of the list, and the turn it ends still records what its provider answered.
       const runtimeSession=source||sessions.get(threadId),own=update.carried?(update.cost?Object.fromEntries(Object.keys(snapshot).map(key=>[key,0])):null):snapshot;
-      if(runtimeSession&&own)runtimeSession.__usage={usage:own,cost:update.cost||null,at:Date.now()};
+      if(runtimeSession&&own)runtimeSession.__usage={usage:own,cost:update.cost||null,at:now()};
       // A harness that reports what its context holds apart from the turn's tokens sends it: Claude Code and Trebell Native their latest
       // request's prompt (context, by kind of token), Muse Code what its context holds (contextTokens, from session/contextUsage). The
       // context meter, automatic compaction and the next message's context budget read it as the last request's input, as they read
@@ -2281,7 +2284,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     finally{
       send?.done();
       const left=threadRequests.get(threadId)-1;if(left>0)threadRequests.set(threadId,left);else threadRequests.delete(threadId);
-      const live=sessions.get(threadId);if(live)sessionUsed.set(live,Date.now());
+      const live=sessions.get(threadId);if(live)sessionUsed.set(live,now());
     }
   }
   // send: a turn/start's place among the thread's waiting sends (waitingSends).
@@ -2409,7 +2412,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // Claude Code's delete closes its session, then removes the transcript: the relay closed that session too (closedSessions).
       const runtimeSession=sessions.get(params.threadId);
       if(runtimeSession instanceof ClaudeAgentSession){closedSessions.add(runtimeSession);const deleted=runtimeSession.delete();cancelThreadRequests(params.threadId);await deleted.catch(()=>{})}else if(runtimeSession)await closeThreadSession(runtimeSession,params.threadId).catch(()=>{});
-      sessions.delete(params.threadId);settleToolWrites(params.threadId,{write:false});threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:Date.now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
+      sessions.delete(params.threadId);settleToolWrites(params.threadId,{write:false});threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
     if(method==="thread/section/move"){
       // The thread goes where beforeThreadId says (thread-section-order.mjs), and the place is kept with the thread. Neither a move nor
@@ -2419,7 +2422,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const placement=sectionMovePlacement(threadStore.list(thread.runtime),{threadId:thread.id,sectionId,beforeThreadId:params.beforeThreadId});
       let moved=null;
       for(const [id,order] of placement){
-        const patch=id===String(thread.id)?{...order,section:sectionId?{id:sectionId,name:sectionId}:null,...(entering?{sectionEnteredAt:sectionId?Math.floor(Date.now()/1000):null}:{})}:order;
+        const patch=id===String(thread.id)?{...order,section:sectionId?{id:sectionId,name:sectionId}:null,...(entering?{sectionEnteredAt:sectionId?Math.floor(now()/1000):null}:{})}:order;
         const updated=threadStore.update(id,patch,{touch:false});if(id===String(thread.id))moved=updated;
       }
       return {thread:moved};
@@ -2436,7 +2439,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(method==="thread/goal/get")return {goal:durableGoal(params.threadId)};
     if(method==="thread/goal/set"){
       const thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");
-      const previous=state.threadMeta(params.threadId)?.goal||null,goal=normalizeGoal({threadId:params.threadId,previous,patch:params});
+      const previous=state.threadMeta(params.threadId)?.goal||null,goal=normalizeGoal({threadId:params.threadId,previous,patch:params,now:now()});
       state.updateThreadMeta(params.threadId,{goal});const enriched=durableGoal(params.threadId);emit("thread/goal/updated",{threadId:params.threadId,goal:enriched});return {goal:enriched}
     }
     if(method==="thread/goal/clear"){state.updateThreadMeta(params.threadId,{goal:null});emit("thread/goal/cleared",{threadId:params.threadId});return {ok:true}}
@@ -2446,7 +2449,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(method==="thread/continuity/set"){
       if(!threadMetadata(params.threadId))throw new Error("Thread not found");
-      const meta=state.threadMeta(params.threadId),continuityNotes=normalizeContinuityNotes(meta?.continuityNotes||null,params);
+      const meta=state.threadMeta(params.threadId),continuityNotes=normalizeContinuityNotes(meta?.continuityNotes||null,params,now());
       state.updateThreadMeta(params.threadId,{continuityNotes});const continuity=durableContinuity(params.threadId);
       emit("thread/continuity/updated",{threadId:params.threadId,continuity});return {continuity};
     }
@@ -2539,11 +2542,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             providerMeta:{...(childThread.providerMeta||{}),delegationPermissionProfile:spec.permissions},
           });
           Object.assign(childThread,updated||{});
-          const goal=normalizeGoal({threadId:childId,patch:delegationGoalPatch(spec)});
+          const goal=normalizeGoal({threadId:childId,patch:delegationGoalPatch(spec),now:now()});
           state.updateThreadMeta(childId,{
             cwd:workspace.cwd,branch:workspace.branch||null,runtime:parent.runtime,runtimeInstanceId:parent.runtimeInstanceId||parent.providerMeta?.runtimeInstanceId||null,
             environmentId:parent.providerMeta?.environmentId??null,parentThreadId:parent.id,
-            delegation:{id:delegationId,parentThreadId:parent.id,task:spec.task,permission:spec.permissions,requestedPermission:spec.permission,isolation:spec.isolation==="inherit"?"shared":"worktree",requestedIsolation:spec.requestedIsolation,ownership:spec.ownership,model,createdAt:Date.now(),status:"running"},
+            delegation:{id:delegationId,parentThreadId:parent.id,task:spec.task,permission:spec.permissions,requestedPermission:spec.permission,isolation:spec.isolation==="inherit"?"shared":"worktree",requestedIsolation:spec.requestedIsolation,ownership:spec.ownership,model,createdAt:now(),status:"running"},
             goal,
           });
         },
@@ -2560,7 +2563,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         cleanupWorkspace:async payload=>{if(cleanupDelegationWorkspace)await cleanupDelegationWorkspace({...payload,parentThread:parent})},
         markFailed:async({childThread,error})=>{
           const childId=String(childThread.id),meta=state.threadMeta(childId);
-          state.updateThreadMeta(childId,{delegation:{...(meta.delegation||{}),status:"failed",error:error.message||String(error),failedAt:Date.now()}});
+          state.updateThreadMeta(childId,{delegation:{...(meta.delegation||{}),status:"failed",error:error.message||String(error),failedAt:now()}});
         },
         onStarted:async result=>{
           const child=threadStore.get(result.thread.id)||result.thread;result.thread=child;
@@ -2572,20 +2575,20 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(method==="thread/attachment/list"){
       if(!threadMetadata(params.threadId))throw new Error("Thread not found");
-      return paginateAgentAttachments(agentAttachments(state,params.threadId),params);
+      return paginateAgentAttachments(agentAttachments(state,params.threadId,{now,newId}),params);
     }
     if(method==="thread/attachment/add"){
       if(!threadMetadata(params.threadId))throw new Error("Thread not found");
       const attachmentType=String(params.attachmentType||"").trim(),identityKey=String(params.identityKey||"").trim();
       if(!attachmentType||!identityKey)throw Object.assign(new Error("attachmentType and identityKey are required"),{code:-32602});
-      const attachments=agentAttachments(state,params.threadId),existing=attachments.find(item=>item.attachmentType===attachmentType&&item.identityKey===identityKey);
+      const attachments=agentAttachments(state,params.threadId,{now,newId}),existing=attachments.find(item=>item.attachmentType===attachmentType&&item.identityKey===identityKey);
       if(existing)return {outcome:"existing",attachment:existing};
-      const attachment={id:randomUUID(),attachmentType,identityKey,payload:params.payload,createdAt:Math.floor(Date.now()/1000)};
+      const attachment={id:newId(),attachmentType,identityKey,payload:params.payload,createdAt:Math.floor(now()/1000)};
       attachments.push(attachment);state.updateThreadMeta(params.threadId,{attachments});emit("thread/attachment/updated",{threadId:params.threadId,attachmentType,identityKey,attachmentId:attachment.id,operation:"created"});return {outcome:"created",attachment};
     }
     if(method==="thread/attachment/remove"){
       if(!threadMetadata(params.threadId))throw new Error("Thread not found");
-      const attachments=agentAttachments(state,params.threadId),target=attachments.find(item=>item.attachmentType===params.attachmentType&&item.identityKey===params.identityKey);
+      const attachments=agentAttachments(state,params.threadId,{now,newId}),target=attachments.find(item=>item.attachmentType===params.attachmentType&&item.identityKey===params.identityKey);
       if(!target)return {};
       state.updateThreadMeta(params.threadId,{attachments:attachments.filter(item=>item.id!==target.id)});emit("thread/attachment/updated",{threadId:params.threadId,attachmentType:target.attachmentType,identityKey:target.identityKey,attachmentId:target.id,operation:"deleted"});return {};
     }
@@ -2597,7 +2600,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");
       if(!Array.isArray(params.input)||!params.input.length)throw Object.assign(new Error("Queued submission input is required"),{code:-32602});
       const dynamicToolNamespaces=thread.runtime==="native"?expandableNativeToolNamespaces(params.dynamicToolNamespaces):[];
-      const queue=agentQueue(state,params.threadId),queuedSubmission={id:randomUUID(),input:params.input,clientUserMessageId:String(params.clientUserMessageId||""),...(dynamicToolNamespaces.length?{dynamicToolNamespaces}:{})};
+      const queue=agentQueue(state,params.threadId),queuedSubmission={id:newId(),input:params.input,clientUserMessageId:String(params.clientUserMessageId||""),...(dynamicToolNamespaces.length?{dynamicToolNamespaces}:{})};
       queue.push(queuedSubmission);saveAgentQueue(state,params.threadId,queue);emit("thread/queue/changed",{threadId:params.threadId});return {queuedSubmission};
     }
     if(method==="thread/queue/update"){
@@ -2655,8 +2658,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const source=threadStore.get(params.threadId);if(!source)throw new Error("Thread not found");
       if(source.runtime==="native"){
         if(source.status?.type==="active")throw new Error("Stop the running Native turn before forking this thread.");
-        const providerSessionId=`native_${randomUUID()}`;
-        const providerMeta={...(source.providerMeta||{}),nativeFork:{sourceThreadId:source.id,sourceSessionId:source.providerSessionId||null,createdAt:Date.now()}};
+        const providerSessionId=`native_${newId()}`;
+        const providerMeta={...(source.providerMeta||{}),nativeFork:{sourceThreadId:source.id,sourceSessionId:source.providerSessionId||null,createdAt:now()}};
         const materialized=materializeAgentFork(threadStore,source,{runtime:"native",providerSessionId,providerMeta,excludeTurns:Boolean(params.excludeTurns)});
         emit("thread/started",{thread:materialized.thread});return {thread:materialized.thread};
       }
@@ -2667,7 +2670,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(source.runtime==="muse"){
         if(source.status?.type==="active")throw new Error("Stop the running Muse Code turn before forking this thread.");
         const {setup:_setup,historyHandoff:_handoff,...kept}=source.providerMeta||{};
-        const providerMeta={...kept,historyHandoff:{status:"pending",runtime:"muse",fork:true,forkedFromThreadId:source.id,previousSessionId:source.providerSessionId||null,sessionId:null,reason:"forked",at:Date.now()}};
+        const providerMeta={...kept,historyHandoff:{status:"pending",runtime:"muse",fork:true,forkedFromThreadId:source.id,previousSessionId:source.providerSessionId||null,sessionId:null,reason:"forked",at:now()}};
         const materialized=materializeAgentFork(threadStore,source,{runtime:"muse",providerSessionId:"",freshSession:true,providerMeta,excludeTurns:Boolean(params.excludeTurns)});
         emit("thread/started",{thread:materialized.thread});return {thread:materialized.thread};
       }
@@ -2776,17 +2779,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("turn/started",{threadId:thread.id,turn});
       // A follow-up the queue starts tells its message as Codex does, under the client id it was queued with, so the window shows it
       // above its answer as it shows one it sent itself.
-      const asked=params.clientUserMessageId?turn.items?.find(item=>item?.type==="userMessage"):null;if(asked)emit("item/completed",{threadId:thread.id,turnId:turn.id,item:{...asked,clientId:String(params.clientUserMessageId)},completedAtMs:Date.now()});
+      const asked=params.clientUserMessageId?turn.items?.find(item=>item?.type==="userMessage"):null;if(asked)emit("item/completed",{threadId:thread.id,turnId:turn.id,item:{...asked,clientId:String(params.clientUserMessageId)},completedAtMs:now()});
       // The repository context the message went with is a step of its turn (trebellContextItem), stored with it: its card shows it live,
       // after the next turn starts and after a reload. The window put the packet on the thread before it sent the message.
       const contextItem=trebellContextItem(params.additionalContext,state?.threadMeta?.(thread.id)?.trebellContext);
-      if(contextItem&&threadStore.addItem(thread.id,turn.id,contextItem))emit("item/completed",{threadId:thread.id,turnId:turn.id,item:contextItem,completedAtMs:Date.now()});
+      if(contextItem&&threadStore.addItem(thread.id,turn.id,contextItem))emit("item/completed",{threadId:thread.id,turnId:turn.id,item:contextItem,completedAtMs:now()});
       // A fresh session that took over a lost conversation is handed the thread's earlier messages (the turn's own goes as the request).
       const input=params.input||[],durable=await withDurableContext(thread.id,params.additionalContext||{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,{excludeTurnId:turn.id});
       const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{parts:messageParts});
       const selectedAgent=Object.prototype.hasOwnProperty.call(params,"agent")?(params.agent||null):(thread.agent||null);
       if(selectedAgent!==thread.agent)threadStore.update(thread.id,{agent:selectedAgent});
-      const promptOptions={messageId:randomUUID(),agent:selectedAgent,...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
+      const promptOptions={messageId:newId(),agent:selectedAgent,...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
       if(session instanceof NativeAgentSession&&Array.isArray(params.toolAllowlist)&&params.toolAllowlist.length)promptOptions.toolAllowlist=params.toolAllowlist.map(item=>String(item||"").trim()).filter(Boolean).slice(0,100);
       // The shared per-message ceilings, lowered by what an active goal has left (native-configuration.mjs).
       if(session instanceof NativeAgentSession)Object.assign(promptOptions,nativePromptBudgets(turnGoal));
@@ -2845,9 +2848,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const profile=agentPermissionProfilePatch(params).permissionProfile,museRefusal=session instanceof MuseAgentSession?session.modeRefusal(profile)||session.commandSteerRefusal(params.input):null;
         if(museRefusal)throw Object.assign(new Error(museRefusal),{code:MESSAGE_NOT_SENT,rpcData:{queued:session.modeRefusal(profile,{queued:true})||session.commandSteerRefusal(params.input,{queued:true})}});
         // The message goes under the id its item keeps, which a stopped Claude Code turn names it by when Claude Code never took it in.
-        const messageId=randomUUID(),text=textOfInput(params.input||[]),result=await session.steer(await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}),{messageId});
+        const messageId=newId(),text=textOfInput(params.input||[]),result=await session.steer(await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}),{messageId});
         const item={type:"userMessage",id:`steer-${messageId}`,clientId:null,content:[{type:"text",text:redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env})},...fileInputs(params.input)]};
-        threadStore.addItem(thread.id,activeTurn.id,item);emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:Date.now()});
+        threadStore.addItem(thread.id,activeTurn.id,item);emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:now()});
         return {turnId:activeTurn.id,itemId:item.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
       }
       if(thread.runtime!=="native")throw Object.assign(new Error(`${thread.runtime||runtime} does not expose in-flight steering through ACP`),{code:-32601});
@@ -2857,8 +2860,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome});session.__attachedFiles?.addPromptParts(prompt);
       const result=session.steer(prompt),text=textOfInput(params.input||[]);
       const safeText=redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env});
-      const item={type:"userMessage",id:`steer-${randomUUID()}`,clientId:null,content:[{type:"text",text:safeText},...fileInputs(params.input)]};threadStore.addItem(thread.id,activeTurn.id,item);
-      emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:Date.now()});
+      const item={type:"userMessage",id:`steer-${newId()}`,clientId:null,content:[{type:"text",text:safeText},...fileInputs(params.input)]};threadStore.addItem(thread.id,activeTurn.id,item);
+      emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:now()});
       journal?.record?.({runtime:"native",provider:agentProviderIdentity(thread),environmentId:thread.providerMeta?.environmentId??null,threadId:thread.id,turnId:activeTurn.id,category:"turn",name:"native.steering.requested",status:"pending",data:{messageChars:text.length}});
       return {turnId:activeTurn.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
     }
@@ -2873,7 +2876,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const deterministicContext=continuityContextValue(durableContinuity(thread.id));
         // A provider's refusal is said in plain words (plainProviderFailure), not its raw body.
         const result=await session.compact({maxOutputTokens:params.maxOutputTokens||NATIVE_COMPACTION.maxOutputTokens,recentMessages,deterministicContext}).catch(error=>{throw withMessage(error,plainProviderFailure(error?.message||String(error)))});
-        const compaction={id:`native-compact-${randomUUID()}`,summary:result.summary,throughTurnId:throughTurn.id,retainedTurnIds:retainedTurns.map(item=>item.id),createdAt:Date.now(),model:result.model||thread.model||null,provider:result.provider||thread.providerMeta?.modelProvider||null,sourceMessageCount:result.sourceMessageCount||0,retainedRecentMessageCount:result.retainedRecentMessageCount||0,continuityChars:result.continuityChars||0};
+        const compaction={id:`native-compact-${newId()}`,summary:result.summary,throughTurnId:throughTurn.id,retainedTurnIds:retainedTurns.map(item=>item.id),createdAt:now(),model:result.model||thread.model||null,provider:result.provider||thread.providerMeta?.modelProvider||null,sourceMessageCount:result.sourceMessageCount||0,retainedRecentMessageCount:result.retainedRecentMessageCount||0,continuityChars:result.continuityChars||0};
         const current=threadMetadata(thread.id)||thread;threadStore.update(thread.id,{providerMeta:{...(current.providerMeta||{}),nativeCompaction:compaction}});
         if(result.usage)state?.recordUsage?.({id:`native:${thread.id}:compaction:${compaction.id}`,runtime:"native",provider:compaction.provider,model:compaction.model,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:`compaction:${compaction.id}`,usage:result.usage,at:compaction.createdAt});
         journal?.record?.({runtime:"native",provider:compaction.provider,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,category:"context",name:"native.compaction.completed",status:"completed",data:{compactionId:compaction.id,throughTurnId:compaction.throughTurnId,retainedTurnIds:compaction.retainedTurnIds,sourceMessageCount:compaction.sourceMessageCount,retainedRecentMessageCount:compaction.retainedRecentMessageCount,continuityChars:compaction.continuityChars,summaryChars:compaction.summary.length}});
@@ -2891,14 +2894,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(thread.status?.type==="active"||session.busy)throw new Error(`Stop the running ${label} turn before compacting its context.`);
         const turn=threadStore.addTurn(thread.id,{inputText:"/compact",status:"inProgress"});session.__assistant="";session.__usage=null;
         emit("turn/started",{threadId:thread.id,turn});
-        const promptPromise=session.prompt([{type:"text",text:"/compact"}],{messageId:randomUUID()}).then(result=>{
+        const promptPromise=session.prompt([{type:"text",text:"/compact"}],{messageId:newId()}).then(result=>{
           // A compaction cut off at a limit is not one Trebell can say finished either.
           if(result?.stopReason==="cancelled"||earlyStopFailure(result?.stopReason)){
             emit("error",{threadId:thread.id,turnId:turn.id,message:result.stopReason==="cancelled"?`${label}'s context compaction was stopped before it finished.`:result.stopReason==="refusal"?`${label} declined to compact its context.`:`${label} stopped its context compaction at a limit before it finished.`});
             return result;
           }
           const item={type:"contextCompaction",id:`compaction-${turn.id}`,status:"completed"};
-          threadStore.addItem(thread.id,turn.id,item);emit("item/completed",{threadId:thread.id,turnId:turn.id,item,completedAtMs:Date.now()});
+          threadStore.addItem(thread.id,turn.id,item);emit("item/completed",{threadId:thread.id,turnId:turn.id,item,completedAtMs:now()});
           emit("thread/compacted",{threadId:thread.id,turnId:turn.id});
           return result;
         });
@@ -2928,7 +2931,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const index=(thread.turns||[]).findIndex(item=>item.id===params.beforeTurnId);if(index<0)throw new Error(`${label} revert target turn was not found.`);
         if(live){sessions.delete(thread.id);await releaseSession(live)}
         const {historyHandoff:_handedOver,...providerMeta}=threadMetadata(thread.id)?.providerMeta||thread.providerMeta||{};
-        if(index>0)providerMeta.historyHandoff={status:"pending",runtime:thread.runtime,revert:true,previousSessionId:thread.providerSessionId||null,sessionId:null,reason:"reverted",at:Date.now()};
+        if(index>0)providerMeta.historyHandoff={status:"pending",runtime:thread.runtime,revert:true,previousSessionId:thread.providerSessionId||null,sessionId:null,reason:"reverted",at:now()};
         const updated=threadStore.update(thread.id,{turns:thread.turns.slice(0,index),providerSessionId:"",status:{type:"idle"},providerMeta});
         emit("thread/reverted",{threadId:thread.id,thread:updated});return {thread:updated};
       }
@@ -2948,7 +2951,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const forked=await session.rewindConversation(providerMessageId);
         // A cursor is a turn of the conversation Claude Code holds now, so the fork keeps whatever it was handed over. The turns kept
         // are read again: the rows of the background tasks the rewind's end of Claude Code ended went to them meanwhile.
-        const providerMeta=revertedHistoryHandoff(claudeRewindProviderMeta(current,index,forked),thread.turns.slice(0,index),{sessionId:forked.sessionId,holdsHandoff:Boolean(providerMessageId)});
+        const providerMeta=revertedHistoryHandoff(claudeRewindProviderMeta(current,index,forked,now()),thread.turns.slice(0,index),{sessionId:forked.sessionId,holdsHandoff:Boolean(providerMessageId)});
         threadStore.update(thread.id,{providerSessionId:forked.sessionId,turns:(threadStore.get(thread.id)||thread).turns.slice(0,index),providerMeta});
         emit("thread/reverted",{threadId:thread.id});return {thread:threadStore.get(thread.id)};
       }

@@ -1,0 +1,1177 @@
+{
+  "sent": [
+    {
+      "id": 1,
+      "method": "thread/start",
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "openai",
+        "permissionProfile": "auto",
+        "cwd": "<root>\\repo",
+        "projectless": false,
+        "dynamicTools": []
+      }
+    },
+    {
+      "id": 2,
+      "method": "turn/start",
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "openai",
+        "permissionProfile": "auto",
+        "threadId": "<id:1>",
+        "input": [
+          {
+            "type": "text",
+            "text": "What does session.js export?"
+          }
+        ]
+      }
+    }
+  ],
+  "frames": [
+    {
+      "method": "thread/started",
+      "params": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "native",
+          "providerSessionId": "native_<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "gpt-5.6",
+          "agent": null,
+          "name": null,
+          "preview": null,
+          "providerMeta": {
+            "runtimeInstanceId": "native-default",
+            "environmentId": null,
+            "permissionProfile": "auto",
+            "modelProvider": "openai",
+            "dynamicToolNamespaces": [],
+            "projectless": false,
+            "developerInstructions": "",
+            "threadSource": "trebell-code",
+            "initialize": {
+              "protocolVersion": 1,
+              "agentInfo": {
+                "name": "Trebell Native",
+                "version": "1"
+              },
+              "agentCapabilities": {
+                "native": true
+              }
+            },
+            "setup": {
+              "sessionId": "native_<id:2>",
+              "models": {
+                "currentModelId": "gpt-5.6",
+                "availableModels": [
+                  "gpt-5.6"
+                ]
+              },
+              "modes": {
+                "currentModeId": "auto",
+                "availableModes": []
+              }
+            },
+            "nativeMcp": {
+              "namespaces": [],
+              "failures": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "native-default",
+          "turns": []
+        }
+      }
+    },
+    {
+      "id": 1,
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "native",
+          "providerSessionId": "native_<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "gpt-5.6",
+          "agent": null,
+          "name": null,
+          "preview": null,
+          "providerMeta": {
+            "runtimeInstanceId": "native-default",
+            "environmentId": null,
+            "permissionProfile": "auto",
+            "modelProvider": "openai",
+            "dynamicToolNamespaces": [],
+            "projectless": false,
+            "developerInstructions": "",
+            "threadSource": "trebell-code",
+            "initialize": {
+              "protocolVersion": 1,
+              "agentInfo": {
+                "name": "Trebell Native",
+                "version": "1"
+              },
+              "agentCapabilities": {
+                "native": true
+              }
+            },
+            "setup": {
+              "sessionId": "native_<id:2>",
+              "models": {
+                "currentModelId": "gpt-5.6",
+                "availableModels": [
+                  "gpt-5.6"
+                ]
+              },
+              "modes": {
+                "currentModeId": "auto",
+                "availableModes": []
+              }
+            },
+            "nativeMcp": {
+              "namespaces": [],
+              "failures": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "native-default",
+          "turns": []
+        }
+      }
+    },
+    {
+      "method": "thread/preview/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "preview": "What does session.js export?"
+      }
+    },
+    {
+      "method": "turn/started",
+      "params": {
+        "threadId": "<id:1>",
+        "turn": {
+          "id": "<id:3>",
+          "status": "inProgress",
+          "startedAt": "<clock+0s>",
+          "startedAtMs": "<clock+0ms>",
+          "model": "gpt-5.6",
+          "permissionProfile": "auto",
+          "completedAt": null,
+          "durationMs": null,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What does session.js export?"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "itemId": "assistant-<id:3>",
+        "delta": "I will read session.js first, since the question is what the file exports and the file is short enough to read whole.\n\nThen I will say what its class does and how its one method answers.",
+        "offset": 0
+      }
+    },
+    {
+      "method": "item/agentMessage/reset",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "itemId": "assistant-<id:3>",
+        "reason": "tool_call",
+        "chars": 186
+      }
+    },
+    {
+      "id": 2,
+      "result": {
+        "turn": {
+          "id": "<id:3>",
+          "status": "inProgress",
+          "startedAt": "<clock+0s>",
+          "startedAtMs": "<clock+0ms>",
+          "model": "gpt-5.6",
+          "permissionProfile": "auto",
+          "completedAt": null,
+          "durationMs": null,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What does session.js export?"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "item": {
+          "type": "dynamicToolCall",
+          "id": "golden-read",
+          "namespace": "trebell_workspace",
+          "tool": "read_file",
+          "arguments": {
+            "path": "session.js"
+          },
+          "status": "inProgress",
+          "contentItems": null,
+          "success": null,
+          "durationMs": null,
+          "locations": []
+        },
+        "startedAtMs": "<clock+0ms>"
+      }
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "item": {
+          "type": "dynamicToolCall",
+          "id": "golden-read",
+          "namespace": "trebell_workspace",
+          "tool": "read_file",
+          "arguments": {
+            "path": "session.js"
+          },
+          "status": "completed",
+          "contentItems": [
+            {
+              "type": "inputText",
+              "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+            }
+          ],
+          "success": true,
+          "durationMs": null,
+          "locations": [],
+          "rawOutput": {
+            "path": "<root>\\repo\\session.js",
+            "name": "session.js",
+            "content": "export class SessionManager { refresh(){ return true; } }\n",
+            "size": 58
+          }
+        },
+        "completedAtMs": "<clock+0ms>"
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "itemId": "assistant-<id:3>",
+        "delta": "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\n",
+        "offset": 0
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "itemId": "assistant-<id:3>",
+        "delta": "Its only method is refresh, ",
+        "offset": 172
+      }
+    },
+    {
+      "method": "item/agentMessage/delta",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "itemId": "assistant-<id:3>",
+        "delta": "which takes no arguments and always returns true, so a refresh never reports a failure.",
+        "offset": 200
+      }
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 320,
+            "inputTokens": 240,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 80,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 160,
+            "inputTokens": 120,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 40,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": null,
+          "cost": null
+        }
+      }
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "threadId": "<id:1>",
+        "turnId": "<id:3>",
+        "item": {
+          "type": "agentMessage",
+          "id": "assistant-<id:3>",
+          "text": "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\nIts only method is refresh, which takes no arguments and always returns true, so a refresh never reports a failure.",
+          "phase": null,
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null
+        },
+        "completedAtMs": "<clock+50ms>"
+      }
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "<id:1>",
+        "turn": {
+          "id": "<id:3>",
+          "status": "completed",
+          "startedAt": "<clock+0s>",
+          "startedAtMs": "<clock+0ms>",
+          "model": "gpt-5.6",
+          "permissionProfile": "auto",
+          "completedAt": "<clock+0s>",
+          "durationMs": 50,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What does session.js export?"
+                }
+              ]
+            },
+            {
+              "type": "dynamicToolCall",
+              "id": "golden-read",
+              "namespace": "trebell_workspace",
+              "tool": "read_file",
+              "arguments": {
+                "path": "session.js"
+              },
+              "status": "completed",
+              "contentItems": [
+                {
+                  "type": "inputText",
+                  "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                }
+              ],
+              "success": true,
+              "durationMs": null,
+              "locations": [],
+              "rawOutput": {
+                "path": "<root>\\repo\\session.js",
+                "name": "session.js",
+                "content": "export class SessionManager { refresh(){ return true; } }\n",
+                "size": 58
+              }
+            },
+            {
+              "type": "agentMessage",
+              "id": "assistant-<id:3>",
+              "text": "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\nIts only method is refresh, which takes no arguments and always returns true, so a refresh never reports a failure.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          ],
+          "modelTurns": 2,
+          "providerMessageId": "golden-reply-2"
+        }
+      }
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "<id:1>",
+        "status": {
+          "type": "idle"
+        }
+      }
+    }
+  ],
+  "reads": [
+    {
+      "method": "thread/read",
+      "params": {
+        "threadId": "<id:1>",
+        "includeTurns": false
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "native",
+          "providerSessionId": "native_<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "gpt-5.6",
+          "agent": null,
+          "name": null,
+          "preview": "What does session.js export?",
+          "providerMeta": {
+            "runtimeInstanceId": "native-default",
+            "environmentId": null,
+            "permissionProfile": "auto",
+            "modelProvider": "openai",
+            "dynamicToolNamespaces": [],
+            "projectless": false,
+            "developerInstructions": "",
+            "threadSource": "trebell-code",
+            "initialize": {
+              "protocolVersion": 1,
+              "agentInfo": {
+                "name": "Trebell Native",
+                "version": "1"
+              },
+              "agentCapabilities": {
+                "native": true
+              }
+            },
+            "setup": {
+              "sessionId": "native_<id:2>",
+              "models": {
+                "currentModelId": "gpt-5.6",
+                "availableModels": [
+                  "gpt-5.6"
+                ]
+              },
+              "modes": {
+                "currentModeId": "auto",
+                "availableModes": []
+              }
+            },
+            "nativeMcp": {
+              "namespaces": [],
+              "failures": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "native-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 320,
+              "inputTokens": 240,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 80,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 160,
+              "inputTokens": 120,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 40,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": null,
+            "cost": null
+          },
+          "turns": []
+        }
+      }
+    },
+    {
+      "method": "thread/read",
+      "params": {
+        "threadId": "<id:1>"
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "native",
+          "providerSessionId": "native_<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "gpt-5.6",
+          "agent": null,
+          "name": null,
+          "preview": "What does session.js export?",
+          "providerMeta": {
+            "runtimeInstanceId": "native-default",
+            "environmentId": null,
+            "permissionProfile": "auto",
+            "modelProvider": "openai",
+            "dynamicToolNamespaces": [],
+            "projectless": false,
+            "developerInstructions": "",
+            "threadSource": "trebell-code",
+            "initialize": {
+              "protocolVersion": 1,
+              "agentInfo": {
+                "name": "Trebell Native",
+                "version": "1"
+              },
+              "agentCapabilities": {
+                "native": true
+              }
+            },
+            "setup": {
+              "sessionId": "native_<id:2>",
+              "models": {
+                "currentModelId": "gpt-5.6",
+                "availableModels": [
+                  "gpt-5.6"
+                ]
+              },
+              "modes": {
+                "currentModeId": "auto",
+                "availableModes": []
+              }
+            },
+            "nativeMcp": {
+              "namespaces": [],
+              "failures": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "native-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 320,
+              "inputTokens": 240,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 80,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 160,
+              "inputTokens": 120,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 40,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": null,
+            "cost": null
+          },
+          "turns": [
+            {
+              "id": "<id:3>",
+              "status": "completed",
+              "startedAt": "<clock+0s>",
+              "startedAtMs": "<clock+0ms>",
+              "model": "gpt-5.6",
+              "permissionProfile": "auto",
+              "completedAt": "<clock+0s>",
+              "durationMs": 50,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-<id:3>",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "What does session.js export?"
+                    }
+                  ]
+                },
+                {
+                  "type": "dynamicToolCall",
+                  "id": "golden-read",
+                  "namespace": "trebell_workspace",
+                  "tool": "read_file",
+                  "arguments": {
+                    "path": "session.js"
+                  },
+                  "status": "completed",
+                  "contentItems": [
+                    {
+                      "type": "inputText",
+                      "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                    }
+                  ],
+                  "success": true,
+                  "durationMs": null,
+                  "locations": [],
+                  "rawOutput": {
+                    "path": "<root>\\repo\\session.js",
+                    "name": "session.js",
+                    "content": "export class SessionManager { refresh(){ return true; } }\n",
+                    "size": 58
+                  }
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-<id:3>",
+                  "text": "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\nIts only method is refresh, which takes no arguments and always returns true, so a refresh never reports a failure.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "modelTurns": 2,
+              "providerMessageId": "golden-reply-2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "<id:1>",
+        "limit": 20,
+        "sortDirection": "desc",
+        "itemsView": "full"
+      },
+      "result": {
+        "data": [
+          {
+            "id": "<id:3>",
+            "status": "completed",
+            "startedAt": "<clock+0s>",
+            "startedAtMs": "<clock+0ms>",
+            "model": "gpt-5.6",
+            "permissionProfile": "auto",
+            "completedAt": "<clock+0s>",
+            "durationMs": 50,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-<id:3>",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "What does session.js export?"
+                  }
+                ]
+              },
+              {
+                "type": "dynamicToolCall",
+                "id": "golden-read",
+                "namespace": "trebell_workspace",
+                "tool": "read_file",
+                "arguments": {
+                  "path": "session.js"
+                },
+                "status": "completed",
+                "contentItems": [
+                  {
+                    "type": "inputText",
+                    "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                  }
+                ],
+                "success": true,
+                "durationMs": null,
+                "locations": [],
+                "rawOutput": {
+                  "path": "<root>\\repo\\session.js",
+                  "name": "session.js",
+                  "content": "export class SessionManager { refresh(){ return true; } }\n",
+                  "size": 58
+                }
+              },
+              {
+                "type": "agentMessage",
+                "id": "assistant-<id:3>",
+                "text": "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\nIts only method is refresh, which takes no arguments and always returns true, so a refresh never reports a failure.",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null
+              }
+            ],
+            "modelTurns": 2,
+            "providerMessageId": "golden-reply-2",
+            "itemsView": "full"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-turn-v1:base64url(<id:3>)"
+      }
+    },
+    {
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "<id:1>",
+        "limit": 1,
+        "sortDirection": "desc",
+        "itemsView": "notLoaded"
+      },
+      "result": {
+        "data": [
+          {
+            "id": "<id:3>",
+            "status": "completed",
+            "startedAt": "<clock+0s>",
+            "startedAtMs": "<clock+0ms>",
+            "model": "gpt-5.6",
+            "permissionProfile": "auto",
+            "completedAt": "<clock+0s>",
+            "durationMs": 50,
+            "error": null,
+            "items": [],
+            "modelTurns": 2,
+            "providerMessageId": "golden-reply-2",
+            "itemsView": "notLoaded"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-turn-v1:base64url(<id:3>)"
+      }
+    },
+    {
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "<id:1>",
+        "limit": 150,
+        "sortDirection": "desc"
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-<id:3>",
+              "text": "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\nIts only method is refresh, which takes no arguments and always returns true, so a refresh never reports a failure.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          },
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "dynamicToolCall",
+              "id": "golden-read",
+              "namespace": "trebell_workspace",
+              "tool": "read_file",
+              "arguments": {
+                "path": "session.js"
+              },
+              "status": "completed",
+              "contentItems": [
+                {
+                  "type": "inputText",
+                  "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                }
+              ],
+              "success": true,
+              "durationMs": null,
+              "locations": [],
+              "rawOutput": {
+                "path": "<root>\\repo\\session.js",
+                "name": "session.js",
+                "content": "export class SessionManager { refresh(){ return true; } }\n",
+                "size": 58
+              }
+            }
+          },
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What does session.js export?"
+                }
+              ]
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"<id:3>\",\"assistant-<id:3>\"])"
+      }
+    },
+    {
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "<id:1>",
+        "sortDirection": "asc"
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "userMessage",
+              "id": "user-<id:3>",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What does session.js export?"
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "dynamicToolCall",
+              "id": "golden-read",
+              "namespace": "trebell_workspace",
+              "tool": "read_file",
+              "arguments": {
+                "path": "session.js"
+              },
+              "status": "completed",
+              "contentItems": [
+                {
+                  "type": "inputText",
+                  "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                }
+              ],
+              "success": true,
+              "durationMs": null,
+              "locations": [],
+              "rawOutput": {
+                "path": "<root>\\repo\\session.js",
+                "name": "session.js",
+                "content": "export class SessionManager { refresh(){ return true; } }\n",
+                "size": 58
+              }
+            }
+          },
+          {
+            "turnId": "<id:3>",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-<id:3>",
+              "text": "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\nIts only method is refresh, which takes no arguments and always returns true, so a refresh never reports a failure.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"<id:3>\",\"user-<id:3>\"])"
+      }
+    },
+    {
+      "method": "thread/resume",
+      "params": {
+        "threadId": "<id:1>",
+        "excludeTurns": true
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "native",
+          "providerSessionId": "native_<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "gpt-5.6",
+          "agent": null,
+          "name": null,
+          "preview": "What does session.js export?",
+          "providerMeta": {
+            "runtimeInstanceId": "native-default",
+            "environmentId": null,
+            "permissionProfile": "auto",
+            "modelProvider": "openai",
+            "dynamicToolNamespaces": [],
+            "projectless": false,
+            "developerInstructions": "",
+            "threadSource": "trebell-code",
+            "initialize": {
+              "protocolVersion": 1,
+              "agentInfo": {
+                "name": "Trebell Native",
+                "version": "1"
+              },
+              "agentCapabilities": {
+                "native": true
+              }
+            },
+            "setup": {
+              "sessionId": "native_<id:2>",
+              "models": {
+                "currentModelId": "gpt-5.6",
+                "availableModels": [
+                  "gpt-5.6"
+                ]
+              },
+              "modes": {
+                "currentModeId": "auto",
+                "availableModes": []
+              }
+            },
+            "nativeMcp": {
+              "namespaces": [],
+              "failures": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "native-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 320,
+              "inputTokens": 240,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 80,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 160,
+              "inputTokens": 120,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 40,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": null,
+            "cost": null
+          },
+          "turns": [],
+          "historyMode": "paginated"
+        },
+        "itemsBackwardsCursor": "agent-item-v1:base64url([\"<id:3>\",\"assistant-<id:3>\"])",
+        "turnsBackwardsCursor": "agent-turn-v1:base64url(<id:3>)"
+      }
+    },
+    {
+      "method": "thread/resume",
+      "params": {
+        "threadId": "<id:1>",
+        "excludeTurns": false
+      },
+      "result": {
+        "thread": {
+          "id": "<id:1>",
+          "runtime": "native",
+          "providerSessionId": "native_<id:2>",
+          "cwd": "<root>\\repo",
+          "model": "gpt-5.6",
+          "agent": null,
+          "name": null,
+          "preview": "What does session.js export?",
+          "providerMeta": {
+            "runtimeInstanceId": "native-default",
+            "environmentId": null,
+            "permissionProfile": "auto",
+            "modelProvider": "openai",
+            "dynamicToolNamespaces": [],
+            "projectless": false,
+            "developerInstructions": "",
+            "threadSource": "trebell-code",
+            "initialize": {
+              "protocolVersion": 1,
+              "agentInfo": {
+                "name": "Trebell Native",
+                "version": "1"
+              },
+              "agentCapabilities": {
+                "native": true
+              }
+            },
+            "setup": {
+              "sessionId": "native_<id:2>",
+              "models": {
+                "currentModelId": "gpt-5.6",
+                "availableModels": [
+                  "gpt-5.6"
+                ]
+              },
+              "modes": {
+                "currentModeId": "auto",
+                "availableModes": []
+              }
+            },
+            "nativeMcp": {
+              "namespaces": [],
+              "failures": []
+            }
+          },
+          "createdAt": "<clock+0s>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "native-default",
+          "tokenUsage": {
+            "total": {
+              "totalTokens": 320,
+              "inputTokens": 240,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 80,
+              "reasoningOutputTokens": 0
+            },
+            "last": {
+              "totalTokens": 160,
+              "inputTokens": 120,
+              "cachedInputTokens": 0,
+              "cacheWriteInputTokens": 0,
+              "outputTokens": 40,
+              "reasoningOutputTokens": 0
+            },
+            "modelContextWindow": null,
+            "cost": null
+          },
+          "turns": [
+            {
+              "id": "<id:3>",
+              "status": "completed",
+              "startedAt": "<clock+0s>",
+              "startedAtMs": "<clock+0ms>",
+              "model": "gpt-5.6",
+              "permissionProfile": "auto",
+              "completedAt": "<clock+0s>",
+              "durationMs": 50,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-<id:3>",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "What does session.js export?"
+                    }
+                  ]
+                },
+                {
+                  "type": "dynamicToolCall",
+                  "id": "golden-read",
+                  "namespace": "trebell_workspace",
+                  "tool": "read_file",
+                  "arguments": {
+                    "path": "session.js"
+                  },
+                  "status": "completed",
+                  "contentItems": [
+                    {
+                      "type": "inputText",
+                      "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                    }
+                  ],
+                  "success": true,
+                  "durationMs": null,
+                  "locations": [],
+                  "rawOutput": {
+                    "path": "<root>\\repo\\session.js",
+                    "name": "session.js",
+                    "content": "export class SessionManager { refresh(){ return true; } }\n",
+                    "size": 58
+                  }
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-<id:3>",
+                  "text": "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\nIts only method is refresh, which takes no arguments and always returns true, so a refresh never reports a failure.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "modelTurns": 2,
+              "providerMessageId": "golden-reply-2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/searchOccurrences",
+      "params": {
+        "threadId": "<id:1>",
+        "searchTerm": "SessionManager",
+        "limit": 50
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "<id:3>",
+            "itemId": "assistant-<id:3>",
+            "snippet": "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and not ...",
+            "snippetMatchRange": {
+              "start": 30,
+              "end": 44
+            },
+            "turnCursor": "agent-turn-v1:base64url(<id:3>)"
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  ],
+  "framesWhileReading": []
+}
