@@ -140,6 +140,12 @@ const MIME = {
   ".csv":"text/csv; charset=utf-8",
   ".tsv":"text/tab-separated-values; charset=utf-8",
   ".ico":"image/x-icon",
+  // A UI's build may hold WebAssembly and fonts. A browser compiles a module while it streams in only when it is served as
+  // application/wasm, and a font is named by its registered type rather than as unknown bytes.
+  ".wasm":"application/wasm",
+  ".woff2":"font/woff2",
+  ".woff":"font/woff",
+  ".ttf":"font/ttf",
 };
 
 // Vite names every file under assets/ by its content hash, so the browser keeps it for good. The rest (index.html, which names those
@@ -155,6 +161,36 @@ async function sendUiFile(req,res,{dist,file,info}){
   const body=await readFile(file);
   res.writeHead(200,headers);
   return res.end(body);
+}
+
+// Answers an address of a built UI from its folder (dist), given as a path within that folder: the file there, a folder's index.html,
+// and for any other address (a route the page draws itself, or an asset of an earlier build) the UI's own index.html. The path is
+// normalized first, so no '..' leaves the folder, and a file outside it is refused all the same. notBuilt answers when the folder has
+// no index.html. The classic UI and the new one at /next/ are both served so.
+async function sendUiDist(req,res,{dist,path,notBuilt}){
+  path=normalize(path==="/" ? "/index.html" : path).replace(/^([.][.][/\\])+/, "");
+  let file=resolve(dist,`.${path}`);
+  if(!file.startsWith(dist)) return json(res,403,{error:"forbidden"});
+  try{
+    let info=await stat(file);
+    if(info.isDirectory()){file=join(file,"index.html");info=await stat(file)}
+    return await sendUiFile(req,res,{dist,file,info});
+  }catch{
+    try{
+      const index=join(dist,"index.html");
+      return await sendUiFile(req,res,{dist,file:index,info:await stat(index)});
+    }catch{
+      return notBuilt();
+    }
+  }
+}
+
+// /next/ while the new UI is not built: a short plain page that says so to the person who opens it, where the classic UI's page would
+// draw its own screens at the new UI's address. The browser never keeps it, so the new UI shows once it is built.
+function sendNextUiNotBuilt(res){
+  const body=Buffer.from("Trebell Code's new UI is not built. The classic UI is at /.\n");
+  res.writeHead(404,{"content-type":"text/plain; charset=utf-8","content-length":String(body.length),"cache-control":"no-store","x-content-type-options":"nosniff"});
+  res.end(body);
 }
 
 function loopbackHttpUrl(input){
@@ -645,6 +681,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const fetchImpl=offlineE2E?offlineE2eFetch(fetchFn):fetchFn;
   const bootId=randomUUID();
   const dist=String(env.TREBELL_UI_DIST||"").trim()?resolve(String(env.TREBELL_UI_DIST).trim()):resolve(packageRoot,"ui","dist");
+  // The new UI (ui-next) is built for /next/ and served beside the classic one; TREBELL_UI_NEXT_DIST names another build of it, as
+  // TREBELL_UI_DIST does for the classic.
+  const nextDist=String(env.TREBELL_UI_NEXT_DIST||"").trim()?resolve(String(env.TREBELL_UI_NEXT_DIST).trim()):resolve(packageRoot,"ui-next","dist");
   // The server keeps one sqlite connection for its state (closed in close()) instead of opening one per read or write.
   const state=new TrebellStateStore(env,{keepConnection:true});
   // After the settings migration above: delete what retired model providers left under the Trebell home.
@@ -3761,22 +3800,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/health") return json(res,200,{ok:true});
     if(url.pathname.startsWith("/api/")) return json(res,404,{error:"API route not found"});
 
-    let path=url.pathname==="/" ? "/index.html" : url.pathname;
-    path=normalize(path).replace(/^([.][.][/\\])+/, "");
-    let file=resolve(dist,`.${path}`);
-    if(!file.startsWith(dist)) return json(res,403,{error:"forbidden"});
-    try{
-      let info=await stat(file);
-      if(info.isDirectory()){file=join(file,"index.html");info=await stat(file)}
-      return await sendUiFile(req,res,{dist,file,info});
-    }catch{
-      try{
-        const index=join(dist,"index.html");
-        return await sendUiFile(req,res,{dist,file:index,info:await stat(index)});
-      }catch{
-        return json(res,503,{error:"Trebell UI is not built. Run npm run ui:build first."});
-      }
+    // /next and every address under /next/ are the new UI's, from its own folder: its routes get its own index.html, never the
+    // classic's. Any other address is the classic UI's.
+    if(url.pathname==="/next"||url.pathname.startsWith("/next/")){
+      return sendUiDist(req,res,{dist:nextDist,path:url.pathname.slice("/next".length)||"/",notBuilt:()=>sendNextUiNotBuilt(res)});
     }
+    return sendUiDist(req,res,{dist,path:url.pathname,notBuilt:()=>json(res,503,{error:"Trebell UI is not built. Run npm run ui:build first."})});
   });
 
   async function codexThreadProfiles(threadId){
