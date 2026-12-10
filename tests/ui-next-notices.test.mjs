@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { bundledNotices } from "../scripts/bundled-notices.mjs";
@@ -15,33 +15,37 @@ import { listLicenses, licenseDetail, resetLicenseCache } from "../src/license-s
 // carries none of them in node_modules, where the Licenses page reads the installed packages' notices. The build therefore writes the
 // notices of every package it bundles into ui-next/dist (scripts/bundled-notices.mjs), and /api/licenses lists them beside the
 // installed ones, marked as part of the new UI. The build here is the new UI's own config, as npm run ui-next:build makes it, into a
-// folder of its own.
+// folder of its own, with source maps, which tell what its scripts hold.
 const repoRoot=fileURLToPath(new URL("..",import.meta.url));
 const NOTICES="third-party-notices.json",COMPONENT="Bundled in the new UI";
 const installed=name=>JSON.parse(readFileSync(join(repoRoot,"node_modules",name,"package.json"),"utf8"));
-
-// The packages whose code, styles or fonts the build's output holds, read from the bundle itself: the package folder under the last
-// node_modules of each module and each emitted file's source, and Vite's own helpers (its module preload and import helpers) as Vite.
-function bundledPackageNames(bundle,root){
-  const names=new Set();
-  const place=id=>{
-    const path=id.replace(/^\0/,"").replace(/\?.*$/,"").replace(/\\/g,"/");
-    const folder=/^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1];
-    if(folder)names.add(JSON.parse(readFileSync(join(folder,"package.json"),"utf8")).name);
-    else if(id.startsWith("\0vite/")||id==="\0commonjsHelpers.js")names.add("vite");
-  };
-  for(const output of Object.values(bundle)){
-    if(output.type==="chunk")for(const id of Object.keys(output.modules))place(id);
-    else for(const name of output.originalFileNames||[])place(resolve(root,name));
-  }
-  return [...names].sort();
+// The name of the package a file belongs to: the one in the folder under the last node_modules of its path.
+function packageOf(path){
+  const folder=/^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(path.replace(/\\/g,"/"))?.[1];
+  return folder?JSON.parse(readFileSync(join(folder,"package.json"),"utf8")).name:null;
 }
 
+// The packages whose code or files the build's output holds, read from the output rather than by the plugin's rules: the sources its
+// scripts' source maps name (a web worker's too), the files each emitted file was made from (the fonts), and Vite, whose module preload
+// helper the page's script carries. The output keeps no record of a stylesheet that a stylesheet @imports or of a file a url() names, so
+// beside these the notices may name only a package of a file the build read that is none of its modules; the plugin's own tests below
+// show it names such a package only when its files reach the output.
 async function buildNewUi(outDir){
-  let root="",names=[];
-  await build({configFile:join(repoRoot,"ui-next","vite.config.ts"),logLevel:"warn",build:{outDir,emptyOutDir:true},
-    plugins:[{name:"read-bundled-packages",enforce:"post",configResolved(config){root=config.root},generateBundle(_options,bundle){names=bundledPackageNames(bundle,root)}}]});
-  return names;
+  let root="";const emitted=new Set(),readBeside=new Set();
+  const add=(names,path)=>{const name=packageOf(path);if(name)names.add(name)};
+  await build({configFile:join(repoRoot,"ui-next","vite.config.ts"),logLevel:"warn",build:{outDir,emptyOutDir:true,sourcemap:true},
+    plugins:[{name:"read-build",enforce:"post",configResolved(config){root=config.root},generateBundle(_options,bundle){
+      for(const output of Object.values(bundle))if(output.type==="asset")for(const name of output.originalFileNames||[])add(emitted,resolve(root,name));
+      const modules=new Set([...this.getModuleIds()].map(id=>resolve(root,id.replace(/^\0/,"").replace(/\?.*$/s,""))));
+      for(const file of this.getWatchFiles()){const path=resolve(root,file.replace(/\?.*$/s,""));if(!modules.has(path))add(readBeside,path)}
+    }}]});
+  const holds=new Set(emitted),assets=join(outDir,"assets"),names=await readdir(assets);
+  for(const name of names.filter(name=>name.endsWith(".map"))){
+    const map=JSON.parse(await readFile(join(assets,name),"utf8"));
+    for(const source of map.sources)add(holds,resolve(assets,map.sourceRoot||"",source));
+  }
+  for(const name of names.filter(name=>name.endsWith(".js")))if((await readFile(join(assets,name),"utf8")).includes('supports("modulepreload")'))holds.add("vite");
+  return {holds:[...holds].sort(),readBeside};
 }
 
 async function freePort(){const server=createServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port}
@@ -56,15 +60,19 @@ function getJson(port,path){
 test("the new UI's build writes the notices of every package it bundles, and /api/licenses lists them beside the installed packages, marked as the new UI's",{timeout:180_000},async t=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-next-notices-")),outDir=join(home,"ui-next-dist");
   t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
-  const bundled=await buildNewUi(outDir);
+  const {holds,readBeside}=await buildNewUi(outDir);
 
-  await t.test("the notices name each bundled package once, with its installed version, license and license text, and nothing else",async()=>{
+  await t.test("the notices name every package the build's output holds, once, with its installed version, license and license text, and none whose files the build did not read",async()=>{
     // The scaffold's libraries: React (and the scheduler under it), the store, the icons and the three font packages, and Vite's helpers.
-    for(const name of ["react","react-dom","scheduler","zustand","@phosphor-icons/react","@fontsource-variable/inter","@fontsource-variable/jetbrains-mono","@fontsource/gabarito","vite"])assert.ok(bundled.includes(name),`the build bundles ${name}`);
+    for(const name of ["react","react-dom","scheduler","zustand","@phosphor-icons/react","@fontsource-variable/inter","@fontsource-variable/jetbrains-mono","@fontsource/gabarito","vite"])assert.ok(holds.includes(name),`the build's output holds ${name}`);
     const file=join(outDir,NOTICES);
     assert.ok(existsSync(file),`the build wrote no ${NOTICES}`);
     const {packages}=JSON.parse(await readFile(file,"utf8"));
-    assert.deepEqual(packages.map(entry=>entry.name),bundled,"one entry for each bundled package, in name order");
+    const names=packages.map(entry=>entry.name);
+    assert.deepEqual(names,[...names].sort(),"the entries are in name order");
+    assert.equal(new Set(packages.map(entry=>`${entry.name}@${entry.version}`)).size,packages.length,"one entry for each package");
+    assert.deepEqual(holds.filter(name=>!names.includes(name)),[],"every package the build's output holds is listed");
+    assert.deepEqual(names.filter(name=>!holds.includes(name)&&!readBeside.has(name)),[],"no package is listed whose files the build did not read");
     for(const entry of packages){
       const pkg=installed(entry.name);
       assert.equal(entry.version,pkg.version,entry.name);
@@ -126,8 +134,9 @@ test("a new UI build without notices, or with a damaged notices file, leaves the
   await assert.rejects(licenseDetail(fromDamaged[0].id,{nextDist:missing}),/not found/i);
 });
 
-// The Vite plugin itself: what it does with a bundled package that has no license text, and with a module it cannot place.
-test("the notices plugin fails the build for a bundled package with no license text and for a module it cannot place in a package",async t=>{
+// The Vite plugin itself: what it does with a bundled package that has no license text, with a module it cannot place, and with a file
+// that names no source.
+test("the notices plugin fails the build for a bundled package with no license text, for a module it cannot place in a package and for a file whose sources it cannot follow",async t=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-notices-plugin-"));
   t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
   const app=join(home,"app"),silent=join(app,"node_modules","silent-package"),licensed=join(app,"node_modules","@scope","licensed");
@@ -138,14 +147,73 @@ test("the notices plugin fails the build for a bundled package with no license t
   await writeFile(join(licensed,"index.js"),"export const licensed='licensed';\n");
   await writeFile(join(licensed,"LICENSE"),"ISC License\n\nCopyright (c) Licensed contributors\n");
   const entry=async source=>{await writeFile(join(app,"main.js"),source);return join(app,"main.js")};
-  const run=async(source,plugins=[])=>build({root:app,logLevel:"silent",configFile:false,plugins:[bundledNotices(),...plugins],
-    build:{outDir:join(home,"out"),emptyOutDir:true,lib:{entry:await entry(source),formats:["es"],fileName:"main"},rollupOptions:{external:[]}}});
+  const run=async(source,plugins=[],options={})=>build({root:app,logLevel:"silent",configFile:false,plugins:[bundledNotices(),...plugins],
+    build:{outDir:join(home,"out"),emptyOutDir:true,lib:{entry:await entry(source),formats:["es"],fileName:"main"},rollupOptions:{external:[]},...options}});
+  const useLicensed='import { licensed } from "@scope/licensed";\nconsole.log(licensed);\n';
 
-  await run('import { licensed } from "@scope/licensed";\nconsole.log(licensed);\n');
+  await run(useLicensed);
   const {packages}=JSON.parse(await readFile(join(home,"out",NOTICES),"utf8"));
   assert.deepEqual(packages,[{name:"@scope/licensed",version:"2.0.0",license:"ISC",homepage:"https://example.invalid/licensed",text:"LICENSE\n=======\nISC License\n\nCopyright (c) Licensed contributors"}]);
+  // A chunk's source map names no source of its own, but its sources are the chunk's modules: the build passes, with the same notices.
+  await run(useLicensed,[],{sourcemap:true});
+  assert.ok((await readdir(join(home,"out"))).some(name=>name.endsWith(".map")),"the build wrote a source map");
+  assert.deepEqual(JSON.parse(await readFile(join(home,"out",NOTICES),"utf8")).packages,packages);
 
   await assert.rejects(run('import { silent } from "silent-package";\nconsole.log(silent);\n'),/bundles packages that have no license text: silent-package@1\.0\.0\./);
   const virtualModule={name:"virtual-module",resolveId:id=>id==="virtual:made-up"?"\0made-up-module":null,load:id=>id==="\0made-up-module"?"export const made='made';":null};
   await assert.rejects(run('import { made } from "virtual:made-up";\nconsole.log(made);\n',[virtualModule]),/come from no package the notices can name: \\0made-up-module\./);
+  // A plugin that writes a file into the build without naming what it was made from: the notices cannot tell which packages it holds.
+  const unnamedFile={name:"unnamed-file",generateBundle(){this.emitFile({type:"asset",fileName:"extra.js",source:"export const extra='extra';\n"})}};
+  await assert.rejects(run(useLicensed,[unnamedFile]),/files that name no source the notices can follow: extra\.js\./);
+});
+
+// The routes by which a package reaches a build other than as a module of a chunk or the source of an emitted file: a stylesheet that a
+// stylesheet @imports and a file that a stylesheet's url() names, which Vite's CSS step writes into the stylesheet it emits, and a web
+// worker's code, which Vite bundles in a build of its own and writes into the app's build as a file that names no source, or inlines
+// into a chunk. A library the app imports but whose code the bundle leaves out is not listed.
+test("the notices plugin lists the packages a stylesheet's @import or url() or a web worker brings into the build, and none whose code the bundle leaves out",async t=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-notices-routes-"));
+  t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
+  const app=join(home,"app"),out=join(home,"out");
+  const put=async(path,text)=>{await mkdir(dirname(join(app,path)),{recursive:true});await writeFile(join(app,path),text)};
+  // Each library's code or styles carry a mark of its own, so the output shows where each one went.
+  const libraries={
+    "plain-lib":["index.js","export const plain='plain-lib-mark';\n"],
+    "css-only-reset":["reset.css","html{box-sizing:border-box}*,*::before,*::after{box-sizing:inherit}\n"],
+    "url-only-icons":["dot.svg",'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#0a7"/></svg>\n'],
+    "worker-only-lib":["index.js","export const work=value=>'worker-only-lib-mark '+value;\n"],
+    "inline-worker-lib":["index.js","export const hello='inline-worker-lib-mark';\n"],
+    "dropped-lib":["index.js","export const unused=()=>'dropped-lib-mark';\n"],
+    "worker-dropped-lib":["index.js","export const unusedInWorker=()=>'unused-in-worker-mark';\n"],
+  };
+  for(const [name,[file,source]] of Object.entries(libraries)){
+    // The dropped libraries say they have no side effects, so a bundle leaves out their modules once none of their code is used.
+    await put(`node_modules/${name}/package.json`,JSON.stringify({name,version:"1.0.0",license:"MIT",type:"module",main:file,...name.includes("dropped")?{sideEffects:false}:{}}));
+    await put(`node_modules/${name}/${file}`,source);
+    await put(`node_modules/${name}/LICENSE`,`MIT License\n\nCopyright (c) ${name} contributors\n`);
+  }
+  await put("style.css",'@import "css-only-reset/reset.css";\nbody{background:url("url-only-icons/dot.svg")}\n');
+  await put("worker.js",'import { work } from "worker-only-lib";\nimport { unusedInWorker } from "worker-dropped-lib";\nself.onmessage=event=>self.postMessage(work(event.data));\n');
+  await put("inline-worker.js",'import { hello } from "inline-worker-lib";\nself.postMessage(hello);\n');
+  await put("main.js",['import "./style.css";','import { plain } from "plain-lib";','import { unused } from "dropped-lib";','import InlineWorker from "./inline-worker.js?worker&inline";',
+    'const worker=new Worker(new URL("./worker.js",import.meta.url),{type:"module"});','worker.postMessage(plain);','new InlineWorker();',''].join("\n"));
+  await put("index.html",'<!doctype html><html><head><script type="module" src="/main.js"></script></head><body></body></html>\n');
+  await build({root:app,logLevel:"silent",configFile:false,plugins:[bundledNotices()],build:{outDir:out,emptyOutDir:true}});
+
+  // Each library took its route: the reset's rules and the inlined icon are in the build's stylesheet, the worker's library is in the
+  // worker's file, the inline worker's is in the app's chunk, and the dropped libraries' code is nowhere.
+  const assets=join(out,"assets"),files={};
+  for(const name of await readdir(assets))files[name]=await readFile(join(assets,name),"utf8");
+  const holding=mark=>Object.keys(files).filter(name=>files[name].includes(mark));
+  const [stylesheet]=holding("box-sizing:inherit");
+  assert.match(stylesheet??"",/^index-.*\.css$/,"the reset's rules are in the build's stylesheet");
+  assert.match(files[stylesheet],/url\("?data:image\/svg\+xml/,"the icon is inlined into the stylesheet");
+  assert.deepEqual(holding("worker-only-lib-mark").map(name=>/^worker-.*\.js$/.test(name)),[true],"the worker's library is in the worker's own file");
+  assert.deepEqual(holding("inline-worker-lib-mark").map(name=>/^index-.*\.js$/.test(name)),[true],"the inline worker's library is in the app's chunk");
+  assert.deepEqual(holding("plain-lib-mark").map(name=>/^index-.*\.js$/.test(name)),[true],"the plain library is in the app's chunk");
+  for(const mark of ["dropped-lib-mark","unused-in-worker-mark"])assert.deepEqual(holding(mark),[],`${mark} is nowhere in the build`);
+
+  const {packages}=JSON.parse(await readFile(join(out,NOTICES),"utf8"));
+  assert.deepEqual(packages.map(entry=>entry.name),["css-only-reset","inline-worker-lib","plain-lib","url-only-icons","vite","worker-only-lib"]);
+  for(const entry of packages.filter(entry=>entry.name!=="vite"))assert.deepEqual(entry,{name:entry.name,version:"1.0.0",license:"MIT",homepage:null,text:`LICENSE\n=======\nMIT License\n\nCopyright (c) ${entry.name} contributors`});
 });

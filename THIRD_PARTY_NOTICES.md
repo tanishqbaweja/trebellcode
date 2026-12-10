@@ -50,8 +50,10 @@ Local modifications: none.
 The new UI (`ui-next/`) bundles its libraries into its build, `ui-next/dist`, which the desktop app ships. Most of them are development
 dependencies, which the app does not carry in `node_modules`. When the new UI is built, `scripts/bundled-notices.mjs` writes the name,
 version, declared license and license text of every package the build bundles into `ui-next/dist/third-party-notices.json`, and the
-Open source licenses page lists them, marked as bundled in the new UI. A bundled package that has no license text stops the build until
-its source repository's license file is shipped in `third-party-licenses/<package name>/`, as below.
+Open source licenses page lists them, marked as bundled in the new UI. That takes in the code of its web workers, which are built apart,
+and the stylesheets and files its stylesheets import or name, which the build writes into its own stylesheets. A bundled package that
+has no license text stops the build until its source repository's license file is shipped in `third-party-licenses/<package name>/`, as
+below, and so does a file in the build whose sources the script cannot follow, until the script is taught to follow them.
 
 ## License files of packages whose npm release has none
 

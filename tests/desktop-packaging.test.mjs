@@ -117,12 +117,16 @@ test("what the desktop package takes in stays within its recorded size, and no p
   t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
   const { build }=await import("vite");
   const builds={"ui/dist":join(home,"ui-dist"),"ui-next/dist":join(home,"ui-next-dist")};
-  // Each build as its script makes it, and the packages it bundles, read from its bundle as the new UI's notices are.
+  // Each build as its script makes it, and the packages it bundles, read from its bundle and the files it read as the new UI's notices
+  // are.
   const bundled={};
   for(const [folder,config] of [["ui/dist",join(root,"ui","vite.config.mjs")],["ui-next/dist",join(root,"ui-next","vite.config.ts")]]){
     let buildRoot="";
     await build({configFile:config,logLevel:"warn",build:{outDir:builds[folder],emptyOutDir:true},plugins:[{name:"read-bundled-packages",enforce:"post",configResolved(resolved){buildRoot=resolved.root},
-      generateBundle(_options,bundle){bundled[folder]=new Set(bundledPackageFolders(bundle,{root:buildRoot}).folders.map(dir=>JSON.parse(readFileSync(join(dir,"package.json"),"utf8")).name))}}]});
+      generateBundle(_options,bundle){
+        const {folders}=bundledPackageFolders(bundle,{root:buildRoot,watchFiles:this.getWatchFiles(),moduleIds:[...this.getModuleIds()]});
+        bundled[folder]=new Set(folders.map(dir=>JSON.parse(readFileSync(join(dir,"package.json"),"utf8")).name));
+      }}]});
   }
 
   await t.test("its size",async()=>{
