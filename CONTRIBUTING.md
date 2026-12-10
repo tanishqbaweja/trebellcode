@@ -59,14 +59,18 @@ npm run gui:server
 
 Open http://127.0.0.1:3210 in your browser. This is the interface and the server the desktop app runs; the Electron shell adds the desktop window and its integrations.
 
-To work on the interface with hot reload, start the server in one terminal and Vite's development server in another, then open http://127.0.0.1:5173 (it sends `/api` requests to the server on port 3210):
+To work on the interface with hot reload, start the server for Vite's development server in one terminal and Vite's development server in another, then open http://127.0.0.1:5173 (it sends `/api` requests to the server on port 3210):
 
 ```powershell
-npm run gui:server
+npm run gui:server:dev
 npm run ui:dev
 ```
 
-So that Vite's page can use it, the server that `npm run gui:server` or `npm run gui` starts answers the pages of http://127.0.0.1:5173 and http://localhost:5173 as its own, whether or not Vite is running, as it cannot tell Vite's page from another one on that port. While it runs, any page served on port 5173 can use it, so give your other projects' development servers another port, or use the desktop app, whose server does not answer that port.
+Which pages each server answers as its own:
+
+- The server that `npm run gui:server` or `npm run gui` starts, and the desktop app's: only the pages it serves itself, such as http://127.0.0.1:3210 and http://localhost:3210.
+- The server that `npm run gui:server:dev` starts: those, and Vite's page at http://127.0.0.1:5173 and http://localhost:5173. It sets `TREBELL_UI_DEV_SERVER=1`, which tells the server that Vite's development server is in use; set it yourself if you start the server for Vite another way. The server cannot tell Vite's page from another one on that port, so while it runs any page served on port 5173 can use it: stop it when you stop Vite. Vite does not move to another port when something else has 5173 (the server would refuse its page there): it stops and says "Port 5173 is already in use".
+- Any of them refuses a request to its API that the browser says comes from a page on another site or port, a picture's, a script's or a link's included, unless that page is one of the above.
 
 Trebell Native needs a model provider API key, which you add in **Settings, Agents & models**. Each other harness signs in with its own CLI, or runs on its vendor's key when you choose that. The [README](README.md#model-provider) explains both.
 

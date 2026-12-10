@@ -5,23 +5,37 @@
 // answers as well. The browser names the page's site in Origin and the name the page asked for in Host, and no page can change
 // either. So a request addressed to a name other than this computer's is refused, and so is a socket or a request that can change
 // something when it comes from a page that is not Trebell Code's own. A browser names the page on every such socket and request, so
-// one without Origin comes from a program (Trebell's own processes, its tests and scripts), and is answered as before.
+// one without Origin comes from a program (Trebell's own processes, its tests and scripts), and is answered as before. So is an API
+// read, unless the browser says a page on another site or port made it (READS below).
 
-// The page of Trebell's own UI dev server (npm run ui:dev; ui/vite.config.mjs: 127.0.0.1, port 5173). It posts to this server through
-// the dev server's /api proxy, which rewrites Host but not Origin, and opens the agent and Codex sockets on this server directly. Only
-// a server started from the source is given them (mainGui), whether or not the dev server runs, as it cannot tell. 5173 is also where
-// most other web projects run their dev servers, whose pages can then use that server too (CONTRIBUTING.md says so), so the desktop
-// app's server, which has no dev server of its own, is not given them.
+// The pages of Trebell's own UI dev server (npm run ui:dev; ui/vite.config.mjs: 127.0.0.1, port 5173, and it stops rather than take
+// another port). Its page posts to this server through the dev server's /api proxy, which rewrites Host but not Origin, and opens the
+// agent and Codex sockets on this server directly. 5173 is also where most other web projects run their dev servers, whose pages
+// could then use this server too, so only a server started beside the dev server is given them (uiDevServerOrigins): never the one
+// run from the source on its own (npm run gui:server, npm run gui), nor the desktop app's, which has no dev server of its own. A list,
+// as each UI's dev server has a page of its own.
 export const UI_DEV_ORIGINS=Object.freeze(["http://127.0.0.1:5173","http://localhost:5173"]);
 
-// Reads are let through whatever page sends them. A browser sends no Origin with the read for a picture, a script or a link, whether
-// Trebell's own page or another site's asks for it, so Origin cannot tell them apart, and a page on another site cannot read the
-// answer: no answer allows another site, and every API answer is for Trebell's own pages alone. Such a read still runs, though, and
-// some run a program in the folder their address names: git for /api/git/info and the context's git reads, gh for the pull request
-// reads, and the folder's own Pyright or TypeScript for the context's diagnostics and language reads. So a page on another site that
-// knows the path of a folder someone else made, such as an unpacked download, can have that folder's own code run, without seeing
-// what it found.
+// The UI dev server's page origins for a server started from the source, which takes them as its own only while the dev server is in
+// use: the dev workflow says so with TREBELL_UI_DEV_SERVER=1 (npm run gui:server:dev sets it). Spaces around the 1 count for nothing,
+// as cmd's `set NAME=1 && ...` keeps the one before the &&.
+export function uiDevServerOrigins(env=process.env){
+  return String(env?.TREBELL_UI_DEV_SERVER??"").trim()==="1"?[...UI_DEV_ORIGINS]:[];
+}
+
+// A read changes nothing, yet some run a program in the folder their address names: git for /api/git/info and the context's git reads
+// (git status runs the command the folder's own core.fsmonitor names), gh for the pull request reads, and the folder's own Pyright or
+// TypeScript for the context's diagnostics and language reads; others start the Codex catalog, a harness's check or the release check.
+// A page on another site that knows the path of a folder someone else made, such as an unpacked download, could so have that folder's
+// own code run, without seeing what it found. A browser sends no Origin with the read for a picture, a script, a frame or a link,
+// whichever page asks for it, but it names where that page is in Sec-Fetch-Site, which no page can change: cross-site, same-site
+// (another port of the same name), same-origin, or none (an address typed or bookmarked, or one a program opened). So an API request
+// from a page on another site or port is refused whatever its method, unless its Origin is one of Trebell's own pages. A request
+// without Sec-Fetch-Site comes from a program or an older browser, and its read is answered: every API answer is for Trebell's own
+// pages alone (Cross-Origin-Resource-Policy, gui-server.mjs), so such a browser still keeps it from another site's page. An address
+// outside the API only shows the app, so a link to it from any site still opens it.
 const READS=new Set(["GET","HEAD","OPTIONS"]);
+const ANOTHER_PAGE=new Set(["cross-site","same-site"]);
 const OWN_NAMES=["127.0.0.1","localhost","[::1]"];
 
 // The host name in a Host header or a listen address, lower-cased, with an IPv6 address in brackets, or null when it holds none.
@@ -33,10 +47,16 @@ const loopbackName=name=>name==="localhost"||name==="[::1]"||/^127(?:\.\d{1,3}){
 // A header value as a refusal repeats it: printable ASCII only, and not too long to read.
 const shown=value=>String(value).replace(/[^\x20-\x7e]/g,"?").slice(0,200);
 const firstValue=value=>String(value??"").split(",")[0].trim();
+// Whether Sec-Fetch-Site says the request comes from a page on another site or port. A browser sends one value; a list, which only a
+// program could send, counts when any value in it does.
+const fromAnotherPage=value=>String(value??"").split(",").some(item=>ANOTHER_PAGE.has(item.trim().toLowerCase()));
+// Whether the request is for the API, its address read as the server's routes read it (gui-server.mjs). One that cannot be read counts.
+function apiAddress(url){try{return new URL(String(url??"/"),"http://127.0.0.1").pathname.startsWith("/api/")}catch{return true}}
+const notOwnPage=origin=>`Trebell Code accepts requests only from its own pages, not from ${origin===undefined?"a page on another site or port":origin==="null"?"a page with no origin":shown(origin)}.`;
 
 // host: the address the server listens on. port: its port, or a function that answers it once it listens. devOrigins: the UI dev
-// server's page origins, for a server started for development. publicServer: TREBELL_GUI_PUBLIC=1, the server reached through a
-// proxy under names it cannot know.
+// server's page origins, for a server started beside the dev server (uiDevServerOrigins). publicServer: TREBELL_GUI_PUBLIC=1, the
+// server reached through a proxy under names it cannot know.
 export function createLocalRequestGuard({host="127.0.0.1",port,devOrigins=[],publicServer=false}={}){
   const listening=hostName(host);
   // On a loopback address the server is this computer's alone, and every name a page of Trebell's own asks for is a loopback one. On
@@ -69,10 +89,13 @@ export function createLocalRequestGuard({host="127.0.0.1",port,devOrigins=[],pub
       const headers=req?.headers||{};
       // Every browser sends Host, so a request without one comes from a program.
       if(checkHost&&headers.host!==undefined&&!loopbackName(hostName(headers.host)))return `Trebell Code answers only requests addressed to 127.0.0.1 or localhost, not to ${shown(headers.host)}.`;
-      if(!upgrade&&READS.has(String(req?.method||"").toUpperCase()))return null;
       const origin=headers.origin;
+      // An API request the browser says a page on another site or port made, a read without Origin among them, is answered only
+      // when that page is Trebell's own: its page on another of this computer's names, or the UI dev server's where given.
+      if(fromAnotherPage(headers["sec-fetch-site"])&&apiAddress(req?.url)&&(origin===undefined||!ownPage(String(origin),req)))return notOwnPage(origin);
+      if(!upgrade&&READS.has(String(req?.method||"").toUpperCase()))return null;
       if(origin===undefined||ownPage(String(origin),req))return null;
-      return `Trebell Code accepts requests only from its own pages, not from ${origin==="null"?"a page with no origin":shown(origin)}.`;
+      return notOwnPage(origin);
     },
   };
 }

@@ -89,7 +89,7 @@ import { buildRuntimeEnvironment } from "./runtime-environment.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { generateTextWithHarness, HARNESS_TEXT_TIMEOUT_MS } from "./harness-text-generation.mjs";
 import { gitTextStyleNote } from "./git-text-style.mjs";
-import { createLocalRequestGuard, refuseRequest, refuseUpgrade, UI_DEV_ORIGINS } from "./local-request-guard.mjs";
+import { createLocalRequestGuard, refuseRequest, refuseUpgrade, uiDevServerOrigins } from "./local-request-guard.mjs";
 
 const TREBELL_VERSION = await readFile(join(packageRoot,"package.json"),"utf8")
   .then(text=>String(JSON.parse(text).version||"0.0.0"))
@@ -615,7 +615,8 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
 }
 // harnessRun: the process runner of the harness checks (AgentRuntimeManager's runFn), which a test gives to count what they start.
 // devOrigins: the origins of pages served from elsewhere that the server answers as its own: the UI dev server's page (UI_DEV_ORIGINS),
-// which only a server started from the source answers, or in a browser test the page of the run's own server, on another port.
+// which only a server started from the source beside the dev server answers (mainGui), or in a browser test the page of the run's own
+// server, on another port. env is never read for them, so the desktop app's server, made with its process's env, answers none.
 export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,devOrigins=[]}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
@@ -2043,9 +2044,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const refused=requestGuard.refusal(req);
     if(refused)return refuseRequest(res,refused);
     const url=new URL(req.url || "/",`http://127.0.0.1:${port}`);
-    // A page on another site can still have the browser load any address as a script or a picture, which sends no Origin, and see
-    // whether it loaded and what a script sets, and the workspace's raw address answers any file on the disk. Every API answer is
-    // for Trebell's own pages alone, which load it from their own origin, so the browser keeps it from another site's page.
+    // A browser that does not say where a page is (Sec-Fetch-Site, which the guard refuses another site's page by) still lets a page
+    // on another site have it load any address as a script or a picture, which sends no Origin, and see whether it loaded and what a
+    // script sets, and the workspace's raw address answers any file on the disk. Every API answer is for Trebell's own pages alone,
+    // which load it from their own origin, so the browser keeps it from another site's page.
     if(url.pathname.startsWith("/api/"))res.setHeader("cross-origin-resource-policy","same-origin");
 
     if(url.pathname==="/api/state" && req.method==="GET") return json(res,200,state.snapshot({includeCollections:false,threadMetaView:"catalog",threadMetaLimit:250}));
@@ -3866,10 +3868,13 @@ export async function mainGui(argv=process.argv.slice(2)){
   // A slow IPv4 connect where IPv6 does not route gets a second, not 250 ms (connect-attempt-timeout.mjs).
   extendConnectAttemptTimeout();
   const opts=parseArgs(argv);
-  // Started from the source (npm run gui:server, which npm run ui:dev's proxy reaches, or npm run gui), the server answers the UI dev
-  // server's page as well. The desktop app's server does not (desktop/main.mjs): it has no dev server of its own.
-  const gui=await createGuiServer({...opts,devOrigins:UI_DEV_ORIGINS});
-  console.log(`Trebell Code GUI running at ${gui.url}`);
+  // Started from the source beside the UI dev server (npm run gui:server:dev, which npm run ui:dev's proxy reaches), the server answers
+  // the dev server's page as well, as TREBELL_UI_DEV_SERVER=1 says the dev server is in use. Started on its own (npm run gui:server,
+  // npm run gui) it does not, as another project's page may be on that port, and neither does the desktop app's server
+  // (desktop/main.mjs), which has no dev server of its own.
+  const devOrigins=uiDevServerOrigins(process.env);
+  const gui=await createGuiServer({...opts,devOrigins});
+  console.log(`Trebell Code GUI running at ${gui.url}`+(devOrigins.length?`\nIt answers the UI dev server's page as its own (TREBELL_UI_DEV_SERVER=1): ${devOrigins.join(", ")}`:""));
   if(opts.open) openBrowser(gui.url);
   const shutdown=async()=>{await gui.close();process.exit(0);};
   process.once("SIGINT",shutdown);

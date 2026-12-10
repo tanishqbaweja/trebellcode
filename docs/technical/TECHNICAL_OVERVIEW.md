@@ -485,7 +485,7 @@ trebell
 Frontend development:
 
 ~~~bash
-npm run gui:server
+npm run gui:server:dev
 npm run ui:dev
 ~~~
 
