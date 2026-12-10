@@ -1060,6 +1060,10 @@ export class ProviderManager {
           },
           body,
           signal: headerGuard?.signal||providerRequestSignal(signal, this.requestTimeoutMs),
+          // A streamed request is bounded by its header guard and the stream reader's idle bound alone. timeout:false is what Bun's fetch
+          // reads to drop its own default timeout (the Harbor adapter runs the benchmark runner on Bun when a task image has it); Node's
+          // fetch and the stand-ins ignore it, as for the OpenAI lane's long requests.
+          ...(requestBody.stream ? { timeout: false } : {}),
         });
         // Anthropic's own API (not a relay that speaks its format): its replies keep their thinking blocks and report their thinking tokens.
         return await adaptAnthropicResponse(upstream, { stream: requestBody.stream, model: requestBody.model, anthropicApi: provider.id==="anthropic" });

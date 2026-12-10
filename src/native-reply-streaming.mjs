@@ -1,8 +1,12 @@
 // Which providers stream a Trebell Native reply into the app as it is written. OpenAI's turn already streams over its
 // WebSocket or SSE lane, so it only needs the observer. A chat provider streams only once a live check showed its streamed
-// text, usage and tool calls match its JSON replies; until then it keeps its JSON request. The benchmark runner bundles this file
-// (through src/native-provider-turn.mjs) but passes no stream observer, and nativeStreamOptions adds options only with one, so
-// nothing here changes what the runner sends (tests/native-one-config-parity.test.mjs compares drafts on and off byte for byte).
+// text, usage and tool calls match its JSON replies; until then it keeps its JSON request. Such a provider's requests stream whether
+// or not anything watches them: the app with drafts off and the benchmark runner, which bundles this file (through
+// src/native-provider-turn.mjs) but passes no stream observer, send the bytes the app sends with drafts on, and a long reply is read as
+// it arrives instead of in one answer under the provider's 300 s whole-request timeout. Until 2026-12-10 the options came only with
+// an observer, so the runner's Anthropic requests were JSON while the app's streamed (found by the Claude Code comparison's parity
+// test after land-218 was merged into it). For OpenAI, whose turn streams over its own lane anyway, nothing here changes what the
+// runner sends (tests/native-one-config-parity.test.mjs compares drafts on and off byte for byte, on both providers).
 // Live check of 2026-10-11 (scripts/live-native-reply-streaming.mjs): JustWorker stayed off because its stream reports the
 // billed input tokens only in message_delta while the adapter read them from message_start only, so a streamed turn would
 // under-count its usage; the adapter reads message_delta's counts too since 2026-11-03, and JustWorker streams once a check of its
@@ -18,10 +22,9 @@ for(const provider of NATIVE_CHAT_REPLY_STREAMING_BLOCKED)if(NATIVE_CHAT_REPLY_S
 
 // The ProviderManager.turn options that let a provider call pass its reply text on as it streams.
 export function nativeStreamOptions(provider,onStream){
-  if(typeof onStream!=="function")return {};
-  const id=String(provider||"").trim().toLowerCase();
+  const id=String(provider||"").trim().toLowerCase(),hook=typeof onStream==="function";
   if(NATIVE_CHAT_REPLY_STREAMING_BLOCKED.includes(id))return {};
-  if(id==="openai")return {onStream};
-  if(NATIVE_CHAT_REPLY_STREAMING.includes(id))return {streamChat:true,onStream};
+  if(id==="openai")return hook?{onStream}:{};
+  if(NATIVE_CHAT_REPLY_STREAMING.includes(id))return hook?{streamChat:true,onStream}:{streamChat:true};
   return {};
 }

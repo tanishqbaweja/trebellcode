@@ -17,6 +17,22 @@ import { TREBELL_NOTE_LEAD } from "../src/anthropic-chat-adapter.mjs";
 
 const fixture=JSON.parse(await readFile(LANE_PARITY_FIXTURE_URL,"utf8"));
 const wire=(record,lane)=>lane==="openai"?record.wsPayloads.map(payload=>JSON.parse(payload)):record.fetches.map(fetch=>JSON.parse(fetch.body));
+// Since 2026-12-10 the Anthropic lane's requests stream with or without a draft observer (src/native-reply-streaming.mjs), so the
+// runner sends what the app sends: where the record, written before, holds a JSON request, each request now asks for a stream (stream
+// true and the event-stream Accept header) and is otherwise the same, byte for byte. These put that on the record's side.
+const streamedBody=body=>({...body,stream:true});
+const streamedFetch=fetch=>fetch.method==="POST"?{...fetch,headers:{...fetch.headers,Accept:"text/event-stream, application/json"},body:JSON.stringify(streamedBody(JSON.parse(fetch.body)))}:fetch;
+// A whole record as a stream: its requests as above, and each reply's telemetry as a streamed reply's: the request a byte shorter
+// ("stream":true where false was), the reply read as a stream, and its framing longer than the JSON reply the record holds.
+function streamedRecord(recorded,record){
+  const events=recorded.events.map((event,index)=>{
+    const telemetry=event?.data?.providerTelemetry;if(!telemetry)return event;
+    const actual=record.events[index]?.data?.providerTelemetry;
+    assert.ok(actual&&actual.responseBytes>telemetry.responseBytes,"the streamed reply's framing adds bytes");
+    return {...event,data:{...event.data,providerTelemetry:{...telemetry,requestBytes:telemetry.requestBytes-1,streaming:true,responseBytes:actual.responseBytes}}};
+  });
+  return {...recorded,events,fetches:recorded.fetches.map(streamedFetch)};
+}
 const eventNames=record=>record.events.map(event=>event.name);
 
 test("the record holds every OpenAI and Meta scenario and the Anthropic ones the lane test reads",()=>{
@@ -76,10 +92,13 @@ for(const lane of ["openai","meta"]){
   }
 }
 
-test("provider-anthropic: a conversation with no instruction after it started sends the bytes it sent before the Anthropic lane's fixes",async()=>{
-  const record=await runLaneScenario("anthropic","plain_tool_then_answer");
-  assert.deepEqual(record.fetches,fixture["anthropic/plain_tool_then_answer"].fetches,"every request byte");
-  assert.deepEqual(record,fixture["anthropic/plain_tool_then_answer"]);
+test("provider-anthropic: a conversation with no instruction after it started sends the bytes it sent before the Anthropic lane's fixes, as a stream",async()=>{
+  const record=await runLaneScenario("anthropic","plain_tool_then_answer"),recorded=fixture["anthropic/plain_tool_then_answer"];
+  const expected=streamedRecord(recorded,record);
+  const posts=record.fetches.filter(fetch=>fetch.method==="POST");assert.ok(posts.length>0);
+  for(const fetch of posts)assert.equal(JSON.parse(fetch.body).stream,true,"every request asks for a stream");
+  assert.deepEqual(record.fetches,expected.fetches,"every request byte, as a stream");
+  assert.deepEqual(record,expected);
 });
 
 test("provider-anthropic: an instruction after the model's final text is user text at its place, led by the line that says it is from Trebell",async()=>{
@@ -126,8 +145,8 @@ const completedUsage=record=>record.events.filter(event=>event.name==="native.mo
 
 test("provider-anthropic: a tool loop sends each reply back exactly as Anthropic sent it, thinking and signatures included, where the thinking was dropped before",async()=>{
   const name="thinking_tool_loop",recorded=fixture["anthropic/"+name],record=await runLaneScenario("anthropic",name);
-  const before=wire(recorded,"anthropic"),after=wire(record,"anthropic"),replies=laneScenarioReplies("anthropic",name).map(reply=>reply.body);
-  assert.equal(after.length,3);assert.equal(record.error,null);
+  const before=wire(recorded,"anthropic").map(streamedBody),after=wire(record,"anthropic"),replies=laneScenarioReplies("anthropic",name).map(reply=>reply.body);
+  assert.equal(after.length,3);assert.equal(record.error,null);for(const body of after)assert.equal(body.stream,true);
   for(const body of before)assert.equal(thinkingBlocks(body).length,0,"no thinking went back before, as in 2.1.6");
   // Each later request holds every earlier reply whole: its content blocks as received, in order, the redacted block too.
   assert.deepEqual(after[1].messages.at(-2),{role:"assistant",content:replies[0].content});
@@ -152,7 +171,8 @@ test("provider-anthropic: a tool loop sends each reply back exactly as Anthropic
 
 test("provider-anthropic: the retry after a cut asks for the turn cap, 65,536, where 8,192 went before, and the cut reply's thinking is not sent back",async()=>{
   const name="relaxed_retry_after_cut",recorded=fixture["anthropic/"+name],record=await runLaneScenario("anthropic",name);
-  const before=wire(recorded,"anthropic"),after=wire(record,"anthropic"),replies=laneScenarioReplies("anthropic",name).map(reply=>reply.body);
+  const before=wire(recorded,"anthropic").map(streamedBody),after=wire(record,"anthropic"),replies=laneScenarioReplies("anthropic",name).map(reply=>reply.body);
+  for(const body of after)assert.equal(body.stream,true);
   assert.deepEqual(before.map(body=>body.max_tokens),[65536,8192,65536]);
   assert.deepEqual(after.map(body=>body.max_tokens),[65536,65536,65536]);
   assert.ok(eventNames(record).includes("native.model.action_output_cap_relaxed"));
@@ -166,11 +186,11 @@ test("provider-anthropic: the retry after a cut asks for the turn cap, 65,536, w
 test("provider-anthropic: a second message sends the first message's replies with their thinking, and a move to another provider and back drops it for good",async()=>{
   const kept=await runLaneScenario("anthropic","thinking_follow_up"),keptRequests=wire(kept,"anthropic"),replies=laneScenarioReplies("anthropic","thinking_follow_up").map(reply=>reply.body);
   assert.deepEqual(keptRequests[2].messages.filter(message=>message.role==="assistant").slice(-2).map(message=>message.content),[replies[0].content,replies[1].content]);
-  assert.deepEqual(keptRequests.map(withoutThinking),wire(fixture["anthropic/thinking_follow_up"],"anthropic"));
-  const name="provider_switch",recorded=fixture["anthropic/"+name],record=await runLaneScenario("anthropic",name),before=wire(recorded,"anthropic"),after=wire(record,"anthropic");
+  assert.deepEqual(keptRequests.map(withoutThinking),wire(fixture["anthropic/thinking_follow_up"],"anthropic").map(streamedBody));
+  const name="provider_switch",recorded=fixture["anthropic/"+name],record=await runLaneScenario("anthropic",name),before=wire(recorded,"anthropic").map(streamedBody),after=wire(record,"anthropic");
   assert.equal(thinkingBlocks(after[1]).length,2,"kept within the first message");
   assert.equal(thinkingBlocks(after[2]).length,0,"none after the thread came back from another provider");
-  assert.deepEqual(record.fetches[2],recorded.fetches[2],"the second message's request is as before, byte for byte");
+  assert.deepEqual(record.fetches[2],streamedFetch(recorded.fetches[2]),"the second message's request is as before, byte for byte, as a stream");
   assert.deepEqual(after.map(withoutThinking),before);
 });
 

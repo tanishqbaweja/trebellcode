@@ -23,7 +23,8 @@ test("only OpenAI and allowlisted chat providers stream a Native reply, and Vyce
   assert.deepEqual(nativeStreamOptions(" OpenAI ",onStream),{onStream});
   for(const provider of ["vyceai","agentrouter","gemini","unknown",null])assert.deepEqual(nativeStreamOptions(provider,onStream),{},String(provider));
   // Anthropic streams since its live check of 2026-11-03 (streamed text, tool calls and usage matched its JSON replies).
-  assert.deepEqual(nativeStreamOptions("anthropic",onStream),{streamChat:true,onStream});assert.deepEqual(nativeStreamOptions("anthropic",null),{});
+  // Its requests stream with no observer too (the app with drafts off, the benchmark runner), so they send what drafts on sends.
+  assert.deepEqual(nativeStreamOptions("anthropic",onStream),{streamChat:true,onStream});assert.deepEqual(nativeStreamOptions("anthropic",null),{streamChat:true});
   for(const provider of ["openai","justworker","hcnsec","vyceai","agentrouter"])assert.deepEqual(nativeStreamOptions(provider,null),{},provider+" without a hook");
   for(const provider of NATIVE_CHAT_REPLY_STREAMING)assert.deepEqual(nativeStreamOptions(provider,onStream),{streamChat:true,onStream},provider);
   for(const provider of ["justworker","hcnsec"])if(!NATIVE_CHAT_REPLY_STREAMING.includes(provider))assert.deepEqual(nativeStreamOptions(provider,onStream),{},provider+" is off until its live check passes");

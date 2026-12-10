@@ -222,7 +222,7 @@ test("xAI keeps its JSON request even when a turn asks to stream",async()=>{
   }finally{rmSync(root,{recursive:true,force:true})}
 });
 
-test("only Meta's streamed request, the long one, asks its fetch for no timeout of its own (timeout:false, which Bun's fetch reads)",async()=>{
+test("only the long streams, Meta's Responses and Anthropic's Messages, ask their fetch for no timeout of their own (timeout:false, which Bun's fetch reads)",async()=>{
   // On a task image with Bun the runner runs on Bun, whose fetch is then the long request's transport and keeps its own timeout unless
   // the init says timeout:false. Bun is not on this machine: what is checked here is the init every provider's requests are sent with.
   const root=home();
@@ -238,10 +238,14 @@ test("only Meta's streamed request, the long one, asks its fetch for no timeout 
       manager.close?.();
     }
     const long=sent.filter(item=>Object.hasOwn(item.init,"timeout"));
-    assert.equal(long.length,1,"one request asks for no timeout: "+long.map(item=>item.provider).join(", "));
-    assert.equal(long[0].provider,"meta");assert.equal(long[0].url,"https://api.meta.ai/v1/responses");assert.equal(long[0].init.timeout,false);
-    assert.equal(JSON.parse(long[0].init.body).stream,true);
+    // Meta's streamed Responses request and, since its requests stream with no observer too (2026-12-10), Anthropic's streamed Messages
+    // request through the runner's way in (nativeProviderTurn); a direct turn that asks for no stream sends JSON and keeps the bound.
+    assert.deepEqual(long.map(item=>item.provider).sort(),["anthropic","meta"],"two requests ask for no timeout: "+long.map(item=>item.provider).join(", "));
+    for(const item of long){assert.equal(item.init.timeout,false,item.provider);assert.equal(JSON.parse(item.init.body).stream,true,item.provider)}
+    assert.equal(long.find(item=>item.provider==="meta").url,"https://api.meta.ai/v1/responses");
+    assert.equal(long.find(item=>item.provider==="anthropic").url,"https://api.anthropic.com/v1/messages");
     assert.deepEqual(sent.filter(item=>item.provider==="meta").map(item=>JSON.parse(item.init.body).stream),[true,false],"Meta's plain JSON request has none");
+    assert.deepEqual(sent.filter(item=>item.provider==="anthropic").map(item=>JSON.parse(item.init.body).stream),[true,false],"Anthropic's JSON request has none");
     assert.ok(sent.some(item=>item.provider==="openai"&&JSON.parse(item.init.body).stream===true),"OpenAI's streamed request has none");
   }finally{rmSync(root,{recursive:true,force:true})}
 });
