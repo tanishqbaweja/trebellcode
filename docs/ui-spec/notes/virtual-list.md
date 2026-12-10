@@ -1,0 +1,170 @@
+# The conversation's virtual list (U1-4)
+
+The conversation will be a virtual list: a thread can hold thousands of rows of very different heights, the last row grows while the model streams, rows are added after it, and pages of history are added above it. Three libraries were measured on one long, streaming timeline: virtua 0.55.0, TanStack Virtual 3.14.28 and Legend List 3.9.0.
+
+**The pick is TanStack Virtual**: `@tanstack/react-virtual` 3.14.28 over `@tanstack/virtual-core` 3.19.13, both MIT. This note gives the numbers, the reasons, and what the list needs from the conversation's rows. The checks it serves are PERF-P1, PERF-P8 and PERF-P9 (16-performance.md).
+
+## How it was measured
+
+- **The pages.** During the spike the gallery had one page per library, `/next/gallery/timeline-<library>`, each loading its library in a chunk of its own. All three drew the same synthetic timeline (`ui-next/src/gallery/timeline/timeline-data.ts`): 5,000 rows made from each row's id, so every page and every load gets the same rows. About 10% are a person's message (one to three sentences in a bubble), 25% a short line, 30% a long reply (one to three paragraphs), 25% a tool line and 10% a code block (3 to 40 lines). A row's key is `r<id>`; older rows take ids below the first row's, newer rows ids above the last.
+- **The page.** A 48 px bar over the list, which fills the rest of the window and scrolls inside itself (`contain: strict`); each row's words sit in a reading lane of `--lane-w`, at the conversation's text size. Rows are spaced by their own padding, never by margins, and a row draws again only when its object changes (`memo`).
+- **The build and the browser.** A production build of `ui-next` (its own Vite config, the React Compiler on), served at `/next/` by the GUI server in mock mode; Playwright 1.63 with headless Chromium, a 1600 by 980 window and one worker, through the e2e runner (lowest CPU priority, empty homes), on a 14-core laptop.
+- **Each library at its best for a chat.**
+  - virtua: its `Virtualizer` inside the list's own scrolling element, as its `VList` does; `shift` set on the drawing that adds rows at the top; no size hint, so it estimates unmeasured rows from the rows it has measured. virtua does not follow the end itself, so the page did: a flag that only the person's gestures (wheel, touch, keys, the scrollbar) set or clear, and `scrollToIndex(last, { align: "end" })` after every change of the rows and every resize virtua reports.
+  - TanStack Virtual: `useVirtualizer` with `getItemKey`, an estimate by the row's kind (person 72, line 40, reply 190, tool 30, code 250 px), `overscan: 4`, `anchorTo: "end"` and `followOnAppend: true`; rows placed by `transform` and measured by `measureElement`. The component opts out of the React Compiler (`"use no memo"`, see below).
+  - Legend List, on the web (`@legendapp/list/react`): `keyExtractor`, `getItemType` (the row's kind), `estimatedItemSize: 120`, `initialScrollAtEnd`, `maintainScrollAtEnd` and `maintainVisibleContentPosition: { data: true }`; row recycling off, as conversation rows will hold state of their own.
+- **Sampling.** Once a frame, after the frame's layout and after the list's own resize callbacks (a ResizeObserver made after the list's, on an element changed every frame), so each sample is the frame as it is painted. Blank space is the part of the view no drawn row covers; blank space or overlap of a pixel or two comes from rounding row heights, sits inside the rows' padding, and is not counted, only more than 4 px. Long tasks come from a `longtask` PerformanceObserver, which each run first checks against an 80 ms task of its own. The main thread's busy share is Chromium's `TaskDuration` over the wall time, read through the DevTools Performance domain, with its script and layout parts. A prepend or a jump starts in a task of its own, as a socket message or a click does.
+- **The scenarios.** (a) The view rests in the middle (row 2,500 at the top); 200 older rows are added at the top; the row being read is followed for 60 frames. (b) The view is at the end and a new reply row is added; for 30 s, the last row grows by 100 characters every 16 ms, timed by the clock so every list gets the same 187,500 characters, and every 1.5 s a tool line and a new reply are added (40 rows in all). (c) From the end, a jump to row 100 and back to the end. (d) In the middle and at the end, the window goes from 1600 to 600 px wide, so every row wraps again, and back. (e) The size each library adds to the production build. And PERF-P8's sweep: from the end, 40 wheel steps of 800 px, 50 ms apart.
+- **Runs.** A first pass of three runs of each library, the libraries taking turns, then a second pass of three; the tables give the middle run, and where runs differed, the lowest and highest in brackets.
+
+## The numbers
+
+### First pass
+
+(a) 200 rows added at the top while the view rests in the middle, followed for 60 frames:
+
+| | virtua | TanStack Virtual | Legend List |
+|---|---|---|---|
+| Largest move of the row being read | 0 px | 0 px | 0 px |
+| Its move once settled | 0 px | 0 px | 0 px |
+| Frames it was not drawn | 0 | 0 | 0 |
+| Frames with over 4 px of the view blank | 0 | 0 | 0 |
+| Tasks over 50 ms | 0 | 0 | 0 |
+
+(b) Following the end for 30 s:
+
+| | virtua | TanStack Virtual | Legend List |
+|---|---|---|---|
+| Frames sampled | 1790 | 1789 | 1796 |
+| Frames per second | 59.7 | 59.6 | 59.9 |
+| Distance from the end, middle frame | 0 px | 0 px | 0 px |
+| Distance from the end, 95th percentile | 0.5 px | 0 px | 0 px |
+| Distance from the end, worst frame | 72.2 px (72.2 to 95.5) | 72 px | 0 px |
+| Frames more than 1 px from the end | 76 (73 to 76) | 13 (8 to 20) | 0 |
+| of which the newest row was not drawn yet | 9 (8 to 9) | 0 | 0 |
+| Distance from the end once settled | -0.4 px | 0 px | 0 px |
+| Tasks over 50 ms | 0 (0 to 3) | 0 (0 to 1) | 0 (0 to 3) |
+| Longest task | 0 ms (0 to 150) | 0 ms (0 to 53) | 0 ms (0 to 150) |
+| Main thread busy | 23.5% (20.3 to 29) | 24.1% (17.8 to 28.3) | 43.2% (41.4 to 54.7) |
+| of which script | 4.4% | 5.8% | 27.5% |
+| of which layout | 9.1% | 9.1% | 8% |
+| JavaScript heap after | 15.5 MB | 14.7 MB | 27.6 MB |
+
+(c) A jump from the end to row 100 and back, frames counted from the jump:
+
+| | virtua | TanStack Virtual | Legend List |
+|---|---|---|---|
+| Frames until row 100 is drawn at the top (within 1 px) | 1 | 1 | 1 |
+| Its distance from the top once settled | 0.2 px | 0 px | 0 px |
+| Frames with over 4 px blank, or rows overlapping by over 4 px | 0 | 0 | 0 |
+| Back: frames until the end is shown (within 1 px) | 1 | 1 | 1 |
+| Back: distance from the end once settled | 0.3 px | 0.4 px | 0.4 px |
+| Back: frames with over 4 px blank | 0 | 0 | 0 |
+| Tasks over 50 ms, both ways | 0 | 0 | 0 |
+
+(d) The window resized from 1600 to 600 px wide and back, 60 frames each way:
+
+| | virtua | TanStack Virtual | Legend List |
+|---|---|---|---|
+| In the middle: largest move of the row being read, narrower / wider again | 0 / 0 px | 0 / 0 px | 0 / 0 px |
+| In the middle: frames with over 4 px blank, narrower / wider again | 0 / 0 | 0 / 0 | 0 / 1 (96 px) |
+| At the end: worst distance from the end, narrower / wider again | -0.2 / -0.2 px | 0.4 / 0.4 px | 0.4 / 0.4 px |
+| At the end: frames with over 4 px blank, narrower / wider again | 0 / 0 | 0 / 0 | 0 / 1 (96 px) |
+| Tasks over 50 ms | 0 | 0 | 0 |
+
+### Second pass
+
+(b) again, three runs each; another heavy run shared the machine for part of this pass, which shows in its long tasks:
+
+| | virtua | TanStack Virtual | Legend List |
+|---|---|---|---|
+| Frames more than 1 px from the end | 73 (70 to 95) | 13 (11 to 18) | 0 |
+| of which the newest row was not drawn yet | 10 (9 to 11) | 0 | 0 |
+| Distance from the end, worst frame | 96.1 px (95.6 to 168.4) | 72 px | 0 px |
+| Tasks over 50 ms | 3 (0 to 7) | 0 (0 to 6) | 2 (0 to 2) |
+| Main thread busy | 26.4% (20 to 28.3) | 20.3% (16.9 to 26.2) | 44.9% (44.9 to 47.4) |
+| of which script | 5.1% | 4.6% | 27.5% |
+
+PERF-P8's sweep, from the end, 40 wheel steps of 800 px, 50 ms apart; every figure but the long tasks and the busy share was the same in all three runs:
+
+| | virtua | TanStack Virtual | Legend List |
+|---|---|---|---|
+| Frames sampled | 199 | 201 | 250 |
+| Frames with over 4 px of the view blank | 39 | 0 | 0 |
+| Largest blank space | 600 px | 0.4 px | 0.4 px |
+| Frames with rows overlapping by over 4 px | 0 | 0 | 0 |
+| How far the scroll position moved (the wheel asked for 32,000 px) | 16,444 px | 27,565 px | 30,778 px |
+| How much the list grew on the way, as rows were measured | 34,726 px | 4,845 px | 1,456 px |
+| Tasks over 50 ms | 0 | 0 (0 to 1, of 63 ms) | 1 (0 to 4, up to 205 ms) |
+| Main thread busy | 12.1% (10.7 to 12.6) | 9.9% (9.8 to 14.6) | 18.1% (11.6 to 30) |
+
+The scroll position moves less than the wheel asks where rows above the view are measured taller than their estimate: the list moves the view back by the difference, so the rows in view stay still.
+
+### Long tasks
+
+Every task over 50 ms came in a burst of several, some of 400 to 600 ms, at moments that had nothing to do with the stream's progress, and they fell on virtua and Legend List runs alike and once on TanStack's. The runs go at the lowest CPU priority, so the system pausing the browser fits them better than the lists' own work, which is steady from delta to delta. In the first pass the middle run of each library had none; the busy share is the steadier measure of what each list costs.
+
+### The list's height, estimated and measured
+
+Walking through every row, 8 at a time, until each had been drawn once, the 5,000 rows measured 685,132 px in all. At opening, with only the rows near the end measured, the lists put them at 202,333 px (virtua, 30% of the measured height), 533,785 px (TanStack Virtual, 78%) and 599,587 px (Legend List, 88%). The measured means by kind: tool line 25 px (every one), short line 40 px (every one), a person's message 77 px (48 to 120), reply 231 px (40 to 520), code block 432 px (84 to 797). The spike's estimates for replies and code blocks were low, and a reply's or a code block's height follows its length far more than its kind.
+
+### Other settings tried, one run each unless said
+
+- **virtua following the end with a direct write of the scroll position** from its resize callback, in place of `scrollToIndex`, which waits before it scrolls: while the last row was drawn it was never more than 0.5 px from the end; the 19 frames off the end were all frames where a row just added was not drawn yet, about one for each addition; busy 24.2%.
+- **virtua with a 560 px draw buffer** (about TanStack's four rows): in the sweep, 30 frames with over 4 px blank, the largest 240 px (two runs). **With a 140 px size hint**, close to the measured mean: 42 frames, the largest 599 px (two runs). So virtua's blank frames come from drawing a frame late while the person scrolls fast, not from its buffer or its estimates.
+- **TanStack Virtual without `"use no memo"`**, compiled by the React Compiler like the rest of the new UI: while streaming, the last row was missing from the view in 1,440 of 1,790 frames, up to 6,466 px below it. The compiler keeps the rows it drew while the virtualizer, one object that changes inside itself, asks for new ones.
+- **TanStack Virtual with `overscan: 1`**: in the sweep, 3 frames with over 4 px blank (the largest 14 px) and 5 frames with rows overlapping by up to 140 px, rows drawn at their estimated place before they were measured (two runs). Four rows of overscan had none.
+- **Legend List with row recycling on**: busy 44.6% while streaming, as without it.
+
+### (e) Size
+
+Each library alone, bundled from exactly what the page uses (`Virtualizer`, `useVirtualizer`, `LegendList`) with React outside it, minified by esbuild as Vite's build minifies, then compressed; and each page's chunk in the production build as B11-next measures it (`scripts/perf/lib/bundle.mjs`), which holds the library and the page's list component. KB are 1,024 bytes; gzip at level 9.
+
+| | virtua | TanStack Virtual | Legend List |
+|---|---|---|---|
+| The library alone, minified | 7.6 KB | 35.8 KB | 166.8 KB |
+| gzip | 4.0 KB | 10.7 KB | 54.0 KB |
+| brotli | 3.7 KB | 9.7 KB | 47.3 KB |
+| The page's chunk in the production build, raw / gzip | 9.1 / 4.7 KB | 37.2 / 11.2 KB | 169.2 / 54.2 KB |
+| What it brings | `virtua` | `@tanstack/react-virtual`, `@tanstack/virtual-core` | `@legendapp/list`, `use-sync-external-store` |
+
+With all three pages, the new UI's later-loaded code was 227.5 KB raw and 74.8 KB gzip, inside PERF-BUDGET-02's 750 and 240 KB. virtua's published build also carries `/* @__PURE__ */` comments where Rollup cannot read them, and every build warned about them.
+
+### Licences, from the installed packages
+
+- TanStack Virtual: `@tanstack/react-virtual` 3.14.28 and `@tanstack/virtual-core` 3.19.13 each declare `"license": "MIT"` and ship the MIT License text, "Copyright (c) 2021-present Tanner Linsley". The core has no dependency of its own; the React package depends only on the core, with React and React DOM as peers.
+- virtua 0.55.0: MIT, "Copyright (c) 2022 inokawa", no dependencies.
+- Legend List 3.9.0: MIT, "Copyright (c) 2022 Moo.do LLC", with `use-sync-external-store` (MIT) as its one dependency.
+
+## Why TanStack Virtual
+
+- **The two behaviours a conversation lives on are the library's own, and they held.** Rows added at the top left the row being read where it was, 0 px in every run, found by the key of the row at the top of the view, with no flag to set on the change that adds them. At the end, the view stayed at the end as the last row grew and followed the rows added after it: in 30 s of a stream far faster than a model's, the end was in view in all but about 13 of some 1,800 frames, each of those off by one to three lines for a single frame, and every added row was drawn in its first frame. With virtua the page must write both itself: `shift` on exactly the drawing that adds rows at the top, and its own following of the end, which in the form virtua's examples use was off the end, mostly by a line, in about 4% of frames, and in its best form still left each added row undrawn for a frame.
+- **It scrolls through history without blank frames.** In PERF-P8's sweep it showed no blank space; virtua showed blank space in one frame in five, up to 600 px, under every setting tried.
+- **It costs the main thread no more than the smallest library.** While streaming, it and virtua each kept the main thread about a fifth to a quarter busy, inside PERF-P9's 35%; Legend List took 41% to 55%, with script alone taking more than a quarter of the time.
+- **It takes an estimate for each row and keeps measured heights by key.** Its first height for the timeline was within a quarter of the measured one, virtua's under a third of it. A row added or removed anywhere keeps every other row's measured height with its row; virtua keeps them by position.
+- **Its size is moderate**: 10.7 KB gzip, against 4.0 KB for virtua and 54.0 KB for Legend List. The conversation is drawn on the first load, so this counts against PERF-BUDGET-01's 160 KB gzip, of which the scaffold uses 78.3 KB.
+- **Its costs.** The component that calls `useVirtualizer` must opt out of the React Compiler: compiled, it stopped drawing new rows while streaming. And the component places the rows itself, each in an absolutely placed wrapper that carries the virtualizer's `measureElement` ref and `data-index`.
+
+Legend List is out on its cost: it is the only one that never left the end, but it took 41% to 55% of the main thread while streaming, over PERF-P9's 35%, turning on its row recycling did not change that, and it is the largest by far. Its web support is real: its `@legendapp/list/react` entry draws with React DOM, and every scenario ran on it, though its README still lists a React DOM implementation on its roadmap.
+
+## What the list needs from the rows
+
+- **A stable key for every row**, through `getItemKey`: the timeline item's own id, the same from the row's first frame to its last. The virtualizer keeps measured heights by key, finds the row to hold in place by key when rows arrive at the top, and tells an addition at the end from one at the top by the keys at the two ends. A row whose key changes is a new row: its height is estimated again and the view may move. A placeholder that becomes a finished item must carry the item's id from the start, or be removed and the item added as a new row.
+- **A height estimate for every row, from what the row is**, through `estimateSize`: by kind at the least (PERF-P8's rule), and for replies and code blocks by length as well (lines of text at the lane's width, lines of code), since their heights spread over a factor of ten. It stands until the row is drawn and measured once; the closer it is, the less the scrollbar and a far jump move when the real height arrives.
+- **Rows spaced by their own padding, never margins**: the virtualizer measures the row's own box, and a margin falls outside it. The virtualizer rounds each height to whole pixels, so positions drift by a pixel or two over a screenful; a few pixels of padding hide it, and a `measureElement` of our own can drop the rounding if it ever shows.
+- **Heights that settle from what is drawn**: anything that arrives later (an image, a font) changes the row's own box, which the virtualizer sees and measures again; a row reserves the space it knows is coming, such as an image's size.
+- **Functions that keep their identity**: `getItemKey` and `estimateSize` read the current rows through a ref, so a streamed delta, which changes no key and no count, does not make the virtualizer work out every row's place again.
+- **Rows that draw only when their own item changes**: each row is a `memo` component given its own item, so a delta draws only the row it grows (PERF-P1); the list component itself is left uncompiled (`"use no memo"`).
+- **A few rows of overscan** (four here): with one, rows came into a fast scroll at their estimated place and overlapped their neighbours until measured.
+- **The list opens at its end** (`scrollToEnd()` when it mounts) and follows it while it is there, within `scrollEndThreshold` (1 px by default); scrolling away is what stops the following.
+
+## What stays in the repository
+
+- The gallery page `/next/gallery/timeline`: the synthetic timeline (`ui-next/src/gallery/timeline/`) drawn by TanStack Virtual, with its controls for tests (`window.__tbTimeline`).
+- Its e2e, `ui-next/e2e/virtual-timeline.spec.js`: only the rows near the view are drawn, each under its own key; rows added at the top leave the row being read in place; the view follows the end as the last row grows and rows are added, and a wheel gesture away stops it; a far jump and the way back land; a resize leaves the row being read in place.
+- virtua and Legend List are imported nowhere. Their packages, `virtua` and `@legendapp/list`, are still development dependencies until they are removed from `package.json`; `use-sync-external-store`, which came with Legend List, stays, as `@base-ui/react` needs it.
+
+## For later items
+
+- **The build's notices cannot follow a stylesheet in a chunk that is not an entry's alone.** While the lazy list chunks imported the page's stylesheet module, the gallery's chunk had to export it to them, stopped being the gallery's entry alone, and Vite named its stylesheet after no module; `scripts/bundled-notices.mjs` then failed the build. The page works round it (its list imports nothing from the gallery's chunk); the conversation's own code splitting will meet it again.
+- **PERF-P8's new UI part, as far as this page goes:** in the sweep, TanStack Virtual's middle run had no task over 50 ms and no blank frame; one run of three had one task of 63 ms.
