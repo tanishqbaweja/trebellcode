@@ -58,6 +58,10 @@ const STRINGS = {
   "gallery.entry.crash": "A part that fails while drawing",
   "gallery.sampleError": "A sample error the gallery shows",
   "gallery.crashError": "The gallery's crash entry failed while drawing",
+  "gallery.entry.timelineVirtua": "A long timeline drawn by virtua",
+  "gallery.entry.timelineTanstack": "A long timeline drawn by TanStack Virtual",
+  "gallery.entry.timelineLegend": "A long timeline drawn by Legend List",
+  "timeline.rows": { one: "{count} row", other: "{count} rows" },
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;
