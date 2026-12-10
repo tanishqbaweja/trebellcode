@@ -4,10 +4,10 @@ import { fileURLToPath, URL } from "node:url";
 
 // The GUI server the dev server's page talks to (npm run gui:server).
 const GUI_SERVER="http://127.0.0.1:3210";
-// The server's sockets. A page opens them on its own origin (the classic UI its terminal's, ui/src/api.js wsUrl), so the dev server
-// carries them to the server as well: Host rewritten as for every /api request, and Origin kept, as the server's request guard tells
-// the dev server's page from another site's by it. Vite proxies a request through the first entry whose key starts its address, so
-// the sockets' entries come before /api.
+// The server's sockets. A page opens a socket on its own origin (the classic UI's terminal does, ui/src/api.js wsUrl), so the dev
+// server carries them to the server as well: Host rewritten as for every /api request, and Origin kept, as the server's request guard
+// tells the dev server's page from another site's by it. Only these addresses are carried as sockets, and a plain request to one of
+// them goes to the server as any /api request does.
 const socketProxy=()=>({ target: GUI_SERVER, changeOrigin: true, ws: true });
 
 // The Markdown renderer for replies (react-markdown, remark-gfm and the unified packages under them) gets its own chunk, as React does.

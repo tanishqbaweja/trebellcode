@@ -10,8 +10,8 @@ import { WebSocket, WebSocketServer } from "ws";
 import config from "../ui/vite.config.mjs";
 
 // The UI dev server (npm run ui:dev, ui/vite.config.mjs) proxies the page's /api requests to the GUI server (npm run gui:server). Its
-// page opens the terminal's socket on its own origin, as every page does (ui/src/api.js wsUrl), so the proxy carries the server's
-// sockets as well, or the terminal never connects in development. The new UI's dev page opens every socket that way.
+// page opens the terminal's socket on its own origin (ui/src/api.js wsUrl), so the proxy carries the server's sockets as well, or the
+// terminal never connects in development; the agent's and Codex's sockets are carried too, for a page that opens them so.
 const SERVER="http://127.0.0.1:3210";
 const SOCKETS=["/api/agent/ws","/api/codex/ws","/api/terminal/ws"];
 const DEV_PAGE="http://127.0.0.1:5173";
