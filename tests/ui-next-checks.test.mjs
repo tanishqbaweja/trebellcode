@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 // (ui-next/tsconfig.test.json), whose project adds Node's types for node:test, which the app, a page in a browser, must not see.
 const repoRoot=fileURLToPath(new URL("..",import.meta.url));
 const UNIT_TESTS="ui-next/src/**/*.test.ts";
+const ROUTES_TEST="ui-next/src/router/routes.test.ts";
 const PROJECTS=["ui-next","ui-next/tsconfig.test.json"];
 const TSC=join(repoRoot,"node_modules","typescript","bin","tsc");
 const pkg=JSON.parse(readFileSync(join(repoRoot,"package.json"),"utf8"));
@@ -39,9 +40,10 @@ test("npm test and npm run test:fast run the new UI's unit tests through tsx wit
   const ciRuns=readFileSync(join(repoRoot,".github","workflows","ci.yml"),"utf8").split(/\r?\n/).map(line=>line.trim()).filter(line=>line.startsWith("node --import tsx --test "));
   assert.equal(ciRuns.length,1,"CI's unit job starts the test runner once");
   assert.ok(ciRuns[0].split(/\s+/).includes(`"${UNIT_TESTS}"`),`CI's unit job runs ${UNIT_TESTS}`);
-  assert.ok(globSync(UNIT_TESTS,{cwd:repoRoot}).map(file=>file.replace(/\\/g,"/")).includes("ui-next/src/router/routes.test.ts"),"the pattern finds the new UI's unit tests");
-  // The runner started as the script starts it finds them and they pass.
-  const result=await run(["--import","tsx","--test","--test-reporter=tap",UNIT_TESTS]);
+  assert.ok(globSync(UNIT_TESTS,{cwd:repoRoot}).map(file=>file.replace(/\\/g,"/")).includes(ROUTES_TEST),"the pattern finds the new UI's unit tests");
+  // The runner started as the script starts it runs a TypeScript test through tsx and it passes. It is handed one test file, not the
+  // pattern: npm test's own run takes every file the pattern finds, so handing it the pattern here would run each of them twice.
+  const result=await run(["--import","tsx","--test","--test-reporter=tap",ROUTES_TEST]);
   assert.equal(result.code,0,result.output);
   assert.ok(Number(/^# pass (\d+)$/m.exec(result.output)?.[1])>=1,"at least one of the new UI's unit tests ran:\n"+result.output);
   assert.match(result.output,/^# fail 0$/m);
