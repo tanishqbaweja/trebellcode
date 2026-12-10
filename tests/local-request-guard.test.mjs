@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as localRequestGuard from "../src/local-request-guard.mjs";
 
-const { createLocalRequestGuard, UI_DEV_ORIGINS, uiDevServerOrigins } = localRequestGuard;
+const { createLocalRequestGuard, UI_DEV_ORIGINS, UI_NEXT_DEV_ORIGINS, uiDevServerOrigins } = localRequestGuard;
 const PORT=3210;
 const request=(method,headers={})=>({method,headers});
 const allowed=(guard,req,options)=>guard.refusal(req,options)===null;
@@ -35,14 +35,16 @@ test("Trebell's own pages pass, and no other page does: another port, a sandboxe
     assert.ok(allowed(guard,request("POST",{host,origin})),origin);
     assert.ok(allowed(guard,request("GET",{host,origin}),{upgrade:true}),origin+" socket");
   }
-  for(const origin of ["http://127.0.0.1:8080","http://localhost:5174","http://127.0.0.1:5173","http://localhost:5173","null","","file://","chrome-extension://abcdefghijklmnop","http://evil.example:3210"]){
+  for(const origin of ["http://127.0.0.1:8080","http://localhost:5174","http://127.0.0.1:5174","http://127.0.0.1:5173","http://localhost:5173","null","","file://","chrome-extension://abcdefghijklmnop","http://evil.example:3210"]){
     assert.notEqual(guard.refusal(request("POST",{host,origin})),null,JSON.stringify(origin));
   }
   assert.match(guard.refusal(request("POST",{host,origin:"null"}))||"",/a page with no origin/);
-  // The dev server's page, only where the server was given its origins (node src/gui-server.mjs).
+  // The dev servers' pages, the classic UI's and the new UI's, only where the server was given their origins (npm run gui:server:dev).
   const dev=createLocalRequestGuard({host:"127.0.0.1",port:PORT,devOrigins:UI_DEV_ORIGINS});
   for(const origin of UI_DEV_ORIGINS)assert.ok(allowed(dev,request("POST",{host,origin})),origin);
-  assert.notEqual(dev.refusal(request("POST",{host,origin:"http://localhost:5174"})),null);
+  for(const origin of ["http://127.0.0.1:5174","http://localhost:5174"])assert.ok(allowed(dev,request("POST",{host,origin})),origin);
+  // The port a dev server would have moved to with both of theirs taken, had it not stopped (strictPort), is no page of Trebell's.
+  for(const origin of ["http://localhost:5175","http://127.0.0.1:5175"])assert.notEqual(dev.refusal(request("POST",{host,origin})),null,origin);
 });
 
 // What a browser sends with each request a page has it make, by what made it: Sec-Fetch-Site names where the page is (cross-site, or
@@ -127,10 +129,28 @@ test("a server started from the source takes the UI dev server's page as its own
   for(const value of ["1","1 "," 1"])assert.deepEqual(uiDevServerOrigins({TREBELL_UI_DEV_SERVER:value}),[...UI_DEV_ORIGINS],JSON.stringify(value));
 });
 
-test("the UI dev server's origins are the host and port ui/vite.config.mjs gives it",async()=>{
+test("the one opt-in, TREBELL_UI_DEV_SERVER=1, covers the pages of both UIs' dev servers, the classic UI's at port 5173 and the new UI's at 5174",()=>{
+  const both=["http://127.0.0.1:5173","http://localhost:5173","http://127.0.0.1:5174","http://localhost:5174"];
+  assert.deepEqual([...uiDevServerOrigins({TREBELL_UI_DEV_SERVER:"1"})].sort(),[...both].sort());
+  const host="127.0.0.1:3210",dev=createLocalRequestGuard({host:"127.0.0.1",port:PORT,devOrigins:uiDevServerOrigins({TREBELL_UI_DEV_SERVER:"1"})});
+  const plain=createLocalRequestGuard({host:"127.0.0.1",port:PORT,devOrigins:uiDevServerOrigins({})});
+  for(const origin of both){
+    // A change posted through the dev server's proxy (Sec-Fetch-Site same-origin, Origin kept) and a socket opened on the server.
+    const posted={method:"POST",url:"/api/stashes",headers:{host,origin,"sec-fetch-site":"same-origin","sec-fetch-mode":"cors"}};
+    const socket={method:"GET",url:"/api/codex/ws",headers:{host,origin,"sec-fetch-site":new URL(origin).hostname==="127.0.0.1"?"same-site":"cross-site","sec-fetch-mode":"websocket"}};
+    assert.equal(dev.refusal(posted),null,origin+" posted");
+    assert.equal(dev.refusal(socket,{upgrade:true}),null,origin+" socket");
+    assert.notEqual(plain.refusal(posted),null,origin+" posted to a server not told of the dev servers");
+    assert.notEqual(plain.refusal(socket,{upgrade:true}),null,origin+" socket on a server not told of the dev servers");
+  }
+});
+
+test("the UI dev servers' origins are the classic's host and port that ui/vite.config.mjs gives it and the new UI's at port 5174",async()=>{
   const config=await readFile(new URL("../ui/vite.config.mjs",import.meta.url),"utf8");
   const server=/server:\s*\{[^}]*?host:\s*"([^"]+)"[^}]*?port:\s*(\d+)/s.exec(config);
   assert.ok(server,"ui/vite.config.mjs names its dev server's host and port");
   const [,host,port]=server;
-  assert.deepEqual([...UI_DEV_ORIGINS].sort(),[`http://${host}:${port}`,`http://localhost:${port}`].sort());
+  // The new UI's dev server (ui-next) runs at 127.0.0.1, port 5174, and stops rather than take another port.
+  assert.deepEqual([...UI_NEXT_DEV_ORIGINS].sort(),["http://127.0.0.1:5174","http://localhost:5174"].sort());
+  assert.deepEqual([...UI_DEV_ORIGINS].sort(),[`http://${host}:${port}`,`http://localhost:${port}`,...UI_NEXT_DEV_ORIGINS].sort());
 });

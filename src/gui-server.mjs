@@ -673,9 +673,9 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
 // desktop app's server, whose env is its own process's, asks for it; a mock or offline server never reads the machine's.
 // stopConfirmMs: how long a Stop waits for the stopped turn to end before it is answered as unanswered, which offers Force stop.
 // retryStallMs: how long a Codex turn that announced a retry may hear nothing more of Codex's work (watchCodexRetry).
-// devOrigins: the origins of pages served from elsewhere that the server answers as its own: the UI dev server's page (UI_DEV_ORIGINS),
-// which only a server started from the source beside the dev server answers (mainGui), or in a browser test the page of the run's own
-// server, on another port. env is never read for them, so the desktop app's server, made with its process's env, answers none.
+// devOrigins: the origins of pages served from elsewhere that the server answers as its own: the UI dev servers' pages (UI_DEV_ORIGINS),
+// which only a server started from the source beside them answers (mainGui), or in a browser test the page of the run's own server, on
+// another port. env is never read for them, so the desktop app's server, made with its process's env, answers none.
 export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,stopConfirmMs=15_000,retryStallMs=15*60_000,devOrigins=[],pathRefresh=false}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
@@ -4232,13 +4232,15 @@ export async function mainGui(argv=process.argv.slice(2)){
   // A slow IPv4 connect where IPv6 does not route gets a second, not 250 ms (connect-attempt-timeout.mjs).
   extendConnectAttemptTimeout();
   const opts=parseArgs(argv);
-  // Started from the source beside the UI dev server (npm run gui:server:dev, which npm run ui:dev's proxy reaches), the server answers
-  // the dev server's page as well, as TREBELL_UI_DEV_SERVER=1 says the dev server is in use. Started on its own (npm run gui:server,
-  // npm run gui) it does not, as another project's page may be on that port, and neither does the desktop app's server
-  // (desktop/main.mjs), which has no dev server of its own.
+  // Started from the source beside the UI dev servers (npm run gui:server:dev, which the proxy of npm run ui:dev and of the new UI's
+  // dev server reach), the server answers their pages as well, as TREBELL_UI_DEV_SERVER=1 says a dev server is in use. Started on its
+  // own (npm run gui:server, npm run gui) it does not, as another project's page may be on those ports, and neither does the desktop
+  // app's server (desktop/main.mjs), which has no dev server of its own. The variable is this server's alone: the terminals, agents and
+  // Git it starts get its environment without it, so a server started from one of them answers those pages only when told so itself.
   const devOrigins=uiDevServerOrigins(process.env);
+  delete process.env.TREBELL_UI_DEV_SERVER;
   const gui=await createGuiServer({...opts,devOrigins});
-  console.log(`Trebell Code GUI running at ${gui.url}`+(devOrigins.length?`\nIt answers the UI dev server's page as its own (TREBELL_UI_DEV_SERVER=1): ${devOrigins.join(", ")}`:""));
+  console.log(`Trebell Code GUI running at ${gui.url}`+(devOrigins.length?`\nIt answers the UI dev servers' pages as its own (TREBELL_UI_DEV_SERVER=1): ${devOrigins.join(", ")}`:""));
   if(opts.open) openBrowser(gui.url);
   const shutdown=async()=>{await gui.close();process.exit(0);};
   process.once("SIGINT",shutdown);

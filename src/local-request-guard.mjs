@@ -8,17 +8,19 @@
 // one without Origin comes from a program (Trebell's own processes, its tests and scripts), and is answered as before. So is an API
 // read, unless the browser says a page on another site or port made it (READS below).
 
-// The pages of Trebell's own UI dev server (npm run ui:dev; ui/vite.config.mjs: 127.0.0.1, port 5173, and it stops rather than take
-// another port). Its page posts to this server through the dev server's /api proxy, which rewrites Host but not Origin, and opens the
-// agent and Codex sockets on this server directly. 5173 is also where most other web projects run their dev servers, whose pages
-// could then use this server too, so only a server started beside the dev server is given them (uiDevServerOrigins): never the one
-// run from the source on its own (npm run gui:server, npm run gui), nor the desktop app's, which has no dev server of its own. A list,
-// as each UI's dev server has a page of its own.
-export const UI_DEV_ORIGINS=Object.freeze(["http://127.0.0.1:5173","http://localhost:5173"]);
+// The pages of Trebell's own UI dev servers: the classic UI's (npm run ui:dev; ui/vite.config.mjs: 127.0.0.1, port 5173) and the new
+// UI's (ui-next's dev server: 127.0.0.1, port 5174). Each stops rather than take another port. Their pages post to this server through
+// their dev server's /api proxy, which rewrites Host but not Origin, and open the agent and Codex sockets on this server, directly or
+// through that proxy. 5173 and 5174 are also where most other web projects run their dev servers, whose pages could then use this
+// server too, so only a server started beside the dev servers is given them (uiDevServerOrigins): never the one run from the source on
+// its own (npm run gui:server, npm run gui), nor the desktop app's, which has no dev server of its own.
+const CLASSIC_UI_DEV_ORIGINS=["http://127.0.0.1:5173","http://localhost:5173"];
+export const UI_NEXT_DEV_ORIGINS=Object.freeze(["http://127.0.0.1:5174","http://localhost:5174"]);
+export const UI_DEV_ORIGINS=Object.freeze([...CLASSIC_UI_DEV_ORIGINS,...UI_NEXT_DEV_ORIGINS]);
 
-// The UI dev server's page origins for a server started from the source, which takes them as its own only while the dev server is in
-// use: the dev workflow says so with TREBELL_UI_DEV_SERVER=1 (npm run gui:server:dev sets it). Spaces around the 1 count for nothing,
-// as cmd's `set NAME=1 && ...` keeps the one before the &&.
+// The UI dev servers' page origins for a server started from the source, which takes them as its own only while a dev server is in
+// use: the dev workflow says so with TREBELL_UI_DEV_SERVER=1 (npm run gui:server:dev sets it), and the one opt-in covers both UIs'
+// dev servers. Spaces around the 1 count for nothing, as cmd's `set NAME=1 && ...` keeps the one before the &&.
 export function uiDevServerOrigins(env=process.env){
   return String(env?.TREBELL_UI_DEV_SERVER??"").trim()==="1"?[...UI_DEV_ORIGINS]:[];
 }
@@ -55,8 +57,8 @@ function apiAddress(url){try{return new URL(String(url??"/"),"http://127.0.0.1")
 const notOwnPage=origin=>`Trebell Code accepts requests only from its own pages, not from ${origin===undefined?"a page on another site or port":origin==="null"?"a page with no origin":shown(origin)}.`;
 
 // host: the address the server listens on. port: its port, or a function that answers it once it listens. devOrigins: the UI dev
-// server's page origins, for a server started beside the dev server (uiDevServerOrigins). publicServer: TREBELL_GUI_PUBLIC=1, the
-// server reached through a proxy under names it cannot know.
+// servers' page origins, for a server started beside them (uiDevServerOrigins). publicServer: TREBELL_GUI_PUBLIC=1, the server
+// reached through a proxy under names it cannot know.
 export function createLocalRequestGuard({host="127.0.0.1",port,devOrigins=[],publicServer=false}={}){
   const listening=hostName(host);
   // On a loopback address the server is this computer's alone, and every name a page of Trebell's own asks for is a loopback one. On
@@ -91,7 +93,7 @@ export function createLocalRequestGuard({host="127.0.0.1",port,devOrigins=[],pub
       if(checkHost&&headers.host!==undefined&&!loopbackName(hostName(headers.host)))return `Trebell Code answers only requests addressed to 127.0.0.1 or localhost, not to ${shown(headers.host)}.`;
       const origin=headers.origin;
       // An API request the browser says a page on another site or port made, a read without Origin among them, is answered only
-      // when that page is Trebell's own: its page on another of this computer's names, or the UI dev server's where given.
+      // when that page is Trebell's own: its page on another of this computer's names, or a UI dev server's where given.
       if(fromAnotherPage(headers["sec-fetch-site"])&&apiAddress(req?.url)&&(origin===undefined||!ownPage(String(origin),req)))return notOwnPage(origin);
       if(!upgrade&&READS.has(String(req?.method||"").toUpperCase()))return null;
       if(origin===undefined||ownPage(String(origin),req))return null;

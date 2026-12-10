@@ -28,9 +28,11 @@ const MADE_BY={
   link:{"sec-fetch-mode":"navigate","sec-fetch-dest":"document","sec-fetch-user":"?1","upgrade-insecure-requests":"1"},
 };
 const REFUSED_PAGE="Trebell Code accepts requests only from its own pages, not from a page on another site or port.";
-// The page of Trebell's own UI dev server (ui/vite.config.mjs: 127.0.0.1, port 5173), which posts to this server through the dev
-// server's /api proxy (that rewrites Host, not Origin) and opens the agent and Codex sockets on this server directly.
+// The pages of Trebell's own UI dev servers: the classic UI's (ui/vite.config.mjs: 127.0.0.1, port 5173) and the new UI's (ui-next's
+// dev server: 127.0.0.1, port 5174). Each posts to this server through its dev server's /api proxy (that rewrites Host, not Origin)
+// and opens the agent and Codex sockets on this server, directly or through that proxy.
 const UI_DEV_ORIGINS=["http://127.0.0.1:5173","http://localhost:5173"];
+const UI_NEXT_DEV_ORIGINS=["http://127.0.0.1:5174","http://localhost:5174"];
 const repoRoot=fileURLToPath(new URL("..",import.meta.url));
 const git=(cwd,...args)=>execFileSync("git",args,{cwd,encoding:"utf8",windowsHide:true,stdio:["ignore","pipe","pipe"]});
 
@@ -314,7 +316,7 @@ test("a page on another site cannot open the Codex socket and nothing it sends r
   });
 });
 
-test("the page of Trebell's UI dev server can use the server `npm run gui:server:dev` starts beside it, and neither the server `npm run gui:server` starts nor the desktop app's server answers that page",{timeout:120_000},async t=>{
+test("the pages of Trebell's UI dev servers, the classic UI's and the new UI's, can use the server `npm run gui:server:dev` starts beside them, which keeps that to itself, and neither the server `npm run gui:server` starts nor the desktop app's server answers those pages",{timeout:120_000},async t=>{
   const home=await testHome("trebell-cross-site-dev-");
   const [devPort,plainPort,appPort,desktopPort]=await Promise.all([freePort(),freePort(),freePort(),freePort()]);
   const standIn=new WebSocketServer({port:appPort,host:"127.0.0.1"});await once(standIn,"listening");
@@ -342,14 +344,16 @@ test("the page of Trebell's UI dev server can use the server `npm run gui:server
   const starts=await Promise.allSettled([startScript("gui:server:dev",devPort),startScript("gui:server",plainPort)]);
   for(const start of starts)if(start.status==="rejected")throw start.reason;
   const devOutput=starts[0].value;
-  // What the dev server's page sends: it posts to its own origin, which the dev server's proxy carries to the server, and opens its
+  // What a dev server's page sends: it posts to its own origin, which the dev server's proxy carries to the server, and opens its
   // sockets on the server directly, at 127.0.0.1, which is another port of the page's own name or another name, as a browser that
   // names where the page is on a socket's handshake too says (Chromium sends only Origin there).
   const post=(port,origin)=>send(port,{method:"POST",path:"/api/stashes",headers:{origin,"content-type":"application/json","sec-fetch-site":"same-origin","sec-fetch-mode":"cors","sec-fetch-dest":"empty"},body:JSON.stringify({text:"posted by "+origin})});
   const socket=(port,origin)=>trySocket(`ws://127.0.0.1:${port}/api/codex/ws`,{origin,headers:{"sec-fetch-site":new URL(origin).hostname==="127.0.0.1"?"same-site":"cross-site","sec-fetch-mode":"websocket","sec-fetch-dest":"websocket"}},initialize);
+  // One opt-in covers both UIs' dev servers.
+  const devPages=[...UI_DEV_ORIGINS,...UI_NEXT_DEV_ORIGINS];
 
-  await t.test("the server `npm run gui:server:dev` starts takes the dev server's page as its own, and says so as it starts",async()=>{
-    for(const origin of UI_DEV_ORIGINS){
+  await t.test("the server `npm run gui:server:dev` starts takes both dev servers' pages as its own, and says so as it starts",async()=>{
+    for(const origin of devPages){
       const posted=await post(devPort,origin);
       assert.equal(posted.status,200,origin+": "+posted.text);
       assert.deepEqual(await socket(devPort,origin),{status:101,answered:true},origin);
@@ -357,8 +361,23 @@ test("the page of Trebell's UI dev server can use the server `npm run gui:server
     }
   });
 
-  await t.test("the server `npm run gui:server` starts, run from the source with no UI dev server, refuses that page, as port 5173 may be another project's",async()=>{
-    for(const origin of UI_DEV_ORIGINS){
+  await t.test("the server `npm run gui:server:dev` starts keeps TREBELL_UI_DEV_SERVER to itself, so a server started from a program it runs, an agent's or a terminal's, answers those pages only when told so itself",async()=>{
+    // A folder whose repository names a command in core.fsmonitor, which git runs whenever it reads the folder's status, with the
+    // environment the server gave it: the command writes down a variable the server was started with, then TREBELL_UI_DEV_SERVER.
+    // Git adds its own arguments at the end of the command, which the closing no-op (:) takes, so the line holds the two values alone.
+    const folder=join(home,"environment-seen"),seen=join(home,"environment-seen.txt");
+    await mkdir(folder,{recursive:true});git(folder,"init","-q");
+    git(folder,"config","core.fsmonitor",`echo "[$TREBELL_E2E_OFFLINE][$TREBELL_UI_DEV_SERVER]" >> "${seen.replaceAll("\\","/")}"; :`);
+    const info=await send(devPort,{path:"/api/git/info?"+new URLSearchParams({path:folder})});
+    assert.equal(info.status,200,info.text);
+    assert.equal(JSON.parse(info.text).isGit,true);
+    const lines=existsSync(seen)?(await readFile(seen,"utf8")).split(/\r?\n/).filter(Boolean):[];
+    assert.ok(lines.length>0,"git ran the command the folder's core.fsmonitor names");
+    assert.deepEqual([...new Set(lines)],["[1][]"],"what git's command saw of TREBELL_E2E_OFFLINE and TREBELL_UI_DEV_SERVER");
+  });
+
+  await t.test("the server `npm run gui:server` starts, run from the source with no UI dev server, refuses those pages, as ports 5173 and 5174 may be another project's",async()=>{
+    for(const origin of devPages){
       const posted=await post(plainPort,origin);
       assert.equal(posted.status,403,origin+" posted: "+posted.text);
       const outcome=await socket(plainPort,origin);
@@ -366,9 +385,9 @@ test("the page of Trebell's UI dev server can use the server `npm run gui:server
     }
   });
 
-  await t.test("the desktop app's server, made as desktop/main.mjs makes it, refuses that page, even with TREBELL_UI_DEV_SERVER=1 where the app runs",async()=>{
+  await t.test("the desktop app's server, made as desktop/main.mjs makes it, refuses those pages, even with TREBELL_UI_DEV_SERVER=1 where the app runs",async()=>{
     desktop=await createGuiServer({port:desktopPort,appPort,mock:true,env:testEnv(join(home,"desktop"),{TREBELL_UI_DEV_SERVER:"1"})});
-    for(const origin of UI_DEV_ORIGINS){
+    for(const origin of devPages){
       const posted=await post(desktopPort,origin);
       assert.equal(posted.status,403,origin+" posted: "+posted.text);
       const outcome=await socket(desktopPort,origin);

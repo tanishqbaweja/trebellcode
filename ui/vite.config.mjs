@@ -32,7 +32,8 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     // The GUI server answers this page only at this port (UI_DEV_ORIGINS, src/local-request-guard.mjs), so with the port taken the dev
-    // server stops, saying "Port 5173 is already in use", instead of moving to the next port, whose page the server would refuse.
+    // server stops, saying "Port 5173 is already in use", instead of moving on: 5174 is the new UI's dev server's, and the server
+    // refuses the pages of the ports after it.
     strictPort: true,
     proxy: {
       "/api/agent/ws": socketProxy(),

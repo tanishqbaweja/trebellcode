@@ -50,7 +50,7 @@ test("every other request still goes through /api as before, and no other socket
   for(const address of ["/","/?token=abc","/api/state","/api/terminal/sessions"])assert.equal(proxyEntry(proxy,address,{socket:true}),null,address);
 });
 
-test("the UI dev server stops, naming its port, when another program has it, instead of moving to the next port, whose page the server refuses",{timeout:60_000},async t=>{
+test("the UI dev server stops, naming its port, when another program has it, instead of moving to another port, the new UI dev server's or one whose page the server refuses",{timeout:60_000},async t=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-ui-dev-port-"));
   // Another program on the dev server's address, such as another project's dev server.
   const taken=createServer((req,res)=>res.end("another project"));
