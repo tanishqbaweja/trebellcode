@@ -59,7 +59,8 @@ export function verificationContinuationRefusal(attempt){
     :`Automatic verification continuation stopped after ${attempt.limit} attempts. Review the remaining verification state before continuing.`;
 }
 
-export function verificationContinuationChainState(attempt,turnId){return {rootRecordId:attempt.rootRecordId,sourceRecordId:attempt.sourceRecordId,lastContinuationTurnId:String(turnId||""),attempts:attempt.attempts,stepIds:array(attempt.stepIds),lastAutomatic:Boolean(attempt.automatic),updatedAt:Date.now()}}
+// now: when the chain moved on, by the caller's clock (the agent relay passes its own).
+export function verificationContinuationChainState(attempt,turnId,now=Date.now()){return {rootRecordId:attempt.rootRecordId,sourceRecordId:attempt.sourceRecordId,lastContinuationTurnId:String(turnId||""),attempts:attempt.attempts,stepIds:array(attempt.stepIds),lastAutomatic:Boolean(attempt.automatic),updatedAt:now}}
 
 function notApproved(output){return Boolean(output&&typeof output==="object"&&output.success===false&&String(output.decision||"").toUpperCase()==="CONFIRM")}
 function parsed(value){try{return JSON.parse(String(value||""))}catch{return null}}

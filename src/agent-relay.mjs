@@ -2485,7 +2485,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         ...(thread.runtime==="native"&&thread.providerMeta?.modelProvider?{modelProvider:thread.providerMeta.modelProvider}:{}),
         input:[{type:"text",text:repairPrompt}],additionalContext:{"trebell.verification_repair":{kind:"application",value:repairContext}},
       });
-      if(started?.turn?.id){linkVerificationCheckpoint(thread,checkpoint,started.turn.id);state?.updateThreadMeta?.(thread.id,{verificationRepairChain:verificationRepairChainState(repairAttempt,started.turn.id),...(params.auto?{verificationAutomationChain:verificationAutomationChainState(automationAttempt,started.turn.id)}:{})})}
+      if(started?.turn?.id){linkVerificationCheckpoint(thread,checkpoint,started.turn.id);state?.updateThreadMeta?.(thread.id,{verificationRepairChain:verificationRepairChainState(repairAttempt,started.turn.id,now()),...(params.auto?{verificationAutomationChain:verificationAutomationChainState(automationAttempt,started.turn.id,now())}:{})})}
       journal?.record?.({runtime:thread.runtime||runtime,provider:thread.providerMeta?.modelProvider||thread.providerMeta?.runtimeInstanceId||null,environmentId:thread.providerMeta?.environmentId??null,threadId:thread.id,turnId:started?.turn?.id||null,category:"verification",name:"verification.repair_started",status:"running",data:{recordId:record.id,nextAction:nextAction.action,failedSteps:nextAction.failedSteps||[],automatic:Boolean(params.auto),attempt:repairAttempt.attempts}});
       return {record,nextAction,turn:started?.turn||null};
     }
@@ -2502,14 +2502,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         ...(thread.runtime==="native"&&thread.providerMeta?.modelProvider?{modelProvider:thread.providerMeta.modelProvider}:{}),
         input:[{type:"text",text:verificationPrompt}],additionalContext:{"trebell.verification_continue":{kind:"application",value:verificationContext}},
       });
-      if(started?.turn?.id)state?.updateThreadMeta?.(thread.id,{verificationContinuationChain:verificationContinuationChainState(continuationAttempt,started.turn.id),...(params.auto?{verificationAutomationChain:verificationAutomationChainState(automationAttempt,started.turn.id)}:{})});
+      if(started?.turn?.id)state?.updateThreadMeta?.(thread.id,{verificationContinuationChain:verificationContinuationChainState(continuationAttempt,started.turn.id,now()),...(params.auto?{verificationAutomationChain:verificationAutomationChainState(automationAttempt,started.turn.id,now())}:{})});
       journal?.record?.({runtime:thread.runtime||runtime,provider:thread.providerMeta?.modelProvider||thread.providerMeta?.runtimeInstanceId||null,environmentId:thread.providerMeta?.environmentId??null,threadId:thread.id,turnId:started?.turn?.id||null,category:"verification",name:"verification.continuation_started",status:"running",data:{recordId:record.id,nextStepId:nextAction.nextStep?.id||null,automatic:Boolean(params.auto),attempt:continuationAttempt.attempts}});
       return {record,nextAction,turn:started?.turn||null};
     }
     if(method==="thread/delegate"){
       const parent=threadStore.get(params.threadId||params.parentThreadId);if(!parent)throw new Error("Parent thread not found");
       const result=await executeDelegation({
-        parentThreadId:parent.id,request:params,
+        parentThreadId:parent.id,request:params,makeId:newId,
         reserve:()=>reserveDelegation(parent.id),
         prepareWorkspace:async({spec,delegationId})=>{
           if(prepareDelegationWorkspace)return prepareDelegationWorkspace({parentThreadId:parent.id,parentThread:parent,spec,delegationId});

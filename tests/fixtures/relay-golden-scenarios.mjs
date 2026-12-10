@@ -4,6 +4,10 @@
 // the Claude relay harness (ui/e2e/claude-relay-harness.js) drives it; and OpenCode 1.x is its fake server (fake-opencode1-server.mjs),
 // as the OpenCode relay app (ui/e2e/opencode-relay-app.js) and opencode1-relay.mjs run it. Every id and text a script gives is fixed,
 // so the frames differ between runs only where the relay, the thread store or a session makes an id or reads a clock.
+// Each script moves the clock (tick) between the events of its turn, each time by a number of milliseconds no other tick of the script
+// moves it, so the turn's start, a tool's start and end and the reply's end each read a moment of their own in the golden (Native's
+// tool runs between two model calls with no tick, so its start and end read one). A tick waits first for what the event before it
+// does, the frame it makes or the fake's next call, so it falls between the same two events in every run.
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AgentRuntimeManager } from "../../src/agent-runtime-manager.mjs";
@@ -24,7 +28,9 @@ const textOf=frame=>JSON.stringify(frame);
 
 // Trebell Native: the model says what it will do, reads session.js and answers. Both calls stream through the session's hook. The first
 // call's text shows as a draft until its tool call withdraws it; the answer's first part shows at once, the next waits for the relay's
-// 50 ms batch, which the script ticks through, and the rest goes out with the final reply.
+// 50 ms batch, which the script ticks through, and the rest goes out with the final reply: the ticks after it add up to less than 50 ms.
+// The hook reaches the relay as the session calls it, so a tick in a call falls between the same two events in every run. The tool runs
+// in the session between the two calls with no tick of its own, so its start and end read one moment.
 export const NATIVE_PREAMBLE="I will read session.js first, since the question is what the file exports and the file is short enough to read whole.\n\nThen I will say what its class does and how its one method answers.";
 export const NATIVE_ANSWER=[
   "session.js exports one class, SessionManager, and nothing else: no functions, constants or default export sit beside it in the file, and nothing runs when it is imported.\n\n",
@@ -50,16 +56,17 @@ export const nativeTurn={
     const {thread}=await window.request("thread/start",{...settings,cwd:repo,projectless:false,dynamicTools:[]});
     script.push(
       async(request,hook)=>{
-        hook({type:"text",delta:NATIVE_PREAMBLE});hook({type:"tool_call"});
+        tick(3);hook({type:"text",delta:NATIVE_PREAMBLE});tick(4);hook({type:"tool_call"});tick(6);
         return nativeReply(request,"golden-reply-1",NATIVE_PREAMBLE,{toolCalls:[{id:"golden-read",namespace:"trebell_workspace",name:"read_file",arguments:JSON.stringify({path:"session.js"})}],finishReason:"tool_calls"});
       },
       async(request,hook)=>{
         const [first,second,third,fourth]=NATIVE_ANSWER;
-        hook({type:"text",delta:first});hook({type:"text",delta:second});tick(50);
-        hook({type:"text",delta:third});hook({type:"text",delta:fourth});
+        tick(7);hook({type:"text",delta:first});tick(8);hook({type:"text",delta:second});tick(50);
+        hook({type:"text",delta:third});tick(9);hook({type:"text",delta:fourth});tick(11);
         return nativeReply(request,"golden-reply-2",NATIVE_ANSWER.join(""));
       },
     );
+    tick(2);
     const completed=window.waitFor(frame=>frame.method==="turn/completed");
     await window.request("turn/start",{...settings,threadId:thread.id,input:[{type:"text",text:"What does session.js export?"}]});
     await completed;
@@ -67,7 +74,8 @@ export const nativeTurn={
   },
 };
 
-// Claude Code: it says what it will do, runs ls, reads the result and answers.
+// Claude Code: it says what it will do, runs ls, reads the result and answers. Each of its messages waits for the frames the one before
+// it made, since the session reads them from the SDK as they come.
 const CLAUDE={id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true};
 export const CLAUDE_ANSWER="The folder holds one file, session.js, which exports the SessionManager class.";
 export const claudeTurn={
@@ -82,26 +90,40 @@ export const claudeTurn={
       probe:async()=>({id:CLAUDE.id,name:"Claude Code",available:true,authenticated:true,version:"fixture"}),
       runtimeCwd:cwd=>cwd,processSpawner:()=>null,remoteIo:()=>null,childEnv:()=>({...process.env,CLAUDE_CONFIG_DIR:claudeHome}),executable:()=>"claude",
     };
-    const {sdk}=scriptedClaudeSdk({turn:({message,emit})=>{
-      emit({type:"assistant",uuid:"golden-assistant-1",parent_tool_use_id:null,message:{id:"msg_golden_1",model:"claude-test",usage:{input_tokens:20,output_tokens:5},content:[{type:"text",text:"I will list the folder first."},{type:"tool_use",id:"toolu_golden_ls",name:"Bash",input:{command:"ls",description:"List the folder"}}]}});
-      emit({type:"user",uuid:"golden-user-1",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_golden_ls",content:"session.js"}]}});
-      emit({type:"assistant",uuid:"golden-assistant-2",parent_tool_use_id:null,message:{id:"msg_golden_2",model:"claude-test",usage:{input_tokens:30,output_tokens:8},content:[{type:"text",text:CLAUDE_ANSWER}]}});
-      emit(claudeResult(message,{result:CLAUDE_ANSWER}));
-    }});
+    let played=null;const {sdk}=scriptedClaudeSdk({turn:call=>played(call)});
     const threadStore=new AgentThreadStore(env);
-    return {repo,relayOptions:{runtimeManager,threadStore,state,claudeSdk:sdk},close(){threadStore.close?.();state.close?.()}};
+    return {repo,onTurn:play=>{played=play},relayOptions:{runtimeManager,threadStore,state,claudeSdk:sdk},close(){threadStore.close?.();state.close?.()}};
   },
-  async play({window,repo}){
+  async play({window,tick,repo,onTurn}){
+    let started=null;
+    onTurn(async({message,emit})=>{
+      // The turn's events wait for the window to have the answer to turn/start and the frame of the session's report (init), which the
+      // SDK sends as it takes the message in.
+      await started;await window.waitFor(frame=>frame.method==="thread/providerMetadata/updated"&&frame.params.update?.model==="claude-test");
+      tick(3);
+      emit({type:"assistant",uuid:"golden-assistant-1",parent_tool_use_id:null,message:{id:"msg_golden_1",model:"claude-test",usage:{input_tokens:20,output_tokens:5},content:[{type:"text",text:"I will list the folder first."},{type:"tool_use",id:"toolu_golden_ls",name:"Bash",input:{command:"ls",description:"List the folder"}}]}});
+      await window.waitFor(frame=>frame.method==="item/started"&&frame.params.item?.id==="toolu_golden_ls");
+      tick(4);
+      emit({type:"user",uuid:"golden-user-1",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_golden_ls",content:"session.js"}]}});
+      await window.waitFor(frame=>frame.method==="item/completed"&&frame.params.item?.id==="toolu_golden_ls");
+      tick(6);
+      emit({type:"assistant",uuid:"golden-assistant-2",parent_tool_use_id:null,message:{id:"msg_golden_2",model:"claude-test",usage:{input_tokens:30,output_tokens:8},content:[{type:"text",text:CLAUDE_ANSWER}]}});
+      await window.waitFor(frame=>frame.method==="item/agentMessage/delta"&&textOf(frame).includes("which exports the SessionManager class"));
+      tick(7);
+      emit(claudeResult(message,{result:CLAUDE_ANSWER}));
+    });
     const {thread}=await window.request("thread/start",{cwd:repo,model:"default",permissionProfile:"full"});
+    tick(2);
     const completed=window.waitFor(frame=>frame.method==="turn/completed");
-    await window.request("turn/start",{threadId:thread.id,input:[{type:"text",text:"What is in this folder?"}]});
-    await completed;
+    started=window.request("turn/start",{threadId:thread.id,input:[{type:"text",text:"What is in this folder?"}]});
+    await started;await completed;
     return thread.id;
   },
 };
 
 // OpenCode 1.x: it says what it will do, runs ls and answers. Each event the fake server sends waits for the frame it makes before the
-// next goes, since the events and the prompt's answer reach the session on connections of their own.
+// next goes, since the events and the prompt's answer reach the session on connections of their own. The prompt reaches the fake
+// while the relay still answers turn/start, so the turn's events wait for the window to have that answer.
 export const OPENCODE_ANSWER="The folder holds one file, session.js, which exports the SessionManager class.";
 export const openCodeTurn={
   searchTerm:"SessionManager",
@@ -118,23 +140,30 @@ export const openCodeTurn={
     const threadStore=new AgentThreadStore({...process.env,TREBELL_HOME:join(root,"home")});
     return {repo,fake,onPrompt:play=>{played=play},relayOptions:{runtimeManager,threadStore,state},async close(){await fake.close();threadStore.close?.()}};
   },
-  async play({window,repo,onPrompt}){
+  async play({window,tick,repo,onPrompt}){
+    let started=null;
     onPrompt(async({messageID,part})=>{
+      await started;tick(3);
       part({id:"prt_golden_intro",type:"text",text:"I will list the folder first."});
       await window.waitFor(frame=>textOf(frame).includes("list the folder first"));
+      tick(4);
       part({id:"prt_golden_ls",type:"tool",tool:"bash",callID:"call_golden_ls",state:{status:"running",input:{command:"ls"},time:{start:1}}});
       await window.waitFor(frame=>textOf(frame).includes("call_golden_ls"));
+      tick(6);
       part({id:"prt_golden_ls",type:"tool",tool:"bash",callID:"call_golden_ls",state:{status:"completed",input:{command:"ls"},output:"session.js\n",title:"ls",metadata:{},time:{start:1,end:2}}});
       await window.waitFor(frame=>frame.method==="item/completed"&&textOf(frame).includes("call_golden_ls"));
+      tick(7);
       // The answer's part is the one the prompt's answer names, as OpenCode's own streamed parts are.
       part({id:`prt_${messageID}`,type:"text",text:OPENCODE_ANSWER});
       await window.waitFor(frame=>textOf(frame).includes("which exports the SessionManager class"));
+      tick(9);
       return OPENCODE_ANSWER;
     });
     const {thread}=await window.request("thread/start",{cwd:repo,approvalPolicy:"on-request",sandbox:"workspace-write"});
+    tick(2);
     const completed=window.waitFor(frame=>frame.method==="turn/completed");
-    await window.request("turn/start",{threadId:thread.id,input:[{type:"text",text:"What is in this folder?"}]});
-    await completed;
+    started=window.request("turn/start",{threadId:thread.id,input:[{type:"text",text:"What is in this folder?"}]});
+    await started;await completed;
     return thread.id;
   },
 };

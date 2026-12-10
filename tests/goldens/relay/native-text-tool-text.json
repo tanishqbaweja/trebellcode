@@ -2,18 +2,43 @@
   "sent": [
     {
       "id": 1,
+      "method": "initialize",
+      "params": {
+        "clientInfo": {
+          "name": "trebell-code",
+          "title": "Trebell Code",
+          "version": "golden"
+        },
+        "capabilities": {
+          "experimentalApi": true,
+          "mcpServerOpenaiFormElicitation": true,
+          "extensions": {
+            "openai/form": {},
+            "openai/elicitation": {
+              "form": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "initialized",
+      "params": {}
+    },
+    {
+      "id": 2,
       "method": "thread/start",
       "params": {
         "model": "gpt-5.6",
         "modelProvider": "openai",
         "permissionProfile": "auto",
-        "cwd": "<root>\\repo",
+        "cwd": "<root>/repo",
         "projectless": false,
         "dynamicTools": []
       }
     },
     {
-      "id": 2,
+      "id": 3,
       "method": "turn/start",
       "params": {
         "model": "gpt-5.6",
@@ -31,13 +56,22 @@
   ],
   "frames": [
     {
+      "id": 1,
+      "result": {
+        "userAgent": "trebell-agent-relay",
+        "capabilities": {
+          "experimentalApi": true
+        }
+      }
+    },
+    {
       "method": "thread/started",
       "params": {
         "thread": {
           "id": "<id:1>",
           "runtime": "native",
           "providerSessionId": "native_<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "gpt-5.6",
           "agent": null,
           "name": null,
@@ -92,13 +126,13 @@
       }
     },
     {
-      "id": 1,
+      "id": 2,
       "result": {
         "thread": {
           "id": "<id:1>",
           "runtime": "native",
           "providerSessionId": "native_<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "gpt-5.6",
           "agent": null,
           "name": null,
@@ -167,7 +201,7 @@
           "id": "<id:3>",
           "status": "inProgress",
           "startedAt": "<clock+0s>",
-          "startedAtMs": "<clock+0ms>",
+          "startedAtMs": "<clock+992ms>",
           "model": "gpt-5.6",
           "permissionProfile": "auto",
           "completedAt": null,
@@ -210,13 +244,13 @@
       }
     },
     {
-      "id": 2,
+      "id": 3,
       "result": {
         "turn": {
           "id": "<id:3>",
           "status": "inProgress",
           "startedAt": "<clock+0s>",
-          "startedAtMs": "<clock+0ms>",
+          "startedAtMs": "<clock+992ms>",
           "model": "gpt-5.6",
           "permissionProfile": "auto",
           "completedAt": null,
@@ -257,7 +291,7 @@
           "durationMs": null,
           "locations": []
         },
-        "startedAtMs": "<clock+0ms>"
+        "startedAtMs": "<clock+1005ms>"
       }
     },
     {
@@ -277,20 +311,20 @@
           "contentItems": [
             {
               "type": "inputText",
-              "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+              "text": "{\"path\":\"<root>/repo/session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
             }
           ],
           "success": true,
           "durationMs": null,
           "locations": [],
           "rawOutput": {
-            "path": "<root>\\repo\\session.js",
+            "path": "<root>/repo/session.js",
             "name": "session.js",
             "content": "export class SessionManager { refresh(){ return true; } }\n",
             "size": 58
           }
         },
-        "completedAtMs": "<clock+0ms>"
+        "completedAtMs": "<clock+1005ms>"
       }
     },
     {
@@ -364,7 +398,7 @@
           "delivery": null,
           "questions": null
         },
-        "completedAtMs": "<clock+50ms>"
+        "completedAtMs": "<clock+1090ms>"
       }
     },
     {
@@ -375,11 +409,11 @@
           "id": "<id:3>",
           "status": "completed",
           "startedAt": "<clock+0s>",
-          "startedAtMs": "<clock+0ms>",
+          "startedAtMs": "<clock+992ms>",
           "model": "gpt-5.6",
           "permissionProfile": "auto",
-          "completedAt": "<clock+0s>",
-          "durationMs": 50,
+          "completedAt": "<clock+1s>",
+          "durationMs": 98,
           "error": null,
           "items": [
             {
@@ -405,14 +439,14 @@
               "contentItems": [
                 {
                   "type": "inputText",
-                  "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                  "text": "{\"path\":\"<root>/repo/session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
                 }
               ],
               "success": true,
               "durationMs": null,
               "locations": [],
               "rawOutput": {
-                "path": "<root>\\repo\\session.js",
+                "path": "<root>/repo/session.js",
                 "name": "session.js",
                 "content": "export class SessionManager { refresh(){ return true; } }\n",
                 "size": 58
@@ -455,7 +489,7 @@
           "id": "<id:1>",
           "runtime": "native",
           "providerSessionId": "native_<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "gpt-5.6",
           "agent": null,
           "name": null,
@@ -498,7 +532,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -539,7 +573,7 @@
           "id": "<id:1>",
           "runtime": "native",
           "providerSessionId": "native_<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "gpt-5.6",
           "agent": null,
           "name": null,
@@ -582,7 +616,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -614,11 +648,11 @@
               "id": "<id:3>",
               "status": "completed",
               "startedAt": "<clock+0s>",
-              "startedAtMs": "<clock+0ms>",
+              "startedAtMs": "<clock+992ms>",
               "model": "gpt-5.6",
               "permissionProfile": "auto",
-              "completedAt": "<clock+0s>",
-              "durationMs": 50,
+              "completedAt": "<clock+1s>",
+              "durationMs": 98,
               "error": null,
               "items": [
                 {
@@ -644,14 +678,14 @@
                   "contentItems": [
                     {
                       "type": "inputText",
-                      "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                      "text": "{\"path\":\"<root>/repo/session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
                     }
                   ],
                   "success": true,
                   "durationMs": null,
                   "locations": [],
                   "rawOutput": {
-                    "path": "<root>\\repo\\session.js",
+                    "path": "<root>/repo/session.js",
                     "name": "session.js",
                     "content": "export class SessionManager { refresh(){ return true; } }\n",
                     "size": 58
@@ -688,11 +722,11 @@
             "id": "<id:3>",
             "status": "completed",
             "startedAt": "<clock+0s>",
-            "startedAtMs": "<clock+0ms>",
+            "startedAtMs": "<clock+992ms>",
             "model": "gpt-5.6",
             "permissionProfile": "auto",
-            "completedAt": "<clock+0s>",
-            "durationMs": 50,
+            "completedAt": "<clock+1s>",
+            "durationMs": 98,
             "error": null,
             "items": [
               {
@@ -718,14 +752,14 @@
                 "contentItems": [
                   {
                     "type": "inputText",
-                    "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                    "text": "{\"path\":\"<root>/repo/session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
                   }
                 ],
                 "success": true,
                 "durationMs": null,
                 "locations": [],
                 "rawOutput": {
-                  "path": "<root>\\repo\\session.js",
+                  "path": "<root>/repo/session.js",
                   "name": "session.js",
                   "content": "export class SessionManager { refresh(){ return true; } }\n",
                   "size": 58
@@ -764,11 +798,11 @@
             "id": "<id:3>",
             "status": "completed",
             "startedAt": "<clock+0s>",
-            "startedAtMs": "<clock+0ms>",
+            "startedAtMs": "<clock+992ms>",
             "model": "gpt-5.6",
             "permissionProfile": "auto",
-            "completedAt": "<clock+0s>",
-            "durationMs": 50,
+            "completedAt": "<clock+1s>",
+            "durationMs": 98,
             "error": null,
             "items": [],
             "modelTurns": 2,
@@ -815,14 +849,14 @@
               "contentItems": [
                 {
                   "type": "inputText",
-                  "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                  "text": "{\"path\":\"<root>/repo/session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
                 }
               ],
               "success": true,
               "durationMs": null,
               "locations": [],
               "rawOutput": {
-                "path": "<root>\\repo\\session.js",
+                "path": "<root>/repo/session.js",
                 "name": "session.js",
                 "content": "export class SessionManager { refresh(){ return true; } }\n",
                 "size": 58
@@ -884,14 +918,14 @@
               "contentItems": [
                 {
                   "type": "inputText",
-                  "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                  "text": "{\"path\":\"<root>/repo/session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
                 }
               ],
               "success": true,
               "durationMs": null,
               "locations": [],
               "rawOutput": {
-                "path": "<root>\\repo\\session.js",
+                "path": "<root>/repo/session.js",
                 "name": "session.js",
                 "content": "export class SessionManager { refresh(){ return true; } }\n",
                 "size": 58
@@ -926,7 +960,7 @@
           "id": "<id:1>",
           "runtime": "native",
           "providerSessionId": "native_<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "gpt-5.6",
           "agent": null,
           "name": null,
@@ -969,7 +1003,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -1014,7 +1048,7 @@
           "id": "<id:1>",
           "runtime": "native",
           "providerSessionId": "native_<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "gpt-5.6",
           "agent": null,
           "name": null,
@@ -1057,7 +1091,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -1089,11 +1123,11 @@
               "id": "<id:3>",
               "status": "completed",
               "startedAt": "<clock+0s>",
-              "startedAtMs": "<clock+0ms>",
+              "startedAtMs": "<clock+992ms>",
               "model": "gpt-5.6",
               "permissionProfile": "auto",
-              "completedAt": "<clock+0s>",
-              "durationMs": 50,
+              "completedAt": "<clock+1s>",
+              "durationMs": 98,
               "error": null,
               "items": [
                 {
@@ -1119,14 +1153,14 @@
                   "contentItems": [
                     {
                       "type": "inputText",
-                      "text": "{\"path\":\"<root>\\\\repo\\\\session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
+                      "text": "{\"path\":\"<root>/repo/session.js\",\"name\":\"session.js\",\"content\":\"export class SessionManager { refresh(){ return true; } }\\n\",\"size\":58}"
                     }
                   ],
                   "success": true,
                   "durationMs": null,
                   "locations": [],
                   "rawOutput": {
-                    "path": "<root>\\repo\\session.js",
+                    "path": "<root>/repo/session.js",
                     "name": "session.js",
                     "content": "export class SessionManager { refresh(){ return true; } }\n",
                     "size": 58

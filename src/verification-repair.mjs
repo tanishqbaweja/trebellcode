@@ -56,6 +56,7 @@ export function verificationRepairAttempt(previous,record,{automatic=false,limit
   };
 }
 
-export function verificationRepairChainState(attempt,turnId){
-  return {rootRecordId:attempt.rootRecordId,sourceRecordId:attempt.sourceRecordId,lastRepairTurnId:String(turnId||""),attempts:attempt.attempts,lastAutomatic:Boolean(attempt.automatic),updatedAt:Date.now()};
+// now: when the chain moved on, by the caller's clock (the agent relay passes its own).
+export function verificationRepairChainState(attempt,turnId,now=Date.now()){
+  return {rootRecordId:attempt.rootRecordId,sourceRecordId:attempt.sourceRecordId,lastRepairTurnId:String(turnId||""),attempts:attempt.attempts,lastAutomatic:Boolean(attempt.automatic),updatedAt:now};
 }

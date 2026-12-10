@@ -22,11 +22,12 @@ const turn=({message,emit})=>{
 };
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-// A Claude Code thread on the relay, its SDK scripted, with the relay's options given (now, newId) or left out.
+// A Claude Code thread on the relay, its SDK scripted, with the relay's options given (now, newId) or left out. verification holds the
+// thread's verification records, newest first, as the state store gives them.
 async function claudeRelay(t,options={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-relay-clock-")),claudeHome=join(root,"claude-config");await mkdir(claudeHome,{recursive:true});
-  const threadStore=new AgentThreadStore({...process.env,TREBELL_HOME:join(root,"home")});
-  const meta=new Map(),state={settings:()=>({activeEnvironmentId:null}),threadMeta:id=>meta.get(id)||{},updateThreadMeta:(id,patch)=>{const next={...(meta.get(id)||{}),...patch};meta.set(id,next);return next},recordUsage:()=>{}};
+  const threadStore=new AgentThreadStore({...process.env,TREBELL_HOME:join(root,"home")}),verification=[];
+  const meta=new Map(),state={settings:()=>({activeEnvironmentId:null}),threadMeta:id=>meta.get(id)||{},updateThreadMeta:(id,patch)=>{const next={...(meta.get(id)||{}),...patch};meta.set(id,next);return next},recordUsage:()=>{},verificationRecords:()=>verification.slice()};
   const runtimeManager={
     instances:()=>[{...CLAUDE}],activeInstance:()=>({...CLAUDE}),activeRuntime:()=>"claude",compatibleInstanceIds:()=>[CLAUDE.id],
     probe:async()=>({id:CLAUDE.id,name:"Claude Code",available:true,authenticated:true,version:"fixture"}),
@@ -52,8 +53,9 @@ async function claudeRelay(t,options={}){
     const stored=(await rpc("thread/read",{threadId:thread.id})).thread.turns.at(-1).items.find(item=>item.type==="reasoning");
     return {stamped,reasoning,stored};
   };
-  return {thread,rpc,runTurn};
+  return {thread,rpc,runTurn,waitFor,state,verification};
 }
+const turnEnded=turnId=>message=>message.method==="turn/completed"&&message.params.turn?.id===turnId;
 
 test("the relay stamps a turn's frames and stored items with the clock it is given and makes their ids with the id source it is given",{timeout:60000},async t=>{
   const stamp=Date.UTC(2031,4,6,7,8,9);let count=0;
@@ -66,6 +68,37 @@ test("the relay stamps a turn's frames and stored items with the clock it is giv
   // An attachment the thread keeps gets its id and its time from them too.
   const {attachment}=await run.rpc("thread/attachment/add",{threadId:run.thread.id,attachmentType:"pullRequest",identityKey:"github:trebell/1",payload:{number:1}});
   assert.match(attachment.id,/^relay-id-\d+$/);assert.equal(attachment.createdAt,Math.floor(stamp/1000));
+});
+
+test("a delegated task's id comes from the relay's id source, in the frame that tells of it and in what its child thread keeps",{timeout:60000},async t=>{
+  const stamp=Date.UTC(2031,4,6,7,8,9);let count=0;
+  const run=await claudeRelay(t,{now:()=>stamp,newId:()=>"relay-id-"+(++count)});
+  const told=run.waitFor(message=>message.method==="thread/delegated");
+  const delegated=await run.rpc("thread/delegate",{threadId:run.thread.id,task:"List the folder.",isolation:"inherit"});
+  assert.match(delegated.delegationId,/^relay-id-\d+$/);
+  assert.equal((await told).params.delegationId,delegated.delegationId);
+  const kept=run.state.threadMeta(delegated.thread.id).delegation;
+  assert.equal(kept.id,delegated.delegationId);assert.equal(kept.createdAt,stamp);
+  // The child's turn ends before the relay closes.
+  await run.waitFor(turnEnded(delegated.turn.id));
+});
+
+test("the chains a thread keeps of its verification turns, a check's and a repair's, are stamped with the relay's clock",{timeout:60000},async t=>{
+  const stamp=Date.UTC(2031,4,6,7,8,9);let count=0;
+  const run=await claudeRelay(t,{now:()=>stamp,newId:()=>"relay-id-"+(++count)});
+  const plan={risk:"medium",steps:[{id:"tests",kind:"tests",scope:"affected",required:true,cost:"low",reason:"The changed code has tests of its own."}]};
+  // A check that has not run yet gets a turn of its own, started as Trebell starts one by itself (auto).
+  run.verification.splice(0,Infinity,{id:"check-1",threadId:run.thread.id,plan,evidence:[]});
+  const checked=await run.rpc("thread/verification/continue",{threadId:run.thread.id,auto:true});
+  await run.waitFor(turnEnded(checked.turn.id));
+  let meta=run.state.threadMeta(run.thread.id);
+  assert.equal(meta.verificationContinuationChain.updatedAt,stamp);assert.equal(meta.verificationAutomationChain.updatedAt,stamp);
+  // The check failed, so its repair gets a turn of its own.
+  run.verification.splice(0,Infinity,{id:"check-2",threadId:run.thread.id,plan,evidence:[{stepId:"tests",exitCode:1,status:"failed",reason:"A test failed."}]});
+  const repaired=await run.rpc("thread/verification/repair",{threadId:run.thread.id,auto:true});
+  await run.waitFor(turnEnded(repaired.turn.id));
+  meta=run.state.threadMeta(run.thread.id);
+  assert.equal(meta.verificationRepairChain.updatedAt,stamp);assert.equal(meta.verificationAutomationChain.lastAction,"repair");assert.equal(meta.verificationAutomationChain.updatedAt,stamp);
 });
 
 test("without a clock or an id source the relay stamps the real time and makes random UUIDs, as before",{timeout:60000},async t=>{

@@ -2,15 +2,40 @@
   "sent": [
     {
       "id": 1,
+      "method": "initialize",
+      "params": {
+        "clientInfo": {
+          "name": "trebell-code",
+          "title": "Trebell Code",
+          "version": "golden"
+        },
+        "capabilities": {
+          "experimentalApi": true,
+          "mcpServerOpenaiFormElicitation": true,
+          "extensions": {
+            "openai/form": {},
+            "openai/elicitation": {
+              "form": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "initialized",
+      "params": {}
+    },
+    {
+      "id": 2,
       "method": "thread/start",
       "params": {
-        "cwd": "<root>\\repo",
+        "cwd": "<root>/repo",
         "approvalPolicy": "on-request",
         "sandbox": "workspace-write"
       }
     },
     {
-      "id": 2,
+      "id": 3,
       "method": "turn/start",
       "params": {
         "threadId": "<id:1>",
@@ -24,6 +49,15 @@
     }
   ],
   "frames": [
+    {
+      "id": 1,
+      "result": {
+        "userAgent": "trebell-agent-relay",
+        "capabilities": {
+          "experimentalApi": true
+        }
+      }
+    },
     {
       "method": "thread/providerMetadata/updated",
       "params": {
@@ -47,7 +81,7 @@
           "id": "<id:1>",
           "runtime": "opencode",
           "providerSessionId": "ses_main",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "opencode/big-pickle",
           "agent": null,
           "name": null,
@@ -110,13 +144,13 @@
       }
     },
     {
-      "id": 1,
+      "id": 2,
       "result": {
         "thread": {
           "id": "<id:1>",
           "runtime": "opencode",
           "providerSessionId": "ses_main",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "opencode/big-pickle",
           "agent": null,
           "name": null,
@@ -193,7 +227,7 @@
           "id": "<id:2>",
           "status": "inProgress",
           "startedAt": "<clock+0s>",
-          "startedAtMs": "<clock+0ms>",
+          "startedAtMs": "<clock+992ms>",
           "delivered": false,
           "completedAt": null,
           "durationMs": null,
@@ -215,13 +249,13 @@
       }
     },
     {
-      "id": 2,
+      "id": 3,
       "result": {
         "turn": {
           "id": "<id:2>",
           "status": "inProgress",
           "startedAt": "<clock+0s>",
-          "startedAtMs": "<clock+0ms>",
+          "startedAtMs": "<clock+992ms>",
           "delivered": false,
           "completedAt": null,
           "durationMs": null,
@@ -305,7 +339,7 @@
           },
           "locations": []
         },
-        "completedAtMs": "<clock+0ms>"
+        "completedAtMs": "<clock+1005ms>"
       }
     },
     {
@@ -357,7 +391,7 @@
           "delivery": null,
           "questions": null
         },
-        "completedAtMs": "<clock+0ms>"
+        "completedAtMs": "<clock+1021ms>"
       }
     },
     {
@@ -368,9 +402,9 @@
           "id": "<id:2>",
           "status": "completed",
           "startedAt": "<clock+0s>",
-          "startedAtMs": "<clock+0ms>",
-          "completedAt": "<clock+0s>",
-          "durationMs": 0,
+          "startedAtMs": "<clock+992ms>",
+          "completedAt": "<clock+1s>",
+          "durationMs": 29,
           "error": null,
           "items": [
             {
@@ -437,7 +471,7 @@
           "id": "<id:1>",
           "runtime": "opencode",
           "providerSessionId": "ses_main",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "opencode/big-pickle",
           "agent": null,
           "name": null,
@@ -488,7 +522,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -529,7 +563,7 @@
           "id": "<id:1>",
           "runtime": "opencode",
           "providerSessionId": "ses_main",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "opencode/big-pickle",
           "agent": null,
           "name": null,
@@ -580,7 +614,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -612,9 +646,9 @@
               "id": "<id:2>",
               "status": "completed",
               "startedAt": "<clock+0s>",
-              "startedAtMs": "<clock+0ms>",
-              "completedAt": "<clock+0s>",
-              "durationMs": 0,
+              "startedAtMs": "<clock+992ms>",
+              "completedAt": "<clock+1s>",
+              "durationMs": 29,
               "error": null,
               "items": [
                 {
@@ -675,9 +709,9 @@
             "id": "<id:2>",
             "status": "completed",
             "startedAt": "<clock+0s>",
-            "startedAtMs": "<clock+0ms>",
-            "completedAt": "<clock+0s>",
-            "durationMs": 0,
+            "startedAtMs": "<clock+992ms>",
+            "completedAt": "<clock+1s>",
+            "durationMs": 29,
             "error": null,
             "items": [
               {
@@ -740,9 +774,9 @@
             "id": "<id:2>",
             "status": "completed",
             "startedAt": "<clock+0s>",
-            "startedAtMs": "<clock+0ms>",
-            "completedAt": "<clock+0s>",
-            "durationMs": 0,
+            "startedAtMs": "<clock+992ms>",
+            "completedAt": "<clock+1s>",
+            "durationMs": 29,
             "error": null,
             "items": [],
             "providerMessageId": "<id:3>",
@@ -883,7 +917,7 @@
           "id": "<id:1>",
           "runtime": "opencode",
           "providerSessionId": "ses_main",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "opencode/big-pickle",
           "agent": null,
           "name": null,
@@ -934,7 +968,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -979,7 +1013,7 @@
           "id": "<id:1>",
           "runtime": "opencode",
           "providerSessionId": "ses_main",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "opencode/big-pickle",
           "agent": null,
           "name": null,
@@ -1030,7 +1064,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -1062,9 +1096,9 @@
               "id": "<id:2>",
               "status": "completed",
               "startedAt": "<clock+0s>",
-              "startedAtMs": "<clock+0ms>",
-              "completedAt": "<clock+0s>",
-              "durationMs": 0,
+              "startedAtMs": "<clock+992ms>",
+              "completedAt": "<clock+1s>",
+              "durationMs": 29,
               "error": null,
               "items": [
                 {

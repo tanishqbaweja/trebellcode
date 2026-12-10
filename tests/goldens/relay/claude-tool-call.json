@@ -2,15 +2,40 @@
   "sent": [
     {
       "id": 1,
+      "method": "initialize",
+      "params": {
+        "clientInfo": {
+          "name": "trebell-code",
+          "title": "Trebell Code",
+          "version": "golden"
+        },
+        "capabilities": {
+          "experimentalApi": true,
+          "mcpServerOpenaiFormElicitation": true,
+          "extensions": {
+            "openai/form": {},
+            "openai/elicitation": {
+              "form": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "initialized",
+      "params": {}
+    },
+    {
+      "id": 2,
       "method": "thread/start",
       "params": {
-        "cwd": "<root>\\repo",
+        "cwd": "<root>/repo",
         "model": "default",
         "permissionProfile": "full"
       }
     },
     {
-      "id": 2,
+      "id": 3,
       "method": "turn/start",
       "params": {
         "threadId": "<id:1>",
@@ -25,13 +50,22 @@
   ],
   "frames": [
     {
+      "id": 1,
+      "result": {
+        "userAgent": "trebell-agent-relay",
+        "capabilities": {
+          "experimentalApi": true
+        }
+      }
+    },
+    {
       "method": "thread/started",
       "params": {
         "thread": {
           "id": "<id:1>",
           "runtime": "claude",
           "providerSessionId": "<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "default",
           "agent": null,
           "name": null,
@@ -79,13 +113,13 @@
       }
     },
     {
-      "id": 1,
+      "id": 2,
       "result": {
         "thread": {
           "id": "<id:1>",
           "runtime": "claude",
           "providerSessionId": "<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "default",
           "agent": null,
           "name": null,
@@ -147,7 +181,7 @@
           "id": "<id:3>",
           "status": "inProgress",
           "startedAt": "<clock+0s>",
-          "startedAtMs": "<clock+0ms>",
+          "startedAtMs": "<clock+992ms>",
           "delivered": false,
           "completedAt": null,
           "durationMs": null,
@@ -182,13 +216,13 @@
       }
     },
     {
-      "id": 2,
+      "id": 3,
       "result": {
         "turn": {
           "id": "<id:3>",
           "status": "inProgress",
           "startedAt": "<clock+0s>",
-          "startedAtMs": "<clock+0ms>",
+          "startedAtMs": "<clock+992ms>",
           "delivered": false,
           "completedAt": null,
           "durationMs": null,
@@ -284,7 +318,7 @@
           },
           "locations": []
         },
-        "startedAtMs": "<clock+0ms>"
+        "startedAtMs": "<clock+995ms>"
       }
     },
     {
@@ -319,7 +353,7 @@
           },
           "locations": []
         },
-        "completedAtMs": "<clock+0ms>"
+        "completedAtMs": "<clock+999ms>"
       }
     },
     {
@@ -401,7 +435,7 @@
           "delivery": null,
           "questions": null
         },
-        "completedAtMs": "<clock+0ms>"
+        "completedAtMs": "<clock+1012ms>"
       }
     },
     {
@@ -412,9 +446,9 @@
           "id": "<id:3>",
           "status": "completed",
           "startedAt": "<clock+0s>",
-          "startedAtMs": "<clock+0ms>",
-          "completedAt": "<clock+0s>",
-          "durationMs": 0,
+          "startedAtMs": "<clock+992ms>",
+          "completedAt": "<clock+1s>",
+          "durationMs": 20,
           "error": null,
           "items": [
             {
@@ -483,7 +517,7 @@
           "id": "<id:1>",
           "runtime": "claude",
           "providerSessionId": "<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "default",
           "agent": null,
           "name": null,
@@ -529,7 +563,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -573,7 +607,7 @@
           "id": "<id:1>",
           "runtime": "claude",
           "providerSessionId": "<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "default",
           "agent": null,
           "name": null,
@@ -619,7 +653,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -654,9 +688,9 @@
               "id": "<id:3>",
               "status": "completed",
               "startedAt": "<clock+0s>",
-              "startedAtMs": "<clock+0ms>",
-              "completedAt": "<clock+0s>",
-              "durationMs": 0,
+              "startedAtMs": "<clock+992ms>",
+              "completedAt": "<clock+1s>",
+              "durationMs": 20,
               "error": null,
               "items": [
                 {
@@ -719,9 +753,9 @@
             "id": "<id:3>",
             "status": "completed",
             "startedAt": "<clock+0s>",
-            "startedAtMs": "<clock+0ms>",
-            "completedAt": "<clock+0s>",
-            "durationMs": 0,
+            "startedAtMs": "<clock+992ms>",
+            "completedAt": "<clock+1s>",
+            "durationMs": 20,
             "error": null,
             "items": [
               {
@@ -786,9 +820,9 @@
             "id": "<id:3>",
             "status": "completed",
             "startedAt": "<clock+0s>",
-            "startedAtMs": "<clock+0ms>",
-            "completedAt": "<clock+0s>",
-            "durationMs": 0,
+            "startedAtMs": "<clock+992ms>",
+            "completedAt": "<clock+1s>",
+            "durationMs": 20,
             "error": null,
             "items": [],
             "providerMessageId": "golden-assistant-2",
@@ -932,7 +966,7 @@
           "id": "<id:1>",
           "runtime": "claude",
           "providerSessionId": "<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "default",
           "agent": null,
           "name": null,
@@ -978,7 +1012,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -1026,7 +1060,7 @@
           "id": "<id:1>",
           "runtime": "claude",
           "providerSessionId": "<id:2>",
-          "cwd": "<root>\\repo",
+          "cwd": "<root>/repo",
           "model": "default",
           "agent": null,
           "name": null,
@@ -1072,7 +1106,7 @@
             }
           },
           "createdAt": "<clock+0s>",
-          "updatedAt": "<clock+0s>",
+          "updatedAt": "<clock+1s>",
           "status": {
             "type": "idle"
           },
@@ -1107,9 +1141,9 @@
               "id": "<id:3>",
               "status": "completed",
               "startedAt": "<clock+0s>",
-              "startedAtMs": "<clock+0ms>",
-              "completedAt": "<clock+0s>",
-              "durationMs": 0,
+              "startedAtMs": "<clock+992ms>",
+              "completedAt": "<clock+1s>",
+              "durationMs": 20,
               "error": null,
               "items": [
                 {

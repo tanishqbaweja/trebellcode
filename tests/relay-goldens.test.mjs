@@ -31,12 +31,21 @@ test("a recording's run-to-run differences become placeholders, and what the rel
     {id:1,result:{nextCursor:cursor([turn,"assistant-"+turn]),providerMessageId:"msg_8dac5b400001LentThOagshzru",url:"http://127.0.0.1:61234/event",chars:186}},
   ],reads:[],framesWhileReading:[]};
   const normalised=normaliseRelayRecord(record);
-  assert.deepEqual(normalised.sent,[{id:1,method:"turn/start",params:{cwd:"<root>\\repo"}}]);
+  // A path under the run's folder reads with / after <root>, in the system's form and in a JSON text's escaped one alike.
+  assert.deepEqual(normalised.sent,[{id:1,method:"turn/start",params:{cwd:"<root>/repo"}}]);
   assert.deepEqual(normalised.frames,[
     {method:"turn/started",params:{turn:{id:"<id:1>",startedAt:"<clock+0s>",startedAtMs:"<clock+0ms>"}}},
-    {method:"item/started",params:{turnId:"<id:1>",item:{id:"reasoning-<id:2>",path:"<root>/repo/a.js",text:JSON.stringify({path:"<root>\\repo\\a.js"})},startedAtMs:"<clock+50ms>",heardAt:"<time>"}},
+    {method:"item/started",params:{turnId:"<id:1>",item:{id:"reasoning-<id:2>",path:"<root>/repo/a.js",text:JSON.stringify({path:"<root>/repo/a.js"})},startedAtMs:"<clock+50ms>",heardAt:"<time>"}},
     {id:1,result:{nextCursor:'agent-item-v1:base64url(["<id:1>","assistant-<id:1>"])',providerMessageId:"<id:3>",url:"http://127.0.0.1:<port>/event",chars:186}},
   ]);
+  // The same recording made on macOS or Linux, where the run's folder and the paths under it are written with /, reads the same.
+  const posixRoot="/tmp/trebell-relay-golden-a1";
+  const posix={root:posixRoot,sent:[{id:1,method:"turn/start",params:{cwd:posixRoot+"/repo"}}],frames:[
+    record.frames[0],
+    {method:"item/started",params:{turnId:turn,item:{id:"reasoning-"+relayId,path:posixRoot+"/repo/a.js",text:JSON.stringify({path:posixRoot+"/repo/a.js"})},startedAtMs:GOLDEN_EPOCH_MS+50,heardAt:1_765_000_000_000}},
+    record.frames[2],
+  ],reads:[],framesWhileReading:[]};
+  assert.deepEqual(normaliseRelayRecord(posix),normalised);
   // A cursor in another encoding is not read as one, so it is left as it came.
   assert.equal(normaliseRelayRecord({...record,frames:[{cursor:"agent-turn-v1:not-base64url!"}]}).frames[0].cursor,"agent-turn-v1:not-base64url!");
 });
