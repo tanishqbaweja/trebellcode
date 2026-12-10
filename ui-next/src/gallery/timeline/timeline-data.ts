@@ -1,5 +1,5 @@
-// The synthetic timeline the gallery's virtual list pages draw (U1-4): a long thread of rows of very different heights, made the same
-// way on every page and on every load, so the pages can be measured against each other. A row's kind and words follow from its id
+// The synthetic timeline the gallery's virtual timeline page draws (U1-4): a long thread of rows of very different heights, made the
+// same way on every load, so measurements of it can be compared from one build to the next. A row's kind and words follow from its id
 // alone, and its key is made from the id, so a row keeps its key when older rows are added above it or newer rows below.
 
 /** The kinds of row the timeline mixes: a person's message, a short line, a long reply, a tool line and a code block. */
@@ -173,14 +173,12 @@ export function streamSlice(offset: number, length: number): string {
   return text;
 }
 
-/** The rows a page holds, the ids its next older and newer rows take, how much of the stream it has drawn, and how it last changed. */
+/** The rows a page holds, the ids its next older and newer rows take, and how much of the stream it has drawn. */
 export interface TimelineState {
   readonly rows: readonly TimelineRow[];
   readonly firstId: number;
   readonly nextId: number;
   readonly streamed: number;
-  /** The last change added rows at the top, as a page of history does. */
-  readonly prepended: boolean;
 }
 
 export type TimelineAction =
@@ -189,7 +187,7 @@ export type TimelineAction =
   | { readonly type: "stream"; readonly chars: number };
 
 export function startTimeline(): TimelineState {
-  return { rows: Array.from({ length: TIMELINE_ROWS }, (_, id) => timelineRow(id)), firstId: 0, nextId: TIMELINE_ROWS, streamed: 0, prepended: false };
+  return { rows: Array.from({ length: TIMELINE_ROWS }, (_, id) => timelineRow(id)), firstId: 0, nextId: TIMELINE_ROWS, streamed: 0 };
 }
 
 /** The timeline after one change. Every row the change does not touch keeps its object, so a row drawn from it can skip drawing. */
@@ -198,15 +196,15 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
     case "prepend": {
       const firstId = state.firstId - action.count;
       const older = Array.from({ length: action.count }, (_, index) => timelineRow(firstId + index));
-      return { ...state, rows: [...older, ...state.rows], firstId, prepended: true };
+      return { ...state, rows: [...older, ...state.rows], firstId };
     }
     case "append":
-      return { ...state, rows: [...state.rows, appendedRow(state.nextId, action.kind)], nextId: state.nextId + 1, prepended: false };
+      return { ...state, rows: [...state.rows, appendedRow(state.nextId, action.kind)], nextId: state.nextId + 1 };
     case "stream": {
       const last = state.rows.at(-1);
       if (!last) return state;
       const grown = { ...last, text: last.text + streamSlice(state.streamed, action.chars) };
-      return { ...state, rows: state.rows.with(-1, grown), streamed: state.streamed + action.chars, prepended: false };
+      return { ...state, rows: state.rows.with(-1, grown), streamed: state.streamed + action.chars };
     }
   }
 }

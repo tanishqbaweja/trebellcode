@@ -1,4 +1,4 @@
-/* The virtual list pages of the gallery: a slim bar over a list that fills the rest of the window. The list scrolls the whole width,
+/* The gallery's virtual timeline page: a slim bar over a list that fills the rest of the window. The list scrolls the whole width,
    and each row's words sit in a reading lane of the conversation's width (LAYOUT-LANE-01). */
 
 .page {

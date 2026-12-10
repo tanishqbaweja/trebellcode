@@ -1,18 +1,19 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentType, type RefObject } from "react";
-import { t, type StringId } from "../../strings/strings";
+import { t } from "../../strings/strings";
 import { startTimeline, timelineReducer, type TimelineRow } from "./timeline-data";
 import { TimelineRowView } from "./TimelineRow";
 import styles from "./Timeline.module.css";
 
-// The gallery's virtual list pages (U1-4): the same synthetic timeline of 5,000 rows drawn by each of the three virtual list libraries,
-// so a test can measure them against each other. Each library's list is its own chunk, loaded when its page opens, and only in the
-// browser: a drawing outside it (the strings check) draws the page's bar alone.
+// The gallery's virtual timeline (U1-4): a synthetic timeline of 5,000 rows of very different heights, drawn by the virtual list the
+// conversation is to use, TanStack Virtual, picked against two others by the measurements in docs/ui-spec/notes/virtual-list.md. Its
+// e2e (ui-next/e2e/virtual-timeline.spec.js) keeps the page working and holds what the list was picked for. The list is a chunk of its
+// own, loaded when the page opens, and only in the browser: a drawing outside it (the strings check) draws the page's bar alone.
 //
-// A list knows nothing of how a row looks: the page hands it the row to draw and the class of its scrolling element. So a list's chunk
-// holds its library and its own code and imports nothing from the gallery's chunk, which keeps the gallery's chunk the entry of the
-// gallery alone, the one kind of chunk whose stylesheet the build's notices can follow (scripts/bundled-notices.mjs).
+// The list knows nothing of how a row looks: the page hands it the row to draw and the class of its scrolling element. So the list's
+// chunk holds its library and its own code and imports nothing from the gallery's chunk, which keeps the gallery's chunk the entry of
+// the gallery alone, the one kind of chunk whose stylesheet the build's notices can follow (scripts/bundled-notices.mjs).
 
-/** What a page's list does for the page: its scrolling element and the two scrolls the tests ask for. */
+/** What the page's list does for the page: its scrolling element and the two scrolls the tests ask for. */
 export interface TimelineListHandle {
   scroller(): HTMLElement | null;
   /** Shows the row at this index at the top of the list, and stops following the end. */
@@ -23,8 +24,6 @@ export interface TimelineListHandle {
 
 export interface TimelineListProps {
   readonly rows: readonly TimelineRow[];
-  /** The last change added rows at the top, as a page of history does. */
-  readonly prepended: boolean;
   readonly handle: RefObject<TimelineListHandle | null>;
   /** Draws one row. */
   readonly Row: ComponentType<{ readonly row: TimelineRow }>;
@@ -52,7 +51,10 @@ declare global {
   }
 }
 
-function TimelinePage({ library, titleId, List }: { readonly library: string; readonly titleId: StringId; readonly List: ComponentType<TimelineListProps> }) {
+const LIBRARY = "tanstack";
+const TimelineList = lazy(() => import("./TanstackTimeline"));
+
+export function TimelineGalleryPage() {
   const [state, dispatch] = useReducer(timelineReducer, undefined, startTimeline);
   const handle = useRef<TimelineListHandle | null>(null);
   const rows = useRef(state.rows);
@@ -66,7 +68,7 @@ function TimelinePage({ library, titleId, List }: { readonly library: string; re
   useEffect(() => {
     setInBrowser(true);
     const driver: TimelineDriver = {
-      library,
+      library: LIBRARY,
       count: () => rows.current.length,
       keyAt: index => rows.current[index]?.key ?? null,
       indexOf: key => rows.current.findIndex(row => row.key === key),
@@ -81,35 +83,19 @@ function TimelinePage({ library, titleId, List }: { readonly library: string; re
     return () => {
       if (window.__tbTimeline === driver) delete window.__tbTimeline;
     };
-  }, [library]);
+  }, []);
 
   return (
-    <main className={styles.page} data-tb="timeline" data-tb-library={library}>
+    <main className={styles.page} data-tb="timeline" data-tb-library={LIBRARY}>
       <header className={styles.bar}>
-        <h1 className={styles.title}>{t(titleId)}</h1>
+        <h1 className={styles.title}>{t("gallery.entry.timeline")}</h1>
         <span className={styles.count}>{t("timeline.rows", { count: state.rows.length })}</span>
       </header>
       {inBrowser && (
         <Suspense fallback={null}>
-          <List rows={state.rows} prepended={state.prepended} handle={handle} Row={TimelineRowView} className={styles.scroller} />
+          <TimelineList rows={state.rows} handle={handle} Row={TimelineRowView} className={styles.scroller} />
         </Suspense>
       )}
     </main>
   );
-}
-
-const VirtuaList = lazy(() => import("./VirtuaTimeline"));
-const TanstackList = lazy(() => import("./TanstackTimeline"));
-const LegendList = lazy(() => import("./LegendTimeline"));
-
-export function VirtuaTimelinePage() {
-  return <TimelinePage library="virtua" titleId="gallery.entry.timelineVirtua" List={VirtuaList} />;
-}
-
-export function TanstackTimelinePage() {
-  return <TimelinePage library="tanstack" titleId="gallery.entry.timelineTanstack" List={TanstackList} />;
-}
-
-export function LegendTimelinePage() {
-  return <TimelinePage library="legend" titleId="gallery.entry.timelineLegend" List={LegendList} />;
 }

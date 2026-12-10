@@ -4,7 +4,7 @@ import { Home } from "../screens/Home";
 import { ThreadPlaceholder } from "../screens/ThreadPlaceholder";
 import { Shell } from "../shell/Shell";
 import { t, type StringId } from "../strings/strings";
-import { LegendTimelinePage, TanstackTimelinePage, VirtuaTimelinePage } from "./timeline/TimelinePage";
+import { TimelineGalleryPage } from "./timeline/TimelinePage";
 
 // The gallery's entries: each draws a part of the new UI in one state, on the whole window, at /next/gallery/<id>. Tests open them by
 // address, and the strings check draws every entry that does not throw, so a part added here is checked for its strings too.
@@ -60,7 +60,5 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
   { id: "thread", title: "gallery.entry.thread", Component: ShellWithThread },
   { id: "error-screen", title: "gallery.entry.errorScreen", Component: SampleErrorScreen },
   { id: "crash", title: "gallery.entry.crash", throws: true, Component: Crash },
-  { id: "timeline-virtua", title: "gallery.entry.timelineVirtua", Component: VirtuaTimelinePage },
-  { id: "timeline-tanstack", title: "gallery.entry.timelineTanstack", Component: TanstackTimelinePage },
-  { id: "timeline-legend", title: "gallery.entry.timelineLegend", Component: LegendTimelinePage },
+  { id: "timeline", title: "gallery.entry.timeline", Component: TimelineGalleryPage },
 ];
