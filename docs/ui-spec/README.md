@@ -43,7 +43,7 @@ Lines in data and sources lines are as of `land-218` at `607cf1c5`. Code moves: 
 |---|---|---|
 | `README.md` | This file: the format, the rules of the spec, the chapter list | Written |
 | `00-principles.md` | Product principles (Native first, the model's work visible, calm streaming, keyboard first, the thin client), voice and strings rules, the look by role, density, motion and attention | Written (spec-M1-1) |
-| `01-layout.md` | Regions, Trebell's sizes and limits, resizing, narrow windows, focus areas, empty and loading states, Home and the draft hero, Settings and Usage as large modals, the error screen | Written (spec-M1-1) |
+| `01-layout.md` | Regions, Trebell's sizes and limits, resizing, narrow windows, focus areas, empty and loading states, Home and the start screen, Settings and Usage as large modals, the error screen | Written (spec-M1-1) |
 | `02-sidebar.md` | Sections, rows, statuses, actions, drag rules, search | To write (M1 parts with R1-4) |
 | `03-conversation.md` | Row kinds, the live turn, folds, streaming and resync, the visibility setting, scrolling, history, errors | To write (M1 parts with R1-3) |
 | `04-composer.md` | Text entry, triggers, keys, input methods, paste, attachments, pickers, modes, send, steer, queue, stash | To write (M1 parts with R1-4) |
@@ -90,10 +90,10 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | S1-9 | The relay's segmentation of a turn's text at tool calls, used by Native in M1. |
 | S1-10a | The submit protocol (`trebell/turn/submit` and the submission events, with Native's follow-ups queued or steered), thread creation and turn start through the modules of S1-4a and S1-4b, the thread's record. |
 | S1-10b | The send's other steps inside the submit: the clone wait, the file checks, automatic compaction, the checkpoint, the context packet and the goal. |
-| S1-11 | The thread feed (`trebell/threads/list`, `trebell/threads/changed`, `trebell/thread/seen`) for every harness's threads. |
+| S1-11 | The thread feed (`trebell/threads/list`, `trebell/threads/changed`, `trebell/thread/seen`) for every harness's threads, ordered by activity; the seen times, kept apart from the threads' meta records, and the feed's baseline, stored the first time the feed is listed, from which a thread never seen in the new UI counts as seen. |
 | S1-12 | Native command output while the command runs. |
 | S1-13 | The agent's pull request link and delegation answered by the server for the calling thread; the thread's own access level sent with browser and computer calls. |
-| S1-14 | The desktop app's choice of UI, the developer switch, the boot watchdog, the `--classic-ui` flag and the way back to the classic UI; with them, the desktop app showing each notification event's id once. |
+| S1-14 | The desktop app's choice of UI, the developer switch, the boot watchdog, the `--classic-ui` flag and the way back to the classic UI. |
 | S2-1 | Each harness reports its own start-up steps (starting its process, signing in, starting MCP servers, opening the session) as turn phases. |
 | S2-2 | Segmentation and streaming identity for every relay harness. |
 | S2-3 | The submit for every harness, Codex through the GUI server's hook. |
@@ -102,7 +102,7 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | S2-7 | Verification planning, auto-settle, the snooze wake and restart continuation run by the server, announced so the classic window stops running them. |
 | S4-2 | Pushes instead of polls for what the right panel shows. |
 | S4-4 | Bounded history: lighter pages, item bodies on demand, store-level page reads. |
-| S4-5 | Desktop notifications that name their thread and open it when clicked. |
+| S4-5 | Desktop notifications that name their thread and open it when clicked; if two windows that can notify ever exist, the desktop app showing each event's id once. |
 | U1-1 | The new UI's scaffold: build, tokens, router, store, socket client, string module, `data-tb` hooks, the error screen. |
 | U1-3 | Build plumbing: the bundle measurement taking a config and a base, the new UI's budgets, the packed-size check. |
 | U1-5 | The new UI's protocol adapter and store, which turn frames into a timeline, and a frame player for development and perf builds. |

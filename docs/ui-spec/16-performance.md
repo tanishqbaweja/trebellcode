@@ -116,15 +116,16 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 - **What is measured:** a 20 KB Markdown reply streamed at 24 characters a delta and 32 deltas a second:
   - no single Markdown parse longer than 4 KB of text (each finished block and the open tail of the test reply are under 1 KB);
   - at most 200,000 characters parsed in all;
-  - at most 20 commits a second, one for each batch the server sends at most every 50 ms (WIRE-STREAM-01);
+  - at most 17 commits a second: the 16 the classic's B16 holds for this stream, one for each batch the server sends, and 1 for the working line's clock, which ticks once a second and which the classic does not have;
   - the finished reply's HTML equals what the stream showed last.
 - **States:** streaming / finished.
-- **Data:** the probe's `markdownParses`; the classic's B16 and its limits (`ui/e2e/perf-budgets.spec.js:43`, `:50-80`); the classic's block splitter (`ui/src/markdown-blocks.js:1-7`), which the new UI carries over with its tests (U1-8).
+- **Data:** the probe's `markdownParses`; the classic's B16 and its limits, 16 commits a second among them (`ui/e2e/perf-budgets.spec.js:43`, `:50-80`); the server sends the first piece of a text at once and then starts a 50 ms timer at the first delta after each send (`src/agent-relay.mjs:2059-2060`, WIRE-STREAM-01), so a delta every 31.25 ms gives a send every 62.5 ms, 16 a second; the working line's clock (PRIN-VOICE-02); the classic's block splitter (`ui/src/markdown-blocks.js:1-7`), which the new UI carries over with its tests (U1-8).
 - **Rules:**
   - Finished blocks are parsed once and kept; only the open tail is parsed again as it grows.
+  - A batch from the server makes at most one commit; besides the batches, only the working line's clock commits, once a second.
 - **Checks:**
   - a. Given the stream above, then no entry of `markdownParses` exceeds 4,096 characters and their sum is at most 200,000.
-  - b. Given the same stream, then the commits counted through React's development hook average at most 20 a second.
+  - b. Given the same stream, then the commits counted through React's development hook average at most 17 a second, measured over the same span as B16 (from the send until the streamed text stops growing).
   - c. Given the turn's end, then the finished reply's HTML equals the streamed HTML it replaced.
 - **Test hooks:** `window.__tbPerf.markdownParses`.
 - **Sources:** `ui/e2e/perf-budgets.spec.js:43-80`; `ui/src/markdown-blocks.js:1-7`; LEDGER-PERF-15.
@@ -173,8 +174,8 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 
 ### PERF-P6 Nothing animates or asks at idle
 
-- **Milestone:** M1 (the chat, the draft hero, the error screen), M3 (the Settings modal), M4 (the panels).
-- **What is measured:** on a chat after a finished turn, on the draft hero, on the error screen and, from M3, with the Settings modal open: once the page has settled for 1.5 s with the pointer away, no animation with infinite iterations runs; then for 10 s, the page sends no HTTP request and no request on its sockets. What the server pushes does not count.
+- **Milestone:** M1 (the chat, the start screen, the error screen), M3 (the Settings modal), M4 (the panels).
+- **What is measured:** on a chat after a finished turn, on the start screen, on the error screen and, from M3, with the Settings modal open: once the page has settled for 1.5 s with the pointer away, no animation with infinite iterations runs; then for 10 s, the page sends no HTTP request and no request on its sockets. What the server pushes does not count.
 - **States:** idle.
 - **Data:** the classic's B15 (`ui/e2e/perf-budgets.spec.js:16`, `:23-38`) and its polling budgets (`:114-155`); LEDGER-PERF-48; PRIN-MOTION-01.
 - **Rules:**

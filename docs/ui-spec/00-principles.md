@@ -19,7 +19,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - What the new UI sends for a Native turn is what the classic UI sends for the same input (the shared parameter modules of S1-4a and S1-4b; `tests/native-one-config-parity.test.mjs` keeps the benchmark runner's requests unchanged).
 - **Checks:**
   - a. Given Codex is the active harness, when `/next/` opens, then the conversation lane says the new UI runs Trebell Native threads in this version, shows "Switch to Trebell Native" and "Back to classic", and shows no composer.
-  - b. Given that screen, when the person presses "Switch to Trebell Native", then the server is asked once to make Native the active harness, and the draft hero shows once it is.
+  - b. Given that screen, when the person presses "Switch to Trebell Native", then the server is asked once to make Native the active harness, and the start screen shows once it is.
   - c. Given Native is active and `providerReady` is false, when `/next/` opens, then the notices lane shows the missing key notice.
   - d. Given a Claude Code thread in the sidebar in M1, when the person picks it, then the lane names Claude Code and offers "Back to classic", and no `thread/resume` is sent for it.
 - **Test hooks:** `data-tb="harness.notNative"`, `data-tb="harness.switchNative"`, `data-tb="harness.otherThread"`, `data-tb="notice"` with `data-tb-kind="native-key"`.
@@ -163,7 +163,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 - **Milestone:** M1 (tokens, dark and light), M3 (contrast and theme settings).
 - **What the person sees:** Trebell's look as its website has it: warm charcoal (dark) and paper (light), one green accent, Gabarito for titles, Inter for the interface, JetBrains Mono for code, and a few deliberate touches: a thin rail down a running turn with one tick per step, the mascot small in empty states, numbers in tabular figures. This is direction A, which the build follows until the owner picks a direction; changing it changes the tokens, not the items.
 - **States:** dark / light (and later the person's themes, M3).
-- **Data:** the tokens file (`ui-next/src/theme/tokens.css`, U1-1); the appearance settings `appearance` and `appearanceMode` (`src/trebell-state.mjs:38-39`); Inter and JetBrains Mono are already Trebell's packages (`package.json:70-71`), Gabarito comes with U1-1.
+- **Data:** the tokens file (`ui-next/src/theme/tokens.css`, U1-1); the appearance settings `appearance` and `appearanceMode` (`src/trebell-state.mjs:38-39`); the classic writes its first-frame key whenever it applies them (`ui/src/App.jsx:2037`), the new UI only its own (WIRE-COEXIST-01); Inter and JetBrains Mono are already Trebell's packages (`package.json:70-71`), Gabarito comes with U1-1.
 - **Rules:**
   - Colours by role, each with a dark and a light value in the tokens file: canvas; sidebar; card (cards and the composer); raised (hover); border; strong border; text; secondary text; muted text; primary button and its text; accent (links, the focus ring, the working mark, the running rail); needs you (approval, question); failed; finished and not yet seen (an ink check, no colour of its own).
   - Type by role: title (Gabarito), interface (Inter, 14 px), conversation text (Inter, 15 px), code (JetBrains Mono); numbers in tabular figures.
@@ -172,10 +172,11 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - Every text role meets 4.5:1 contrast on each surface it sits on, in dark and light.
   - No purple or violet, no glow, gradient, shimmer or ambient background.
   - A status is never told by colour alone: each has its mark or word too.
+  - The first frame takes the appearance cached in the new UI's own key (LAYOUT-LOADING-01). Once the settings answer, their appearance wins at once, with no transition, and is cached: it may differ when the look was changed in the classic since, which writes only its own key (WIRE-COEXIST-01).
 - **Checks:**
   - a. Given the UI's source, when the look check runs, then no colour value (hex, `rgb`, `hsl`, `oklch`) appears outside the tokens file.
   - b. Given the tokens, when the contrast script runs, then every text role on canvas, sidebar and card reaches 4.5:1 in dark and light.
-  - c. Given `appearanceMode` "light", when `/next/` loads, then its first painted frame is light.
+  - c. Given light cached in `trebell-next:appearance`, when `/next/` loads, then its first painted frame is light; and when the settings then answer `appearanceMode` "dark" (the look changed in the classic meanwhile), then the page turns dark at once, with no transition, and `trebell-next:appearance` says dark.
 - **Test hooks:** `data-tb-theme="dark|light"` on the root element; the look check and the contrast script.
 - **Sources:** `src/trebell-state.mjs:38-39`; `package.json:70-71`; `ui/index.html:9-18` (the classic's first-frame appearance).
 
@@ -201,15 +202,15 @@ The rules every screen of the new UI follows: what the product puts first, how i
 - **Milestone:** M1.
 - **What the person sees:** motion only marks a change. At rest nothing moves. While a turn works, the working mark pulses slowly; when it scrolls out of view, or the window is hidden, it stops; with reduced motion it does not move at all.
 - **States:** idle / working, on screen (a stepped loop) / working, off screen or hidden (paused) / reduced motion (no loops, no transitions).
-- **Data:** the panel animation setting `panelAnimationMs` (`src/trebell-state.mjs:40`, 0 by default); the person's reduced motion setting (the classic's handling: `ui/src/theme.css:187`, `ui/src/workspace-overlay.css:230`); the classic's idle check B15 (`ui/e2e/perf-budgets.spec.js:16`, `:23-38`).
+- **Data:** the panel animation setting `panelAnimationMs` (`src/trebell-state.mjs:40`, 0 by default, kept between 0 and 400 ms, `:364`); the person's reduced motion setting (the classic's handling: `ui/src/theme.css:187`, `ui/src/workspace-overlay.css:230`); the classic's idle check B15 (`ui/e2e/perf-budgets.spec.js:16`, `:23-38`).
 - **Rules:**
   - With no turn running and nothing loading, no animation runs.
   - Anything that loops while work runs is stepped (at most 2 changes a second), paused while off screen or while the page is hidden, and off under reduced motion.
-  - Transitions last 120 to 160 ms and ease out. A new block of text fades in once, over 200 ms, and never again.
-  - Panels opening and closing, and the draft hero's composer moving to its docked place, follow `panelAnimationMs`; reduced motion makes it 0.
+  - The UI's own transitions (a menu opening, a hover, a row changing state) last 120 to 160 ms and ease out. A new block of text fades in once, over 200 ms, and never again.
+  - Panels opening and closing, and the start screen's composer moving to its docked place, follow `panelAnimationMs` instead, which the person sets from 0 to 400 ms (at once by default); reduced motion makes it 0.
   - No shimmer, glow, gradient sweep or bounce.
 - **Checks:**
-  - a. Given a chat after a finished turn, the draft hero and the error screen, when each settles for 1.5 s with the pointer away, then `document.getAnimations()` holds no running animation with infinite iterations (PERF-P6).
+  - a. Given a chat after a finished turn, the start screen and the error screen, when each settles for 1.5 s with the pointer away, then `document.getAnimations()` holds no running animation with infinite iterations (PERF-P6).
   - b. Given a running turn, then the working mark's animation uses a stepped timing with at most 2 changes a second, and its play state is paused while its row is out of view and while the page is hidden.
   - c. Given reduced motion, when a turn runs and a block of text arrives, then no animation runs and no transition lasts longer than 0.01 ms.
 - **Test hooks:** `data-tb-loop` on every element whose animation loops.
@@ -220,17 +221,19 @@ The rules every screen of the new UI follows: what the product puts first, how i
 - **Milestone:** M1 (statuses, notifications from the feed, the title), M4 (a notification that opens its thread, the taskbar badge).
 - **What the person sees:** an approval, a question or a form waiting ("needs you"), and a turn that finished or failed while they were elsewhere, reach them where they are. The sidebar's statuses always show it (02-sidebar). The desktop shows one notification for each such event. The window's title counts the threads that need the person.
 - **States:** nothing waiting / needs you (n threads) / finished and not yet seen / failed and not yet seen.
-- **Data:** each event in the feed with an id of its own (WIRE-FEED-02, S1-11); the notification settings `notifications` and `notificationSound` (`src/trebell-state.mjs:43-44`), read in the classic by `desktopNotify` (`ui/src/App.jsx:1869-1872`); the desktop bridge's `notify` (`desktop/preload.cjs:27`); the desktop app shows a notification only when its window is not both visible and focused, and a click brings the window back (`desktop/main.mjs:970-984`); today it shows every notification it is asked for, and showing each event's id once is the desktop's part of M1 (S1-14).
+- **Data:** each event in the feed with an id of its own (WIRE-FEED-02, S1-11); the notification settings `notifications` and `notificationSound` (`src/trebell-state.mjs:43-44`), read in the classic by `desktopNotify` (`ui/src/App.jsx:1869-1872`); the desktop bridge's `notify`, which hands its payload on as it is (`desktop/preload.cjs:27`); the desktop app has one window (`windowRef`, `desktop/main.mjs:867`), shows a notification only when that window is not both visible and focused, and a click brings the window back (`desktop/main.mjs:970-984`); a browser tab has no desktop bridge, so in M1 the desktop's one window is the only page that asks for notifications.
 - **Rules:**
-  - One notification per event, also with several windows open: the UI passes the event's id with the notification, and the desktop app shows each id once.
+  - One notification per event: the window asks for one the first time an event's id reaches it and never again for that id, however often the thread's record comes back (a later change to the thread, the feed listed again after a reconnect). It passes the id along with the title and body.
+  - The desktop app shows what its one window asks for, as it does today: M1 changes nothing in it. Two pages that can notify at once do not exist in M1; if they ever do, the desktop app showing each id once goes with S4-5.
   - No notification for a snoozed or archived thread.
   - A notification names the thread and what it needs. In M1 a click brings the window back; from M4 it opens that thread (S4-5).
   - The title reads "Trebell Code", and "(n) Trebell Code" while n threads need the person.
   - Notifications off means nothing is sent to the desktop; sound only when its setting is on.
 - **Checks:**
-  - a. Given two windows of the new UI open and a Native thread asking for an approval, then the desktop is asked to show one notification with that event's id from each window, and shows one.
+  - a. Given the new UI on the e2e bridge stub and a Native thread asking for an approval, then `notify` is called once, with that event's id; when the thread is then renamed and the socket drops and reconnects, so the record comes back with the same `attention.id` in a changed frame and in the list read again, then `notify` is not called again.
   - b. Given a snoozed thread whose turn finishes, then no notification is asked for.
   - c. Given two threads waiting on approvals, then the title reads "(2) Trebell Code"; once both are answered it reads "Trebell Code".
   - d. Given `notifications` false, when a thread needs the person, then nothing is sent to the desktop and the sidebar still shows the status.
-- **Test hooks:** the e2e bridge stub records each `notify` call with its id; `data-tb="sidebar.row"` with `data-tb-state` (02-sidebar).
-- **Sources:** `ui/src/App.jsx:1869-1872`; `desktop/main.mjs:970-984`; `desktop/preload.cjs:27`; WW-REQ-2, WW-REQ-9, WW-NOTE-22, WW-NOTE-64, WW-WIN-18; LEDGER-DESK-9.
+  - e. Given the approval of check a answered, when the same thread asks for a second approval, then its event has a new id and `notify` is called once more.
+- **Test hooks:** the e2e bridge stub records each `notify` call with its payload, the event's id included; `data-tb="sidebar.row"` with `data-tb-state` (02-sidebar).
+- **Sources:** `ui/src/App.jsx:1869-1872`; `desktop/main.mjs:867`, `:970-984`; `desktop/preload.cjs:27`; WW-REQ-2, WW-REQ-9, WW-NOTE-22, WW-NOTE-64, WW-WIN-18; LEDGER-DESK-9.
