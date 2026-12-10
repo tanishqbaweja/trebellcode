@@ -1,0 +1,378 @@
+# 01 Layout
+
+The window's regions and their sizes, how they resize and give way in a narrow window, where the keyboard goes, what each region shows while empty or loading, the screens that are not a thread (Home, the draft hero, Settings and Usage), and the screens for when something breaks.
+
+**Changelog.** None yet: first written for `spec-M1-1`.
+
+## The shell
+
+### LAYOUT-SHELL-01 The window's regions
+
+- **Milestone:** M1 (sidebar, header, notices lane, conversation lane, docked composer, right panel frame), M4 (terminal drawer; Projects and All threads as pages).
+- **What the person sees:** one window, in three columns:
+
+  ```
+  +-----------+------------------------------------------+---------------+
+  | Sidebar   | Header                                   | Right panel   |
+  |           +------------------------------------------+ (tabs)        |
+  |           | Notices lane                             |               |
+  |           | Conversation lane (centred)              |               |
+  |           |                                          |               |
+  |           | Composer (docked at the lane's foot)     |               |
+  |           | Terminal drawer (when open)              |               |
+  +-----------+------------------------------------------+---------------+
+  ```
+
+  The middle column is the main column. Settings and Usage open over it all as large modals (LAYOUT-MODAL-01); from M4, Projects and All threads replace the main column's content; the palette and the find bar are overlays (08-palette-and-find).
+- **States:** sidebar shown, hidden, or open over the page (LAYOUT-NARROW-01) / right panel closed, docked, maximized or overlay / terminal drawer closed or open (M4) / the main column showing a thread, a draft (LAYOUT-HERO-01) or a page (M4).
+- **Data:** the regions' sizes (LAYOUT-SIZE-01); the desktop window opens at 1600 by 980 and is never smaller than 1180 by 720 (`desktop/main.mjs:868-871`), with no frame of its own (`:872`).
+- **Rules:**
+  - Regions never overlap. Only overlays may cover another region: menus, pickers, the palette, modals, toasts and the right panel's overlay in a narrow window.
+  - The conversation's last row is never under the composer.
+  - The page never scrolls as a whole: each region scrolls inside itself.
+  - A region that hides keeps its state (its tab, its scroll) for when it shows again.
+  - The page's address names its screen: `/next/` is Home and `/next/thread/<thread id>` a thread, so a reload shows the same screen.
+- **Checks:**
+  - a. Given a 1600 by 980 window and a thread open with the right panel open, then the bounding boxes of the sidebar, header, notices lane, conversation lane, composer and right panel do not overlap, and the document's scroll width and height equal its client width and height.
+  - b. Given a thread longer than the lane, when it is scrolled to its end, then the last row's bottom is above the composer's top.
+  - c. Given the right panel open on a tab scrolled halfway, when it is closed and opened again, then the same tab shows at the same scroll.
+  - d. Given a thread open, when the page reloads, then the same thread shows.
+- **Test hooks:** `data-tb="layout.shell"`, `data-tb="layout.sidebar"`, `data-tb="layout.header"`, `data-tb="layout.notices"`, `data-tb="layout.lane"`, `data-tb="layout.composer"`, `data-tb="layout.panel"` (with `data-tb-state="closed|docked|maximized|overlay"`), `data-tb="layout.terminal"`.
+- **Sources:** `ui/src/App.jsx:5522-5653` (the classic's shell); `desktop/main.mjs:868-872`; LEDGER-PANEL-126.
+
+### LAYOUT-SIZE-01 Sizes and limits
+
+- **Milestone:** M1 (sidebar, right panel), M4 (terminal drawer).
+- **What the person sees:** each region keeps the size the person last gave it, within its limits. In a window too small for that size the region shows smaller, and it gets its size back when the window grows.
+
+  | Region | Default | Smallest | Largest |
+  |---|---|---|---|
+  | Sidebar, width | 264 px | 210 px | 420 px, and never more than the window's width less 620 px |
+  | Right panel, docked width | 440 px | 340 px | 820 px, and never more than the window's width less the sidebar's column and 400 px |
+  | Terminal drawer, height | 330 px | 190 px | 620 px, and never more than the window's height less the room the header and a composer with one line of draft need |
+  | Main column, width | the rest | 400 px | the rest |
+
+- **States:** the stored size / the shown size, which is smaller in a small window.
+- **Data:** the classic's defaults, limits and clamping (`ui/src/layout-preferences.js:1-21`); the panel's largest width in a window (`ui/src/App.jsx:1818-1821`), the sidebar's (`:1827-1829`), the terminal's (`:1794-1795`); the new UI's own storage key (WIRE-COEXIST-01).
+- **Rules:**
+  - Sizes are kept in the browser under the new UI's own key (`trebell-next:layout`), never in the classic's `trebell-layout-v1` (`ui/src/App.jsx:1472`, `:1786`).
+  - A stored size that is not a number takes its default; one outside its limits is brought within them.
+  - The shown size is the stored size or the largest the window allows, whichever is smaller.
+  - A key or pull that leaves a region at the size it shows keeps the stored size, so a larger window shows it again (LEDGER-PANEL-132, LEDGER-TERM-11).
+- **Checks:**
+  - a. Given nothing stored, when the new UI opens, then the sidebar is 264 px wide, the right panel 440 px when opened and the terminal drawer 330 px when opened (M4).
+  - b. Given a stored sidebar width of 500, then the sidebar is 420 px wide.
+  - c. Given a stored panel width of 820, the sidebar at 264 px and a 1280 px wide window, when the panel opens, then it is 616 px wide; when the window grows to 1600 px, it is 820 px wide.
+  - d. Given a stored sidebar width of "wide", then the sidebar is 264 px wide.
+- **Test hooks:** `data-tb="layout.resizer"` with `data-tb-pane="sidebar|panel|terminal"` and its `aria-valuenow`.
+- **Sources:** `ui/src/layout-preferences.js:1-21`; `ui/src/App.jsx:1786-1831`; LEDGER-PANEL-132, LEDGER-TERM-11.
+
+### LAYOUT-RESIZE-01 Resizing
+
+- **Milestone:** M1 (sidebar, right panel), M4 (terminal drawer).
+- **What the person sees:** a handle on the sidebar's right edge, on the docked right panel's left edge and on the terminal drawer's top edge. Pulling a handle moves its edge, within the limits. A handle also takes the keyboard: the arrow keys move it 16 px, 64 px with Shift, and Home and End take the region to its smallest and largest. Pulling the sidebar's edge left past half its smallest width hides the sidebar; Ctrl+B, or the header's sidebar button, shows it again at its stored width.
+- **States:** idle / pulled / keyboard on the handle / sidebar hidden by a pull.
+- **Data:** the classic's keyboard and pointer resizing (`ui/src/App.jsx:1835-1861`); `sidebarToggle`, Ctrl+B (`ui/src/keybindings.js:6`).
+- **Rules:**
+  - A handle shows only where it moves something: there is none on a sidebar whose width the narrow-window rules fix, and none on the right panel when it is maximized or an overlay (LEDGER-PANEL-130).
+  - While a handle is pulled, no text is selected and the conversation keeps the row being read in its place (LEDGER-CONV-134).
+  - The size is stored when the pull ends, not on every move.
+  - A handle is a separator with its smallest, largest and present values (`aria-valuemin`, `aria-valuemax`, `aria-valuenow`).
+  - A sidebar hidden by a pull keeps the width it had before the pull.
+- **Checks:**
+  - a. Given the sidebar at 264 px, when its handle is pulled 40 px right and let go, then it is 304 px wide and 304 is stored.
+  - b. Given the keyboard on the sidebar's handle at 264 px, when the person presses ArrowRight and then Shift+ArrowRight, then the sidebar is 280 px and then 344 px wide.
+  - c. Given the keyboard on the panel's handle, when the person presses End, then the panel takes the largest width the window allows.
+  - d. Given the sidebar at 210 px, when its handle is pulled to 90 px from the sidebar's left edge and let go, then the sidebar hides; when the person presses Ctrl+B, it shows at 210 px.
+  - e. Given a 1000 px wide window, then the sidebar has no handle.
+- **Test hooks:** `data-tb="layout.resizer"` with `data-tb-pane`.
+- **Sources:** `ui/src/App.jsx:1835-1861`; LEDGER-PANEL-130, LEDGER-PANEL-132, LEDGER-CONV-134.
+
+### LAYOUT-NARROW-01 Narrow windows
+
+- **Milestone:** M1 (the rules), M5 (fit at every width and zoom).
+- **What the person sees:** the desktop window is never narrower than 1180 px, but a browser tab can be. As the window narrows:
+  - at 1120 px and below, the sidebar's column is 224 px wide, with no handle;
+  - at 900 px and below, the sidebar's column is 196 px wide, and the right panel opens as an overlay over the main column, as wide as 82% of the window up to 520 px, with a scrim behind it; Escape or a press on the scrim closes it;
+  - below 820 px, the sidebar starts hidden; opened, it covers the page, and it closes once a thread, the draft or a page is picked in it.
+
+  A sidebar the person hid stays hidden when the window widens again; one the narrow window hid comes back once the window is wider than 820 px. The three widths are layout tokens with these values to start.
+- **States:** wide (over 1120 px) / medium (901 to 1120 px) / narrow (820 to 900 px) / smallest (under 820 px).
+- **Data:** the classic's breakpoints (`ui/src/sidebar-layout.js:1-9`, `ui/src/App.jsx:1804-1824`, `ui/src/workspace-overlay.css:355-372`).
+- **Rules:**
+  - The page never scrolls sideways.
+  - The overlay panel gives the keyboard to its tab when it opens, and Escape closes the overlay only (LEDGER-PANEL-129, LEDGER-PANEL-131).
+  - The breakpoints are tested as the browser lays out: a width exactly on a breakpoint takes the narrower rule.
+- **Checks:**
+  - a. Given a 1280 px window, then the sidebar has its stored width and a handle, and the panel opens docked.
+  - b. Given a 1000 px window, then the sidebar's column is 224 px with no handle and the panel opens docked, at most 376 px wide.
+  - c. Given an 880 px window, when the panel opens, then it is a 520 px overlay with a scrim, and Escape closes it.
+  - d. Given a 760 px window, when the new UI opens, then the sidebar is hidden; Ctrl+B opens it over the page, and picking a thread in it closes it.
+  - e. Given a 1280 px window where the person hid the sidebar, when the window goes to 760 px and back to 1280 px, then the sidebar is still hidden.
+  - f. Given each of the widths above, then the document's scroll width equals its client width.
+- **Test hooks:** `data-tb="layout.sidebar"` with `data-tb-state="docked|hidden|over"`; `data-tb="layout.panel"` with `data-tb-state="overlay"`; `data-tb="layout.scrim"`.
+- **Sources:** `ui/src/sidebar-layout.js:1-9`; `ui/src/App.jsx:1804-1824`; `ui/src/workspace-overlay.css:355-372`; LEDGER-THREAD-53, LEDGER-THREAD-75, LEDGER-PANEL-129, LEDGER-PANEL-131.
+
+## The regions
+
+### LAYOUT-HEADER-01 The header
+
+- **Milestone:** M1 (the project and title, rename, the panel button, the window controls), M4 (the terminal button; the classic header's other actions move to the Overview tab and the palette).
+- **What the person sees:** one row across the main column. On the left: the sidebar button while the sidebar is hidden, the project's name ("General chat" for a thread with no project), then the thread's title. Pressing the title renames it in place: Enter saves, Escape leaves it as it was. On the right: the right panel button (Mod+Alt+B), the terminal button for a thread in a project (M4), and in the desktop app the window's controls, Minimize, Maximize (Restore while the window is maximized) and Close. The header's empty space drags the frameless desktop window, and a double click on it maximizes or restores the window.
+- **States:** a thread / a draft (the title reads "New thread") / renaming / in the desktop app or in a browser tab / window maximized or not.
+- **Data:** the thread's title and project from the feed (WIRE-FEED-03); a rename (`thread/name/set`, `src/agent-relay.mjs:2400`); the window controls and their maximized state (`desktop/preload.cjs:10-19`, sent as the window changes, `desktop/main.mjs:912`); `rightPanelToggle`, Mod+Alt+B (`ui/src/keybindings.js:23`), `terminal`, Ctrl+Shift+T (`:15`).
+- **Rules:**
+  - A title that does not fit ends with an ellipsis and shows whole in its tooltip; it never wraps.
+  - The window controls are named Minimize, Maximize and Close, and Maximize reads Restore while the window is maximized (LEDGER-DESK-3).
+  - Buttons in the header are not part of the drag region.
+  - A rename to an empty title keeps the old title.
+- **Checks:**
+  - a. Given a thread titled "Fix the parser" in the project "parser", then the header reads "parser" and then "Fix the parser".
+  - b. Given the title pressed, when the person types "Fix offsets" and presses Enter, then `thread/name/set` is sent once with "Fix offsets", and the header reads it once the feed says so.
+  - c. Given a rename under way, when the person presses Escape, then the title reads as before and nothing is sent.
+  - d. Given the desktop window maximized, then the middle control reads Restore; in a browser tab there are no window controls.
+- **Test hooks:** `data-tb="header.project"`, `data-tb="header.title"`, `data-tb="header.titleEdit"`, `data-tb="header.panelToggle"`, `data-tb="header.terminalToggle"`, `data-tb="header.window"` with `data-tb-control="minimize|maximize|close"`.
+- **Sources:** `ui/src/App.jsx:5533-5577` (the classic's header); `desktop/preload.cjs:10-19`; LEDGER-DESK-3, LEDGER-DESK-10.
+
+### LAYOUT-NOTICES-01 The notices lane
+
+- **Milestone:** M1 (connection, server version, Native's key, the harness not ready), M3 (MCP sign-in, update ready).
+- **What the person sees:** under the header and above the conversation, a lane of notices about the app or the open thread, one line each, with what happened and one action: the connection to Trebell's server is lost and being made again; the server is older than the new UI; Trebell Native has no usable key; the active harness is not ready; and from M3 an MCP server that needs a sign-in, and an update ready to install. Two notices show at most; more fold into one line ("2 more") that opens them. The lane pushes the conversation down and never covers it; with no notices it takes no room.
+- **States:** empty / one or two notices / more than two, folded / a notice dismissed.
+- **Data:** the socket's state (WIRE-SOCKET-01, WIRE-RESYNC-02); the hello's answer (WIRE-HELLO-01); `agentRuntimeReady`, `agentRuntimeStatus` and `providerReady` in `/api/bootstrap` (`src/gui-server.mjs:1501-1505`).
+- **Rules:**
+  - A notice goes away by itself once its cause ends (the connection is back, a key is added).
+  - Only a notice with no end of its own can be dismissed, and it stays dismissed while the page is open.
+  - Notices are ordered: the connection first, then the server's version, then setup.
+  - The conversation keeps the row being read in its place when the lane changes.
+- **Checks:**
+  - a. Given an open thread, when the socket drops, then within 1 s the lane shows the connection notice, and it goes once the socket is back.
+  - b. Given three notices, then two show and a third line reads "1 more".
+  - c. Given the person reading a row mid-thread, when a notice arrives, then that row stays where it was on screen.
+- **Test hooks:** `data-tb="notices"`; `data-tb="notice"` with `data-tb-kind="connection|server-old|native-key|harness-not-ready|mcp-sign-in|update"`; `data-tb="notices.more"`.
+- **Sources:** `src/gui-server.mjs:1486-1517`; LEDGER-REC-1, LEDGER-REC-5.
+
+### LAYOUT-LANE-01 The conversation lane
+
+- **Milestone:** M1 (the reading width), M3 (the width setting).
+- **What the person sees:** the conversation is a column centred in the main column, a reading width wide (about 44 rem in the look of PRIN-LOOK-01), or as wide as the main column less 24 px on each side when that is less. From M3 the width setting offers Reading, Wide and Full, their values set by the tokens. The lane scrolls on its own; a wheel anywhere over the main column scrolls it, and its scrollbar sits at the main column's right edge. The composer docks at the lane's foot, as wide as the lane.
+- **States:** Reading / Wide / Full.
+- **Data:** the reading width token (U1-1); the width setting under the new UI's own settings key (WIRE-COEXIST-02).
+- **Rules:**
+  - The lane and the composer share their left and right edges.
+  - A change of width keeps the row being read in its place (LEDGER-CONV-134).
+  - The main column is never narrower than 400 px (LAYOUT-SIZE-01), so the lane never is either, less its margins.
+- **Checks:**
+  - a. Given a 1600 px window, the sidebar at 264 px and the panel closed, then the lane is 44 rem wide and centred in the main column.
+  - b. Given the panel opened at 440 px in that window, then the lane is still 44 rem wide and centred in the narrower main column.
+  - c. Given the pointer over the main column beside the lane, when the person turns the wheel, then the lane scrolls.
+- **Test hooks:** `data-tb="layout.lane"` with `data-tb-width="reading|wide|full"`.
+- **Sources:** LEDGER-CONV-134, LEDGER-A11Y-7.
+
+### LAYOUT-COMPOSER-01 The composer's place
+
+- **Milestone:** M1.
+- **What the person sees:** in a thread the composer sits at the foot of the conversation lane, docked: the conversation ends above it and never runs under it. It grows with the draft up to 40% of the main column's height, then scrolls inside itself. With the terminal drawer open (M4) it stays between the header and the drawer, 12 px above the drawer. In a new draft it sits in the middle of the main column instead (LAYOUT-HERO-01). What the composer holds is 04-composer's.
+- **States:** docked / centred (the draft hero) / grown (a draft of several lines) / at its tallest (scrolling inside).
+- **Data:** the composer's content (04-composer); the terminal drawer's height (LAYOUT-SIZE-01).
+- **Rules:**
+  - The lane leaves room at its end for the composer's height and 12 px more, so its last row ends just above the composer.
+  - When the composer grows, a view that was at the conversation's end stays at its end, and any other view keeps the row being read in its place.
+- **Checks:**
+  - a. Given a thread scrolled to its end, when the draft grows from 1 line to 6, then the last row stays wholly in view above the composer.
+  - b. Given a 60-line draft, then the composer is 40% of the main column's height and its text scrolls inside it.
+  - c. Given the terminal drawer at its tallest (M4), then the composer sits between the header and the drawer, 12 px above the drawer.
+- **Test hooks:** `data-tb="layout.composer"` with `data-tb-state="docked|centred"`.
+- **Sources:** LEDGER-CONV-10, LEDGER-TERM-12.
+
+### LAYOUT-PANEL-01 The right panel
+
+- **Milestone:** M1 (the panel's frame with its Overview tab), M4 (the other tabs and their content).
+- **What the person sees:** a panel at the window's right edge with a row of tabs: Overview, Files, Diff, Git, Browser, Context, Goal, Agents, Runtime. Overview comes first and holds the thread's details (06-right-panel). Docked, the panel sits beside the main column at its stored width. Maximized, it takes the main column's room as well, and the conversation waits behind it, as it was, until the panel is restored. In a narrow window it is an overlay (LAYOUT-NARROW-01). Mod+Alt+B shows and hides it; in the desktop app Mod+W closes it; its Maximize (Restore) and Close buttons end the tab row.
+- **States:** closed / docked / maximized / overlay; the tab shown.
+- **Data:** the classic's tabs (`ui/src/components/RightPanel.jsx:5-14`) and their rules: Diff, Context and Git off for a thread with no project, Agents only for a harness that can delegate (`ui/src/App.jsx:5642`); `rightPanelToggle`, `rightPanelClose` and `rightPanelMaximize` (`ui/src/keybindings.js:21`, `:23-24`); whether the harness delegates (`delegation`, `src/runtime-capabilities.mjs:36`).
+- **Rules:**
+  - A tab that is not built yet does not show: in M1 the row holds Overview alone.
+  - A tab that cannot serve the open thread shows as off, with the reason in its tooltip.
+  - Whether the panel is open, and which tab it shows, is kept per window in the new UI's own storage.
+  - Opened from the keyboard, the panel gives the keyboard to its tab; closed, it gives the keyboard back to where it was.
+- **Checks:**
+  - a. Given the panel closed, when the person presses Mod+Alt+B, then it opens docked on Overview; pressed again, it closes.
+  - b. Given the panel docked, when the person presses its Maximize, then it fills the main column's room as well and its button reads Restore; Restore brings back the conversation where it was.
+  - c. Given M1, then the tab row holds Overview alone.
+  - d. Given a thread with no project and the tabs of M4, then Diff, Context and Git show as off, each with its reason.
+- **Test hooks:** `data-tb="layout.panel"` with `data-tb-state`; `data-tb="panel.tab"` with `data-tb-tab="overview|files|diff|git|browser|context|goal|agents|runtime"`; `data-tb="panel.maximize"`, `data-tb="panel.close"`.
+- **Sources:** `ui/src/components/RightPanel.jsx:5-14`; `ui/src/App.jsx:5638-5642`; LEDGER-PANEL-126, LEDGER-PANEL-129, LEDGER-PANEL-131, LEDGER-PANEL-132.
+
+### LAYOUT-TERMINAL-01 The terminal drawer
+
+- **Milestone:** M4.
+- **What the person sees:** under the composer, across the main column, a drawer holding the project's terminals (07-terminal), opened and closed with Ctrl+Shift+T or the header's terminal button, for a thread in a project, at its stored height (LAYOUT-SIZE-01). Until M4 the new UI has neither the drawer nor its button.
+- **States:** closed / open / being resized.
+- **Data:** `terminal`, Ctrl+Shift+T (`ui/src/keybindings.js:15`); the classic's drawer (`ui/src/App.jsx:5608`); the terminal socket (`src/terminal-manager.mjs:196-209`).
+- **Rules:**
+  - The drawer never pushes the composer under the header (LAYOUT-COMPOSER-01).
+  - The drawer and its button show only for a thread in a project.
+- **Checks:**
+  - a. Given M1, then there is no terminal drawer and no terminal button.
+  - b. Given M4 and a thread in a project, when the person presses Ctrl+Shift+T, then the drawer opens at its stored height and the composer sits above it.
+- **Test hooks:** `data-tb="layout.terminal"`; `data-tb="header.terminalToggle"`.
+- **Sources:** `ui/src/App.jsx:5608-5612`; LEDGER-TERM-11, LEDGER-TERM-12.
+
+### LAYOUT-FOCUS-01 Focus areas
+
+- **Milestone:** M1 (the areas and F6), M5 (where the keyboard lands after every action).
+- **What the person sees:** the window has focus areas: the sidebar, the conversation, the composer, the right panel and the terminal drawer (M4). F6 moves the keyboard to the next area that shows and Shift+F6 to the one before; an area takes the keyboard back to the control it last had. Opening a thread puts the keyboard in its composer, unless the person is renaming in the sidebar or picking a project. Closing a menu, a picker, a modal or the palette gives the keyboard back to where it was before. Ctrl+` moves between the composer and the terminal (M4).
+- **States:** the area with the keyboard, and inside it the control.
+- **Data:** `composerFocus` and `terminalFocus`, Ctrl+` (`ui/src/keybindings.js:16-17`); the classic's placing of the keyboard after a palette command or a new task (`ui/src/App.jsx:231-274`; WW-TIME-2, WW-TIME-4).
+- **Rules:**
+  - F6 skips areas that do not show.
+  - With the keyboard on the page and in no field, Page Up, Page Down, Home, End and Space scroll the conversation.
+  - The focus ring shows when the keyboard moved the focus.
+  - The full table of keys and layers is 13-keyboard-and-focus's.
+- **Checks:**
+  - a. Given the keyboard in the sidebar and the panel open, when the person presses F6 four times, then it goes to the conversation, the composer, the panel and back to the sidebar.
+  - b. Given the keyboard in the composer, when the person presses Shift+F6, then it goes to the conversation.
+  - c. Given the keyboard on the third row of the sidebar, when the person presses F6 and then Shift+F6, then the keyboard is back on the third row.
+  - d. Given a row picked with Enter in the sidebar, then the opened thread's composer has the keyboard.
+  - e. Given a menu opened from a button, when the person presses Escape, then the keyboard is on that button.
+- **Test hooks:** `data-tb-area="sidebar|conversation|composer|panel|terminal"`.
+- **Sources:** `ui/src/keybindings.js:16-17`; `ui/src/App.jsx:231-274`; PRIN-KEYS-01.
+
+## Screens that are not a thread
+
+### LAYOUT-HOME-01 Home
+
+- **Milestone:** M1 (a draft in the project used last; the draft hero with no project), M3 (Welcome on a first run).
+- **What the person sees:** Home is where the new UI opens when its address names no thread. It is a new draft in the project used last, shown as the draft hero (LAYOUT-HERO-01). With no project yet, the draft hero offers to open a folder or to start a General chat. New thread (Ctrl+N) opens a draft in the shown thread's project, or in the project used last when no thread shows. On a first run (M3) Home is Welcome (11-welcome).
+- **States:** a draft in a project / no projects / first run (M3).
+- **Data:** the projects, the one opened last first (`GET /api/projects`, `src/gui-server.mjs:2747`; ordered by `lastOpenedAt`, `src/trebell-state.mjs:392`); the active project (`activeProjectId`, `src/trebell-state.mjs:51`); a first run (`onboardingComplete`, `src/trebell-state.mjs:63`, set when projects exist, `:244`); `newChat`, Ctrl+N (`ui/src/keybindings.js:2`).
+- **Rules:**
+  - A draft is the new UI's alone until it is sent: an empty draft creates nothing on the server.
+  - Changing a draft's project changes that draft only.
+- **Checks:**
+  - a. Given projects A (opened last) and B, when `/next/` opens, then the draft hero shows with A picked.
+  - b. Given no projects, when `/next/` opens, then the draft hero offers Open a folder and General chat.
+  - c. Given a thread of project B open, when the person presses Ctrl+N, then the draft hero shows with B picked, and no request that creates anything is sent.
+- **Test hooks:** `data-tb="home"`; `data-tb="hero"` (LAYOUT-HERO-01).
+- **Sources:** `src/trebell-state.mjs:392`; `ui/src/keybindings.js:2`.
+
+### LAYOUT-HERO-01 The draft hero
+
+- **Milestone:** M1.
+- **What the person sees:** a new draft shows its composer in the middle of the main column, under a heading: "What do you want to build?" in a project, and "What do you want to think through?" in a General chat. Under the heading, the project picker: the projects opened most recently, "Open a folder" (the desktop's folder picker, or a path field in a browser tab), and "General chat" (no project). The first send turns the draft into a thread: the composer moves to its docked place at the speed of the panel animation setting (at once by default), the person's message shows at the top of the conversation, and the working line under it.
+- **States:** a project picked / General chat / no projects / sending / failed before the thread existed (the draft back, with the reason).
+- **Data:** the projects (`GET /api/projects`, `src/gui-server.mjs:2747`); a folder opened as a project (`POST /api/projects`, the same route; the desktop's folder picker, `pickDirectory`, `desktop/preload.cjs:21`); the General chat's folder (`POST /api/general-workspace`, `src/gui-server.mjs:2389`), which the submit asks for itself; the submit with a new-thread target (WIRE-SUBMIT-01); `panelAnimationMs` (`src/trebell-state.mjs:40`).
+- **Rules:**
+  - The hero sends as a thread's composer does: one submit.
+  - A submit that fails before its thread exists leaves the hero as it was, with the draft and the reason; one that fails after shows the new thread with the draft back in its composer (WIRE-SUBMIT-04).
+  - The composer keeps the keyboard while it moves.
+  - The hero fits the room the window leaves, nothing cut (LEDGER-WELCOME-9).
+- **Checks:**
+  - a. Given project "parser" picked, then the heading reads "What do you want to build?" and the picker names "parser".
+  - b. Given the person picks General chat, then the heading reads "What do you want to think through?", and a send's submit names a General chat as its target.
+  - c. Given a draft in "parser", when the person sends, then one `trebell/turn/submit` names that project as its target, the composer moves to its docked place and the message shows at the top of the conversation.
+  - d. Given the desktop's folder picker answering a folder's path, when the person picks Open a folder, then the folder is added as a project and the picker names it.
+- **Test hooks:** `data-tb="hero"`, `data-tb="hero.heading"`, `data-tb="hero.projectPicker"`, `data-tb="hero.project"` with `data-tb-project`, `data-tb="hero.openFolder"`, `data-tb="hero.general"`.
+- **Sources:** `ui/src/App.jsx:5593-5598` (the classic's empty thread and its headings); LEDGER-WELCOME-9.
+
+### LAYOUT-MODAL-01 Settings and Usage
+
+- **Milestone:** M3 (the modals), M1 (the way to the classic UI's Settings meanwhile).
+- **What the person sees:** from M3, Settings and Usage open as large modals over the view the person was in, which waits behind them as it was. Escape, the close button or a press outside closes them, and the person is back where they were, with the keyboard where it was. Ctrl+, opens Settings. Until M3, Settings and Usage in the sidebar open a small dialog saying they are in the classic UI in this version, with "Open the classic UI" and "Cancel".
+- **States:** closed / open (M3) / the dialog (M1 and M2).
+- **Data:** `settings`, Ctrl+, (`ui/src/keybindings.js:37`); the classic's Settings and Usage pages (`ui/src/App.jsx:386-389`); the desktop's UI choice (S1-14) for "Open the classic UI".
+- **Rules:**
+  - A modal leaves a margin of the view around it, and its content scrolls inside it.
+  - Nothing behind a modal reacts to the person, and a turn running behind it goes on streaming.
+- **Checks:**
+  - a. Given M3 and a thread open, when the person presses Ctrl+, and then Escape, then Settings opens over the thread and closes back to it, with the keyboard where it was.
+  - b. Given M1, when the person picks Settings and then Cancel, then nothing else changes.
+  - c. Given M1 in a browser tab, when the person picks Settings and then "Open the classic UI", then the page goes to `/`.
+- **Test hooks:** `data-tb="modal.settings"`, `data-tb="modal.usage"`, `data-tb="modal.close"`, `data-tb="dialog.classicSettings"`.
+- **Sources:** `ui/src/App.jsx:386-389`, `:5614-5636` (the classic's pages).
+
+## Empty, loading and broken
+
+### LAYOUT-EMPTY-01 Empty states
+
+- **Milestone:** M1.
+- **What the person sees:** a region with nothing to show says what it would show and how to get there, with Trebell's mascot small where a whole region is empty:
+  - the active harness is not Trebell Native (M1): the conversation lane, as PRIN-NATIVE-01 says;
+  - a thread of another harness picked in M1: the lane names its harness and says the thread opens in the classic UI, with "Back to classic";
+  - the right panel with no thread open: "Open a thread to see its details here";
+  - a thread with no turn yet (a send stopped before its turn started): the draft hero's heading over its centred composer, with the draft;
+  - the sidebar's own empty states are 02-sidebar's.
+- **States:** one per region and case above.
+- **Data:** the active harness (`/api/bootstrap`, `src/gui-server.mjs:1499`); each thread's harness and turn count from the feed and its pages (WIRE-FEED-03, WIRE-HISTORY-01).
+- **Rules:**
+  - An empty state never stands for a load that failed (LAYOUT-LOADING-01, LAYOUT-ERROR-02).
+  - Each empty state has one action that gets the person somewhere, or none when nothing applies.
+- **Checks:**
+  - a. Given no thread open, when the person opens the right panel, then it shows its empty text.
+  - b. Given M1 and a Claude Code thread picked, then the lane names Claude Code and shows "Back to classic", and no composer.
+  - c. Given a send stopped before its turn started in a new thread, then that thread shows the draft hero's heading over its composer, which holds the draft.
+- **Test hooks:** `data-tb="empty"` with `data-tb-kind="not-native|other-harness|panel-no-thread|no-turns"`.
+- **Sources:** PRIN-NATIVE-01; WIRE-SUBMIT-04.
+
+### LAYOUT-LOADING-01 Loading states
+
+- **Milestone:** M1.
+- **What the person sees:**
+  - At start the shell paints in the person's appearance from its first frame. The sidebar's rows show once the feed answers; until then the sidebar shows a still placeholder.
+  - A thread kept in the cache (the 10 opened last) shows at once when opened. Any other shows nothing for its first 200 ms, then a still line in the lane, "Opening thread", until its first page arrives.
+  - A thread that fails to open says why, with Retry, and stays in the sidebar.
+  - Until the socket is ready, the composer keeps its draft and Send waits, reading "Connecting"; after 1 s without a connection the notices lane says so (LAYOUT-NOTICES-01).
+- **States:** starting / feed loading / opening (under 200 ms, then shown) / open / failed to open / connecting.
+- **Data:** the appearance cached in the new UI's own key and applied by a script in the page before the styles load (WIRE-COEXIST-01; the classic's way, `ui/index.html:9-18`); the feed (WIRE-FEED-01); thread pages (WIRE-HISTORY-01, WIRE-RESUME-01); the classic's 200 ms opening cover (WW-TIME-20).
+- **Rules:**
+  - Loading never animates on its own: at most the working mark's stepped pulse (PRIN-MOTION-01).
+  - Work done in under 200 ms shows no loading state.
+  - A load that failed never shows as an empty list.
+- **Checks:**
+  - a. Given light cached as the appearance, when `/next/` loads, then its first painted frame is light.
+  - b. Given a thread whose first page takes 600 ms, when it is opened, then the lane shows nothing new at 100 ms, "Opening thread" at 300 ms and the thread at 600 ms.
+  - c. Given a thread opened before and kept in the cache, when it is opened again, then its rows show in the first frame after the click.
+  - d. Given a thread whose open fails, then the lane shows the reason and Retry, and Retry asks for it again.
+- **Test hooks:** `data-tb="lane.opening"`, `data-tb="lane.openFailed"`, `data-tb="lane.retry"`, `data-tb="sidebar.placeholder"`.
+- **Sources:** `ui/index.html:9-18`; WW-TIME-20; LEDGER-CONV-9, LEDGER-REC-3.
+
+### LAYOUT-ERROR-01 The error screen
+
+- **Milestone:** M1.
+- **What the person sees:** when the new UI breaks while drawing, and nothing closer to the break contains it, the whole window shows the error screen instead of a blank or half-drawn page: Trebell's mark; the heading "The new UI stopped working"; the sentence "Your threads and any running turns are safe on Trebell's server."; the error's message; three buttons, "Back to classic", "Copy error" and "Reload"; and under them the error report, which can be selected.
+  - "Back to classic" makes the classic UI the desktop window's choice and loads it (S1-14); in a browser tab it goes to `/`.
+  - "Copy error" copies the report. The button reads "Copied" for 1.5 s, or "Copy failed" when the clipboard refuses, and the report stays there to select.
+  - "Reload" loads the new UI again.
+  - The report holds the error's name and message, the first 40 lines of its stack, the page's address without its query, the new UI's build, the server's version, the time and the platform; never a setting's value, a draft, a message's text, a key or a token.
+- **States:** shown / copied / copy refused / reloading / leaving for the classic UI.
+- **Data:** the server's version (`version` in `/api/bootstrap`, `src/gui-server.mjs:1512`), kept from the start so the screen asks for nothing; the desktop's UI choice and the way back (S1-14); the error boundary around the whole app (U1-1).
+- **Rules:**
+  - The error screen depends on nothing that can fail: it makes no server request, loads no code later and needs no font it does not already have.
+  - It works from the keyboard: the keyboard starts on "Back to classic", and Tab goes on to "Copy error", "Reload" and the report.
+  - The error also goes to the console.
+  - A break that a region can contain (a tab of the right panel, a row of the conversation) shows in that region only, with a Reload for that part (06-right-panel, 03-conversation); a page that never draws at all is the desktop's boot watchdog's case (S1-14, 12-desktop).
+- **Checks:**
+  - a. Given a test build that throws while drawing the conversation, when `/next/` opens a thread, then the error screen shows the error's message and the three buttons.
+  - b. Given a draft "secret-draft-41" typed before the throw, when the person presses "Copy error", then the clipboard holds the report with the error's message and the server's version, and not "secret-draft-41".
+  - c. Given a clipboard that refuses, when the person presses "Copy error", then the button reads "Copy failed" and the report is still shown.
+  - d. Given a browser tab, when the person presses "Back to classic", then the page goes to `/`; when they press "Reload", then `/next/` loads again.
+  - e. Given the desktop app in a hidden Electron window with the new UI chosen (S1-14), when the person presses "Back to classic", then the classic UI loads and stays the window's choice after a restart.
+- **Test hooks:** `data-tb="error.screen"`, `data-tb="error.backToClassic"`, `data-tb="error.copy"` with `data-tb-state="idle|copied|refused"`, `data-tb="error.reload"`, `data-tb="error.report"`.
+- **Sources:** `ui/src/App.jsx:5491-5502` (the classic's startup failure); `src/gui-server.mjs:1512`; S1-14.
+
+### LAYOUT-ERROR-02 Startup failure
+
+- **Milestone:** M1.
+- **What the person sees:** when Trebell's server cannot read its local state, the new UI says so instead of showing an empty workspace: "Trebell Code could not load its local state", the server's reason (which names the file and what to do), "Retry" and "Back to classic", in the error screen's look. When the server does not answer at all, it says "Trebell's server is not answering", with "Retry".
+- **States:** shown / retrying / recovered (the shell shows).
+- **Data:** the new UI starts from `GET /api/bootstrap` and `GET /api/state` as the classic does; the state route answers 503 with `code:"STATE_FILE_UNREADABLE"` and the reason when the state cannot be read (`src/gui-server.mjs:2342-2345`).
+- **Rules:**
+  - The workspace never shows with empty or made-up data in place of what could not load (LEDGER-REC-4).
+  - Retry asks again, and shows the shell once the answers come.
+- **Checks:**
+  - a. Given the state route answering 503 with `STATE_FILE_UNREADABLE`, when `/next/` opens, then the startup failure shows the server's reason, and no sidebar and no composer show.
+  - b. Given the same, when the state can be read again and the person presses Retry, then the shell shows.
+  - c. Given no answer from the server, then the page says the server is not answering, with Retry.
+- **Test hooks:** `data-tb="startup.failure"` with `data-tb-kind="state|no-server"`, `data-tb="startup.retry"`.
+- **Sources:** `src/gui-server.mjs:2342-2345`; `ui/src/App.jsx:5491-5502`; LEDGER-REC-4.

@@ -1,0 +1,913 @@
+# 15 Wire, version 1
+
+What the new UI receives from Trebell's server and sends to it, in Trebell's names: the sockets and the per-window hello, the shape of threads, turns and items, how streamed text keeps its identity and how a window catches up, the turn's phases, the submit protocol, the agent's requests, the thread feed, history pages, and the contract that lets the new UI and the classic UI run side by side on one server.
+
+The new UI speaks JSON-RPC in the shapes the classic UI already uses on the agent socket and the Codex socket. Every new method has the `trebell/` prefix, so it never meets a method of Codex's. A window gets the new shapes only after it asks for them with `trebell/hello`; a window that never says hello (every classic window) gets exactly what it gets today.
+
+In the examples, `→` marks a message from the window to the server and `←` one from the server to the window; what follows the arrow is one JSON message. Times are milliseconds since 1970 (`...Ms`) or, where today's shapes have them, seconds (`startedAt`, `createdAt`).
+
+**Changelog.** None yet: version 1, first written for `spec-M1-1`.
+
+## Sockets and the hello
+
+### WIRE-SOCKET-01 The sockets and their messages
+
+- **Milestone:** M1 (the agent socket), M2 (the Codex socket).
+- **What is sent, and when:** the new UI loads from `/next/` on Trebell's GUI server, the same origin as the server's API, so the server takes its sockets and changes as Trebell's own pages'. It reads `GET /api/bootstrap` and `GET /api/state`, then opens the agent socket, `/api/agent/ws`, which carries Trebell Native and every relay harness. In M1 it opens the agent socket whatever the active harness is. From M2 it also opens the Codex socket, `/api/codex/ws`, while it shows a Codex thread. A socket's address is built from the page's own origin: `ws:` for an `http:` page, `wss:` for an `https:` one, then the path.
+  - Messages: a request `{id, method, params}`, its answer `{id, result}` or `{id, error:{code, message, data}}`, a notification `{method, params}`. The server's own requests to the window (approvals, questions, forms, the agent's calls of Trebell's app tools) are requests with string ids, which the window answers on the same socket.
+  - The window's first messages on a socket: `initialize`, with the same params the classic sends; after its answer, `trebell/hello` (WIRE-HELLO-01); after that answer, the `initialized` notification.
+- **States:** connecting / initializing / saying hello / ready / dropped (WIRE-RESYNC-02).
+- **Data:** the page is served at `/next/` (S1-2, `src/gui-server.mjs:3805-3806`); the request guard answers sockets and changes only from Trebell Code's own pages (S1-1, `src/local-request-guard.mjs:40-78`, applied at `src/gui-server.mjs:2329`, `:3873`); `/api/bootstrap` (`src/gui-server.mjs:3335-3337`, built at `:1486-1517`); `/api/state` (`src/gui-server.mjs:2342-2345`); the relay's socket and its messages (`src/agent-relay.mjs:2965-3090`), its error codes (-32601 for an unknown method, `:2962`; -32000 otherwise, `:3076`); the Codex socket (`src/codex-relay.mjs:32-66`); the classic's `initialize` (`ui/src/rpc.js:53-65`).
+- **Rules:**
+  - A request is answered within 60 s, or within 10 minutes for a method that may have to start the harness first (`turn/start`, `thread/start`, `thread/resume` and the others the classic lists, `ui/src/rpc.js:1-6`); after that the window treats it as failed and says so.
+  - A connection that does not open within 12 s is given up and tried again, 500 ms after a failure and backing off to 5 s (WW-TIME-23, WW-TIME-50).
+  - The new UI's development server must be one of the origins the request guard takes as Trebell's own (`UI_DEV_ORIGINS`, `src/local-request-guard.mjs:15`), which U1-1 adds.
+- **Example:**
+
+  ```
+  → {"id":1,"method":"initialize","params":{"clientInfo":{"name":"trebell-code","title":"Trebell Code","version":"2.1.6"},"capabilities":{"experimentalApi":true,"mcpServerOpenaiFormElicitation":true,"extensions":{"openai/form":{},"openai/elicitation":{"form":{}}}}}}
+  ← {"id":1,"result":{"userAgent":"trebell-agent-relay","capabilities":{"experimentalApi":true}}}
+  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]}}
+  ← {"id":2,"result":{"protocol":1,"features":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],"server":{"version":"2.1.6"},"serverNowMs":1765350000123}}
+  → {"method":"initialized","params":{}}
+  ```
+
+- **Checks:**
+  - a. Given the server and `/next/` served by it, when the page opens the agent socket from its own origin, then the socket opens; given a page on another origin, then the handshake is refused with 403.
+  - b. Given a fresh connection, then the window's first three messages are `initialize`, `trebell/hello` and `initialized`, each sent after the answer before it.
+  - c. Given a request the server never answers, when 60 s pass, then the window treats it as failed (10 minutes for `turn/start`).
+- **Test hooks:** schemas `initializeParams`, `rpcRequest`, `rpcAnswer`, `rpcNotification` in `src/ui-protocol/`.
+- **Sources:** `ui/src/rpc.js:1-65`; `src/agent-relay.mjs:2965-3090`; `src/codex-relay.mjs:32-66`, `:301-313`; WW-TIME-23, WW-TIME-50, WW-TIME-51.
+
+### WIRE-HELLO-01 The hello on the agent socket
+
+- **Milestone:** M1.
+- **What is sent, and when:** once per socket, after `initialize` is answered and before `initialized`, the window asks for the version of the protocol it speaks and the features it can take. The server switches on, for this window only, each feature the window accepts and the server has, and answers which. From the answer on, the window gets frames and read answers shaped by those features.
+
+  | Feature | What it switches on | Item | Work |
+  |---|---|---|---|
+  | `timeline` | Reads in the timeline shape | WIRE-SHAPE-01 | S1-6, S1-5 |
+  | `streamIdentity` | Item ids and offsets on text, reasoning and output deltas; `item/started` before a text item's first delta | WIRE-STREAM-01, WIRE-STREAM-02 | S1-8 |
+  | `segments` | `textSegment` items and superseded marks, in place of the classic's draft and reset frames | WIRE-SEGMENT-01 to WIRE-SEGMENT-03 | S1-7a, S1-9 |
+  | `phases` | `trebell/turn/phase`, the waits as phases, usage after each model call | WIRE-PHASE-01, WIRE-PHASE-02, WIRE-USAGE-01 | S1-7b |
+  | `submit` | `trebell/turn/submit` and the submission events | WIRE-SUBMIT-01 to WIRE-SUBMIT-05 | S1-10a |
+  | `threadFeed` | `trebell/threads/list`, `trebell/threads/changed`, `trebell/thread/seen` | WIRE-FEED-01 to WIRE-FEED-04 | S1-11 |
+  | `itemRead` | `trebell/item/read` | WIRE-READ-01 | S1-8 |
+  | `toolAccess` | The calling thread's access level on the agent's calls of the app's tools | WIRE-REQUEST-01 | S1-13 |
+
+- **States:** classic (before the answer, or a window that never says hello) / timeline (from the answer on, with its features).
+- **Data:** today the relay's `initialize` reads none of its params (`src/agent-relay.mjs:2289`) and `emit` sends one frame to every window (`:1740-1750`); the flag kept per window and the frames shaped per window are S1-6; `serverNowMs` is the server's clock as it answers (S1-6).
+- **Rules:**
+  - The answer's `features` are those the window accepts and the server has. A feature not in the answer stays off, and a feature the window did not name is never switched on.
+  - `protocol` is the highest version the window speaks; the server answers the highest it speaks up to that, or the error -32602 with `data.protocols`, the versions it speaks, when it speaks none of them.
+  - Frames sent before the answer are classic. Because the hello comes before `initialized`, the approvals, questions and forms the server asks again on `initialized` (`src/agent-relay.mjs:3069`) already come to the window in its shape.
+  - A second hello on the same socket gets the first one's answer and changes nothing.
+  - The flag lives with the socket: a new socket starts classic and says hello again.
+  - A server that has no hello answers -32601. The window then treats the server as older than itself: it shows the "server is older" notice (LAYOUT-NOTICES-01), offers "Back to classic", and sends nothing that needs a feature.
+  - The window keeps the difference between `serverNowMs` and its own clock as it got the answer, and shows every server time through it (PRIN-THIN-01).
+- **Example:** a window that takes only the timeline reads:
+
+  ```
+  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline"]}}
+  ← {"id":2,"result":{"protocol":1,"features":["timeline"],"server":{"version":"2.1.6"},"serverNowMs":1765350000123}}
+  ```
+
+  An older server:
+
+  ```
+  ← {"id":2,"error":{"code":-32601,"message":"Unsupported external-agent RPC method: trebell/hello"}}
+  ```
+
+- **Checks:**
+  - a. Given the agent socket, when a window says hello accepting every feature of the table, then the answer has `protocol` 1 and each feature the server has.
+  - b. Given a classic window and a timeline window watching the same scripted Native turn, then the classic window's frames equal the golden frames of today's code after normalising times and generated ids (S1-3).
+  - c. Given a window that accepts only `timeline`, then it gets no `trebell/*` notification and its deltas carry no `offset` it did not get before.
+  - d. Given a server without hello, when the window says hello, then it shows the "server is older" notice and sends no `trebell/*` request.
+  - e. Given a hello answer whose `serverNowMs` is 5,000 ms ahead of the page's clock, when a turn's `turn/started` names a start time 2,000 ms before the server's time of the answer, then the working line reads `0:02` at once.
+- **Test hooks:** schemas `helloParams`, `helloResult`.
+- **Sources:** `src/agent-relay.mjs:2289`, `:1740-1750`, `:3069`; S1-3, S1-6.
+
+### WIRE-HELLO-02 The hello on the Codex socket
+
+- **Milestone:** M1 (answered, with no features), M2 (Codex's features).
+- **What is sent, and when:** the same hello on `/api/codex/ws`. The GUI server's request hook answers it before any Codex app-server sees it, so Codex gets the window's `initialize` as sent and never a `trebell/` method. In M1 the answer has `protocol` 1 and no features; M2 adds Codex's.
+- **States:** as WIRE-HELLO-01.
+- **Data:** the Codex relay gives every request with an id to the hook first (`src/codex-relay.mjs:301-313`) and passes `initialize` on as the window sent it (`:322-323`), replaying it to every other app-server the window reaches (`:137-147`); the hook (`handleRequest`, `src/gui-server.mjs:3918`) answers hello from S1-6.
+- **Rules:**
+  - The thread feed is the agent socket's alone: `threadFeed` is never switched on for the Codex socket, so a window that opens both gets one feed.
+  - Each socket keeps its own flag.
+- **Example:**
+
+  ```
+  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","threadFeed"]}}
+  ← {"id":2,"result":{"protocol":1,"features":[],"server":{"version":"2.1.6"},"serverNowMs":1765350000456}}
+  ```
+
+- **Checks:**
+  - a. Given a stand-in Codex app-server recording every message it gets, when a window sends `initialize`, `trebell/hello` and `initialized` on the Codex socket, then the stand-in has `initialize` and `initialized` and no `trebell/hello`.
+  - b. Given M1, then the Codex socket's hello answers with no features.
+- **Test hooks:** schemas `helloParams`, `helloResult`.
+- **Sources:** `src/codex-relay.mjs:137-147`, `:301-313`, `:322-323`; `src/gui-server.mjs:3918`.
+
+## The timeline shape
+
+### WIRE-SHAPE-01 Threads, turns and items in a timeline read
+
+- **Milestone:** M1.
+- **What is sent, and when:** with `timeline` on, `thread/read`, `thread/resume`, `thread/turns/list` and `thread/items/list` answer in the timeline shape:
+  - a thread as the relay stores it: `{id, runtime, providerSessionId, cwd, model, agent, name, preview, providerMeta, createdAt, updatedAt, status:{type, activeFlags}, turns, archived, section}`, with `status.type` one of `idle`, `active`, `systemError` and times in seconds;
+  - a turn: `{id, status, startedAt, startedAtMs, completedAt, durationMs, error, model, modelLabel, permissionProfile, items}`, with `status` one of `inProgress`, `completed`, `failed`, `cancelled` (a stopped turn);
+  - its items in the order they started, each `{type, id, ...}`, the model's text as `textSegment` items (WIRE-SEGMENT-01) in their places between the tool items.
+- **States:** a stored turn / the running turn (its open items with their text so far, WIRE-RESUME-01).
+- **Data:** the stored thread (`src/agent-thread-store.mjs:263-268`), turn (`:299-304`, ended at `:341-347`) and items (`:333-339`, bounded and redacted at `:80-92`); the reads (`src/agent-relay.mjs:2305-2398`); today's item ids: the person's message `user-<turnId>` (`src/agent-thread-store.mjs:302`), a steered message `steer-<id>` (`src/agent-relay.mjs:2849`, `:2860`), the turn's reply `assistant-<turnId>` (`:1781`), a reply a restart cut off `assistant-<turnId>-restart<n>` (`src/agent-thread-store.mjs:24-28`), a run of reasoning `reasoning-<uuid>` (`src/agent-relay.mjs:1139-1143`), a tool item the harness's own call id; a text segment `segment-<turnId>-<n>`, numbered from 1 in its turn (S1-5).
+- **Rules:**
+  - An item's id is unique within its turn and never changes; the thread's, the turn's and the item's ids together name an item everywhere: in reads, in frames and in `trebell/item/read`.
+  - Items are listed in the order they started. An item that grows (text, output) keeps its place.
+  - A turn's items in a read are the items its frames built, in the same order.
+  - Classic windows' reads have none of the new kinds (WIRE-COEXIST-05).
+- **Example:** a turn of a finished Native thread, as a timeline read gives it:
+
+  ```
+  ← {"id":13,"result":{"data":[{"id":"tu-7","status":"completed","startedAt":1765350000,"startedAtMs":1765350000120,"completedAt":1765350184,"durationMs":184310,"error":null,"model":"gpt-5.6","permissionProfile":"supervised","itemsView":"full","items":[{"type":"userMessage","id":"user-tu-7","clientId":"c-19","content":[{"type":"text","text":"Fix the offsets in the parser's errors"}]},{"type":"textSegment","id":"segment-tu-7-1","phase":"commentary","text":"I'll read the parser first.","reply":null,"superseded":null},{"type":"dynamicToolCall","id":"call_a1","namespace":"trebell_repo","tool":"read_source","arguments":{"path":"src/parser.mjs"},"status":"completed","success":true},{"type":"textSegment","id":"segment-tu-7-2","phase":"final","text":"The offsets now count from the start of the line.","reply":{"itemId":"assistant-tu-7","offset":0},"superseded":null}]}],"nextCursor":null,"backwardsCursor":"agent-turn-v1:dHUtNw"}}
+  ```
+
+- **Checks:**
+  - a. Given a scripted Native turn (text, tool, text), when it ends and the thread is read in the timeline shape, then its items are the person's message, a commentary segment, the tool item and a final segment, in that order.
+  - b. Given the same turn watched live by a timeline window, then the items its frames built equal the read's items, id for id and in order.
+  - c. Given two turns whose tools have the same call id, then each item is named by its turn's id with it, and `trebell/item/read` returns each one's own.
+- **Test hooks:** schemas `timelineThread`, `timelineTurn`, `timelineItem`.
+- **Sources:** `src/agent-thread-store.mjs:263-347`; `src/agent-relay.mjs:2305-2398`; `ui/src/activity-item.js:22` (ids are unique only inside a turn).
+
+### WIRE-SHAPE-02 The item kinds
+
+- **Milestone:** M1 (the kinds a Native turn makes), M2 (every harness's).
+- **What is sent, and when:** the item kinds a timeline window reads, in the shapes the relay already stores:
+
+  | Kind | What it is | Fields the new UI reads |
+  |---|---|---|
+  | `userMessage` | The person's message | `content` (text, and `localImage`, `localAudio` or `mention` paths), `clientId`, `notSent` |
+  | `textSegment` | One stretch of the model's text (new) | `phase`, `text`, `reply`, `superseded` (WIRE-SEGMENT-01) |
+  | `agentMessage` | The turn's reply as one text (for turns stored before segments, and Codex's messages from M2) | `text`, `phase` |
+  | `reasoning` | The model's reasoning | `summary`, `content` |
+  | `commandExecution` | A command | `command`, `cwd`, `status`, `aggregatedOutput`, `exitCode`, `durationMs` |
+  | `fileChange` | An edit | `changes` (`path`, `kind`, `diff`, `movePath`), `status` |
+  | `mcpToolCall` | A tool of an MCP server | `server`, `tool`, `arguments`, `result`, `status` |
+  | `dynamicToolCall` | One of Trebell's tools | `namespace`, `tool`, `arguments`, `contentItems`, `success`, `status` |
+  | `webSearch`, `imageView`, `imageGeneration` | A search, an image looked at or made | `query`; the image's path |
+  | `contextCompaction` | A compaction of the thread's context | its status |
+  | `sessionHandoff` | The thread moved to another session or harness | `harness`, `title` |
+  | `collabAgentToolCall`, `subAgentActivity` | Work given to other agents (M4) | `tool`, `kind`, `status` |
+  | `enteredReviewMode`, `exitedReviewMode` | A review's start and end (M4) | none |
+
+  A tool item's `status` is one of `inProgress`, `completed`, `failed`, `declined`, `notRun`, `notAllowed`, `awaitingApproval`.
+- **States:** per kind, its `status`.
+- **Data:** the kinds the classic maps to rows (`ui/src/activity-item.js:7-60`); their statuses (`ui/src/components/TurnActivityCard.jsx:77-85`); `textSegment` (S1-5); the plan kind `turnPlan` (S2-6, version 2).
+- **Rules:**
+  - A kind the window does not know shows as one step line naming its kind; it is never dropped in silence and never stops the conversation from drawing.
+  - The text of a `userMessage` is the person's own words as stored, with secrets redacted by the server (`src/agent-thread-store.mjs:302`).
+- **Example:**
+
+  ```
+  ← {"method":"item/started","params":{"threadId":"th-41","turnId":"tu-8","item":{"type":"commandExecution","id":"call_b7","command":"npm test","cwd":"H:/work/parser","status":"inProgress","aggregatedOutput":"","exitCode":null},"startedAtMs":1765350310050}}
+  ```
+
+- **Checks:**
+  - a. Given a stored turn with one item of each kind of the table, then each draws as its own kind, in order.
+  - b. Given an item of a kind `futureKind`, then it draws as a step line naming `futureKind`, and the items after it draw.
+- **Test hooks:** schema `timelineItem` (one variant per kind); `data-tb="turn.item"` with `data-tb-kind`.
+- **Sources:** `ui/src/activity-item.js:7-60`; `ui/src/components/TurnActivityCard.jsx:77-85`.
+
+### WIRE-SEGMENT-01 The model's text as `textSegment` items
+
+- **Milestone:** M1 (Trebell Native), M2 (every relay harness, S2-2).
+- **What is sent, and when:** each stretch of the model's text is an item of its own: for Trebell Native, the text of one model call (S1-7a); for a relay harness, the text between two tool calls (the mechanism of S1-9, on for every harness from S2-2). It streams as `item/started` (no text, `phase` null), deltas (WIRE-STREAM-01) and `item/completed` (the whole text, `phase` set).
+  - `phase`: `commentary` for text the model wrote on its way (a Native call that also asked for tools; a relay stretch a tool call closed), `final` for the text that is the turn's answer (the Native call whose text is the reply; a relay turn's last stretch), and null while the segment is open.
+  - `reply`: the turn's reply item that holds this text and where the text starts in it, `{itemId, offset}`, or null. Native's final segment names `assistant-<turnId>` at offset 0; each stretch of a relay turn names the merged reply and its offset there (S2-2), so a search hit in the reply maps to its stretch.
+  - `superseded`: null, or the mark of WIRE-SEGMENT-02.
+- **States:** open (streaming) / completed / superseded.
+- **Data:** which Native calls make text the person may see: not a completion check, not a compaction, not a call with a JSON schema, not one that forces a tool (`nativeDraftEligible`, `src/native-agent-session.mjs:59-63`); today a Native draft shows only once it reads as an answer and nothing of it is stored (`:28-30`, `:572-606`), and the stream sink stops passing text at the first tool call (`src/provider-manager.mjs:445-458`); a relay turn's text goes into one reply, a blank line after each tool call (`src/agent-relay.mjs:110-117`, `:2106-2118`); the open stretch is kept in the turn's live record (S1-8), today only the merged reply (`src/agent-relay.mjs:1848-1873`).
+- **Rules:**
+  - A segment is stored when it closes, as a tool item is; the open one lives in the turn's live record.
+  - A segment's text only grows while it is open.
+  - A turn with text and no tool call has one segment, `final`.
+  - A break between stretches comes only from a tool call starting, never from a tool's update, and never cuts a word in two.
+  - Every reader of stored threads that exists today skips `textSegment` items and gives the same output as for the thread without them: Native's history rebuilt for a model (`src/native-agent-session.mjs:135-155`), the handoff text (`src/thread-history-handoff.mjs:24-40`), both search rows (`src/sqlite-agent-thread-store.mjs:19-25`, `src/agent-thread-store.mjs:33`), the summary page view (`src/agent-relay.mjs:480-486`) and the classic reads (WIRE-COEXIST-05). This is S1-5.
+- **Example:** a Native call's text, as a timeline window gets it:
+
+  ```
+  ← {"method":"item/started","params":{"threadId":"th-41","turnId":"tu-8","item":{"type":"textSegment","id":"segment-tu-8-1","phase":null,"text":"","reply":null,"superseded":null},"startedAtMs":1765350301200}}
+  ← {"method":"item/agentMessage/delta","params":{"threadId":"th-41","turnId":"tu-8","itemId":"segment-tu-8-1","offset":0,"delta":"I'll read the parser"}}
+  ← {"method":"item/agentMessage/delta","params":{"threadId":"th-41","turnId":"tu-8","itemId":"segment-tu-8-1","offset":20,"delta":" first."}}
+  ← {"method":"item/completed","params":{"threadId":"th-41","turnId":"tu-8","item":{"type":"textSegment","id":"segment-tu-8-1","phase":"commentary","text":"I'll read the parser first.","reply":null,"superseded":null},"completedAtMs":1765350302950}}
+  ```
+
+- **Checks:**
+  - a. Given a scripted Native turn whose calls give text and a tool call, text and a tool call, then text alone, then the timeline holds a commentary segment, a tool item, a commentary segment, a tool item and a final segment, in that order.
+  - b. Given a turn whose only call answers with text, then it has one segment, `final`, with `reply` naming `assistant-<turnId>` at offset 0.
+  - c. Given a call that forces a tool, then it makes no segment.
+  - d. Given a stored thread with segments, then each reader listed above gives output byte for byte equal to the same thread without them.
+- **Test hooks:** schema `textSegmentItem`.
+- **Sources:** `src/native-agent-session.mjs:28-30`, `:59-63`, `:572-606`; `src/provider-manager.mjs:445-458`; `src/agent-relay.mjs:110-117`, `:2106-2118`; LEDGER-CONV-14, LEDGER-CONV-15.
+
+### WIRE-SEGMENT-02 Replaced text is marked, not removed
+
+- **Milestone:** M1.
+- **What is sent, and when:** text the person has seen that is then replaced keeps its segment, marked `superseded:{reason}`:
+  - `restart`: the model call was sent again after nothing it returned was used (the stream's restart, `src/provider-manager.mjs:458`);
+  - `steer`: the person steered the turn and the call started again;
+  - `rejected`: the loop did not take a text-only answer and went on;
+  - `replaced`: the turn's answer was replaced by one the loop wrote or checked.
+
+  An open segment gets the mark in its `item/completed`. A segment already completed gets a second `item/completed` with the same id, carrying the mark, which replaces the item. The new UI folds a superseded segment in its place under one line, "Replaced attempt" (03-conversation).
+- **States:** shown / superseded (folded).
+- **Data:** today a Native draft that goes another way is cleared with a reset frame and its text vanishes (`src/agent-relay.mjs:2066-2069`; the rules at `src/native-agent-session.mjs:583-606`); the marks are S1-7a.
+- **Rules:**
+  - Superseded text is never part of a reply, a handoff, a search row or what Native sends to a model (S1-5, S1-7a).
+  - Timeline windows never get `item/agentMessage/reset`; classic windows keep it as today.
+- **Example:**
+
+  ```
+  ← {"method":"item/completed","params":{"threadId":"th-41","turnId":"tu-8","item":{"type":"textSegment","id":"segment-tu-8-2","phase":"commentary","text":"The offsets are counted from","reply":null,"superseded":{"reason":"restart"}},"completedAtMs":1765350306100}}
+  ```
+
+- **Checks:**
+  - a. Given a scripted provider call that streams text and is then sent again, then its segment completes with `superseded.reason` `restart`, and the call sent again streams into a new segment.
+  - b. Given a final segment completed and then replaced by a reply the loop wrote, then a second `item/completed` for that id carries `replaced`, and the window shows it folded.
+  - c. Given a classic window watching the same turns, then it gets today's reset frames and no `textSegment`.
+- **Test hooks:** schema `textSegmentItem` (`superseded`); `data-tb="turn.replaced"`.
+- **Sources:** `src/agent-relay.mjs:2066-2069`; `src/native-agent-session.mjs:583-606`; `src/provider-manager.mjs:458`; LEDGER-CONV-15 (a replaced attempt never stands as the answer).
+
+### WIRE-SEGMENT-03 The turn's reply and its segments
+
+- **Milestone:** M1.
+- **What is sent, and when:** the reply item, `agentMessage` with the id `assistant-<turnId>`, keeps today's meaning for every reader: the turn's reply. A timeline window does not get the reply item of a turn that has segments, in frames or in reads: its text is the segments'. A turn stored before segments existed, or imported from another app's history, has no segments, and its reply item shows as its final text.
+- **States:** a turn with segments / a turn without.
+- **Data:** the reply stored as the turn ends (`keepTurnReply`, `src/agent-relay.mjs:1779-1783`); Native's whole reply sent once more after its loop (`src/native-agent-session.mjs:910`); imported threads (`/api/history-import`); S1-6, S1-7a.
+- **Rules:**
+  - The turn's text reaches a timeline window once.
+  - Classic windows get the reply item as today.
+- **Example:** none: the rule is about what is left out.
+- **Checks:**
+  - a. Given a turn with segments, then a timeline read of it has no `assistant-<turnId>` item, and its final segment's text equals the stored reply's text.
+  - b. Given a thread imported from history, then its turns' replies show as final text.
+  - c. Given a Native turn watched by a timeline window, then its final text arrives once, as the final segment.
+- **Test hooks:** schema `timelineTurn`.
+- **Sources:** `src/agent-relay.mjs:1779-1783`; `src/native-agent-session.mjs:910`.
+
+## Streaming and catching up
+
+### WIRE-STREAM-01 Text streams with its item's id and offset
+
+- **Milestone:** M1.
+- **What is sent, and when:** with `streamIdentity` on, every text delta names its item and where it goes: `item/agentMessage/delta {threadId, turnId, itemId, offset, delta}`, where `offset` is the length of the item's text before the delta. A text item gets `item/started` before its first delta and `item/completed`, with its whole text, after its last (WIRE-SEGMENT-01 has an example).
+- **States:** before the item starts / streaming / completed.
+- **Data:** today Native's drafts carry the item id and offset (`src/agent-relay.mjs:2062-2065`) and relay text carries neither (`:2115`); S1-8.
+- **Rules:**
+  - `offset` counts UTF-16 code units, as a JavaScript string's length does, never bytes.
+  - The first piece of a text goes out at once and later pieces at most every 50 ms for each item, as Native's drafts do today (`src/agent-relay.mjs:2056-2061`).
+  - Every delta of an item comes after its `item/started` and before its `item/completed`, and the completed text equals its deltas joined.
+- **Checks:**
+  - a. Given a scripted 20 KB reply with emoji and Chinese text in it, then the deltas joined equal the completed text, and each delta's offset equals the length of all the deltas before it.
+  - b. Given any text item, then no delta comes before its `item/started` or after its `item/completed`.
+  - c. Given a reply streamed 24 characters every 10 ms, then after the first delta no two deltas of the item are less than 50 ms apart.
+- **Test hooks:** schemas `itemStarted`, `agentMessageDelta`, `itemCompleted`.
+- **Sources:** `src/agent-relay.mjs:2051-2070`, `:2115`.
+
+### WIRE-STREAM-02 Reasoning and command output carry offsets
+
+- **Milestone:** M1 (Native's reasoning where its provider gives it; Native's command output), M2 (every harness).
+- **What is sent, and when:** reasoning deltas, `item/reasoning/textDelta {threadId, turnId, itemId, contentIndex, offset, delta}`, and command output, `item/commandExecution/outputDelta {threadId, turnId, itemId, offset, delta}`, carry offsets as text does. Native's reasoning streams where its provider gives it (Anthropic's thinking, S1-7b); Native's commands stream their output while they run (S1-12).
+- **States:** streaming / completed.
+- **Data:** today reasoning deltas carry no offset (`src/agent-relay.mjs:1145`), nor do output deltas (`:2128`, `:2140`); Native passes on no reasoning text (`src/provider-manager.mjs:465`), and its OpenAI requests ask for no reasoning summaries, which stays so in version 1; Native's command output today comes only with the call's end (S1-12).
+- **Rules:**
+  - A reasoning offset counts within its content part (`contentIndex`).
+  - `item/tool/progress` replaces a tool item's fields. When it carries a command's whole output so far (`aggregatedOutput`), that output replaces the streamed one, and the next delta's offset counts from it.
+- **Example:**
+
+  ```
+  ← {"method":"item/reasoning/textDelta","params":{"threadId":"th-41","turnId":"tu-8","itemId":"reasoning-5f1c","contentIndex":0,"offset":0,"delta":"The error offset is counted"}}
+  ← {"method":"item/commandExecution/outputDelta","params":{"threadId":"th-41","turnId":"tu-8","itemId":"call_b7","offset":0,"delta":"> parser@1.0.0 test\n"}}
+  ← {"method":"item/tool/progress","params":{"threadId":"th-41","turnId":"tu-8","item":{"type":"commandExecution","id":"call_b7","command":"npm test","status":"inProgress","aggregatedOutput":"> parser@1.0.0 test\n> node --test\n"}}}
+  ```
+
+- **Checks:**
+  - a. Given a scripted Native command printing a line every 500 ms for 2 s, then four output deltas arrive while it runs, with offsets that follow on from each other.
+  - b. Given a progress frame with the whole output so far, followed by a delta at that output's length, then the window's output is the progress output plus the delta.
+  - c. Given a scripted Anthropic call with thinking, then its reasoning item streams with offsets before the call's text.
+- **Test hooks:** schemas `reasoningTextDelta`, `commandOutputDelta`, `toolProgress`.
+- **Sources:** `src/agent-relay.mjs:1139-1151`, `:2122-2142`; `src/provider-manager.mjs:465`.
+
+### WIRE-RESYNC-01 The offset rule
+
+- **Milestone:** M1.
+- **What is sent, and when:** nothing new: this is what the window does with each delta. Given that the window holds L characters of an item's text, and a delta comes at offset o with the text d:
+  - o equals L: the window appends d;
+  - o plus the length of d is at most L: the window has that text already and drops the delta;
+  - any other case (o past L, or o before L with d going past it): the window reads the item again (`trebell/item/read`, WIRE-READ-01), holds the item's later deltas until the answer comes, and then applies them by this same rule.
+
+  A delta for an item the window has had no `item/started` for: when the window shows that thread, it reads the item; otherwise it drops the delta and marks its copy of that thread out of date, to be read again when the thread shows.
+- **States:** in step / reading again (deltas held) / out of date (a thread not shown).
+- **Data:** the offsets of WIRE-STREAM-01 and WIRE-STREAM-02 (S1-8); the classic's rule for Native's drafts (`ui/src/assistant-stream-sync.js:7-17`).
+- **Rules:**
+  - The same rule holds for reasoning (per content part) and command output.
+  - One read is asked per item at a time.
+- **Example:** a window that holds 10 characters gets a delta at 14, so it reads the item:
+
+  ```
+  ← {"method":"item/agentMessage/delta","params":{"threadId":"th-41","turnId":"tu-8","itemId":"segment-tu-8-2","offset":14,"delta":" the line"}}
+  → {"id":31,"method":"trebell/item/read","params":{"threadId":"th-41","turnId":"tu-8","itemId":"segment-tu-8-2"}}
+  ```
+
+- **Checks:**
+  - a. Given an item holding 10 characters, when a delta at 10 comes, then it is appended.
+  - b. Given the same item, when a delta at 4 with 6 characters comes, then it is dropped and nothing is read.
+  - c. Given the same item, when a delta at 14 comes and then one at 23, then one `trebell/item/read` is sent, both deltas wait, and after the answer the item's text equals the server's.
+  - d. Given the thread shown, when a delta comes for an item the window never saw start, then the window reads that item.
+- **Test hooks:** the new UI's adapter unit tests over hand-written frames (U1-5).
+- **Sources:** `ui/src/assistant-stream-sync.js:7-17`.
+
+### WIRE-READ-01 `trebell/item/read`
+
+- **Milestone:** M1.
+- **What is sent, and when:** the window asks for one item as it stands, by thread, turn and item. The answer is the item with its whole body: an open item from the turn's live record, with its text so far.
+- **States:** the item open / completed / not found.
+- **Data:** S1-8; stored items and their bounds (outputs up to 256 KB, a reasoning part up to 64 KB, `src/agent-thread-store.mjs:80-92`); the classic keeps 16 KB of a restored row's text (`ui/src/activity-item.js:9`).
+- **Rules:**
+  - The server builds the answer and sends it in one step, so every delta sent after the answer goes on from the length it gives.
+  - An item the server does not have answers the error -32602 with `data.reason` `no-item`.
+  - A body the store bounds comes as stored.
+- **Example:**
+
+  ```
+  → {"id":31,"method":"trebell/item/read","params":{"threadId":"th-41","turnId":"tu-8","itemId":"segment-tu-8-2"}}
+  ← {"id":31,"result":{"item":{"type":"textSegment","id":"segment-tu-8-2","phase":null,"text":"The offsets are counted from","reply":null,"superseded":null},"open":true,"turnStatus":"inProgress"}}
+  ```
+
+- **Checks:**
+  - a. Given an open segment streaming, when the window reads it, then the answer's text followed by the deltas after it (by the offset rule) equals the segment's completed text.
+  - b. Given a completed command, then the read gives its whole stored output.
+  - c. Given an unknown item id, then the answer is the error -32602 with `no-item`.
+- **Test hooks:** schemas `itemReadParams`, `itemReadResult`.
+- **Sources:** `src/agent-thread-store.mjs:80-92`, `:333-339`; `ui/src/activity-item.js:9`.
+
+### WIRE-RESUME-01 Opening a thread whose turn runs
+
+- **Milestone:** M1.
+- **What is sent, and when:** the window opens a thread with `thread/resume` and `excludeTurns:true`, which answers the thread and the cursors of its history, and then reads its pages (WIRE-HISTORY-01). For a timeline window the answer also carries `liveTurn`: the running turn in the timeline shape, with every item so far in order, open items with their text so far, and the turn's phase. It stands in for today's `trebellLiveReply`, which holds only the merged reply's text.
+- **States:** no turn running (`liveTurn` absent) / a turn running.
+- **Data:** the resume and its cursors (`src/agent-relay.mjs:711-720`, `:2370-2386`); the running turn's reply so far (`trebellLiveReply`, `:2378-2385`); the open items in the live record and the timeline resume (S1-8).
+- **Rules:**
+  - Everything sent after the answer goes on from it: no item or character is missing, and no more is repeated than the offset rule drops.
+  - A classic window's resume answers as today.
+- **Example:**
+
+  ```
+  → {"id":12,"method":"thread/resume","params":{"threadId":"th-41","excludeTurns":true}}
+  ← {"id":12,"result":{"thread":{"id":"th-41","runtime":"native","cwd":"H:/work/parser","name":"Fix the parser's offsets","status":{"type":"active","activeFlags":[]},"turns":[],"historyMode":"paginated"},"turnsBackwardsCursor":"agent-turn-v1:dHUtOA","itemsBackwardsCursor":"agent-item-v1:WyJ0dS04IiwiY2FsbF9hMiJd","liveTurn":{"id":"tu-8","status":"inProgress","startedAt":1765350301,"startedAtMs":1765350301000,"phase":{"kind":"model-call","model":"gpt-5.6","provider":"openai","call":2,"startedAtMs":1765350305400},"items":[{"type":"userMessage","id":"user-tu-8","clientId":"c-20","content":[{"type":"text","text":"Add a test for the offsets"}]},{"type":"textSegment","id":"segment-tu-8-1","phase":"commentary","text":"I'll read the parser first.","reply":null,"superseded":null},{"type":"dynamicToolCall","id":"call_a2","namespace":"trebell_repo","tool":"read_source","arguments":{"path":"src/parser.mjs"},"status":"completed","success":true},{"type":"textSegment","id":"segment-tu-8-2","phase":null,"text":"The offsets are counted from","reply":null,"superseded":null}]}}}
+  ```
+
+- **Checks:**
+  - a. Given a scripted Native turn half done, when a window opens its thread, then it shows every item so far in order, and then every later character once (the check of S1-8).
+  - b. Given a classic window opening the same thread, then its answer has `trebellLiveReply` and no `liveTurn`.
+- **Test hooks:** schemas `resumeResult`, `liveTurn`.
+- **Sources:** `src/agent-relay.mjs:711-720`, `:2370-2386`; LEDGER-CONV-17, LEDGER-CONV-30.
+
+### WIRE-RESYNC-02 After a reconnect
+
+- **Milestone:** M1.
+- **What is sent, and when:** when its socket drops, the window connects again (WIRE-SOCKET-01), sends `initialize`, `trebell/hello` and `initialized`, and before it applies any delta it reads again: first the open thread (`thread/resume`, WIRE-RESUME-01), then the feed (`trebell/threads/list`, WIRE-FEED-01), then each of its submissions still on its way (`trebell/submission/read`, WIRE-SUBMIT-05). Frames that come before those answers are held and applied after them, by the offset rule. Approvals, questions and forms that wait on the person are asked again by the server when `initialized` arrives, with their own ids.
+- **States:** connected / dropped / reconnecting (with the attempt) / reading again / caught up.
+- **Data:** the server asks waiting requests again of the next window (`askAgain`, `src/agent-relay.mjs:936-939`, on `initialized` at `:3069`); a request held by another open window stays with it (`openContext`, `:935`); the classic reconnects and resumes the threads it followed (`ui/src/App.jsx:2823-2908`; WW-WIN-4, WW-WIN-6).
+- **Rules:**
+  - The notices lane shows the connection notice while the window is dropped or reconnecting (LAYOUT-NOTICES-01).
+  - The composer keeps its draft through a drop, and a send waits for the connection (LEDGER-REC-1).
+- **Example:**
+
+  ```
+  → {"id":1,"method":"initialize","params":{"clientInfo":{"name":"trebell-code","title":"Trebell Code","version":"2.1.6"},"capabilities":{"experimentalApi":true}}}
+  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]}}
+  → {"method":"initialized","params":{}}
+  ← {"id":"agent-23","method":"item/tool/requestApproval","params":{"threadId":"th-41","reason":"Run npm test","toolCall":{"toolCallId":"call_b8","title":"npm test"}}}
+  → {"id":3,"method":"thread/resume","params":{"threadId":"th-41","excludeTurns":true}}
+  → {"id":4,"method":"trebell/threads/list","params":{"limit":200}}
+  ```
+
+- **Checks:**
+  - a. Given a scripted Native turn streaming, when the server closes the window's socket and the window reconnects, then the reply's text on screen equals the server's, each character once.
+  - b. Given an approval waiting before the drop, then after the reconnect it shows again with the same id, once.
+  - c. Given the drop, then the connection notice shows within 1 s and goes once the window has caught up.
+- **Test hooks:** `data-tb="notice"` with `data-tb-kind="connection"` and `data-tb-state="reconnecting|reading"`.
+- **Sources:** `src/agent-relay.mjs:935-939`, `:3069`; `ui/src/App.jsx:2823-2908`; LEDGER-REC-1, LEDGER-REC-3.
+
+## Phases and usage
+
+### WIRE-PHASE-01 Turn phases
+
+- **Milestone:** M1 (Trebell Native), M2 (every harness's start-up steps, S2-1).
+- **What is sent, and when:** with `phases` on, `trebell/turn/phase {threadId, turnId, phase}` names what the turn is doing whenever that changes. Each phase replaces the one before, and the turn's end ends it. The kinds:
+  - `model-call {model, provider, call, startedAtMs}`: Native asked its provider for the next step (`call` counts the turn's model calls);
+  - `retry-wait {reason, attempt, maxAttempts, retryAtMs, startedAtMs}`: Native waits to send a call again, `reason` one of `rate-limit`, `network`, `server`, `provider`;
+  - `working {startedAtMs}`: the call answered and the turn runs its tools (the live tool line names them);
+  - `stopping` and `stop-unanswered` (WIRE-PHASE-02).
+- **States:** the kinds above.
+- **Data:** Native's loop reports each call (`native.model.requested`, `src/native-agent-loop.mjs:2209`) and each retry, with its delay and whether it was a rate limit, the network or the provider's server (`native.model.retrying`, `:2258`); today those reach only the trace journal (`src/agent-relay.mjs:1545`), and a Native call unanswered for 30 s shows as a wait row (`:1726-1737`, `nativeProviderWaitNoticeMs` at `:907`); S1-7b.
+- **Rules:**
+  - Phases come only from what the loop reports: no timer makes one.
+  - For timeline windows the phases stand in for the classic's wait row; classic windows keep the wait row and never get a phase.
+- **Example:**
+
+  ```
+  ← {"method":"trebell/turn/phase","params":{"threadId":"th-41","turnId":"tu-8","phase":{"kind":"model-call","model":"gpt-5.6","provider":"openai","call":2,"startedAtMs":1765350305400}}}
+  ← {"method":"trebell/turn/phase","params":{"threadId":"th-41","turnId":"tu-8","phase":{"kind":"retry-wait","reason":"rate-limit","attempt":1,"maxAttempts":4,"retryAtMs":1765350309400,"startedAtMs":1765350305400}}}
+  ← {"method":"trebell/turn/phase","params":{"threadId":"th-41","turnId":"tu-8","phase":{"kind":"working","startedAtMs":1765350311020}}}
+  ```
+
+- **Checks:**
+  - a. Given a scripted provider that answers its first call after 2 s, when the turn starts, then a `model-call` phase with `call` 1 comes before any text, and a `working` phase comes once the call answers with a tool call.
+  - b. Given a scripted provider that refuses with a rate limit asking for 4 s, then a `retry-wait` phase with `rate-limit` comes, its `retryAtMs` 4 s after its start, and then a `model-call` phase.
+  - c. Given a classic window watching the same turns, then it gets no `trebell/turn/phase`, and its wait row comes after 30 s as today.
+- **Test hooks:** schema `turnPhase`; `data-tb="turn.working"` with `data-tb-state` (03-conversation).
+- **Sources:** `src/native-agent-loop.mjs:2209`, `:2258`; `src/agent-relay.mjs:1545`, `:1726-1737`; LEDGER-CONV-11, LEDGER-CONV-12.
+
+### WIRE-PHASE-02 Stopping and Force stop
+
+- **Milestone:** M1.
+- **What is sent, and when:** Stop is `turn/interrupt`, as today. A timeline window gets the phase `stopping {startedAtMs}` as soon as the server takes the Stop. When the turn has not ended 15 s later, the window gets the phase `stop-unanswered {startedAtMs}`, and the Stop's answer says `unanswered`. Force stop is then `turn/forceStop`, which ends the turn stopped and closes its session. The turn's end (`turn/completed`, with the status `cancelled` for a stopped turn) ends the phase.
+- **States:** stopping / stop unanswered / ended.
+- **Data:** Stop and its 15 s wait (`turn/interrupt`, `src/agent-relay.mjs:2798-2822`; `stopConfirmMs` at `:907`), the classic's row for an unanswered Stop (`stopUnansweredMessage`, `:877-881`); Force stop (`turn/forceStop`, `:2823-2829`); the phases (S1-7b).
+- **Rules:**
+  - One press sends one Stop (LEDGER-CONV-32).
+  - Force stop is offered only once the Stop is unanswered.
+  - Classic windows keep today's `error` row with `stopUnanswered`.
+- **Example:**
+
+  ```
+  → {"id":44,"method":"turn/interrupt","params":{"threadId":"th-41","turnId":"tu-8"}}
+  ← {"method":"trebell/turn/phase","params":{"threadId":"th-41","turnId":"tu-8","phase":{"kind":"stopping","startedAtMs":1765350320000}}}
+  ← {"method":"trebell/turn/phase","params":{"threadId":"th-41","turnId":"tu-8","phase":{"kind":"stop-unanswered","startedAtMs":1765350335000}}}
+  ← {"id":44,"result":{"ok":true,"unanswered":true}}
+  → {"id":45,"method":"turn/forceStop","params":{"threadId":"th-41","turnId":"tu-8"}}
+  ← {"id":45,"result":{"ok":true,"ended":true}}
+  ```
+
+- **Checks:**
+  - a. Given a scripted Native turn that ends 1 s after a Stop, then the window gets `stopping` and then `turn/completed` with `cancelled`, and no `stop-unanswered`.
+  - b. Given a harness stand-in that ignores the Stop, then `stop-unanswered` comes 15 s after `stopping`, and `turn/forceStop` ends the turn.
+  - c. Given a double press on Stop, then one `turn/interrupt` is sent.
+- **Test hooks:** schema `turnPhase`; `data-tb="turn.stop"`, `data-tb="turn.forceStop"` (05-requests).
+- **Sources:** `src/agent-relay.mjs:877-881`, `:2798-2829`; LEDGER-CONV-32, LEDGER-CONV-35.
+
+### WIRE-USAGE-01 Usage after each model call
+
+- **Milestone:** M1.
+- **What is sent, and when:** with `phases` on, a Native turn sends its token usage after each model call, not only at its end, so the composer's context meter moves while the turn runs. The frame is today's `thread/tokenUsage/updated`.
+- **States:** during the turn / at its end.
+- **Data:** the usage of each call (`native.model.completed`, `src/native-agent-loop.mjs:2297`); today Native reports usage only as its turn ends or fails (`src/native-agent-session.mjs:911`, `:923`); the frame's shape (`src/agent-relay.mjs:2146-2168`); S1-7b.
+- **Rules:**
+  - Classic windows get usage at the turn's end only, as today.
+  - `total` is the turn's usage so far, and `last` the latest call's prompt, which the meter reads.
+- **Example:**
+
+  ```
+  ← {"method":"thread/tokenUsage/updated","params":{"threadId":"th-41","turnId":"tu-8","tokenUsage":{"total":{"totalTokens":18240,"inputTokens":16100,"cachedInputTokens":12000,"cacheWriteInputTokens":0,"outputTokens":1840,"reasoningOutputTokens":300},"last":{"totalTokens":9800,"inputTokens":9200,"cachedInputTokens":8000,"cacheWriteInputTokens":0,"outputTokens":600,"reasoningOutputTokens":0},"modelContextWindow":400000,"cost":null}}}
+  ```
+
+- **Checks:**
+  - a. Given a scripted Native turn of three model calls, then a timeline window gets three usage frames during the turn, their totals growing.
+  - b. Given a classic window, then it gets usage once, at the turn's end.
+- **Test hooks:** schema `tokenUsageUpdated`.
+- **Sources:** `src/native-agent-loop.mjs:2297`; `src/native-agent-session.mjs:911`, `:923`; `src/agent-relay.mjs:2146-2168`.
+
+## The submit
+
+### WIRE-SUBMIT-01 `trebell/turn/submit`
+
+- **Milestone:** M1 (Trebell Native, This folder), M2 (every harness, S2-3), M4 (New worktree, goals, recipes).
+- **What is sent, and when:** the person's send is one request. It names the draft, where it goes and how, and the server answers at once with the submission's id. Everything after that, each step and the turn's start or a refusal, comes as events (WIRE-SUBMIT-02, WIRE-SUBMIT-04).
+  - `clientMessageId`: the window's own id for the message, which the server stores as the message's `clientId`.
+  - `target`: `{threadId}` for a thread that exists; `{project:{path, environmentId}}` for a new thread in a project; `{general:true}` for a new General chat.
+  - `draft`: `{text, attachments, contextChips}`: the files the window already sent to the server's attachment routes, as `{path, name, mime, size}`, and the mentions picked in the composer, as `{type:"mention", path}`.
+  - `harness`, `model`, `provider` (Native's), `thinking` (the reasoning effort), `speed` (the service tier), `modelOptions`, `permissionMode` (`supervised`, `edits`, `auto`, `full`, `read-only`), `workspaceMode` (`current`; `worktree` from M4), `collaborationMode`, `providerAgent`, `goal` (M4).
+  - `desktopTools`: `{browser, computer}`, whether this window can answer the browser and computer tools.
+- **States:** accepted (answered with its id) / under way (WIRE-SUBMIT-02) / started (its turn exists) / failed or cancelled (WIRE-SUBMIT-04).
+- **Data:** today the window builds the thread and the turn and runs the send (`createThreadFor`, `ui/src/App.jsx:4264-4288`; `startTurn`, `:4399-4496`; window-work.md sections 5 and 6); the parameter modules (S1-4a, S1-4b); the submit itself (S1-10a) and its other steps (S1-10b); the message's `clientId`, null today (`src/agent-thread-store.mjs:302`); the access levels (`presetFor`, `ui/src/App.jsx:499-505`); the tool groups a new thread is given by whether the window can answer them (WW-NEW-2).
+- **Rules:**
+  - The server builds `thread/start` and `turn/start` from these fields with the shared modules, so a submit and the classic window's send give the same parameters for the same input.
+  - Every refusal comes as `trebell/submission/failed`, never as the request's error; only params that cannot be read are refused at once, with the error -32602, and then nothing starts.
+  - In version 1 a submit to a thread whose turn runs is refused (`turn-running`): follow-ups, queued or steered, come with version 2 (S2-5).
+  - In M1 only `harness` `native` is taken; another is refused (`harness-not-supported`) until S2-3.
+- **Example:**
+
+  ```
+  → {"id":40,"method":"trebell/turn/submit","params":{"clientMessageId":"c-20","target":{"threadId":"th-41"},"draft":{"text":"Add a test for the offsets","attachments":[{"path":"/trebell-home/attachments/3f2a/log.txt","name":"log.txt","mime":"text/plain","size":40960}],"contextChips":[{"type":"mention","path":"src/parser.mjs"}]},"harness":"native","model":"gpt-5.6","provider":"openai","thinking":"medium","speed":null,"modelOptions":{},"permissionMode":"supervised","workspaceMode":"current","collaborationMode":null,"providerAgent":null,"goal":null,"desktopTools":{"browser":true,"computer":false}}}
+  ← {"id":40,"result":{"submissionId":"sub-1f9a"}}
+  ```
+
+- **Checks:**
+  - a. Given the input table of S1-4a and S1-4b (Native in a project and in a General chat, each access level, Thinking, Speed, attachments), when each is submitted, then the `thread/start` and `turn/start` the server sends equal the ones recorded from the classic window for the same input.
+  - b. Given a checkpoint step scripted to take 2 s, when the window submits, then the answer with the submission's id comes before the checkpoint step starts.
+  - c. Given M1, when a submit names `harness` `codex`, then the submission fails with `harness-not-supported` and the draft comes back.
+  - d. Given a thread whose turn runs, when the window submits to it, then the submission fails with `turn-running`.
+- **Test hooks:** schemas `submitParams`, `submitResult`.
+- **Sources:** `ui/src/App.jsx:499-505`, `:4264-4288`, `:4399-4496`; WW-NEW-1 to WW-NEW-9, WW-SEND-1 to WW-SEND-26.
+
+### WIRE-SUBMIT-02 `trebell/submission/phase`
+
+- **Milestone:** M1 (the steps of a Native send in This folder), M4 (worktree, goal).
+- **What is sent, and when:** each step of the send, as it starts and as it ends, to the window that submitted: `{submissionId, step, state, atMs, threadId, turnId, detail}`, with `state` one of `running`, `done`, `skipped`, `failed`. The steps, in their order:
+
+  | Step | What the server does | Ends with |
+  |---|---|---|
+  | `clone` | Waits for the project's clone to finish | |
+  | `files` | Checks the attached files are there and readable | |
+  | `compaction` | Compacts the thread first, when its last known use is at the threshold | |
+  | `thread` | Creates the thread and its record | `threadId` |
+  | `worktree` | Prepares a new worktree (M4) | |
+  | `checkpoint` | Saves a checkpoint of the project's files | |
+  | `context` | Builds the repository context for the turn | `detail.files` |
+  | `goal` | Sets the goal the send carries (M4) | |
+  | `turn` | Starts the turn | `turnId`, and the submission ends |
+
+- **States:** per step: running / done / skipped / failed.
+- **Data:** today's send steps in the window: the clone wait (WW-SEND-3), the file checks (WW-SEND-4), compaction first (WW-SEND-7), the thread and its record (WW-NEW-6, WW-NEW-8), the checkpoint (WW-SEND-12), the context packet (WW-SEND-11), the goal (WW-SEND-13), the turn (WW-SEND-19); S1-10a, S1-10b.
+- **Rules:**
+  - A step that does not apply is not sent: a General chat has no checkpoint and no context step.
+  - `checkpoint` and `context` may run at the same time: the context is asked for while the checkpoint is made (LEDGER-PERF-45).
+  - A `checkpoint` or `context` step that fails does not end the submission: the turn goes on without file restore, or without repository context, and the event's `detail.notice` says so.
+  - Every event after the thread exists carries `threadId`.
+  - A submission ends with exactly one of: the `turn` step done, or `trebell/submission/failed`.
+  - Events go only to the window that submitted.
+  - `turn/started` for the submission's turn may come before the `turn` step's done event: the window matches them by the turn's id, or by its message's client id.
+- **Example:** a new thread in a project:
+
+  ```
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"thread","state":"running","atMs":1765350400010}}
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"thread","state":"done","threadId":"th-52","atMs":1765350400420}}
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"checkpoint","state":"running","threadId":"th-52","atMs":1765350400425}}
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"context","state":"running","threadId":"th-52","atMs":1765350400426}}
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"checkpoint","state":"done","threadId":"th-52","atMs":1765350400910}}
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"context","state":"done","threadId":"th-52","detail":{"files":14},"atMs":1765350401300}}
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"turn","state":"running","threadId":"th-52","atMs":1765350401305}}
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"turn","state":"done","threadId":"th-52","turnId":"tu-1","atMs":1765350401380}}
+  ```
+
+  A checkpoint that fails:
+
+  ```
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-2b07","step":"checkpoint","state":"failed","threadId":"th-52","detail":{"notice":"Could not save a checkpoint, so this turn's file changes cannot be put back."},"atMs":1765350400910}}
+  ```
+
+- **Checks:**
+  - a. Given a new thread in a project, then the steps come in the table's order, each running and then done, with `checkpoint` and `context` allowed to interleave, and `context` done with `detail.files` equal to the fixture's 14.
+  - b. Given a checkpoint scripted to fail, then its step is `failed` with a notice and the turn still starts.
+  - c. Given a second window open, then it gets none of the submission's events.
+- **Test hooks:** schema `submissionPhase`.
+- **Sources:** WW-SEND-3, WW-SEND-4, WW-SEND-7, WW-SEND-11, WW-SEND-12, WW-SEND-19; LEDGER-PERF-45.
+
+### WIRE-SUBMIT-03 `trebell/submission/cancel`
+
+- **Milestone:** M1.
+- **What is sent, and when:** Stop pressed while a submission is under way. A cancel before the server sends `turn/start` stops the submission: nothing more is done, and it ends with `trebell/submission/failed` (`reason` `cancelled`) with the draft. A cancel while `turn/start` is on its way waits for the harness to name the turn, stops it at once, and answers `interrupted` with the turn's id; the turn then ends stopped. A cancel once the turn exists answers `cancelled:false` with the turn's id, and the window sends `turn/interrupt` for it.
+- **States:** cancelled before the turn / the turn stopped as it began / too late (the turn exists).
+- **Data:** today the window's send waits as "on its way" and ends at a Stop pressed meanwhile (WW-SEND-10, WW-SEND-18; `ui/src/App.jsx:4433-4436`, `:4466`), and sends a Stop pressed meanwhile to the new turn (`interruptStoppedSend`, `:4384-4389`); S1-10a.
+- **Rules:**
+  - A thread the submission already created stays, with no turn; the draft goes back into its composer (LAYOUT-EMPTY-01).
+  - One press of Stop leads to one cancel and at most one `turn/interrupt`.
+- **Example:**
+
+  ```
+  → {"id":41,"method":"trebell/submission/cancel","params":{"submissionId":"sub-1f9a"}}
+  ← {"id":41,"result":{"cancelled":true}}
+  ```
+
+  While `turn/start` was on its way:
+
+  ```
+  ← {"id":41,"result":{"cancelled":true,"interrupted":true,"turnId":"tu-9"}}
+  ```
+
+  Too late:
+
+  ```
+  ← {"id":41,"result":{"cancelled":false,"turnId":"tu-9"}}
+  ```
+
+- **Checks:**
+  - a. Given a checkpoint scripted to take 2 s, when the window cancels during it, then no `turn/start` reaches the relay and the submission fails with `cancelled` and the draft.
+  - b. Given a turn that already started, when the window cancels, then the answer is `cancelled:false` with the turn's id, and the window sends one `turn/interrupt`.
+  - c. Given a cancel while `turn/start` is on its way, then the answer is `interrupted` and the turn ends `cancelled`.
+- **Test hooks:** schemas `cancelParams`, `cancelResult`.
+- **Sources:** `ui/src/App.jsx:4384-4389`, `:4433-4436`, `:4466`; WW-SEND-10, WW-SEND-18, WW-SEND-22.
+
+### WIRE-SUBMIT-04 `trebell/submission/failed`
+
+- **Milestone:** M1.
+- **What is sent, and when:** the end of a submission that did not start its turn: `{submissionId, threadId, reason, error:{code, message}, draft}`. `reason` is `cancelled` (the person stopped it), `refused` (the server would not start it) or `error` (a step failed). `error.code` names a refusal: `harness-switching`, `harness-not-supported`, `model-not-offered`, `turn-running`, `not-connected` (the harness is not running), `clone-failed`, `files-missing`, `files-unreadable`, `not-yet` (a mode of a later milestone). `error.message` says what happened and what to do, in plain words. `draft` is the draft as submitted.
+- **States:** cancelled / refused / error.
+- **Data:** today's send refusals and failure (WW-SEND-2, WW-SEND-26; `ui/src/App.jsx:4483-4495`); the file check names missing files (`POST /api/attachments/validate`, WW-SEND-4); S1-10a.
+- **Rules:**
+  - The draft goes back into the composer it came from: the thread's, when a thread exists (`threadId`), else the draft hero's.
+  - A missing or unreadable file is named in `error.files`, so the composer can mark it (04-composer).
+  - The message never holds an internal id or a stack (PRIN-VOICE-01).
+- **Example:**
+
+  ```
+  ← {"method":"trebell/submission/failed","params":{"submissionId":"sub-1f9a","threadId":"th-41","reason":"refused","error":{"code":"files-missing","message":"2 attached files are gone: log.txt and trace.json. Attach them again or remove them to send.","files":["log.txt","trace.json"]},"draft":{"text":"Add a test for the offsets","attachments":[{"path":"/trebell-home/attachments/3f2a/log.txt","name":"log.txt","mime":"text/plain","size":40960},{"path":"/trebell-home/attachments/3f2a/trace.json","name":"trace.json","mime":"application/json","size":1200}],"contextChips":[]}}}
+  ```
+
+- **Checks:**
+  - a. Given an attached file deleted before the send, then the submission fails with `files-missing`, naming the file, and the composer holds the draft again.
+  - b. Given `thread/start` scripted to fail, then the submission fails with `error`, `threadId` null, and the draft hero holds the draft again.
+  - c. Given a cancelled submission, then `reason` is `cancelled` and the draft equals the one submitted.
+- **Test hooks:** schema `submissionFailed`.
+- **Sources:** `ui/src/App.jsx:4483-4495`; WW-SEND-2, WW-SEND-4, WW-SEND-26; LEDGER-REC-1.
+
+### WIRE-SUBMIT-05 `trebell/submission/read`
+
+- **Milestone:** M1.
+- **What is sent, and when:** after a reconnect the window asks how each of its submissions still on its way went: `running` with the step, `done` with the thread and the turn, or `failed` with the reason, the error and the draft.
+- **States:** running / done / failed / unknown.
+- **Data:** S1-10a.
+- **Rules:**
+  - The server keeps a submission's outcome until 10 minutes after it ends, or until the server stops.
+  - Ids are long and random; a window may read any submission whose id it has. An id the server does not have answers the error -32602 with `data.reason` `no-submission`.
+  - The window takes a read outcome as if its events had come.
+- **Example:**
+
+  ```
+  → {"id":52,"method":"trebell/submission/read","params":{"submissionId":"sub-1f9a"}}
+  ← {"id":52,"result":{"submissionId":"sub-1f9a","state":"done","threadId":"th-41","turnId":"tu-9","steps":[{"step":"checkpoint","state":"done"},{"step":"context","state":"done","detail":{"files":14}},{"step":"turn","state":"done"}]}}
+  ```
+
+- **Checks:**
+  - a. Given the socket dropped during a submission whose turn then started, when the window reconnects and reads it, then the answer is `done` with the turn's id, and the conversation shows the turn.
+  - b. Given one that failed meanwhile, then the read gives the draft back, and the composer holds it.
+  - c. Given an unknown id, then the answer is the error -32602 with `no-submission`.
+- **Test hooks:** schemas `submissionReadParams`, `submissionReadResult`.
+- **Sources:** WIRE-RESYNC-02.
+
+## Requests to the person and the agent's calls to the app
+
+### WIRE-REQUEST-01 Which window answers, and with what
+
+- **Milestone:** M1.
+- **What is sent, and when:** approvals (methods with `requestApproval` in them, `applyPatchApproval`, `execCommandApproval`), questions (`item/tool/requestUserInput`), forms (`mcpServer/elicitation/request`) and the agent's calls of Trebell's app tools (`item/tool/call`) come to a window as the server's requests, in the same shapes for both UIs. With `toolAccess` on, `item/tool/call` also carries the calling thread's access level, `trebellAccess:{permissionMode}`, from which the window decides whether the computer tools may use the mouse and keyboard (Full access only). A tool's answer is a result, `{contentItems, success}`, also when the tool failed.
+- **States:** asked / answered / waiting for another window (the one asked has closed) / given up.
+- **Data:** the requests and their routing (`serverRequest`, `src/agent-relay.mjs:2972-2986`; on a window's close, `:3078-3088`); the call's params (`src/agent-relay.mjs:1521`); the classic's answers and refusals (`ui/src/turn-support.js:42-107`; `ui/src/App.jsx:3240-3261`); today a session keeps the window it started on, also for a later turn sent from another window (`src/agent-relay.mjs:1396-1413`); the access level with the call (S1-13).
+- **Rules:**
+  - A request of a turn goes to the window that sent that turn (its submit or its `turn/start`); S1-10a and S1-13 make it so.
+  - When that window has closed, approvals, questions and forms go to the newest open window and wait there; an app tool call given to a window that closed before answering fails, since it may have run.
+  - `trebell_source_control/link_pull_request` and `trebell_delegate` are answered by the server for the calling thread and never reach a window (S1-13).
+  - A window refuses a request it does not answer with -32601 (WW-REQ-10). An app tool call no window answers fails after 5 minutes (`src/agent-relay.mjs:2976-2981`).
+- **Example:**
+
+  ```
+  ← {"id":"agent-17","method":"item/tool/call","params":{"threadId":"th-52","turnId":"tu-3","callId":"call_c4","namespace":"trebell_computer","tool":"click","arguments":{"x":640,"y":320},"trebellAccess":{"permissionMode":"supervised"}}}
+  → {"id":"agent-17","result":{"contentItems":[{"type":"inputText","text":"Desktop mouse and keyboard control requires Full access mode."}],"success":false}}
+  ```
+
+- **Checks:**
+  - a. Given a Native thread whose turn window A sent and window B open too, then the turn's approval goes to A; when A closes, it shows in B with the same id.
+  - b. Given a session started from window A and a later turn sent from window B, then that turn's approval goes to B.
+  - c. Given a computer click from a Supervised thread, then the window answers `success:false` with the Full access reason, whatever its composer shows.
+  - d. Given a Native call of `link_pull_request`, then no window gets a request for it, and the link is the calling thread's.
+- **Test hooks:** schemas `toolCallParams`, `toolCallResult`; the e2e bridge stub records each browser and computer call and its answer.
+- **Sources:** `src/agent-relay.mjs:1396-1413`, `:1507-1521`, `:2972-2986`, `:3078-3088`; `ui/src/turn-support.js:42-107`; WW-REQ-5, WW-TOOL-8, WW-TOOL-12, WW-TOOL-16.
+
+## The thread feed
+
+### WIRE-FEED-01 `trebell/threads/list`
+
+- **Milestone:** M1.
+- **What is sent, and when:** the window asks for the list of threads once it is ready, and again after a reconnect. The answer holds one record per stored thread of every harness (WIRE-FEED-03), newest activity first, and the feed's position, `seq`.
+- **States:** loading / listed / more pages (`nextCursor`).
+- **Data:** the thread catalog across harnesses (`threadMetaCatalogPage`, `src/trebell-state.mjs:519-525`, served as `GET /api/thread-meta?view=catalog`, `src/gui-server.mjs:2931-2937`; its fields, `src/sqlite-state-collections.mjs:41-46`); the relay's threads (`src/agent-thread-store.mjs:251-253`); today `thread/list` lists only the active harness's threads (`src/agent-relay.mjs:2303`); S1-11.
+- **Rules:**
+  - Archived threads are left out unless the window asks with `archived:true`.
+  - A page holds up to `limit` records, 200 unless asked otherwise, at most 500.
+  - `seq` is the feed's position when the page was built: a `trebell/threads/changed` with a higher `seq` is newer.
+- **Example:**
+
+  ```
+  → {"id":4,"method":"trebell/threads/list","params":{"limit":200}}
+  ← {"id":4,"result":{"threads":[{"id":"th-41","harness":"native","runtimeInstanceId":"native-default","title":"Fix the parser's offsets","project":{"path":"H:/work/parser","environmentId":null},"section":{"kind":"active","name":null},"snoozedUntil":null,"archived":false,"parentThreadId":null,"run":"idle","pending":null,"lastError":null,"unseen":"finished","attention":null,"updatedAtMs":1765350184000,"lastOpenedAtMs":1765340000000,"pullRequests":[],"seq":4410}],"nextCursor":null,"seq":4410}}
+  ```
+
+- **Checks:**
+  - a. Given stored threads of Native, Claude Code and Codex, when Native is the active harness, then the list holds all three, each with its harness.
+  - b. Given 450 threads and a limit of 200, then three pages list them all, each once.
+- **Test hooks:** schemas `threadsListParams`, `threadsListResult`.
+- **Sources:** `src/trebell-state.mjs:519-525`; `src/gui-server.mjs:2931-2937`; `src/agent-relay.mjs:2303`; LEDGER-THREAD-15, LEDGER-THREAD-44.
+
+### WIRE-FEED-02 `trebell/threads/changed`
+
+- **Milestone:** M1.
+- **What is sent, and when:** to each timeline window with `threadFeed` on, whenever a thread's record changes: a turn starts or ends, a request starts or stops waiting on the person, an error, a change of title, section, snooze, archive or pull request, a seen mark. The frame holds each changed record whole, the threads deleted, and the feed's new `seq`. Records of several threads may come in one frame, at most one frame every 100 ms.
+- **States:** none of its own.
+- **Data:** the events the record follows: `thread/status/changed` (`src/agent-relay.mjs:2008`, `:1937`), the waiting requests (`src/agent-relay.mjs:933-939`), the record's writes (`POST /api/thread-meta`, `src/gui-server.mjs:2931-2944`), names (`thread/name/set`, `src/agent-relay.mjs:2400`); S1-11.
+- **Rules:**
+  - Streamed text never changes a record.
+  - The window keeps, for each thread, the record with the highest `seq`.
+  - An `attention` id (WIRE-FEED-03) that first comes in a changed frame is a new event: the window asks for a notification for it once (PRIN-ATTENTION-01). Ids already in the list's answer are old and are not notified.
+- **Example:**
+
+  ```
+  ← {"method":"trebell/threads/changed","params":{"seq":4411,"threads":[{"id":"th-41","harness":"native","runtimeInstanceId":"native-default","title":"Fix the parser's offsets","project":{"path":"H:/work/parser","environmentId":null},"section":{"kind":"active","name":null},"snoozedUntil":null,"archived":false,"parentThreadId":null,"run":"working","pending":"approval","lastError":null,"unseen":null,"attention":{"id":"th-41:tu-9:approval:1","kind":"needs-you","atMs":1765350402000},"updatedAtMs":1765350401000,"lastOpenedAtMs":1765350100000,"pullRequests":[{"number":42,"url":"https://github.com/acme/parser/pull/42","state":"open"}],"seq":4411}],"removed":[]}}
+  ```
+
+- **Checks:**
+  - a. Given a Native turn that asks for an approval, then a changed frame comes with `pending` `approval` and a new `attention` id, and when the approval is answered, one with `pending` null.
+  - b. Given a reply streaming 32 deltas a second, then no changed frame comes for its text.
+  - c. Given a classic window, then it gets no `trebell/threads/changed`.
+- **Test hooks:** schema `threadsChanged`.
+- **Sources:** `src/agent-relay.mjs:933-939`, `:1937`, `:2008`; PRIN-ATTENTION-01.
+
+### WIRE-FEED-03 The thread record
+
+- **Milestone:** M1.
+- **What is sent, and when:** one compact record per thread, the same in the list and in changed frames:
+
+  | Field | What it says | Where it comes from |
+  |---|---|---|
+  | `id`, `harness`, `runtimeInstanceId` | The thread and its harness and profile | the catalog's `runtime` and `runtimeInstanceId` (`src/sqlite-state-collections.mjs:46`) |
+  | `title` | The thread's name, else its preview | the relay's `name` and `preview` (`src/agent-thread-store.mjs:263-268`), else the catalog's copy of the listed thread |
+  | `project` | `{path, environmentId}`, or null for a General chat | the catalog's `cwd`, `environmentId` and `projectless` |
+  | `section` | `{kind, name}`, `kind` one of `pinned`, `general`, `active`, `snoozed`, `settled`, `named` | the thread's section (`src/agent-thread-store.mjs:268`), by the classic's rule: no section is General for a thread with no project and Active otherwise (`ui/src/thread-sidebar-groups.js:40-46`) |
+  | `snoozedUntil`, `archived`, `parentThreadId` | As named | the catalog |
+  | `run` | `idle`, `starting` (a submission under way), `working`, `stopping` | the thread's status (`src/agent-relay.mjs:2008`, `:1937`), submissions (S1-10a), the stopping phase (WIRE-PHASE-02) |
+  | `pending` | null, `approval`, `question` or `form`: what waits on the person | the requests waiting (`src/agent-relay.mjs:933-939`) |
+  | `lastError` | `{message, atMs}` of the last turn's failure, until the next turn starts | the turn's `error` (`src/agent-thread-store.mjs:341-347`) |
+  | `unseen` | null, `finished` or `failed`: the last turn ended after the thread was last seen | `lastOpenedAt` (the catalog, `src/sqlite-state-collections.mjs:46`), which nothing writes today; S1-11 writes it (WIRE-FEED-04) |
+  | `attention` | `{id, kind, atMs}`: the latest event that calls the person, `kind` one of `needs-you`, `finished`, `failed`; a new event has a new id | S1-11 |
+  | `updatedAtMs`, `lastOpenedAtMs` | As named | the catalog's `updatedAt` and `lastOpenedAt` |
+  | `pullRequests` | `{number, url, state}` of the linked pull requests and the branch's | the catalog's `linkedPullRequests` and `branchPullRequest` |
+  | `seq` | The feed's position when the record last changed | S1-11 |
+
+- **States:** run: idle / starting / working / stopping; pending: none / approval / question / form; unseen: none / finished / failed.
+- **Data:** as the table says.
+- **Rules:**
+  - The server works out every field; the window shows them as they come and works none of them out itself (PRIN-THIN-01).
+  - A Codex thread's `run` comes from Codex's status as the GUI server sees it (S1-11); until it has seen one, `idle`.
+  - A snoozed or archived thread's `attention` events have `kind` set as usual, but the window never notifies for them (PRIN-ATTENTION-01).
+- **Example:** in WIRE-FEED-02.
+- **Checks:**
+  - a. Given a thread with no section and no project, then `section.kind` is `general`; given one with a project, `active`; given one in a section named "Snoozed", `snoozed`.
+  - b. Given a turn that fails while the thread is not shown, then `unseen` is `failed` and `lastError` holds its message; once the thread is seen, `unseen` is null.
+  - c. Given a Native turn running, then `run` is `working`; after a Stop, `stopping`; after its end, `idle`.
+- **Test hooks:** schema `threadRecord`; `data-tb="sidebar.row"` with `data-tb-state` (02-sidebar).
+- **Sources:** `src/sqlite-state-collections.mjs:41-46`; `src/agent-thread-store.mjs:263-268`; `ui/src/thread-sidebar-groups.js:40-46`.
+
+### WIRE-FEED-04 `trebell/thread/seen`
+
+- **Milestone:** M1.
+- **What is sent, and when:** the window says a thread has been seen when the thread shows in a visible, focused window while its record says `unseen` (its last turn ended after it was last seen), and again when a turn ends while it shows. The server stores the time as the thread's `lastOpenedAt` and sends the record, with `unseen` null, to every timeline window.
+- **States:** unseen / seen.
+- **Data:** `lastOpenedAt` in the thread's record, which the catalog keeps (`src/sqlite-state-collections.mjs:46`) and nothing writes today; S1-11.
+- **Rules:**
+  - A thread is not seen while the window is hidden or not focused.
+  - A thread whose record has no `unseen` mark is not reported again.
+  - Classic windows see no change: the catalog only keeps one more time.
+- **Example:**
+
+  ```
+  → {"id":60,"method":"trebell/thread/seen","params":{"threadId":"th-41"}}
+  ← {"id":60,"result":{"ok":true}}
+  ```
+
+- **Checks:**
+  - a. Given a thread whose turn finished while another thread showed, when the person opens it in a focused window, then `trebell/thread/seen` is sent once, and every timeline window gets its record with `unseen` null.
+  - b. Given the window hidden when a turn of the shown thread ends, then nothing is sent until the window shows again.
+  - c. Given a thread with no `unseen` mark, when the person opens it, then no `trebell/thread/seen` is sent.
+- **Test hooks:** schemas `threadSeenParams`, `threadSeenResult`.
+- **Sources:** `src/sqlite-state-collections.mjs:46`.
+
+## History
+
+### WIRE-HISTORY-01 Pages of whole turns
+
+- **Milestone:** M1 (whole turns), M4 (lighter pages, S4-4).
+- **What is sent, and when:** after the resume, the window reads the thread's turns with `thread/turns/list`, newest first, 20 a page, whole (`itemsView:"full"`), in the timeline shape, and the next page with `nextCursor` as the person scrolls up. A page that holds the running turn gives it as the resume did, with its work so far.
+- **States:** first page / more pages / all loaded / a page failed.
+- **Data:** turn pages and their cursors (`paginateAgentThreadTurns`, `src/agent-relay.mjs:658-673`; the item views, `:480-486`; the method, `:2391-2394`); the store reads and parses the whole thread before it pages (`src/agent-thread-store.mjs:145-156`), which S4-4 changes.
+- **Rules:**
+  - A cursor the server no longer knows answers the error -32602, and the window reads the thread again from its resume.
+  - A page that fails says so where it would show, with Retry, and the conversation stays (LEDGER-CONV-9).
+- **Example:**
+
+  ```
+  → {"id":13,"method":"thread/turns/list","params":{"threadId":"th-41","limit":20,"sortDirection":"desc","itemsView":"full"}}
+  ← {"id":13,"result":{"data":[{"id":"tu-7","status":"completed","startedAt":1765350000,"startedAtMs":1765350000120,"completedAt":1765350184,"durationMs":184310,"error":null,"model":"gpt-5.6","itemsView":"full","items":[{"type":"userMessage","id":"user-tu-7","clientId":"c-19","content":[{"type":"text","text":"Fix the offsets in the parser's errors"}]}]}],"nextCursor":"agent-turn-v1:dHUtNg","backwardsCursor":"agent-turn-v1:dHUtNw"}}
+  ```
+
+- **Checks:**
+  - a. Given a thread of 45 turns, when it opens and the person scrolls to its start, then three pages load, each turn once, in order.
+  - b. Given a cursor the server no longer knows, then the window reads the thread again and shows it whole.
+- **Test hooks:** schemas `turnsListParams`, `turnsListResult`.
+- **Sources:** `src/agent-relay.mjs:480-486`, `:658-673`, `:2391-2394`; `src/agent-thread-store.mjs:145-156`; LEDGER-CONV-8, LEDGER-CONV-9.
+
+## Living beside the classic UI
+
+### WIRE-COEXIST-01 Browser storage
+
+- **Milestone:** M1.
+- **What is sent, and when:** both UIs load from one origin and so share the browser's storage. Every key the new UI writes starts with `trebell-next:`; for example `trebell-next:appearance` (read by the page's first-frame script), `trebell-next:layout` (LAYOUT-SIZE-01), `trebell-next:panel` (LAYOUT-PANEL-01) and `trebell-next:drafts` (drafts per thread and per draft, with their files and chips).
+- **States:** first run (no key of its own yet) / running.
+- **Data:** the classic's keys: `trebell-appearance-v1` (`ui/src/App.jsx:372`, written at `:2037`, read before the styles load at `ui/index.html:9-18`), `trebell-layout-v1` (`ui/src/App.jsx:1472`, `:1786`), `trebell-last-model:<harness>` (`:479`, `:2446-2449`), `trebell:browser-history:v1:<project>` (`ui/src/components/PreviewPage.jsx:15`), the editor picked for Open in (`ui/src/components/OpenInControl.jsx:5-6`), the diff's line wrap (`ui/src/components/WorkspacePanel.jsx:18`), and in session storage `trebell-window-key` (`ui/src/App.jsx:285-287`) and `trebell-navigation-v1` (`ui/src/navigation-history.js:6`).
+- **Rules:**
+  - The new UI reads `trebell-appearance-v1` only once, to seed its own appearance when it has none, and writes no key of the classic's.
+  - A draft lives in the browser until it is sent or emptied; a draft whose submission failed comes back into it (WIRE-SUBMIT-04).
+- **Example:**
+
+  ```
+  trebell-next:appearance = {"mode":"light","theme":"default"}
+  trebell-next:layout = {"sidebarWidth":304,"rightPanelWidth":440,"terminalHeight":330}
+  ```
+
+- **Checks:**
+  - a. Given a session of the new UI (open threads, send, resize, switch the appearance), then every storage key that does not start with `trebell-next:` is byte for byte as before.
+  - b. Given a first run with `trebell-appearance-v1` light, then the new UI's first frame is light and `trebell-next:appearance` says light.
+- **Test hooks:** the e2e suite reads `localStorage` and `sessionStorage` before and after.
+- **Sources:** `ui/src/App.jsx:285-287`, `:372`, `:479`, `:1472`, `:1786`, `:2037`; `ui/index.html:9-18`.
+
+### WIRE-COEXIST-02 Settings
+
+- **Milestone:** M1.
+- **What is sent, and when:** both UIs read and change one settings object: `GET /api/settings`, and `POST /api/settings` with a patch that replaces each key it names. The new UI keeps its own settings under one key it owns, `nextUi` (for example the conversation width and the step visibility), and since a patch replaces a key's whole value, it always sends its whole `nextUi` object. Shared keys it may write, only in the shapes the classic reads: `appearance` and `appearanceMode`, `panelAnimationMs`, `keybindingRules`, `followUpMode`, `notifications` and `notificationSound`, `defaultPermissionMode`.
+- **States:** none of its own.
+- **Data:** the settings and their defaults (`src/trebell-state.mjs:22-64`); the patch, merged one key deep (`updateSettings`, `src/trebell-state.mjs:336-365`); the route (`src/gui-server.mjs:2357-2369`), where a patch naming `agentRuntime` selects the harness.
+- **Rules:**
+  - The new UI changes the active harness only through `POST /api/agent-runtimes` (PRIN-NATIVE-01), never by a settings patch.
+  - It never writes a shared key in a shape the classic does not read.
+- **Example:**
+
+  ```
+  → POST /api/settings {"nextUi":{"conversationWidth":"reading","stepVisibility":"all","density":"comfortable"}}
+  → POST /api/settings {"appearanceMode":"light"}
+  ```
+
+- **Checks:**
+  - a. Given the new UI sets the conversation width, then it posts its whole `nextUi`, and every other key reads as before.
+  - b. Given `nextUi` saved, when the server restarts, then `nextUi` is still there.
+  - c. Given the appearance switched to light in the new UI, then the classic shows light after a reload.
+- **Test hooks:** the e2e suite records `POST /api/settings` bodies.
+- **Sources:** `src/trebell-state.mjs:22-64`, `:336-365`; `src/gui-server.mjs:2357-2369`.
+
+### WIRE-COEXIST-03 Follow-up queues
+
+- **Milestone:** M1 (the rule), M2 (one queue for every harness).
+- **What is sent, and when:** nothing new in M1: the new UI never reads or writes the classic window's own queue, `trebellQueue` in a thread's record, which the classic keeps for the harnesses without a queue of their own and for Codex threads in a project. Trebell Native's follow-ups wait in the server's queue (`thread/queue/*`), which the classic already uses for Native and which the server starts itself, so a Native follow-up queued in the classic is sent once whichever UI is open. From M2 one server queue serves every harness and takes over the follow-ups the classic saved (S2-5).
+- **States:** none of its own.
+- **Data:** Native's own queue (`nativeQueue`, `src/runtime-capabilities.mjs:36`); the classic's choice of queue (`shouldUseRuntimeNativeQueue`, `ui/src/native-queue.js:21-24`); its own queue (`ui/src/App.jsx:3188-3233`; window-work.md section 7); the relay starts a Native thread's next follow-up itself (`autoStartNextNativeQueue`, `src/agent-relay.mjs:1752-1764`, `:1938`).
+- **Rules:**
+  - Until S2-5, a follow-up the classic queued in its own queue starts only while a classic window is open.
+- **Example:** none: nothing new is sent.
+- **Checks:**
+  - a. Given the new UI used on a thread with a classic queue saved, then no `POST /api/thread-meta` from the new UI names `trebellQueue`.
+  - b. Given a Native follow-up queued in the classic and only the new UI open, when the running turn ends, then the follow-up starts once.
+- **Test hooks:** the e2e suite records `POST /api/thread-meta` bodies.
+- **Sources:** `src/runtime-capabilities.mjs:36`; `ui/src/native-queue.js:21-24`; `src/agent-relay.mjs:1752-1764`; WW-QUEUE-1 to WW-QUEUE-23.
+
+### WIRE-COEXIST-04 Automations
+
+- **Milestone:** M1 (the rule), M2 (the server runs them, S2-7).
+- **What is sent, and when:** verification planning after a turn, auto-settle, the snooze wake, restart continuation and the catalog snapshots run in the classic window today, once in each classic window that is open. The new UI never runs them. Until the server runs them, they do not run while only the new UI is open: in M1 a thread worked from the new UI alone gets no automatic verification plan, auto-settle or snooze wake. From S2-7 the server runs each once and says so in `/api/bootstrap` as `serverRuns`, and a classic window stops running the work it finds named there (a classic fix with its tests).
+- **States:** classic runs them / server runs them (announced).
+- **Data:** window-work.md section 11 (WW-NOTE-19, WW-VER-1, WW-VER-4, WW-TIME-26, WW-TIME-27, WW-WIN-1, WW-WIN-2, WW-WIN-7); `/api/bootstrap` (`src/gui-server.mjs:1486-1517`); S2-7.
+- **Rules:**
+  - The new UI never calls `POST /api/verification/plan-turn`, `GET /api/source-control/settlements` or `/api/recovery` to do the classic's automations.
+- **Example:**
+
+  ```
+  ← GET /api/bootstrap {"agentRuntime":"native","providerReady":true,"serverRuns":["verification","autoSettle","snoozeWake","restartContinuation","catalogSnapshots"],"version":"2.1.6"}
+  ```
+
+- **Checks:**
+  - a. Given M1 and a turn finished in the new UI, then the new UI sends no verification plan request.
+  - b. Given S2-7, a classic window and a new one open together, when a turn completes, then the turn is planned once.
+- **Test hooks:** the e2e suite records the API requests.
+- **Sources:** window-work.md sections 4, 8 and 9; WW-NOTE-19, WW-TIME-26, WW-TIME-27, WW-WIN-1.
+
+### WIRE-COEXIST-05 What classic windows keep
+
+- **Milestone:** M1.
+- **What is sent, and when:** a classic window, one that never says hello, gets exactly today's frames and read answers. New pushes (`trebell/*` notifications, timeline-shaped frames) go only to windows whose hello switched them on, and reads leave the new item kinds (`textSegment`, and later `turnPlan`) out of a classic window's answers. The only exceptions are deliberate fixes, each with its tests: the request guard (S1-1), the agent's link and delegation calls answered for the calling thread (S1-13), and the automations taken over by the server (S2-7).
+- **States:** none of its own.
+- **Data:** the golden frames and reads of today's code (S1-3); the read projection (S1-5); the per-window shaping (S1-6).
+- **Rules:**
+  - Every server change of the new UI's work is checked against the goldens before it merges.
+- **Example:** none: nothing changes for a classic window.
+- **Checks:**
+  - a. Given the scripted Native, Claude Code and OpenCode turns of the goldens, with and without a timeline window connected, then the classic window's frames equal the goldens.
+  - b. Given a thread with segments, then a classic window's `thread/read` has no `textSegment` and equals the golden of the same thread without them.
+- **Test hooks:** the golden recorder and its normaliser (S1-3).
+- **Sources:** `src/agent-relay.mjs:1740-1750`, `:2305-2398`; S1-3, S1-5, S1-6.
+
+## Not in version 1
+
+- Progress notes of Native's loop (`trebell/turn/progress`): version 1 sends none; model calls and retries are phases (WIRE-PHASE-01). Which other loop events, if any, become notes is still open.
+- Plans and task lists as stored `turnPlan` items: version 2 (S2-6).
+- Follow-ups while a turn runs, queued or steered, through the submit: version 2 (S2-5).
+- Codex's frames in the timeline shape and the submit on the Codex socket: version 2 (S2-3).
+- Lighter history pages and item bodies on demand: S4-4.
+
+A window ignores any `trebell/` notification it does not know, and a later version adds features only through the hello, so a window of version 1 keeps working against a newer server.

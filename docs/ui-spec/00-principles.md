@@ -1,0 +1,236 @@
+# 00 Principles
+
+The rules every screen of the new UI follows: what the product puts first, how it shows the model at work, how it speaks, how it looks by role, how dense it is, how it moves and how it asks for the person's attention. Later chapters apply these rules to their own surfaces; where a later item and a principle disagree, the principle wins until the item's chapter changes it through its changelog.
+
+**Changelog.** None yet: first written for `spec-M1-1`.
+
+## Product
+
+### PRIN-NATIVE-01 Trebell Native first
+
+- **Milestone:** M1 (the new UI runs Native threads; Native first in the model picker; the missing key notice), M3 (Settings and Welcome start with Native).
+- **What the person sees:** Trebell Native is the product's own agent, and it comes first wherever a harness or a model is chosen. The model picker lists Native's models first, grouped by provider. When Native has no usable API key, the notices lane says so and how to add one. In M1 the new UI runs Trebell Native threads: when another harness is the active one, the conversation lane says that this version of the new UI runs Trebell Native threads and offers "Switch to Trebell Native" and "Back to classic", and a thread of another harness, picked in the sidebar, says which harness it runs on, that it opens in the classic UI, and offers "Back to classic".
+- **States:** Native active and ready / Native active without a usable key / another harness active / a thread of another harness picked.
+- **Data:** the active harness and whether Native's provider has a key: `agentRuntime` and `providerReady` in `/api/bootstrap` (`src/gui-server.mjs:1499`, `:1505`); a fresh install's active harness is Codex (`src/trebell-state.mjs:53`); Native's providers (`src/provider-manager.mjs:17-125`); the models offered (`GET /api/models`, `src/gui-server.mjs:3759`); a harness made active (`POST /api/agent-runtimes` with `action:"select"`, `src/gui-server.mjs:2398-2408`); the harness of each thread in the feed (WIRE-FEED-03, S1-11).
+- **Rules:**
+  - Native is first in every list of harnesses, models and setup steps.
+  - Native is named "Trebell Native", and each harness by the name the classic UI gives it (`ui/src/App.jsx:391`).
+  - The new UI never changes the active harness by itself, only on the person's press.
+  - What the new UI sends for a Native turn is what the classic UI sends for the same input (the shared parameter modules of S1-4a and S1-4b; `tests/native-one-config-parity.test.mjs` keeps the benchmark runner's requests unchanged).
+- **Checks:**
+  - a. Given Codex is the active harness, when `/next/` opens, then the conversation lane says the new UI runs Trebell Native threads in this version, shows "Switch to Trebell Native" and "Back to classic", and shows no composer.
+  - b. Given that screen, when the person presses "Switch to Trebell Native", then the server is asked once to make Native the active harness, and the draft hero shows once it is.
+  - c. Given Native is active and `providerReady` is false, when `/next/` opens, then the notices lane shows the missing key notice.
+  - d. Given a Claude Code thread in the sidebar in M1, when the person picks it, then the lane names Claude Code and offers "Back to classic", and no `thread/resume` is sent for it.
+- **Test hooks:** `data-tb="harness.notNative"`, `data-tb="harness.switchNative"`, `data-tb="harness.otherThread"`, `data-tb="notice"` with `data-tb-kind="native-key"`.
+- **Sources:** `src/gui-server.mjs:1486-1517`; `src/trebell-state.mjs:53`; `src/runtime-capabilities.mjs:35-37`; LAYOUT-EMPTY-01; LAYOUT-NOTICES-01.
+
+### PRIN-LIVE-01 The model's work, shown as it happens and in order
+
+- **Milestone:** M1 (Trebell Native), M2 (every harness).
+- **What the person sees:** from the moment they press Send, the conversation shows the turn at work: the working line at once, each step Trebell or the harness reports, the model's text as it is written (its narration between tool calls too), its reasoning where the provider gives it, and each tool call as it starts, with its output while it runs. Everything shows in the order it happened, as soon as the server reports it. Nothing waits for the turn's end, and nothing is shown that did not happen.
+- **States:** sending (no turn yet) / starting (a named step) / working / waiting on the person / stopping / ended.
+- **Data:** the submission's steps (WIRE-SUBMIT-02, S1-10a); the turn's phases (WIRE-PHASE-01, S1-7b); text items with ids and offsets (WIRE-SEGMENT-01, WIRE-STREAM-01; S1-7a, S1-8, S1-9); tool items as they start and end (`src/agent-relay.mjs:2122-2142`); command output while it runs (WIRE-STREAM-02, S1-12).
+- **Rules:**
+  - The order on screen is the order of the turn's items on the server (WIRE-SHAPE-01).
+  - Every named step, clock and count comes from what the server reports. A clock counts from a real start time; no timer stands in for progress the server did not report.
+  - Text shows as soon as it arrives: the UI may gather what arrives within one frame into one paint, never longer.
+  - A thread opened again, or a window that reconnects, shows its running turn the same way: in order, with the text so far (WIRE-RESUME-01, WIRE-RESYNC-02).
+- **Checks:**
+  - a. Given a scripted Native turn that writes text, runs a command printing a line every 500 ms for 2 s, then writes more text, when the person sends, then the conversation shows the first text, the command with its output growing, and the second text, in that order, each before the turn ends.
+  - b. Given the same turn, when the person opens another thread while the command runs and comes back, then the same items show in the same order, with the text and output so far.
+  - c. Given any turn, then every step name the working line shows matches a phase or submission step the server sent.
+- **Test hooks:** `data-tb="turn.item"` with `data-tb-item-id` and `data-tb-kind`; `data-tb="turn.working"` (03-conversation).
+- **Sources:** `src/native-agent-session.mjs:572-606` (today's Native drafts, hidden until they read as an answer and withdrawn at a tool call); `src/agent-relay.mjs:2106-2118` (today's merged reply); LEDGER-CONV-14, LEDGER-CONV-15, LEDGER-CONV-30.
+
+### PRIN-CALM-01 Calm streaming
+
+- **Milestone:** M1.
+- **What the person sees:** text grows in place at the end of its row; the rows above it stay where they are; a block of text that is finished is drawn once and does not flash or animate again; a new block fades in once; the working line stays from the press until it becomes the turn's fold line; a fold happens once, when the turn ends.
+- **States:** streaming / finished / shown again (after a thread switch or a scroll back).
+- **Data:** text deltas with offsets (WIRE-STREAM-01, S1-8); text drawn at most once a frame per item (`ui/src/text-frame-buffer.js:1-30` does it for the classic's one reply); finished Markdown blocks kept apart from the open tail (`ui/src/markdown-blocks.js:1-7`, `ui/src/components/ChatMarkdown.jsx:94`).
+- **Rules:**
+  - Growing text never moves a row above it.
+  - A reply already shown never animates again: not after a thread switch, a scroll that draws it again, or a reload.
+  - Replaced text folds in place without moving what follows it (WIRE-SEGMENT-02).
+  - The turn's live tool line is one row for the whole turn: its words change, its place does not.
+- **Checks:**
+  - a. Given a 40-turn thread at its end and a reply streaming 24 characters 32 times a second for 4 s, then no row above the streaming row changes its distance from the top of the conversation's content.
+  - b. Given a finished reply, when the person opens another thread and comes back, then no animation runs on the reply's blocks.
+  - c. Given a running turn, then the element with `data-tb="turn.working"` keeps the same `data-tb-key` from the press of Send until it reads as the turn's fold line.
+- **Test hooks:** `data-tb="turn.working"` with `data-tb-key`; `data-tb="turn.item"`.
+- **Sources:** `ui/src/text-frame-buffer.js:1-30`; `ui/src/markdown-blocks.js:1-7`; LEDGER-CONV-2, LEDGER-CONV-8, LEDGER-CONV-31.
+
+### PRIN-KEYS-01 Keyboard first
+
+- **Milestone:** M1 (the commands of the M1 surfaces), M3 (the Shortcuts page of Settings), M5 (focus after every action).
+- **What the person sees:** every action can be done from the keyboard, with the shortcuts of Trebell's command table and the person's own rules, the same in both UIs. Focus always shows. Escape closes the top layer and nothing under it. Typing outside a field goes to the composer (04-composer).
+- **States:** focus in an area (LAYOUT-FOCUS-01) / a layer open (menu, picker, modal, palette) / an input method composing.
+- **Data:** the command table and defaults (`ui/src/keybindings.js:1-47`, 61 commands); the person's rules (`keybindingRules` and the older `keyboardShortcuts`, `src/trebell-state.mjs:48-49`, read by `normalizeKeybindingRules`, `ui/src/keybindings.js:53`).
+- **Rules:**
+  - A command's shortcut is shown in its tooltip and menu entry.
+  - No shortcut fires while an input method composes, and plain keys never trigger a command while the focus is in a text field.
+  - The new UI reads the same rules the classic reads, and writes them only in the classic's shape (WIRE-COEXIST-02).
+  - Every control reachable by mouse is reachable by Tab, in reading order, inside its area.
+- **Checks:**
+  - a. Given the person's rule binding `sidebarToggle` to Ctrl+Alt+S, when they press Ctrl+Alt+S in the new UI, then the sidebar hides, and Ctrl+B does nothing.
+  - b. Given an input method composing in the composer, when Enter ends the composition, then nothing is sent.
+  - c. Given a menu open over the composer, when the person presses Escape, then the menu closes, the composer keeps its draft and the focus.
+- **Test hooks:** `data-tb-area` on each focus area (LAYOUT-FOCUS-01); `data-tb-shortcut` on each control that shows a shortcut, holding the command id.
+- **Sources:** `ui/src/keybindings.js:1-47`, `:53`; `src/trebell-state.mjs:48-49`; LEDGER-KEY-1, LEDGER-KEY-2.
+
+### PRIN-THIN-01 The thin client
+
+- **Milestone:** M1.
+- **What the person sees:** the same thread reads the same in every window, and what the agent may do in a thread follows that thread's own settings, whatever another window or the composer shows. The new UI shows what the server reports and sends what the person asks for; the server decides.
+- **States:** none of its own: it governs every other item.
+- **Data:** the submit (WIRE-SUBMIT-01, S1-10a); the feed (WIRE-FEED-01, S1-11); the thread's access level sent with the agent's tool calls (WIRE-REQUEST-01, S1-13); server times on turns (`startedAtMs`, `completedAt`, `durationMs`; `src/agent-thread-store.mjs:299-304`, `:341-347`); the clock offset in the hello's answer (WIRE-HELLO-01).
+- **Rules:**
+  - One request per intent: a send is one submit, after which the server runs every step.
+  - Anything that depends on a thread's settings (its access level, model, harness, folder) is decided by the server from the thread's record, never from the composer or the open thread of a window. The classic window breaks this today in the places `window-work.md` section 10 lists.
+  - Statuses, sections, unseen marks and durations are the server's: the UI shows them and never works them out from its own clock or from the frames it happened to see.
+  - The UI keeps nothing the server needs. Closing every window of the new UI loses only drafts not yet sent and the view (scroll, folds), and drafts are kept in the browser (WIRE-COEXIST-01).
+- **Checks:**
+  - a. Given a Supervised thread running in the background while the composer shows Full access for another thread, when that thread's agent calls the computer tool to click, then the new UI refuses the click with the Full access reason.
+  - b. Given a turn whose server start time is 3 s before the page's clock reading at the moment its `turn/started` arrives, then the working line reads "0:03" at once, not "0:00".
+  - c. Given every window of the new UI closed while a turn runs, when one opens again, then the turn shows running with its work so far.
+- **Test hooks:** `data-tb="turn.working"` with `data-tb-clock`; the bridge stub of the e2e suite records each computer call and its answer.
+- **Sources:** WW-REQ-5, WW-TOOL-8, WW-TOOL-12, WW-TOOL-16, WW-QUEUE-8; `ui/src/turn-support.js:66-71`; `ui/src/App.jsx:3253`.
+
+## Voice and strings
+
+### PRIN-VOICE-01 How the UI speaks
+
+- **Milestone:** M1.
+- **What the person sees:** short, plain words in sentence case. The app's own steps in the present tense, with no ellipsis ("Saving a checkpoint", "Reading the repository"): the working mark already says the step is under way. Errors say what happened and what to do next, in one or two sentences. Things go by Trebell's names: Trebell Native, the harnesses as the classic names them, thread, project, General chat.
+- **States:** none: it governs every string.
+- **Data:** `strings.md` (R1-3); the harness names (`ui/src/App.jsx:391`).
+- **Rules:**
+  - No exclamation marks, no em dashes, no dash between spaces used as one, and no three dots: an ellipsis character only where text is cut.
+  - Numbers as digits (PRIN-VOICE-02).
+  - No apologies, jokes or filler ("please", "oops", "sorry", "simply").
+  - No internal ids, method names, JSON or paths of Trebell's own code on screen, except in the error screen's report (LAYOUT-ERROR-01).
+  - Capitals only to start a sentence or a name, and for acronyms (API, MCP, PR, URL, ID, CPU).
+- **Checks:**
+  - a. Given `strings.md`, when the strings check runs, then no string holds an exclamation mark, an em dash, a spaced hyphen used as a dash, three dots, or one of the filler words.
+  - b. Given `strings.md`, then every string id is used by the UI's code and every string the UI's code shows has an id there.
+- **Test hooks:** the strings check (a unit test over `strings.md` and the UI's string module).
+- **Sources:** LEDGER-CONV-13 (plain words, never the raw JSON body).
+
+### PRIN-VOICE-02 Times, numbers and units
+
+- **Milestone:** M1.
+- **What the person sees:**
+  - A clock that runs reads `0:42`, `12:05`, `1:02:09` (minutes and seconds, hours once past an hour), in tabular figures so it does not jitter.
+  - A finished duration reads `42s`, `3m 4s`, `1h 2m` (seconds dropped from an hour on), and "under 1s" below a second.
+  - Counts read as digits with thousands separators: `1,224`.
+  - Tokens read `950`, `18.2k`, `412k`, `1.2M` (one decimal below 100k, none from 100k to 1M, one from 1M).
+  - Percentages are whole: `42%`. Money has two decimals, `$0.42`, and "under $0.01" below a cent. Sizes read `640 KB`, `2.4 MB`.
+  - Ages in lists read `now`, `5m`, `3h`, `2d`, then the date in the person's locale past 7 days; times of day and dates follow the person's locale.
+- **States:** running (a clock) / finished (a duration).
+- **Data:** turn times from the server (`startedAtMs`, `durationMs`; `src/agent-thread-store.mjs:299-304`, `:341-347`); token readings (`thread/tokenUsage/updated`, `src/agent-relay.mjs:2146-2168`).
+- **Rules:**
+  - A clock switches to the duration form the moment its turn ends, with the server's duration.
+  - The same quantity reads the same way everywhere it shows.
+- **Checks:**
+  - a. Given running times of 42,000 ms, 725,000 ms and 3,729,000 ms, then the clock reads `0:42`, `12:05` and `1:02:09`.
+  - b. Given finished durations of 400 ms, 42,000 ms, 184,000 ms and 3,725,000 ms, then they read "under 1s", `42s`, `3m 4s` and `1h 2m`.
+  - c. Given 950, 18,240, 412,000 and 1,234,000 tokens, then they read `950`, `18.2k`, `412k` and `1.2M`.
+  - d. Given a turn that ends while its clock shows `3:03`, then the fold line reads the server's `durationMs` in the duration form.
+- **Test hooks:** `data-tb-clock` on every running clock; unit tests of the time and number formats.
+- **Sources:** `src/agent-thread-store.mjs:13-17` (a turn's duration from its server start time).
+
+### PRIN-VOICE-03 One string layer
+
+- **Milestone:** M1.
+- **What the person sees:** the same thing is always called the same thing.
+- **States:** none.
+- **Data:** `strings.md` (R1-3); the UI's string module (U1-1).
+- **Rules:**
+  - Every visible string comes from the string module by its id, and the module comes from `strings.md`.
+  - A sentence is one string with named placeholders (`{count} files`), never pieces joined in code; a string that counts has its one and other forms.
+  - Text from the person and from the model is shown as written, in its own direction (`dir="auto"`, M5).
+- **Checks:**
+  - a. Given the UI's source, when the strings check runs, then no text shown to the person is written outside the string module.
+  - b. Given the string for "{count} files" with 1 and with 14, then it reads "1 file" and "14 files".
+- **Test hooks:** the strings check.
+- **Sources:** README (Strings).
+
+## The look
+
+### PRIN-LOOK-01 Colour, type and shape by role
+
+- **Milestone:** M1 (tokens, dark and light), M3 (contrast and theme settings).
+- **What the person sees:** Trebell's look as its website has it: warm charcoal (dark) and paper (light), one green accent, Gabarito for titles, Inter for the interface, JetBrains Mono for code, and a few deliberate touches: a thin rail down a running turn with one tick per step, the mascot small in empty states, numbers in tabular figures. This is direction A, which the build follows until the owner picks a direction; changing it changes the tokens, not the items.
+- **States:** dark / light (and later the person's themes, M3).
+- **Data:** the tokens file (`ui-next/src/theme/tokens.css`, U1-1); the appearance settings `appearance` and `appearanceMode` (`src/trebell-state.mjs:38-39`); Inter and JetBrains Mono are already Trebell's packages (`package.json:70-71`), Gabarito comes with U1-1.
+- **Rules:**
+  - Colours by role, each with a dark and a light value in the tokens file: canvas; sidebar; card (cards and the composer); raised (hover); border; strong border; text; secondary text; muted text; primary button and its text; accent (links, the focus ring, the working mark, the running rail); needs you (approval, question); failed; finished and not yet seen (an ink check, no colour of its own).
+  - Type by role: title (Gabarito), interface (Inter, 14 px), conversation text (Inter, 15 px), code (JetBrains Mono); numbers in tabular figures.
+  - Shape by role: the card and composer radius, and the control radius.
+  - No colour, face, size or radius is written anywhere but the tokens file.
+  - Every text role meets 4.5:1 contrast on each surface it sits on, in dark and light.
+  - No purple or violet, no glow, gradient, shimmer or ambient background.
+  - A status is never told by colour alone: each has its mark or word too.
+- **Checks:**
+  - a. Given the UI's source, when the look check runs, then no colour value (hex, `rgb`, `hsl`, `oklch`) appears outside the tokens file.
+  - b. Given the tokens, when the contrast script runs, then every text role on canvas, sidebar and card reaches 4.5:1 in dark and light.
+  - c. Given `appearanceMode` "light", when `/next/` loads, then its first painted frame is light.
+- **Test hooks:** `data-tb-theme="dark|light"` on the root element; the look check and the contrast script.
+- **Sources:** `src/trebell-state.mjs:38-39`; `package.json:70-71`; `ui/index.html:9-18` (the classic's first-frame appearance).
+
+### PRIN-DENSITY-01 Density
+
+- **Milestone:** M1 (comfortable), M3 (the compact setting).
+- **What the person sees:** a comfortable layout by default: sidebar rows 32 px tall on an 8 px spacing grid, interface text at 14 px, conversation text at 15 px, the conversation in a reading width of about 44 rem. A compact setting (M3) tightens rows and text through the tokens. One line per tool step, and one line for a finished turn's folded work.
+- **States:** comfortable / compact.
+- **Data:** the tokens file (U1-1); the conversation width setting (M3, LAYOUT-LANE-01).
+- **Rules:**
+  - Spacing and sizes come from the tokens; a component never sets its own pixel sizes for text or rows.
+  - The conversation keeps more space between a message and the work under it than between two steps of that work.
+- **Checks:**
+  - a. Given the comfortable density, then each sidebar row is 32 px tall.
+  - b. Given a 1600 by 980 window with the sidebar at 264 px and the right panel closed, then the conversation lane is 44 rem wide and centred in the main column.
+- **Test hooks:** `data-tb="sidebar.row"`; `data-tb="layout.lane"`; `data-tb-density="comfortable|compact"` on the root element.
+- **Sources:** `ui/src/layout-preferences.js:1`.
+
+## Motion and attention
+
+### PRIN-MOTION-01 Nothing animates without end
+
+- **Milestone:** M1.
+- **What the person sees:** motion only marks a change. At rest nothing moves. While a turn works, the working mark pulses slowly; when it scrolls out of view, or the window is hidden, it stops; with reduced motion it does not move at all.
+- **States:** idle / working, on screen (a stepped loop) / working, off screen or hidden (paused) / reduced motion (no loops, no transitions).
+- **Data:** the panel animation setting `panelAnimationMs` (`src/trebell-state.mjs:40`, 0 by default); the person's reduced motion setting (the classic's handling: `ui/src/theme.css:187`, `ui/src/workspace-overlay.css:230`); the classic's idle check B15 (`ui/e2e/perf-budgets.spec.js:16`, `:23-38`).
+- **Rules:**
+  - With no turn running and nothing loading, no animation runs.
+  - Anything that loops while work runs is stepped (at most 2 changes a second), paused while off screen or while the page is hidden, and off under reduced motion.
+  - Transitions last 120 to 160 ms and ease out. A new block of text fades in once, over 200 ms, and never again.
+  - Panels opening and closing, and the draft hero's composer moving to its docked place, follow `panelAnimationMs`; reduced motion makes it 0.
+  - No shimmer, glow, gradient sweep or bounce.
+- **Checks:**
+  - a. Given a chat after a finished turn, the draft hero and the error screen, when each settles for 1.5 s with the pointer away, then `document.getAnimations()` holds no running animation with infinite iterations (PERF-P6).
+  - b. Given a running turn, then the working mark's animation uses a stepped timing with at most 2 changes a second, and its play state is paused while its row is out of view and while the page is hidden.
+  - c. Given reduced motion, when a turn runs and a block of text arrives, then no animation runs and no transition lasts longer than 0.01 ms.
+- **Test hooks:** `data-tb-loop` on every element whose animation loops.
+- **Sources:** `src/trebell-state.mjs:40`; `ui/src/theme.css:187`; `ui/src/workspace-overlay.css:230`; `ui/e2e/perf-budgets.spec.js:23-38`; LEDGER-PERF-14.
+
+### PRIN-ATTENTION-01 Telling the person what needs them
+
+- **Milestone:** M1 (statuses, notifications from the feed, the title), M4 (a notification that opens its thread, the taskbar badge).
+- **What the person sees:** an approval, a question or a form waiting ("needs you"), and a turn that finished or failed while they were elsewhere, reach them where they are. The sidebar's statuses always show it (02-sidebar). The desktop shows one notification for each such event. The window's title counts the threads that need the person.
+- **States:** nothing waiting / needs you (n threads) / finished and not yet seen / failed and not yet seen.
+- **Data:** each event in the feed with an id of its own (WIRE-FEED-02, S1-11); the notification settings `notifications` and `notificationSound` (`src/trebell-state.mjs:43-44`), read in the classic by `desktopNotify` (`ui/src/App.jsx:1869-1872`); the desktop bridge's `notify` (`desktop/preload.cjs:27`); the desktop app shows a notification only when its window is not both visible and focused, and a click brings the window back (`desktop/main.mjs:970-984`); today it shows every notification it is asked for, and showing each event's id once is the desktop's part of M1 (S1-14).
+- **Rules:**
+  - One notification per event, also with several windows open: the UI passes the event's id with the notification, and the desktop app shows each id once.
+  - No notification for a snoozed or archived thread.
+  - A notification names the thread and what it needs. In M1 a click brings the window back; from M4 it opens that thread (S4-5).
+  - The title reads "Trebell Code", and "(n) Trebell Code" while n threads need the person.
+  - Notifications off means nothing is sent to the desktop; sound only when its setting is on.
+- **Checks:**
+  - a. Given two windows of the new UI open and a Native thread asking for an approval, then the desktop is asked to show one notification with that event's id from each window, and shows one.
+  - b. Given a snoozed thread whose turn finishes, then no notification is asked for.
+  - c. Given two threads waiting on approvals, then the title reads "(2) Trebell Code"; once both are answered it reads "Trebell Code".
+  - d. Given `notifications` false, when a thread needs the person, then nothing is sent to the desktop and the sidebar still shows the status.
+- **Test hooks:** the e2e bridge stub records each `notify` call with its id; `data-tb="sidebar.row"` with `data-tb-state` (02-sidebar).
+- **Sources:** `ui/src/App.jsx:1869-1872`; `desktop/main.mjs:970-984`; `desktop/preload.cjs:27`; WW-REQ-2, WW-REQ-9, WW-NOTE-22, WW-NOTE-64, WW-WIN-18; LEDGER-DESK-9.
