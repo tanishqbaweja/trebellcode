@@ -42,18 +42,25 @@ export function startRouter(): () => void {
   return () => window.removeEventListener("popstate", read);
 }
 
-/** Shows a route: its address is pushed onto the history, or replaces the present one. */
+/**
+ * Shows a route: its address is pushed onto the history, or replaces the present one. Outside the browser (the strings check, which
+ * draws the app on each route) there is no address, and the route is shown alone.
+ */
 export function navigate(route: Route, { replace = false }: { replace?: boolean } = {}): void {
-  const path = routePath(route, BASE);
-  if (replace) window.history.replaceState(null, "", path);
-  else if (window.location.pathname !== path) window.history.pushState(null, "", path);
+  if (typeof window !== "undefined") {
+    const path = routePath(route, BASE);
+    if (replace) window.history.replaceState(null, "", path);
+    else if (window.location.pathname !== path) window.history.pushState(null, "", path);
+  }
   if (!sameRoute(route, current)) {
     current = route;
     emit();
   }
 }
 
-/** The route shown. Outside the browser (a render for the strings check) it is Home. */
+const shownRoute = (): Route => current;
+
+/** The route shown: Home until the address or navigate() names another, in the browser and outside it alike. */
 export function useRoute(): Route {
-  return useSyncExternalStore(subscribe, () => current, () => HOME);
+  return useSyncExternalStore(subscribe, shownRoute, shownRoute);
 }

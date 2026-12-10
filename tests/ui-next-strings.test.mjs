@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
 import { createElement } from "react";
@@ -12,9 +13,11 @@ import { createServer as createViteServer } from "vite";
 // The new UI's strings check (PRIN-VOICE-01, PRIN-VOICE-03): every string the new UI shows comes from its string module
 // (ui-next/src/strings/strings.ts) by id. Two checks hold it. The source check reads every component and fails on visible text written
 // in it: JSX text, a literal shown as a child, or a literal in an attribute a person sees or hears (title, alt, placeholder, the aria
-// labels). The drawing check draws every entry of the gallery (ui-next/src/gallery/entries.tsx) as the app's own build does, through
-// Vite with the new UI's config, and fails on any text or visible attribute that is not one of the module's strings; text inside an
-// element marked data-tb-data is data (the model's, the server's, an error's own words) and is left out.
+// labels). The drawing check draws every entry of the gallery (ui-next/src/gallery/entries.tsx), the app itself on each of its routes
+// and the error boundary's screen as the app's own build does, through Vite with the new UI's config, and fails on any text or visible
+// attribute that is not one of the module's strings, also text a component holds in a variable; text inside an element marked
+// data-tb-data is data (the model's, the server's, an error's own words) and is left out. Every component file must be reached from
+// what the drawing check draws.
 
 const repoRoot=fileURLToPath(new URL("..",import.meta.url));
 const uiRoot=join(repoRoot,"ui-next");
@@ -131,23 +134,112 @@ test("the drawing check finds drawn text and visible attributes that are not the
   assert.deepEqual(drawnText(html).filter(text=>!matches(text)),["Hello there","Close","x","Report"]);
 });
 
-test("every gallery entry, drawn as the new UI's build draws it, shows only the string module's strings, apart from data it marks",{timeout:120_000},async t=>{
+// The app is drawn on each of its routes but the gallery's, whose pages are drawn one by one: a route added to src/router/routes.ts
+// fails the check until it is drawn here too.
+const APP_ROUTES=[{name:"home"},{name:"thread",threadId:"th-41"}];
+
+// The drawing check: what the new UI draws, drawn as its build draws it, through Vite with the new UI's config: the gallery's index, a
+// missing entry and every entry that does not throw; the app itself on each of its routes, shown through the router as a drawing outside
+// the browser shows a route; and the screen the app's error boundary shows. Each drawing gives the texts it draws and those of them that
+// are not the module's strings. plugins: more Vite plugins, through which a fixture changes the source as Vite reads it.
+async function drawEverything({plugins=[]}={}){
   const home=await mkdtemp(join(tmpdir(),"trebell-ui-next-strings-"));
   const vite=await createViteServer({configFile:join(uiRoot,"vite.config.ts"),root:uiRoot,logLevel:"silent",clearScreen:false,appType:"custom",cacheDir:join(home,"vite-cache"),
-    server:{middlewareMode:true,hmr:false,ws:false,watch:null},optimizeDeps:{noDiscovery:true,include:[]}});
-  t.after(async()=>{await vite.close();await rm(home,{recursive:true,force:true,maxRetries:8,retryDelay:100})});
-  const {strings}=await vite.ssrLoadModule("/src/strings/strings.ts");
-  const {default:Gallery}=await vite.ssrLoadModule("/src/gallery/Gallery.tsx");
-  const {GALLERY_ENTRIES}=await vite.ssrLoadModule("/src/gallery/entries.tsx");
-  const matches=stringMatcher(strings);
-  const drawn=[null,"no-such-entry",...GALLERY_ENTRIES.filter(entry=>!entry.throws).map(entry=>entry.id)];
-  assert.ok(drawn.length>=6,"the gallery has its entries");
-  for(const entry of drawn){
-    const html=renderToStaticMarkup(createElement(Gallery,{entry}));
-    const texts=drawnText(html);
-    assert.ok(texts.length>0,`${entry??"the index"} draws text`);
-    assert.deepEqual(texts.filter(text=>!matches(text)),[],`${entry??"the index"} draws text that is not the module's`);
+    server:{middlewareMode:true,hmr:false,ws:false,watch:null},optimizeDeps:{noDiscovery:true,include:[]},plugins});
+  try{
+    const {strings}=await vite.ssrLoadModule("/src/strings/strings.ts");
+    const {default:Gallery}=await vite.ssrLoadModule("/src/gallery/Gallery.tsx");
+    const {GALLERY_ENTRIES}=await vite.ssrLoadModule("/src/gallery/entries.tsx");
+    const {App}=await vite.ssrLoadModule("/src/app/App.tsx");
+    const {navigate}=await vite.ssrLoadModule("/src/router/router.ts");
+    const {AppErrorBoundary}=await vite.ssrLoadModule("/src/app/AppErrorBoundary.tsx");
+    const matches=stringMatcher(strings),drawings=[];
+    const draw=(name,element)=>{const texts=drawnText(renderToStaticMarkup(element));drawings.push({name,texts,unlisted:texts.filter(text=>!matches(text))})};
+    for(const entry of [null,"no-such-entry",...GALLERY_ENTRIES.filter(item=>!item.throws).map(item=>item.id)])draw(entry===null?"the gallery's index":`the gallery's ${entry}`,createElement(Gallery,{entry}));
+    for(const route of APP_ROUTES){navigate(route);draw(`the app on its ${route.name} route`,createElement(App))}
+    // A server render runs no error boundary, so the boundary is made in the state a failure while drawing leaves it in, and drawn as
+    // it then draws.
+    const boundary=new AppErrorBoundary({children:null});
+    boundary.state=AppErrorBoundary.getDerivedStateFromError(new Error("A failure the strings check draws"));
+    draw("the error boundary's screen",boundary.render());
+    return drawings;
+  }finally{
+    await vite.close();await rm(home,{recursive:true,force:true,maxRetries:8,retryDelay:100});
   }
+}
+
+test("every gallery entry, the app on each of its routes and the error boundary's screen, drawn as the new UI's build draws them, show only the string module's strings, apart from data they mark",{timeout:120_000},async()=>{
+  const routes=[...(await readFile(join(uiRoot,"src","router","routes.ts"),"utf8")).matchAll(/readonly name: "(\w+)"/g)].map(match=>match[1]);
+  assert.deepEqual(routes.sort(),[...APP_ROUTES.map(route=>route.name),"gallery"].sort(),"every route is drawn: the app on each, the gallery page by page");
+  const drawings=await drawEverything();
+  assert.ok(drawings.length>=9,"the gallery's entries, the app's routes and the error screen");
+  for(const name of ["the app on its home route","the app on its thread route","the error boundary's screen"])assert.ok(drawings.some(drawing=>drawing.name===name),name+" is drawn");
+  for(const {name,texts,unlisted} of drawings){
+    assert.ok(texts.length>0,`${name} draws text`);
+    assert.deepEqual(unlisted,[],`${name} draws text that is not the module's`);
+  }
+});
+
+// The files the drawing check draws from. Every component file of the new UI is reached from one of them through its imports, so no part
+// draws text the check never draws: a part that only src/main.tsx draws, or that nothing draws, fails.
+const DRAWN_FROM=["src/gallery/Gallery.tsx","src/app/App.tsx","src/app/AppErrorBoundary.tsx"];
+
+// The modules of the new UI a module imports, statically or by import() of a name written out, as paths.
+function localImports(file,source){
+  const names=[];
+  const visit=node=>{
+    if(!node||typeof node.type!=="string")return;
+    if(/^(Import|ExportNamed|ExportAll)Declaration$/.test(node.type)&&node.source)names.push(node.source.value);
+    if(node.type==="CallExpression"&&node.callee.type==="Import"&&node.arguments[0]?.type==="StringLiteral")names.push(node.arguments[0].value);
+    for(const [key,value] of Object.entries(node))if(!SKIPPED_KEYS.has(key))for(const child of [value].flat())if(child&&typeof child==="object")visit(child);
+  };
+  visit(parse(source,{sourceType:"module",plugins:["jsx","typescript"]}).program);
+  return names.filter(name=>name.startsWith(".")).map(name=>{
+    const base=join(dirname(file),name);
+    return [base,base+".ts",base+".tsx",join(base,"index.ts"),join(base,"index.tsx")].find(path=>/\.tsx?$/.test(path)&&existsSync(path));
+  }).filter(Boolean);
+}
+
+test("every component of the new UI is reached from what the drawing check draws",async()=>{
+  const reached=new Set(),queue=DRAWN_FROM.map(file=>join(uiRoot,file));
+  while(queue.length){const file=queue.pop();if(reached.has(file))continue;reached.add(file);queue.push(...localImports(file,await readFile(file,"utf8")))}
+  const main=join(uiRoot,"src","main.tsx"),components=(await sourceFiles(join(uiRoot,"src"),[".tsx"])).filter(file=>file!==main);
+  assert.ok(components.length>=10,"the new UI has its components");
+  assert.ok(reached.has(join(uiRoot,"src","shell","Sidebar.tsx"))&&reached.has(join(uiRoot,"src","app","ErrorScreen.tsx")),"imports are followed");
+  assert.equal(reached.has(main),false,"main.tsx mounts the app and is drawn by nothing");
+  assert.deepEqual(components.filter(file=>!reached.has(file)).map(file=>relative(uiRoot,file).replace(/\\/g,"/")),[],"components the drawing check never draws");
+});
+
+// The U1-1 review's probe, kept as a fixture: words that are not the module's, held in a variable rather than written in the JSX, so the
+// source check cannot see them. One part is the sidebar, which the gallery's shell entries draw; the other is the app itself, which no
+// gallery entry draws. A plugin makes the two changes as Vite reads the files, and the drawing check must find both.
+const PROBE={
+  "src/shell/Sidebar.tsx":[
+    ["export function Sidebar() {",'const extra = "Unlisted words in the sidebar";\nexport function Sidebar() {'],
+    ['<span>{t("app.name")}</span>','<span>{t("app.name")}</span>\n        <span>{extra}</span>'],
+  ],
+  "src/app/App.tsx":[
+    ["export function App() {",'const note = "Unlisted words in the app";\nexport function App() {'],
+    ['{route.name === "thread" ? <ThreadPlaceholder /> : <Home />}','{route.name === "thread" ? <ThreadPlaceholder /> : <Home />}\n      <span>{note}</span>'],
+  ],
+};
+function probed(file,source){
+  let code=source;
+  for(const [from,to] of PROBE[file]){assert.ok(code.includes(from),`${file} holds the probe's place: ${from}`);code=code.replace(from,to)}
+  return code;
+}
+const probePlugin={name:"trebell-strings-probe",enforce:"pre",async load(id){
+  const path=id.split("?")[0],file=relative(uiRoot,path).replace(/\\/g,"/");
+  return Object.hasOwn(PROBE,file)?probed(file,await readFile(path,"utf8")):null;
+}};
+
+test("the drawing check finds words a part holds in a variable, in the sidebar and in the app itself, where the source check sees none (the review's probe)",{timeout:120_000},async()=>{
+  for(const file of Object.keys(PROBE))assert.deepEqual(textWrittenIn(probed(file,await readFile(join(uiRoot,file),"utf8")),file),[],`the source check cannot see the probe in ${file}`);
+  const drawings=await drawEverything({plugins:[probePlugin]});
+  const found=words=>drawings.filter(drawing=>drawing.unlisted.includes(words)).map(drawing=>drawing.name);
+  assert.ok(found("Unlisted words in the sidebar").length>0,"the sidebar's words are found");
+  assert.ok(found("Unlisted words in the app").length>0,"the app's words are found");
+  assert.deepEqual([...new Set(drawings.flatMap(drawing=>drawing.unlisted))].sort(),["Unlisted words in the app","Unlisted words in the sidebar"]);
 });
 
 test("the string module's strings follow the voice rules, each is used by the new UI, and placeholders and counts fill in",async()=>{
