@@ -36,6 +36,7 @@
     "ui:dev": "vite --config ui/vite.config.mjs",
     "ui:build": "vite build --config ui/vite.config.mjs",
     "gui:server": "node src/gui-server.mjs",
+    "gui:server:dev": "node scripts/gui-server-dev.mjs",
     "gui": "npm run ui:build && node src/gui-server.mjs --open",
     "ui:test": "playwright test -c ui/playwright.config.mjs",
     "ui:test:workspace": "playwright test -c ui/playwright.config.mjs ui/e2e/harness.spec.js ui/e2e/history-pagination.spec.js ui/e2e/live-turn-settings.spec.js ui/e2e/queue.spec.js",
