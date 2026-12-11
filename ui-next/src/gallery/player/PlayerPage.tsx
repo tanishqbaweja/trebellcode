@@ -79,8 +79,10 @@ export function PlayerGalleryPage() {
       itemKey,
     };
     window.__tbPlayer = driver;
+    // A session left (another sequence, or the page closed) stops playing; it is paused rather than disposed, so the development
+    // build's second run of each effect at mount (React's StrictMode) finds its player as it was.
     return () => {
-      session.player.dispose();
+      session.player.pause();
       if (window.__tbPlayer === driver) delete window.__tbPlayer;
     };
   }, [session]);
