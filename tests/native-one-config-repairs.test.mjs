@@ -389,9 +389,11 @@ test("the reasoning context rests on the readouts: its fresh A/B was withdrawn, 
 test("Native's developer text has no web-research sentence, in the app and the runner alike, while other harnesses' threads keep it",async t=>{
   const {trebellDeveloperInstructions}=nativeConfiguration;
   assert.equal(trebellDeveloperInstructions({}),"Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration.");
-  // The window builds a new thread's developer text for every harness (createThreadFor): Native's without the sentence.
-  const app=await readFile(new URL("../ui/src/App.jsx",import.meta.url),"utf8");
-  assert.match(app,/trebellDeveloperInstructions\(\{projectless,dynamicTools:Boolean\(runtimeCapabilities\.dynamicTools\),browser:specializedTools\.browser,delegation:specializedTools\.delegation,webResearch:agentRuntime!=="native"\}\)/);
+  // The window builds a new thread's developer text for every harness (createThreadFor, with the parameters of
+  // src/thread-start-params.mjs, which the new UI and the server's submit share): Native's without the sentence.
+  const app=await readFile(new URL("../ui/src/App.jsx",import.meta.url),"utf8"),params=await readFile(new URL("../src/thread-start-params.mjs",import.meta.url),"utf8");
+  assert.match(app,/rpc\.request\("thread\/start",threadStartParams\(\{/);
+  assert.match(params,/trebellDeveloperInstructions\(\{projectless,dynamicTools:Boolean\(runtimeCapabilities\.dynamicTools\),browser:specializedTools\.browser,delegation:specializedTools\.delegation,webResearch:agentRuntime!=="native"\}\)/);
   // What the window sent every harness before 2026-10-29 (ui/src/App.jsx at 338045c2): other harnesses' threads still get it byte for
   // byte, and Native's is it without that one sentence.
   const sentence="Web research is available when useful. Use it when current or external information materially improves the task.";

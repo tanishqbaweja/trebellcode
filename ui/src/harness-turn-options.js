@@ -1,24 +1,19 @@
 // What a thread and each of its turns carry to the agent relay for the harnesses it runs (Trebell Native, Claude Code, OpenCode,
 // Cursor, Grok Build, Antigravity, Muse Code), so the composer's choices reach every harness the way its adapter applies them
 // (its per-turn runtime policy and model options). Codex takes them in its own shapes, and Trebell Native its effort and speed.
-const RELAY_HARNESSES=new Set(["native","claude","opencode","cursor","grok","antigravity","muse"]);
+// Which harnesses run on the relay, and the access level a thread starts in, are part of a new thread's parameters, which the new UI
+// and the server's submit build with the same module (src/thread-start-params.mjs).
+import { harnessThreadOptions, relayHarness } from "../../src/thread-start-params.mjs";
+export { harnessThreadOptions, relayHarness };
 // The composer choices each harness takes: effort (Claude Code's effort, OpenCode's model variant, Grok's, Cursor's and Muse Code's
 // effort), speed (Claude Code's and Cursor's Fast mode) and the model's other settings (Cursor's context size and thinking switch).
 const TAKES_EFFORT=new Set(["claude","opencode","cursor","grok","muse"]);
 const TAKES_SPEED=new Set(["claude","cursor"]);
 const TAKES_MODEL_OPTIONS=new Set(["cursor"]);
 
-export function relayHarness(runtime){return RELAY_HARNESSES.has(String(runtime||""))}
 // The model a catalog that lands while a thread is open picks: the thread's own, for every harness on the agent relay (Trebell
 // Native too). Codex's thread model comes with its resume (applyCodexThreadSettings).
 export function relayThreadPreferredModel(runtime,thread,fallback=""){return relayHarness(runtime)&&thread?.model?String(thread.model):String(fallback||"")}
-
-// thread/start: the access level the thread starts in. The relay could otherwise only read it from the Codex-style sandbox and
-// approval policy, which cannot tell Auto-accept edits from Supervised: Trebell Native, given only those, asked for every edit in
-// Auto-accept edits as in Supervised.
-export function harnessThreadOptions(runtime,{permissionMode="supervised"}={}){
-  return relayHarness(runtime)?{permissionProfile:permissionMode||"supervised"}:{};
-}
 
 // turn/start: the access level, plus the effort, speed and model settings the harness takes. A null effort or speed tells the
 // harness to use its own default for the model.

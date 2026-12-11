@@ -70,8 +70,9 @@ import { askTerminalKeyboard,terminalDrawerOpened,terminalKeyboardAsked,terminal
 import { sidebarAutoCollapses } from "./sidebar-layout.js";
 import { startVisibilityPoll } from "./visibility-poll.js";
 import { DEFAULT_MODEL_PROVIDER, MISSING_PROVIDER_KEY, modelProviderLabel } from "./provider-labels.js";
-import { specializedToolNamespaceNames, specializedToolSelection } from "./lazy-tool-exposure.js";
-import { nativeTurnContextOptions, trebellDeveloperInstructions } from "../../src/native-configuration.mjs";
+import { specializedToolNamespaceNames } from "./lazy-tool-exposure.js";
+import { nativeTurnContextOptions } from "../../src/native-configuration.mjs";
+import { permissionPreset as presetFor, threadStartParams } from "../../src/thread-start-params.mjs";
 import { configuredReasoningEffort, modelReasoningEffortKey, reasoningEffortPicker, supportedReasoningEfforts } from "../../src/model-reasoning-effort.mjs";
 import { CODEX_STANDARD_SERVICE_TIER, configuredModelServiceTier, modelServiceTierKey, modelServiceTierLabel, supportedModelServiceTiers } from "../../src/model-service-tier.mjs";
 import { configuredModelOptions, modelOptionSettingsWith, supportedModelOptions } from "../../src/model-options.mjs";
@@ -495,13 +496,6 @@ const compactingRow=threadId=>({id:"context-compact-"+threadId,kind:"contextComp
 const showsTurn=(events,turnId)=>events.some(event=>event.fromItem&&event.turnId===turnId);
 function historyFromThread(thread,checkpointByTurn={},goalObjective=null){
   return historyFromTurns(thread?.turns||[],checkpointByTurn,goalObjective);
-}
-function presetFor(mode){
-  if(mode==="full")return {sandbox:"danger-full-access",approvalPolicy:"never"};
-  if(mode==="read-only")return {sandbox:"read-only",approvalPolicy:"on-request"};
-  if(mode==="auto")return {sandbox:"workspace-write",approvalPolicy:"untrusted"};
-  if(mode==="edits")return {sandbox:"workspace-write",approvalPolicy:"on-request"};
-  return {sandbox:"workspace-write",approvalPolicy:"on-request"};
 }
 function pullRequestIdentity(pr){
   const identity=pr?.identity;
@@ -4130,17 +4124,11 @@ export default function App(){
     releaseThreadNotifications(token);
     setOpening(current=>current?.token===token?{...current,landed:true}:current);
     if(runtimeCapabilities.projectOwnership&&!bootstrap.mock&&resumed?.thread&&!projectless&&!threadEnvironmentId&&resumed.thread.cwd){
-      let listed={projects:[]};
-      try{listed=await api("/api/projects")}
-      catch(error){showActionError(error,"Could not sync runtime project identity")}
-      const trebellProject=(listed.projects||[]).find(project=>!project.environmentId&&sameWorkspacePath(project.path,resumed.thread.cwd))||null;
-      let nativeProject=null;
-      try{nativeProject=await ensureRuntimeProject(client,{trebellProject,cwd:resumed.thread.cwd})}
-      catch(error){showActionError(error,"Could not sync runtime project identity")}
+      const nativeProject=await runtimeProjectFor(client,resumed.thread.cwd);
       if(nativeProject?.id&&resumed.thread.projectId!==nativeProject.id){
         let updated=null;
         try{updated=await client.request("thread/metadata/update",{threadId:resumed.thread.id,projectId:nativeProject.id})}
-        catch(error){showActionError(error,"Could not sync runtime project identity")}
+        catch(error){projectSyncFailed(error)}
         if(updated?.thread&&activeThreadRef.current?.id===updated.thread.id){
           activeThreadRef.current=updated.thread;setActiveThread(updated.thread);
           setThreads(prev=>prev.map(item=>item.id===updated.thread.id?updated.thread:item));
@@ -4247,41 +4235,33 @@ export default function App(){
     if(!force&&workspaceMode!=="worktree")return basePath;
     return (await loadTurnSupport()).prepareDetachedWorktree({showActionError},basePath,modelId,{environmentId});
   }
+  // The specialized tools the window has (the desktop's browser and computer, source control in a project, delegation where the
+  // harness takes Trebell's dynamic tools); a message's words pick among them (nativeSpecializedSelection), which reads no others.
   function specializedToolAvailability({projectless=projectlessMode}={}){
-    const desktopTools=desktopBridgeToolAvailability(window.trebellDesktop);
-    return {
-      browser:desktopTools.browser,
-      computer:desktopTools.computer,
-      sourceControl:!projectless,
-      delegation:Boolean(runtimeCapabilities.delegation&&runtimeCapabilities.dynamicTools),
-      process:Boolean(runtimeCapabilities.backgroundProcesses&&runtimeCapabilities.dynamicTools),
-    };
+    return {...desktopBridgeToolAvailability(window.trebellDesktop),sourceControl:!projectless,delegation:Boolean(runtimeCapabilities.delegation&&runtimeCapabilities.dynamicTools)};
   }
   function dynamicToolNamespacesForTask(taskText,{projectless=projectlessMode}={}){
     if(!runtimeCapabilities.dynamicToolExpansion)return [];
     return specializedToolNamespaceNames(taskText,specializedToolAvailability({projectless}));
   }
-  async function createThreadFor(modelId,cwd,{projectless=projectlessMode,taskText=""}={}){
-    const p=presetFor(permissionMode);
-    const specializedTools=specializedToolSelection(taskText,specializedToolAvailability({projectless}));
-    const {sharedDynamicToolNamespaces}=await loadSharedToolCatalog();
-    const dynamicTools=sharedDynamicToolNamespaces(specializedTools);
-    // The developer text every thread starts with, Native's shared with the benchmark runner (src/native-configuration.mjs); only other
-    // harnesses' threads keep the web-research sentence.
-    const developerInstructions=trebellDeveloperInstructions({projectless,dynamicTools:Boolean(runtimeCapabilities.dynamicTools),browser:specializedTools.browser,delegation:specializedTools.delegation,webResearch:agentRuntime!=="native"});
-    let nativeProjectId=null;
-    if(runtimeCapabilities.projectOwnership&&!bootstrap.mock&&!projectless&&!workspaceEnvironmentId){
-      let trebellProject=currentProject&&sameWorkspacePath(currentProject.path,cwd)?currentProject:null;
-      if(!trebellProject){
-        let listed={projects:[]};
-        try{listed=await api("/api/projects")}
-        catch(error){showActionError(error,"Could not sync runtime project identity")}
-        trebellProject=(listed.projects||[]).find(project=>!project.environmentId&&sameWorkspacePath(project.path,cwd))||null;
-      }
-      try{nativeProjectId=(await ensureRuntimeProject(rpc,{trebellProject,cwd}))?.id||null}
-      catch(error){showActionError(error,"Could not sync runtime project identity")}
+  function projectSyncFailed(error){showActionError(error,"Could not sync runtime project identity")}
+  // The harness's own project for a folder, for a harness that keeps projects (Codex): the folder's Trebell project (the one given, or
+  // found among the projects) made or found in the harness. A failure says so and gives none, so the thread still opens or starts.
+  async function runtimeProjectFor(client,cwd,trebellProject=null){
+    if(!trebellProject){
+      let listed={projects:[]};
+      try{listed=await api("/api/projects")}catch(error){projectSyncFailed(error)}
+      trebellProject=(listed.projects||[]).find(project=>!project.environmentId&&sameWorkspacePath(project.path,cwd))||null;
     }
-    const result=await rpc.request("thread/start",{model:modelId,...(agentRuntime==="native"?{modelProvider:provider}:{}),cwd,projectless,...(agentRuntime!=="codex"?{agent:providerAgent||null}:{}),...harnessThreadOptions(agentRuntime,{permissionMode}),...(nativeProjectId?{projectId:nativeProjectId}:{}),approvalPolicy:p.approvalPolicy,sandbox:p.sandbox,ephemeral:false,threadSource:"trebell-code",dynamicTools,developerInstructions});
+    try{return await ensureRuntimeProject(client,{trebellProject,cwd})}catch(error){projectSyncFailed(error);return null}
+  }
+  // A new thread's parameters come from the module the new UI and the server's submit build them with (src/thread-start-params.mjs),
+  // so every window sends the same; what only the window does stays here: the Codex project of the folder, the agent and menus the
+  // harness answers with, and the thread's workspace context.
+  async function createThreadFor(modelId,cwd,{projectless=projectlessMode,taskText=""}={}){
+    const toolCatalog=await loadSharedToolCatalog();
+    const projectId=runtimeCapabilities.projectOwnership&&!bootstrap.mock&&!projectless&&!workspaceEnvironmentId?(await runtimeProjectFor(rpc,cwd,currentProject&&sameWorkspacePath(currentProject.path,cwd)?currentProject:null))?.id:null;
+    const result=await rpc.request("thread/start",threadStartParams({model:modelId,provider,agentRuntime,cwd,projectless,permissionMode,providerAgent,taskText,availability:specializedToolAvailability({projectless}),runtimeCapabilities,toolCatalog,projectId}));
     if(agentRuntime!=="codex"&&result.thread?.providerMeta){setProviderAgent(result.thread.agent||providerAgent||"");applyProviderInventory(harnessInventory(runtimeInventoryRef.current,result.thread.providerMeta))}
     if(result.thread?.id)await persistThreadWorkspaceContext(result.thread,cwd,{sectionName:"Active",archived:false,projectless},{strict:true}).catch(error=>showActionError(error,"Could not save thread workspace context"));
     return result.thread;
