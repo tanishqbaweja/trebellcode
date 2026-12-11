@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ThreadFeedRecord, TimelineItem } from "../protocol/wire";
 import { createTrebellStore, emptyTimeline, itemKey, turnKey, type TimelineSlices } from "./store";
-import { mergedOrder, withFeed, withItemFields, withItems, withSubmissionFailed, withSubmissionPhase } from "./timeline";
+import { mergedOrder, withFeed, withItemFields, withItems, withSubmissionFailed, withSubmissionPhase, withTurnOrder, withTurnRecord } from "./timeline";
 
 // The store's changes the timeline adapter makes (src/store/timeline.ts): each returns only the slices it changes, and a record or list
 // that does not change keeps its object, so a selector of it sees no change.
@@ -47,6 +47,15 @@ test("an item's first frame makes its turn known, after the thread's other turns
   assert.deepEqual(state.turns.byThread["th-41"], [turnKey("th-41", "tu-7"), turnKey("th-41", "tu-8")]);
   assert.equal(state.turns.byKey[turnKey("th-41", "tu-8")]?.status, "inProgress");
   assert.notEqual(itemKey("th-41", "tu-7", "s1"), itemKey("th-41", "tu-8", "s1"), "the same item id in two turns names two items");
+});
+
+test("a page of a thread's newest turns puts each turn the store lacks in its place among those it holds, and the list keeps its object when none is new", () => {
+  let state = emptyTimeline();
+  state = apply(state, withTurnRecord(state, "th-41", { id: "tu-8", status: "inProgress", items: [] }));
+  const order = withTurnOrder(state, "th-41", ["tu-6", "tu-7", "tu-8", "tu-9"]).turns?.byThread["th-41"];
+  assert.deepEqual(order, ["tu-6", "tu-7", "tu-8", "tu-9"].map(id => turnKey("th-41", id)), "older turns before the one held, a newer one after it");
+  assert.deepEqual(withTurnOrder(state, "th-41", ["tu-8"]), {}, "nothing new: no change");
+  assert.deepEqual(withTurnOrder(state, "th-52", []), {}, "an empty page of a thread the store does not hold changes nothing");
 });
 
 test("a superseded segment keeps its mark when a later copy without it comes, and its reply stays null (WIRE-SEGMENT-02)", () => {

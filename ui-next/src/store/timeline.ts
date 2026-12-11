@@ -53,6 +53,17 @@ export function withTurnKnown(state: Slices, threadId: string, turnId: string): 
   return state.turns.byKey[turnKey(threadId, turnId)] ? {} : placeTurn(state, emptyTurn(threadId, turnId));
 }
 
+/**
+ * A thread's turns in their order after a read of its newest turns (WIRE-HISTORY-01), given oldest first: each turn the store does not
+ * hold yet goes into its place among those it holds, so a turn the window missed comes before the turns that started after it. The
+ * thread's list keeps its object when no turn is new.
+ */
+export function withTurnOrder(state: Slices, threadId: string, turnIds: readonly string[]): Change {
+  const held = state.turns.byThread[threadId];
+  const order = mergedOrder(held ?? [], turnIds.map(turnId => turnKey(threadId, turnId)));
+  return order === held || order.length === 0 ? {} : { turns: { ...state.turns, byThread: { ...state.turns.byThread, [threadId]: order } } };
+}
+
 /** A turn's record from a frame or a read; ended: the turn's end, which ends its phase. */
 export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTurn | LiveTurn, { ended = false }: { ended?: boolean } = {}): Change {
   const held = state.turns.byKey[turnKey(threadId, turn.id)];
@@ -128,26 +139,26 @@ export function withItems(
 ): Change {
   const known = withTurnKnown(state, threadId, turnId);
   const tKey = turnKey(threadId, turnId);
-  const byKey: Record<string, ItemRecord> = { ...state.items.byKey };
-  let changed = false;
+  // The store's items are copied only once an item changes: a frame that repeats what the store holds copies nothing.
+  let byKey: Record<string, ItemRecord> | null = null;
   const keys: string[] = [];
   for (const item of items) {
     const key = itemKey(threadId, turnId, item.id);
     keys.push(key);
-    const held = byKey[key];
+    const held = (byKey ?? state.items.byKey)[key];
     if (held && mode === "insert" && !replaceHeld?.(key)) continue;
     const next = held && mode === "merge" ? ({ ...held, ...item, threadId, turnId } as ItemRecord) : record(threadId, turnId, item);
+    byKey ??= { ...state.items.byKey };
     byKey[key] = keepMark(held, next);
-    changed = true;
   }
   const heldOrder = state.items.byTurn[tKey] ?? [];
   const nextOrder = order === "server" ? mergedOrder(keys, heldOrder) : mergedOrder(heldOrder, keys);
   const sameOrder = nextOrder.length === heldOrder.length && nextOrder.every((key, index) => key === heldOrder[index]);
-  if (!changed && sameOrder) return known;
+  if (!byKey && sameOrder) return known;
   return {
     ...known,
     items: {
-      byKey: changed ? byKey : state.items.byKey,
+      byKey: byKey ?? state.items.byKey,
       byTurn: sameOrder ? state.items.byTurn : { ...state.items.byTurn, [tKey]: nextOrder },
     },
   };
