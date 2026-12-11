@@ -1,0 +1,722 @@
+{
+  "rows": [
+    {
+      "name": "native project supervised plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "project",
+      "permissionMode": "supervised",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "supervised",
+        "approvalPolicy": "on-request",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native project edits plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "project",
+      "permissionMode": "edits",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "edits",
+        "approvalPolicy": "on-request",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native project auto plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "project",
+      "permissionMode": "auto",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "auto",
+        "approvalPolicy": "untrusted",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native project full plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "project",
+      "permissionMode": "full",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "full",
+        "approvalPolicy": "never",
+        "sandbox": "danger-full-access",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native project read-only plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "project",
+      "permissionMode": "read-only",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "read-only",
+        "approvalPolicy": "on-request",
+        "sandbox": "read-only",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native project auto tools",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "project",
+      "permissionMode": "auto",
+      "taskText": "Take a browser screenshot of the frontend and delegate the independent subtasks in parallel.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "auto",
+        "approvalPolicy": "untrusted",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [
+          {
+            "type": "namespace",
+            "name": "trebell_delegate",
+            "description": "Delegate a bounded child task through Trebell. Coding delegates use isolated Git worktrees by default so parallel agents do not edit the same checkout.",
+            "tools": [
+              {
+                "type": "function",
+                "name": "delegate",
+                "description": "Start one bounded child task. Use delegation only when parallel or specialized work is genuinely useful; do not create swarms.",
+                "inputSchema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "task"
+                  ],
+                  "properties": {
+                    "task": {
+                      "type": "string",
+                      "description": "Concrete child objective."
+                    },
+                    "permissions": {
+                      "type": "string",
+                      "enum": [
+                        "inherit",
+                        "read-only",
+                        "workspace-write",
+                        "supervised",
+                        "full"
+                      ],
+                      "description": "Child permission profile. inherit resolves to supervised for delegated workers."
+                    },
+                    "isolation": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "worktree",
+                        "inherit",
+                        "shared"
+                      ],
+                      "description": "auto/worktree use an isolated Git worktree; inherit/shared reuse the parent workspace."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "Optional model id; defaults to the parent's selected model."
+                    },
+                    "ownership": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 50,
+                      "description": "Files or areas the child owns."
+                    },
+                    "context": {
+                      "type": "string",
+                      "description": "Additional bounded context that is not already in repository context."
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "Optional short label for the child task."
+                    },
+                    "budget": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "tokenBudget": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "timeBudgetMinutes": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "turnBudget": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 500
+                        },
+                        "toolCallBudget": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000
+                        },
+                        "childAgentBudget": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        "costBudgetUsd": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "developerInstructions": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration. Trebell delegation is available for bounded parallel child tasks; use it only when parallelism materially helps, prefer explicit ownership and budgets, and do not create agent swarms."
+      }
+    },
+    {
+      "name": "native project auto sourceControl",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "project",
+      "permissionMode": "auto",
+      "taskText": "Commit the changes and push the branch to origin.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "auto",
+        "approvalPolicy": "untrusted",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [
+          {
+            "type": "namespace",
+            "name": "trebell_source_control",
+            "description": "Inspect and mutate the active project's Git state through Trebell policy, and link hosted pull requests to the current thread.",
+            "tools": [
+              {
+                "type": "function",
+                "name": "status",
+                "description": "Read bounded Git branch, upstream, worktree, remote, and working-tree status for the active project.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "init",
+                "description": "Initialize Git in the active project when it is not already a repository.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "branch_create",
+                "description": "Create and switch to a new local branch.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "start_point": {
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "branch_switch",
+                "description": "Switch the active project to an existing local branch.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "commit_all",
+                "description": "Stage all current project changes and create one local commit.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 10000
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "fetch",
+                "description": "Fetch and prune remote refs without changing the checked-out files.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "pull_ff",
+                "description": "Fast-forward the current branch from its configured upstream.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "push",
+                "description": "Push the current branch to its configured remote. Optionally create the upstream tracking branch.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "set_upstream": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "link_pull_request",
+                "description": "Link a pull request URL to the current thread so Trebell can track its review state and native stack.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          }
+        ],
+        "developerInstructions": "Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native general supervised plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "general",
+      "permissionMode": "supervised",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<general>",
+        "projectless": true,
+        "agent": null,
+        "permissionProfile": "supervised",
+        "approvalPolicy": "on-request",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "This is a Trebell General chat with no attached project or repository. The working directory is an app-managed scratch workspace. Do not assume it is a codebase, repository, or user project. Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native general edits plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "general",
+      "permissionMode": "edits",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<general>",
+        "projectless": true,
+        "agent": null,
+        "permissionProfile": "edits",
+        "approvalPolicy": "on-request",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "This is a Trebell General chat with no attached project or repository. The working directory is an app-managed scratch workspace. Do not assume it is a codebase, repository, or user project. Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native general auto plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "general",
+      "permissionMode": "auto",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<general>",
+        "projectless": true,
+        "agent": null,
+        "permissionProfile": "auto",
+        "approvalPolicy": "untrusted",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "This is a Trebell General chat with no attached project or repository. The working directory is an app-managed scratch workspace. Do not assume it is a codebase, repository, or user project. Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native general full plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "general",
+      "permissionMode": "full",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<general>",
+        "projectless": true,
+        "agent": null,
+        "permissionProfile": "full",
+        "approvalPolicy": "never",
+        "sandbox": "danger-full-access",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "This is a Trebell General chat with no attached project or repository. The working directory is an app-managed scratch workspace. Do not assume it is a codebase, repository, or user project. Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native general read-only plain",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "general",
+      "permissionMode": "read-only",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<general>",
+        "projectless": true,
+        "agent": null,
+        "permissionProfile": "read-only",
+        "approvalPolicy": "on-request",
+        "sandbox": "read-only",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "This is a Trebell General chat with no attached project or repository. The working directory is an app-managed scratch workspace. Do not assume it is a codebase, repository, or user project. Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    },
+    {
+      "name": "native general auto tools",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "general",
+      "permissionMode": "auto",
+      "taskText": "Take a browser screenshot of the frontend and delegate the independent subtasks in parallel.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<general>",
+        "projectless": true,
+        "agent": null,
+        "permissionProfile": "auto",
+        "approvalPolicy": "untrusted",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [
+          {
+            "type": "namespace",
+            "name": "trebell_delegate",
+            "description": "Delegate a bounded child task through Trebell. Coding delegates use isolated Git worktrees by default so parallel agents do not edit the same checkout.",
+            "tools": [
+              {
+                "type": "function",
+                "name": "delegate",
+                "description": "Start one bounded child task. Use delegation only when parallel or specialized work is genuinely useful; do not create swarms.",
+                "inputSchema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "task"
+                  ],
+                  "properties": {
+                    "task": {
+                      "type": "string",
+                      "description": "Concrete child objective."
+                    },
+                    "permissions": {
+                      "type": "string",
+                      "enum": [
+                        "inherit",
+                        "read-only",
+                        "workspace-write",
+                        "supervised",
+                        "full"
+                      ],
+                      "description": "Child permission profile. inherit resolves to supervised for delegated workers."
+                    },
+                    "isolation": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "worktree",
+                        "inherit",
+                        "shared"
+                      ],
+                      "description": "auto/worktree use an isolated Git worktree; inherit/shared reuse the parent workspace."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "Optional model id; defaults to the parent's selected model."
+                    },
+                    "ownership": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 50,
+                      "description": "Files or areas the child owns."
+                    },
+                    "context": {
+                      "type": "string",
+                      "description": "Additional bounded context that is not already in repository context."
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "Optional short label for the child task."
+                    },
+                    "budget": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "tokenBudget": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "timeBudgetMinutes": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "turnBudget": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 500
+                        },
+                        "toolCallBudget": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000
+                        },
+                        "childAgentBudget": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        "costBudgetUsd": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "developerInstructions": "This is a Trebell General chat with no attached project or repository. The working directory is an app-managed scratch workspace. Do not assume it is a codebase, repository, or user project. Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration. Trebell delegation is available for bounded parallel child tasks; use it only when parallelism materially helps, prefer explicit ownership and budgets, and do not create agent swarms."
+      }
+    },
+    {
+      "name": "native general auto sourceControl",
+      "runtime": "native",
+      "model": "gpt-5.6",
+      "provider": "agentrouter",
+      "where": "general",
+      "permissionMode": "auto",
+      "taskText": "Commit the changes and push the branch to origin.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "gpt-5.6",
+        "modelProvider": "agentrouter",
+        "cwd": "<general>",
+        "projectless": true,
+        "agent": null,
+        "permissionProfile": "auto",
+        "approvalPolicy": "untrusted",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "This is a Trebell General chat with no attached project or repository. The working directory is an app-managed scratch workspace. Do not assume it is a codebase, repository, or user project. Use trebell_repo for deterministic symbol and structural repository lookups when that is faster than manual exploration."
+      }
+    }
+  ]
+}

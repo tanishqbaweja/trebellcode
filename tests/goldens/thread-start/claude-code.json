@@ -1,0 +1,274 @@
+{
+  "rows": [
+    {
+      "name": "claude project supervised plain",
+      "runtime": "claude",
+      "model": "default",
+      "provider": "openai",
+      "where": "project",
+      "permissionMode": "supervised",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "default",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "supervised",
+        "approvalPolicy": "on-request",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "Web research is available when useful. Use it when current or external information materially improves the task."
+      }
+    },
+    {
+      "name": "claude project edits plain",
+      "runtime": "claude",
+      "model": "default",
+      "provider": "openai",
+      "where": "project",
+      "permissionMode": "edits",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "default",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "edits",
+        "approvalPolicy": "on-request",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "Web research is available when useful. Use it when current or external information materially improves the task."
+      }
+    },
+    {
+      "name": "claude project auto sourceControl",
+      "runtime": "claude",
+      "model": "default",
+      "provider": "openai",
+      "where": "project",
+      "permissionMode": "auto",
+      "taskText": "Commit the changes and push the branch to origin.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "default",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "auto",
+        "approvalPolicy": "untrusted",
+        "sandbox": "workspace-write",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [
+          {
+            "type": "namespace",
+            "name": "trebell_source_control",
+            "description": "Inspect and mutate the active project's Git state through Trebell policy, and link hosted pull requests to the current thread.",
+            "tools": [
+              {
+                "type": "function",
+                "name": "status",
+                "description": "Read bounded Git branch, upstream, worktree, remote, and working-tree status for the active project.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "init",
+                "description": "Initialize Git in the active project when it is not already a repository.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "branch_create",
+                "description": "Create and switch to a new local branch.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "start_point": {
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "branch_switch",
+                "description": "Switch the active project to an existing local branch.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "commit_all",
+                "description": "Stage all current project changes and create one local commit.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 10000
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "fetch",
+                "description": "Fetch and prune remote refs without changing the checked-out files.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "pull_ff",
+                "description": "Fast-forward the current branch from its configured upstream.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "push",
+                "description": "Push the current branch to its configured remote. Optionally create the upstream tracking branch.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "set_upstream": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "function",
+                "name": "link_pull_request",
+                "description": "Link a pull request URL to the current thread so Trebell can track its review state and native stack.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          }
+        ],
+        "developerInstructions": "Web research is available when useful. Use it when current or external information materially improves the task."
+      }
+    },
+    {
+      "name": "claude project full tools",
+      "runtime": "claude",
+      "model": "default",
+      "provider": "openai",
+      "where": "project",
+      "permissionMode": "full",
+      "taskText": "Take a browser screenshot of the frontend and delegate the independent subtasks in parallel.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "default",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "full",
+        "approvalPolicy": "never",
+        "sandbox": "danger-full-access",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "Web research is available when useful. Use it when current or external information materially improves the task."
+      }
+    },
+    {
+      "name": "claude project read-only plain",
+      "runtime": "claude",
+      "model": "default",
+      "provider": "openai",
+      "where": "project",
+      "permissionMode": "read-only",
+      "taskText": "Summarize what this folder holds.",
+      "desktop": {
+        "browser": false,
+        "computer": false
+      },
+      "params": {
+        "model": "default",
+        "cwd": "<repo>",
+        "projectless": false,
+        "agent": null,
+        "permissionProfile": "read-only",
+        "approvalPolicy": "on-request",
+        "sandbox": "read-only",
+        "ephemeral": false,
+        "threadSource": "trebell-code",
+        "dynamicTools": [],
+        "developerInstructions": "Web research is available when useful. Use it when current or external information materially improves the task."
+      }
+    }
+  ]
+}
