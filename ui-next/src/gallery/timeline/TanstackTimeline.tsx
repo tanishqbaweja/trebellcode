@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import type { TimelineRow, TimelineRowKind } from "./timeline-data";
 import type { TimelineListProps } from "./TimelinePage";
 
@@ -35,6 +35,16 @@ function shapeOf(last: { current: CheckedShape | null }, rows: readonly Timeline
   return shape;
 }
 
+/**
+ * Whether the view is at the end of the rows as the virtualizer has measured them while the scrolling element reads as away from the
+ * end: the mark of growth drawn but not measured yet.
+ */
+function endHiddenByGrowth(virtualizer: Virtualizer<HTMLDivElement, Element>): boolean {
+  const threshold = virtualizer.options.scrollEndThreshold;
+  const fromMeasuredEnd = virtualizer.getTotalSize() - (virtualizer.scrollRect?.height ?? 0) - (virtualizer.scrollOffset ?? 0);
+  return fromMeasuredEnd <= threshold && !virtualizer.isAtEnd(threshold);
+}
+
 export default function TanstackTimeline({ rows, handle, Row, className }: TimelineListProps) {
   // The virtualizer is one object that changes inside itself, so the compiler's memoizing of what is drawn from it would keep stale
   // rows on screen: this component is left to React's own drawing.
@@ -54,6 +64,18 @@ export default function TanstackTimeline({ rows, handle, Row, className }: Timel
     }),
     [shape],
   );
+  // The virtualizer follows a row added at the end only when it finds its view at the end, and it reads that from how far the
+  // scrolling element can still scroll. A row that grew in an earlier drawing of the same frame has already stretched that, before the
+  // frame's resize observers let the virtualizer measure the growth, so the virtualizer would count itself away from the end, leave
+  // the new row below the view and from then on follow nothing. So before a drawing that changes the last row's key, the list checks
+  // whether its view is at the end of the rows as measured, which growth not measured yet does not change, while the scrolling
+  // element reads as away from it; if so, it shows the end itself once the drawing is done. Every other drawing is the virtualizer's.
+  const lastKey = rows[rows.length - 1]?.key;
+  const drawnLastKey = useRef<string | undefined>(undefined);
+  const earlier = useRef<Virtualizer<HTMLDivElement, Element> | null>(null);
+  const showEnd = useRef(false);
+  const lastKeyChanges = drawnLastKey.current !== undefined && lastKey !== drawnLastKey.current;
+  showEnd.current = lastKeyChanges && earlier.current !== null && endHiddenByGrowth(earlier.current);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -63,6 +85,7 @@ export default function TanstackTimeline({ rows, handle, Row, className }: Timel
     anchorTo: "end",
     followOnAppend: true,
   });
+  earlier.current = virtualizer;
 
   useImperativeHandle(handle, () => ({
     scroller: () => scroller.current,
@@ -76,14 +99,17 @@ export default function TanstackTimeline({ rows, handle, Row, className }: Timel
     virtualizer.scrollToEnd();
   }, [virtualizer]);
 
-  // The rows' box is as tall as the virtualizer has measured the rows, and it clips them in the scrolling direction. Whether to follow a
-  // row added at the end is decided from how far the scrolling element can still scroll, and a row drawn taller than it was measured (a
-  // delta drawn before the frame's resize observers have run) would otherwise let the element scroll past the end the list knows of: the
-  // list would count itself away from the end and stop following. The clip hides only growth not measured yet, which at the end lies
-  // below the view, and the list measures it in the same frame.
+  // After every drawing, once the virtualizer has done its own part of it: the end the check above asked for.
+  useLayoutEffect(() => {
+    drawnLastKey.current = lastKey;
+    if (!showEnd.current) return;
+    showEnd.current = false;
+    virtualizer.scrollToEnd();
+  });
+
   return (
     <div ref={scroller} className={className} data-tb="timeline.scroller">
-      <div style={{ position: "relative", height: virtualizer.getTotalSize(), overflowY: "clip" }}>
+      <div style={{ position: "relative", height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map(item => {
           const row = rows[item.index];
           return row ? (
