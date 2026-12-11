@@ -60,6 +60,23 @@ const STRINGS = {
   "gallery.crashError": "The gallery's crash entry failed while drawing",
   "gallery.entry.timeline": "A long timeline in a virtual list",
   "gallery.timeline.rows": { one: "{count} row", other: "{count} rows" },
+  "gallery.entry.player": "A frame player that replays the server's frames into a store",
+  "gallery.player.intro": "Plays a sequence of the server's frames into a store of this page's own. Each row draws one item from the store, and counts how often it drew.",
+  "gallery.player.sequences": "Sequences",
+  "gallery.player.sequence.nativeTurn": "A Native turn with commentary, tools and a final reply",
+  "gallery.player.sequence.approval": "An approval request",
+  "gallery.player.sequence.replacedAttempt": "A replaced attempt",
+  "gallery.player.sequence.reconnectGap": "A reconnect with a gap",
+  "gallery.player.sequence.outOfOrder": "Deltas out of order and repeated",
+  "gallery.player.step": "Step",
+  "gallery.player.play": "Play at its pace",
+  "gallery.player.playFaster": "Play faster",
+  "gallery.player.pause": "Pause",
+  "gallery.player.restart": "Start again",
+  "gallery.player.position": "Step {step} of {steps}",
+  "gallery.player.items": "Items",
+  "gallery.player.state": "The store",
+  "gallery.player.sent": "Requests the window sent",
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

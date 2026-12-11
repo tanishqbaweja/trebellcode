@@ -4,6 +4,7 @@ import { Home } from "../screens/Home";
 import { ThreadPlaceholder } from "../screens/ThreadPlaceholder";
 import { Shell } from "../shell/Shell";
 import { t, type StringId } from "../strings/strings";
+import { PlayerGalleryPage } from "./player/PlayerPage";
 import { TimelineGalleryPage } from "./timeline/TimelinePage";
 
 // The gallery's entries: each draws a part of the new UI in one state, on the whole window, at /next/gallery/<id>. Tests open them by
@@ -61,4 +62,5 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
   { id: "error-screen", title: "gallery.entry.errorScreen", Component: SampleErrorScreen },
   { id: "crash", title: "gallery.entry.crash", throws: true, Component: Crash },
   { id: "timeline", title: "gallery.entry.timeline", Component: TimelineGalleryPage },
+  { id: "player", title: "gallery.entry.player", Component: PlayerGalleryPage },
 ];
