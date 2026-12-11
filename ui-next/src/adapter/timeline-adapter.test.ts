@@ -464,6 +464,8 @@ test("a turn that ends while the socket is down is read with the thread's newest
     ["final", NATIVE_TEXTS.reply, { itemId: "assistant-tu-8", offset: 0 }],
   );
   assert.equal(field(state, "tu-8", "call_b7", "aggregatedOutput"), NATIVE_TEXTS.output);
+  // The segment that was open when the socket dropped is its stored copy now, so it carries the phase it ended with and is no longer open.
+  assert.equal(field(state, "tu-8", "segment-tu-8-2", "phase"), "commentary");
   assert.equal(state.threads.byId[THREAD]?.status.type, "idle");
   assert.equal(state.feed.records[THREAD]?.attention?.kind, "finished");
   // The ended turn's items are whole: a late delta changes none of them, neither the segment that streamed here before the drop nor
