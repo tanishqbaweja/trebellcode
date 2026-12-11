@@ -13,6 +13,7 @@ import { platformToolAllowedByAllowlist } from "./shared-tool-gateway.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { NATIVE_BUDGETS, NATIVE_COMPACTION, NATIVE_LOOP_OPTIONS, nativeProviderLoopOptions } from "./native-configuration.mjs";
 import { collapseRepeatedLines as collapseRepeatedOutputLines } from "./native-tool-output-store.mjs";
+import { anthropicThinkingOn, anthropicTurnOutputCap } from "./anthropic-chat-adapter.mjs";
 
 // The file a document's text was extracted to, which the relay keeps on the document's link (prompt-attachments.mjs PROMPT_TEXT_PATH):
 // the line naming an attached document names it too, as every other harness's prompt does (attachment-line.mjs).
@@ -196,6 +197,21 @@ const COMPACTION_PROMPT=[
   "A deterministic Trebell continuity block may be present near the end of the source context. Treat it as authoritative structured state and preserve its important facts; do not paraphrase away exact identifiers unnecessarily.",
   "Return only the continuation brief in concise structured prose.",
 ].join("\n");
+
+// The output cap a compaction's brief asks for. The brief names no thinking (NATIVE_COMPACTION: the provider's own effort), but on the
+// Anthropic lane a model that thinks when a request names none (anthropicThinkingOn: Claude 5 and later models, Claude Mythos Preview
+// and a model Trebell does not know) thinks on the brief too, and Anthropic counts that thinking toward max_tokens with the reply's text
+// (docs: build-with-claude/thinking, "Configuring thinking" and "Thinking and the context window", read 2026-12-11). Under the brief's
+// own cap the thinking could leave the brief no room: it came back cut short or empty, and the thread went on from it. Most of these
+// models cannot turn thinking off (Claude Opus 5.5, Fable 5 to 5.2, Mythos 5 to 5.2 and Mythos Preview refuse "disabled" with HTTP
+// 400), so the request makes room for it instead, the docs' remedy for a reply cut at max_tokens whose reasoning matters
+// (build-with-claude/thinking-steering-and-cost, "Cost control"). It asks for the lane's turn cap (anthropicTurnOutputCap: 65,536, or
+// the model's own output limit where lower, and the provider manager lowers it to the limit Anthropic's model list gives, as for any
+// turn): the brief's cap, with the rest left for the thinking. A model that thinks only when asked, and every other provider, get the
+// brief's cap, as before.
+function compactionOutputTokens(provider,model,briefCap){
+  return provider==="anthropic"&&anthropicThinkingOn(model)?anthropicTurnOutputCap(model):briefCap;
+}
 
 function promptMessage(prompt=[]){
   const content=[];
@@ -632,10 +648,12 @@ export class NativeAgentSession{
         {role:"developer",content:COMPACTION_PROMPT},
       ];
       // The brief runs at the shared compaction effort (NATIVE_COMPACTION: the provider's own), not the thread's Thinking level: OpenAI
-      // counts reasoning in the output cap, so a Max level could spend it all and return no brief.
+      // counts reasoning in the output cap, so a Max level could spend it all and return no brief. A model that thinks unasked on the
+      // Anthropic lane gets room for that thinking above the brief's cap (compactionOutputTokens).
+      const briefCap=Math.max(256,Math.min(8192,Math.trunc(Number(maxOutputTokens)||NATIVE_COMPACTION.maxOutputTokens)));
       const result=await runNativeAgentTurn({
         provider:this.provider,model:this.model,messages:requestMessages,tools:[],toolChoice:"none",reasoningEffort:NATIVE_COMPACTION.reasoningEffort,maxModelTurns:1,maxToolCalls:0,
-        maxOutputTokens:Math.max(256,Math.min(8192,Math.trunc(Number(maxOutputTokens)||NATIVE_COMPACTION.maxOutputTokens))),signal:this.controller.signal,onEvent:this.onEvent,
+        maxOutputTokens:compactionOutputTokens(this.provider,this.model,briefCap),signal:this.controller.signal,onEvent:this.onEvent,
         metadata:{contextWindow:this.contextWindow,sessionId:this.sessionId,compaction:true},
         ...nativeProviderLoopOptions(this.provider),
         providerTurn:request=>this.providerTurn({...request,provider:this.provider,serviceTier:this.serviceTier}),executeTool:async()=>{throw new Error("Native compaction does not execute tools")},

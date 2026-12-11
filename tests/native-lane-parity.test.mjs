@@ -204,3 +204,12 @@ test("provider-anthropic: a compaction's brief and the messages it keeps go with
   assert.ok(after[3].messages.some(message=>message.role==="assistant"&&message.content.some(block=>block.type==="tool_use"&&block.id==="call_size_2")),"the kept tool call stays, without its thinking");
   for(const body of after)assert.equal(body.messages.at(-1).role,"user");
 });
+
+test("provider-anthropic: a compaction's brief asks for the turn cap, where the record's asked for the brief's own 1,024, as Claude Opus 5.5 thinks on it unasked",async()=>{
+  // Anthropic counts the thinking toward max_tokens, so under the brief's own cap it could leave the brief no room
+  // (tests/native-anthropic-compaction-brief.test.mjs). The brief is otherwise sent as before: no thinking or effort named, no tools.
+  const recorded=wire(fixture["anthropic/compaction_keeps_recent"],"anthropic").map(streamedBody),after=wire(await runLaneScenario("anthropic","compaction_keeps_recent"),"anthropic");
+  assert.deepEqual(recorded.map(body=>body.max_tokens),[65536,65536,1024,65536]);
+  assert.deepEqual(after.map(body=>body.max_tokens),[65536,65536,65536,65536]);
+  for(const body of [recorded[2],after[2]]){assert.equal(body.thinking,undefined);assert.equal(body.output_config,undefined);assert.equal(body.tools,undefined)}
+});
