@@ -1,31 +1,16 @@
 // What a thread and each of its turns carry to the agent relay for the harnesses it runs (Trebell Native, Claude Code, OpenCode,
 // Cursor, Grok Build, Antigravity, Muse Code), so the composer's choices reach every harness the way its adapter applies them
 // (its per-turn runtime policy and model options). Codex takes them in its own shapes, and Trebell Native its effort and speed.
-// Which harnesses run on the relay, and the access level a thread starts in, are part of a new thread's parameters, which the new UI
-// and the server's submit build with the same module (src/thread-start-params.mjs).
+// Which harnesses run on the relay and the access level a thread starts in are part of a new thread's parameters, and what each turn
+// carries is part of a message's: the new UI and the server's submit build both with the same modules (src/thread-start-params.mjs,
+// and src/turn-start-params.mjs, which lists the composer choices each harness takes).
 import { harnessThreadOptions, relayHarness } from "../../src/thread-start-params.mjs";
 export { harnessThreadOptions, relayHarness };
-// The composer choices each harness takes: effort (Claude Code's effort, OpenCode's model variant, Grok's, Cursor's and Muse Code's
-// effort), speed (Claude Code's and Cursor's Fast mode) and the model's other settings (Cursor's context size and thinking switch).
-const TAKES_EFFORT=new Set(["claude","opencode","cursor","grok","muse"]);
-const TAKES_SPEED=new Set(["claude","cursor"]);
-const TAKES_MODEL_OPTIONS=new Set(["cursor"]);
+export { harnessTurnOptions } from "../../src/turn-start-params.mjs";
 
 // The model a catalog that lands while a thread is open picks: the thread's own, for every harness on the agent relay (Trebell
 // Native too). Codex's thread model comes with its resume (applyCodexThreadSettings).
 export function relayThreadPreferredModel(runtime,thread,fallback=""){return relayHarness(runtime)&&thread?.model?String(thread.model):String(fallback||"")}
-
-// turn/start: the access level, plus the effort, speed and model settings the harness takes. A null effort or speed tells the
-// harness to use its own default for the model.
-export function harnessTurnOptions(runtime,{permissionMode="supervised",reasoningEffort=null,serviceTier=null,modelOptions={}}={}){
-  if(!relayHarness(runtime))return {};
-  return {
-    permissionProfile:permissionMode||"supervised",
-    ...(TAKES_EFFORT.has(runtime)?{reasoningEffort:reasoningEffort||null}:{}),
-    ...(TAKES_SPEED.has(runtime)?{serviceTier:serviceTier||null}:{}),
-    ...(TAKES_MODEL_OPTIONS.has(runtime)?{modelOptions:modelOptions&&typeof modelOptions==="object"&&!Array.isArray(modelOptions)?modelOptions:{}}:{}),
-  };
-}
 
 // The menus a new chat or an opened thread shows: the harness's own (its model catalog's inventory) with what the thread's
 // session listed over them (available_commands_update, config_option_update, session_info_update). A list neither names is

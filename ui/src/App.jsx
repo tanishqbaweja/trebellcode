@@ -70,18 +70,17 @@ import { askTerminalKeyboard,terminalDrawerOpened,terminalKeyboardAsked,terminal
 import { sidebarAutoCollapses } from "./sidebar-layout.js";
 import { startVisibilityPoll } from "./visibility-poll.js";
 import { DEFAULT_MODEL_PROVIDER, MISSING_PROVIDER_KEY, modelProviderLabel } from "./provider-labels.js";
-import { specializedToolNamespaceNames } from "./lazy-tool-exposure.js";
-import { nativeTurnContextOptions } from "../../src/native-configuration.mjs";
 import { permissionPreset as presetFor, threadStartParams } from "../../src/thread-start-params.mjs";
-import { configuredReasoningEffort, modelReasoningEffortKey, reasoningEffortPicker, supportedReasoningEfforts } from "../../src/model-reasoning-effort.mjs";
+import { turnInput, turnStartParams, turnToolNamespaces } from "../../src/turn-start-params.mjs";
+import { modelReasoningEffortKey, reasoningEffortPicker, supportedReasoningEfforts } from "../../src/model-reasoning-effort.mjs";
 import { CODEX_STANDARD_SERVICE_TIER, configuredModelServiceTier, modelServiceTierKey, modelServiceTierLabel, supportedModelServiceTiers } from "../../src/model-service-tier.mjs";
 import { configuredModelOptions, modelOptionSettingsWith, supportedModelOptions } from "../../src/model-options.mjs";
 // An attachment's name as the person sees it: an upload's "<timestamp>-<hash>-" prefix left off.
 import { attachmentName as attachmentDisplayName } from "../../src/attachment-line.mjs";
 import { codexReasoningEffortLabel } from "../../src/codex-model-catalog.mjs";
-import { codexErrorNotice, codexGoalLine, codexGoalsMissing, codexModelChoices, codexThreadSettings, codexTurnFailure, codexTurnInput } from "./codex-turn-options.js";
-import { documentTextNote, noteDocumentTexts } from "./codex-turn-options.js";
-import { harnessInventory, harnessThreadOptions, harnessTurnOptions, relayThreadPreferredModel, serviceTierPickerTitle } from "./harness-turn-options.js";
+import { codexErrorNotice, codexGoalLine, codexGoalsMissing, codexModelChoices, codexThreadSettings, codexTurnFailure } from "./codex-turn-options.js";
+import { documentTextNote, documentTextPath, noteDocumentTexts } from "./codex-turn-options.js";
+import { harnessInventory, harnessThreadOptions, relayThreadPreferredModel, serviceTierPickerTitle } from "./harness-turn-options.js";
 import ReasoningRow from "./components/ReasoningRow.jsx";
 import TurnActivityCard from "./components/TurnActivityCard.jsx";
 import { reasoningHistoryMessage } from "./reasoning-text.js";
@@ -183,9 +182,6 @@ let keptNotices=[];
 // load: what a part drawn before the chunk is in waits for (the chunk itself, or the idle load for the Cite button).
 const idlePart=(name,load=loadIdleParts)=>lazy(()=>idleParts?{then:resolve=>resolve({default:idleParts[name]})}:load().then(parts=>({default:parts[name]})));
 const ReplyCiteButton=idlePart("ReplyCiteButton",()=>idleReached.then(loadIdleParts)),ThreadFindBar=idlePart("ThreadFindBar"),RuntimeSurface=idlePart("RuntimeSurface"),ThreadHistoryPage=idlePart("ThreadHistoryPage");
-// A send's context packet comes only from turn-support.js (prepareTurnContext), so a send with one has that module; one without
-// carries no repository context.
-function repositoryContextEntries(packet,options){return packet?turnSupport.repositoryContextEntries(packet,options):{}}
 if(typeof window!=="undefined")requestAnimationFrame(()=>setTimeout(()=>(window.requestIdleCallback||(callback=>setTimeout(callback,200)))(()=>{loadSharedToolCatalog().catch(()=>{});loadAskDialog().catch(()=>{});loadTurnSupport().catch(()=>{});loadThreadActions().catch(()=>{});reachIdle();loadIdleParts().catch(()=>{})},{timeout:2000})));
 
 // The command palette as it first appears while its code loads (on the first open only): its search box takes focus and the keys
@@ -4240,10 +4236,7 @@ export default function App(){
   function specializedToolAvailability({projectless=projectlessMode}={}){
     return {...desktopBridgeToolAvailability(window.trebellDesktop),sourceControl:!projectless,delegation:Boolean(runtimeCapabilities.delegation&&runtimeCapabilities.dynamicTools)};
   }
-  function dynamicToolNamespacesForTask(taskText,{projectless=projectlessMode}={}){
-    if(!runtimeCapabilities.dynamicToolExpansion)return [];
-    return specializedToolNamespaceNames(taskText,specializedToolAvailability({projectless}));
-  }
+  function dynamicToolNamespacesForTask(taskText,{projectless=projectlessMode}={}){return turnToolNamespaces(taskText,specializedToolAvailability({projectless}),runtimeCapabilities)}
   function projectSyncFailed(error){showActionError(error,"Could not sync runtime project identity")}
   // The harness's own project for a folder, for a harness that keeps projects (Codex): the folder's Trebell project (the one given, or
   // found among the projects) made or found in the harness. A failure says so and gives none, so the thread still opens or starts.
@@ -4266,8 +4259,9 @@ export default function App(){
     if(result.thread?.id)await persistThreadWorkspaceContext(result.thread,cwd,{sectionName:"Active",archived:false,projectless},{strict:true}).catch(error=>showActionError(error,"Could not save thread workspace context"));
     return result.thread;
   }
-  // Codex reads attachments from the paths named in the prompt, with images and audio also sent as items.
-  function inputsFor(text,paths){if(agentRuntime==="codex")return codexTurnInput(text,paths,{displayName:attachmentDisplayName});return [{type:"text",text,textElements:[]},...(paths||[]).map(path=>{const lower=String(path).toLowerCase();if(/\.(png|jpe?g|gif|webp|bmp)$/.test(lower))return{type:"localImage",path};if(/\.(mp3|wav|m4a|ogg|flac)$/.test(lower))return{type:"localAudio",path};return{type:"mention",name:String(path).split(/[\\/]/).pop(),path}})]}
+  // A message's items as the harness takes them (src/turn-start-params.mjs): Codex reads attachments from the paths named in the
+  // prompt, with images and audio also sent as items, and a document's line names the text the check of its files extracted.
+  function inputsFor(text,paths){return turnInput(agentRuntime,text,paths,{displayName:attachmentDisplayName,textPath:documentTextPath})}
   async function loadNativeQueue(client=rpcRef.current,threadId=activeThreadRef.current?.id){
     if(!runtimeCapabilities.nativeQueue||!client||!threadId)return false;
     try{
@@ -4435,16 +4429,13 @@ export default function App(){
         // any other send does after the goal is set.
         if(goalActivation&&goalResult?.goal){const {goalAdditionalContext}=await import("./goal-context.js");goalContext=goalAdditionalContext({},{...goalResult.goal,status:"active"})}
       }
-      const p=presetFor(permissionModeOverride||permissionMode);
-      const sandboxPolicy=p.sandbox==="danger-full-access"?{type:"dangerFullAccess"}:p.sandbox==="read-only"?{type:"readOnly",networkAccess:false}:{type:"workspaceWrite",writableRoots:[cwd],networkAccess:true,excludeTmpdirEnvVar:false,excludeSlashTmp:false};
-      const reasoningEffort=configuredReasoningEffort(settings,agentRuntime,provider,modelId,modelMeta?.[modelId]||{});
-      const serviceTier=configuredModelServiceTier(settings,agentRuntime,provider,modelId);
       const codexChoices=agentRuntime==="codex"?codexChoicesFor(modelId,thread.id):null,collaboration=selectedCollaborationMode(modelId,{effort:codexChoices?.effort||null});
       reached(true);const contextPacket=await contextReady;
-      const turnContext={...repositoryContextEntries(contextPacket,agentRuntime==="native"?nativeTurnContextOptions(text):{seedOnly:false,currentTask:text}),...(goalContext||{}),...(additionalContext||{})};
-      const dynamicToolNamespaces=dynamicToolNamespacesForTask(text,{projectless:Boolean(thread.providerMeta?.projectless??projectlessMode)});
       if(pendingSend.stopped)throw sendStoppedError();pendingSend.requested=true;
-      const result=await rpc.request("turn/start",{threadId:thread.id,model:modelId,...(agentRuntime==="native"?{modelProvider:provider,...(reasoningEffort?{reasoningEffort}:{}),...(serviceTier?{serviceTier}:{})}:{}),cwd,...(agentRuntime!=="codex"?{agent:providerAgent||null,modelLabel:modelMeta?.[modelId]?.name||null}:{}),...(codexChoices?.effort?{effort:codexChoices.effort}:{}),...(codexChoices?.serviceTier?{serviceTier:codexChoices.serviceTier}:{}),...harnessTurnOptions(agentRuntime,{permissionMode:permissionModeOverride||permissionMode,reasoningEffort,serviceTier,modelOptions:configuredModelOptions(settings,agentRuntime,provider,modelId,modelMeta?.[modelId]||{})}),...(collaboration?{collaborationMode:collaboration}:{}),approvalPolicy:p.approvalPolicy,sandboxPolicy,input:goalResume?[]:inputsFor(inputText??text,paths),...(dynamicToolNamespaces.length?{dynamicToolNamespaces}:{}),...(Array.isArray(toolAllowlist)&&toolAllowlist.length?{toolAllowlist}:{}),...(Object.keys(turnContext).length?{additionalContext:turnContext}:{})});const turnId=result?.turn?.id||null;if(shown())setActiveTurnId(turnId);if(turnId&&liveSendRef.current?.threadId===String(thread.id))liveSendRef.current={threadId:String(thread.id),turnId:String(turnId)};if(turnId&&turnStillRuns(result.turn))markThreadTurn(thread.id,true);
+      // The turn's parameters come from the module the new UI and the server's submit build them with (src/turn-start-params.mjs), so
+      // every window sends the same; what only the window knows goes in: the Codex thread's own choices, the collaboration mode the
+      // harness listed, the tools this window has, and the repository context this send asked for with turn-support.js, which made it.
+      const result=await rpc.request("turn/start",turnStartParams({threadId:thread.id,model:modelId,provider,agentRuntime,cwd,permissionMode:permissionModeOverride||permissionMode,providerAgent,settings,metadata:modelMeta?.[modelId],codexChoices,collaborationMode:collaboration,input:goalResume?[]:inputsFor(inputText??text,paths),text,availability:specializedToolAvailability({projectless:Boolean(thread.providerMeta?.projectless??projectlessMode)}),runtimeCapabilities,contextPacket,contextProvenance:turnSupport,goalContext,additionalContext,toolAllowlist}));const turnId=result?.turn?.id||null;if(shown())setActiveTurnId(turnId);if(turnId&&liveSendRef.current?.threadId===String(thread.id))liveSendRef.current={threadId:String(thread.id),turnId:String(turnId)};if(turnId&&turnStillRuns(result.turn))markThreadTurn(thread.id,true);
       // The thread runs a turn again, so a queue a Stop held goes on once it ends.
       if(!pendingSend.stopped)holdQueue(thread.id,false);
       // Codex names a new thread by its first message only in its thread list, read again when the turn ends: the header and the

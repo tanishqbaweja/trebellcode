@@ -1,6 +1,7 @@
 import { configuredReasoningEffort, normalizeRuntimeReasoningEffort } from "../../src/model-reasoning-effort.mjs";
 import { codexServiceTierForTurn, codexServiceTierPickerValue, configuredModelServiceTier } from "../../src/model-service-tier.mjs";
-import { attachedPathOf, attachmentLine, readableTextNote } from "../../src/attachment-line.mjs";
+import { attachedPathOf, readableTextNote } from "../../src/attachment-line.mjs";
+import { turnInput } from "../../src/turn-start-params.mjs";
 
 // Codex turn options, input and errors, as Codex's app-server takes and sends them.
 
@@ -36,19 +37,6 @@ export function codexModelChoices({settings={},provider="",model="",metadata={},
 export const CODEX_MAX_INPUT_CHARS=200_000;
 
 // ---- Attachments
-// Codex opens an attached file from the path its message names (src/attachment-line.mjs). An image or an audio file also goes as
-// an item of its own, which Codex sends the model as it is; the kind comes from the file's extension, in any letter case.
-const ITEM_KINDS=new Map([
-  ...["png","jpg","jpeg","gif","webp","bmp"].map(extension=>[extension,"image"]),
-  ...["mp3","wav","m4a","ogg","flac"].map(extension=>[extension,"audio"]),
-]);
-const ITEM_TYPES=Object.freeze({image:"localImage",audio:"localAudio"});
-function lastPart(path){return String(path??"").split(/[\\/]/).pop()}
-function attachmentKind(path){
-  const name=lastPart(path),dot=name.lastIndexOf(".");
-  return (dot<0?null:ITEM_KINDS.get(name.slice(dot+1).toLowerCase()))??"file";
-}
-
 // What the GUI server's check of a message's files answered for each attached Word, Excel or other document: the file Trebell
 // extracted its text to (textPath, src/document-text.mjs). A file the check names without one is forgotten.
 const textFiles=new Map();
@@ -63,23 +51,10 @@ export function documentTextPath(path){return textFiles.get(String(path))??null}
 // What follows a document's path where a message lists its files (an answer to a question), else nothing.
 export function documentTextNote(path){return readableTextNote(documentTextPath(path))}
 
-// A Codex turn's input: one text item, then an item for each image and audio file, in the order attached. The text item holds the
-// typed text whole, then a blank line, then one line for each attachment, one under the other, so the composer's limit on the
-// text never hides a file (a file has no item of its own, and Codex would never see one left out). A document's line also names
-// the file its text was extracted to (textPath); an image's never does.
-export function codexTurnInput(text,paths=[],{displayName=lastPartOrAttachment,textPath=documentTextPath}={}){
-  const lines=[],items=[];
-  for(const entry of Array.isArray(paths)?paths:[]){
-    const path=String(entry||"");
-    if(!path)continue;
-    const kind=attachmentKind(path);
-    lines.push(attachmentLine(kind,displayName(path),path,kind==="image"?null:textPath(path)));
-    if(ITEM_TYPES[kind])items.push({type:ITEM_TYPES[kind],path});
-  }
-  const parts=[String(text??""),lines.join("\n")].filter(part=>part!=="");
-  return [{type:"text",text:parts.join("\n\n"),textElements:[]},...items];
-}
-function lastPartOrAttachment(path){return lastPart(path)||"attachment"}
+// A Codex turn's input as a message's input is built for every harness (turnInput, src/turn-start-params.mjs, which says its
+// shape): Codex opens an attached file from the path its message names, and a document's line also names the file its text was
+// extracted to, as the GUI server's check of the message's files answered here (documentTextPath).
+export function codexTurnInput(text,paths=[],{displayName,textPath=documentTextPath}={}){return turnInput("codex",text,paths,{displayName,textPath})}
 
 // A Codex message's text as the person typed it and the paths of the files it went with, so a queued follow-up is edited as the
 // draft it was and a thread opened again shows its messages' files. The lines that name attachments at the end of the text come
