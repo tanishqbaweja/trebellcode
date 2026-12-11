@@ -532,6 +532,42 @@ test("a thread stays out of date when its newest turns cannot be read, or leave 
   }
 });
 
+test("a thread whose newest turns cannot be read stays out of date though it holds no turn running, and its next show reads them again and gets the turn it missed", async () => {
+  const seen: unknown[] = [];
+  const { store, player } = await play(
+    [
+      { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+      otherFrame(10, "turn/started", { turn: { id: "tu-1", status: "inProgress", items: [userMessage("tu-1")] } }),
+      otherFrame(20, "turn/completed", { turn: { id: "tu-1", status: "completed", items: [userMessage("tu-1")] } }),
+      { at: 30, connection: "dropped" },
+      // Turn tu-2 starts and ends while the socket is down.
+      { at: 40, connection: "ready", features: TIMELINE_FEATURES },
+      { at: 50, show: OTHER },
+      resumed(51, OTHER),
+      { at: 52, answer: { method: "thread/turns/list", params: { threadId: OTHER }, error: { code: -32603, message: "The thread's turns could not be read." } } },
+      { at: 60, show: null },
+      { at: 70, show: OTHER },
+      resumed(71, OTHER),
+      newest(72, OTHER, [
+        { id: "tu-2", status: "completed", items: [userMessage("tu-2")] },
+        { id: "tu-1", status: "completed", items: [userMessage("tu-1")] },
+      ]),
+    ],
+    (step, { store }) => {
+      if (step.at !== 52 && step.at !== 72) return;
+      const state = store.getState();
+      seen.push({ at: step.at, sync: state.sync.byThread[OTHER], turns: (state.turns.byThread[OTHER] ?? []).length });
+    },
+  );
+  assert.deepEqual(seen, [
+    // With no page the window cannot know which turns it missed, though none it holds is running, so the thread stays out of date.
+    { at: 52, sync: "outOfDate", turns: 1 },
+    { at: 72, sync: "current", turns: 2 },
+  ]);
+  assert.deepEqual(store.getState().turns.byThread[OTHER], [turnKey(OTHER, "tu-1"), turnKey(OTHER, "tu-2")]);
+  assert.deepEqual(sentMethods(player), ["thread/resume", "thread/turns/list", "thread/resume", "thread/turns/list"]);
+});
+
 const feedOf = (id: string, seq: number, run: string) => ({
   id,
   harness: "native",
