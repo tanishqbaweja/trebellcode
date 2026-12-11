@@ -1,0 +1,668 @@
+import type {
+  AgentMessageDeltaParams,
+  CommandOutputDeltaParams,
+  ItemCompletedParams,
+  ItemReadResult,
+  ItemStartedParams,
+  ReasoningTextDeltaParams,
+  ResumeResult,
+  ServerRequestResolvedParams,
+  SubmissionFailedParams,
+  SubmissionPhaseParams,
+  SubmissionReadResult,
+  ThreadNameUpdatedParams,
+  ThreadsChangedParams,
+  ThreadsListResult,
+  ThreadStatusChangedParams,
+  TimelineItem,
+  TokenUsageParams,
+  ToolProgressParams,
+  TurnCompletedParams,
+  TurnPhaseParams,
+  TurnStartedParams,
+} from "../protocol/wire";
+import { itemKey, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
+import {
+  withFeed,
+  withItemFields,
+  withItems,
+  withoutRequest,
+  withPhase,
+  withRequest,
+  withSubmissionFailed,
+  withSubmissionPhase,
+  withSubmissionRead,
+  withSync,
+  withThread,
+  withThreadPatch,
+  withTurnRecord,
+  withUsage,
+} from "../store/timeline";
+import { placeDelta } from "./offset-rule";
+
+// The timeline adapter: the layer between the agent socket and the store. It turns the frames a timeline window gets (15-wire) into
+// changes of the store, keeps every streamed item's text by the offset rule (WIRE-RESYNC-01), reads an item again when a piece of it
+// went missing (WIRE-READ-01), and after a reconnect reads the open thread, the feed and the submissions on their way again before it
+// applies any new frame (WIRE-RESYNC-02).
+//
+// Streamed text is kept outside React's state: each delta goes into its item's buffer, and the buffers are written into the store at most
+// once per animation frame, all in one change, so a delta redraws its own item's row and nothing else, once a frame at most
+// (PERF-P1, PRIN-CALM-01). Every other frame changes the store as it comes. Production code checks no frame against the wire contract;
+// the development build hands every frame to check (src/protocol/dev-check.ts), which logs those that do not match.
+
+/** What the adapter needs of the socket: a request answered with its result, which fails on an error or a closed socket. */
+export interface Transport {
+  request(method: string, params: unknown): Promise<unknown>;
+}
+
+/** A message from the server: a notification, or a request of the server's to the window (with its id). */
+export interface ServerMessage {
+  readonly id?: string | number;
+  readonly method: string;
+  readonly params?: unknown;
+}
+
+export interface TimelineAdapterOptions {
+  readonly store: TrebellStore;
+  readonly transport: Transport;
+  /** Runs the flush at the next animation frame; the default is the browser's requestAnimationFrame. */
+  readonly schedule?: (run: () => void) => unknown;
+  readonly cancel?: (handle: unknown) => void;
+  /** Checks a message from the server, or the result of a request (with the request's method), against the wire contract. */
+  readonly check?: (message: unknown, method: string | null) => void;
+}
+
+// Each streamed field of an item is a channel: its text (text items), its output (commands) or one content part (reasoning). length is
+// what the window holds, in the store and in pending together; pending waits for the next frame's flush.
+interface Channel {
+  length: number;
+  pending: string;
+}
+interface Delta {
+  readonly channel: string;
+  readonly offset: number;
+  readonly delta: string;
+}
+interface ItemStream {
+  readonly threadId: string;
+  readonly turnId: string;
+  readonly itemId: string;
+  readonly channels: Map<string, Channel>;
+  /** An item read is on its way; the item's deltas wait in held until its answer. */
+  reading: boolean;
+  held: Delta[];
+  /** The item completed: its text is whole, and a delta for it is dropped. */
+  completed: boolean;
+}
+
+interface Read {
+  send(): Promise<unknown>;
+  apply(result: unknown): void;
+  failed(): void;
+}
+
+/** The requests of the server's that wait on the person (WIRE-REQUEST-01), which the store keeps until they are answered. */
+const PERSON_REQUESTS: ReadonlySet<string> = new Set([
+  "item/tool/requestApproval",
+  "applyPatchApproval",
+  "execCommandApproval",
+  "item/tool/requestUserInput",
+  "mcpServer/elicitation/request",
+]);
+const FEED_PAGE = 200;
+// A feed of 10,000 threads is 50 pages; the reads stop there rather than follow a server that names cursors without end.
+const FEED_PAGES_AT_MOST = 50;
+
+const asRecord = (value: unknown): Record<string, unknown> | null => (value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null);
+const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+const hasItem = (params: { item?: unknown } | null): params is { item: TimelineItem } => isId(asRecord(params?.item)?.["id"]) && isId(asRecord(params?.item)?.["type"]);
+
+function frameScheduler(): { schedule: (run: () => void) => unknown; cancel: (handle: unknown) => void } {
+  if (typeof requestAnimationFrame === "function") return { schedule: run => requestAnimationFrame(run), cancel: handle => cancelAnimationFrame(handle as number) };
+  return { schedule: run => setTimeout(run, 16), cancel: handle => clearTimeout(handle as ReturnType<typeof setTimeout>) };
+}
+
+export class TimelineAdapter {
+  readonly #store: TrebellStore;
+  readonly #transport: Transport;
+  readonly #schedule: (run: () => void) => unknown;
+  readonly #cancel: (handle: unknown) => void;
+  readonly #check: ((message: unknown, method: string | null) => void) | null;
+  readonly #streams = new Map<string, ItemStream>();
+  readonly #dirty = new Set<string>();
+  #flushHandle: unknown = null;
+  #features: ReadonlySet<string> = new Set();
+  #connected = false;
+  // Frames wait in held while reads hold them (holds > 0): the reads after a reconnect, or a thread read as it shows.
+  #holds = 0;
+  #held: ServerMessage[] = [];
+  #shown: string | null = null;
+  // Each drop starts a new generation: an answer to a read of an earlier one is not applied.
+  #generation = 0;
+
+  constructor(options: TimelineAdapterOptions) {
+    this.#store = options.store;
+    this.#transport = options.transport;
+    const frames = frameScheduler();
+    this.#schedule = options.schedule ?? frames.schedule;
+    this.#cancel = options.cancel ?? frames.cancel;
+    this.#check = options.check ?? null;
+  }
+
+  /** The thread the window shows, whose missing items are read again; null for none. */
+  get shownThread(): string | null {
+    return this.#shown;
+  }
+
+  /**
+   * A notification from the server. Frames that come before the socket is ready, or on a socket whose hello did not switch the timeline
+   * on (a server older than the hello), are the classic's, which the new UI does not read (WIRE-HELLO-01).
+   */
+  receive(message: ServerMessage): void {
+    if (!this.#connected || !this.#features.has("timeline")) return;
+    this.#check?.(message, null);
+    if (this.#holds > 0) this.#held.push(message);
+    else this.#apply(message);
+  }
+
+  /**
+   * A request of the server's: an approval, a question or a form is kept in the store until it is answered or resolved, and the
+   * adapter says it took it; any other it leaves to the socket, which refuses it.
+   */
+  serverRequest(request: ServerMessage & { readonly id: string | number }): boolean {
+    if (!this.#connected || !PERSON_REQUESTS.has(request.method)) return false;
+    if (this.#features.has("timeline")) this.#check?.(request, null);
+    const threadId = asRecord(request.params)?.["threadId"];
+    this.#write(state => withRequest(state, { id: request.id, method: request.method, threadId: isId(threadId) ? threadId : null, params: request.params }));
+    return true;
+  }
+
+  /**
+   * The socket is ready with the features the hello switched on. Before it applies any frame, the window reads again the thread it
+   * shows, then the feed, then each submission still on its way, holding the frames that come meanwhile (WIRE-RESYNC-02).
+   */
+  connected(features: readonly string[]): void {
+    this.#features = new Set(features);
+    this.#connected = true;
+    const reads: Read[] = [];
+    if (this.#shown !== null && this.#can("timeline")) reads.push(this.#resumeRead(this.#shown));
+    if (this.#can("threadFeed")) reads.push(this.#feedRead());
+    if (this.#can("submit")) {
+      for (const submission of Object.values(this.#store.getState().submissions.byId)) if (submission.state === "running") reads.push(this.#submissionRead(submission.id));
+    }
+    void this.#readAgain(reads);
+  }
+
+  /**
+   * The socket dropped. The item reads and the holds of its generation end; the requests that waited on the person go, since the server
+   * asks them again of the window that connects next; and every thread copy may miss frames now, so each is out of date until read.
+   */
+  dropped(): void {
+    this.#connected = false;
+    this.#generation += 1;
+    for (const stream of this.#streams.values()) {
+      if (!stream.reading) continue;
+      stream.reading = false;
+      stream.held = [];
+    }
+    this.#holds = 0;
+    const held = this.#held;
+    this.#held = [];
+    for (const message of held) this.#apply(message);
+    this.flush();
+    // A thread read when the socket dropped is out of date too: its read went with the socket, and the next show reads it again.
+    this.#write(state => {
+      const threads = new Set([...Object.keys(state.turns.byThread), ...Object.keys(state.sync.byThread)]);
+      const byThread = { ...state.sync.byThread };
+      for (const threadId of threads) byThread[threadId] = "outOfDate";
+      return { sync: { byThread }, ...(Object.keys(state.requests.byId).length ? { requests: { byId: {} } } : {}) };
+    });
+  }
+
+  /** The thread the window shows. A thread it has not read, or whose copy is out of date, is read now. */
+  showThread(threadId: string | null): void {
+    this.#shown = threadId;
+    if (threadId === null || !this.#can("timeline")) return;
+    const sync = this.#store.getState().sync.byThread[threadId];
+    if (sync === "current" || sync === "reading") return;
+    void this.#readAgain([this.#resumeRead(threadId)]);
+  }
+
+  /** Writes every item's text that waits for the next frame into the store now, in one change. */
+  flush(): void {
+    if (this.#flushHandle !== null) {
+      this.#cancel(this.#flushHandle);
+      this.#flushHandle = null;
+    }
+    if (this.#dirty.size === 0) return;
+    const items = this.#store.getState().items.byKey;
+    const patches: [string, Record<string, unknown>][] = [];
+    for (const key of this.#dirty) {
+      const stream = this.#streams.get(key);
+      const item = items[key] as unknown as Record<string, unknown> | undefined;
+      if (!stream || !item) continue;
+      const fields: Record<string, unknown> = {};
+      for (const [name, channel] of stream.channels) {
+        if (!channel.pending) continue;
+        if (name === "text") fields["text"] = String(item["text"] ?? "") + channel.pending;
+        else if (name === "output") fields["aggregatedOutput"] = String(item["aggregatedOutput"] ?? "") + channel.pending;
+        else {
+          const index = Number(name.slice("content:".length));
+          const content = [...((fields["content"] ?? item["content"] ?? []) as string[])];
+          while (content.length < index) content.push("");
+          content[index] = (content[index] ?? "") + channel.pending;
+          fields["content"] = content;
+        }
+        channel.pending = "";
+      }
+      if (Object.keys(fields).length > 0) patches.push([key, fields]);
+    }
+    this.#dirty.clear();
+    if (patches.length > 0) this.#write(state => withItemFields(state, patches));
+  }
+
+  /** Stops the adapter: a flush that waits is cancelled and what it held is let go. */
+  dispose(): void {
+    if (this.#flushHandle !== null) this.#cancel(this.#flushHandle);
+    this.#flushHandle = null;
+    this.#connected = false;
+    this.#generation += 1;
+    this.#streams.clear();
+    this.#dirty.clear();
+    this.#held = [];
+    this.#holds = 0;
+  }
+
+  #can(feature: string): boolean {
+    return this.#connected && this.#features.has(feature);
+  }
+
+  // Each change is worked out from the store as it is and written in one setState; a change of nothing is not written, so no
+  // subscriber is woken for it.
+  #write(...steps: ((state: TimelineSlices) => Partial<TimelineSlices>)[]): void {
+    let working: TimelineSlices = this.#store.getState();
+    let change: Partial<TimelineSlices> = {};
+    for (const step of steps) {
+      const next = step(working);
+      if (Object.keys(next).length === 0) continue;
+      change = { ...change, ...next };
+      working = { ...working, ...next };
+    }
+    if (Object.keys(change).length > 0) this.#store.setState(change);
+  }
+
+  async #request(method: string, params: unknown): Promise<unknown> {
+    const result = await this.#transport.request(method, params);
+    if (this.#features.has("timeline")) this.#check?.({ id: 0, result }, method);
+    return result;
+  }
+
+  #apply(message: ServerMessage): void {
+    const params = asRecord(message.params);
+    switch (message.method) {
+      case "item/started":
+        return this.#itemStarted(params as ItemStartedParams | null);
+      case "item/completed":
+        return this.#itemCompleted(params as ItemCompletedParams | null);
+      case "item/agentMessage/delta":
+        return this.#delta(params as AgentMessageDeltaParams | null, "text");
+      case "item/reasoning/textDelta": {
+        const index = (params as ReasoningTextDeltaParams | null)?.contentIndex;
+        return Number.isSafeInteger(index) && Number(index) >= 0 ? this.#delta(params as ReasoningTextDeltaParams | null, `content:${String(index)}`) : undefined;
+      }
+      case "item/commandExecution/outputDelta":
+        return this.#delta(params as CommandOutputDeltaParams | null, "output");
+      case "item/tool/progress":
+        return this.#toolProgress(params as ToolProgressParams | null);
+      case "turn/started":
+        return this.#turnStarted(params as TurnStartedParams | null);
+      case "turn/completed":
+        return this.#turnCompleted(params as TurnCompletedParams | null);
+      case "thread/status/changed": {
+        const changed = params as ThreadStatusChangedParams | null;
+        if (isId(changed?.threadId) && changed.status) this.#write(state => withThreadPatch(state, changed.threadId, { status: changed.status }));
+        return;
+      }
+      case "thread/name/updated": {
+        const named = params as ThreadNameUpdatedParams | null;
+        if (isId(named?.threadId)) this.#write(state => withThreadPatch(state, named.threadId, { name: named.name }));
+        return;
+      }
+      case "trebell/turn/phase": {
+        const phase = params as TurnPhaseParams | null;
+        if (isId(phase?.threadId) && isId(phase.turnId) && phase.phase) this.#write(state => withPhase(state, phase.threadId, phase.turnId, phase.phase));
+        return;
+      }
+      case "thread/tokenUsage/updated": {
+        const usage = params as TokenUsageParams | null;
+        if (isId(usage?.threadId) && usage.tokenUsage) this.#write(state => withUsage(state, usage.threadId, usage.turnId ?? null, usage.tokenUsage));
+        return;
+      }
+      case "trebell/threads/changed": {
+        const changed = params as ThreadsChangedParams | null;
+        if (changed && Array.isArray(changed.threads)) this.#write(state => withFeed(state, changed.threads, changed.removed ?? [], changed.seq));
+        return;
+      }
+      case "trebell/submission/phase": {
+        const phase = params as SubmissionPhaseParams | null;
+        if (isId(phase?.submissionId)) this.#write(state => withSubmissionPhase(state, phase));
+        return;
+      }
+      case "trebell/submission/failed": {
+        const failed = params as SubmissionFailedParams | null;
+        if (isId(failed?.submissionId) && failed.error) this.#write(state => withSubmissionFailed(state, failed));
+        return;
+      }
+      case "serverRequest/resolved": {
+        const resolved = params as ServerRequestResolvedParams | null;
+        if (resolved && resolved.requestId !== undefined) this.#write(state => withoutRequest(state, resolved.requestId));
+        return;
+      }
+      default:
+        // A window ignores a notification it does not know, which a later version of the server may send (15-wire).
+        return;
+    }
+  }
+
+  #itemStarted(params: ItemStartedParams | null): void {
+    if (!isId(params?.threadId) || !isId(params.turnId) || !hasItem(params)) return;
+    const { threadId, turnId, item } = params;
+    // An item the window holds already came in a read, a resume or a frame before: this start repeats it.
+    if (this.#store.getState().items.byKey[itemKey(threadId, turnId, item.id)]) return;
+    this.#write(state => withItems(state, threadId, turnId, [item], "insert"));
+  }
+
+  #itemCompleted(params: ItemCompletedParams | null): void {
+    if (!isId(params?.threadId) || !isId(params.turnId) || !hasItem(params)) return;
+    const { threadId, turnId, item } = params;
+    const key = itemKey(threadId, turnId, item.id);
+    // The completed item holds the whole text, so what waits for the next frame and the deltas held for a read are let go; a read on
+    // its way is not applied when it comes. A second completion of the item (a segment's superseded mark) replaces it again.
+    const stream = this.#newStream(key, threadId, turnId, item.id);
+    stream.completed = true;
+    stream.held = [];
+    stream.channels.clear();
+    this.#dirty.delete(key);
+    this.#write(state => withItems(state, threadId, turnId, [item], "replace"));
+  }
+
+  #toolProgress(params: ToolProgressParams | null): void {
+    if (!isId(params?.threadId) || !isId(params.turnId) || !hasItem(params)) return;
+    const { threadId, turnId, item } = params;
+    const key = itemKey(threadId, turnId, item.id);
+    const stream = this.#streams.get(key);
+    if (stream?.completed) return;
+    // A command's whole output so far replaces the streamed one, and the next delta's offset counts from it (WIRE-STREAM-02).
+    if (stream && "aggregatedOutput" in item && typeof item.aggregatedOutput === "string") stream.channels.delete("output");
+    this.#write(state => withItems(state, threadId, turnId, [item], "merge"));
+  }
+
+  #turnStarted(params: TurnStartedParams | null): void {
+    if (!isId(params?.threadId) || !isId(asRecord(params.turn)?.["id"])) return;
+    const { threadId, turn } = params;
+    this.#write(
+      state => withTurnRecord(state, threadId, turn),
+      state => withItems(state, threadId, turn.id, Array.isArray(turn.items) ? turn.items : [], "insert"),
+    );
+  }
+
+  #turnCompleted(params: TurnCompletedParams | null): void {
+    if (!isId(params?.threadId) || !isId(asRecord(params.turn)?.["id"])) return;
+    const { threadId, turn } = params;
+    // The turn's text so far is drawn before its end. Its stored items are final: those the window holds open are replaced by them,
+    // those it lacks are added, and those that completed by their own frames stay as they are.
+    this.flush();
+    const open = (key: string): boolean => this.#streams.get(key)?.completed !== true;
+    this.#write(
+      state => withTurnRecord(state, threadId, turn, { ended: true }),
+      state => withItems(state, threadId, turn.id, Array.isArray(turn.items) ? turn.items : [], "insert", { replaceHeld: open }),
+    );
+    for (const key of this.#store.getState().items.byTurn[turnKey(threadId, turn.id)] ?? []) {
+      const stream = this.#streams.get(key);
+      if (stream) {
+        stream.completed = true;
+        stream.held = [];
+        stream.channels.clear();
+      }
+    }
+  }
+
+  // The item's stream: the one the adapter keeps, else one made from the store's copy of the item, or null when the store has none.
+  #streamOf(key: string, threadId: string, turnId: string, itemId: string): ItemStream | null {
+    return this.#streams.get(key) ?? (this.#store.getState().items.byKey[key] ? this.#newStream(key, threadId, turnId, itemId) : null);
+  }
+
+  // A stream also for an item the store does not hold: its first delta came before its start, or its completion is the first frame.
+  #newStream(key: string, threadId: string, turnId: string, itemId: string): ItemStream {
+    const held = this.#streams.get(key);
+    if (held) return held;
+    const stream: ItemStream = { threadId, turnId, itemId, channels: new Map(), reading: false, held: [], completed: false };
+    this.#streams.set(key, stream);
+    return stream;
+  }
+
+  // A channel's length starts as the store's copy holds it.
+  #channel(key: string, stream: ItemStream, name: string): Channel {
+    const held = stream.channels.get(name);
+    if (held) return held;
+    const item = this.#store.getState().items.byKey[key] as unknown as Record<string, unknown> | undefined;
+    let text: unknown;
+    if (name === "text") text = item?.["text"];
+    else if (name === "output") text = item?.["aggregatedOutput"];
+    else text = (item?.["content"] as unknown[] | undefined)?.[Number(name.slice("content:".length))];
+    const channel: Channel = { length: typeof text === "string" ? text.length : 0, pending: "" };
+    stream.channels.set(name, channel);
+    return channel;
+  }
+
+  #delta(params: { threadId: string; turnId: string; itemId: string; offset: number; delta: string } | null, channel: string): void {
+    if (!isId(params?.threadId) || !isId(params.turnId) || !isId(params.itemId) || typeof params.delta !== "string" || typeof params.offset !== "number") return;
+    const { threadId, turnId, itemId, offset, delta } = params;
+    const key = itemKey(threadId, turnId, itemId);
+    const stream = this.#streamOf(key, threadId, turnId, itemId);
+    if (!stream) {
+      // An item the window never saw start: read it when its thread shows; otherwise drop the delta and mark the thread's copy out of
+      // date, to be read again when it shows (WIRE-RESYNC-01).
+      if (this.#shown === threadId && this.#can("itemRead")) {
+        const made = this.#newStream(key, threadId, turnId, itemId);
+        made.held.push({ channel, offset, delta });
+        this.#read(key, made);
+      } else this.#outOfDate(threadId);
+      return;
+    }
+    if (stream.completed) return;
+    if (stream.reading) {
+      stream.held.push({ channel, offset, delta });
+      return;
+    }
+    this.#place(key, stream, { channel, offset, delta }, false);
+  }
+
+  // afterRead: a delta held while its item was read. The server answers a read with the item as it stands when it sends the answer, so
+  // every delta sent before it is in it; one that still does not fit means the window's copy cannot be trusted, and the thread is marked
+  // out of date rather than read in a loop.
+  #place(key: string, stream: ItemStream, delta: Delta, afterRead: boolean): void {
+    const channel = this.#channel(key, stream, delta.channel);
+    switch (placeDelta(channel.length, delta.offset, delta.delta.length)) {
+      case "append":
+        if (!delta.delta) return;
+        channel.pending += delta.delta;
+        channel.length += delta.delta.length;
+        this.#dirty.add(key);
+        this.#scheduleFlush();
+        return;
+      case "drop":
+        return;
+      case "read":
+        if (afterRead) {
+          this.#outOfDate(stream.threadId);
+          return;
+        }
+        stream.held.push(delta);
+        this.#read(key, stream);
+        return;
+    }
+  }
+
+  #scheduleFlush(): void {
+    if (this.#flushHandle !== null) return;
+    this.#flushHandle = this.#schedule(() => {
+      this.#flushHandle = null;
+      this.flush();
+    });
+  }
+
+  // One read is asked per item at a time (WIRE-RESYNC-01); the item's later deltas wait for its answer.
+  #read(key: string, stream: ItemStream): void {
+    if (stream.reading) return;
+    if (!this.#can("itemRead")) {
+      stream.held = [];
+      this.#outOfDate(stream.threadId);
+      return;
+    }
+    stream.reading = true;
+    const generation = this.#generation;
+    const { threadId, turnId, itemId } = stream;
+    this.#request("trebell/item/read", { threadId, turnId, itemId }).then(
+      result => this.#itemRead(key, stream, generation, result as ItemReadResult | null),
+      (error: unknown) => {
+        if (generation !== this.#generation || this.#streams.get(key) !== stream) return;
+        stream.reading = false;
+        stream.held = [];
+        // An item the server does not have, of which the window holds no copy either, was never there: its deltas go and the thread's
+        // copy is as good as before. Any other failure leaves the copy short of text it should have.
+        const reason = asRecord(asRecord(error)?.["data"])?.["reason"];
+        if (reason === "no-item" && !this.#store.getState().items.byKey[key]) {
+          this.#streams.delete(key);
+          return;
+        }
+        this.#outOfDate(threadId);
+      },
+    );
+  }
+
+  #itemRead(key: string, stream: ItemStream, generation: number, result: ItemReadResult | null): void {
+    if (generation !== this.#generation || this.#streams.get(key) !== stream) return;
+    stream.reading = false;
+    const held = stream.held;
+    stream.held = [];
+    if (stream.completed) return;
+    if (!result || !hasItem(result) || result.item.id !== stream.itemId) {
+      this.#outOfDate(stream.threadId);
+      return;
+    }
+    stream.channels.clear();
+    this.#dirty.delete(key);
+    stream.completed = result.open === false;
+    this.#write(state => withItems(state, stream.threadId, stream.turnId, [result.item], "replace"));
+    for (const delta of held) {
+      if (stream.completed) break;
+      this.#place(key, stream, delta, true);
+    }
+  }
+
+  #outOfDate(threadId: string): void {
+    this.#write(state => withSync(state, threadId, "outOfDate"));
+  }
+
+  // Reads whose answers the window applies before any frame that came meanwhile: they are sent in order, their answers applied in that
+  // order once all have come, and then the frames held meanwhile, by the offset rule. A drop ends the hold (dropped).
+  async #readAgain(reads: readonly Read[]): Promise<void> {
+    if (reads.length === 0) return;
+    const generation = this.#generation;
+    this.#holds += 1;
+    const outcomes = await Promise.all(
+      reads.map(read => read.send().then(
+        result => ({ ok: true as const, result }),
+        () => ({ ok: false as const, result: null }),
+      )),
+    );
+    if (generation !== this.#generation) return;
+    outcomes.forEach((outcome, index) => {
+      const read = reads[index];
+      if (!read) return;
+      if (outcome.ok) read.apply(outcome.result);
+      else read.failed();
+    });
+    this.#holds -= 1;
+    if (this.#holds > 0) return;
+    const held = this.#held;
+    this.#held = [];
+    for (const message of held) this.#apply(message);
+  }
+
+  // The thread as it stands (WIRE-RESUME-01): its record, and the turn that runs with every item so far, which replaces the window's
+  // copy of that turn. The streams of its items start again from the answer's text.
+  #resumeRead(threadId: string): Read {
+    return {
+      send: () => {
+        this.#write(state => withSync(state, threadId, "reading"));
+        return this.#request("thread/resume", { threadId, excludeTurns: true });
+      },
+      apply: result => {
+        const resumed = result as ResumeResult | null;
+        if (!resumed?.thread) return this.#outOfDate(threadId);
+        const state = this.#store.getState();
+        const live = resumed.liveTurn;
+        const liveKey = live ? turnKey(threadId, live.id) : null;
+        // A turn the window holds as running that the server no longer runs ended while the window was away: its end is not known
+        // here, so the thread's copy stays out of date until its history is read again.
+        const ended = (state.turns.byThread[threadId] ?? []).some(key => key !== liveKey && state.turns.byKey[key]?.status === "inProgress");
+        if (live && liveKey) {
+          const keys = new Set([...(state.items.byTurn[liveKey] ?? []), ...live.items.map(item => itemKey(threadId, live.id, item.id))]);
+          for (const key of keys) {
+            this.#streams.delete(key);
+            this.#dirty.delete(key);
+          }
+        }
+        this.#write(
+          next => withThread(next, resumed.thread),
+          next => (live ? withTurnRecord(next, threadId, live) : {}),
+          next => (live ? withItems(next, threadId, live.id, live.items, "replace", { order: "server" }) : {}),
+          next => withSync(next, threadId, ended ? "outOfDate" : "current"),
+        );
+      },
+      failed: () => this.#outOfDate(threadId),
+    };
+  }
+
+  // The whole feed, page by page (WIRE-FEED-01), which stands for the feed as the server had it.
+  #feedRead(): Read {
+    return {
+      send: async () => {
+        const pages: ThreadsListResult[] = [];
+        let cursor: string | null = null;
+        do {
+          const page = (await this.#request("trebell/threads/list", cursor === null ? { limit: FEED_PAGE } : { limit: FEED_PAGE, cursor })) as ThreadsListResult;
+          pages.push(page);
+          cursor = isId(page?.nextCursor) ? page.nextCursor : null;
+        } while (cursor !== null && pages.length < FEED_PAGES_AT_MOST);
+        return pages;
+      },
+      apply: result => {
+        const pages = (result as ThreadsListResult[]).filter(page => page && Array.isArray(page.threads));
+        if (pages.length === 0) return;
+        const seq = Math.max(...pages.map(page => page.seq));
+        this.#write(state => withFeed(state, pages.flatMap(page => page.threads), [], seq, { replace: true }));
+      },
+      failed: () => {},
+    };
+  }
+
+  // A submission still on its way when the socket dropped, taken as if its events had come (WIRE-SUBMIT-05); one the server no longer
+  // has is unknown.
+  #submissionRead(submissionId: string): Read {
+    return {
+      send: () => this.#request("trebell/submission/read", { submissionId }),
+      apply: result => {
+        const read = result as SubmissionReadResult | null;
+        if (read && isId(read.submissionId)) this.#write(state => withSubmissionRead(state, read));
+      },
+      failed: () =>
+        this.#write(state => {
+          const held = state.submissions.byId[submissionId];
+          return held && held.state === "running" ? { submissions: { byId: { ...state.submissions.byId, [submissionId]: { ...held, state: "unknown" } } } } : {};
+        }),
+    };
+  }
+}

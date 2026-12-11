@@ -1,11 +1,13 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
-import type { ItemRecord, ThreadRecord, TurnRecord } from "./records";
+import type { ItemRecord, PendingRequest, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
 
 // The new UI's one store: the connection to Trebell's server, what the server reports of threads, turns and items, and the window's
 // own layout. The server decides (PRIN-THIN-01): the store keeps what it reported and the view, never anything the server needs.
 // Components read it only through selectors (useTrebell(selectX)), so each draws again only when the part it selected changes.
+// The timeline adapter (src/adapter/timeline-adapter.ts) is what writes the server's reports into it, a whole slice at a time, so a
+// part of a slice that did not change keeps its object and no selector of it sees a change: a delta replaces one item's record alone.
 
 /** The agent socket's states (WIRE-SOCKET-01): stopped is a socket closed on purpose, which does not connect again. */
 export type ConnectionStatus = "connecting" | "initializing" | "hello" | "ready" | "dropped" | "stopped";
@@ -53,6 +55,31 @@ export interface ItemsState {
   readonly byTurn: Readonly<Record<string, readonly string[]>>;
 }
 
+/** The thread feed (WIRE-FEED-01, WIRE-FEED-02): each thread's record with the highest seq; their order is threads.order. */
+export interface FeedState {
+  readonly records: Readonly<Record<string, ThreadFeedRecord>>;
+  /** The feed's position: the highest seq the window holds, or null before the feed is read. */
+  readonly seq: number | null;
+}
+
+export interface SyncState {
+  /** How current each thread's copy is; a thread not named here has not been read. */
+  readonly byThread: Readonly<Record<string, ThreadSync>>;
+}
+
+export interface UsageState {
+  readonly byThread: Readonly<Record<string, UsageRecord>>;
+}
+
+export interface SubmissionsState {
+  readonly byId: Readonly<Record<string, SubmissionRecord>>;
+}
+
+export interface RequestsState {
+  /** The server's requests that wait on the person, by their id as a string. */
+  readonly byId: Readonly<Record<string, PendingRequest>>;
+}
+
 /** The right panel: closed or docked beside the main column (maximized and overlay come with the panel's own item). */
 export type PanelState = "closed" | "docked";
 
@@ -65,10 +92,18 @@ export interface TrebellState {
   readonly threads: ThreadsState;
   readonly turns: TurnsState;
   readonly items: ItemsState;
+  readonly feed: FeedState;
+  readonly sync: SyncState;
+  readonly usage: UsageState;
+  readonly submissions: SubmissionsState;
+  readonly requests: RequestsState;
   readonly layout: LayoutState;
   patchConnection(patch: Partial<ConnectionState>): void;
   setPanel(panel: PanelState): void;
 }
+
+/** The slices that hold what the server reports, which the timeline adapter replaces. */
+export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "requests">;
 
 /** The key of a turn in the store: its thread's id with its own. */
 export const turnKey = (threadId: string, turnId: string): string => JSON.stringify([threadId, turnId]);
@@ -93,12 +128,24 @@ function storedPanel(): PanelState {
   return stored !== null && typeof stored === "object" && (stored as { state?: unknown }).state === "docked" ? "docked" : "closed";
 }
 
-export function createTrebellStore() {
-  return createStore<TrebellState>()(set => ({
-    connection: INITIAL_CONNECTION,
+/** The timeline slices of a store that holds nothing yet. */
+export function emptyTimeline(): TimelineSlices {
+  return {
     threads: { byId: {}, order: [] },
     turns: { byKey: {}, byThread: {} },
     items: { byKey: {}, byTurn: {} },
+    feed: { records: {}, seq: null },
+    sync: { byThread: {} },
+    usage: { byThread: {} },
+    submissions: { byId: {} },
+    requests: { byId: {} },
+  };
+}
+
+export function createTrebellStore() {
+  return createStore<TrebellState>()(set => ({
+    connection: INITIAL_CONNECTION,
+    ...emptyTimeline(),
     layout: { panel: storedPanel() },
     patchConnection: patch => set(state => ({ connection: { ...state.connection, ...patch } })),
     setPanel: panel => {
@@ -145,3 +192,25 @@ export const selectItem =
   (key: string) =>
   (state: TrebellState): ItemRecord | null =>
     state.items.byKey[key] ?? null;
+export const selectFeedRecord =
+  (threadId: string) =>
+  (state: TrebellState): ThreadFeedRecord | null =>
+    state.feed.records[threadId] ?? null;
+export const selectThreadSync =
+  (threadId: string) =>
+  (state: TrebellState): ThreadSync | null =>
+    state.sync.byThread[threadId] ?? null;
+export const selectUsage =
+  (threadId: string) =>
+  (state: TrebellState): UsageRecord | null =>
+    state.usage.byThread[threadId] ?? null;
+export const selectSubmission =
+  (submissionId: string) =>
+  (state: TrebellState): SubmissionRecord | null =>
+    state.submissions.byId[submissionId] ?? null;
+export const selectRequests = (state: TrebellState): RequestsState["byId"] => state.requests.byId;
+
+/** The part of a given store a component draws from: the gallery's pages draw from stores of their own, apart from the app's. */
+export function useTrebellStore<T>(store: TrebellStore, selector: (state: TrebellState) => T): T {
+  return useStore(store, selector);
+}

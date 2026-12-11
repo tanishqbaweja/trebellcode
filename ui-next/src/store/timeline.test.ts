@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ThreadFeedRecord, TimelineItem } from "../protocol/wire";
+import { createTrebellStore, emptyTimeline, itemKey, turnKey, type TimelineSlices } from "./store";
+import { mergedOrder, withFeed, withItemFields, withItems, withSubmissionFailed, withSubmissionPhase } from "./timeline";
+
+// The store's changes the timeline adapter makes (src/store/timeline.ts): each returns only the slices it changes, and a record or list
+// that does not change keeps its object, so a selector of it sees no change.
+
+const apply = (state: TimelineSlices, change: Partial<TimelineSlices>): TimelineSlices => ({ ...state, ...change });
+const segment = (id: string, fields: Record<string, unknown> = {}): TimelineItem => ({ type: "textSegment", id, phase: null, text: "", reply: null, superseded: null, ...fields }) as TimelineItem;
+
+test("the store starts with every timeline slice empty", () => {
+  const state = createTrebellStore().getState();
+  assert.deepEqual(
+    { feed: state.feed, sync: state.sync, usage: state.usage, submissions: state.submissions, requests: state.requests },
+    { feed: { records: {}, seq: null }, sync: { byThread: {} }, usage: { byThread: {} }, submissions: { byId: {} }, requests: { byId: {} } },
+  );
+});
+
+test("a merged order adds each new key before the next key it came before, or last, and keeps the list's object when nothing is new", () => {
+  const held = ["user", "s2"];
+  assert.deepEqual(mergedOrder(held, ["s3"]), ["user", "s2", "s3"], "a started item goes last");
+  assert.deepEqual(mergedOrder(held, ["user", "s1", "c1", "s2", "s3"]), ["user", "s1", "c1", "s2", "s3"], "a stored list's items go into their places");
+  assert.deepEqual(mergedOrder(["s2", "c2"], ["s0", "s2"]), ["s0", "s2", "c2"]);
+  assert.equal(mergedOrder(held, ["s2", "user"]), held, "nothing new: the same object");
+});
+
+test("an item's change replaces its own record only: the other items, the turn's list and the turns keep their objects", () => {
+  let state = emptyTimeline();
+  state = apply(state, withItems(state, "th-41", "tu-8", [segment("s1", { text: "One" }), segment("s2", { text: "Two" })], "insert"));
+  const before = state;
+  const after = apply(state, withItemFields(state, [[itemKey("th-41", "tu-8", "s2"), { text: "Two and more" }]]));
+  assert.equal(after.items.byKey[itemKey("th-41", "tu-8", "s1")], before.items.byKey[itemKey("th-41", "tu-8", "s1")]);
+  assert.notEqual(after.items.byKey[itemKey("th-41", "tu-8", "s2")], before.items.byKey[itemKey("th-41", "tu-8", "s2")]);
+  assert.equal(after.items.byTurn, before.items.byTurn);
+  assert.equal(after.turns, before.turns);
+  assert.deepEqual(withItemFields(state, [[itemKey("th-41", "tu-8", "nothing"), { text: "x" }]]), {}, "an item the store does not hold changes nothing");
+  // An item inserted again as it is held changes nothing either.
+  assert.deepEqual(withItems(after, "th-41", "tu-8", [segment("s1")], "insert"), {});
+});
+
+test("an item's first frame makes its turn known, after the thread's other turns", () => {
+  let state = emptyTimeline();
+  state = apply(state, withItems(state, "th-41", "tu-7", [segment("s1")], "insert"));
+  state = apply(state, withItems(state, "th-41", "tu-8", [segment("s1")], "insert"));
+  assert.deepEqual(state.turns.byThread["th-41"], [turnKey("th-41", "tu-7"), turnKey("th-41", "tu-8")]);
+  assert.equal(state.turns.byKey[turnKey("th-41", "tu-8")]?.status, "inProgress");
+  assert.notEqual(itemKey("th-41", "tu-7", "s1"), itemKey("th-41", "tu-8", "s1"), "the same item id in two turns names two items");
+});
+
+test("a superseded segment keeps its mark when a later copy without it comes, and its reply stays null (WIRE-SEGMENT-02)", () => {
+  let state = emptyTimeline();
+  state = apply(state, withItems(state, "th-41", "tu-9", [segment("s2", { phase: "final", text: "The offsets count from the line's start.", superseded: { reason: "replaced" } })], "replace"));
+  for (const mode of ["replace", "merge"] as const) {
+    const next = apply(state, withItems(state, "th-41", "tu-9", [segment("s2", { phase: "final", text: "The offsets count from the line's start.", reply: { itemId: "assistant-tu-9", offset: 0 } })], mode));
+    const item = next.items.byKey[itemKey("th-41", "tu-9", "s2")] as unknown as Record<string, unknown>;
+    assert.deepEqual(item["superseded"], { reason: "replaced" }, mode);
+    assert.equal(item["reply"], null, mode);
+  }
+});
+
+const record = (id: string, seq: number, activityAtMs: number, fields: Partial<ThreadFeedRecord> = {}): ThreadFeedRecord => ({
+  id,
+  harness: "native",
+  runtimeInstanceId: "native-default",
+  title: id,
+  project: null,
+  section: { kind: "general", name: null },
+  snoozedUntil: null,
+  archived: false,
+  parentThreadId: null,
+  run: "idle",
+  pending: null,
+  lastError: null,
+  unseen: null,
+  attention: null,
+  activityAtMs,
+  pullRequests: [],
+  seq,
+  ...fields,
+});
+
+test("the feed keeps each thread's record with the highest seq, takes out the removed ones, and orders by activity, then id descending (WIRE-FEED-01, WIRE-FEED-02)", () => {
+  let state = emptyTimeline();
+  state = apply(state, withFeed(state, [record("th-a", 10, 100), record("th-b", 11, 300), record("th-c", 12, 100)], [], 12, { replace: true }));
+  assert.deepEqual(state.threads.order, ["th-b", "th-c", "th-a"]);
+  assert.equal(state.feed.seq, 12);
+  // An older record of th-b (a page read before the change) does not replace the newer one.
+  state = apply(state, withFeed(state, [record("th-b", 9, 50, { run: "working" })], [], 9));
+  assert.equal(state.feed.records["th-b"]?.run, "idle");
+  assert.equal(state.feed.seq, 12, "the feed's position does not go back");
+  // A pin or a seen mark changes a record but not the activity, so the order holds and keeps its object.
+  const order = state.threads.order;
+  state = apply(state, withFeed(state, [record("th-a", 13, 100, { section: { kind: "pinned", name: null } })], ["th-c"], 13));
+  assert.deepEqual(state.threads.order, ["th-b", "th-a"]);
+  assert.notEqual(state.threads.order, order, "th-c is gone");
+  const kept = state.threads.order;
+  state = apply(state, withFeed(state, [record("th-a", 14, 100, { unseen: null })], [], 14));
+  assert.equal(state.threads.order, kept);
+  // A full list stands for the feed: a record it leaves out goes.
+  state = apply(state, withFeed(state, [record("th-a", 20, 100)], [], 20, { replace: true }));
+  assert.deepEqual(Object.keys(state.feed.records), ["th-a"]);
+});
+
+test("a submission's steps end it when its turn, queue or steer step is done; a failure keeps its reason, error and draft (WIRE-SUBMIT-02, WIRE-SUBMIT-04)", () => {
+  let state = emptyTimeline();
+  for (const [step, phase] of [["thread", "running"], ["thread", "done"], ["checkpoint", "running"], ["turn", "running"]] as const) {
+    state = apply(state, withSubmissionPhase(state, { submissionId: "sub-2b07", step, state: phase, atMs: 1, ...(step === "thread" && phase === "done" ? { threadId: "th-52" } : {}) }));
+  }
+  assert.equal(state.submissions.byId["sub-2b07"]?.state, "running");
+  assert.deepEqual(state.submissions.byId["sub-2b07"]?.steps.map(item => `${item.step}:${item.state}`), ["thread:done", "checkpoint:running", "turn:running"]);
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-2b07", step: "turn", state: "done", threadId: "th-52", turnId: "tu-1", atMs: 2 }));
+  assert.deepEqual({ state: state.submissions.byId["sub-2b07"]?.state, threadId: state.submissions.byId["sub-2b07"]?.threadId, turnId: state.submissions.byId["sub-2b07"]?.turnId }, { state: "done", threadId: "th-52", turnId: "tu-1" });
+  const draft = { text: "Add a test", attachments: [], contextChips: [] };
+  state = apply(state, withSubmissionFailed(state, { submissionId: "sub-1f9a", threadId: "th-41", reason: "refused", error: { code: "files-missing", message: "2 attached files are gone.", files: ["log.txt"] }, draft }));
+  assert.deepEqual(state.submissions.byId["sub-1f9a"]?.failure, { reason: "refused", code: "files-missing", message: "2 attached files are gone.", files: ["log.txt"] });
+  assert.deepEqual(state.submissions.byId["sub-1f9a"]?.draft, draft);
+});

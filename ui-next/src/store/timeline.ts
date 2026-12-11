@@ -1,0 +1,250 @@
+import { isSegmentItem, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
+import type { ItemRecord, PendingRequest, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
+import { itemKey, turnKey, type TimelineSlices } from "./store";
+
+// The changes the timeline adapter makes to the store, as functions of the store's timeline slices that return the slices they change.
+// A record that does not change keeps its object, and so does a list whose keys do not change, so a selector of one item sees a change
+// only when that item's record is replaced.
+
+type Slices = TimelineSlices;
+type Change = Partial<Slices>;
+
+/** A stored thread, its turns left out: the store keeps them apart. */
+export function withThread(state: Slices, thread: TimelineThread): Change {
+  const { turns: _turns, ...record } = thread;
+  return { threads: { ...state.threads, byId: { ...state.threads.byId, [thread.id]: record } } };
+}
+
+/** A change to a thread the store holds (its status or its name); a thread it does not hold stays unknown. */
+export function withThreadPatch(state: Slices, threadId: string, patch: Partial<ThreadRecord>): Change {
+  const held = state.threads.byId[threadId];
+  if (!held) return {};
+  return { threads: { ...state.threads, byId: { ...state.threads.byId, [threadId]: { ...held, ...patch } } } };
+}
+
+const emptyTurn = (threadId: string, turnId: string): TurnRecord => ({
+  id: turnId,
+  threadId,
+  status: "inProgress",
+  startedAt: null,
+  startedAtMs: null,
+  completedAt: null,
+  durationMs: null,
+  error: null,
+  model: null,
+  modelLabel: null,
+  permissionProfile: null,
+  phase: null,
+});
+
+function placeTurn(state: Slices, record: TurnRecord): Change {
+  const key = turnKey(record.threadId, record.id);
+  const order = state.turns.byThread[record.threadId] ?? [];
+  return {
+    turns: {
+      byKey: { ...state.turns.byKey, [key]: record },
+      byThread: order.includes(key) ? state.turns.byThread : { ...state.turns.byThread, [record.threadId]: [...order, key] },
+    },
+  };
+}
+
+/** A turn the store has no frame of yet (an item or a phase came first): an empty running turn, added after the thread's others. */
+export function withTurnKnown(state: Slices, threadId: string, turnId: string): Change {
+  return state.turns.byKey[turnKey(threadId, turnId)] ? {} : placeTurn(state, emptyTurn(threadId, turnId));
+}
+
+/** A turn's record from a frame or a read; ended: the turn's end, which ends its phase. */
+export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTurn | LiveTurn, { ended = false }: { ended?: boolean } = {}): Change {
+  const held = state.turns.byKey[turnKey(threadId, turn.id)];
+  const phase = ended ? null : "phase" in turn && turn.phase !== undefined ? turn.phase : (held?.phase ?? null);
+  return placeTurn(state, {
+    id: turn.id,
+    threadId,
+    status: turn.status,
+    startedAt: turn.startedAt ?? held?.startedAt ?? null,
+    startedAtMs: turn.startedAtMs ?? held?.startedAtMs ?? null,
+    completedAt: turn.completedAt ?? held?.completedAt ?? null,
+    durationMs: turn.durationMs ?? held?.durationMs ?? null,
+    error: turn.error === undefined ? (held?.error ?? null) : turn.error,
+    model: turn.model ?? held?.model ?? null,
+    modelLabel: turn.modelLabel ?? held?.modelLabel ?? null,
+    permissionProfile: turn.permissionProfile ?? held?.permissionProfile ?? null,
+    phase,
+  });
+}
+
+export function withPhase(state: Slices, threadId: string, turnId: string, phase: TurnPhaseValue | null): Change {
+  const known = withTurnKnown(state, threadId, turnId);
+  const turns = known.turns ?? state.turns;
+  const key = turnKey(threadId, turnId);
+  const held = turns.byKey[key];
+  if (!held || held.phase === phase) return known;
+  return { turns: { ...turns, byKey: { ...turns.byKey, [key]: { ...held, phase } } } };
+}
+
+// A superseded segment keeps its mark (WIRE-SEGMENT-02): a replaced attempt never stands as the turn's answer again, so a later copy of
+// it without the mark (an item read, a turn's stored items) changes its text and fields but not the mark, and its reply stays null.
+function keepMark(held: ItemRecord | undefined, next: ItemRecord): ItemRecord {
+  if (held && isSegmentItem(held) && held.superseded && isSegmentItem(next) && !next.superseded) return { ...next, superseded: held.superseded, reply: null } as ItemRecord;
+  return next;
+}
+
+const record = (threadId: string, turnId: string, item: TimelineItem): ItemRecord => ({ ...item, threadId, turnId }) as ItemRecord;
+
+/**
+ * The order of a list after adding keys from another: each key not yet there goes right before the first key after it in the other
+ * list that the list holds, or at the end when none does, so a new item is added last and both lists' orders hold. The list keeps its
+ * object when nothing is added.
+ */
+export function mergedOrder(held: readonly string[], incoming: readonly string[]): readonly string[] {
+  let result: string[] | null = null;
+  incoming.forEach((key, index) => {
+    const list: readonly string[] = result ?? held;
+    if (list.includes(key)) return;
+    let at = -1;
+    for (let next = index + 1; next < incoming.length && at < 0; next += 1) at = list.indexOf(incoming[next] ?? "");
+    result ??= [...held];
+    if (at < 0) result.push(key);
+    else result.splice(at, 0, key);
+  });
+  return result ?? held;
+}
+
+/**
+ * Items of one turn, in the order given. How each is written:
+ * - "insert": only items the store does not hold yet are added; those it holds stay as they are.
+ * - "replace": every item given replaces the one held (an item's completed frame, an item read); the turn's list keeps its order.
+ * - "merge": every item given is laid over the one held (a tool's progress replaces the fields it carries).
+ * replaceHeld: for "insert", the held items that are replaced all the same (open ones whose stored copy is final).
+ * order: "server" puts the given order first and keeps held items the list does not name after their neighbours (a resume's live turn).
+ */
+export function withItems(
+  state: Slices,
+  threadId: string,
+  turnId: string,
+  items: readonly TimelineItem[],
+  mode: "insert" | "replace" | "merge",
+  { replaceHeld, order = "held" }: { replaceHeld?: (key: string) => boolean; order?: "held" | "server" } = {},
+): Change {
+  const known = withTurnKnown(state, threadId, turnId);
+  const tKey = turnKey(threadId, turnId);
+  const byKey: Record<string, ItemRecord> = { ...state.items.byKey };
+  let changed = false;
+  const keys: string[] = [];
+  for (const item of items) {
+    const key = itemKey(threadId, turnId, item.id);
+    keys.push(key);
+    const held = byKey[key];
+    if (held && mode === "insert" && !replaceHeld?.(key)) continue;
+    const next = held && mode === "merge" ? ({ ...held, ...item, threadId, turnId } as ItemRecord) : record(threadId, turnId, item);
+    byKey[key] = keepMark(held, next);
+    changed = true;
+  }
+  const heldOrder = state.items.byTurn[tKey] ?? [];
+  const nextOrder = order === "server" ? mergedOrder(keys, heldOrder) : mergedOrder(heldOrder, keys);
+  const sameOrder = nextOrder.length === heldOrder.length && nextOrder.every((key, index) => key === heldOrder[index]);
+  if (!changed && sameOrder) return known;
+  return {
+    ...known,
+    items: {
+      byKey: changed ? byKey : state.items.byKey,
+      byTurn: sameOrder ? state.items.byTurn : { ...state.items.byTurn, [tKey]: nextOrder },
+    },
+  };
+}
+
+/** Fields of items the store holds, written at once: the streamed text of every item that grew since the last frame. */
+export function withItemFields(state: Slices, patches: Iterable<readonly [string, Readonly<Record<string, unknown>>]>): Change {
+  let byKey: Record<string, ItemRecord> | null = null;
+  for (const [key, fields] of patches) {
+    const held = (byKey ?? state.items.byKey)[key];
+    if (!held) continue;
+    byKey ??= { ...state.items.byKey };
+    byKey[key] = { ...held, ...fields } as ItemRecord;
+  }
+  return byKey ? { items: { ...state.items, byKey } } : {};
+}
+
+export function withSync(state: Slices, threadId: string, sync: ThreadSync): Change {
+  return state.sync.byThread[threadId] === sync ? {} : { sync: { byThread: { ...state.sync.byThread, [threadId]: sync } } };
+}
+
+export function withUsage(state: Slices, threadId: string, turnId: string | null, usage: TokenUsage): Change {
+  return { usage: { byThread: { ...state.usage.byThread, [threadId]: { turnId, usage } } } };
+}
+
+/**
+ * Thread records into the feed, each kept only when its seq is at least the held one's (WIRE-FEED-02), the removed ones taken out, and
+ * the feed's order made again: newest activity first, then by id, descending (WIRE-FEED-01). replace: a full list, which stands for the
+ * feed as the server had it, so a record it leaves out goes.
+ */
+export function withFeed(state: Slices, records: readonly ThreadFeedRecord[], removed: readonly string[], seq: number, { replace = false }: { replace?: boolean } = {}): Change {
+  const next: Record<string, ThreadFeedRecord> = replace ? {} : { ...state.feed.records };
+  for (const item of records) {
+    const held = next[item.id];
+    if (!held || held.seq <= item.seq) next[item.id] = item;
+  }
+  for (const id of removed) delete next[id];
+  const order = Object.values(next)
+    .sort((a, b) => b.activityAtMs - a.activityAtMs || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+    .map(item => item.id);
+  const held = state.threads.order;
+  const sameOrder = order.length === held.length && order.every((id, index) => id === held[index]);
+  return {
+    feed: { records: next, seq: replace ? seq : Math.max(state.feed.seq ?? seq, seq) },
+    ...(sameOrder ? {} : { threads: { ...state.threads, order } }),
+  };
+}
+
+const emptySubmission = (id: string): SubmissionRecord => ({ id, state: "running", threadId: null, turnId: null, steps: [], failure: null, draft: null });
+
+/** A step of a submission (WIRE-SUBMIT-02): its turn, queue or steer step done ends it. */
+export function withSubmissionPhase(state: Slices, phase: SubmissionPhaseParams): Change {
+  const held = state.submissions.byId[phase.submissionId] ?? emptySubmission(phase.submissionId);
+  const step = { step: phase.step, state: phase.state, ...(phase.detail ? { detail: phase.detail } : {}) };
+  const at = held.steps.findIndex(item => item.step === phase.step);
+  const steps = at >= 0 ? held.steps.map((item, index) => (index === at ? step : item)) : [...held.steps, step];
+  const ends = phase.state === "done" && (phase.step === "turn" || phase.step === "queue" || phase.step === "steer");
+  const next: SubmissionRecord = {
+    ...held,
+    steps,
+    threadId: phase.threadId ?? held.threadId,
+    turnId: phase.turnId ?? held.turnId,
+    state: held.state === "running" && ends ? "done" : held.state,
+  };
+  return { submissions: { byId: { ...state.submissions.byId, [phase.submissionId]: next } } };
+}
+
+/** A submission that did not start its turn (WIRE-SUBMIT-04), with its draft to give back to the composer. */
+export function withSubmissionFailed(state: Slices, failed: SubmissionFailedParams): Change {
+  const held = state.submissions.byId[failed.submissionId] ?? emptySubmission(failed.submissionId);
+  const { code, message, files } = failed.error;
+  const next: SubmissionRecord = { ...held, state: "failed", threadId: failed.threadId ?? held.threadId, failure: { reason: failed.reason, code, message, ...(files ? { files } : {}) }, draft: failed.draft };
+  return { submissions: { byId: { ...state.submissions.byId, [failed.submissionId]: next } } };
+}
+
+/** A submission read after a reconnect (WIRE-SUBMIT-05), taken as if its events had come. */
+export function withSubmissionRead(state: Slices, read: SubmissionReadResult): Change {
+  const held = state.submissions.byId[read.submissionId] ?? emptySubmission(read.submissionId);
+  const next: SubmissionRecord = {
+    ...held,
+    state: read.state,
+    threadId: read.threadId ?? held.threadId,
+    turnId: read.turnId ?? held.turnId,
+    steps: read.steps ?? held.steps,
+    failure: read.state === "failed" && read.error ? { reason: read.reason ?? "error", code: read.error.code, message: read.error.message, ...(read.error.files ? { files: read.error.files } : {}) } : held.failure,
+    draft: read.draft ?? held.draft,
+  };
+  return { submissions: { byId: { ...state.submissions.byId, [read.submissionId]: next } } };
+}
+
+export function withRequest(state: Slices, request: PendingRequest): Change {
+  return { requests: { byId: { ...state.requests.byId, [String(request.id)]: request } } };
+}
+
+export function withoutRequest(state: Slices, requestId: string | number): Change {
+  const id = String(requestId);
+  if (!(id in state.requests.byId)) return {};
+  const { [id]: _gone, ...rest } = state.requests.byId;
+  return { requests: { byId: rest } };
+}

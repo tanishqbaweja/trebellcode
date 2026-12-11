@@ -1,10 +1,12 @@
+import { TimelineAdapter } from "../adapter/timeline-adapter";
 import { VERSION } from "../build-info";
 import { trebellStore } from "../store/store";
-import { AgentSocket, HELLO_FEATURES } from "./agent-socket";
+import { AgentSocket, HELLO_FEATURES, RpcUnansweredError } from "./agent-socket";
 
 // The app's connection to Trebell's server: the agent socket, opened on the page's own origin whatever the active harness is (M1,
 // WIRE-SOCKET-01), and the server's version from /api/bootstrap, read once as the app starts and kept so the error screen asks for
-// nothing (LAYOUT-ERROR-01). Both report into the store.
+// nothing (LAYOUT-ERROR-01). Both report into the store, the socket's frames through the timeline adapter, which also reads again what
+// a drop or a missing piece left out (WIRE-RESYNC-01, WIRE-RESYNC-02).
 
 /** The agent socket's address on the page's own origin: ws: for an http: page, wss: for an https: one. */
 export function agentSocketUrl(location: Pick<Location, "protocol" | "host">): string {
@@ -29,12 +31,28 @@ export function startConnection(): () => void {
   // The window takes none of the server's requests yet (the approval, question and form cards and the app's tools come with the
   // requests chapter, R1-4), so it gives the socket no handler for them: the socket refuses each at once with -32601 (WW-REQ-10), and
   // none waits on this window, where nobody could answer it.
-  const socket = new AgentSocket({
+  let socket: AgentSocket | null = null;
+  const adapter = new TimelineAdapter({
+    store: trebellStore,
+    transport: { request: (method, params) => socket?.request(method, params) ?? Promise.reject(new RpcUnansweredError(method, "closed")) },
+    // The development build checks every frame against the wire contract and logs what does not match. The production build reads
+    // import.meta.env.DEV as false and drops the check, so it carries neither the contract's schemas nor zod.
+    check: import.meta.env.DEV ? (message, method) => void import("../protocol/dev-check").then(module => module.checkFrame(message, method)) : undefined,
+  });
+  socket = new AgentSocket({
     url: agentSocketUrl(window.location),
     clientVersion: VERSION,
     accepts: HELLO_FEATURES,
-    onChange: patch => trebellStore.getState().patchConnection(patch),
+    onChange: patch => {
+      trebellStore.getState().patchConnection(patch);
+      if (patch.status === "ready") adapter.connected(patch.features ?? []);
+      else if (patch.status === "dropped" || patch.status === "stopped") adapter.dropped();
+    },
+    onNotification: message => adapter.receive(message),
   });
   socket.start();
-  return () => socket.stop();
+  return () => {
+    socket?.stop();
+    adapter.dispose();
+  };
 }
