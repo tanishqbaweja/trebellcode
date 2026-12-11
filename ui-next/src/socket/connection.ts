@@ -28,21 +28,23 @@ async function readServerVersion(): Promise<void> {
 /** Starts the connection and returns the way to stop it. */
 export function startConnection(): () => void {
   void readServerVersion();
-  // The window takes none of the server's requests yet (the approval, question and form cards and the app's tools come with the
-  // requests chapter, R1-4), so it gives the socket no handler for them: the socket refuses each at once with -32601 (WW-REQ-10), and
-  // none waits on this window, where nobody could answer it.
+  // The development build checks every frame against the wire contract and logs what does not match. The production build reads
+  // import.meta.env.DEV as false and drops the check, so it carries neither the contract's schemas nor zod.
+  const check = import.meta.env.DEV ? (message: unknown, method: string | null) => void import("../protocol/dev-check").then(module => module.checkFrame(message, method)) : undefined;
   let socket: AgentSocket | null = null;
   const adapter = new TimelineAdapter({
     store: trebellStore,
     transport: { request: (method, params) => socket?.request(method, params) ?? Promise.reject(new RpcUnansweredError(method, "closed")) },
-    // The development build checks every frame against the wire contract and logs what does not match. The production build reads
-    // import.meta.env.DEV as false and drops the check, so it carries neither the contract's schemas nor zod.
-    check: import.meta.env.DEV ? (message, method) => void import("../protocol/dev-check").then(module => module.checkFrame(message, method)) : undefined,
+    check,
   });
   socket = new AgentSocket({
     url: agentSocketUrl(window.location),
     clientVersion: VERSION,
     accepts: HELLO_FEATURES,
+    // The window takes none of the server's requests yet (the approval, question and form cards and the app's tools come with the
+    // requests chapter, R1-4): the socket refuses each at once with -32601 (WW-REQ-10), so none waits on this window, where nobody could
+    // answer it. The development build checks each first, as it checks every frame.
+    onServerRequest: check ? request => (check(request, null), false) : undefined,
     onChange: patch => {
       trebellStore.getState().patchConnection(patch);
       if (patch.status === "ready") adapter.connected(patch.features ?? []);
