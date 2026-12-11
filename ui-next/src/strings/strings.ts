@@ -67,6 +67,7 @@ const STRINGS = {
   "gallery.player.sequence.approval": "An approval request",
   "gallery.player.sequence.replacedAttempt": "A replaced attempt",
   "gallery.player.sequence.reconnectGap": "A reconnect with a gap",
+  "gallery.player.sequence.endedDuringDrop": "A turn that ends while the socket is down",
   "gallery.player.sequence.outOfOrder": "Deltas out of order and repeated",
   "gallery.player.step": "Step",
   "gallery.player.play": "Play at its pace",

@@ -164,6 +164,24 @@ test("a thread whose read a drop cut off is out of date, so showing it again rea
   assert.equal(player.sent.length, 2, "read once before the drop, and again after it");
 });
 
+test("every frame and every scripted answer of the gallery's sequences matches the wire contract (src/ui-protocol)", async () => {
+  type FrameIssues = (message: unknown, options: { from: "server" | "window"; method?: string | null }) => readonly string[];
+  const { frameIssues } = (await import("../../../src/ui-protocol/index.mjs")) as { frameIssues: FrameIssues };
+  const mismatches: string[] = [];
+  for (const [name, sequence] of Object.entries(SEQUENCES)) {
+    for (const step of sequence) {
+      let issues: readonly string[] = [];
+      if ("frame" in step) issues = frameIssues(step.frame, { from: "server" });
+      else if ("answer" in step) {
+        const { method, result, error } = step.answer;
+        issues = frameIssues(error ? { id: 0, error } : { id: 0, result: result ?? null }, { from: "server", method });
+      }
+      if (issues.length > 0) mismatches.push(`${name} at ${String(step.at)} ms: ${issues.join("; ")}`);
+    }
+  }
+  assert.deepEqual(mismatches, []);
+});
+
 test("every sequence of the gallery plays to its end with no step left unanswered, and the Native turn ends as its frames say", async () => {
   for (const [name, sequence] of Object.entries(SEQUENCES)) {
     let changes = 0;

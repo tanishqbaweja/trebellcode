@@ -17,6 +17,7 @@ const SEQUENCE_TITLES: Readonly<Record<SequenceName, StringId>> = {
   approval: "gallery.player.sequence.approval",
   replacedAttempt: "gallery.player.sequence.replacedAttempt",
   reconnectGap: "gallery.player.sequence.reconnectGap",
+  endedDuringDrop: "gallery.player.sequence.endedDuringDrop",
   outOfOrder: "gallery.player.sequence.outOfOrder",
 };
 const NAMES = Object.keys(SEQUENCES) as SequenceName[];

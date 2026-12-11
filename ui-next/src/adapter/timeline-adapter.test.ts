@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { FramePlayer, type FrameSequence, type FrameStep } from "../player/frame-player";
 import {
+  ALL_FEATURES,
   APPROVAL,
   APPROVAL_REQUEST,
+  ENDED_DURING_DROP,
+  ENDED_TURN,
   NATIVE_TEXTS,
   NATIVE_TURN,
+  NEWEST_TURNS,
   OUT_OF_ORDER,
   OUT_OF_ORDER_TEXTS,
   RECONNECT_GAP,
@@ -16,6 +20,7 @@ import {
   segment,
   THREAD,
   TIMELINE_FEATURES,
+  TU_7,
 } from "../player/sequences";
 import { createTrebellStore, itemKey, selectItem, selectItemKeys, selectThreadOrder, selectTurn, selectTurnKeys, turnKey, type TrebellState, type TrebellStore } from "../store/store";
 import { placeDelta } from "./offset-rule";
@@ -410,4 +415,342 @@ test("with the timeline on, every frame and every read's result goes to the cont
     [frame, null],
     [{ id: 0, result: { thread: { id: THREAD, runtime: "native", status: { type: "idle" } } } }, "thread/resume"],
   ]);
+});
+
+// After a resume, a window that holds turns of the thread reads its newest turns too (WIRE-RESUME-01, WIRE-HISTORY-01): they carry what
+// no resume does, the ends of turns that ended while the window was away and the turns it missed whole (WIRE-RESYNC-02).
+const OTHER = "th-77";
+const otherFrame = (at: number, method: string, params: Readonly<Record<string, unknown>>): FrameStep => ({ at, frame: { method, params: { threadId: OTHER, ...params } } });
+const resumed = (at: number, threadId: string, fields: Readonly<Record<string, unknown>> = {}): FrameStep => ({
+  at,
+  answer: { method: "thread/resume", params: { threadId }, result: { thread: { id: threadId, runtime: "native", status: { type: "idle" } }, ...fields } },
+});
+const newest = (at: number, threadId: string, turns: readonly unknown[]): FrameStep => ({ at, answer: { method: "thread/turns/list", params: { threadId }, result: { data: turns, nextCursor: null } } });
+const sentMethods = (player: FramePlayer): string[] => player.sent.map(sent => sent.method);
+const userMessage = (turnId: string) => ({ type: "userMessage", id: `user-${turnId}`, clientId: `c-${turnId}`, content: [{ type: "text", text: "Go on" }] });
+
+test("a turn that ends while the socket is down is read with the thread's newest turns after the reconnect, and ends as its own turn/completed would have ended it", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const { store, player, frames } = await play(ENDED_DURING_DROP, (step, { store }) => {
+    if (![100, 500, 905, 910, 911, 912].includes(step.at)) return;
+    const state = store.getState();
+    const turn = selectTurn(turnKey(THREAD, "tu-8"))(state);
+    seen.push({ at: step.at, status: turn?.status, phase: turn?.phase?.kind ?? null, text: text(state, "tu-8", "segment-tu-8-2"), sync: state.sync.byThread[THREAD] });
+  });
+  const streamed = RECONNECT_PIECES[0];
+  assert.deepEqual(seen, [
+    { at: 100, status: "inProgress", phase: "model-call", text: streamed, sync: "current" },
+    { at: 500, status: "inProgress", phase: "model-call", text: streamed, sync: "outOfDate" },
+    { at: 905, status: "inProgress", phase: "model-call", text: streamed, sync: "reading" },
+    // The resume names no running turn: the turn the window holds running waits for the thread's newest turns, and so does the thread.
+    { at: 910, status: "inProgress", phase: "model-call", text: streamed, sync: "reading" },
+    { at: 911, status: "inProgress", phase: "model-call", text: streamed, sync: "reading" },
+    // Every answer in: the turn has ended, and the thread is current.
+    { at: 912, status: "completed", phase: null, text: NATIVE_TEXTS.second, sync: "current" },
+  ]);
+  assert.deepEqual(
+    sentMethods(player),
+    ["trebell/threads/list", "thread/resume", "thread/resume", "trebell/threads/list", "thread/turns/list"],
+    "the first open held no turn of the thread, so it read no turns; the reconnect's resume did, once it was answered",
+  );
+  assert.deepEqual(player.sent.at(-1)?.params, NEWEST_TURNS);
+  const state = store.getState();
+  assert.deepEqual(itemIds(state, "tu-8"), ["user-tu-8", "segment-tu-8-1", "call_a2", "segment-tu-8-2", "call_b7", "segment-tu-8-3"], "the items the window missed, in their places");
+  assert.deepEqual(state.turns.byThread[THREAD], [turnKey(THREAD, "tu-7"), turnKey(THREAD, "tu-8")], "the turn before it in its place too");
+  const turn = selectTurn(turnKey(THREAD, "tu-8"))(state);
+  assert.deepEqual([turn?.completedAt, turn?.durationMs], [ENDED_TURN.completedAt, 4190]);
+  assert.deepEqual(
+    [field(state, "tu-8", "segment-tu-8-3", "phase"), text(state, "tu-8", "segment-tu-8-3"), field(state, "tu-8", "segment-tu-8-3", "reply")],
+    ["final", NATIVE_TEXTS.reply, { itemId: "assistant-tu-8", offset: 0 }],
+  );
+  assert.equal(field(state, "tu-8", "call_b7", "aggregatedOutput"), NATIVE_TEXTS.output);
+  assert.equal(state.threads.byId[THREAD]?.status.type, "idle");
+  assert.equal(state.feed.records[THREAD]?.attention?.kind, "finished");
+  // The ended turn's items are whole: a late delta changes none of them, neither the segment that streamed here before the drop nor
+  // the reply that never streamed here, and reads nothing.
+  player.adapter.receive({ method: "item/agentMessage/delta", params: { threadId: THREAD, turnId: "tu-8", itemId: "segment-tu-8-2", offset: NATIVE_TEXTS.second.length, delta: " Late." } });
+  player.adapter.receive({ method: "item/agentMessage/delta", params: { threadId: THREAD, turnId: "tu-8", itemId: "segment-tu-8-3", offset: NATIVE_TEXTS.reply.length, delta: " Late." } });
+  frames.run();
+  assert.deepEqual([text(store.getState(), "tu-8", "segment-tu-8-2"), text(store.getState(), "tu-8", "segment-tu-8-3")], [NATIVE_TEXTS.second, NATIVE_TEXTS.reply]);
+  assert.deepEqual(reads(player), []);
+});
+
+test("a thread not shown whose turn ends while the socket is down has that turn ended when it shows next, and is current, so a second show reads nothing", async () => {
+  const whole = "Half of the work, and then the rest.";
+  const { store, player } = await play([
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+    otherFrame(10, "turn/started", { turn: { id: "tu-2", status: "inProgress", items: [] } }),
+    otherFrame(11, "item/started", { turnId: "tu-2", item: segment("segment-tu-2-1"), startedAtMs: 1 }),
+    otherFrame(12, "item/agentMessage/delta", { turnId: "tu-2", itemId: "segment-tu-2-1", offset: 0, delta: "Half of the" }),
+    { at: 20, connection: "dropped" },
+    { at: 30, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 40, show: OTHER },
+    resumed(41, OTHER),
+    newest(42, OTHER, [{ id: "tu-2", status: "completed", items: [segment("segment-tu-2-1", { phase: "final", text: whole })] }]),
+    { at: 50, show: null },
+    { at: 60, show: OTHER },
+  ]);
+  const state = store.getState();
+  assert.equal(selectTurn(turnKey(OTHER, "tu-2"))(state)?.status, "completed");
+  assert.equal((state.items.byKey[itemKey(OTHER, "tu-2", "segment-tu-2-1")] as unknown as { text: string }).text, whole);
+  assert.equal(state.sync.byThread[OTHER], "current");
+  assert.deepEqual(sentMethods(player), ["thread/resume", "thread/turns/list"]);
+});
+
+test("a thread that missed a whole turn while the socket was down gets it from its newest turns when it shows, in its place after the turns it held", async () => {
+  const { store } = await play([
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+    otherFrame(10, "turn/started", { turn: { id: "tu-1", status: "inProgress", items: [userMessage("tu-1")] } }),
+    otherFrame(20, "turn/completed", { turn: { id: "tu-1", status: "completed", items: [userMessage("tu-1")] } }),
+    { at: 30, connection: "dropped" },
+    // Turn tu-2 starts and ends while the socket is down.
+    { at: 40, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 50, show: OTHER },
+    resumed(51, OTHER),
+    newest(52, OTHER, [
+      { id: "tu-2", status: "completed", items: [userMessage("tu-2"), segment("segment-tu-2-1", { phase: "final", text: "Done." })] },
+      { id: "tu-1", status: "completed", items: [userMessage("tu-1")] },
+    ]),
+  ]);
+  const state = store.getState();
+  assert.deepEqual(state.turns.byThread[OTHER], [turnKey(OTHER, "tu-1"), turnKey(OTHER, "tu-2")]);
+  assert.deepEqual(state.items.byTurn[turnKey(OTHER, "tu-2")], [itemKey(OTHER, "tu-2", "user-tu-2"), itemKey(OTHER, "tu-2", "segment-tu-2-1")]);
+  assert.equal(state.sync.byThread[OTHER], "current");
+});
+
+test("a thread stays out of date when its newest turns cannot be read, or leave out a turn it holds running, while the resume's answer applies", async () => {
+  const at = ENDED_DURING_DROP.findIndex(step => "answer" in step && step.answer.method === "thread/turns/list");
+  assert.ok(at > 0);
+  const withPage = (page: FrameStep): FrameSequence => ENDED_DURING_DROP.map((step, index) => (index === at ? page : step));
+  const failed = await play(withPage({ at: 911, answer: { method: "thread/turns/list", error: { code: -32603, message: "The thread's turns could not be read." } } }));
+  const without = await play(withPage(newest(911, THREAD, [TU_7])));
+  for (const [name, played] of [["failed", failed], ["without the turn", without]] as const) {
+    const state = played.store.getState();
+    assert.equal(state.sync.byThread[THREAD], "outOfDate", name);
+    assert.equal(selectTurn(turnKey(THREAD, "tu-8"))(state)?.status, "inProgress", `${name}: the turn's end is not known`);
+    assert.equal(state.threads.byId[THREAD]?.status.type, "idle", `${name}: the resume's answer applies all the same`);
+  }
+});
+
+const feedOf = (id: string, seq: number, run: string) => ({
+  id,
+  harness: "native",
+  runtimeInstanceId: "native-default",
+  title: id,
+  project: null,
+  section: { kind: "general", name: null },
+  snoozedUntil: null,
+  archived: false,
+  parentThreadId: null,
+  run,
+  pending: null,
+  lastError: null,
+  unseen: null,
+  attention: null,
+  activityAtMs: seq,
+  pullRequests: [],
+  seq,
+});
+const otherText = (state: TrebellState): unknown => (state.items.byKey[itemKey(OTHER, "tu-2", "segment-tu-2-1")] as unknown as { text?: unknown } | undefined)?.text;
+
+test("a thread read as it shows holds its own frames alone: another thread's stream, the feed and a submission's steps go on while its resume waits", async () => {
+  const seen: Record<string, unknown>[] = [];
+  await play(
+    [
+      { at: 0, connection: "ready", features: ALL_FEATURES },
+      { at: 1, answer: { method: "trebell/threads/list", result: { threads: [feedOf(OTHER, 10, "working")], nextCursor: null, seq: 10 } } },
+      otherFrame(2, "item/started", { turnId: "tu-2", item: segment("segment-tu-2-1"), startedAtMs: 1 }),
+      otherFrame(3, "item/agentMessage/delta", { turnId: "tu-2", itemId: "segment-tu-2-1", offset: 0, delta: "Working on it" }),
+      // th-41 opens; its resume waits, as one does while it starts the thread's harness.
+      { at: 10, show: THREAD },
+      otherFrame(20, "item/agentMessage/delta", { turnId: "tu-2", itemId: "segment-tu-2-1", offset: 13, delta: ", still" }),
+      { at: 21, frame: { method: "trebell/threads/changed", params: { seq: 11, threads: [feedOf(OTHER, 11, "idle")], removed: [] } } },
+      { at: 22, frame: { method: "trebell/submission/phase", params: { submissionId: "sub-1", step: "turn", state: "done", threadId: "th-90", turnId: "tu-1", atMs: 2 } } },
+      { at: 23, frame: { method: "turn/started", params: { threadId: THREAD, turn: { id: "tu-8", status: "inProgress", items: [] } } } },
+      resumed(30, THREAD, { thread: { id: THREAD, runtime: "native", status: { type: "active", activeFlags: [] } } }),
+    ],
+    (step, { store }) => {
+      if (step.at < 20) return;
+      const state = store.getState();
+      seen.push({
+        at: step.at,
+        other: otherText(state),
+        feed: state.feed.records[OTHER]?.run,
+        submission: state.submissions.byId["sub-1"]?.state ?? null,
+        turn: selectTurn(turnKey(THREAD, "tu-8"))(state)?.status ?? null,
+        sync: state.sync.byThread[THREAD],
+      });
+    },
+  );
+  assert.deepEqual(seen, [
+    { at: 20, other: "Working on it, still", feed: "working", submission: null, turn: null, sync: "reading" },
+    { at: 21, other: "Working on it, still", feed: "idle", submission: null, turn: null, sync: "reading" },
+    { at: 22, other: "Working on it, still", feed: "idle", submission: "done", turn: null, sync: "reading" },
+    // The shown thread's own frame waits for its resume's answer.
+    { at: 23, other: "Working on it, still", feed: "idle", submission: "done", turn: null, sync: "reading" },
+    { at: 30, other: "Working on it, still", feed: "idle", submission: "done", turn: "inProgress", sync: "current" },
+  ]);
+});
+
+test("the reads after a reconnect hold every frame until they are answered, another thread's too (WIRE-RESYNC-02)", async () => {
+  const seen: unknown[] = [];
+  await play(
+    [
+      { at: 0, connection: "ready", features: ALL_FEATURES },
+      { at: 1, answer: { method: "trebell/threads/list", result: { threads: [], nextCursor: null, seq: 10 } } },
+      otherFrame(2, "item/started", { turnId: "tu-2", item: segment("segment-tu-2-1"), startedAtMs: 1 }),
+      otherFrame(3, "item/agentMessage/delta", { turnId: "tu-2", itemId: "segment-tu-2-1", offset: 0, delta: "Working on it" }),
+      { at: 10, connection: "dropped" },
+      { at: 20, connection: "ready", features: ALL_FEATURES },
+      otherFrame(21, "item/agentMessage/delta", { turnId: "tu-2", itemId: "segment-tu-2-1", offset: 13, delta: ", still" }),
+      { at: 30, answer: { method: "trebell/threads/list", result: { threads: [], nextCursor: null, seq: 12 } } },
+    ],
+    (step, { store }) => {
+      if (step.at >= 20) seen.push(otherText(store.getState()));
+    },
+  );
+  assert.deepEqual(seen, ["Working on it", "Working on it", "Working on it, still"]);
+});
+
+test("an answer the window cannot apply fails its read: the hold ends, the thread is out of date, and every frame after it applies", async () => {
+  const store = createTrebellStore();
+  // A resume's answer outside the contract, which production does not check: its running turn lists an item that is no item.
+  const broken = { thread: { id: THREAD, runtime: "native", status: { type: "active" } }, liveTurn: { id: "tu-8", status: "inProgress", items: [null] } };
+  const adapter = new TimelineAdapter({ store, transport: { request: async method => (method === "thread/resume" ? broken : null) }, schedule: run => run(), cancel: () => {} });
+  const rejections: unknown[] = [];
+  const onRejection = (reason: unknown): void => {
+    rejections.push(reason);
+  };
+  process.on("unhandledRejection", onRejection);
+  try {
+    adapter.showThread(THREAD);
+    adapter.connected(TIMELINE_FEATURES);
+    await settle();
+    adapter.receive({ method: "turn/started", params: { threadId: OTHER, turn: { id: "tu-1", status: "inProgress", items: [] } } });
+    adapter.receive({ method: "turn/started", params: { threadId: THREAD, turn: { id: "tu-9", status: "inProgress", items: [] } } });
+    await settle();
+  } finally {
+    process.off("unhandledRejection", onRejection);
+  }
+  const state = store.getState();
+  assert.equal(state.sync.byThread[THREAD], "outOfDate");
+  assert.equal(selectTurn(turnKey(OTHER, "tu-1"))(state)?.status, "inProgress", "another thread's frame after the answer applies");
+  assert.equal(selectTurn(turnKey(THREAD, "tu-9"))(state)?.status, "inProgress", "and so does the thread's own");
+  assert.deepEqual(rejections, [], "and nothing is left unhandled");
+});
+
+// A command's output streams with offsets, and a progress frame may carry it whole (WIRE-STREAM-02).
+const command = (fields: Readonly<Record<string, unknown>> = {}) => ({ type: "commandExecution", id: "call_b7", command: "npm test", cwd: "H:/work/parser", status: "inProgress", aggregatedOutput: "", exitCode: null, ...fields });
+const outputDelta = (at: number, offset: number, piece: string): FrameStep => ({
+  at,
+  frame: { method: "item/commandExecution/outputDelta", params: { threadId: THREAD, turnId: "tu-8", itemId: "call_b7", offset, delta: piece } },
+});
+const progressOf = (at: number, fields: Readonly<Record<string, unknown>>): FrameStep => ({ at, frame: { method: "item/tool/progress", params: { threadId: THREAD, turnId: "tu-8", item: command(fields) } } });
+const RUNNING_COMMAND: FrameSequence = [
+  { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+  { at: 1, show: THREAD },
+  { at: 2, answer: { method: "thread/resume", result: { thread: { id: THREAD, runtime: "native", status: { type: "active" } } } } },
+  { at: 3, frame: { method: "item/started", params: { threadId: THREAD, turnId: "tu-8", item: command(), startedAtMs: 1 } } },
+  outputDelta(4, 0, "> parser@1.0.0 test\n"),
+];
+const output = (store: TrebellStore): unknown => field(store.getState(), "tu-8", "call_b7", "aggregatedOutput");
+
+test("a progress frame without output (null) keeps the output the window streamed, and the deltas after it go on from it with no read (WIRE-STREAM-02)", async () => {
+  const seen: unknown[] = [];
+  const played = await play([...RUNNING_COMMAND, progressOf(5, { aggregatedOutput: null, durationMs: 600 }), outputDelta(6, 20, "> node --test\n"), outputDelta(7, 34, "ok 14 tests\n")], (step, { store }) => {
+    if (step.at >= 4) seen.push(output(store));
+  });
+  assert.deepEqual(seen, ["> parser@1.0.0 test\n", "> parser@1.0.0 test\n", "> parser@1.0.0 test\n> node --test\n", NATIVE_TEXTS.output]);
+  assert.equal(field(played.store.getState(), "tu-8", "call_b7", "durationMs"), 600, "the progress's other fields are written");
+  assert.deepEqual(reads(played.player), []);
+});
+
+test("WIRE-STREAM-02 b: given a progress frame with the whole output so far, more than streamed here, a delta at that output's length follows it with no read", async () => {
+  const whole = "> parser@1.0.0 test\n> node --test\n";
+  const played = await play([...RUNNING_COMMAND, progressOf(5, { aggregatedOutput: whole }), outputDelta(6, whole.length, "ok 14 tests\n")]);
+  assert.equal(output(played.store), NATIVE_TEXTS.output);
+  assert.deepEqual(reads(played.player), []);
+  // The progress replaces output that still waits for its frame too: what waited is not written after it.
+  const store = createTrebellStore();
+  const frames = testFrames();
+  const player = new FramePlayer({ store, sequence: [...RUNNING_COMMAND.slice(0, -1), outputDelta(4, 0, "> parser@1.0.0 te"), progressOf(5, { aggregatedOutput: whole })], schedule: frames.schedule, cancel: frames.cancel });
+  for (let step = 0; step < 4; step += 1) {
+    player.step();
+    await settle();
+    frames.run();
+  }
+  player.step();
+  player.step();
+  frames.run();
+  assert.equal(output(store), whole);
+});
+
+test("every item that grew within one frame is written in that frame's one change: a segment's text and a command's output together", async () => {
+  const store = createTrebellStore();
+  const frames = testFrames();
+  const sequence: FrameSequence = [
+    ...HOLDING_TEN,
+    { at: 5, frame: { method: "item/started", params: { threadId: THREAD, turnId: "tu-8", item: command(), startedAtMs: 1 } } },
+    delta(10, 10, "abcd"),
+    outputDelta(11, 0, "> parser@1.0.0 test\n"),
+    delta(12, 14, "EFGH"),
+  ];
+  const player = new FramePlayer({ store, sequence, schedule: frames.schedule, cancel: frames.cancel });
+  while (player.position < HOLDING_TEN.length + 1) {
+    player.step();
+    await settle();
+    frames.run();
+  }
+  let changes = 0;
+  const stop = store.subscribe(() => (changes += 1));
+  while (player.step());
+  assert.equal(changes, 0, "the deltas wait for the frame");
+  frames.run();
+  stop();
+  assert.equal(changes, 1, "one change writes both items");
+  assert.deepEqual([text(store.getState(), "tu-8", "segment-tu-8-2"), output(store)], ["0123456789abcdEFGH", "> parser@1.0.0 test\n"]);
+});
+
+test("a delta or an item read's answer that comes after its item completed changes nothing: the completed item holds the whole text", async () => {
+  const whole = "0123456789abcdEFGHIJ";
+  const seen: unknown[] = [];
+  await play(
+    [
+      ...HOLDING_TEN,
+      delta(10, 14, "EFGH"),
+      { at: 11, frame: { method: "item/completed", params: { threadId: THREAD, turnId: "tu-8", item: segment("segment-tu-8-2", { phase: "commentary", text: whole }), completedAtMs: 2 } } },
+      readAnswer(12, "0123456789abcdEFGH"),
+      delta(13, whole.length, " and more"),
+    ],
+    (step, played) => {
+      if (step.at >= 10) seen.push([held(played), reads(played.player).length]);
+    },
+  );
+  assert.deepEqual(seen, [
+    ["0123456789", 1],
+    [whole, 1],
+    // The read's answer, which the completion overtook, is not applied,
+    [whole, 1],
+    // and nor is a delta after the completion.
+    [whole, 1],
+  ]);
+});
+
+test("an item's start that comes after a read of the item keeps the text the read gave, and the deltas after it go on from that text", async () => {
+  const read = "Another segment, as the server has it";
+  const seen: unknown[] = [];
+  const played = await play(
+    [
+      ...HOLDING_TEN,
+      delta(10, 0, "Another segment", "segment-tu-8-3"),
+      readAnswer(11, read, "segment-tu-8-3"),
+      { at: 12, frame: { method: "item/started", params: { threadId: THREAD, turnId: "tu-8", item: segment("segment-tu-8-3"), startedAtMs: 1 } } },
+      delta(13, read.length, ", and more", "segment-tu-8-3"),
+    ],
+    (step, played) => {
+      if (step.at >= 11) seen.push(held(played, "segment-tu-8-3"));
+    },
+  );
+  assert.deepEqual(seen, [read, read, `${read}, and more`]);
+  assert.deepEqual(reads(played.player), ["segment-tu-8-3"]);
 });

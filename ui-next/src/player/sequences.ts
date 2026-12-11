@@ -195,11 +195,36 @@ export const REPLACED_ATTEMPT: FrameSequence = [
   turnCompleted(2100, "tu-9", 10, [userMessage("tu-9", "c-22", "Fix the offsets in the parser's errors")]),
 ];
 
+// The thread's turn before tu-8, as WIRE-SHAPE-01's example stores it.
+export const TU_7 = {
+  id: "tu-7",
+  status: "completed",
+  startedAt: 1765350000,
+  startedAtMs: 1765350000120,
+  completedAt: 1765350184,
+  durationMs: 184310,
+  error: null,
+  model: "gpt-5.6",
+  permissionProfile: "supervised",
+  itemsView: "full",
+  items: [
+    userMessage("tu-7", "c-19", "Fix the offsets in the parser's errors"),
+    segment("segment-tu-7-1", { phase: "commentary", text: "I'll read the parser first." }),
+    readSource("call_a1", "completed"),
+    segment("segment-tu-7-2", { phase: "final", text: "The offsets now count from the start of the line.", reply: { itemId: "assistant-tu-7", offset: 0 } }),
+  ],
+} as const;
+/** The params of the read of a thread's newest turns that goes with a resume (WIRE-HISTORY-01). */
+export const NEWEST_TURNS = { threadId: THREAD, limit: 20, sortDirection: "desc", itemsView: "full" } as const;
+const newestTurns = (at: number, turns: readonly unknown[], nextCursor: string | null = null) =>
+  answer(at, { method: "thread/turns/list", params: NEWEST_TURNS, result: { data: turns, nextCursor, backwardsCursor: "agent-turn-v1:dHUtOA" } });
+
 // A reconnect with a gap (WIRE-RESYNC-02, WIRE-RESUME-01, WIRE-RESYNC-01): the window shows th-41 while its turn streams and an
 // approval waits. The socket drops, and the piece the server sends meanwhile never comes. Connected again, the window reads the thread
 // and the feed, holding the frames that come until both answers are in, then applies them by the offset rule: the piece sent before the
-// resume's answer is in that answer and is dropped, the piece sent after it is appended. The approval is asked again under its id. Later
-// a piece never comes, so the next is past the end of the text: the window reads the item once, holding the piece after it meanwhile.
+// resume's answer is in that answer and is dropped, the piece sent after it is appended. As it holds a turn of the thread, it reads the
+// thread's newest turns after the resume too, which bring tu-7 in before tu-8. The approval is asked again under its id. Later a piece
+// never comes, so the next is past the end of the text: the window reads the item once, holding the piece after it meanwhile.
 export const RECONNECT_PIECES: readonly string[] = Object.freeze(["The offsets are counted from", " the start of", " the file", ", not the line", ", so a tab", " counts as one", " column", "."]);
 const upTo = (count: number): string => RECONNECT_PIECES.slice(0, count).join("");
 const piece = (at: number, index: number) =>
@@ -235,6 +260,8 @@ export const RECONNECT_GAP: FrameSequence = [
   { at: 900, connection: "ready", features: ALL_FEATURES },
   { at: 901, frame: APPROVAL_REQUEST },
   piece(905, 3),
+  // The page waits until the window asks for it, which it does once the resume has answered.
+  newestTurns(909, [{ ...turn("tu-8", 10, liveTurnItems(RECONNECT_TEXTS.atResume)), itemsView: "full" }, TU_7]),
   resumeAnswer(910, RECONNECT_TEXTS.atResume),
   piece(911, 4),
   answer(912, {
@@ -250,6 +277,38 @@ export const RECONNECT_GAP: FrameSequence = [
     result: { item: segment("segment-tu-8-2", { text: RECONNECT_TEXTS.whole }), open: true, turnStatus: "inProgress" },
   }),
   completed(1100, "tu-8", segment("segment-tu-8-2", { phase: "commentary", text: RECONNECT_TEXTS.whole })),
+];
+
+// A turn that ends while the socket is down (WIRE-RESYNC-02, WIRE-RESUME-01, WIRE-HISTORY-01): the window shows th-41 while
+// segment-tu-8-2 streams, and the socket drops. While it is down the segment completes, the tests run, the final reply streams and the
+// turn ends; none of it reaches the window. Connected again, the resume names no running turn, and as the window holds tu-8 running, it
+// reads the thread's newest turns as well, holding the frames that come until every answer is in. From that page it ends tu-8 as tu-8's
+// turn/completed would have: the turn completed, its phase over, the open segment whole and the items it missed in their places.
+export const ENDED_TURN_ITEMS: readonly unknown[] = Object.freeze([
+  userMessage("tu-8", "c-20", "Add a test for the offsets"),
+  segment("segment-tu-8-1", { phase: "commentary", text: NATIVE_TEXTS.first }),
+  readSource("call_a2", "completed"),
+  segment("segment-tu-8-2", { phase: "commentary", text: NATIVE_TEXTS.second }),
+  npmTest({ status: "completed", aggregatedOutput: NATIVE_TEXTS.output, exitCode: 0, durationMs: 1290 }),
+  segment("segment-tu-8-3", { phase: "final", text: NATIVE_TEXTS.reply, reply: { itemId: "assistant-tu-8", offset: 0 } }),
+]);
+export const ENDED_TURN = { ...turn("tu-8", 10, ENDED_TURN_ITEMS, { status: "completed", completedAt: Math.floor(ms(4200) / 1000), durationMs: 4190 }), itemsView: "full" };
+export const ENDED_DURING_DROP: FrameSequence = [
+  { at: 0, connection: "ready", features: ALL_FEATURES },
+  answer(2, { method: "trebell/threads/list", result: { threads: [feedRecord(4410, { run: "working" })], nextCursor: null, seq: 4410 } }),
+  { at: 3, show: THREAD },
+  resumeAnswer(6, ""),
+  piece(100, 0),
+  { at: 500, connection: "dropped" },
+  // The rest of segment-tu-8-2, the tests, the final reply and the turn's end go out while the socket is down.
+  { at: 900, connection: "ready", features: ALL_FEATURES },
+  status(905, "idle"),
+  answer(910, { method: "thread/resume", params: { threadId: THREAD }, result: { thread: thread("idle"), turnsBackwardsCursor: "agent-turn-v1:dHUtOA", itemsBackwardsCursor: null } }),
+  newestTurns(911, [ENDED_TURN, TU_7], "agent-turn-v1:dHUtNg"),
+  answer(912, {
+    method: "trebell/threads/list",
+    result: { threads: [feedRecord(4415, { attention: { id: "th-41:tu-8:finished:1", kind: "finished", atMs: ms(4200) }, activityAtMs: ms(4200) })], nextCursor: null, seq: 4415 },
+  }),
 ];
 
 // Deltas out of order and repeated (WIRE-RESYNC-01): a repeated delta is dropped; one past the end makes one read, and the delta that
@@ -304,6 +363,7 @@ export const SEQUENCES = {
   approval: APPROVAL,
   replacedAttempt: REPLACED_ATTEMPT,
   reconnectGap: RECONNECT_GAP,
+  endedDuringDrop: ENDED_DURING_DROP,
   outOfOrder: OUT_OF_ORDER,
 } as const satisfies Record<string, FrameSequence>;
 export type SequenceName = keyof typeof SEQUENCES;

@@ -15,12 +15,14 @@ import type {
   ThreadsListResult,
   ThreadStatusChangedParams,
   TimelineItem,
+  TimelineTurn,
   TokenUsageParams,
   ToolProgressParams,
   TurnCompletedParams,
   TurnPhaseParams,
   TurnStartedParams,
 } from "../protocol/wire";
+import type { TurnRecord } from "../store/records";
 import { itemKey, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
 import {
   withFeed,
@@ -35,6 +37,7 @@ import {
   withSync,
   withThread,
   withThreadPatch,
+  withTurnOrder,
   withTurnRecord,
   withUsage,
 } from "../store/timeline";
@@ -43,7 +46,9 @@ import { placeDelta } from "./offset-rule";
 // The timeline adapter: the layer between the agent socket and the store. It turns the frames a timeline window gets (15-wire) into
 // changes of the store, keeps every streamed item's text by the offset rule (WIRE-RESYNC-01), reads an item again when a piece of it
 // went missing (WIRE-READ-01), and after a reconnect reads the open thread, the feed and the submissions on their way again before it
-// applies any new frame (WIRE-RESYNC-02).
+// applies any new frame (WIRE-RESYNC-02). A thread that shows while the socket is connected is read the same way, holding only that
+// thread's own frames meanwhile. With a thread's resume, a window that holds turns of the thread reads its newest turns too, which
+// carry the ends of the turns that ended while it was away and the turns it missed whole (WIRE-HISTORY-01).
 //
 // Streamed text is kept outside React's state: each delta goes into its item's buffer, and the buffers are written into the store at most
 // once per animation frame, all in one change, so a delta redraws its own item's row and nothing else, once a frame at most
@@ -101,6 +106,18 @@ interface Read {
   failed(): void;
 }
 
+/** One step of a change of the store: the slices it changes, worked out from the store as the steps before it left it. */
+type Step = (state: TimelineSlices) => Partial<TimelineSlices>;
+
+/**
+ * What a thread's resume read gets: the resume's answer, and the thread's newest turns, oldest first (WIRE-HISTORY-01). turns is
+ * null when the window held no turn of the thread, so read none, and false when that read failed or did not answer with a page.
+ */
+interface Resumed {
+  readonly resumed: unknown;
+  readonly turns: readonly TimelineTurn[] | null | false;
+}
+
 /** The requests of the server's that wait on the person (WIRE-REQUEST-01), which the store keeps until they are answered. */
 const PERSON_REQUESTS: ReadonlySet<string> = new Set([
   "item/tool/requestApproval",
@@ -112,10 +129,24 @@ const PERSON_REQUESTS: ReadonlySet<string> = new Set([
 const FEED_PAGE = 200;
 // A feed of 10,000 threads is 50 pages; the reads stop there rather than follow a server that names cursors without end.
 const FEED_PAGES_AT_MOST = 50;
+// The newest turns read with a resume: one page of the thread's history (WIRE-HISTORY-01).
+const TURN_PAGE = 20;
 
 const asRecord = (value: unknown): Record<string, unknown> | null => (value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null);
 const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const hasItem = (params: { item?: unknown } | null): params is { item: TimelineItem } => isId(asRecord(params?.item)?.["id"]) && isId(asRecord(params?.item)?.["type"]);
+const threadOf = (message: ServerMessage): string | null => {
+  const threadId = asRecord(message.params)?.["threadId"];
+  return isId(threadId) ? threadId : null;
+};
+/** Whether the store holds a turn as ended: completed, failed or stopped. */
+const ended = (turn: TurnRecord | undefined): boolean => turn !== undefined && turn.status !== "inProgress";
+// The turns of a page of turns that the window can write, oldest first; false for an answer that is no page of turns.
+function pageTurns(answer: unknown): readonly TimelineTurn[] | false {
+  const data = asRecord(answer)?.["data"];
+  if (!Array.isArray(data)) return false;
+  return (data as unknown[]).filter((turn): turn is TimelineTurn => isId(asRecord(turn)?.["id"]) && isId(asRecord(turn)?.["status"])).reverse();
+}
 
 function frameScheduler(): { schedule: (run: () => void) => unknown; cancel: (handle: unknown) => void } {
   if (typeof requestAnimationFrame === "function") return { schedule: run => requestAnimationFrame(run), cancel: handle => cancelAnimationFrame(handle as number) };
@@ -133,8 +164,10 @@ export class TimelineAdapter {
   #flushHandle: unknown = null;
   #features: ReadonlySet<string> = new Set();
   #connected = false;
-  // Frames wait in held while reads hold them (holds > 0): the reads after a reconnect, or a thread read as it shows.
-  #holds = 0;
+  // Frames wait in held while reads hold them: the reads after a reconnect hold every frame (holdingAll), and a thread read as it shows
+  // holds that thread's own frames alone (holding, a count by thread id), so the feed and the other threads go on meanwhile.
+  #holdingAll = 0;
+  readonly #holding = new Map<string, number>();
   #held: ServerMessage[] = [];
   #shown: string | null = null;
   // Each drop starts a new generation: an answer to a read of an earlier one is not applied.
@@ -161,7 +194,7 @@ export class TimelineAdapter {
   receive(message: ServerMessage): void {
     if (!this.#connected || !this.#features.has("timeline")) return;
     this.#check?.(message, null);
-    if (this.#holds > 0) this.#held.push(message);
+    if (this.#holds(message)) this.#held.push(message);
     else this.#apply(message);
   }
 
@@ -190,7 +223,7 @@ export class TimelineAdapter {
     if (this.#can("submit")) {
       for (const submission of Object.values(this.#store.getState().submissions.byId)) if (submission.state === "running") reads.push(this.#submissionRead(submission.id));
     }
-    void this.#readAgain(reads);
+    void this.#readAgain(reads, null);
   }
 
   /**
@@ -205,10 +238,9 @@ export class TimelineAdapter {
       stream.reading = false;
       stream.held = [];
     }
-    this.#holds = 0;
-    const held = this.#held;
-    this.#held = [];
-    for (const message of held) this.#apply(message);
+    this.#holdingAll = 0;
+    this.#holding.clear();
+    this.#release();
     this.flush();
     // A thread read when the socket dropped is out of date too: its read went with the socket, and the next show reads it again.
     this.#write(state => {
@@ -219,13 +251,16 @@ export class TimelineAdapter {
     });
   }
 
-  /** The thread the window shows. A thread it has not read, or whose copy is out of date, is read now. */
+  /**
+   * The thread the window shows. A thread it has not read, or whose copy is out of date, is read now; its own frames wait for the read,
+   * and every other frame applies as it comes.
+   */
   showThread(threadId: string | null): void {
     this.#shown = threadId;
     if (threadId === null || !this.#can("timeline")) return;
     const sync = this.#store.getState().sync.byThread[threadId];
     if (sync === "current" || sync === "reading") return;
-    void this.#readAgain([this.#resumeRead(threadId)]);
+    void this.#readAgain([this.#resumeRead(threadId)], threadId);
   }
 
   /** Writes every item's text that waits for the next frame into the store now, in one change. */
@@ -270,7 +305,8 @@ export class TimelineAdapter {
     this.#streams.clear();
     this.#dirty.clear();
     this.#held = [];
-    this.#holds = 0;
+    this.#holdingAll = 0;
+    this.#holding.clear();
   }
 
   #can(feature: string): boolean {
@@ -279,7 +315,7 @@ export class TimelineAdapter {
 
   // Each change is worked out from the store as it is and written in one setState; a change of nothing is not written, so no
   // subscriber is woken for it.
-  #write(...steps: ((state: TimelineSlices) => Partial<TimelineSlices>)[]): void {
+  #write(...steps: Step[]): void {
     let working: TimelineSlices = this.#store.getState();
     let change: Partial<TimelineSlices> = {};
     for (const step of steps) {
@@ -388,12 +424,20 @@ export class TimelineAdapter {
 
   #toolProgress(params: ToolProgressParams | null): void {
     if (!isId(params?.threadId) || !isId(params.turnId) || !hasItem(params)) return;
-    const { threadId, turnId, item } = params;
+    const { threadId, turnId } = params;
+    let { item } = params;
     const key = itemKey(threadId, turnId, item.id);
     const stream = this.#streams.get(key);
     if (stream?.completed) return;
-    // A command's whole output so far replaces the streamed one, and the next delta's offset counts from it (WIRE-STREAM-02).
-    if (stream && "aggregatedOutput" in item && typeof item.aggregatedOutput === "string") stream.channels.delete("output");
+    if ("aggregatedOutput" in item) {
+      // A command's whole output so far replaces the streamed one, and the next delta's offset counts from it (WIRE-STREAM-02). A
+      // progress without output (null: the update had none) leaves the output the window holds, and what waits for the next frame.
+      if (typeof item.aggregatedOutput === "string") stream?.channels.delete("output");
+      else if (this.#store.getState().items.byKey[key]) {
+        const { aggregatedOutput: _none, ...rest } = item;
+        item = rest as TimelineItem;
+      }
+    }
     this.#write(state => withItems(state, threadId, turnId, [item], "merge"));
   }
 
@@ -409,27 +453,46 @@ export class TimelineAdapter {
   #turnCompleted(params: TurnCompletedParams | null): void {
     if (!isId(params?.threadId) || !isId(asRecord(params.turn)?.["id"])) return;
     const { threadId, turn } = params;
-    // The turn's text so far is drawn before its end. Its stored items are final: those the window holds open are replaced by them,
-    // those it lacks are added, and those that completed by their own frames stay as they are.
+    // The turn's text so far is drawn before its end.
     this.flush();
+    this.#write(...this.#endSteps(threadId, turn));
+    this.#closeStreams(threadId, turn.id);
+  }
+
+  // A turn's end, as its turn/completed gives it or a read of the thread's turns does: its record, whose end ends its phase, and its
+  // stored items, which are final: those the window holds open are replaced by them, those it lacks are added, and those that
+  // completed by their own frames stay as they are.
+  #endSteps(threadId: string, turn: TimelineTurn): Step[] {
     const open = (key: string): boolean => this.#streams.get(key)?.completed !== true;
-    this.#write(
+    return [
       state => withTurnRecord(state, threadId, turn, { ended: true }),
       state => withItems(state, threadId, turn.id, Array.isArray(turn.items) ? turn.items : [], "insert", { replaceHeld: open }),
-    );
-    for (const key of this.#store.getState().items.byTurn[turnKey(threadId, turn.id)] ?? []) {
+    ];
+  }
+
+  // Once a turn's end is written its items are whole: their streams are complete, so a later delta of theirs is dropped, and what
+  // waited in them goes.
+  #closeStreams(threadId: string, turnId: string): void {
+    for (const key of this.#store.getState().items.byTurn[turnKey(threadId, turnId)] ?? []) {
       const stream = this.#streams.get(key);
-      if (stream) {
-        stream.completed = true;
-        stream.held = [];
-        stream.channels.clear();
-      }
+      if (!stream) continue;
+      stream.completed = true;
+      stream.held = [];
+      stream.channels.clear();
+      this.#dirty.delete(key);
     }
   }
 
-  // The item's stream: the one the adapter keeps, else one made from the store's copy of the item, or null when the store has none.
+  // The item's stream: the one the adapter keeps, else one made from the store's copy of the item, or null when the store has none. An
+  // item of a turn that has ended is whole, so a stream made for it is complete and its delta is dropped.
   #streamOf(key: string, threadId: string, turnId: string, itemId: string): ItemStream | null {
-    return this.#streams.get(key) ?? (this.#store.getState().items.byKey[key] ? this.#newStream(key, threadId, turnId, itemId) : null);
+    const kept = this.#streams.get(key);
+    if (kept) return kept;
+    const state = this.#store.getState();
+    if (!state.items.byKey[key]) return null;
+    const stream = this.#newStream(key, threadId, turnId, itemId);
+    stream.completed = ended(state.turns.byKey[turnKey(threadId, turnId)]);
+    return stream;
   }
 
   // A stream also for an item the store does not hold: its first delta came before its start, or its completion is the first frame.
@@ -565,49 +628,101 @@ export class TimelineAdapter {
     this.#write(state => withSync(state, threadId, "outOfDate"));
   }
 
-  // Reads whose answers the window applies before any frame that came meanwhile: they are sent in order, their answers applied in that
-  // order once all have come, and then the frames held meanwhile, by the offset rule. A drop ends the hold (dropped).
-  async #readAgain(reads: readonly Read[]): Promise<void> {
+  // Reads whose answers the window applies before the frames they hold: every frame for a reconnect's reads (holdFor null), the
+  // thread's own frames for a thread read as it shows. They are sent at once, their answers applied in their order once all have come,
+  // and then the frames held meanwhile, by the offset rule. An answer the window cannot apply (one the contract does not describe,
+  // which production does not check) fails its read like any other failure, and the hold ends whatever happens. A drop ends it at once
+  // (dropped), and the answers of its generation are not applied.
+  async #readAgain(reads: readonly Read[], holdFor: string | null): Promise<void> {
     if (reads.length === 0) return;
     const generation = this.#generation;
-    this.#holds += 1;
-    const outcomes = await Promise.all(
-      reads.map(read => read.send().then(
-        result => ({ ok: true as const, result }),
-        () => ({ ok: false as const, result: null }),
-      )),
-    );
-    if (generation !== this.#generation) return;
-    outcomes.forEach((outcome, index) => {
-      const read = reads[index];
-      if (!read) return;
-      if (outcome.ok) read.apply(outcome.result);
-      else read.failed();
-    });
-    this.#holds -= 1;
-    if (this.#holds > 0) return;
+    this.#hold(holdFor, 1);
+    try {
+      const outcomes = await Promise.all(
+        reads.map(read => read.send().then(
+          result => ({ ok: true as const, result }),
+          () => ({ ok: false as const, result: null }),
+        )),
+      );
+      if (generation !== this.#generation) return;
+      outcomes.forEach((outcome, index) => {
+        const read = reads[index];
+        if (!read) return;
+        try {
+          if (outcome.ok) read.apply(outcome.result);
+          else read.failed();
+        } catch {
+          if (outcome.ok) read.failed();
+        }
+      });
+    } finally {
+      if (generation === this.#generation) {
+        this.#hold(holdFor, -1);
+        this.#release();
+      }
+    }
+  }
+
+  #hold(threadId: string | null, by: 1 | -1): void {
+    if (threadId === null) {
+      this.#holdingAll = Math.max(0, this.#holdingAll + by);
+      return;
+    }
+    const count = (this.#holding.get(threadId) ?? 0) + by;
+    if (count > 0) this.#holding.set(threadId, count);
+    else this.#holding.delete(threadId);
+  }
+
+  // Whether a frame waits: every frame while a reconnect's reads are on their way, and a thread's own frames while it is read as it
+  // shows. A frame that names no thread (the feed's) waits only for a reconnect's reads.
+  #holds(message: ServerMessage): boolean {
+    if (this.#holdingAll > 0) return true;
+    if (this.#holding.size === 0) return false;
+    const threadId = threadOf(message);
+    return threadId !== null && this.#holding.has(threadId);
+  }
+
+  // The held frames that no read holds any longer are applied, in the order they came; those a read still holds wait on, in order. A
+  // frame the window cannot apply does not stop the frames after it: its thread's copy is out of date instead, to be read again.
+  #release(): void {
+    if (this.#held.length === 0) return;
     const held = this.#held;
     this.#held = [];
-    for (const message of held) this.#apply(message);
+    for (const message of held) {
+      if (this.#holds(message)) {
+        this.#held.push(message);
+        continue;
+      }
+      try {
+        this.#apply(message);
+      } catch {
+        const threadId = threadOf(message);
+        if (threadId !== null) this.#outOfDate(threadId);
+      }
+    }
   }
 
   // The thread as it stands (WIRE-RESUME-01): its record, and the turn that runs with every item so far, which replaces the window's
-  // copy of that turn. The streams of its items start again from the answer's text.
+  // copy of that turn; the streams of its items start again from the answer's text. A window that holds turns of the thread reads its
+  // newest turns too, once the resume has answered (WIRE-HISTORY-01): a turn the window holds as running that ended while it was away,
+  // and a turn it missed whole, are in that page and in no resume. Each such turn is written as its turn/completed would have written
+  // it, and the thread's copy is current only when no turn it holds is still running but the one the resume names.
   #resumeRead(threadId: string): Read {
     return {
-      send: () => {
+      send: async (): Promise<Resumed> => {
         this.#write(state => withSync(state, threadId, "reading"));
-        return this.#request("thread/resume", { threadId, excludeTurns: true });
+        const resumed = await this.#request("thread/resume", { threadId, excludeTurns: true });
+        if (!this.#store.getState().turns.byThread[threadId]?.length) return { resumed, turns: null };
+        const turns = await this.#request("thread/turns/list", { threadId, limit: TURN_PAGE, sortDirection: "desc", itemsView: "full" }).then(pageTurns, () => false as const);
+        return { resumed, turns };
       },
       apply: result => {
-        const resumed = result as ResumeResult | null;
+        const { resumed: answer, turns } = result as Resumed;
+        const resumed = answer as ResumeResult | null;
         if (!resumed?.thread) return this.#outOfDate(threadId);
         const state = this.#store.getState();
         const live = resumed.liveTurn;
         const liveKey = live ? turnKey(threadId, live.id) : null;
-        // A turn the window holds as running that the server no longer runs ended while the window was away: its end is not known
-        // here, so the thread's copy stays out of date until its history is read again.
-        const ended = (state.turns.byThread[threadId] ?? []).some(key => key !== liveKey && state.turns.byKey[key]?.status === "inProgress");
         if (live && liveKey) {
           const keys = new Set([...(state.items.byTurn[liveKey] ?? []), ...live.items.map(item => itemKey(threadId, live.id, item.id))]);
           for (const key of keys) {
@@ -615,15 +730,28 @@ export class TimelineAdapter {
             this.#dirty.delete(key);
           }
         }
+        // The page's turns that have ended, which the window does not hold as ended yet; a running one is the resume's to give.
+        const page = turns || [];
+        const ending = page.filter(turn => turn.status !== "inProgress" && !ended(state.turns.byKey[turnKey(threadId, turn.id)]));
+        const endingIds = new Set(ending.map(turn => turn.id));
         this.#write(
           next => withThread(next, resumed.thread),
           next => (live ? withTurnRecord(next, threadId, live) : {}),
           next => (live ? withItems(next, threadId, live.id, live.items, "replace", { order: "server" }) : {}),
-          next => withSync(next, threadId, ended ? "outOfDate" : "current"),
+          next => withTurnOrder(next, threadId, page.filter(turn => endingIds.has(turn.id) || next.turns.byKey[turnKey(threadId, turn.id)]).map(turn => turn.id)),
+          ...ending.flatMap(turn => this.#endSteps(threadId, turn)),
+          next => withSync(next, threadId, turns !== false && !this.#runsBesides(next, threadId, liveKey) ? "current" : "outOfDate"),
         );
+        for (const turn of ending) this.#closeStreams(threadId, turn.id);
       },
       failed: () => this.#outOfDate(threadId),
     };
+  }
+
+  // Whether the store holds a turn of the thread as running other than the one the server runs (liveKey): one whose end the window
+  // does not know.
+  #runsBesides(state: TimelineSlices, threadId: string, liveKey: string | null): boolean {
+    return (state.turns.byThread[threadId] ?? []).some(key => key !== liveKey && state.turns.byKey[key]?.status === "inProgress");
   }
 
   // The whole feed, page by page (WIRE-FEED-01), which stands for the feed as the server had it.
