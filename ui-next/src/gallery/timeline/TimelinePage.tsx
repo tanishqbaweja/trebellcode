@@ -11,15 +11,24 @@ import styles from "./Timeline.module.css";
 //
 // The list knows nothing of how a row looks: the page hands it the row to draw and the class of its scrolling element. So the list's
 // chunk holds its library and its own code and imports nothing from the gallery's chunk, which keeps the gallery's chunk the entry of
-// the gallery alone, the one kind of chunk whose stylesheet the build's notices can follow (scripts/bundled-notices.mjs).
+// the gallery alone, the one kind of chunk whose stylesheet the build's notices can follow (scripts/bundled-notices.mjs). For the same
+// reason the gallery's chunk imports nothing the list's chunk imports and the app's entry does not, such as React DOM's main module,
+// which the list's library imports and the entry does not (it imports react-dom/client): a module both chunks import would be put in
+// the gallery's chunk and handed from there to the list's.
+// So the drawing at once the tests ask for (drawNow) is the list's to do.
 
-/** What the page's list does for the page: its scrolling element and the two scrolls the tests ask for. */
+/** What the page's list does for the page: its scrolling element, the two scrolls the tests ask for, and a change drawn at once. */
 export interface TimelineListHandle {
   scroller(): HTMLElement | null;
   /** Shows the row at this index at the top of the list, and stops following the end. */
   scrollToIndex(index: number): void;
   /** Shows the end of the list, and keeps it shown while the last row grows and rows are added. */
   scrollToEnd(): void;
+  /**
+   * Makes the changes change asks for and draws them before it returns (React DOM's flushSync), so changes made in two calls are two
+   * drawings, as those of two messages handled one after the other between two frames are.
+   */
+  drawNow(change: () => void): void;
 }
 
 export interface TimelineListProps {
@@ -78,6 +87,8 @@ export function TimelineGalleryPage() {
       scroller: () => handle.current?.scroller() ?? null,
       scrollToIndex: index => handle.current?.scrollToIndex(index),
       scrollToEnd: () => handle.current?.scrollToEnd(),
+      // Before the list has loaded there is nothing to draw at once, and the change is made as any other.
+      drawNow: change => (handle.current ? handle.current.drawNow(change) : change()),
     };
     window.__tbTimeline = driver;
     return () => {
@@ -89,7 +100,7 @@ export function TimelineGalleryPage() {
     <main className={styles.page} data-tb="timeline" data-tb-library={LIBRARY}>
       <header className={styles.bar}>
         <h1 className={styles.title}>{t("gallery.entry.timeline")}</h1>
-        <span className={styles.count}>{t("timeline.rows", { count: state.rows.length })}</span>
+        <span className={styles.count}>{t("gallery.timeline.rows", { count: state.rows.length })}</span>
       </header>
       {inBrowser && (
         <Suspense fallback={null}>
