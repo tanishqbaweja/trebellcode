@@ -367,3 +367,25 @@ test("on Trebell's own relay, a classic window's approval asked again of the new
   assert.equal(toolResults.length,1,"the model gets one answer for its call");
   assert.match(toolResults[0],/Not run/);
 });
+
+// The development build checks every answer the window gets against the wire contract (ui-next/src/protocol/dev-check.ts). The socket's
+// own answers decide which features are on, so the socket hands them to the check itself: initialize's and the hello's, with their
+// methods, an error answer as it came. Answers to the app's own requests are the timeline adapter's to check, not the socket's.
+test("the socket hands its own answers, initialize's and the hello's (a result or an error), to the contract check with their methods, and no other",async t=>{
+  const helloAnswer={protocol:1,features:["timeline"],server:{version:"2.1.6"},serverNowMs:Date.now()};
+  const older=await standIn({answer:todaysRelay});t.after(()=>older.close());
+  const newer=await standIn({answer:message=>message.method==="trebell/hello"?{result:helloAnswer}:todaysRelay(message)});t.after(()=>newer.close());
+  const seen=[];
+  for(const server of [older,newer]){
+    const checked=[];
+    const {socket,state}=client(server.url,{check:(message,method)=>checked.push({method,message})});t.after(()=>socket.stop());
+    socket.start();await until(()=>state.status==="ready");
+    await socket.request("thread/list",{limit:1}).catch(()=>{});
+    seen.push(checked.map(({method,message})=>({method,...message})));
+  }
+  const relayError={code:-32601,message:"Unsupported external-agent RPC method: trebell/hello"};
+  assert.deepEqual(seen,[
+    [{method:"initialize",id:1,result:{userAgent:"trebell-agent-relay",capabilities:{experimentalApi:true}}},{method:"trebell/hello",id:2,error:relayError}],
+    [{method:"initialize",id:1,result:{userAgent:"trebell-agent-relay",capabilities:{experimentalApi:true}}},{method:"trebell/hello",id:2,result:helloAnswer}],
+  ]);
+});

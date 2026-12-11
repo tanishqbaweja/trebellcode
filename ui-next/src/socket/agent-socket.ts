@@ -98,6 +98,8 @@ export interface SocketLike {
 }
 
 const OPEN = 1;
+// The socket's own requests on each connection (WIRE-SOCKET-01), whose answers it hands to the contract check.
+const HANDSHAKE_METHODS: ReadonlySet<string> = new Set(["initialize", "trebell/hello"]);
 
 export interface AgentSocketOptions {
   readonly url: string;
@@ -113,6 +115,12 @@ export interface AgentSocketOptions {
    * request while the app gives no handler.
    */
   readonly onServerRequest?: (request: RpcServerRequest) => boolean;
+  /**
+   * Checks the answers to the socket's own requests, initialize's and the hello's, as they came, with the request's method: the
+   * development build's check of the wire contract (src/protocol/dev-check.ts). The hello's answer decides which features are on, so
+   * it is checked here, where it is read; the answers to the app's requests are checked where the app reads them.
+   */
+  readonly check?: (message: unknown, method: string) => void;
   readonly createSocket?: (url: string) => SocketLike;
   readonly setTimer?: (run: () => void, ms: number) => unknown;
   readonly clearTimer?: (timer: unknown) => void;
@@ -342,6 +350,12 @@ export class AgentSocket {
     this.#clearTimer(pending.timer);
     if (frame.error !== undefined && frame.error !== null) pending.reject(new RpcAnswerError(pending.method, frame.error as RpcErrorBody));
     else pending.resolve(frame.result);
+    if (!HANDSHAKE_METHODS.has(pending.method)) return;
+    try {
+      this.#options.check?.(message, pending.method);
+    } catch {
+      // The check tells the developer what does not match; it never stops the handshake.
+    }
   }
 
   // The app is offered the request first; one it does not take is refused at once, so it never waits on this window (WW-REQ-10).

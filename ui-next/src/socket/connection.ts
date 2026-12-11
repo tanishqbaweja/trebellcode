@@ -45,6 +45,8 @@ export function startConnection(): () => void {
     // requests chapter, R1-4): the socket refuses each at once with -32601 (WW-REQ-10), so none waits on this window, where nobody could
     // answer it. The development build checks each first, as it checks every frame.
     onServerRequest: check ? request => (check(request, null), false) : undefined,
+    // The answers to the socket's own initialize and hello, which decide the features, are checked as they come too.
+    check,
     onChange: patch => {
       trebellStore.getState().patchConnection(patch);
       if (patch.status === "ready") adapter.connected(patch.features ?? []);
