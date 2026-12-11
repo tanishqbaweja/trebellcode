@@ -1,0 +1,106 @@
+import { z } from "zod";
+
+// The items of a turn in the timeline shape (WIRE-SHAPE-02), in the shapes the relay already stores (src/agent-thread-store.mjs), one
+// schema per kind. Each names the fields the new UI reads and lets every other stored field through: the relay keeps more on an item
+// (raw input and output, locations, refusals) than any row shows. An item's id is unique within its turn (WIRE-SHAPE-01).
+
+const itemId=z.string().min(1);
+const nullableString=z.string().nullable();
+
+// A tool item's status: the spec's list, then the two the relay sets beyond it, pending (a harness's call that has not started yet,
+// acpToolItem in src/agent-relay.mjs) and stopped (a call its turn's Stop or failure cut off, the relay's finishTurn). Each enum's values
+// are written in its call, where zod keeps them as literal types for the new UI; the lists are read back from the schemas.
+const specToolStatus=z.enum(["inProgress","completed","failed","declined","notRun","notAllowed","awaitingApproval"]);
+const relayToolStatus=z.enum(["pending","stopped"]);
+export const TOOL_STATUSES=Object.freeze(specToolStatus.options);
+export const RELAY_TOOL_STATUSES=Object.freeze(relayToolStatus.options);
+export const toolStatus=z.enum([...specToolStatus.options,...relayToolStatus.options]);
+
+// The person's message: its text, and the paths of the pictures, recordings and mentioned files it went with (FILE_INPUTS in
+// src/agent-relay.mjs).
+const textPart=z.object({type:z.literal("text"),text:z.string()});
+const pathPart=z.object({type:z.enum(["localImage","localAudio","mention"]),path:z.string().min(1),name:z.string().optional()});
+export const userMessageItem=z.object({
+  type:z.literal("userMessage"),id:itemId,
+  content:z.array(z.discriminatedUnion("type",[textPart,pathPart])),
+  clientId:nullableString.optional(),
+  notSent:z.boolean().optional(),
+});
+
+// One stretch of the model's text (WIRE-SEGMENT-01 to WIRE-SEGMENT-03): phase is null while it is open, then commentary or final;
+// reply names where its text starts in the turn's reply item; superseded marks text that was shown and then replaced, whose reply is
+// then null, as it is no part of the reply.
+export const segmentPhase=z.enum(["commentary","final"]);
+export const supersededReason=z.enum(["restart","steer","rejected","replaced"]);
+export const SEGMENT_PHASES=Object.freeze(segmentPhase.options);
+export const SUPERSEDED_REASONS=Object.freeze(supersededReason.options);
+export const textSegmentItem=z.object({
+  type:z.literal("textSegment"),id:itemId,
+  phase:segmentPhase.nullable(),
+  text:z.string(),
+  reply:z.object({itemId,offset:z.int().nonnegative()}).nullable(),
+  superseded:z.object({reason:supersededReason}).nullable(),
+}).refine(item=>item.superseded===null||item.reply===null,{message:"A superseded segment's reply is null: its text is no part of the reply",path:["reply"]});
+
+// The turn's reply as one text: a turn stored before segments, an imported one, and Codex's messages from M2.
+export const agentMessageItem=z.object({type:z.literal("agentMessage"),id:itemId,text:z.string(),phase:nullableString.optional()});
+// The model's reasoning: its summary and its content, each a list of parts (a reasoning delta names its part, contentIndex).
+export const reasoningItem=z.object({type:z.literal("reasoning"),id:itemId,summary:z.array(z.string()).optional(),content:z.array(z.string()).optional()});
+export const planItem=z.object({type:z.literal("plan"),id:itemId,text:z.string()});
+export const commandExecutionItem=z.object({
+  type:z.literal("commandExecution"),id:itemId,
+  // A harness may give the command as its arguments, which the row joins (ui/src/activity-item.js).
+  command:z.union([z.string(),z.array(z.string())]),
+  cwd:nullableString.optional(),
+  status:toolStatus,
+  aggregatedOutput:nullableString.optional(),
+  exitCode:z.int().nullable().optional(),
+  durationMs:z.number().nonnegative().nullable().optional(),
+});
+// A file's change: kind is the harness's word for it, or Codex's {type} object.
+const fileChangeEntry=z.object({
+  path:z.string(),
+  kind:z.union([z.string(),z.object({type:z.string()})]).optional(),
+  diff:nullableString.optional(),
+  movePath:nullableString.optional(),
+});
+export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,changes:z.array(fileChangeEntry),status:toolStatus});
+export const mcpToolCallItem=z.object({
+  type:z.literal("mcpToolCall"),id:itemId,server:z.string(),tool:z.string(),
+  arguments:z.unknown().optional(),result:z.unknown().optional(),status:toolStatus,
+});
+const contentItem=z.object({type:z.string().min(1)});
+export const dynamicToolCallItem=z.object({
+  type:z.literal("dynamicToolCall"),id:itemId,namespace:z.string(),tool:z.string(),
+  arguments:z.unknown().optional(),
+  contentItems:z.array(contentItem).nullable().optional(),
+  success:z.boolean().nullable().optional(),
+  status:toolStatus,
+});
+export const webSearchItem=z.object({type:z.literal("webSearch"),id:itemId,query:z.string()});
+export const imageViewItem=z.object({type:z.literal("imageView"),id:itemId,path:z.string()});
+export const imageGenerationItem=z.object({type:z.literal("imageGeneration"),id:itemId,path:z.string().optional()});
+// The repository context the message went with (trebellContextItem in src/agent-relay.mjs).
+export const contextItem=z.object({type:z.literal("context"),id:itemId,title:z.string(),files:z.int().nonnegative(),tokens:z.number().nonnegative(),status:toolStatus});
+// Codex stores a compaction's item only once it is done, with no status.
+export const contextCompactionItem=z.object({type:z.literal("contextCompaction"),id:itemId,status:toolStatus.optional()});
+export const sessionHandoffItem=z.object({type:z.literal("sessionHandoff"),id:itemId,harness:nullableString.optional(),title:z.string()});
+// The kinds of M4 (work given to other agents, a review's start and end) keep their harnesses' own statuses until M4 settles them.
+export const collabAgentToolCallItem=z.object({type:z.literal("collabAgentToolCall"),id:itemId,tool:z.string(),status:z.string().optional()});
+export const subAgentActivityItem=z.object({type:z.literal("subAgentActivity"),id:itemId,kind:z.string(),status:z.string().optional()});
+export const enteredReviewModeItem=z.object({type:z.literal("enteredReviewMode"),id:itemId});
+export const exitedReviewModeItem=z.object({type:z.literal("exitedReviewMode"),id:itemId});
+
+// Written out as a list, not read from an object's values, so the union's type keeps each kind apart.
+export const knownTimelineItem=z.discriminatedUnion("type",[
+  userMessageItem,textSegmentItem,agentMessageItem,reasoningItem,planItem,commandExecutionItem,fileChangeItem,mcpToolCallItem,
+  dynamicToolCallItem,webSearchItem,imageViewItem,imageGenerationItem,contextItem,contextCompactionItem,sessionHandoffItem,
+  collabAgentToolCallItem,subAgentActivityItem,enteredReviewModeItem,exitedReviewModeItem,
+]);
+export const ITEM_KINDS=Object.freeze(knownTimelineItem.options.map(option=>option.shape.type.value));
+// A kind the window does not know is an item too: it shows as one step line naming its kind and is never dropped in silence
+// (WIRE-SHAPE-02). An item of a known kind must match that kind's schema; it never passes as an unknown one, and the refusal is final
+// (abort), so a union of the two reports what the item's own kind found wrong.
+export const KNOWN_KIND_MESSAGE="A known kind is checked by its own schema";
+export const unknownTimelineItem=z.looseObject({type:z.string().min(1).refine(type=>!ITEM_KINDS.includes(type),{message:KNOWN_KIND_MESSAGE,abort:true}),id:itemId});
+export const timelineItem=z.union([knownTimelineItem,unknownTimelineItem]);

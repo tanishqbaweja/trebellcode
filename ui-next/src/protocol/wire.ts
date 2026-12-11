@@ -1,0 +1,67 @@
+// The wire contract's types (docs/ui-spec/15-wire.md), inferred from its schemas in src/ui-protocol/, which the server's tests share.
+// Every import here is for types alone and is erased by the build: the app carries neither the schemas nor zod, and checks no frame
+// against them on its way to the store. The development build checks every frame with the schemas themselves (dev-check.ts).
+
+import type { z } from "zod";
+import type * as feed from "../../../src/ui-protocol/feed.mjs";
+import type * as items from "../../../src/ui-protocol/items.mjs";
+import type * as requests from "../../../src/ui-protocol/requests.mjs";
+import type * as stream from "../../../src/ui-protocol/stream.mjs";
+import type * as submit from "../../../src/ui-protocol/submit.mjs";
+import type * as timeline from "../../../src/ui-protocol/timeline.mjs";
+
+export type UserMessageItem = z.infer<typeof items.userMessageItem>;
+export type TextSegmentItem = z.infer<typeof items.textSegmentItem>;
+export type AgentMessageItem = z.infer<typeof items.agentMessageItem>;
+export type ReasoningItem = z.infer<typeof items.reasoningItem>;
+export type CommandExecutionItem = z.infer<typeof items.commandExecutionItem>;
+export type ToolStatus = z.infer<typeof items.toolStatus>;
+/** An item of a kind the contract names, each kind with its own fields. */
+export type KnownTimelineItem = z.infer<typeof items.knownTimelineItem>;
+export type ItemKind = KnownTimelineItem["type"];
+/** An item of a kind the window does not know, which still shows, as a step line naming its kind. */
+export type UnknownTimelineItem = z.infer<typeof items.unknownTimelineItem>;
+export type TimelineItem = z.infer<typeof items.timelineItem>;
+export type SupersededMark = NonNullable<TextSegmentItem["superseded"]>;
+
+export type TimelineThread = z.infer<typeof timeline.timelineThread>;
+export type ThreadStatus = z.infer<typeof timeline.threadStatus>;
+export type TimelineTurn = z.infer<typeof timeline.timelineTurn>;
+export type LiveTurn = z.infer<typeof timeline.liveTurn>;
+export type TurnStatus = z.infer<typeof timeline.turnStatus>;
+export type TurnError = z.infer<typeof timeline.turnError>;
+export type TurnPhaseValue = z.infer<typeof timeline.turnPhaseValue>;
+export type ResumeResult = z.infer<typeof timeline.resumeResult>;
+
+export type ItemStartedParams = z.infer<typeof stream.itemStarted>;
+export type ItemCompletedParams = z.infer<typeof stream.itemCompleted>;
+export type AgentMessageDeltaParams = z.infer<typeof stream.agentMessageDelta>;
+export type ReasoningTextDeltaParams = z.infer<typeof stream.reasoningTextDelta>;
+export type CommandOutputDeltaParams = z.infer<typeof stream.commandOutputDelta>;
+export type ToolProgressParams = z.infer<typeof stream.toolProgress>;
+export type ItemReadParams = z.infer<typeof stream.itemReadParams>;
+export type ItemReadResult = z.infer<typeof stream.itemReadResult>;
+export type TurnStartedParams = z.infer<typeof stream.turnStarted>;
+export type TurnCompletedParams = z.infer<typeof stream.turnCompleted>;
+export type ThreadStatusChangedParams = z.infer<typeof stream.threadStatusChanged>;
+export type TurnPhaseParams = z.infer<typeof stream.turnPhase>;
+export type TokenUsageParams = z.infer<typeof stream.tokenUsageUpdated>;
+export type TokenUsage = TokenUsageParams["tokenUsage"];
+
+export type ThreadFeedRecord = z.infer<typeof feed.threadRecord>;
+export type ThreadsListResult = z.infer<typeof feed.threadsListResult>;
+export type ThreadsChangedParams = z.infer<typeof feed.threadsChanged>;
+export type ThreadNameUpdatedParams = z.infer<typeof feed.threadNameUpdated>;
+
+export type SubmissionPhaseParams = z.infer<typeof submit.submissionPhase>;
+export type SubmissionFailedParams = z.infer<typeof submit.submissionFailed>;
+export type SubmissionReadResult = z.infer<typeof submit.submissionReadResult>;
+export type SubmitDraft = z.infer<typeof submit.submitDraft>;
+
+export type ServerRequestResolvedParams = z.infer<typeof requests.serverRequestResolved>;
+
+/** Whether an item is one of the two kinds whose text streams as item/agentMessage/delta. */
+export const isTextItem = (item: TimelineItem): item is TextSegmentItem | AgentMessageItem => item.type === "textSegment" || item.type === "agentMessage";
+export const isReasoningItem = (item: TimelineItem): item is ReasoningItem => item.type === "reasoning";
+export const isCommandItem = (item: TimelineItem): item is CommandExecutionItem => item.type === "commandExecution";
+export const isSegmentItem = (item: TimelineItem): item is TextSegmentItem => item.type === "textSegment";

@@ -1,0 +1,35 @@
+import { z } from "zod";
+
+// What the new UI shares with the classic UI beside the sockets (WIRE-COEXIST-01, WIRE-COEXIST-02, WIRE-COEXIST-04): the values it
+// keeps in the browser's storage under its own keys, the settings patch it posts, and the part of /api/bootstrap it reads.
+
+// The keys of the settings object the new UI may write: its own nextUi, always whole since a patch replaces a key's value, and the
+// shared keys, only in the shapes the classic reads (src/trebell-state.mjs). Every other key is left alone, so it is refused here.
+export const settingsPatch=z.object({
+  nextUi:z.record(z.string(),z.unknown()).optional(),
+  appearance:z.string().min(1).optional(),
+  appearanceMode:z.enum(["system","light","dark"]).optional(),
+  panelAnimationMs:z.int().nonnegative().optional(),
+  keybindingRules:z.array(z.unknown()).optional(),
+  followUpMode:z.enum(["queue","steer"]).optional(),
+  notifications:z.boolean().optional(),
+  notificationSound:z.boolean().optional(),
+  defaultPermissionMode:z.enum(["supervised","edits","auto","full","read-only"]).optional(),
+}).strict();
+
+// The work the server runs itself from S2-7, which a classic window then leaves alone.
+const serverRun=z.enum(["verification","autoSettle","snoozeWake","restartContinuation","catalogSnapshots"]);
+export const SERVER_RUNS=Object.freeze(serverRun.options);
+export const bootstrapResult=z.object({
+  agentRuntime:z.string().min(1),
+  providerReady:z.boolean(),
+  serverRuns:z.array(serverRun).optional(),
+  version:z.string().min(1),
+});
+
+// The new UI's own keys in the browser's storage, each starting with trebell-next: (WIRE-COEXIST-01), by the part after it.
+export const nextStorageValues=Object.freeze({
+  appearance:z.object({mode:z.enum(["system","light","dark"]),theme:z.string().min(1)}),
+  layout:z.object({sidebarWidth:z.number().positive(),rightPanelWidth:z.number().positive(),terminalHeight:z.number().positive()}),
+  panel:z.object({state:z.enum(["closed","docked"])}),
+});

@@ -1,0 +1,85 @@
+import { z } from "zod";
+import { timelineItem } from "./items.mjs";
+
+// Threads and turns in the timeline shape (WIRE-SHAPE-01), the turn's phases (WIRE-PHASE-01, WIRE-PHASE-02) and the reads that answer
+// in that shape: thread/read, thread/resume with its liveTurn (WIRE-RESUME-01), thread/turns/list (WIRE-HISTORY-01) and
+// thread/items/list. Times named ...At are seconds and ...Ms milliseconds, as the relay stores them.
+
+const id=z.string().min(1);
+const nullableString=z.string().nullable();
+const cursor=z.string().min(1).nullable();
+
+const threadStatusType=z.enum(["idle","active","systemError"]);
+export const THREAD_STATUS_TYPES=Object.freeze(threadStatusType.options);
+export const threadStatus=z.object({type:threadStatusType,activeFlags:z.array(z.string()).optional()});
+
+// A turn stopped with Stop is cancelled. Its error is null, or the failure's {message} with what the relay keeps beside it (a usage
+// limit's details, src/agent-relay.mjs).
+export const turnStatus=z.enum(["inProgress","completed","failed","cancelled"]);
+export const TURN_STATUSES=Object.freeze(turnStatus.options);
+export const turnError=z.object({message:z.string()}).nullable();
+
+// What the turn is doing, which each phase frame replaces and the turn's end ends.
+const retryReason=z.enum(["rate-limit","network","server","provider"]);
+export const RETRY_REASONS=Object.freeze(retryReason.options);
+export const turnPhaseValue=z.discriminatedUnion("kind",[
+  z.object({kind:z.literal("model-call"),model:z.string().min(1),provider:z.string().min(1),call:z.int().positive(),startedAtMs:z.number()}),
+  z.object({kind:z.literal("retry-wait"),reason:retryReason,attempt:z.int().positive(),maxAttempts:z.int().positive(),retryAtMs:z.number(),startedAtMs:z.number()}),
+  z.object({kind:z.literal("working"),startedAtMs:z.number()}),
+  z.object({kind:z.literal("stopping"),startedAtMs:z.number()}),
+  z.object({kind:z.literal("stop-unanswered"),startedAtMs:z.number()}),
+]);
+
+// A turn as stored and as its frames carry it; a frame or a page may leave out what the turn does not have yet (a running turn has no
+// end), so only its id, status and items are always there.
+export const timelineTurn=z.object({
+  id,status:turnStatus,
+  startedAt:z.number().nullable().optional(),
+  startedAtMs:z.number().nullable().optional(),
+  completedAt:z.number().nullable().optional(),
+  durationMs:z.number().nonnegative().nullable().optional(),
+  error:turnError.optional(),
+  model:nullableString.optional(),
+  modelLabel:nullableString.optional(),
+  permissionProfile:nullableString.optional(),
+  items:z.array(timelineItem),
+});
+// The running turn a timeline resume answers with: every item so far in order, open items with their text so far, and its phase.
+export const liveTurn=timelineTurn.extend({status:z.literal("inProgress"),phase:turnPhaseValue.nullable().optional()});
+
+// A thread as the relay stores it. Reads that answer without its turns, and answers the spec shortens, leave fields out, so only its
+// id, harness (runtime) and status are always there.
+export const timelineThread=z.object({
+  id,runtime:z.string().min(1),
+  providerSessionId:nullableString.optional(),
+  cwd:nullableString.optional(),
+  model:nullableString.optional(),
+  agent:z.unknown().optional(),
+  name:nullableString.optional(),
+  preview:nullableString.optional(),
+  providerMeta:z.unknown().optional(),
+  createdAt:z.number().optional(),
+  updatedAt:z.number().optional(),
+  status:threadStatus,
+  turns:z.array(timelineTurn).optional(),
+  archived:z.boolean().optional(),
+  section:z.object({id:z.string(),name:nullableString.optional()}).nullable().optional(),
+});
+
+export const threadReadParams=z.object({threadId:id,includeTurns:z.boolean().optional()});
+export const threadReadResult=z.object({thread:timelineThread});
+export const resumeParams=z.object({threadId:id,excludeTurns:z.boolean().optional()});
+export const resumeResult=z.object({
+  thread:timelineThread,
+  turnsBackwardsCursor:cursor.optional(),
+  itemsBackwardsCursor:cursor.optional(),
+  // Absent when no turn of the thread runs.
+  liveTurn:liveTurn.optional(),
+});
+export const turnsListParams=z.object({
+  threadId:id,limit:z.int().positive().optional(),cursor:cursor.optional(),
+  sortDirection:z.enum(["asc","desc"]).optional(),itemsView:z.enum(["full","summary","notLoaded"]).optional(),
+});
+export const turnsListResult=z.object({data:z.array(timelineTurn),nextCursor:cursor,backwardsCursor:cursor.optional()});
+export const itemsListParams=z.object({threadId:id,turnId:id.optional(),limit:z.int().positive().optional(),cursor:cursor.optional()});
+export const itemsListResult=z.object({data:z.array(z.object({turnId:id,item:timelineItem})),nextCursor:cursor,backwardsCursor:cursor.optional()});
