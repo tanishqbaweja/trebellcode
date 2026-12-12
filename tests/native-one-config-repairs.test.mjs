@@ -20,7 +20,8 @@ import { sharedRuntimeCapabilities } from "../src/runtime-capabilities.mjs";
 import { sharedDynamicToolNamespaces } from "../src/shared-tool-catalog.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { autoCompactionDecision } from "../ui/src/auto-compaction.js";
-import { specializedToolSelection } from "../ui/src/lazy-tool-exposure.js";
+// The window's selection is Native's own rule, which src/thread-start-params.mjs applies to a new thread's tools.
+import { nativeSpecializedSelection as specializedToolSelection } from "../src/native-configuration.mjs";
 import { createHarborNativeRun } from "../benchmarks/harbor/native-harbor-run.mjs";
 
 // What the review of native-one-config (2026-10-29) found, each checked where a person or a benchmark run meets it. New exports are

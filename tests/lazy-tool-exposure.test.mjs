@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { specializedToolNamespaceNames, specializedToolSelection } from "../ui/src/lazy-tool-exposure.js";
-import { nativeSpecializedSelection, nativeToolNamespaceOptions } from "../src/native-configuration.mjs";
+// The window selects a message's specialized tools with Native's own rule (src/native-configuration.mjs), through the modules that
+// build thread/start and turn/start (src/thread-start-params.mjs, src/turn-start-params.mjs), so these read it there.
+import { nativeSpecializedNamespaceNames as specializedToolNamespaceNames, nativeSpecializedSelection, nativeSpecializedSelection as specializedToolSelection, nativeToolNamespaceOptions } from "../src/native-configuration.mjs";
 
 const all={browser:true,computer:true,sourceControl:true,delegation:true,process:true};
 
