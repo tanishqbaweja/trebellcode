@@ -24,8 +24,7 @@ import { ProviderManager } from "../src/provider-manager.mjs";
 import { sharedDynamicToolNamespaces } from "../src/shared-tool-catalog.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { contextTaskText } from "../ui/src/context-task.js";
-// The tools the window selects for a message, with Native's own rule, as its thread/start and turn/start modules do.
-import { nativeSpecializedNamespaceNames as specializedToolNamespaceNames, nativeSpecializedSelection as specializedToolSelection } from "../src/native-configuration.mjs";
+import { specializedToolNamespaceNames, specializedToolSelection } from "../ui/src/lazy-tool-exposure.js";
 import { createHarborNativeRun } from "../benchmarks/harbor/native-harbor-run.mjs";
 import { functionCallItem, messageItem, reasoningItem, reply, scriptedTransport, usage } from "./fixtures/native-benchmark-path-harness.mjs";
 
