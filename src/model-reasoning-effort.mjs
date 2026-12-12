@@ -1,3 +1,4 @@
+import { modelOptionKey as modelReasoningEffortKey } from "./model-options.mjs";
 import { nativeModelSettings } from "./native-configuration.mjs";
 
 export const REASONING_EFFORTS=Object.freeze(["none","minimal","low","medium","high","xhigh","max"]);
@@ -22,9 +23,8 @@ export function normalizeRuntimeReasoningEffort(runtime,value){
   return CODEX_EFFORT.test(effort)?effort:null;
 }
 
-export function modelReasoningEffortKey(runtime,provider,model){
-  return [String(runtime||""),String(provider||""),String(model||"")].join(":");
-}
+// A model's saved Thinking level goes under the key of its other saved picks (model-options.mjs).
+export { modelReasoningEffortKey };
 
 function normalizedAdvertised(values=[],runtime=null){
   const out=[];

@@ -1,5 +1,4 @@
-import { configuredReasoningEffort, normalizeRuntimeReasoningEffort } from "../../src/model-reasoning-effort.mjs";
-import { codexServiceTierForTurn, codexServiceTierPickerValue, configuredModelServiceTier } from "../../src/model-service-tier.mjs";
+import { normalizeRuntimeReasoningEffort } from "../../src/model-reasoning-effort.mjs";
 import { attachedPathOf, readableTextNote } from "../../src/attachment-line.mjs";
 import { turnInput } from "../../src/turn-start-params.mjs";
 
@@ -15,21 +14,9 @@ export function codexThreadSettings(threadId,source={}){
   return {threadId:id,model,effort:normalizeRuntimeReasoningEffort("codex",effort),serviceTier:String(settings?.serviceTier||"").trim()||null};
 }
 
-// The effort and tier a Codex turn sends and the composer shows. While the open thread is on the model it runs, they are
-// the thread's own settings; otherwise the user's pick for the model, else
-// the custom model's. effort null sends none (Codex uses the model's default); serviceTier null sends none (the thread
-// keeps its tier).
-export function codexModelChoices({settings={},provider="",model="",metadata={},custom=null,thread=null}={}){
-  const fromThread=Boolean(thread?.model&&thread.model===model);
-  const effort=fromThread?thread.effort:(configuredReasoningEffort(settings,"codex",provider,model)||normalizeRuntimeReasoningEffort("codex",custom?.effort));
-  const tier=fromThread?thread.serviceTier:configuredModelServiceTier(settings,"codex",provider,model),customTier=fromThread?null:custom?.serviceTier||null;
-  return {
-    fromThread,
-    effort:effort||null,
-    serviceTier:codexServiceTierForTurn({configured:tier,custom:customTier,metadata}),
-    serviceTierPicker:codexServiceTierPickerValue(tier,metadata,customTier),
-  };
-}
+// The effort and tier a Codex turn sends and the composer shows are worked out with the rest of a message's parameters
+// (codexModelChoices, src/turn-start-params.mjs), which the new UI and the server's submit share.
+export { codexModelChoices } from "../../src/turn-start-params.mjs";
 
 // The longest text a Codex turn sends, the composer's limit on the typed text (App.jsx MAX_COMPOSER_CHARS). Codex itself takes up
 // to 1,048,576 characters (MAX_USER_INPUT_TEXT_CHARS, codex-rs/protocol/src/user_input.rs), so the composer's limit is the one

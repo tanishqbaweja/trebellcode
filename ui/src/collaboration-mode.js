@@ -7,19 +7,6 @@ export function normalizeCollaborationModes(items=[]){
   return out;
 }
 
-// Codex gives collaborationMode precedence over turn/start's effort, so the composer's reasoning effort goes into the
-// mode settings. Without one, the mode preset's own effort applies.
-export function collaborationModePayload(items=[],selectedMode="default",model="",{effort=null}={}){
-  const selected=(items||[]).find(item=>item?.mode===selectedMode);
-  const resolvedModel=String(selected?.model||model||"").trim();
-  if(!selected||!resolvedModel)return null;
-  const chosenEffort=String(effort||"").trim();
-  return {
-    mode:selected.mode,
-    settings:{
-      model:resolvedModel,
-      reasoning_effort:chosenEffort||(selected.reasoning_effort??null),
-      developer_instructions:null,
-    },
-  };
-}
+// The collaboration mode a turn runs in is worked out with the rest of a message's parameters (collaborationModePayload,
+// src/turn-start-params.mjs), which the new UI and the server's submit share.
+export { collaborationModePayload } from "../../src/turn-start-params.mjs";

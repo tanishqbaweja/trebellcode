@@ -13,6 +13,12 @@ import { turnInput, turnSandboxPolicy, turnStartParams, turnToolNamespaces } fro
 const GOLDENS=new URL("./goldens/turn-start/",import.meta.url);
 const MODES=["supervised","edits","auto","full","read-only"];
 const json=value=>JSON.stringify(value);
+// The collaboration modes the relay lists for Claude Code and Cursor (its collaborationMode/list), and those Codex lists, whose Plan
+// has an effort of its own.
+const RELAY_MODES=[{mode:"default",name:"Default"},{mode:"plan",name:"Plan"}];
+const CODEX_MODES=[{mode:"plan",name:"Plan",model:null,reasoning_effort:"medium"},{mode:"default",name:"Default",model:null,reasoning_effort:null}];
+// A Codex model's catalog row that offers the Fast tier, under Codex's id for it.
+const CODEX_ROW={id:"gpt-5.6",name:"GPT-5.6",serviceTiers:[{id:"priority",name:"Fast"}],defaultServiceTier:null};
 
 // What the window had for a row, from what its golden keeps of what the window was given (window: the model catalog, the context packet
 // the GUI server answered, the project's recipe): the thread as its placeholder, the folder the row's message went to, the access level
@@ -22,7 +28,7 @@ const json=value=>JSON.stringify(value);
 // Trebell's dynamic tools), the harness's shared capabilities (the fixtures' bootstrap names none), the context packet as the window
 // asked for it (seed only for Native, none in a General chat) and no agent of the harness's picked (the fixtures list none). Claude
 // Code lists the collaboration modes Default and Plan (the relay's collaborationMode/list) and the composer is on Default; Native lists
-// none.
+// none. No Codex thread is open.
 function windowInputs(row,window){
   const projectless=row.where==="general",runtimeCapabilities=sharedRuntimeCapabilities(row.runtime),key=[row.runtime,row.provider,row.model].join(":");
   const recipe=row.recipe?resolveRecipeExecution(window.recipe,{projectPath:"<repo>",input:row.recipe.input,currentPermission:row.permissionMode,runtime:row.runtime,toolPolicyEnforced:row.runtime==="native",environmentIsolated:false}):null;
@@ -30,8 +36,7 @@ function windowInputs(row,window){
   return {
     threadId:"<thread>",model:row.model,provider:row.provider,agentRuntime:row.runtime,cwd:projectless?"<general>":"<repo>",permissionMode:recipe?recipe.permissionMode:row.permissionMode,providerAgent:"",
     settings:row.picks?{modelReasoningEfforts:{[key]:row.picks.effort},modelServiceTiers:{[key]:row.picks.tier}}:{},
-    metadata:window.catalog.find(item=>item.id===row.model),codexChoices:null,
-    collaborationMode:row.runtime==="claude"?{mode:"default",settings:{model:row.model,reasoning_effort:null,developer_instructions:null}}:null,
+    metadata:window.catalog.find(item=>item.id===row.model),codexThread:null,collaborationModes:row.runtime==="claude"?RELAY_MODES:[],collaborationMode:"default",
     input:turnInput(row.runtime,text,row.files.map(name=>"<attachments>/<stamp>-"+name)),text,
     availability:{...row.desktop,sourceControl:!projectless,delegation:Boolean(runtimeCapabilities.delegation&&runtimeCapabilities.dynamicTools)},runtimeCapabilities,
     contextPacket:projectless?null:contextProvenance.repositoryContextDeliveryPacket(window.contextPacket,{seedOnly:row.runtime==="native"}),contextProvenance,
@@ -63,23 +68,55 @@ test("every access level runs its turn in its own approval policy and sandbox, a
   }
 });
 
-test("a Codex turn sends Codex's own effort, tier and collaboration mode and its files named in its text, and none of the relay's agent, model label, model provider or access level",()=>{
-  const collaborationMode={mode:"plan",settings:{model:"gpt-5.6",reasoning_effort:"high",developer_instructions:null}};
+test("a Codex turn sends the effort and tier picked for its model, the effort also in its collaboration mode, and its files named in its text, and none of the relay's agent, model label, model provider or access level",()=>{
   const params=turnStartParams({
     threadId:"t",model:"gpt-5.6",provider:"openai",agentRuntime:"codex",cwd:"<repo>",permissionMode:"edits",providerAgent:"reviewer",
-    settings:{modelReasoningEfforts:{"codex:openai:gpt-5.6":"low"}},metadata:{id:"gpt-5.6",name:"GPT-5.6"},codexChoices:{effort:"high",serviceTier:"priority"},collaborationMode,
+    settings:{modelReasoningEfforts:{"codex:openai:gpt-5.6":"high"},modelServiceTiers:{"codex:openai:gpt-5.6":"priority"}},metadata:CODEX_ROW,collaborationModes:CODEX_MODES,collaborationMode:"plan",
     // A document's line names the file its text was extracted to; an image's never asks for one.
     input:turnInput("codex","Review these.",["H:/a/spec.pdf","H:/a/diagram.PNG","H:/a/voice.mp3"],{displayName:path=>path.split("/").pop(),textPath:path=>/\.(pdf|PNG)$/.test(path)?path+".txt":null}),
     text:"Review these and commit them.",availability:{sourceControl:true,delegation:true},runtimeCapabilities:sharedRuntimeCapabilities("codex"),
   });
   assert.deepEqual(Object.keys(params),["threadId","model","cwd","effort","serviceTier","collaborationMode","approvalPolicy","sandboxPolicy","input"]);
-  assert.equal(params.effort,"high");assert.equal(params.serviceTier,"priority");assert.equal(params.collaborationMode,collaborationMode);
+  assert.equal(params.effort,"high");assert.equal(params.serviceTier,"priority");
+  assert.deepEqual(params.collaborationMode,{mode:"plan",settings:{model:"gpt-5.6",reasoning_effort:"high",developer_instructions:null}},"Codex gives the mode precedence over the effort");
   assert.deepEqual(params.input,[
     {type:"text",text:'Review these.\n\n[File attachment "spec.pdf" at H:/a/spec.pdf, readable as text at H:/a/spec.pdf.txt]\n[Image attachment "diagram.PNG" at H:/a/diagram.PNG]\n[Audio attachment "voice.mp3" at H:/a/voice.mp3]',textElements:[]},
     {type:"localImage",path:"H:/a/diagram.PNG"},{type:"localAudio",path:"H:/a/voice.mp3"},
   ]);
   // A Codex turn with no choice of its own sends neither, and Codex keeps the thread's.
-  assert.deepEqual(Object.keys(turnStartParams({threadId:"t",model:"gpt-5.6",agentRuntime:"codex",cwd:"<repo>",codexChoices:{effort:null,serviceTier:null},input:[],text:""})),["threadId","model","cwd","approvalPolicy","sandboxPolicy","input"]);
+  assert.deepEqual(Object.keys(turnStartParams({threadId:"t",model:"gpt-5.6",agentRuntime:"codex",cwd:"<repo>",input:[],text:""})),["threadId","model","cwd","approvalPolicy","sandboxPolicy","input"]);
+});
+
+test("a Codex turn on the thread the window has open keeps what Codex reported for it while it runs that model, and a custom model's effort and tier apply with nothing picked",()=>{
+  const codex=inputs=>turnStartParams({threadId:"t",model:"gpt-5.6",provider:"openai",agentRuntime:"codex",cwd:"<repo>",metadata:CODEX_ROW,collaborationModes:CODEX_MODES,collaborationMode:"default",input:[],text:"",runtimeCapabilities:sharedRuntimeCapabilities("codex"),...inputs});
+  const choices=params=>[params.effort,params.serviceTier,params.collaborationMode?.settings.reasoning_effort];
+  const settings={modelReasoningEfforts:{"codex:openai:gpt-5.6":"high"},modelServiceTiers:{"codex:openai:gpt-5.6":"default"}};
+  const thread={threadId:"t",model:"gpt-5.6",effort:"low",serviceTier:"priority"};
+  assert.deepEqual(choices(codex({settings,codexThread:thread})),["low","priority","low"],"the thread's own");
+  assert.deepEqual(choices(codex({settings,codexThread:{...thread,threadId:"other"}})),["high","default","high"],"another thread's are not this one's");
+  assert.deepEqual(choices(codex({settings,codexThread:{...thread,model:"gpt-6-sol"}})),["high","default","high"],"the thread's on another model do not apply");
+  // Nothing picked: no effort or tier goes, and the mode keeps its own effort (Plan's medium).
+  const bare=codex({collaborationMode:"plan"});
+  assert.deepEqual(Object.keys(bare),["threadId","model","cwd","collaborationMode","approvalPolicy","sandboxPolicy","input"]);
+  assert.equal(bare.collaborationMode.settings.reasoning_effort,"medium");
+  // A custom model saved in Settings for Codex gives its own effort and tier; one saved for another harness does not.
+  const custom={customModels:[{id:"house-model",runtime:"codex",effort:"xhigh",serviceTier:"flex"},{id:"other-model",runtime:"claude",effort:"high",serviceTier:"fast"}]};
+  assert.deepEqual(choices(codex({model:"house-model",metadata:{},settings:custom})),["xhigh","flex","xhigh"]);
+  assert.deepEqual(choices(codex({model:"other-model",metadata:{},settings:custom})),[undefined,undefined,null]);
+});
+
+test("Claude Code's turn runs in the collaboration mode the composer is on, among those it listed, on the turn's model unless the mode names its own; a mode not listed, or a harness that takes none, sends none",()=>{
+  const turn=inputs=>turnStartParams({threadId:"t",model:"default",provider:"openai",agentRuntime:"claude",cwd:"<repo>",metadata:{id:"default",name:"Claude Fixture"},collaborationModes:RELAY_MODES,input:[],text:"",runtimeCapabilities:sharedRuntimeCapabilities("claude"),...inputs});
+  // Its Thinking goes as the relay's effort, never into the mode.
+  const plan=turn({collaborationMode:"plan",settings:{modelReasoningEfforts:{"claude:openai:default":"high"}}});
+  assert.deepEqual(plan.collaborationMode,{mode:"plan",settings:{model:"default",reasoning_effort:null,developer_instructions:null}});
+  assert.equal(plan.reasoningEffort,"high");
+  assert.deepEqual(Object.keys(plan),["threadId","model","cwd","agent","modelLabel","permissionProfile","reasoningEffort","serviceTier","collaborationMode","approvalPolicy","sandboxPolicy","input"]);
+  assert.deepEqual(turn({collaborationMode:"default"}).collaborationMode,{mode:"default",settings:{model:"default",reasoning_effort:null,developer_instructions:null}});
+  assert.equal(turn({collaborationModes:[{mode:"plan",name:"Plan",model:"opus-plan"}],collaborationMode:"plan"}).collaborationMode.settings.model,"opus-plan");
+  assert.equal("collaborationMode" in turn({collaborationMode:"review"}),false,"a mode the harness did not list");
+  assert.equal("collaborationMode" in turn({collaborationMode:"plan",runtimeCapabilities:sharedRuntimeCapabilities("native")}),false,"Native takes no collaboration mode");
+  assert.equal("collaborationMode" in turn({collaborationMode:"plan",runtimeCapabilities:undefined}),false,"no capabilities given: none");
 });
 
 test("a goal's guidance follows the repository context and a recipe's context follows it, and a resumed goal's turn carries no input",()=>{

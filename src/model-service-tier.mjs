@@ -1,3 +1,4 @@
+import { modelOptionKey as modelServiceTierKey } from "./model-options.mjs";
 import { NATIVE_SERVICE_TIER_DEFAULT } from "./native-configuration.mjs";
 export const MODEL_SERVICE_TIERS=Object.freeze(["fast"]);
 const ALLOWED=new Set(MODEL_SERVICE_TIERS);
@@ -115,9 +116,8 @@ export function modelServiceTierLabel(runtime,tier,metadata={}){
   return value[0].toUpperCase()+value.slice(1);
 }
 
-export function modelServiceTierKey(runtime,provider,model){
-  return [String(runtime||""),String(provider||""),String(model||"")].join(":");
-}
+// A model's saved Speed goes under the key of its other saved picks (model-options.mjs).
+export { modelServiceTierKey };
 
 export function supportedModelServiceTiers(runtime,provider,model,metadata={}){
   if(runtime==="codex")return codexServiceTierOptions(metadata).map(option=>option.id);

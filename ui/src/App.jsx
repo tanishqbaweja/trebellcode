@@ -1118,14 +1118,15 @@ const Composer=memo(function Composer({prompt,setPrompt,onPromptEdit,alert=null,
   const runtimeProfileLabel=runtimeProfiles?.label||`${agentRuntimeLabel} profile`;
   const steerFollowUps=Boolean(runtimeCapabilities.steering)&&settings.followUpMode==="steer";
   const modelProviderRuntime=Boolean(runtimeCapabilities.managedInference);
-  // A model's own levels and tiers: none until a model is chosen.
-  const reasoningEffortOptions=model?supportedReasoningEfforts(agentRuntime,provider,model,modelMeta?.[model]||{}):[];
-  const serviceTierOptions=model?supportedModelServiceTiers(agentRuntime,provider,model,modelMeta?.[model]||{}):[];
+  // A model's own levels and tiers, from its catalog row: none until a model is chosen.
+  const modelRow=modelMeta?.[model]||{};
+  const reasoningEffortOptions=model?supportedReasoningEfforts(agentRuntime,provider,model,modelRow):[];
+  const serviceTierOptions=model?supportedModelServiceTiers(agentRuntime,provider,model,modelRow):[];
   // Codex shows the open thread's own effort and tier while it runs this model, and its Standard tier is "default".
-  const codexChoices=agentRuntime==="codex"?codexModelChoices({settings,provider,model,metadata:modelMeta?.[model]||{},custom:(settings.customModels||[]).find(item=>item.id===model&&item.runtime==="codex")||null,thread:codexThread}):null;
+  const codexChoices=agentRuntime==="codex"?codexModelChoices({settings,provider,model,metadata:modelRow,thread:codexThread}):null;
   // The picker shows the level a message runs at; a model with a measured level (Max on gpt-6-luna) lists it among the levels and
   // offers no Default option, which could never stay chosen there (reasoningEffortPicker).
-  const effortPicker=codexChoices?null:reasoningEffortPicker(settings,agentRuntime,provider,model,modelMeta?.[model]||{});
+  const effortPicker=codexChoices?null:reasoningEffortPicker(settings,agentRuntime,provider,model,modelRow);
   const reasoningEffort=codexChoices?codexChoices.effort||"":effortPicker.value;
   const serviceTier=codexChoices?codexChoices.serviceTierPicker:configuredModelServiceTier(settings,agentRuntime,provider,model)||"";
   const effortChoices=reasoningEffort&&!reasoningEffortOptions.includes(reasoningEffort)?[...reasoningEffortOptions,reasoningEffort]:reasoningEffortOptions;
@@ -1134,8 +1135,8 @@ const Composer=memo(function Composer({prompt,setPrompt,onPromptEdit,alert=null,
   const effortLabel=effort=>codexReasoningEffortLabel(effort);
   // The model's other settings (Cursor's context size and thinking switch), each showing the user's pick or the harness's
   // current value.
-  const modelOptionDescriptors=supportedModelOptions(modelMeta?.[model]||{});
-  const modelOptionPicks=configuredModelOptions(settings,agentRuntime,provider,model,modelMeta?.[model]||{});
+  const modelOptionDescriptors=supportedModelOptions(modelRow);
+  const modelOptionPicks=configuredModelOptions(settings,agentRuntime,provider,model,modelRow);
   const providerLabel=modelProviderLabel(provider)||"provider";
   function modelOptionButtons(){return [...(modelMenuRef.current?.querySelectorAll(":scope > button:not(:disabled)")||[])]}
   // Arrow keys reach the model list from the picker button and the search box, and move between its options.
@@ -2644,13 +2645,13 @@ export default function App(){
     setCollaborationMode(current=>modes.some(item=>item.mode===current)?current:(modes.some(item=>item.mode==="default")?"default":modes[0]?.mode||"default"));
     return modes;
   }
-  function selectedCollaborationMode(modelId=model,{effort=null}={}){
-    return runtimeCapabilities.collaborationModes?collaborationModePayload(collaborationModes,collaborationMode,modelId,{effort}):null;
+  // The collaboration mode picked, as a turn or a thread's settings carry it on the model, with the effort Codex is to keep ({effort}).
+  function selectedCollaborationMode(modelId,options){
+    return runtimeCapabilities.collaborationModes?collaborationModePayload(collaborationModes,collaborationMode,modelId,options):null;
   }
   // The effort and tier a Codex turn on this thread sends for the model (codex-turn-options.js).
-  function codexChoicesFor(modelId=model,threadId=activeThreadRef.current?.id){
-    const custom=(settings.customModels||[]).find(item=>item.id===modelId&&item.runtime==="codex")||null;
-    return codexModelChoices({settings,provider,model:modelId,metadata:modelMeta?.[modelId]||{},custom,thread:threadId&&codexThreadState?.threadId===threadId?codexThreadState:null});
+  function codexChoicesFor(modelId,threadId){
+    return codexModelChoices({settings,provider,model:modelId,metadata:modelMeta?.[modelId]||{},thread:threadId&&codexThreadState?.threadId===threadId?codexThreadState:null});
   }
   // A Codex thread is resumed without a model, so it keeps the model, effort and tier it runs with, and the
   // composer moves to that model.
@@ -4231,12 +4232,12 @@ export default function App(){
     if(!force&&workspaceMode!=="worktree")return basePath;
     return (await loadTurnSupport()).prepareDetachedWorktree({showActionError},basePath,modelId,{environmentId});
   }
-  // The specialized tools the window has (the desktop's browser and computer, source control in a project, delegation where the
-  // harness takes Trebell's dynamic tools); a message's words pick among them (nativeSpecializedSelection), which reads no others.
-  function specializedToolAvailability({projectless=projectlessMode}={}){
+  // The specialized tools the window has for a thread in a project or a General chat (projectless): the desktop's browser and
+  // computer, source control in a project, delegation where the harness takes Trebell's dynamic tools. A message's words pick among
+  // them (nativeSpecializedSelection), which reads no others.
+  function specializedToolAvailability(projectless){
     return {...desktopBridgeToolAvailability(window.trebellDesktop),sourceControl:!projectless,delegation:Boolean(runtimeCapabilities.delegation&&runtimeCapabilities.dynamicTools)};
   }
-  function dynamicToolNamespacesForTask(taskText,{projectless=projectlessMode}={}){return turnToolNamespaces(taskText,specializedToolAvailability({projectless}),runtimeCapabilities)}
   function projectSyncFailed(error){showActionError(error,"Could not sync runtime project identity")}
   // The harness's own project for a folder, for a harness that keeps projects (Codex): the folder's Trebell project (the one given, or
   // found among the projects) made or found in the harness. A failure says so and gives none, so the thread still opens or starts.
@@ -4254,7 +4255,7 @@ export default function App(){
   async function createThreadFor(modelId,cwd,{projectless=projectlessMode,taskText=""}={}){
     const toolCatalog=await loadSharedToolCatalog();
     const projectId=runtimeCapabilities.projectOwnership&&!bootstrap.mock&&!projectless&&!workspaceEnvironmentId?(await runtimeProjectFor(rpc,cwd,currentProject&&sameWorkspacePath(currentProject.path,cwd)?currentProject:null))?.id:null;
-    const result=await rpc.request("thread/start",threadStartParams({model:modelId,provider,agentRuntime,cwd,projectless,permissionMode,providerAgent,taskText,availability:specializedToolAvailability({projectless}),runtimeCapabilities,toolCatalog,projectId}));
+    const result=await rpc.request("thread/start",threadStartParams({model:modelId,provider,agentRuntime,cwd,projectless,permissionMode,providerAgent,taskText,availability:specializedToolAvailability(projectless),runtimeCapabilities,toolCatalog,projectId}));
     if(agentRuntime!=="codex"&&result.thread?.providerMeta){setProviderAgent(result.thread.agent||providerAgent||"");applyProviderInventory(harnessInventory(runtimeInventoryRef.current,result.thread.providerMeta))}
     if(result.thread?.id)await persistThreadWorkspaceContext(result.thread,cwd,{sectionName:"Active",archived:false,projectless},{strict:true}).catch(error=>showActionError(error,"Could not save thread workspace context"));
     return result.thread;
@@ -4282,7 +4283,7 @@ export default function App(){
     await validateAttachmentPaths(paths||[]);
     try{
       const input=inputsFor(text,paths);
-      const dynamicToolNamespaces=dynamicToolNamespacesForTask(text,{projectless:Boolean(activeThread.providerMeta?.projectless??projectlessMode)});
+      const dynamicToolNamespaces=turnToolNamespaces(text,specializedToolAvailability(activeThread.providerMeta?.projectless??projectlessMode),runtimeCapabilities);
       if(queuedId){
         const result=await rpc.request("thread/queue/update",{threadId:activeThread.id,queuedSubmissionId:queuedId,input,dynamicToolNamespaces});
         const draft={...queuedSubmissionDraft(result?.queuedSubmission||{}),contextChips:[...(chips||[])],model};
@@ -4429,13 +4430,13 @@ export default function App(){
         // any other send does after the goal is set.
         if(goalActivation&&goalResult?.goal){const {goalAdditionalContext}=await import("./goal-context.js");goalContext=goalAdditionalContext({},{...goalResult.goal,status:"active"})}
       }
-      const codexChoices=agentRuntime==="codex"?codexChoicesFor(modelId,thread.id):null,collaboration=selectedCollaborationMode(modelId,{effort:codexChoices?.effort||null});
       reached(true);const contextPacket=await contextReady;
       if(pendingSend.stopped)throw sendStoppedError();pendingSend.requested=true;
       // The turn's parameters come from the module the new UI and the server's submit build them with (src/turn-start-params.mjs), so
-      // every window sends the same; what only the window knows goes in: the Codex thread's own choices, the collaboration mode the
-      // harness listed, the tools this window has, and the repository context this send asked for with turn-support.js, which made it.
-      const result=await rpc.request("turn/start",turnStartParams({threadId:thread.id,model:modelId,provider,agentRuntime,cwd,permissionMode:permissionModeOverride||permissionMode,providerAgent,settings,metadata:modelMeta?.[modelId],codexChoices,collaborationMode:collaboration,input:goalResume?[]:inputsFor(inputText??text,paths),text,availability:specializedToolAvailability({projectless:Boolean(thread.providerMeta?.projectless??projectlessMode)}),runtimeCapabilities,contextPacket,contextProvenance:turnSupport,goalContext,additionalContext,toolAllowlist}));const turnId=result?.turn?.id||null;if(shown())setActiveTurnId(turnId);if(turnId&&liveSendRef.current?.threadId===String(thread.id))liveSendRef.current={threadId:String(thread.id),turnId:String(turnId)};if(turnId&&turnStillRuns(result.turn))markThreadTurn(thread.id,true);
+      // every window sends the same; what only the window knows goes in: what Codex reported for the open thread, the collaboration
+      // modes the harness listed and the one picked, the tools this window has, and the repository context this send asked for with
+      // turn-support.js, which made it.
+      const result=await rpc.request("turn/start",turnStartParams({threadId:thread.id,model:modelId,provider,agentRuntime,cwd,permissionMode:permissionModeOverride||permissionMode,providerAgent,settings,metadata:modelMeta?.[modelId],codexThread:codexThreadState,collaborationModes,collaborationMode,input:goalResume?[]:inputsFor(inputText??text,paths),text,availability:specializedToolAvailability(thread.providerMeta?.projectless??projectlessMode),runtimeCapabilities,contextPacket,contextProvenance:turnSupport,goalContext,additionalContext,toolAllowlist}));const turnId=result?.turn?.id||null;if(shown())setActiveTurnId(turnId);if(turnId&&liveSendRef.current?.threadId===String(thread.id))liveSendRef.current={threadId:String(thread.id),turnId:String(turnId)};if(turnId&&turnStillRuns(result.turn))markThreadTurn(thread.id,true);
       // The thread runs a turn again, so a queue a Stop held goes on once it ends.
       if(!pendingSend.stopped)holdQueue(thread.id,false);
       // Codex names a new thread by its first message only in its thread list, read again when the turn ends: the header and the

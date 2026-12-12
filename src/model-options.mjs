@@ -8,6 +8,8 @@ const SWITCH_CHOICES=Object.freeze([Object.freeze({value:"true",label:"On"}),Obj
 
 function text(value){return String(value??"").trim()}
 
+// The key a model's saved picks go under in Settings, by harness, provider and model: its Thinking level (modelReasoningEffortKey)
+// and Speed (modelServiceTierKey) as well as these settings.
 export function modelOptionKey(runtime,provider,model){
   return [String(runtime||""),String(provider||""),String(model||"")].join(":");
 }
