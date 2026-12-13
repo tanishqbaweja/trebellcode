@@ -9,6 +9,7 @@ import { fileUri } from "./file-uri.mjs";
 import { isHarnessSessionLost } from "./harness-session-lost.mjs";
 import { isSessionRefusal } from "./session-refusal.mjs";
 import { threadHistoryHandoff } from "./thread-history-handoff.mjs";
+import { classicAnswer, classicFrame, threadWithoutTextSegments } from "./text-segments.mjs";
 import { runtimeHarnessLabel } from "./runtime-instructions.mjs";
 import { OpenCodeAgentSession, remapOpenCodeTurns } from "./opencode-agent-session.mjs";
 import { OpenCode2AgentSession } from "./opencode2-agent-session.mjs";
@@ -1761,6 +1762,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // is written out once for every window that gets it.
   function emit(method,params,shape=null){
     const thread=params?.threadId?threadMetadata(params.threadId):null;
+    // Every window is a classic one until the relay's hello lets a window take the model's text as segments (WIRE-COEXIST-05): a frame
+    // carries a turn or a thread without them, and a segment's own start and end go to no window (classicFrame).
+    if(params){params=classicFrame(method,params);if(!params)return}
     journal?.recordProtocol?.({
       runtime:thread?.runtime||runtimeManager.activeRuntime(),
       provider:agentProviderIdentity(thread),
@@ -2300,11 +2304,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A request about a thread holds its session from the idle sweep until it is answered, and its answer counts as use: a fork, a
   // compaction or a rewind waits on the live session with no prompt running, and the sweep closed the session under it ("ACP runtime
   // stopped").
+  // Every answer is a classic window's until the relay's hello lets a window take the model's text as segments: no turn it carries holds
+  // one (classicAnswer), so a classic window reads a thread that stores segments as it read it before them (WIRE-COEXIST-05).
   async function request(context,method,params={}){
-    const threadId=params?.threadId?String(params.threadId):"";if(!threadId)return serveRequest(context,method,params);
+    const threadId=params?.threadId?String(params.threadId):"";if(!threadId)return classicAnswer(method,await serveRequest(context,method,params));
     threadRequests.set(threadId,(threadRequests.get(threadId)||0)+1);
     const send=method==="turn/start"?waitingSend(threadId):null;
-    try{return await serveRequest(context,method,params,send)}
+    try{return classicAnswer(method,await serveRequest(context,method,params,send))}
     finally{
       send?.done();
       const left=threadRequests.get(threadId)-1;if(left>0)threadRequests.set(threadId,left);else threadRequests.delete(threadId);
@@ -2402,7 +2408,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // that no longer has the thread's conversation does not fail the open either: the saved transcript shows, and the next
       // turn continues the thread in a fresh session, as it does for the lazy harnesses.
       if(!LAZY_SESSION_RUNTIMES.has(thread.runtime))await ensureSession(thread,context,{model:params.model||thread.model}).catch(error=>{if(!isHarnessSessionLost(error))throw error});
-      const resumed=agentThreadResumePayload(peekThread(thread.id),params),collaborationMode=thread.runtime==="claude"||thread.runtime==="cursor"?resumed?.thread?.settings?.collaborationMode:null;
+      // The thread as a classic window reads it, without segments: a resume without its turns names the last of its items in its cursor.
+      const resumed=agentThreadResumePayload(threadWithoutTextSegments(peekThread(thread.id)),params),collaborationMode=thread.runtime==="claude"||thread.runtime==="cursor"?resumed?.thread?.settings?.collaborationMode:null;
       // A turn still running gives its reply so far, which the thread stores only once the turn ends: the thread opened again shows
       // it from its start, and the deltas sent after this answer go on from it. A Native draft on show is that reply meanwhile.
       const turn=lastTurnOf(thread.id),session=sessions.get(thread.id),draft=session?.__nativeDraft?.turnId===turn?.id?session.__nativeDraft:null;
@@ -2412,7 +2419,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       return {...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{})};
     }
     if(method==="thread/items/list"){
-      const thread=peekThread(params.threadId);if(!thread)throw new Error("Thread not found");
+      // A page counts its items, and its cursors name them, among the items a classic window reads: the thread's without segments.
+      const thread=threadWithoutTextSegments(peekThread(params.threadId));if(!thread)throw new Error("Thread not found");
       return withLiveWorkEntries(thread.id,withCutOffCallEntries(thread,paginateAgentThreadItems(thread,params)));
     }
     if(method==="thread/turns/list"){

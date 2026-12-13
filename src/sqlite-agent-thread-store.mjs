@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { trebellHome } from "./paths.mjs";
 import { redactSecretValue } from "./secret-redactor.mjs";
+import { withoutTextSegments } from "./text-segments.mjs";
 
 const require=createRequire(import.meta.url);
 function databaseSync(){try{return require("node:sqlite").DatabaseSync}catch{return null}}
@@ -16,8 +17,11 @@ function visibleSearchText(item){
   if(item?.type==="agentMessage"&&typeof item.text==="string")return item.text.replace(/\s+/g," ").trim();
   return "";
 }
+// A turn's search rows: its user messages and its last agent message (the reply). The model's stretches of text (textSegment items) are
+// no part of the search, and each row's ordinal is its place among the turn's items without them, so a turn that stores segments has
+// the rows it would have without them.
 function searchItems(turn={}){
-  const items=Array.isArray(turn.items)?turn.items:[],finalAgent=[...items].reverse().find(item=>item?.type==="agentMessage")||null,out=[];
+  const items=Array.isArray(turn.items)?withoutTextSegments(turn.items):[],finalAgent=[...items].reverse().find(item=>item?.type==="agentMessage")||null,out=[];
   for(let ordinal=0;ordinal<items.length;ordinal++){
     const item=items[ordinal];if(item?.type!=="userMessage"&&item!==finalAgent)continue;
     const text=visibleSearchText(item);if(text)out.push({itemId:String(item.id||ordinal),ordinal,kind:item.type,text});

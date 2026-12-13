@@ -6,6 +6,8 @@
 // index's rows and what a search finds, the summary page view, the reply a restart cut off, the other readers of a turn's items
 // (process handles, restart safety, a goal's tool calls, verification evidence), and what a classic window gets from the relay (its
 // reads, paged and whole, search, fork, rewind, rename and Force stop) and draws from it.
+// The same threads with the model's text stored as segments (textSegment items, src/text-segments.mjs) give every reader the same
+// output, byte for byte, as the goldens hold for them without (WIRE-SEGMENT-01 check d, WIRE-COEXIST-05 check b).
 // To record the goldens again, run this file with UPDATE_GOLDENS=1, only for a change meant to change what a reader gives, and read the
 // goldens' diff before committing it.
 import test from "node:test";
@@ -24,14 +26,16 @@ import { nativeMessagesFromThread } from "../src/native-agent-session.mjs";
 import { highestProcessHandle } from "../src/native-background-processes.mjs";
 import { threadHistoryEntries, threadHistoryHandoff } from "../src/thread-history-handoff.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
+import { isTextSegment } from "../src/text-segments.mjs";
 import { collectVerificationEvidence } from "../src/verification-evidence-collector.mjs";
 import { activityRow, isCardItem } from "../ui/src/activity-item.js";
 import { historyFromItemEntries, historyFromTurns } from "../ui/src/thread-history.js";
 import { cardRowsFromItemEntries, cardRowsFromTurns } from "../ui/src/turn-activity.js";
 import { GOLDEN_EPOCH_MS, normaliseRelayRecord, recordRelayTurn } from "./fixtures/relay-golden-recorder.mjs";
 import {
-  IMPORTED_CLAUDE_MESSAGES, NATIVE_SEARCH_TERMS, NATIVE_THREAD_ID, RELAY_SEARCH_TERMS, RELAY_THREAD_ID,
-  assertMatchesStoredGolden, importedClaudeCandidate, nativeFixtureThread, relayFixtureThread, seedThreads,
+  IMPORTED_CLAUDE_MESSAGES, NATIVE_SEARCH_TERMS, NATIVE_SEGMENT_COUNT, NATIVE_THREAD_ID, RELAY_SEARCH_TERMS, RELAY_SEGMENT_COUNT, RELAY_THREAD_ID,
+  assertMatchesStoredGolden, importedClaudeCandidate, nativeFixtureThread, nativeFixtureThreadWithSegments, relayFixtureThread,
+  relayFixtureThreadWithSegments, seedThreads,
 } from "./fixtures/stored-thread-fixtures.mjs";
 
 const require=createRequire(import.meta.url);
@@ -41,6 +45,8 @@ const UNIT_CWD="<fixture-root>/repo";
 // A verification plan as plan-turn writes one: the tests and a command by their command lines, diagnostics of the changed source, and a
 // behavioral check, which the check turn's last command answers (checkedStepId).
 const VERIFICATION_PLAN={paths:["src/range.mjs"],steps:[{id:"run-tests",kind:"tests",command:"npm test",required:true},{id:"cli-tests",kind:"command",command:"npm test -- cli",required:true},{id:"diagnostics",kind:"diagnostics",required:true},{id:"behavior",kind:"behavioral",required:true}]};
+
+const segmentsOf=thread=>thread.turns.flatMap(turn=>turn.items.filter(isTextSegment));
 
 async function withHome(name,run){
   const home=await mkdtemp(join(tmpdir(),`trebell-stored-readers-${name}-`));
@@ -131,6 +137,20 @@ test("each reader of a stored relay harness thread gives what its golden holds, 
   await assertMatchesStoredGolden("relay-readers",readers);
 });
 
+test("each reader of a stored Native thread gives the same output, byte for byte, with the model's text stored as segments as without them",async()=>{
+  const fixture=nativeFixtureThreadWithSegments({cwd:UNIT_CWD}),{stored,readers}=await readersOfSeeded("native-segments",fixture,NATIVE_SEARCH_TERMS);
+  assert.equal(segmentsOf(stored).length,NATIVE_SEGMENT_COUNT,"the store keeps every segment");
+  assert.deepEqual(await searchRowsWrittenItemByItem("native-segments-writes",fixture),readers.search.rows);
+  await assertMatchesStoredGolden("native-readers",readers);
+});
+
+test("each reader of a stored relay harness thread gives the same output, byte for byte, with the model's text stored as segments as without them",async()=>{
+  const fixture=relayFixtureThreadWithSegments({cwd:UNIT_CWD}),{stored,readers}=await readersOfSeeded("relay-segments",fixture,RELAY_SEARCH_TERMS);
+  assert.equal(segmentsOf(stored).length,RELAY_SEGMENT_COUNT,"the store keeps every segment");
+  assert.deepEqual(await searchRowsWrittenItemByItem("relay-segments-writes",fixture),readers.search.rows);
+  await assertMatchesStoredGolden("relay-readers",readers);
+});
+
 // The ids and times an import makes for itself (the thread's id, also inside a search cursor, and the moment it was imported), as the
 // relay recordings' placeholders (relay-golden-recorder.mjs normaliseRelayRecord). The root is one no output names.
 function importedAsRecorded(value){
@@ -145,6 +165,7 @@ test("a Claude Code session imported from its history is stored as its golden ho
       assert.equal(result.status,"imported");
       const stored=store.get(result.thread.id),again=await importClaudeHistory(store,importedClaudeCandidate({cwd:UNIT_CWD}),{getSessionMessagesFn:async()=>{throw new Error("an imported session is not read again")}});
       assert.equal(again.status,"skipped");assert.equal(again.thread.id,stored.id);
+      assert.deepEqual(segmentsOf(stored),[],"the import stores the replies as they were, with no segments");
       await assertMatchesStoredGolden("imported-readers",importedAsRecorded({stored,readers:storedReaders(store,stored,["retry","configurable","compaction"])}));
     }finally{store.close()}
   });
@@ -172,20 +193,35 @@ async function cutOffByRestarts(name,thread,turnId,replies,{continueAfterRestart
   });
 }
 // The Native fixture with its last turn still running when Trebell stopped (its write done, so the turn may go on after a restart).
-function runningNativeThread(){
-  const thread=nativeFixtureThread({cwd:UNIT_CWD}),last=thread.turns.at(-1);
+function runningNativeThread(fixture=nativeFixtureThread){
+  const thread=fixture({cwd:UNIT_CWD}),last=thread.turns.at(-1);
   last.status="inProgress";last.completedAt=null;last.durationMs=null;
   last.items=last.items.map(item=>item.id==="call-n4-write"?{...item,status:"completed",success:true,contentItems:[{type:"inputText",text:"Wrote test/range.test.mjs."}],rawOutput:"Wrote test/range.test.mjs."}:item);
   return {...thread,status:{type:"active",activeFlags:[]}};
 }
 
+async function restartsOf(native,relay){
+  return {
+    native:await cutOffByRestarts("restart-native",runningNativeThread(native),"turn-n4",["I added the range(0,0) test to test/range.test.mjs.","The new test passes."]),
+    relay:await cutOffByRestarts("restart-relay",relay({cwd:UNIT_CWD}),"turn-c5",["Half of the CLI tests ran before the restart."]),
+    stopped:await cutOffByRestarts("restart-off",runningNativeThread(native),"turn-n4",["I added the range(0,0) test to test/range.test.mjs."],{continueAfterRestart:false}),
+  };
+}
+
 test("a restart keeps the reply it cut off as a reply of its own, numbered by those the turn holds, as the golden holds",async t=>{
   t.mock.timers.enable({apis:["Date"],now:GOLDEN_EPOCH_MS});
-  const native=await cutOffByRestarts("restart-native",runningNativeThread(),"turn-n4",["I added the range(0,0) test to test/range.test.mjs.","The new test passes."]);
-  const relay=await cutOffByRestarts("restart-relay",relayFixtureThread({cwd:UNIT_CWD}),"turn-c5",["Half of the CLI tests ran before the restart."]);
-  const stopped=await cutOffByRestarts("restart-off",runningNativeThread(),"turn-n4",["I added the range(0,0) test to test/range.test.mjs."],{continueAfterRestart:false});
+  const {native,relay,stopped}=await restartsOf(nativeFixtureThread,relayFixtureThread);
   assert.deepEqual(native.map(step=>step.turn.items.filter(item=>String(item.id).startsWith("assistant-turn-n4-restart")).map(item=>item.id)),[["assistant-turn-n4-restart1"],["assistant-turn-n4-restart1","assistant-turn-n4-restart2"]]);
   await assertMatchesStoredGolden("restart-cut-replies",{native,relay,stopped});
+});
+
+test("a restart cuts off the same reply, under the same id, with the model's text stored as segments in the turn, which keeps them",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:GOLDEN_EPOCH_MS});
+  const steps=await restartsOf(nativeFixtureThreadWithSegments,relayFixtureThreadWithSegments);
+  assert.deepEqual(steps.native.map(step=>segmentsOf({turns:[step.turn]}).length),[3,3],"the turn keeps its segments through each restart");
+  assert.deepEqual(steps.relay.map(step=>segmentsOf({turns:[step.turn]}).length),[1]);
+  const withoutSegments=list=>list.map(step=>({...step,turn:{...step.turn,items:step.turn.items.filter(item=>!isTextSegment(item))}}));
+  await assertMatchesStoredGolden("restart-cut-replies",{native:withoutSegments(steps.native),relay:withoutSegments(steps.relay),stopped:withoutSegments(steps.stopped)});
 });
 
 // What the classic window draws from what it read: the activity card rows of each turn and the conversation's messages, from a whole
@@ -223,8 +259,9 @@ async function pagedAndSearchReads(window,threadId,{turnId,searchTerms}){
 }
 
 // The stored Native thread on the real relay, as a classic window reads it, forks it, rewinds the fork and renames it. thread/resume (in
-// the recorder's reads) starts its Native session from the stored history; no model is asked anything.
-function storedNativeScenario(thread){
+// the recorder's reads) starts its Native session from the stored history; no model is asked anything. segments: how many the stored
+// thread holds, and so the fork, which copies its turns.
+function storedNativeScenario(thread,{segments=0}={}){
   return {
     searchTerm:"range",
     async open({root}){
@@ -236,9 +273,11 @@ function storedNativeScenario(thread){
       const nativeProviderTurn=async()=>{throw new Error("no model is asked anything while a stored thread is read")};
       return {relayOptions:{runtimeManager,threadStore,state,contextEngine:new ContextEngine(),nativeProviderTurn},close(){threadStore.close?.();state.close?.()}};
     },
-    async play({window}){
+    async play({window,relayOptions}){
+      assert.equal(segmentsOf(relayOptions.threadStore.get(NATIVE_THREAD_ID)).length,segments,"the store holds the thread's segments");
       await pagedAndSearchReads(window,NATIVE_THREAD_ID,{turnId:"turn-n2",searchTerms:NATIVE_SEARCH_TERMS});
       const {thread:fork}=await window.request("thread/fork",{threadId:NATIVE_THREAD_ID});
+      assert.equal(segmentsOf(relayOptions.threadStore.get(fork.id)).length,segments,"the fork keeps the segments of the turns it copied");
       await window.request("thread/read",{threadId:fork.id});
       await window.request("thread/revert",{threadId:fork.id,beforeTurnId:"turn-n4"});
       await window.request("thread/name/set",{threadId:NATIVE_THREAD_ID,name:"Fix the range bug for good"});
@@ -248,8 +287,9 @@ function storedNativeScenario(thread){
 }
 
 // The stored relay harness thread (OpenCode) on the real relay, as a classic window reads it, Force stops its running turn and renames
-// it. OpenCode starts no session for a read (the relay opens its conversation with the thread's next turn).
-function storedRelayScenario(thread){
+// it. OpenCode starts no session for a read (the relay opens its conversation with the thread's next turn). segments: how many the stored
+// thread holds.
+function storedRelayScenario(thread,{segments=0}={}){
   return {
     searchTerm:"verbose",
     async open({root}){
@@ -266,7 +306,8 @@ function storedRelayScenario(thread){
       const threadStore=new AgentThreadStore(env);
       return {relayOptions:{runtimeManager,threadStore,state},close(){threadStore.close?.()}};
     },
-    async play({window}){
+    async play({window,relayOptions}){
+      assert.equal(segmentsOf(relayOptions.threadStore.get(RELAY_THREAD_ID)).length,segments,"the store holds the thread's segments");
       await pagedAndSearchReads(window,RELAY_THREAD_ID,{turnId:"turn-c1",searchTerms:RELAY_SEARCH_TERMS});
       const ended=window.waitFor(frame=>frame.method==="turn/completed");
       await window.request("turn/forceStop",{threadId:RELAY_THREAD_ID});await ended;
@@ -288,6 +329,21 @@ test("a classic window reads a stored Native thread, forks it, rewinds the fork 
 
 test("a classic window reads a stored relay harness thread, Force stops its running turn and renames it as the golden holds, and draws what the golden holds",{timeout:120_000},async t=>{
   await assertMatchesStoredGolden("relay-classic-window",await recordStoredThread(t,storedRelayScenario(relayFixtureThread)));
+});
+
+// WIRE-COEXIST-05: a classic window gets no textSegment item in any answer or frame, and everything it gets is what it got for the same
+// thread without them: every read, page and cursor, the fork and the rewind of a thread that has them, and the end of a turn that had
+// them.
+test("a classic window gets the same answers and frames, byte for byte, for a stored Native thread with the model's text stored as segments as without them",{timeout:120_000},async t=>{
+  const record=await recordStoredThread(t,storedNativeScenario(nativeFixtureThreadWithSegments,{segments:NATIVE_SEGMENT_COUNT}));
+  assert.doesNotMatch(JSON.stringify(record),/textSegment/);
+  await assertMatchesStoredGolden("native-classic-window",record);
+});
+
+test("a classic window gets the same answers and frames, byte for byte, for a stored relay harness thread with the model's text stored as segments as without them",{timeout:120_000},async t=>{
+  const record=await recordStoredThread(t,storedRelayScenario(relayFixtureThreadWithSegments,{segments:RELAY_SEGMENT_COUNT}));
+  assert.doesNotMatch(JSON.stringify(record),/textSegment/);
+  await assertMatchesStoredGolden("relay-classic-window",record);
 });
 
 // The classic window shows a step for every item of a kind it does not know as a generic activity row, titled "Agent activity": an item

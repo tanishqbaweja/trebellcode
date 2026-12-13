@@ -29,7 +29,8 @@ function keepCutReply(turn,reply){
 // How much parsed history the store keeps: the 2 threads used last, at most 32 M characters of their stored JSON, each dropped after
 // 50 s to a minute unused (slackMs, see #armCacheTimer).
 const THREAD_CACHE=Object.freeze({entries:2,chars:32*1024*1024,idleMs:60_000,slackMs:10_000});
-// The items a turn's search rows come from: its user messages and its last agent message.
+// The items a turn's search rows come from: its user messages and its last agent message. A stretch of the model's text (a textSegment
+// item) is not one, and the rows count no segment (sqlite-agent-thread-store.mjs searchItems), so storing one leaves them as they were.
 const searchedItem=item=>item?.type==="userMessage"||item?.type==="agentMessage";
 
 function recoveryToolSummary(item={}){
@@ -335,7 +336,7 @@ export class AgentThreadStore{
     const index=found.turn.items.findIndex(entry=>entry.id===item.id),previous=index>=0?found.turn.items[index]:null;
     const stored=persistedItem(previous?{...previous,...item}:item,this.env),items=found.turn.items.slice();
     if(index>=0)items[index]=stored;else items.push(stored);
-    // A tool's item leaves the turn's searched items where they were, so its search rows are not rewritten.
+    // A tool's item, or a segment, leaves the turn's searched items where they were, so its search rows are not rewritten.
     const thread={...found.thread,updatedAt:Math.floor(Date.now()/1000)};this.#persistTurn(thread,{...found.turn,items},{searchUnchanged:!searchedItem(previous)&&!searchedItem(stored)});this.#cacheMetadata(thread);return clone(stored);
   }
   finishTurn(threadId,turnId,{status="completed",error=null}={}){

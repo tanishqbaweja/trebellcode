@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { GOLDEN_EPOCH_MS } from "./relay-golden-recorder.mjs";
 import { SqliteAgentThreadStore } from "../../src/sqlite-agent-thread-store.mjs";
+import { storedTextSegment } from "../../src/text-segments.mjs";
 
 // The threads were worked an hour before the relay recordings' clock starts (relay-golden-recorder.mjs), so a stamp a recording makes
 // reads later than every stamp a fixture holds.
@@ -143,6 +144,66 @@ export const IMPORTED_CLAUDE_MESSAGES=Object.freeze([
 export function importedClaudeCandidate({cwd}){
   return {id:"claude:fixture-session",source:"claude",providerSessionId:"claude-fixture-session",cwd,title:"The retry loop",preview:"Explain the retry loop in src/net/retry.mjs.",model:"claude-sonnet-4-6",createdAt:atMs(0),updatedAt:atMs(300)};
 }
+
+// The model's text in the fixture threads as stored segments (WIRE-SEGMENT-01 to WIRE-SEGMENT-03), each placed after the item it
+// followed: commentary before a tool call, the final text before the reply the turn stores, and text the person saw and that was then
+// replaced, for each reason. A relay harness's stretches name where they start in the turn's merged reply; Native's final segment names
+// the reply at offset 0, and one keeps the white space the stored reply trims. Words of some (then the tests, suite under, with tap,
+// before I edit) are in no message or reply.
+function replyOffset(thread,turnId,text){
+  const reply=thread.turns.find(turn=>turn.id===turnId).items.find(item=>item.id===`assistant-${turnId}`),offset=reply.text.indexOf(text);
+  assert.ok(offset>=0,`the reply of ${turnId} holds "${text}"`);
+  return {itemId:reply.id,offset};
+}
+function nativeTextSegments(thread){
+  const segment=(turnId,number,phase,value,marks={})=>storedTextSegment({turnId,number,phase,text:value,...marks});
+  return [
+    // The call's answer, which the loop then replaced with a reply of its own, which follows as a final segment.
+    {after:"call-n1-search",segment:segment("turn-n1",1,"final","range lives in src/range.mjs.",{superseded:{reason:"replaced"}})},
+    {after:"call-n1-search",segment:segment("turn-n1",2,"final","range is defined in src/range.mjs, on its first line.",{reply:replyOffset(thread,"turn-n1","range is defined")})},
+    {after:"reasoning-n2-1",segment:segment("turn-n2",1,"commentary","I will read src/range.mjs first, then the tests.")},
+    {after:"call-n2-read",segment:segment("turn-n2",2,"commentary","The loop stops before end, so I will make the end inclusive and run the tests.")},
+    // A text-only answer the loop did not take: it went on to start the watcher.
+    {after:"call-n2-test",segment:segment("turn-n2",3,"final","Done: the fix is in.",{superseded:{reason:"rejected"}})},
+    {after:"call-n2-watch",segment:segment("turn-n2",4,"final","The loop in src/range.mjs now includes end, so range(1,3) returns [1, 2, 3], and the 14 tests pass.\n  ",{reply:replyOffset(thread,"turn-n2","The loop")})},
+    // The call streaming when Trebell restarted, sent again after the restart.
+    {after:"user-turn-n3",segment:segment("turn-n3",1,"commentary","Running the suite under",{superseded:{reason:"restart"}})},
+    {after:"user-turn-n3",segment:segment("turn-n3",2,"commentary","I will run the whole suite with npm test.")},
+    {after:"assistant-turn-n3-restart1",segment:segment("turn-n3",3,"final","All 14 tests pass on the fixed range.",{reply:replyOffset(thread,"turn-n3","All 14")})},
+    {after:"user-turn-n4",segment:segment("turn-n4",1,"commentary","I will add the test to test/range.test.mjs.")},
+    // The call the person's steer started again, and the stretch the Stop ended, which is the turn's last item.
+    {after:"steer-steer-n4",segment:segment("turn-n4",2,"commentary","Writing the test with tap",{superseded:{reason:"steer"}})},
+    {after:"steer-steer-n4",segment:segment("turn-n4",3,"commentary","I will write it with node:test instead.")},
+  ];
+}
+function relayTextSegments(thread){
+  const segment=(turnId,number,phase,value,marks={})=>storedTextSegment({turnId,number,phase,text:value,...marks});
+  return [
+    {after:"reasoning-c1-1",segment:segment("turn-c1",1,"commentary","I'll look at the CLI's argument parser.",{reply:replyOffset(thread,"turn-c1","I'll look")})},
+    {after:"call-c1-find",segment:segment("turn-c1",2,"commentary","The parser is in src/cli/args.mjs; I'll add the flag there.",{reply:replyOffset(thread,"turn-c1","The parser")})},
+    {after:"plan-c1",segment:segment("turn-c1",3,"final","Added --verbose: the CLI now prints each step it runs.",{reply:replyOffset(thread,"turn-c1","Added --verbose")})},
+    // A failed turn stores no reply, so its stretch names none.
+    {after:"user-turn-c2",segment:segment("turn-c2",1,"commentary","I'll check the docs for the project's flag style before I edit.")},
+    {after:"session-handoff-turn-c4",segment:segment("turn-c4",1,"commentary","I'll add a line under Options.",{reply:replyOffset(thread,"turn-c4","I'll add")})},
+    {after:"call-c4-readme",segment:segment("turn-c4",2,"final","The README now lists --verbose under Options.",{reply:replyOffset(thread,"turn-c4","The README")})},
+    // The running turn's reply is not stored yet.
+    {after:"user-turn-c5",segment:segment("turn-c5",1,"commentary","I'll run the CLI tests on their own first.")},
+  ];
+}
+// thread with segments placed in its turns, each after the item it names and after the segments placed there before it.
+function withTextSegments(thread,placements){
+  const turns=thread.turns.map(turn=>({...turn,items:[...turn.items]}));
+  for(const {after,segment} of placements){
+    const turn=turns.find(entry=>entry.items.some(item=>item.id===after));assert.ok(turn,`a turn holds ${after}`);
+    let at=turn.items.findIndex(item=>item.id===after)+1;
+    while(turn.items[at]?.type==="textSegment")at++;
+    turn.items.splice(at,0,segment);
+  }
+  return {...thread,turns};
+}
+export const nativeFixtureThreadWithSegments=options=>{const thread=nativeFixtureThread(options);return withTextSegments(thread,nativeTextSegments(thread))};
+export const relayFixtureThreadWithSegments=options=>{const thread=relayFixtureThread(options);return withTextSegments(thread,relayTextSegments(thread))};
+export const NATIVE_SEGMENT_COUNT=12,RELAY_SEGMENT_COUNT=7;
 
 // Writes threads into the store of env's home (TREBELL_HOME) as given, ids and all, through the store's own sqlite layer; an
 // AgentThreadStore opened on that home afterwards reads them as it reads threads the relay stored.
