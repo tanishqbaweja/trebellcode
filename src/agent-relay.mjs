@@ -944,8 +944,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The window a request goes to: the preferred one (the window of the session that asks) when it takes it, else the newest open window
   // that takes it, else none, and the request waits for a window that does.
   const holderFor=(method,preferred)=>takes(preferred,method)?preferred:[...socketContexts].reverse().find(context=>takes(context,method))||null;
-  // An answer in the window's own shape: a read in the timeline shape for a window whose hello switched it on (WIRE-SHAPE-01), and every
-  // other answer as it is.
+  // An answer in the window's own shape: for a window whose hello switched the timeline on, a read, and the thread a rename answers with,
+  // in the timeline shape (WIRE-SHAPE-01), and every other answer as it is.
   const windowAnswer=(context,method,result)=>context.hello?.features.has("timeline")?timelineRead(method,result):result;
   // Gives each request that waits with no window to a window that takes it: to context (a window whose initialized came), or without
   // one (a window that held requests closed) each to the newest open window that takes it.

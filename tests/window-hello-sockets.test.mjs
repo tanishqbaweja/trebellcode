@@ -144,6 +144,20 @@ test("WIRE-SHAPE-01: a window whose hello switched the timeline on reads a turn 
   assert.deepEqual({status:turns[0].status,error:turns[0].error,command:turns[0].items[1].status},{status:"cancelled",error:{message:"Trebell restarted while this turn was running. Recovery is queued."},command:"stopped"});
 });
 
+test("WIRE-SHAPE-01, WIRE-FEED-02: a window whose hello switched the timeline on gets the thread its rename answers with in the contract's shape, a turn a restart cut off cancelled, and a classic window the stored thread as before",async t=>{
+  const {root,threadStore,open}=await relayOn(t);
+  const threadId=cutOffThread(threadStore,root);
+  const classic=await open(),timeline=await open({protocol:1,accepts:["timeline"],answers:[]});
+  // A rename answers with the stored thread, turns and all, which the contract reads as a timeline thread.
+  const shaped=await timeline.request("thread/name/set",{threadId,name:"Run the tests"});
+  assert.deepEqual(frameIssues(shaped,{from:"server",method:"thread/name/set"}),[]);
+  assert.deepEqual({name:shaped.result.thread.name,statuses:shaped.result.thread.turns.map(turn=>turn.status)},{name:"Run the tests",statuses:["completed","cancelled"]});
+  const stored=await classic.request("thread/name/set",{threadId,name:"Run the tests again"});
+  assert.deepEqual({name:stored.result.thread.name,statuses:stored.result.thread.turns.map(turn=>turn.status)},{name:"Run the tests again",statuses:["completed","interrupted"]});
+  // The rename leaves the stored turn as it was.
+  assert.equal(threadStore.get(threadId).turns[1].status,"interrupted");
+});
+
 test("WIRE-HELLO-01: the flag lives with the socket: a second hello gets the first one's answer and changes nothing, and a new socket starts classic",async t=>{
   const {root,threadStore,open}=await relayOn(t);
   const threadId=cutOffThread(threadStore,root),read=["thread/turns/list",{threadId,limit:20,sortDirection:"desc",itemsView:"full"}];

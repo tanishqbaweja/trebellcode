@@ -75,11 +75,13 @@ function timelineThread(thread){
 /**
  * A read's answer in the timeline shape (WIRE-SHAPE-01), for a window whose hello switched the timeline on: thread/read and thread/resume
  * give their thread, and thread/turns/list its page, with each turn's status one of the timeline's; thread/items/list's items are as
- * stored. The answer itself when nothing in it changes; the stored thread it was read from is never changed.
+ * stored. A rename (thread/name/set) answers with the stored thread, turns and all (WIRE-FEED-02), which the wire contract reads as a
+ * timeline thread, so it is given in the same shape. The answer itself when nothing in it changes; the stored thread it was read from is
+ * never changed.
  */
 export function timelineRead(method,result){
   if(!result||typeof result!=="object")return result;
-  if(method==="thread/read"||method==="thread/resume"){const thread=timelineThread(result.thread);return thread===result.thread?result:{...result,thread}}
+  if(method==="thread/read"||method==="thread/resume"||method==="thread/name/set"){const thread=timelineThread(result.thread);return thread===result.thread?result:{...result,thread}}
   if(method==="thread/turns/list"){const data=timelineTurns(result.data);return data===result.data?result:{...result,data}}
   return result;
 }

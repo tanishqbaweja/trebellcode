@@ -97,3 +97,15 @@ test("a timeline read gives a turn a restart cut off as cancelled, in each read 
   assert.equal(timelineRead("thread/list",{data:[thread]}).data[0],thread,"only the timeline's reads are shaped");
   assert.equal(timelineRead("thread/read",null),null);
 });
+
+test("a timeline window's rename answers with its thread in the timeline shape too, since the contract reads that thread as a timeline thread",()=>{
+  const cut={id:"tu-2",status:"interrupted",error:{message:"Trebell restarted while this turn was running. Recovery is queued."},items:[]};
+  const done={id:"tu-1",status:"completed",error:null,items:[]};
+  const result={thread:{id:"th-41",runtime:"native",name:"Fix offsets",status:{type:"idle"},turns:[done,cut]}};
+  // A rename answers with the stored thread, turns and all (WIRE-FEED-02), which the wire contract reads as a timeline thread.
+  assert.ok(frameIssues({id:61,result},{from:"server",method:"thread/name/set"}).some(line=>/status/.test(line)));
+  const shaped=timelineRead("thread/name/set",result);
+  assert.deepEqual(shaped,{thread:{...result.thread,turns:[done,{...cut,status:"cancelled"}]}});
+  assert.deepEqual(frameIssues({id:61,result:shaped},{from:"server",method:"thread/name/set"}),[]);
+  assert.equal(result.thread.turns[1].status,"interrupted","the stored thread is never changed");
+});
