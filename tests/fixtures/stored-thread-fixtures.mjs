@@ -11,9 +11,10 @@ import { SqliteAgentThreadStore } from "../../src/sqlite-agent-thread-store.mjs"
 import { storedTextSegment } from "../../src/text-segments.mjs";
 
 // The threads were worked an hour before the relay recordings' clock starts (relay-golden-recorder.mjs), so a stamp a recording makes
-// reads later than every stamp a fixture holds.
+// reads later than every stamp a fixture holds. A test on the real clock gives a start of its own (startS, in seconds), so the turn it
+// adds comes after the fixture's.
 const START_S=GOLDEN_EPOCH_MS/1000-3600;
-const at=seconds=>START_S+seconds,atMs=seconds=>(START_S+seconds)*1000;
+const clock=(startS=START_S)=>({at:seconds=>startS+seconds,atMs:seconds=>(startS+seconds)*1000});
 export const STORED_GOLDENS_URL=new URL("../goldens/stored-readers/",import.meta.url);
 
 const text=value=>[{type:"text",text:value}];
@@ -39,7 +40,8 @@ export const RELAY_SEARCH_TERMS=["verbose","README","before I edit","flag style"
 // the model), a turn that read, edited, tested and started a watcher, a turn a Trebell restart cut off and its continuation finished
 // (the reply the restart cut off kept as a reply of its own), and a stopped turn whose write was still running and into which the
 // person steered a message.
-export function nativeFixtureThread({cwd}){
+export function nativeFixtureThread({cwd,startS}){
+  const {at,atMs}=clock(startS);
   const n1=[
     {type:"userMessage",id:"user-turn-n1",clientId:null,content:text("Where is range defined?")},
     nativeCall("call-n1-search","trebell_repo","search_symbols",{query:"range"},"src/range.mjs:1 export function range(start,end)"),
@@ -87,7 +89,8 @@ export function nativeFixtureThread({cwd}){
 // A relay harness (OpenCode): a turn that searched, edited and planned, its stretches of text merged into one reply with a blank line
 // after each tool call; a failed turn; a compaction run as a turn; a turn that went on in a fresh session the thread's earlier messages
 // were handed to (a handoff waits again for the next one); and a turn still running a command.
-export function relayFixtureThread({cwd}){
+export function relayFixtureThread({cwd,startS}){
+  const {at,atMs}=clock(startS);
   const c1=[
     {type:"userMessage",id:"user-turn-c1",clientId:null,content:text("Add a --verbose flag to the CLI.")},
     {type:"reasoning",id:"reasoning-c1-1",summary:[],content:["The flag belongs with the other options of the argument parser."]},
@@ -142,6 +145,7 @@ export const IMPORTED_CLAUDE_MESSAGES=Object.freeze([
   {type:"assistant",uuid:"a-3",message:{role:"assistant",content:[{type:"text",text:"Added a maxDelayMs option, 8000 by default."}]}},
 ]);
 export function importedClaudeCandidate({cwd}){
+  const {atMs}=clock();
   return {id:"claude:fixture-session",source:"claude",providerSessionId:"claude-fixture-session",cwd,title:"The retry loop",preview:"Explain the retry loop in src/net/retry.mjs.",model:"claude-sonnet-4-6",createdAt:atMs(0),updatedAt:atMs(300)};
 }
 
