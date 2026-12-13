@@ -4,7 +4,7 @@ This folder describes Trebell Code's new UI (`ui-next/`): what a person sees and
 
 **Changelog.**
 
-- 2026-12-13 (R1-3): `03-conversation.md` and `strings.md` written (their M1 parts); Stop and Force stop move from `05-requests.md` to `03-conversation.md` (CONV-STOP-01), with the rest of a turn's end; a chapter or a changelog entry may give its lines as of a later commit than the first set's. Reason: spec part 2.
+- 2026-12-13 (R1-3): `03-conversation.md` and `strings.md` written (their M1 parts); Stop and Force stop move from `05-requests.md` to `03-conversation.md` (CONV-STOP-01), with the rest of a turn's end; a chapter or a changelog entry may give its lines as of a later commit than the first set's; the work-item table lists S1-1b, U1-4 and S3-2, which the chapters name. Reason: spec part 2.
 - First written for `spec-M1-1`.
 
 ## How builders use it
@@ -84,6 +84,7 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | Id | What it adds |
 |---|---|
 | S1-1 | The local request guard: the server answers sockets and changes only from Trebell Code's own pages (done: `src/local-request-guard.mjs`, applied at `src/gui-server.mjs:2329` and `:3873`). |
+| S1-1b | The development pages' origins taken as Trebell's own only while the development workflow opts in with `TREBELL_UI_DEV_SERVER=1` (set by `npm run gui:server:dev`), the new UI's page on port 5174 among them (done: `UI_NEXT_DEV_ORIGINS` and `uiDevServerOrigins`, `src/local-request-guard.mjs:18-25` as of `5262daff`). |
 | S1-2 | The new UI served at `/next/` from `ui-next/dist` (or `TREBELL_UI_NEXT_DIST`), with its own fallback page (done: `src/gui-server.mjs:684-686`, `:3805-3806`). |
 | S1-3 | The relay's clock and ids made injectable, and recorded "golden" frame sequences and read answers of today's code, compared after normalising times and generated ids. |
 | S1-4a, S1-4b | The thread and turn parameters the classic window builds moved into shared modules in `src/`, used by the classic window and by the server's submit. |
@@ -105,11 +106,13 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | S2-5 | One server queue for every harness, which takes over the classic window's saved follow-ups. |
 | S2-6 | Stored plans and task lists (`turnPlan` items). |
 | S2-7 | Verification planning, auto-settle, the snooze wake and restart continuation run by the server, announced so the classic window stops running them. |
+| S3-2 | Usage limit windows with their length and reset time, sent as fields rather than inside a harness's own message (M3). |
 | S4-2 | Pushes instead of polls for what the right panel shows. |
 | S4-4 | Bounded history: lighter pages, item bodies on demand, store-level page reads. |
 | S4-5 | Desktop notifications that name their thread and open it when clicked; if two windows that can notify ever exist, the desktop app showing each event's id once. |
 | U1-1 | The new UI's scaffold: build, tokens, router, store, socket client, string module, `data-tb` hooks, the error screen. |
 | U1-3 | Build plumbing: the bundle measurement taking a config and a base, the new UI's budgets, the packed-size check. |
+| U1-4 | The conversation's virtual list, picked by measurement, and what it needs from the rows (done: TanStack Virtual; `docs/ui-spec/notes/virtual-list.md`). |
 | U1-5 | The new UI's protocol adapter and store, which turn frames into a timeline, and a frame player for development and perf builds. |
 | U1-8 | The conversation's Markdown drawn block by block, with the classic's block splitter carried over with its tests. |
 | R1-3, R1-4 | The next spec chapters (see the chapter table). |

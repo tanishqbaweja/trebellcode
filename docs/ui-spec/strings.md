@@ -12,7 +12,8 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 - `{name}` is a placeholder the UI fills: a number reads by PRIN-VOICE-02 (with thousands separators), a name or a path as it comes. A string that counts gives its forms as "one:" and "other:", picked by `{count}`.
 - A clock or a duration shown beside a string (`Working` and `0:42`) is a number in its own element, not part of the string (PRIN-VOICE-02).
 - Words the server sends (a harness's error, a provider's reason, a file name, a command line, the model's text) show as they come and are not here; they sit in elements marked `data-tb-data`.
-- "M3", "M4" mark a string first shown in that milestone.
+- "M2", "M3", "M4" mark a string first shown in that milestone; a row with no mark is shown in M1. "The same" means the same place as the row above, and a row that needs a milestone mark has its own.
+- A line that lists a varying number of entries (the kinds a group line counts) has one whole string for each number of entries, `conv.group.line.1` to `conv.group.line.6`, so nothing is put together in code (PRIN-VOICE-03); the entries fill it in the order its item gives.
 
 ## The window and shared actions
 
@@ -51,14 +52,15 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `window.restore` | Restore | The same, while the window is maximized |
 | `window.close` | Close | The same |
 | `layout.width.reading` | Reading | The conversation width setting (LAYOUT-LANE-01, M3) |
-| `layout.width.wide` | Wide | The same |
-| `layout.width.full` | Full | The same |
+| `layout.width.wide` | Wide | The same (M3) |
+| `layout.width.full` | Full | The same (M3) |
 
 ## Notices (LAYOUT-NOTICES-01)
 
 | Id | Text | Where it shows |
 |---|---|---|
-| `notice.connection.reconnecting` | Reconnecting to Trebell's server | The connection notice while the socket is dropped or connecting again (WIRE-RESYNC-02) |
+| `notice.connection.connecting` | Connecting to Trebell's server | The connection notice when the page has had no connection yet 1 s after it started (LAYOUT-LOADING-01) |
+| `notice.connection.reconnecting` | Reconnecting to Trebell's server | The connection notice once a connection the page had has dropped, while it connects again (WIRE-RESYNC-02) |
 | `notice.connection.reading` | Catching up with Trebell's server | The same, while the window reads again after a reconnect |
 | `notice.server.older` | Trebell's server is older than this new UI. Update Trebell Code, or go back to the classic UI. | The version notice when the hello is unknown (WIRE-HELLO-01) |
 | `notice.server.newer` | Trebell's server is newer than this new UI. Reload to get the new UI that matches it, or go back to the classic UI. | The version notice when the server speaks none of the window's versions |
@@ -82,7 +84,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `lane.opening` | Opening thread | The lane while a thread not in the cache opens, from 200 ms |
 | `lane.openFailed` | Could not open this thread. | A thread whose open failed, followed by the reason and Retry |
 | `composer.connecting` | Connecting | The Send button until the socket is ready |
-| `composer.send` | Send | The Send button (04-composer); while a turn runs it is Stop (`conv.stop`) |
+| `composer.send` | Send | The Send button (04-composer); while a turn runs or a send is on its way and the draft is empty, it is Stop (`conv.stop`) |
 
 ## Home and the start screen (LAYOUT-HOME-01, LAYOUT-START-01)
 
@@ -215,6 +217,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.reasoning` | Reasoning | The reasoning line's label (CONV-REASON-01) |
 | `conv.reasoning.show` | Show the reasoning | The reasoning line's name while closed |
 | `conv.reasoning.hide` | Hide the reasoning | The same while open |
+| `conv.text.restartCut` | Cut off when Trebell restarted | The note over a reply a restart cut off (CONV-TEXT-01) |
 
 ### Steps
 
@@ -236,12 +239,12 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.step.lookedThrough` | Looked through the files | A search that names nothing |
 | `conv.step.commandUnnamed` | A command | A command whose line did not come |
 | `conv.step.tool` | {namespace} / {tool} | One of Trebell's tools nothing else names |
-| `conv.step.mcpTool` | {server} / {tool} | An MCP server's tool |
-| `conv.step.webSearch` | Web search: {query} | A web search |
-| `conv.step.webSearchUnnamed` | Web search | A web search with no query |
-| `conv.step.imageView` | Looked at {file} | An image the model looked at |
-| `conv.step.imageViewUnnamed` | Looked at an image | The same, with no path |
-| `conv.step.imageGeneration` | Made an image | An image the model made |
+| `conv.step.mcpTool` | {server} / {tool} | An MCP server's tool, as another harness reports it (M2) |
+| `conv.step.webSearch` | Web search: {query} | A web search (M2) |
+| `conv.step.webSearchUnnamed` | Web search | A web search with no query (M2) |
+| `conv.step.imageView` | Looked at {file} | An image the model looked at (M2) |
+| `conv.step.imageViewUnnamed` | Looked at an image | The same, with no path (M2) |
+| `conv.step.imageGeneration` | Made an image | An image the model made (M2) |
 | `conv.step.show` | Show the step's details | A step's name while closed (CONV-STEP-02) |
 | `conv.step.hide` | Hide the step's details | The same while open |
 | `conv.step.exitCode` | Exit code {code} | An opened command's facts |
@@ -270,27 +273,31 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 
 | Id | Text | Where it shows |
 |---|---|---|
-| `conv.group.line` | {steps}: {kinds} | A group line, `{steps}` from `conv.group.steps` and `{kinds}` the kinds' counts in the locale's list form |
-| `conv.group.steps` | one: 1 step; other: {count} steps | The same |
+| `conv.group.line.1` | {steps}: {kind1} | A group line of one kind of step (CONV-GROUP-01): `{steps}` from `conv.group.steps`, each `{kind}` a count from `conv.group.kind.*`, in CONV-GROUP-01's order |
+| `conv.group.line.2` | {steps}: {kind1}, {kind2} | The same, two kinds |
+| `conv.group.line.3` | {steps}: {kind1}, {kind2}, {kind3} | The same, three kinds ("4 steps: 1 command, 1 search, 2 reads") |
+| `conv.group.line.4` | {steps}: {kind1}, {kind2}, {kind3}, {kind4} | The same, four kinds |
+| `conv.group.line.5` | {steps}: {kind1}, {kind2}, {kind3}, {kind4}, {kind5} | The same, five kinds |
+| `conv.group.line.6` | {steps}: {kind1}, {kind2}, {kind3}, {kind4}, {kind5}, {kind6} | The same, all six kinds |
+| `conv.group.steps` | one: 1 step; other: {count} steps | The `{steps}` of a group line |
 | `conv.group.kind.command` | one: 1 command; other: {count} commands | A group line's kinds |
 | `conv.group.kind.edit` | one: 1 edit; other: {count} edits | The same |
 | `conv.group.kind.write` | one: 1 write; other: {count} writes | The same |
 | `conv.group.kind.search` | one: 1 search; other: {count} searches | The same |
 | `conv.group.kind.read` | one: 1 read; other: {count} reads | The same |
 | `conv.group.kind.other` | one: 1 other step; other: {count} other steps | The same |
-| `conv.group.failed` | {count} failed | The mark beside a group line, or a fold line, when steps failed |
+| `conv.group.failed` | one: 1 failed; other: {count} failed | The mark beside a group line, or a fold line, when steps failed |
 
 ### Notices, errors, waits and limits
 
 | Id | Text | Where it shows |
 |---|---|---|
 | `conv.context` | one: Trebell context, 1 file; other: Trebell context, {count} files | The context line (CONV-NOTICE-01) |
-| `conv.context.tokens` | {tokens} tokens | Beside it, the tokens read by PRIN-VOICE-02 |
+| `conv.context.tokens` | one: 1 token; other: {count} tokens | Beside it, `{count}` the tokens read by PRIN-VOICE-02 ("3.2k tokens") |
 | `conv.notice.warning` | Warning | The name of a warning's mark |
 | `conv.error.noMessage` | The turn failed without saying why. | A failed turn with no message (CONV-ERROR-01) |
 | `conv.end.noReply` | The turn finished without a reply. | A turn that completed with no reply |
-| `conv.live.call` | Calling {model} | The live line during a model call (CONV-LIVE-02) |
-| `conv.wait.rateLimit` | {provider} is limiting requests. Trying again in {countdown}. | The live line during a wait (CONV-RETRY-01) |
+| `conv.wait.rateLimit` | {provider} is limiting requests. Trying again in {countdown}. | The live tool line during a wait (CONV-RETRY-01) |
 | `conv.wait.network` | Waiting for the network. Trying again in {countdown}. | The same |
 | `conv.wait.server` | {provider} answered with a server error. Trying again in {countdown}. | The same |
 | `conv.wait.provider` | {provider} is busy. Trying again in {countdown}. | The same |
@@ -318,7 +325,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.replaced.show` | Show the replaced text | The fold's name while closed |
 | `conv.replaced.hide` | Hide the replaced text | The same while open |
 
-### The working line, the live line and Stop
+### The working line, the live tool line and Stop
 
 | Id | Text | Where it shows |
 |---|---|---|
@@ -335,14 +342,17 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.working` | Working | The working line once the turn exists, beside its clock |
 | `conv.working.waiting` | Waiting for you | The working line while a request waits on the person |
 | `conv.working.stopping` | Stopping | The working line after a Stop, beside the Stop's clock |
+| `conv.live.call` | Calling {model} | The live tool line while Native waits on its model (CONV-LIVE-02) |
+| `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
+| `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |
 | `conv.turn.meta` | {harness}, {model}, {access} | The right side of the working and fold lines |
 | `conv.turn.metaNoAccess` | {harness}, {model} | The same, for a turn with no access level |
 | `conv.turn.metaHarness` | {harness} | The same, for a turn with no model or access level |
-| `conv.stop` | Stop | The composer's button while a turn runs or a send is on its way (CONV-STOP-01) |
+| `conv.stop` | Stop | The composer's button while a turn runs or a send is on its way and the draft is empty (CONV-STOP-01) |
 | `conv.stop.tooltip` | Stop the turn | Its tooltip |
 | `conv.stopping` | Stopping | The same button once Stop is pressed |
-| `conv.forceStop` | Force stop | The live line's button once a Stop is unanswered |
-| `conv.stop.unanswered` | {harness} has not stopped this turn {seconds} seconds after Stop. Force stop ends the turn and closes its session, and your next message starts it again. | The live line once a Stop is unanswered |
+| `conv.forceStop` | Force stop | The live tool line's button once a Stop is unanswered |
+| `conv.stop.unanswered` | one: {harness} has not stopped this turn 1 second after Stop. Force stop ends the turn and closes its session, and your next message starts it again.; other: {harness} has not stopped this turn {count} seconds after Stop. Force stop ends the turn and closes its session, and your next message starts it again. | The live tool line once a Stop is unanswered, `{count}` the server's wait in seconds |
 | `conv.stop.notConnected` | Could not stop the turn: the connection to Trebell's server is down. | Beside Stop, pressed while the socket is down |
 
 ### The fold line and the reply (CONV-FOLD-01, CONV-REPLY-01)
@@ -361,7 +371,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.fold.failedNoSteps` | Failed in {duration} | The same, for a turn of no steps |
 | `conv.fold.failedUntimed` | one: Failed, 1 step; other: Failed, {count} steps | The same, with no measured duration |
 | `conv.fold.failedBare` | Failed | The same, with no duration and no steps |
-| `conv.fold.show` | Show the turn's work | The fold line's name while folded |
+| `conv.fold.show` | Show the turn's work | The name of the turn's line, working or fold line, while the turn's work is folded (CONV-LIVE-01, CONV-FOLD-01) |
 | `conv.fold.hide` | Hide the turn's work | The same while open |
 | `conv.reply.copy` | Copy | The final reply's Copy |
 | `conv.reply.copyName` | Copy the reply | Its name |
@@ -375,7 +385,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | Id | Text | Where it shows |
 |---|---|---|
 | `conv.visibility.label` | Steps shown | The step visibility setting's name (CONV-VIS-01, M3) |
-| `conv.visibility.all` | All steps | Its first value |
+| `conv.visibility.all` | All steps | Its first value (M3) |
 | `conv.visibility.hideFinished` | Hide finished steps | Its second value (M3) |
 | `conv.visibility.repliesOnly` | Replies only | Its third value (M3) |
 | `conv.toEnd` | Go to the end of the thread | The new-content button's name with no count (CONV-SCROLL-02) |

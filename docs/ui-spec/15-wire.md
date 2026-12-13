@@ -9,7 +9,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 **Changelog.**
 
 - 2026-12-13 (R1-3): WIRE-SUBMIT-01's data and sources lines cite the code where S1-4a and S1-4b moved it: `presetFor` is now `permissionPreset` and a new thread's parameters `threadStartParams` (`src/thread-start-params.mjs`), a turn's parameters `turnStartParams` with `harnessTurnOptions`, `turnSandboxPolicy`, `turnToolNamespaces` and `turnInput` (`src/turn-start-params.mjs`), with the recorded rows in `tests/goldens/thread-start/` and `tests/goldens/turn-start/`; the window's `createThreadFor`, `startTurn` and Native follow-up lines are given as of `land-218` at `5262daff`. The behaviour is unchanged. Reason: S1-4a, S1-4b.
-- 2026-12-13 (R1-3): WIRE-SOCKET-01: the new UI's development page joins the request guard's opt-in list of development origins through S1-1b, not U1-1. Reason: DECISIONS, S1-1b and U1-1.
+- 2026-12-13 (R1-3): WIRE-PHASE-01: a timeline window with `phases` on gets Trebell Native's waits only as `retry-wait` phases, never as the `error` frames with `willRetry` (or the 30 s wait row) that classic windows keep getting (its rule and check d); its `working` phase names the conversation's live tool line (CONV-LIVE-02), which names the running steps; its test hook puts the phases of the turn's work on that line, `data-tb="turn.live"`, and the stopping states on the working line. Reason: R1-3's build question on Native's waits, settled for S1-7b; 03-conversation's live tool line.
+- 2026-12-13 (R1-3): WIRE-SOCKET-01: the new UI's development page joins the request guard's opt-in list of development origins through S1-1b, not U1-1. Reason: S1-1b and U1-1 both changed those lines, and the guard's list has one owner, lane S's S1-1b.
 - 2026-12-13 (R1-3): WIRE-PHASE-02: its Stop and Force stop hooks are CONV-STOP-01's, as 03-conversation now holds Stop and Force stop. Reason: R1-3.
 - Version 1, first written for `spec-M1-1`.
 
@@ -456,13 +457,13 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **What is sent, and when:** with `phases` on, `trebell/turn/phase {threadId, turnId, phase}` names what the turn is doing whenever that changes. Each phase replaces the one before, and the turn's end ends it. The kinds:
   - `model-call {model, provider, call, startedAtMs}`: Native asked its provider for the next step (`call` counts the turn's model calls);
   - `retry-wait {reason, attempt, maxAttempts, retryAtMs, startedAtMs}`: Native waits to send a call again, `reason` one of `rate-limit`, `network`, `server`, `provider`;
-  - `working {startedAtMs}`: the call answered and the turn runs its tools (the live tool line names them);
+  - `working {startedAtMs}`: the call answered and the turn runs its tools (the conversation's live tool line names them, CONV-LIVE-02);
   - `stopping` and `stop-unanswered` (WIRE-PHASE-02).
 - **States:** the kinds above.
 - **Data:** Native's loop reports each call (`native.model.requested`, `src/native-agent-loop.mjs:2209`) and each retry, with its delay and whether it was a rate limit, the network or the provider's server (`native.model.retrying`, `:2258`); today those reach only the trace journal (`src/agent-relay.mjs:1545`), and a Native call unanswered for 30 s shows as a wait row (`:1726-1737`, `nativeProviderWaitNoticeMs` at `:907`); S1-7b.
 - **Rules:**
   - The phases of the turn's work come only from what the loop reports, never from a timer. The one phase a timer makes is `stop-unanswered`, 15 s after a Stop the turn has not answered (WIRE-PHASE-02).
-  - For timeline windows the phases stand in for the classic's wait row; classic windows keep the wait row and never get a phase.
+  - For timeline windows the phases stand in for the classic's wait row and for the `error` frames with `willRetry` that Native's waits send today (`src/agent-relay.mjs:1577-1581`, the wait row at `:1735`): a window with `phases` on gets Native's waits only as `retry-wait` phases. Classic windows keep today's frames and wait row and never get a phase.
 - **Example:**
 
   ```
@@ -475,8 +476,9 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - a. Given a scripted provider that answers its first call after 2 s, when the turn starts, then a `model-call` phase with `call` 1 comes before any text, and a `working` phase comes once the call answers with a tool call.
   - b. Given a scripted provider that refuses with a rate limit asking for 4 s, then a `retry-wait` phase with `rate-limit` comes, its `retryAtMs` 4 s after its start, and then a `model-call` phase.
   - c. Given a classic window watching the same turns, then it gets no `trebell/turn/phase`, and its wait row comes after 30 s as today.
-- **Test hooks:** schema `turnPhase`; `data-tb="turn.working"` with `data-tb-state` (03-conversation).
-- **Sources:** `src/native-agent-loop.mjs:2209`, `:2258`; `src/agent-relay.mjs:1545`, `:1726-1737`; LEDGER-CONV-11, LEDGER-CONV-12.
+  - d. Given a timeline window with `phases` on and a scripted provider that refuses with a rate limit asking for 4 s, then the window gets the `retry-wait` phase and no `error` frame with `willRetry` for that wait, while a classic window watching the same turn gets today's `error` frame with `willRetry` and no phase.
+- **Test hooks:** schema `turnPhase`; `data-tb="turn.live"` with `data-tb-state` for the phases of the turn's work (CONV-LIVE-02, CONV-RETRY-01) and `data-tb="turn.working"` with `data-tb-state` for `stopping` and `stop-unanswered` (CONV-LIVE-01, CONV-STOP-01).
+- **Sources:** `src/native-agent-loop.mjs:2209`, `:2258`; `src/agent-relay.mjs:1545`, `:1577-1581`, `:1726-1737`; LEDGER-CONV-11, LEDGER-CONV-12.
 
 ### WIRE-PHASE-02 Stopping and Force stop
 

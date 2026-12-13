@@ -19,67 +19,70 @@ A running turn and a finished one, in the lane:
 | |  [ok] Read src/parser.mjs             (step) |   |   line. (final reply)                          |
 | |  Now the tests.                 (commentary) |   |   Copy  14:02                                  |
 | |  [ok] npm test                        (step) |   +------------------------------------------------+
-| (o) Calling GPT-5.6  0:03      (the live line) |
+| (o) Calling GPT-5.6  0:03 (the live tool line) |
 +------------------------------------------------+
 ```
 
-The rail (`|`) runs down the running turn's work with one tick per step; the live line shows the model call because nothing streams and no step runs; the working line becomes the fold line in the same place when the turn ends.
+The rail (`|`) runs down the running turn's work with one tick per step; the live tool line says what the turn does now, here the model call it waits on; the working line becomes the fold line in the same place when the turn ends.
 
 ## Rows
 
 ### CONV-ROWS-01 A thread as rows, in the order things happened
 
 - **Milestone:** M1 (Trebell Native's item kinds), M2 (every harness's).
-- **What the person sees:** one column of rows, oldest at the top. Each turn reads, top to bottom: the person's message; the turn's line (the working line while the turn runs, the fold line once it ends: CONV-LIVE-01, CONV-FOLD-01); the turn's items in the order they started (the model's text, its reasoning, its tool steps, notices, and any message the person steered in); and, while the turn runs, the live line at its end (CONV-LIVE-02). A compaction divider sits between turns (CONV-COMPACT-01). Text is never set apart from the steps: what the model wrote before a tool call reads just above that call's step.
+- **What the person sees:** one column of rows, oldest at the top. Each turn reads, top to bottom: the person's message; the turn's line (the working line while the turn runs, the fold line once it ends: CONV-LIVE-01, CONV-FOLD-01); the turn's items in the order they started (the model's text, its reasoning, its tool steps, notices, and any message the person steered in); and, while the turn runs, the live tool line at its end (CONV-LIVE-02). A compaction divider sits between turns (CONV-COMPACT-01). Text is never set apart from the steps: what the model wrote before a tool call reads just above that call's step.
 - **States:** a stored turn / the running turn / a send with no turn yet (the person's message and the working line only).
 - **Data:** a turn's items in the timeline shape, in the order they started (WIRE-SHAPE-01, WIRE-SHAPE-02); the live frames that build them (`item/started`, the deltas, `item/tool/progress`, `item/completed`; WIRE-STREAM-01, WIRE-STREAM-02); reads and frames give the same items in the same order (WIRE-SHAPE-01's rules); today the classic draws a turn's steps in one card with the reply under it (`ui/src/App.jsx:550-576`); an item's id is unique only inside its turn (`ui/src/activity-item.js:22`).
 - **Rules:**
   - Rows keep the order of the turn's items on the server; the UI never sorts them by kind or time.
   - One item is one row. An item listed twice in a turn is one row, where it first stood; the same id in two turns is two rows. A step group (CONV-GROUP-01) is the one row that stands for several items, and only inside an opened fold.
-  - Every row keeps one key from its first frame to its last: an item's key is its thread, turn and id; a message sent from this window keeps its client id's key from the press on (CONV-MSG-01); the turn's line and the live line have keys of their turn. The virtual list keeps measured heights by key (`docs/ui-spec/notes/virtual-list.md`), so a row whose key changed is a new row.
+  - Every row keeps one key from its first frame to its last: an item's key is its thread, turn and id; a message sent from this window keeps its client id's key from the press on (CONV-MSG-01). The turn's line (the working line, then the fold line) takes its key from the turn's message: the message's client id when it has one (from the press of Send, before the turn exists, and read back from the message's `clientId` after a reload), else the turn's id (a turn a classic window sent, or one imported). The live tool line's key is its turn's, as it shows only once the turn runs. The virtual list keeps measured heights by key (`docs/ui-spec/notes/virtual-list.md`), so a row whose key changed is a new row.
   - An item belongs to the turn that names it: a step that ends after the next turn started still shows in its own turn.
   - An item of a kind the UI does not know shows as one step line naming its kind (WIRE-SHAPE-02).
   - A row that breaks while drawing shows in its place as one line saying so, with Reload for that row; the rows around it draw as before, and no error screen shows (LAYOUT-ERROR-01's contained break).
 - **Checks:**
-  - a. Given a scripted Native turn whose calls give text and a file read, then text and a command, then a final reply, when it runs, then the turn reads in this order: the message, the working line, commentary, the read step, commentary, the command step, the final reply, the live line; and each row appears as its item starts.
-  - b. Given the same turn read back after it ends (the page reloaded), then its rows are the same items in the same order, the live line gone and the working line now the fold line.
+  - a. Given a scripted Native turn whose calls give text and a file read, then text and a command, then a final reply, when it runs, then the turn reads in this order: the message, the working line, commentary, the read step, commentary, the command step, the final reply, the live tool line; and each row appears as its item starts.
+  - b. Given the same turn read back after it ends (the page reloaded), then its rows are the same items in the same order, the live tool line gone and the working line now the fold line.
   - c. Given two turns whose tool items both have the id `call_1`, then each turn shows its own step with its own label.
   - d. Given a stored turn holding an item of kind `futureKind`, then it draws as a step line naming `futureKind`, and the rows after it draw.
   - e. Given a test build whose command step throws while drawing, when that thread opens, then that row reads that it could not be shown, with Reload, the rows around it show, and no error screen shows.
   - f. Given frames in which a stopped turn's command ends after the next turn's `turn/started`, then that command's step shows in the stopped turn and the next turn shows none of it.
+  - g. Given a message sent from this window with the client id `c-20`, then the working line's `data-tb-row-id` is the same before and after its `turn/started`, as the fold line once the turn ends, and after a reload; given a turn a classic window sent (its message has no client id), then its line's `data-tb-row-id` is built from the turn's id.
 - **Test hooks:** `data-tb="conv"` on the list; `data-tb-row-id` on every row (its key); `data-tb="turn.item"` with `data-tb-item-id`, `data-tb-turn-id` and `data-tb-kind` (the item's kind) on every item's row; `data-tb="row.failed"` with `data-tb="row.reload"` inside it.
 - **Sources:** `ui/src/App.jsx:550-576`, `:598-611`; `ui/src/activity-item.js:7-23`; PRIN-LIVE-01; WIRE-SHAPE-01; LEDGER-CONV-19, LEDGER-CONV-34, LEDGER-CONV-154, LEDGER-CONV-199, LEDGER-CONV-235.
 
 ### CONV-MSG-01 The person's message
 
-- **Milestone:** M1.
-- **What the person sees:** the message in a bubble on the right of the lane, about three quarters of the lane wide at most, its text as written (line breaks kept, in its own direction). Under the text, each file it went with by its name: a picture, a recording, a file attached or mentioned, a long pasted text kept as a file. The bubble shows the moment the person sends, before the server answers, and stays in place when the server's copy of the message takes over. A message the person steered into a running turn shows inside that turn, where it went in, marked "Sent during the turn". A steered message the turn never took in before a Stop says so under its text, in the server's words, and its text and files go back to the composer.
-- **States:** sending (shown at the press, the server's copy not yet come) / sent / steered into the turn / not sent (the server's note) / taken back (the send failed before its turn existed, so the bubble leaves and the draft goes back, WIRE-SUBMIT-04).
-- **Data:** the `userMessage` item: its text, its file parts (`localImage`, `localAudio`, `mention`, each a path and an optional name; `FILE_INPUTS`, `src/agent-relay.mjs:96-101`) and its `clientId`, which the submit stores from the window's `clientMessageId` (WIRE-SUBMIT-01; null today, `src/agent-thread-store.mjs:302`); a file's name from its path (`attachmentName`, `src/attachment-line.mjs:22`, as the classic shows it, `ui/src/App.jsx:603`); a steered message, `steer-<id>`, added to the running turn with `item/completed` (`src/agent-relay.mjs:2863-2864`); the note on a steered message a Stop left untaken, `item/notSent` with the server's sentence (`src/agent-relay.mjs:1769-1778`); the turn's start, whose items begin with the message (`turn/started`, `src/agent-relay.mjs:2779`).
+- **Milestone:** M1 (the bubble, its files and a message steered into the turn), M2 (the note on a steered message that a harness reports it never took in).
+- **What the person sees:** the message in a bubble on the right of the lane, about three quarters of the lane wide at most, its text as written (line breaks kept, in its own direction). Under the text, each file it went with by its name: a picture, a recording, a file attached or mentioned, a long pasted text kept as a file. The bubble shows the moment the person sends, before the server answers, and stays in place when the server's copy of the message takes over. A message the person steered into a running turn shows inside that turn, where it went in, marked "Sent during the turn". Trebell Native does not say whether it took a steered message in: a message steered just before a Native turn ends (by a Stop or by itself) may never reach the model, and it still reads "Sent during the turn". From M2, a harness that reports the steered messages it never took in before a Stop (Claude Code) has each say so under its text, in the server's words, and its text and files go back to the composer.
+- **States:** sending (shown at the press, the server's copy not yet come) / sent / steered into the turn / not sent (the server's note, M2) / taken back (the send failed before its turn existed, so the bubble leaves and the draft goes back, WIRE-SUBMIT-04).
+- **Data:** the `userMessage` item: its text, its file parts (`localImage`, `localAudio`, `mention`, each a path and an optional name; `FILE_INPUTS`, `src/agent-relay.mjs:96-101`) and its `clientId`, which the submit stores from the window's `clientMessageId` (WIRE-SUBMIT-01; null today, `src/agent-thread-store.mjs:302`); a file's name from its path (`attachmentName`, `src/attachment-line.mjs:22`, as the classic shows it, `ui/src/App.jsx:603`); a steered message, `steer-<id>` with an id of the relay's own, added to the running turn with `item/completed` (`src/agent-relay.mjs:2863-2864`); Native keeps the steered messages it has not taken in until its turn ends and then drops them with no event (`pendingSteering`, `src/native-agent-session.mjs:945`); (M2) the note on a steered message a Stop left untaken, `item/notSent` with the server's sentence, sent only for a harness whose stopped turn names those messages (Claude Code's `notTaken`, `src/claude-agent-session.mjs:1313-1314`; `markNotTaken`, `src/agent-relay.mjs:1768-1779`); the turn's start, whose items begin with the message (`turn/started`, `src/agent-relay.mjs:2779`).
 - **Rules:**
   - The bubble shows within one frame of the press. The server's copy takes the bubble's place under the same key: the message's client id matches the item's `clientId`, or the submission's turn when the item has none (WIRE-SUBMIT-02's rule).
   - The message's text is the server's copy once it comes, with secrets redacted by the server (WIRE-SHAPE-02's rule).
   - Files show by name only, each with a mark of its kind; the full path is in the name's tooltip. They show the same live, after the thread is opened again and after a reload.
   - A message is never cut short; a very long one scrolls with the conversation.
-  - The note on a message not sent comes from the server and shows as it comes.
+  - The note on a message not sent comes only from the server, as it comes (M2); the conversation never makes one up, so in M1 a steered message reads "Sent during the turn" to the end of its turn and after it.
   - Edit from here (rewinding the thread to before a message) is M4, with the checkpoints (LEDGER-CONV-114 to LEDGER-CONV-120); M1 offers no action on the bubble.
 - **Checks:**
   - a. Given a draft "Fix the offsets" with `log.txt` attached, when the person sends, then the bubble reads "Fix the offsets" with `log.txt` under it in the next frame; when the server's copy comes, the bubble keeps its key; after a reload it reads the same.
   - b. Given a Native turn running a command, when the person steers in "Also run the tests", then the bubble shows inside the running turn after the command's step, marked "Sent during the turn".
-  - c. Given `item/notSent` for that message with the note "Not sent: Trebell Native had not taken this message in when the turn was stopped.", then the bubble shows the note, and the composer holds "Also run the tests" again.
+  - c. (M2) Given a Claude Code turn stopped while "Also run the tests", steered in, waits behind a command, when `item/notSent` comes for it with the note "Not sent: Claude Code had not taken this message in when the turn was stopped.", then the bubble shows the note, and the composer holds "Also run the tests" again.
   - d. Given a submission that fails with `files-missing` before its turn, then the bubble leaves and the draft is back in the composer (WIRE-SUBMIT-04).
-- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="userMessage"` and `data-tb-state="sending|sent|steered|notSent"`; `data-tb="message.file"` with `data-tb-file-kind="image|audio|file"`; `data-tb="message.steered"`; `data-tb="message.notSent"`.
-- **Sources:** `ui/src/App.jsx:598-604`; `src/agent-relay.mjs:96-101`, `:1769-1778`, `:2833-2866`; LEDGER-CONV-4, LEDGER-CONV-5, LEDGER-CONV-219.
+  - e. Given a Native turn that the person stops right after steering in "Also run the tests", then the bubble stays in the turn marked "Sent during the turn", no note shows under it, live and after a reload, and the composer keeps what it held.
+- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="userMessage"` and `data-tb-state="sending|sent|steered|notSent"`; `data-tb="message.file"` with `data-tb-file-kind="image|audio|file"`; `data-tb="message.steered"`; `data-tb="message.notSent"` (M2).
+- **Sources:** `ui/src/App.jsx:598-604`; `src/agent-relay.mjs:96-101`, `:1768-1779`, `:2833-2866`; `src/native-agent-session.mjs:945`; `src/claude-agent-session.mjs:1313-1314`; LEDGER-CONV-4, LEDGER-CONV-5, LEDGER-CONV-219, LEDGER-COMP-65.
 
 ### CONV-TEXT-01 The model's text: commentary and the final reply
 
 - **Milestone:** M1 (Trebell Native's model calls), M2 (each stretch of a relay harness's text, S2-2; Codex's messages).
-- **What the person sees:** the model's text as Markdown, full width in the lane with no bubble, where it was written. Text the model wrote on its way (commentary) reads in the same face as the reply, a step lighter in colour, so the eye finds the answer. The text that is the turn's answer (the final reply) reads at full strength and stays in view after the turn folds. Markdown shows headings, emphasis, lists, links, tables and code blocks; a single line break in the text stays a line break, so text written one item per line keeps its lines. A link opens only when it is an absolute web or mail link, in a new tab that cannot reach back to the app; any other link reads as plain text with its target in the tooltip.
-- **States:** open (streaming, its phase not known yet) / commentary / final / superseded (CONV-REPLACED-01).
-- **Data:** the `textSegment` item with its `phase` (`commentary`, `final`, or null while open) and `text` (WIRE-SEGMENT-01, S1-7a); the turn's reply as a final segment (WIRE-SEGMENT-03); a turn stored before segments, or imported, has its `agentMessage` reply only, which reads as its final text (WIRE-SEGMENT-03); the classic's Markdown: GitHub-flavoured, raw HTML kept as text, unsafe links dropped (`ui/src/components/ChatMarkdown.jsx:10-21`), single line breaks kept (`ui/src/markdown-breaks.js:1-31`), only absolute web and mail links (`ui/src/markdown-links.js:1-8`).
+- **What the person sees:** the model's text as Markdown, full width in the lane with no bubble, where it was written. Text the model wrote on its way (commentary) reads in the same face as the reply, a step lighter in colour, so the eye finds the answer. The text that is the turn's answer (the final reply) reads at full strength and stays in view after the turn folds. Markdown shows headings, emphasis, lists, links, tables and code blocks; a single line break in the text stays a line break, so text written one item per line keeps its lines. A link opens only when it is an absolute web or mail link, in a new tab that cannot reach back to the app; any other link reads as plain text with its target in the tooltip. Text a turn had written when Trebell restarted while it ran stays where it was, read as commentary under a quiet note, "Cut off when Trebell restarted", and never stands as the turn's answer.
+- **States:** open (streaming, its phase not known yet) / commentary / final / superseded (CONV-REPLACED-01) / cut off by a restart.
+- **Data:** the `textSegment` item with its `phase` (`commentary`, `final`, or null while open) and `text` (WIRE-SEGMENT-01, S1-7a); the turn's reply as a final segment (WIRE-SEGMENT-03); a turn stored before segments, or imported, has its `agentMessage` reply only, which reads as its final text (WIRE-SEGMENT-03); a reply a restart cut off, an `agentMessage` whose id is the turn's reply id followed by `-restart` and a count, `assistant-<turnId>-restart<n>`, which the store keeps when Trebell starts again after it stopped while the turn ran (`keepCutReply`, `src/agent-thread-store.mjs:22-28`, called at `:223-226`), and which timeline reads give, as WIRE-SEGMENT-03 holds back only `assistant-<turnId>`; the classic's Markdown: GitHub-flavoured, raw HTML kept as text, unsafe links dropped (`ui/src/components/ChatMarkdown.jsx:10-21`), single line breaks kept (`ui/src/markdown-breaks.js:1-31`), only absolute web and mail links (`ui/src/markdown-links.js:1-8`).
 - **Rules:**
   - A segment open while its phase is not known reads as commentary until its `item/completed` names its phase; a final segment then takes full strength in place, with no other change.
   - The answer of a turn is its one final segment that is not superseded; there is at most one (WIRE-SEGMENT-03's rule). Text never stands as the answer because it came last.
+  - A reply a restart cut off (`assistant-<turnId>-restart<n>`) reads as commentary where it stands, under the note "Cut off when Trebell restarted", and is never the answer, whether the turn went on after the restart or ended there; the turn's answer is what it wrote after the restart (its final segment, or its reply item `assistant-<turnId>`). Every other `agentMessage` of a turn without segments reads as its final text.
   - Raw HTML in the text shows as text, never as markup.
   - The Markdown renderer is loaded before the first reply draws, and a reply is never shown as plain Markdown source first (PERF-P7).
 - **Checks:**
@@ -88,13 +91,14 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - c. Given a Native turn with a commentary segment and a final segment, then the commentary's row has `data-tb-phase="commentary"` and the final's `final`, and only the final shows after the fold.
   - d. Given a thread imported from history, then each turn's `agentMessage` reply shows as its final text.
   - e. Given a reply containing `<b>bold</b>`, then the page shows the characters `<b>bold</b>` and no `b` element.
-- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="textSegment"` (or `agentMessage`) and `data-tb-phase="open|commentary|final"`; `data-tb="md.link"` on a link that opens, `data-tb="md.linkText"` on one shown as text.
-- **Sources:** `ui/src/components/ChatMarkdown.jsx:10-21`, `:79-84`; `ui/src/markdown-breaks.js:1-31`; `ui/src/markdown-links.js:1-8`; WIRE-SEGMENT-01, WIRE-SEGMENT-03; LEDGER-CONV-1, LEDGER-CONV-7, LEDGER-CONV-14, LEDGER-CONV-207, LEDGER-CONV-209, LEDGER-CONV-263.
+  - f. Given a Native turn stored with `assistant-tu-8-restart1` holding "The offsets are" and, after it, a final segment "The offsets now count from the start of the line.", when the thread opens, then "The offsets are" reads as commentary under "Cut off when Trebell restarted", the final segment is the turn's answer, and after the fold only the answer of the two is in view.
+- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="textSegment"` (or `agentMessage`) and `data-tb-phase="open|commentary|final"`; `data-tb="text.restartCut"` on the note over a reply a restart cut off; `data-tb="md.link"` on a link that opens, `data-tb="md.linkText"` on one shown as text.
+- **Sources:** `ui/src/components/ChatMarkdown.jsx:10-21`, `:79-84`; `ui/src/markdown-breaks.js:1-31`; `ui/src/markdown-links.js:1-8`; `src/agent-thread-store.mjs:22-28`, `:223-226`; WIRE-SEGMENT-01, WIRE-SEGMENT-03; LEDGER-CONV-1, LEDGER-CONV-7, LEDGER-CONV-14, LEDGER-CONV-207, LEDGER-CONV-209, LEDGER-CONV-263.
 
 ### CONV-TEXT-02 Code blocks and their Copy
 
 - **Milestone:** M1.
-- **What the person sees:** a code block in the model's text shows its language (or "Code") over the code, in the code face, scrolling sideways inside itself when a line is long. Once the block is closed (its closing fence has arrived, or the text has ended), it offers Copy. Copy copies the code without its fence; the button reads "Copied" for 1.5 s, or "Copy failed" when the clipboard refuses, which stays until the next copy. A block still open (the model is writing inside it) shows its code growing and offers no Copy yet.
+- **What the person sees:** a code block in the model's text shows its language (or "Code") over the code, in the code face, scrolling sideways inside itself when a line is long. Once the block is closed (its closing fence has arrived, or the text has ended), it offers Copy: a button in its head that reads "Copy code". Copy copies the code without its fence; the button reads "Copied" for 1.5 s, or "Copy failed" when the clipboard refuses, which stays until the next copy. A block still open (the model is writing inside it) shows its code growing and offers no Copy yet.
 - **States:** open (streaming inside it) / closed / copied / copy refused.
 - **Data:** the block's text from its segment (CONV-TEXT-01); the classic's block splitter, which tells finished blocks from the open tail (`ui/src/markdown-blocks.js:1-68`, carried over with its tests by U1-8); the classic's Copy code and its refusal (`ui/src/components/ChatMarkdown.jsx:33-60`); copying through the Clipboard API, else the older copy command (`ui/src/clipboard.js:1-20`).
 - **Rules:**
@@ -103,7 +107,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - Copy gives the keyboard back to the button it was pressed with; when no way to copy exists, the button says "Copy failed".
 - **Checks:**
   - a. Given a reply streaming a fenced block, when its first two lines have arrived, then the block shows them with no Copy; when its closing fence arrives, then Copy shows.
-  - b. Given a closed block in a reply still streaming, when the person presses Copy, then the clipboard holds the code, the button reads "Copied" and keeps the keyboard as 20 more deltas arrive and the turn ends; 1.5 s after the press it reads "Copy" again.
+  - b. Given a closed block in a reply still streaming, when the person presses its Copy, then the clipboard holds the code, the button reads "Copied" and keeps the keyboard as 20 more deltas arrive and the turn ends; 1.5 s after the press it reads "Copy code" again.
   - c. Given a clipboard that refuses, when the person presses Copy, then the button reads "Copy failed" until the next press, through the end of the stream.
   - d. Given a code line wider than the lane, then the block scrolls sideways and the lane does not.
 - **Test hooks:** `data-tb="code.block"` with `data-tb-state="open|closed"`; `data-tb="code.copy"` with `data-tb-state="idle|copied|refused"`.
@@ -112,7 +116,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-REASON-01 The reasoning line
 
 - **Milestone:** M1 (Trebell Native where its provider returns reasoning: Anthropic's thinking), M2 (every harness that sends its reasoning).
-- **What the person sees:** where the model's provider gives its reasoning, a quiet line in the turn where the reasoning happened, labelled "Reasoning", with one line of the thought beside it: while the reasoning streams, its latest line as it is written; once done, its first line. The line shows plain words (no Markdown marks). Pressed, it opens to the whole thought as Markdown, with each single line break kept; while still streaming, the opened thought grows. With Trebell Native on OpenAI today no reasoning text comes back, so no reasoning line shows; the turn's live line (CONV-LIVE-02) says what the turn does meanwhile.
+- **What the person sees:** where the model's provider gives its reasoning, a quiet line in the turn where the reasoning happened, labelled "Reasoning", with one line of the thought beside it: while the reasoning streams, its latest line as it is written; once done, its first line. The line shows plain words (no Markdown marks). Pressed, it opens to the whole thought as Markdown, with each single line break kept; while still streaming, the opened thought grows. With Trebell Native on OpenAI today no reasoning text comes back, so no reasoning line shows; the turn's live tool line (CONV-LIVE-02) says what the turn does meanwhile.
 - **States:** streaming (its latest line) / done (its first line) / open / no text (no row at all).
 - **Data:** the `reasoning` item, its `summary` and `content` parts joined (WIRE-SHAPE-02; the classic's join, `ui/src/reasoning-text.js:1-6`); its deltas, `item/reasoning/textDelta` with `contentIndex` and `offset` (WIRE-STREAM-02, S1-7b for Native's Anthropic thinking); Native passes on no reasoning today (`src/provider-manager.mjs:465`); the one plain line, latest while streaming and first once done (`reasoningPreview`, `ui/src/reasoning-text.js:8-15`); the opened thought's Markdown keeps single line breaks and raw HTML lines (`ui/src/components/ReasoningRow.jsx:22-24`).
 - **Rules:**
@@ -131,21 +135,23 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-STEP-01 A tool step, on one line
 
 - **Milestone:** M1 (Trebell Native's tools), M2 (every harness's).
-- **What the person sees:** each tool call is one line in the turn, from the moment it starts: a mark of its kind (a command, a file change, a read, a search, an MCP tool, one of Trebell's tools), what it does in plain words, and its status (CONV-STEP-03). Its words name what it did: "Read src/parser.mjs", "Looked for slugify in src", "npm test", "Edited src/parser.mjs". A change that has not gone through names what it attempts ("Write w3.txt", "Edit src/parser.mjs") and takes the past tense ("Wrote w3.txt") only once done. While a step runs, its clock counts beside it; once done, its duration shows in its tooltip when the server reported one. A running command shows the last 6 lines of its output under its line as the output grows (CONV-LIVE-03).
-- **States:** the step's status (CONV-STEP-03); closed / opened (CONV-STEP-02).
-- **Data:** the tool items `commandExecution`, `fileChange`, `mcpToolCall`, `dynamicToolCall` (Native's tools, by `namespace` and `tool`), `webSearch`, `imageView`, `imageGeneration` (WIRE-SHAPE-02); their start and end (`item/started` with `startedAtMs`, `item/completed` with `completedAtMs`, `src/agent-relay.mjs:2125-2145`), a better name or status in place (`item/tool/progress`), a command's `durationMs`; the classic's naming of a call from its tool and arguments, Native's own first (`dynamicToolLabel`, `ui/src/tool-activity.js:1-139`), and of every kind (`activityRow`, `ui/src/activity-item.js:23-56`), carried over with their tests.
+- **What the person sees:** each tool call is one line in the turn, from the moment it starts: a mark of its kind (a command, a file change, a read, a search, an MCP tool, one of Trebell's tools), what it does in plain words, and its status (CONV-STEP-03). Its words name what it did: "Read src/parser.mjs", "Looked for slugify in src", "npm test", "Edited src/parser.mjs". A change that has not gone through names what it attempts ("Write w3.txt", "Edit src/parser.mjs") and takes the past tense ("Wrote w3.txt") only once done. While a step runs, its clock counts beside it from the step's start; a step that was already running when the window opened its thread (or when the page loaded) has no start the window was given, so it reads running with no clock until it ends. Once done, its duration shows in its tooltip when the server reported one. A running command shows the last 6 lines of its output under its line as the output grows (CONV-LIVE-03).
+- **States:** the step's status (CONV-STEP-03); its clock running / no clock (its start not known); closed / opened (CONV-STEP-02).
+- **Data:** the tool items: in M1, Native's tools as `dynamicToolCall` by `namespace` and `tool` (every Native call carries its namespace, `src/native-agent-session.mjs:720`, `:732`, which the relay makes a `dynamicToolCall`, `src/agent-relay.mjs:324`); from M2 also `commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`, `imageView`, `imageGeneration` (WIRE-SHAPE-02); their start and end (`item/started` with `startedAtMs`, `item/completed` with `completedAtMs`, `src/agent-relay.mjs:2125-2145`), a better name or status in place (`item/tool/progress`), a command's `durationMs`; the start is on the `item/started` frame alone: the stored item has none (`writeToolItem`, `src/agent-relay.mjs:2129`), so neither a read nor a resume gives a running step's start; the classic's naming of a call from its tool and arguments, Native's own first (`dynamicToolLabel`, `ui/src/tool-activity.js:1-139`), and of every kind (`activityRow`, `ui/src/activity-item.js:23-56`), carried over with their tests.
 - **Rules:**
   - A step's words come from the classic's naming rules, unchanged: the file a read names, a search's text, then its file pattern, then its folder by its last part ("Looked through the files" when it names none), a command's line, a tool nothing names by "{namespace} / {tool}", and an MCP tool by "{server} / {tool}". Missing arguments never invent a name.
   - An edit or a write that failed, was declined or did not run keeps its attempted name ("Write w3.txt"); only one that went through names a change ("Wrote w3.txt").
   - A step takes a better name or status from `item/tool/progress` in place, on the same row.
   - One line per step: words that do not fit end with an ellipsis and show whole in the tooltip.
+  - A step's clock counts only from the `startedAtMs` of its own `item/started`, through the hello's clock offset; a step whose `item/started` this window did not get shows no clock, never one counted from the thread's open, the page's load or the turn's start (PRIN-LIVE-01). A window that drops and reconnects keeps the starts it already had (CONV-SYNC-02).
 - **Checks:**
   - a. Given Native's calls `read_source` with `src/parser.mjs`, `search_code` with `slugify` in `src`, `run` of `npm test` and `write_file` of `w3.txt`, then their steps read "Read src/parser.mjs", "Looked for slugify in src", "npm test" and, once done, "Wrote w3.txt".
   - b. Given a write waiting on its approval, then its step reads "Write w3.txt" with the status "waiting for approval"; once allowed and done, "Wrote w3.txt" and done.
   - c. Given a running command, then its line shows a clock counting from the item's `startedAtMs`, and its latest output lines under it.
   - d. Given a search whose arguments name no text, file pattern or folder, then it reads "Looked through the files".
-- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind` (the item's kind), `data-tb-state` (its status, CONV-STEP-03); `data-tb="step.label"`; `data-tb="step.clock"` with `data-tb-clock`; `data-tb="step.tail"` (a running command's last lines).
-- **Sources:** `ui/src/tool-activity.js:1-139`; `ui/src/activity-item.js:23-56`; `src/agent-relay.mjs:2125-2145`; LEDGER-CONV-23, LEDGER-CONV-25, LEDGER-CONV-42, LEDGER-CONV-151, LEDGER-CONV-174, LEDGER-CONV-227, LEDGER-CONV-228, LEDGER-CONV-229, LEDGER-CONV-230, LEDGER-CONV-231, LEDGER-CONV-232, LEDGER-CONV-233.
+  - e. Given a Native command whose `item/started` came before the page loaded, when the thread opens while it runs, then its row reads running with no `data-tb="step.clock"`, and once it ends its status shows.
+- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind` (the item's kind), `data-tb-state` (its status, CONV-STEP-03); `data-tb="step.label"`; `data-tb="step.clock"` with `data-tb-clock` (absent when the start is not known); `data-tb="step.tail"` (a running command's last lines).
+- **Sources:** `ui/src/tool-activity.js:1-139`; `ui/src/activity-item.js:23-56`; `src/agent-relay.mjs:324`, `:2125-2145`; `src/native-agent-session.mjs:720`, `:732`; LEDGER-CONV-23, LEDGER-CONV-25, LEDGER-CONV-42, LEDGER-CONV-151, LEDGER-CONV-174, LEDGER-CONV-227, LEDGER-CONV-228, LEDGER-CONV-229, LEDGER-CONV-230, LEDGER-CONV-231, LEDGER-CONV-232, LEDGER-CONV-233.
 
 ### CONV-STEP-02 A step opened
 
@@ -198,10 +204,10 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - The status shown is the server's; the UI never makes a step failed, done or stopped from a clock.
   - When its turn ends, a step the server still lists as running reads done, and one still `pending` reads not run, as the server stores them; a step the server says runs on past its turn keeps its status.
   - A step reads the same live and read back after a reload or a reopen.
-  - A failed step stays in view inside an opened fold and under the Hide finished steps setting (CONV-VIS-01).
+  - A failed step stays in view after its turn folds, on its own line in its place (CONV-FOLD-02), and under the Hide finished steps setting (CONV-VIS-01).
 - **Checks:**
   - a. Given a command that exited 1, then it reads failed; given a Native command that exited 0, done.
-  - b. Given a Native write whose approval the person declined, then it reads declined, not failed, and the fold line's count of failed steps does not count it.
+  - b. Given a Native write whose approval the person declined, then it reads declined, not failed, the fold line's count of failed steps does not count it, and it folds with the turn's other steps.
   - c. Given a turn stopped while a command runs, then the command reads stopped, live and after a reload.
   - d. Given a turn that ends while a step still reads running, then the step reads done.
 - **Test hooks:** `data-tb-state="running|done|failed|declined|notAllowed|notRun|awaitingApproval|stopped|pending"` on the step's row; `data-tb="step.status"`; `data-tb="step.why"`.
@@ -210,12 +216,12 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-GROUP-01 Steps grouped in an opened fold
 
 - **Milestone:** M1.
-- **What the person sees:** inside an opened fold of a finished turn (CONV-FOLD-01), two or more steps that followed each other with no text between them show as one group line: how many steps, and what kinds, as counts ("4 steps: 1 command, 1 search, 2 reads"), with "{count} failed" after it when any failed. Pressing the group line opens its steps, one line each, and pressing again closes them. While a turn runs, its steps are never grouped: each shows on its own line as it happens.
+- **What the person sees:** inside an opened fold of a finished turn (CONV-FOLD-01), two or more steps that followed each other with no text between them show as one group line: how many steps, and what kinds, as counts ("4 steps: 1 command, 1 search, 2 reads"), with "{count} failed" after it when any failed. Pressing the group line opens its steps, one line each, and pressing again closes them. While a turn runs, its steps are never grouped: each shows on its own line as it happens; a stopped turn that stays open (CONV-FOLD-01) keeps them so until it folds.
 - **States:** closed / open.
 - **Data:** the turn's items and their kinds and statuses (WIRE-SHAPE-02); the classic's kinds of a call (`classifyToolCall`, `ui/src/tool-activity.js:97-106`: command, edit, write, search, read, other); the classic's card head counts steps and failures (`ui/src/turn-activity.js:117-120`).
 - **Rules:**
   - A group holds only steps; any text, reasoning, notice, request or message ends it.
-  - The kinds are counted in this order, each named once: commands, edits, writes, searches, reads, other steps; a kind with none is left out.
+  - The kinds are counted in this order, each named once: commands, edits, writes, searches, reads, other steps; a kind with none is left out. The counts follow one another with a comma and a space between two of them, and no joining word before the last; `strings.md` holds the whole line for each number of kinds, so nothing of it is joined in code (PRIN-VOICE-03).
   - A failed step of a closed group still shows, on its own line under the group line.
   - A single step between two texts is never a group: it shows its own line.
 - **Checks:**
@@ -229,21 +235,22 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 
 - **Milestone:** M1 (the context packet, the send's notices, a session handoff), M2 (the notices of the other harnesses).
 - **What the person sees:** a notice is one quiet line in the turn, with a mark of its kind:
-  - the repository context the message went with: "Trebell context, 14 files", with its size in tokens; opened, it lists what it held;
+  - the repository context the message went with: "Trebell context, 14 files", with its size in tokens;
   - a step of the send that failed but let the turn go on, in the server's words ("Could not save a checkpoint, so this turn's file changes cannot be put back."), marked as a warning;
   - the thread moving to a new session or harness, in the server's words.
 
-  A warning stays in view after the turn folds; the context line and a handoff fold with the work.
+  Every notice stays in view after the turn folds, in its place (CONV-FOLD-02). A notice is one line and does not open.
 - **States:** information / warning.
 - **Data:** the `context` item with `files` and `tokens`, stored with its turn as the turn starts and only when the context added something (`trebellContextItem`, `src/agent-relay.mjs:436-442`, added at `:2783-2786`); the submission's `checkpoint` and `context` steps that failed, with `detail.notice` (WIRE-SUBMIT-02, S1-10b); the `sessionHandoff` item and its `title` (WIRE-SHAPE-02).
 - **Rules:**
-  - The context line's words are the UI's, from the item's `files` and `tokens` (PRIN-VOICE-02); the item's own `title` is not shown.
+  - The context line's words are the UI's, from the item's `files` and `tokens` (PRIN-VOICE-02); the item's own `title` is not shown. The item holds those two counts only (`files` is how many entries the packet held, `tokens` an estimate), so the line names no file.
   - A send's notice belongs to the turn the submission started and shows first among its items, under the working line. It is not stored: it shows in the window that sent, not after a reload or in another window.
   - A turn without context has no context line.
 - **Checks:**
   - a. Given a send in a project whose context step reports 14 files and 3,200 tokens, then the turn shows "Trebell context, 14 files" with "3.2k tokens" first among its items, live and after a reload.
   - b. Given a checkpoint step that fails with its notice, then the turn shows the notice as a warning, and it is still in view after the turn folds.
   - c. Given a General chat's turn, then no context line shows.
+  - d. Given a finished turn with its context line, a handoff line and steps, then after the fold the context line and the handoff line are still in view, the steps are not, and pressing the context line opens nothing.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"` or `sessionHandoff`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form"` and `data-tb-tone="info|warning"`.
 - **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-183, LEDGER-CONV-258.
 
@@ -269,7 +276,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-RETRY-01 Waits and retries
 
 - **Milestone:** M1 (Trebell Native's waits, as phases), M2 (the retry rows of the other harnesses).
-- **What the person sees:** while Trebell Native waits to send a model call again, the live line (CONV-LIVE-02) says who it waits on and why, with a countdown to the next try: "OpenAI is limiting requests. Trying again in 0:04.", "Waiting for the network. Trying again in 0:04.", "OpenAI answered with a server error. Trying again in 0:04.", "OpenAI is busy. Trying again in 0:04.", and the try it is on ("Try 2 of 4"). When the call is sent again, the line goes back to the call. Nothing of a wait is a failed step. From M2, a harness that retries its own request shows one retry line in its turn, which settles once the turn goes on ("Recovered after a retry") or ends.
+- **What the person sees:** while Trebell Native waits to send a model call again, the live tool line (CONV-LIVE-02) says who it waits on and why, with a countdown to the next try: "OpenAI is limiting requests. Trying again in 0:04.", "Waiting for the network. Trying again in 0:04.", "OpenAI answered with a server error. Trying again in 0:04.", "OpenAI is busy. Trying again in 0:04.", and the try it is on ("Try 2 of 4"). When the call is sent again, the line goes back to the call. Nothing of a wait is a failed step. From M2, a harness that retries its own request shows one retry line in its turn, which settles once the turn goes on ("Recovered after a retry") or ends.
 - **States:** waiting (with its reason and countdown) / the call sent again / (M2) a retry line running, recovered or stopped.
 - **Data:** the phase `retry-wait {reason, attempt, maxAttempts, retryAtMs, startedAtMs}` with `reason` one of `rate-limit`, `network`, `server`, `provider` (WIRE-PHASE-01, S1-7b), from Native's loop (`native.model.retrying`, `src/native-agent-loop.mjs:2258`); with `phases` on, the waits come as phases in place of the `error` frames with `willRetry` that classic windows get (`src/agent-relay.mjs:1580-1584`, `:1738`); the provider's name (`MODEL_PROVIDERS`, `src/provider-manager.mjs:17-125`); (M2) `error` with `willRetry` (`src/agent-relay.mjs:2203-2206`) and the classic's one retry row per turn (`retryActivityRow`, `settledRetryRows`, `ui/src/activity-item.js:78-102`).
 - **Rules:**
@@ -277,8 +284,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - The wait's words come from the phase's fields, in the UI's strings; the provider is named by Trebell's name for it, or as "Your model provider" when Trebell has none.
   - A wait is not a step: it adds no tick to the rail and no count to the fold line.
 - **Checks:**
-  - a. Given a scripted provider that refuses with a rate limit asking for 4 s, then the live line reads "OpenAI is limiting requests. Trying again in 0:04.", counting down, and then names the call sent again.
-  - b. Given a scripted network failure, then the live line reads "Waiting for the network. Trying again in" and its countdown, and the turn goes on once the call gets through.
+  - a. Given a scripted provider that refuses with a rate limit asking for 4 s, then the live tool line reads "OpenAI is limiting requests. Trying again in 0:04.", counting down, and then names the call sent again.
+  - b. Given a scripted network failure, then the live tool line reads "Waiting for the network. Trying again in" and its countdown, and the turn goes on once the call gets through.
   - c. Given the same waits, then no step reads failed and the rail has no tick for them.
 - **Test hooks:** `data-tb="turn.live"` with `data-tb-state="retry"` and `data-tb-reason="rate-limit|network|server|provider"`; `data-tb-clock` on the countdown; (M2) `data-tb="turn.retry"` with `data-tb-state="running|recovered|stopped"`.
 - **Sources:** `src/native-agent-loop.mjs:2258`; `src/agent-relay.mjs:878-904`, `:1580-1584`, `:1729-1741`, `:2203-2206`; `ui/src/activity-item.js:78-102`; WIRE-PHASE-01; LEDGER-CONV-11, LEDGER-CONV-12, LEDGER-CONV-41, LEDGER-CONV-161, LEDGER-CONV-181, LEDGER-CONV-258.
@@ -340,8 +347,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-LIVE-01 The working line
 
 - **Milestone:** M1 (Trebell Native's send steps and phases), M2 (each harness's start-up steps, S2-1).
-- **What the person sees:** right under the person's message, from the press of Send, one line with the working mark and what the turn is doing. Before the turn exists it names the send's step as the server reports it: "Sending" until the first step, then "Waiting for the repository to finish cloning", "Checking the attached files", "Compacting the thread first", "Creating the thread", "Saving a checkpoint", "Reading the repository", "Starting the turn". Once the turn exists it reads "Working" and the turn's clock, "Working 0:42", counted from the server's start time. While a request waits on the person it reads "Waiting for you", the clock running and the mark at rest. After a Stop it reads "Stopping", with a clock counted from the Stop (CONV-STOP-01). On the line's right, muted, the turn's harness, model and access level: "Trebell Native, GPT-5.6, Supervised". When the turn ends, the line becomes its fold line in the same place (CONV-FOLD-01).
-- **States:** sending / preparing (a step of the send) / working / waiting on the person / stopping / stop unanswered / ended (the fold line).
+- **What the person sees:** right under the person's message, from the press of Send, one line with the working mark and what the turn is doing. Before the turn exists it names the send's step as the server reports it: "Sending" until the first step, then "Waiting for the repository to finish cloning", "Checking the attached files", "Compacting the thread first", "Creating the thread", "Saving a checkpoint", "Reading the repository", "Starting the turn". Once the turn exists it reads "Working" and the turn's clock, "Working 0:42", counted from the server's start time. While a request waits on the person it reads "Waiting for you", the clock running and the mark at rest. After a Stop it reads "Stopping", with a clock counted from the Stop (CONV-STOP-01). On the line's right, muted, the turn's harness, model and access level: "Trebell Native, GPT-5.6, Supervised". Pressing the line folds the turn's work under it, also while the turn runs and before it starts, and pressing it again opens it (CONV-FOLD-01). When the turn ends, the line becomes its fold line in the same place.
+- **States:** sending / preparing (a step of the send) / working / waiting on the person / stopping / stop unanswered / ended (the fold line); open / folded by the person.
 - **Data:** the send's steps, `trebell/submission/phase` (WIRE-SUBMIT-02; S1-10a, S1-10b); the turn's start, `turn/started` with `startedAtMs` (`src/agent-relay.mjs:2779`), shown through the hello's clock offset (WIRE-HELLO-01); a request of the turn waiting on the person (WIRE-REQUEST-01) and the thread record's `pending` (WIRE-FEED-03); the `stopping` and `stop-unanswered` phases (WIRE-PHASE-02); the turn's `model`, `modelLabel` and `permissionProfile`, stored as it starts (`src/agent-relay.mjs:2771`; WIRE-SHAPE-01); the access levels' names (`permissionModeLabel`, `ui/src/turn-outcome.js:7-11`); the harnesses' names (`ui/src/App.jsx:388`); today the classic draws nothing under the message until a row or text comes (`ui/src/App.jsx:569-571`).
 - **Rules:**
   - The line shows in the first frame after the press, and keeps one key from the press until it is the fold line (PRIN-CALM-01).
@@ -351,6 +358,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - The model reads as the turn's `modelLabel`, else the last part of its `model`; the access level by its name ("Supervised", "Auto-accept edits", "Auto", "Full access", "Read only"); a fact the turn does not carry is left out, never guessed.
   - A follow-up queued behind the running turn has no working line until its own turn starts; a message steered into the running turn joins that turn (CONV-MSG-01).
   - A new send's line is its own: it never takes an earlier turn's line, fold or state.
+  - A press on the line folds or opens the turn's work whatever the turn's state; a choice made while the send waits for its turn holds once the turn starts, and the turn's end keeps it (CONV-FOLD-01).
 - **Checks:**
   - a. Given a scripted Native turn whose first token comes after 2 s, when the person sends, then the line shows within 100 ms, and reads "Working 0:01" before any text.
   - b. Given a send in a project whose checkpoint step takes 2 s, then the line reads "Saving a checkpoint" while it runs and "Reading the repository" while the context step runs, each from its event.
@@ -358,33 +366,45 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - d. Given a turn sent with GPT-5.6 at Supervised, then the line's right side reads "Trebell Native, GPT-5.6, Supervised"; the next turn, sent after a model switch, names its own model.
   - e. Given an approval waiting on the person, then the line reads "Waiting for you", its mark does not move, and its clock keeps counting.
   - f. Given one turn from the press to its end, then the element `data-tb="turn.working"` keeps one `data-tb-key`.
-- **Test hooks:** `data-tb="turn.working"` with `data-tb-key`, `data-tb-state="sending|preparing|working|waiting|stopping|unanswered|ended"` and `data-tb-step` (the send's step while preparing); `data-tb-clock` on its clock; `data-tb-loop` on the mark while it pulses; `data-tb="turn.meta"`.
+  - g. Given a send whose checkpoint step takes 2 s, when the person presses the working line during that step, then once the turn starts its steps and commentary come folded under the line, the line keeps its words and its clock, the live tool line still shows, and when the turn ends it stays folded.
+- **Test hooks:** `data-tb="turn.working"` with `data-tb-key`, `data-tb-state="sending|preparing|working|waiting|stopping|unanswered|ended"`, `data-tb-step` (the send's step while preparing) and `aria-expanded`; `data-tb-clock` on its clock; `data-tb-loop` on the mark while it pulses; `data-tb="turn.meta"`.
 - **Sources:** `ui/src/App.jsx:388`, `:569-571`; `ui/src/turn-outcome.js:7-11`, `:150`; `src/agent-relay.mjs:2771-2779`; PRIN-LIVE-01; PRIN-CALM-01; WIRE-SUBMIT-02; WIRE-PHASE-01; LEDGER-CONV-31, LEDGER-CONV-39, LEDGER-CONV-245, LEDGER-CONV-254, LEDGER-CONV-264.
 
-### CONV-LIVE-02 The live line
+### CONV-LIVE-02 The live tool line
 
-- **Milestone:** M1.
-- **What the person sees:** at the end of a running turn, below its newest row, one line saying what the turn does when no row above it shows that: "Calling GPT-5.6" with that call's clock while Trebell Native waits on its model and nothing streams yet, or a wait with its countdown (CONV-RETRY-01). While text or reasoning streams, a step runs or a request waits, the line takes no room: the row that grows shows the work. When a Stop goes unanswered, the line says so and offers Force stop (CONV-STOP-01). The line goes when the turn ends.
-- **States:** a call with nothing streaming / a wait / resting (no room) / stop unanswered.
-- **Data:** the phases `model-call {model, call, startedAtMs}`, `retry-wait`, `working`, `stopping` and `stop-unanswered` (WIRE-PHASE-01, WIRE-PHASE-02; S1-7b), from Native's loop (`native.model.requested`, `src/native-agent-loop.mjs:2209`); the turn's open items (CONV-LIVE-03) and the `liveTurn` of a thread opened while its turn runs, with its phase (WIRE-RESUME-01); today a Native call shows only once it has waited 30 s, as a row (`src/agent-relay.mjs:1729-1741`).
+- **Milestone:** M1 (Trebell Native's phases and steps), M2 (each harness's start-up steps as phases, S2-1, and its tools).
+- **What the person sees:** at the end of a running turn, below its newest row, one line that says what the turn is doing right now. It shows from the turn's first phase to the turn's end, always in that place and one line high until a Stop goes unanswered; only its words change:
+  - while Trebell Native waits on its model: "Calling GPT-5.6" with that call's clock, then "GPT-5.6 is answering" once the call's text or reasoning starts to come (the text itself grows in its own row above);
+  - while Native waits to send a call again: the wait, with its countdown (CONV-RETRY-01);
+  - while the turn runs its tools: the step that started last among those still open (running or waiting for approval), in the words of that step's row and with its status mark (CONV-STEP-01, CONV-STEP-03), and, when other steps are open beside it, how many: "Read src/parser.mjs and 2 more". Between two steps of the phase, with none open, it names the step that ended last, with its done, failed or stopped mark;
+  - after a Stop, what it named when the Stop came, until the turn ends; once the Stop goes unanswered, the unanswered note with Force stop (CONV-STOP-01).
+
+  The line goes when the turn ends. Each step keeps its own row above it, with its clock and its output; the line is where the eye finds what runs now.
+- **States:** a call waiting / a call answering / a wait / steps open (one, or several) / between steps / stop unanswered.
+- **Data:** the phases `model-call {model, provider, call, startedAtMs}`, `retry-wait`, `working {startedAtMs}`, `stopping` and `stop-unanswered` (WIRE-PHASE-01, WIRE-PHASE-02; S1-7b), from Native's loop (`native.model.requested`, `src/native-agent-loop.mjs:2209`); the turn's items as they start and end (`item/started`, `item/completed`, `src/agent-relay.mjs:2125-2145`; WIRE-SEGMENT-01 for a call's text), with each step's words and status (CONV-STEP-01, CONV-STEP-03); Native runs the read calls that are safe side by side together, 8 at once by default (`parallelLimit`, `src/native-agent-loop.mjs:1524-1525`; `platformToolParallelSafe`, `src/platform-tool-catalog.mjs:60-66`); the `liveTurn` of a thread opened while its turn runs, with its phase and its open items (WIRE-RESUME-01); today a Native call shows only once it has waited 30 s, as a row (`src/agent-relay.mjs:1729-1741`).
 - **Rules:**
-  - The line is one row for the whole turn: its key is its turn's, from the turn's start to its end, and it stays the turn's last row; its words change, its place does not (PRIN-CALM-01).
-  - It names a call only while no item of the turn streams or runs; the call's clock counts from the phase's `startedAtMs`.
+  - The line is one row for the whole turn: its key is its turn's, from the turn's first phase to its end, and it stays the turn's last row; its words change, its place does not, and it never collapses to nothing while the turn runs (PRIN-CALM-01).
+  - It is one line high: words that do not fit end with an ellipsis and show whole in its tooltip, as a step's line does (CONV-STEP-01). Only the unanswered note, which comes once and stays until the turn ends, may take more lines.
+  - Its words come from the last phase the server sent and the turn's items: during `model-call`, the call, until an item of the turn that started after that phase (a text segment or a reasoning item) is open, then the call answering; during `working`, the steps as above; during `stopping`, what it named before; during `stop-unanswered`, the note. A `working` phase that comes before its first step's `item/started` keeps the words it had until that step starts.
+  - The call's clock counts from the phase's `startedAtMs` and goes on while the call answers. During `working` the line has no clock of its own: each running step's row has its own (CONV-STEP-01).
   - The model it names reads as the turn names it when the call is to the turn's model, else as the phase names it.
-  - Its words come from the last phase the server sent; with none yet, it rests.
-  - It never names a step: a running step shows on its own row.
+  - Its mark is the working line's: it pulses while the turn works and rests while a request waits on the person (CONV-LIVE-01).
+  - A thread opened while its turn runs shows the line at once, from the `liveTurn`'s phase and open items.
 - **Checks:**
-  - a. Given a scripted Native call that answers after 3 s, then the line reads "Calling GPT-5.6" with a clock counting from the phase's start, and takes no room once the call's text streams.
-  - b. Given a turn's calls, tools and text from its start to its end, then the element `data-tb="turn.live"` keeps one `data-tb-key` and is the turn's last row throughout.
-  - c. Given a command step running, then the line takes no room.
-  - d. Given the turn's end, then the line is gone.
-- **Test hooks:** `data-tb="turn.live"` with `data-tb-key` and `data-tb-state="call|retry|resting|unanswered"`; `data-tb-clock` on its clock.
-- **Sources:** `src/native-agent-loop.mjs:2209`; `src/agent-relay.mjs:1729-1741`; WIRE-PHASE-01; WIRE-PHASE-02; PRIN-CALM-01; LEDGER-CONV-12.
+  - a. Given a scripted Native call that answers after 3 s with text, then the line reads "Calling GPT-5.6" with a clock counting from the phase's start, and "GPT-5.6 is answering" once the call's text starts to grow in its own row, the clock still counting.
+  - b. Given a turn's calls, tools and text from its start to its end, then the element `data-tb="turn.live"` keeps one `data-tb-key`, is the turn's last row and is one line high in every frame from the first phase until the turn ends (no Stop was pressed).
+  - c. Given a call that answers with Native's `run` of `npm test`, then during `working` the line reads "npm test" with the running mark and no clock; once the command ends, it reads "npm test" with the done mark until the next phase.
+  - d. Given a call that answers with three `read_source` calls that run side by side, the last to start reading `src/parser.mjs`, then the line reads "Read src/parser.mjs and 2 more"; as each of the other two ends, the count goes down.
+  - e. Given a write waiting on its approval, then the line names "Write w3.txt" with the status "waiting for approval", and its mark does not move.
+  - f. Given a thread opened while a command runs, then the line names that command at once, from the resume.
+  - g. Given the turn's end, then the line is gone.
+- **Test hooks:** `data-tb="turn.live"` with `data-tb-key`, `data-tb-state="call|answering|retry|step|unanswered"`, `data-tb-step-id` (the item it names, while it names a step) and `data-tb-more` (how many other steps are open); `data-tb-clock` on its clock; `data-tb-loop` on its mark while it pulses.
+- **Sources:** `src/native-agent-loop.mjs:1524-1525`, `:2209`; `src/platform-tool-catalog.mjs:60-66`; `src/agent-relay.mjs:1729-1741`, `:2125-2145`; WIRE-PHASE-01; WIRE-PHASE-02; WIRE-RESUME-01; PRIN-CALM-01; LEDGER-CONV-12.
 
 ### CONV-LIVE-03 Text and tools as they happen
 
 - **Milestone:** M1 (Trebell Native), M2 (every harness).
-- **What the person sees:** the turn's rows come as the work happens, each at the end of the turn above the live line: the model's text as it is written, a step from the moment it starts with its clock, a running command's last 6 lines of output under its line as they print, then the step's end. A thin rail runs down the left of the running turn's work with one tick per step: the accent colour while its step runs, ink once done, the failed colour when it failed. Nothing waits for the turn's end. When the turn ends, the rail goes with the fold, its count now the fold line's.
+- **What the person sees:** the turn's rows come as the work happens, each at the end of the turn above the live tool line: the model's text as it is written, a step from the moment it starts with its clock, a running command's last 6 lines of output under its line as they print, then the step's end. A thin rail runs down the left of the running turn's work with one tick per step: the accent colour while its step runs, ink once done, the failed colour when it failed. Nothing waits for the turn's end. When the turn ends, the rail goes, its count now the fold line's.
 - **States:** each row's own; the rail running / gone at the end.
 - **Data:** items as they start, grow and end (`item/started`, `item/tool/progress`, `item/completed`, `src/agent-relay.mjs:2125-2145`; WIRE-SHAPE-01); text and output deltas with offsets (WIRE-STREAM-01, WIRE-STREAM-02; S1-8); Native's model calls as segments cut at its tool calls (S1-7a, S1-9); Native's command output while the command runs (S1-12).
 - **Rules:**
@@ -402,24 +422,26 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-STOP-01 Stop, Stopping and Force stop
 
 - **Milestone:** M1.
-- **What the person sees:** from the press of Send until the turn ends, the composer's Send button is Stop. Pressed before the turn exists, Stop cancels the send: nothing more is done and the draft comes back to the composer. Pressed while the turn runs, it asks the turn to stop: the button reads "Stopping" and cannot be pressed again, and the working line reads "Stopping" with a clock from the Stop. When the turn ends, the button is Send again. When the turn has not stopped 15 s after the server took the Stop, the live line says so, "Trebell Native has not stopped this turn 15 seconds after Stop. Force stop ends the turn and closes its session, and your next message starts it again.", with Force stop, which ends the turn stopped. A Stop pressed while the connection to Trebell's server is down says beside the button that it could not stop the turn because the connection is down, and Stop stays ready.
-- **States:** stop (the turn running, or the send on its way) / stopping / stop unanswered (Force stop offered) / force stopping / ended (Send again).
-- **Data:** a Stop before the turn exists, `trebell/submission/cancel` (WIRE-SUBMIT-03); a Stop of the running turn, `turn/interrupt`, with its phases `stopping` and `stop-unanswered` and an answer that may say `unanswered` (WIRE-PHASE-02; `src/agent-relay.mjs:2801-2825`, the 15 s `stopConfirmMs` at `:910`); Force stop, `turn/forceStop` (`src/agent-relay.mjs:2826-2831`); the turn's end with `cancelled` (WIRE-PHASE-02); the thread record's `run` `stopping` (WIRE-FEED-03); the socket's state (WIRE-SOCKET-01); today's classic Stop, Stopping and Force stop (`ui/src/App.jsx:1444-1454`, `:5528`) and its unanswered note (`stopUnansweredMessage`, `src/agent-relay.mjs:878-881`).
+- **What the person sees:** from the press of Send until the turn ends, the composer's button is Stop while the draft is empty. Once the person types a draft while the turn runs or the send is on its way, the button is the composer's for that draft (a follow-up, queued or steered in, as 04-composer says), and it is Stop again as soon as the draft is empty; the Stop command (13-keyboard-and-focus) stops the turn whatever the draft holds. Pressed before the turn exists, Stop cancels the send: nothing more is done and the draft comes back to the composer. Pressed while the turn runs, it asks the turn to stop: the button reads "Stopping" and cannot be pressed again, and the working line reads "Stopping" with a clock from the Stop. When the turn ends, the button is Send again. When the turn has not stopped 15 s after the server took the Stop, the live tool line says so, "Trebell Native has not stopped this turn 15 seconds after Stop. Force stop ends the turn and closes its session, and your next message starts it again.", with Force stop, which ends the turn stopped. A Stop pressed while the connection to Trebell's server is down says beside the button that it could not stop the turn because the connection is down, and Stop stays ready.
+- **States:** stop (the turn running, or the send on its way, and the draft empty) / a draft waiting (the button is 04-composer's) / stopping / stop unanswered (Force stop offered) / force stopping / ended (Send again).
+- **Data:** a Stop before the turn exists, `trebell/submission/cancel` (WIRE-SUBMIT-03); a follow-up sent while the turn runs, the submit's `followUp` (`queue` or `steer`, WIRE-SUBMIT-01); the Stop command, `threadStop`, which has no key of its own by default (`ui/src/keybindings.js:7`); a Stop of the running turn, `turn/interrupt`, with its phases `stopping` and `stop-unanswered` and an answer that may say `unanswered` (WIRE-PHASE-02; `src/agent-relay.mjs:2801-2825`, the 15 s `stopConfirmMs` at `:910`); Force stop, `turn/forceStop` (`src/agent-relay.mjs:2826-2831`); the turn's end with `cancelled` (WIRE-PHASE-02); the thread record's `run` `stopping` (WIRE-FEED-03); the socket's state (WIRE-SOCKET-01); today's classic Stop, Stopping and Force stop (`ui/src/App.jsx:1444-1454`, `:5528`) and its unanswered note (`stopUnansweredMessage`, `src/agent-relay.mjs:878-881`).
 - **Rules:**
+  - The button is Stop only while the draft is empty; with a draft its states and words are 04-composer's. Typing never sends a Stop, and a Stop on its way reads Stopping on the working line whatever the draft holds.
   - One press sends one Stop: a second press, a double click or the Stop key pressed again sends nothing more.
   - Stopping is the server's state: the `stopping` phase or the record's `run` `stopping`. A thread left and opened again while its Stop is on its way still reads Stopping, and a press then sends nothing.
   - Force stop shows only once the Stop is unanswered (the `stop-unanswered` phase, or the Stop's answer saying `unanswered`), and one press sends one Force stop.
   - Text a Stop cut off never stands as the turn's answer: it stays where it was, as commentary, and the turn ends stopped without a reply.
   - Stop acts on the shown thread's turn only.
 - **Checks:**
-  - a. Given a running Native turn, when the person double clicks Stop, then one `turn/interrupt` is sent, the button reads "Stopping", and the working line reads "Stopping" with a clock from 0:00.
-  - b. Given a harness stand-in that ignores the Stop, then 15 s after `stopping` the live line shows the unanswered note with Force stop; Force stop sends one `turn/forceStop`, and the turn ends stopped.
+  - a. Given a running Native turn and an empty draft, when the person double clicks Stop, then one `turn/interrupt` is sent, the button reads "Stopping", and the working line reads "Stopping" with a clock from 0:00.
+  - b. Given a harness stand-in that ignores the Stop, then 15 s after `stopping` the live tool line shows the unanswered note with Force stop; Force stop sends one `turn/forceStop`, and the turn ends stopped.
   - c. Given a submission whose checkpoint step takes 2 s, when the person presses Stop during it, then one `trebell/submission/cancel` is sent, no turn starts, and the draft is back in the composer.
   - d. Given a Stop on its way, when the person opens another thread and comes back, then the button reads "Stopping", and pressing it sends nothing.
   - e. Given the socket down while a turn runs, when the person presses Stop (by a click, and by Enter on the button), then the note beside it says the connection is down, nothing is sent, and Stop stays ready.
   - f. Given a Native turn stopped while its text streams, then that text stays in view as commentary, and the turn reads stopped with no reply.
-- **Test hooks:** `data-tb="turn.stop"` with `data-tb-state="stop|stopping"`; `data-tb="turn.forceStop"`; `data-tb="turn.stopNote"`; `data-tb="turn.working"` with `data-tb-state="stopping|unanswered"`.
-- **Sources:** `ui/src/App.jsx:1444-1454`, `:5528`; `src/agent-relay.mjs:878-881`, `:2801-2831`; WIRE-PHASE-02; WIRE-SUBMIT-03; LEDGER-CONV-16, LEDGER-CONV-32, LEDGER-CONV-35, LEDGER-CONV-47.
+  - g. Given a running Native turn, when the person types "Also run the tests", then the button is no longer `data-tb="turn.stop"` and no Stop is sent; when the person clears the draft, the button is Stop again; with the draft typed, the Stop command (bound to a key by the person's own rule, as it has none by default) sends one `turn/interrupt`.
+- **Test hooks:** `data-tb="turn.stop"` with `data-tb-state="stop|stopping"` (present only while the draft is empty); `data-tb="turn.forceStop"`; `data-tb="turn.stopNote"`; `data-tb="turn.working"` with `data-tb-state="stopping|unanswered"`.
+- **Sources:** `ui/src/App.jsx:1444-1454`, `:5528`; `ui/src/keybindings.js:7`; `src/agent-relay.mjs:878-881`, `:2801-2831`; WIRE-PHASE-02; WIRE-SUBMIT-01; WIRE-SUBMIT-03; LEDGER-CONV-16, LEDGER-CONV-32, LEDGER-CONV-35, LEDGER-CONV-47.
 
 ## Streaming
 
@@ -480,9 +502,9 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-SYNC-03 Opening a thread whose turn runs
 
 - **Milestone:** M1.
-- **What the person sees:** a thread opened while its turn runs (from the sidebar, after a reload, or a turn another window started) shows that turn as it is: every item so far in order, the open text so far, the working line with the turn's clock and the live line with its phase, then every later character once, through the turn's end. Nothing stale shows: text replaced meanwhile shows folded as a replaced attempt, and the final reply shows once. Going to another thread and back while the turn runs leaves it as it was, still growing.
+- **What the person sees:** a thread opened while its turn runs (from the sidebar, after a reload, or a turn another window started) shows that turn as it is: every item so far in order, the open text so far, the working line with the turn's clock and the live tool line with its phase, then every later character once, through the turn's end. Nothing stale shows: text replaced meanwhile shows folded as a replaced attempt, and the final reply shows once. Going to another thread and back while the turn runs leaves it as it was, still growing.
 - **States:** opening / showing the running turn / caught up.
-- **Data:** `thread/resume` with `liveTurn` (WIRE-RESUME-01, S1-8; the relay's resume, `src/agent-relay.mjs:2373-2393`, which today adds only the merged reply so far, `trebellLiveReply`, `:2388`); its pages (WIRE-HISTORY-01); a thread whose copy is out of date is read again when it shows (U1-5's adapter; DECISIONS, U1-5 build question).
+- **Data:** `thread/resume` with `liveTurn` (WIRE-RESUME-01, S1-8; the relay's resume, `src/agent-relay.mjs:2373-2393`, which today adds only the merged reply so far, `trebellLiveReply`, `:2388`); its pages (WIRE-HISTORY-01); the adapter marks a thread out of date and does not read it again by itself, so the conversation asks for the read when it shows that thread (U1-5).
 - **Rules:**
   - A thread shows its running turn the way it showed live (PRIN-LIVE-01).
   - Whenever the shown thread's copy turns out of date (a held piece that still does not fit after its read), the thread is read again at once, so no gap or notice of it stays.
@@ -500,41 +522,48 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-FOLD-01 The fold line
 
 - **Milestone:** M1.
-- **What the person sees:** when a turn ends, its working line becomes its fold line in the same place under the person's message, and the turn's work folds under it. The line says how the turn ended, how long it took and how many steps it made: "Finished in 3m 4s, 9 steps", "Stopped in 52s, 4 steps", "Failed in 1m 2s, 3 steps", with no count for a turn of no steps ("Finished in 4s"); when steps failed, a mark beside it says how many ("1 failed"). Its right side keeps the turn's harness, model and access level. Pressing the line opens the turn's work in place, in order, runs of steps grouped (CONV-GROUP-01); pressing it again folds it. A stopped turn stays open as it was until a newer turn of the thread starts; then it folds. Stored turns open folded, each under its own line, the same after a reload.
-- **States:** folded / opened / stopped and still open.
-- **Data:** the turn's end, `turn/completed` with `status` (`completed`, `failed`, `cancelled`), `durationMs` and `completedAt` (WIRE-PHASE-02; stored by `finishTurn`, `src/agent-thread-store.mjs:341-348`, its duration from the turn's start, `:13-17`); a stored turn's status and `durationMs` in its page (WIRE-HISTORY-01); the turn's steps (CONV-STEP-01); the classic's durations and outcomes (`formatTurnDuration` and `turnOutcomePill`, `ui/src/turn-outcome.js:127-147`) and its card's step count (`ui/src/turn-activity.js:117-120`).
+- **What the person sees:** when a turn ends, its working line becomes its fold line in the same place under the person's message, and the turn's work folds under it, leaving in view what CONV-FOLD-02 keeps. The line says how the turn ended, how long it took and how many steps it made: "Finished in 3m 4s, 9 steps", "Stopped in 52s, 4 steps", "Failed in 1m 2s, 3 steps", with no count for a turn of no steps ("Finished in 4s"); when steps failed, a mark beside it says how many ("1 failed"). Its right side keeps the turn's harness, model and access level. Pressing the line opens the turn's work in place, in order, runs of steps grouped (CONV-GROUP-01); pressing it again folds it. The person can fold or open a turn this way at any time, also while it runs and before it starts, through its working line (CONV-LIVE-01), and the turn keeps the person's choice. A stopped turn does not fold at its end: it stays open as it was while it is the thread's newest turn, live, after a reload and when the thread is opened again, and it folds once the person sends the thread's next message, or once a newer turn starts that another window sent. Every other stored turn opens folded under its own line, the same after a reload.
+- **States:** folded / opened / stopped and still open (the thread's newest turn) / folded or opened by the person.
+- **Data:** the turn's end, `turn/completed` with `status` (`completed`, `failed`, `cancelled`), `durationMs` and `completedAt` (WIRE-PHASE-02; stored by `finishTurn`, `src/agent-thread-store.mjs:341-348`, its duration from the turn's start, `:13-17`); a stored turn's status and `durationMs` in its page (WIRE-HISTORY-01); which turn is the thread's newest, from the order of its pages and the live frames (WIRE-HISTORY-01, WIRE-RESUME-01), and a send on its way (WIRE-SUBMIT-01); the turn's steps (CONV-STEP-01); the person's choices, kept by the window for each thread while the page is open (CONV-SCROLL-04), as the classic keeps a card the person opened or closed under its thread and turn (`ui/src/components/TurnActivityCard.jsx:11-17`, `:26-31`); the classic's durations and outcomes (`formatTurnDuration` and `turnOutcomePill`, `ui/src/turn-outcome.js:127-147`) and its card's step count (`ui/src/turn-activity.js:117-120`).
 - **Rules:**
-  - The fold happens once, when the turn ends (PRIN-CALM-01); a running turn never folds, and no fold opens by itself.
+  - A turn folds by itself once, when it ends, and only if it completed or failed (PRIN-CALM-01): a stopped turn stays open while it is the thread's newest, as above. No turn opens by itself, and while a sent message waits for its turn every earlier turn is folded unless the person opened it.
+  - A press on a turn's line folds or opens its work whatever the turn's state, and the turn keeps that choice: its end, a newer send and a read of its rows again never undo it. A choice made while the send waits for its turn holds once the turn starts. Choices last while the page is open; after a reload every turn starts from the rules above.
+  - While a turn the person folded runs, its new rows come folded, and what stays in view is CONV-FOLD-02's, with the live tool line.
   - The duration is the server's `durationMs` in the finished form (PRIN-VOICE-02). A turn with no measured duration (`durationMs` missing or 0, as an imported turn has) reads without a time: "Finished, 9 steps".
   - The step count counts the turn's tool steps of every status; text, reasoning, notices and waits are not steps. Failed steps are those that read failed (CONV-STEP-03): declined, not allowed and not run are not.
   - A later end of the same turn (the server ran it again after a restart) changes the line to that end; the same end come again changes nothing.
   - What stays in view under a folded line is CONV-FOLD-02's.
 - **Checks:**
   - a. Given a Native turn that completed in 184,310 ms with 9 steps, then its line reads "Finished in 3m 4s, 9 steps" and its steps are hidden; pressing the line shows them in order, and pressing it again hides them.
-  - b. Given a turn stopped after 52 s with 4 steps, then its line reads "Stopped in 52s, 4 steps" and its rows stay in view; when the thread's next turn starts, it folds.
+  - b. Given a turn stopped after 52 s with 4 steps, the thread's newest, then its line reads "Stopped in 52s, 4 steps" and its rows stay in view, also after a reload; when the person sends the thread's next message, it folds before that message's turn starts.
   - c. Given an imported turn with `durationMs` 0 and 2 steps, then its line reads "Finished, 2 steps".
-  - d. Given a thread of 3 finished turns, when it opens, then each turn shows folded under its own line, and a reload shows the same.
+  - d. Given a thread of 3 completed turns, when it opens, then each turn shows folded under its own line, and a reload shows the same.
   - e. Given a turn of 184,310 ms with 9 steps of which one failed and one was declined, then its line reads "Finished in 3m 4s, 9 steps" with the mark "1 failed" beside it.
   - f. Given a turn's end, then its fold line is the element that was its working line (the same `data-tb-key`).
+  - g. Given a running turn whose working line the person presses, then the steps that come next come folded, and when the turn completes it stays folded; given a running turn the person folds and then opens again, when it completes, then it stays open.
+  - h. Given a finished turn the person opened, when the person sends the thread's next message and that turn ends, then the earlier turn is still open.
 - **Test hooks:** `data-tb="turn.working"` with `data-tb-state="ended"`, `data-tb-outcome="finished|stopped|failed"`, `data-tb-steps`, `data-tb-failed` and `aria-expanded`.
-- **Sources:** `src/agent-thread-store.mjs:13-17`, `:341-348`; `ui/src/turn-outcome.js:127-147`; `ui/src/turn-activity.js:117-120`; LEDGER-CONV-26, LEDGER-CONV-28, LEDGER-CONV-29, LEDGER-CONV-141, LEDGER-CONV-238, LEDGER-CONV-240, LEDGER-CONV-243, LEDGER-CONV-244, LEDGER-CONV-250, LEDGER-CONV-254.
+- **Sources:** `src/agent-thread-store.mjs:13-17`, `:341-348`; `ui/src/turn-outcome.js:127-147`; `ui/src/turn-activity.js:117-131`; `ui/src/components/TurnActivityCard.jsx:11-31`; LEDGER-CONV-19, LEDGER-CONV-26, LEDGER-CONV-28, LEDGER-CONV-29, LEDGER-CONV-31, LEDGER-CONV-141, LEDGER-CONV-238, LEDGER-CONV-240, LEDGER-CONV-243, LEDGER-CONV-244, LEDGER-CONV-250, LEDGER-CONV-254.
 
 ### CONV-FOLD-02 What stays in view after the fold
 
 - **Milestone:** M1.
-- **What the person sees:** under a folded turn's line these stay in view, in order: every message the person sent in the turn (the first above the line, any steered in below it), the final reply, the turn's error or end line (CONV-ERROR-01), and its warnings. Everything else folds: commentary, reasoning, steps, replaced attempts, the context line and a handoff. A turn with no reply shows its error or end line where the reply would be.
+- **What the person sees:** under a folded turn's line these stay in view, each in its place in the turn: every message the person sent in the turn (the first above the line, any steered in below it); its notices: the context line, warnings and a handoff (CONV-NOTICE-01); its requests: an answered request's line, and the warning for a form refused in M1 (CONV-REQ-01); its failed steps, each on its own line (CONV-STEP-03); the final reply; and the turn's error or end line (CONV-ERROR-01). Everything else folds: commentary (a reply a restart cut off with it), reasoning, the steps that did not fail, and replaced attempts. A turn with no reply shows its error or end line where the reply would be. A running turn the person folded also keeps its live tool line and any request still waiting in view.
 - **States:** as CONV-FOLD-01.
-- **Data:** the items' kinds and phases (WIRE-SHAPE-02, WIRE-SEGMENT-01); the turn's answer, its one final segment that is not superseded, or its `agentMessage` reply for a turn without segments (WIRE-SEGMENT-03); a request once answered folds with the work (CONV-REQ-01).
+- **Data:** the items' kinds, phases and statuses (WIRE-SHAPE-02, WIRE-SEGMENT-01; CONV-STEP-03); the turn's answer, its one final segment that is not superseded, or its `agentMessage` reply for a turn without segments (WIRE-SEGMENT-03); an answered request's line (CONV-REQ-01).
 - **Rules:**
+  - What stays in view is decided by each row's kind and status alone, so it is the same live, after a reload and in every window.
   - Folding moves nothing that stays in view relative to the rest of it, and the view keeps the row being read in place (CONV-SCROLL-01).
   - Opening a fold draws the hidden rows in their places between the rows that stayed.
 - **Checks:**
-  - a. Given a finished turn with commentary, 3 steps, a reasoning item and a final reply, then after the fold only the message, the fold line and the final reply show.
-  - b. Given a failed turn with 2 steps and no reply, then after the fold the message, the fold line and the error line show.
+  - a. Given a finished turn with its context line, commentary, 3 steps that went through, a reasoning item and a final reply, then after the fold only the message, the fold line, the context line and the final reply show.
+  - b. Given a failed turn with 2 steps that went through and no reply, then after the fold the message, the fold line and the error line show.
   - c. Given a turn with a message steered in, then after the fold that message shows under the fold line, before the final reply.
   - d. Given a turn whose checkpoint step failed, then its warning shows after the fold.
-- **Test hooks:** the rows' own (`data-tb="turn.item"`, `data-tb="turn.error"`, `data-tb="turn.notice"`); a test counts the rows drawn.
-- **Sources:** WIRE-SEGMENT-03; LEDGER-CONV-26, LEDGER-CONV-246, LEDGER-CONV-247.
+  - e. Given a finished turn of 4 steps whose third, a command, failed, then after the fold the failed command shows on its own line between the rows that stayed around it, and the 3 other steps do not.
+  - f. Given a turn in which the person allowed a write's approval, then after the fold the request's answered line shows, and the write's step does not.
+- **Test hooks:** the rows' own (`data-tb="turn.item"`, `data-tb="turn.error"`, `data-tb="turn.notice"`, `data-tb="turn.request"`); a test counts the rows drawn.
+- **Sources:** WIRE-SEGMENT-03; CONV-STEP-03; CONV-NOTICE-01; CONV-REQ-01; LEDGER-CONV-26, LEDGER-CONV-40, LEDGER-CONV-246, LEDGER-CONV-247.
 
 ### CONV-REPLY-01 The final reply's actions
 
@@ -560,8 +589,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Milestone:** M1 (All steps, the only value until the setting can be chosen), M3 (the setting in Settings, with Hide finished steps and Replies only).
 - **What the person sees:** one setting, for every thread, of how much of the work the conversation shows:
   - **All steps** (the default): everything this chapter describes.
-  - **Hide finished steps**: a step shows while it runs and goes once done; a failed step stays; text, reasoning and notices show.
-  - **Replies only**: the person's messages, final replies, error and end lines, warnings and requests; while a turn runs, its working line and live line too.
+  - **Hide finished steps**: a step shows while it runs and goes once done; a failed step stays; text, reasoning, notices and requests show.
+  - **Replies only**: the person's messages, final replies, error and end lines, warnings and requests; while a turn runs, its working line and live tool line too.
 
   While the find bar is open (08-palette-and-find), rows the setting hides show again and folds holding a match open; when it closes, they hide again.
 - **States:** all / hideFinished / repliesOnly; find open.
@@ -649,7 +678,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-SCROLL-04 Each thread's place and folds
 
 - **Milestone:** M1.
-- **What the person sees:** each thread comes back where the person left it: at its new end when it was at its end, else at the row they were reading, with the folds, steps and groups they opened still open. This holds for the 100 threads read last, while the page stays open; after a reload a thread opens at its end, folded.
+- **What the person sees:** each thread comes back where the person left it: at its new end when it was at its end, else at the row they were reading, with each fold, step and group the person opened or closed as they left it. This holds for the 100 threads read last, while the page stays open; after a reload a thread opens at its end, its turns open or folded as CONV-FOLD-01 says for stored turns.
 - **States:** remembered / not remembered (it opens at its end).
 - **Data:** the classic keeps where each of the last 100 threads was read, in memory (`rememberThreadScrollPosition`, `ui/src/thread-scroll.js:36-44`); the view is the window's own and goes with the page (PRIN-THIN-01).
 - **Rules:**
@@ -687,38 +716,43 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-HISTORY-02 The cache of recent timelines
 
 - **Milestone:** M1.
-- **What the person sees:** the 10 threads opened last show at once when opened again, in their first frame after the click, at their place (CONV-SCROLL-04), and then catch up with the server without moving what is in view.
-- **States:** cached / not cached (LAYOUT-LOADING-01's opening).
-- **Data:** the store keeps the timelines of the 10 threads opened last (U1-5; PERF-P4); the read as the thread opens (WIRE-RESUME-01).
+- **What the person sees:** the 10 threads opened last show at once when opened again, in their first frame after the click, at their place (CONV-SCROLL-04), and then catch up with the server without moving what is in view. A thread the person is about to open shows at once too: when the pointer rests on a thread's row in the sidebar (02-sidebar) for 150 ms, the window reads that thread's newest turns ahead, so a click then draws its whole newest page in the click's first frame.
+- **States:** cached / read ahead / not cached (LAYOUT-LOADING-01's opening).
+- **Data:** the store keeps the timelines of the 10 threads opened last (U1-5; PERF-P4); the read as the thread opens (WIRE-RESUME-01); a read ahead is the open's first page alone, `thread/turns/list` newest first (WIRE-HISTORY-01), which starts nothing on the server, where `thread/resume` starts a Trebell Native thread's session (`ensureSession`, `src/agent-relay.mjs:2380`).
 - **Rules:**
-  - The cache holds at most 10 threads, and opening an eleventh drops the one opened longest ago; what it keeps is bounded by those threads, not by how often they open (PERF-P4).
+  - The cache holds at most 10 threads, and opening an eleventh drops the one opened longest ago; what it keeps is bounded by those threads, not by how often they open (PERF-P4). A thread read ahead goes into the same cache and counts among the 10.
   - A cached thread still reads its resume as it opens, and what the read brings shows in place (CONV-SYNC-03).
+  - A read ahead sends one request, the thread's first page: never `thread/resume` and never `trebell/thread/seen`, so hovering opens no session and marks nothing seen. It is sent once for a thread the cache does not hold in step, after the pointer has rested 150 ms on its row; a pointer that passes over rows sends nothing. In M1 only Trebell Native's threads are read ahead (a thread of another harness opens in the classic UI, PRIN-NATIVE-01).
+  - A read ahead comes before the click, so PERF-P5 does not count it, and the open that follows sends no more requests than an open without it.
 - **Checks:**
   - a. Given a thread opened before and kept in the cache, when it is opened again, then its rows show in the first frame after the click.
   - b. Given 11 threads opened in turn, when the first opens again, then it opens as LAYOUT-LOADING-01 says for a thread not cached.
-- **Test hooks:** `data-tb="lane.opening"` (LAYOUT-LOADING-01); PERF-P4's readings.
-- **Sources:** LAYOUT-LOADING-01; PERF-P4; PERF-P5.
+  - c. Given a short Native thread not in the cache, when the pointer rests on its row for 150 ms, then one `thread/turns/list` for it is sent and no `thread/resume` or `trebell/thread/seen`; when the person then clicks it, its newest turns show in the first frame after the click, and the open sends at most what PERF-P5 allows.
+  - d. Given the pointer moved across ten rows without resting 150 ms on any, then no request is sent.
+- **Test hooks:** `data-tb="lane.opening"` (LAYOUT-LOADING-01); PERF-P4's readings; the e2e suite's record of the socket's outgoing frames (PERF-P5).
+- **Sources:** `src/agent-relay.mjs:2373-2398`; LAYOUT-LOADING-01; PRIN-NATIVE-01; PERF-P4; PERF-P5.
 
 ## Requests
 
 ### CONV-REQ-01 Approvals and questions in the conversation
 
 - **Milestone:** M1 (approvals and questions, with 05-requests' cards), M2 (forms).
-- **What the person sees:** an approval or a question the turn asks of the person shows in the turn at its place, after the step that waits on it, as a card that never folds and that no visibility setting hides; the waiting step reads "waiting for approval", and the working line reads "Waiting for you" with its mark at rest (CONV-LIVE-01). Once answered, the card becomes one line saying what the person answered, which folds with the work when the turn ends. The card itself, its answers and its keys are 05-requests'. In M1 a form an MCP server asks for is refused, and the turn shows a warning saying so, which 05-requests words.
+- **What the person sees:** an approval or a question the turn asks of the person shows in the turn at its place, after the step that waits on it, as a card that never folds and that no visibility setting hides; the waiting step reads "waiting for approval", and the working line reads "Waiting for you" with its mark at rest (CONV-LIVE-01). Once answered, the card becomes one line saying what the person answered, which stays in view in its place after the turn folds (CONV-FOLD-02). The card itself, its answers and its keys are 05-requests'. In M1 a form an MCP server asks for is refused, and the turn shows a warning saying so, which 05-requests words and which also stays in view after the fold.
 - **States:** waiting / answered / refused (an M1 form).
-- **Data:** the server's requests and their end (WIRE-REQUEST-01; `serverRequest/resolved`, WW-NOTE-4); the thread record's `pending` (WIRE-FEED-03); forms refused in M1 with a reason the turn can read (DECISIONS L1-3; 05-requests).
+- **Data:** the server's requests and their end (WIRE-REQUEST-01; `serverRequest/resolved`, WW-NOTE-4); the thread record's `pending` (WIRE-FEED-03); a form refused in M1 with a reason the turn can read, as a window refuses a request it does not answer (WIRE-REQUEST-01, WW-REQ-10), its warning worded in 05-requests.
 - **Rules:**
   - A waiting request is never folded, never hidden and never counted as a step.
+  - An answered request's line and a refused form's warning are never folded either, and every value of the visibility setting shows them (CONV-VIS-01).
   - Until 05-requests' cards are built, the new UI refuses at once every request it cannot answer (WIRE-REQUEST-01, WW-REQ-10).
 - **Checks:**
   - a. Given a Native write waiting on its approval, then its card shows after the write's step, the step reads "waiting for approval", and the working line reads "Waiting for you".
-  - b. Given that approval answered, then the card becomes one line, the turn goes on, and after the turn ends that line is folded.
+  - b. Given that approval answered, then the card becomes one line, the turn goes on, and after the turn ends and folds that line is still in view, in its place, while the write's step is folded.
 - **Test hooks:** `data-tb="turn.request"` with `data-tb-kind="approval|question|form"` and `data-tb-state="waiting|answered|refused"`.
 - **Sources:** WIRE-REQUEST-01; WW-REQ-1, WW-REQ-8, WW-REQ-10, WW-NOTE-4; LEDGER-CONV-42, LEDGER-CONV-174.
 
 ## The ledger's conversation rows of M1
 
-Every row of `ledger.md` in the conversation area with milestone M1, and the item or chapter that carries it. A row a later milestone's item finishes says which part waits. Rows marked (server) or (moves to the server) in the ledger are carried where the server's work is specified; the conversation shows what the server reports of them and nothing more.
+Every row of `ledger.md` in the conversation area with milestone M1, and the item or chapter that carries it. A row a later milestone's item finishes says which part waits. A row whose behaviour the new UI changes is marked restated, with the rule that carries it now; no row is mapped to an item that does otherwise. Rows marked (server) or (moves to the server) in the ledger are carried where the server's work is specified; the conversation shows what the server reports of them and nothing more.
 
 | Ledger row | Carried by |
 |---|---|
@@ -740,19 +774,19 @@ Every row of `ledger.md` in the conversation area with milestone M1, and the ite
 | LEDGER-CONV-16 | CONV-STOP-01, restated the same way: text a Stop cut off never stands as the answer; it stays in view as commentary, and the turn ends stopped without a reply |
 | LEDGER-CONV-17 | CONV-SYNC-03, CONV-REPLACED-01 |
 | LEDGER-CONV-18 | None: dropped in the ledger as stale; LEDGER-CONV-14 carries today's rule |
-| LEDGER-CONV-19 | CONV-SYNC-03, CONV-ROWS-01 |
+| LEDGER-CONV-19 | CONV-SYNC-03, CONV-ROWS-01, CONV-FOLD-01 (a stopped turn that is the thread's newest opens as it showed live, after a reload too) |
 | LEDGER-CONV-20 | CONV-REASON-01 |
 | LEDGER-CONV-21 | CONV-STEP-02 |
 | LEDGER-CONV-22 | CONV-STEP-02 (a turn's workspace diff; Native sends none, so it first shows in M2, and the Diff tab is M4's) |
 | LEDGER-CONV-23 | CONV-STEP-01 |
 | LEDGER-CONV-24 | CONV-STEP-02 |
 | LEDGER-CONV-25 | CONV-STEP-01, CONV-STEP-03 |
-| LEDGER-CONV-26 | CONV-FOLD-01, CONV-FOLD-02 (each turn's work folds under its own line; stored turns open folded) |
+| LEDGER-CONV-26 | CONV-FOLD-01, CONV-FOLD-02, restated: each turn's work folds under its own line, which opens and folds in place; a completed or failed turn folds when it ends rather than when the next turn starts, and a stopped one stays open until the thread's next message is sent, after a reload too; stored turns open folded, their failed steps counted and in view and every reply shown as done, so the newest finished turn no longer opens by itself |
 | LEDGER-CONV-27 | CONV-HISTORY-01 (pages hold whole turns, so no turn is cut) |
 | LEDGER-CONV-28 | CONV-FOLD-01, CONV-HISTORY-01 |
 | LEDGER-CONV-29 | CONV-FOLD-01, CONV-ROWS-01 |
 | LEDGER-CONV-30 | CONV-SYNC-03 |
-| LEDGER-CONV-31 | CONV-LIVE-01 |
+| LEDGER-CONV-31 | CONV-LIVE-01, CONV-FOLD-01 (the working line is the new send's own and never takes an earlier turn's fold; the person folds a running turn's work on its working line, also before the turn starts, and that choice holds once it starts and after it ends) |
 | LEDGER-CONV-32 | CONV-STOP-01 |
 | LEDGER-CONV-33 | CONV-COMPACT-01 |
 | LEDGER-CONV-34 | CONV-ROWS-01 |
@@ -834,7 +868,7 @@ Every row of `ledger.md` in the conversation area with milestone M1, and the ite
 | LEDGER-CONV-237 | CONV-HISTORY-01 |
 | LEDGER-CONV-238 | CONV-FOLD-01, CONV-GROUP-01 |
 | LEDGER-CONV-239 | CONV-COMPACT-01 |
-| LEDGER-CONV-240 | CONV-FOLD-01 |
+| LEDGER-CONV-240 | CONV-FOLD-01, restated: no finished turn opens by itself; a stopped turn stays open while it is the thread's newest, and none is open while a sent message waits for its turn unless the person opened it |
 | LEDGER-CONV-243 | CONV-FOLD-01 |
 | LEDGER-CONV-244 | CONV-FOLD-01 |
 | LEDGER-CONV-245 | CONV-LIVE-01, CONV-FOLD-01 |

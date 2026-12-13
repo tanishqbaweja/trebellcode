@@ -4,7 +4,8 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
-- 2026-12-13 (R1-3): PRIN-LOOK-01 and PRIN-DENSITY-01: the interface text size is the look's token, `--fs-ui` (13.5 px in direction A), not a fixed 14 px; PRIN-LOOK-01: the focus ring is no longer one of the accent's roles, as it uses the secondary text colour, and the green accent marks live work only. Reason: U1-1 (DECISIONS, U1-1 questions).
+- 2026-12-13 (R1-3): PRIN-CALM-01: a turn folds by itself once, when it ends, or, for a stopped turn, when the thread's next message is sent; the person's own press folds or opens a turn at any time, also while it runs. Reason: 03-conversation's fold line (CONV-FOLD-01), where a stopped turn stays itemised while it is the thread's newest and a running turn's work can be folded by the person, as the classic's cards can.
+- 2026-12-13 (R1-3): PRIN-LOOK-01 and PRIN-DENSITY-01: the interface text size is the look's token, `--fs-ui` (13.5 px in direction A), not a fixed 14 px; PRIN-LOOK-01: the focus ring is no longer one of the accent's roles, as it uses the secondary text colour, and the green accent marks live work only. Reason: U1-1's questions on the tokens, as settled for U1-1.
 - First written for `spec-M1-1`.
 
 ## Product
@@ -49,7 +50,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 ### PRIN-CALM-01 Calm streaming
 
 - **Milestone:** M1.
-- **What the person sees:** text grows in place at the end of its row; the rows above it stay where they are; a block of text that is finished is drawn once and does not flash or animate again; a new block fades in once; the working line stays from the press until it becomes the turn's fold line; a fold happens once, when the turn ends.
+- **What the person sees:** text grows in place at the end of its row; the rows above it stay where they are; a block of text that is finished is drawn once and does not flash or animate again; a new block fades in once; the working line stays from the press until it becomes the turn's fold line; a turn folds by itself once: when it ends, or, for a stopped turn, when the thread's next message is sent (CONV-FOLD-01). Only the person's own press folds or opens a turn at any other time.
 - **States:** streaming / finished / shown again (after a thread switch or a scroll back).
 - **Data:** text deltas with offsets (WIRE-STREAM-01, S1-8); text drawn at most once a frame per item (`ui/src/text-frame-buffer.js:1-30` does it for the classic's one reply); finished Markdown blocks kept apart from the open tail (`ui/src/markdown-blocks.js:1-7`, `ui/src/components/ChatMarkdown.jsx:94`).
 - **Rules:**
