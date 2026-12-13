@@ -1,0 +1,341 @@
+{
+  "native": [
+    {
+      "recoverable": [
+        {
+          "threadId": "thread-native-fixture",
+          "turnId": "turn-n4",
+          "runtime": "native"
+        }
+      ],
+      "status": {
+        "type": "idle"
+      },
+      "recovery": {
+        "pending": true,
+        "turnId": "turn-n4",
+        "createdAt": 1893456000,
+        "continuations": []
+      },
+      "turn": {
+        "id": "turn-n4",
+        "status": "interrupted",
+        "startedAt": 1893453200,
+        "startedAtMs": 1893453200000,
+        "model": "gpt-6-luna",
+        "permissionProfile": "auto",
+        "completedAt": 1893456000,
+        "durationMs": 2800000,
+        "error": {
+          "message": "Trebell restarted while this turn was running. Recovery is queued."
+        },
+        "modelTurns": 2,
+        "items": [
+          {
+            "type": "userMessage",
+            "id": "user-turn-n4",
+            "clientId": null,
+            "content": [
+              {
+                "type": "text",
+                "text": "Also add a test for range(0,0)."
+              }
+            ]
+          },
+          {
+            "type": "dynamicToolCall",
+            "id": "call-n4-write",
+            "namespace": "trebell_workspace",
+            "tool": "write_file",
+            "arguments": {
+              "path": "test/range.test.mjs",
+              "content": "import test from \"node:test\";\n"
+            },
+            "status": "completed",
+            "contentItems": [
+              {
+                "type": "inputText",
+                "text": "Wrote test/range.test.mjs."
+              }
+            ],
+            "success": true,
+            "durationMs": null,
+            "locations": [],
+            "rawOutput": "Wrote test/range.test.mjs."
+          },
+          {
+            "type": "userMessage",
+            "id": "steer-steer-n4",
+            "clientId": null,
+            "content": [
+              {
+                "type": "text",
+                "text": "Use node:test for it."
+              }
+            ]
+          },
+          {
+            "type": "agentMessage",
+            "id": "assistant-turn-n4-restart1",
+            "text": "I added the range(0,0) test to test/range.test.mjs.",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          }
+        ]
+      }
+    },
+    {
+      "recoverable": [
+        {
+          "threadId": "thread-native-fixture",
+          "turnId": "turn-n4",
+          "runtime": "native"
+        }
+      ],
+      "status": {
+        "type": "idle"
+      },
+      "recovery": {
+        "pending": true,
+        "turnId": "turn-n4",
+        "createdAt": 1893456000,
+        "continuations": [
+          1893456000000
+        ]
+      },
+      "turn": {
+        "id": "turn-n4",
+        "status": "interrupted",
+        "startedAt": 1893453200,
+        "startedAtMs": 1893453200000,
+        "model": "gpt-6-luna",
+        "permissionProfile": "auto",
+        "completedAt": 1893456000,
+        "durationMs": 2800000,
+        "error": {
+          "message": "Trebell restarted while this turn was running. Recovery is queued."
+        },
+        "modelTurns": 2,
+        "items": [
+          {
+            "type": "userMessage",
+            "id": "user-turn-n4",
+            "clientId": null,
+            "content": [
+              {
+                "type": "text",
+                "text": "Also add a test for range(0,0)."
+              }
+            ]
+          },
+          {
+            "type": "dynamicToolCall",
+            "id": "call-n4-write",
+            "namespace": "trebell_workspace",
+            "tool": "write_file",
+            "arguments": {
+              "path": "test/range.test.mjs",
+              "content": "import test from \"node:test\";\n"
+            },
+            "status": "completed",
+            "contentItems": [
+              {
+                "type": "inputText",
+                "text": "Wrote test/range.test.mjs."
+              }
+            ],
+            "success": true,
+            "durationMs": null,
+            "locations": [],
+            "rawOutput": "Wrote test/range.test.mjs."
+          },
+          {
+            "type": "userMessage",
+            "id": "steer-steer-n4",
+            "clientId": null,
+            "content": [
+              {
+                "type": "text",
+                "text": "Use node:test for it."
+              }
+            ]
+          },
+          {
+            "type": "agentMessage",
+            "id": "assistant-turn-n4-restart1",
+            "text": "I added the range(0,0) test to test/range.test.mjs.",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          },
+          {
+            "type": "agentMessage",
+            "id": "assistant-turn-n4-restart2",
+            "text": "The new test passes.",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          }
+        ]
+      }
+    }
+  ],
+  "relay": [
+    {
+      "recoverable": [],
+      "status": {
+        "type": "systemError"
+      },
+      "recovery": {
+        "pending": false,
+        "blocked": true,
+        "turnId": "turn-c5",
+        "createdAt": 1893456000,
+        "reason": "uncertain_tool_action",
+        "message": "Automatic restart continuation is blocked because a tool or action was still unresolved when Trebell stopped. Inspect its real-world state before repeating it.",
+        "uncertainTools": [
+          {
+            "id": "call-c5-test",
+            "type": "commandExecution",
+            "status": "inProgress",
+            "namespace": null,
+            "tool": null,
+            "command": "npm test -- cli"
+          }
+        ]
+      },
+      "turn": {
+        "id": "turn-c5",
+        "status": "interrupted",
+        "startedAt": 1893453250,
+        "startedAtMs": 1893453250000,
+        "permissionProfile": "supervised",
+        "completedAt": 1893456000,
+        "durationMs": 2750000,
+        "error": {
+          "message": "Automatic restart continuation is blocked because a tool or action was still unresolved when Trebell stopped. Inspect its real-world state before repeating it."
+        },
+        "items": [
+          {
+            "type": "userMessage",
+            "id": "user-turn-c5",
+            "clientId": null,
+            "content": [
+              {
+                "type": "text",
+                "text": "Run the CLI tests."
+              }
+            ]
+          },
+          {
+            "type": "commandExecution",
+            "id": "call-c5-test",
+            "command": "npm test -- cli",
+            "cwd": "",
+            "processId": null,
+            "source": "agent",
+            "status": "stopped",
+            "commandActions": [],
+            "aggregatedOutput": "",
+            "exitCode": null,
+            "durationMs": null,
+            "rawInput": {
+              "command": "npm test -- cli"
+            },
+            "locations": []
+          },
+          {
+            "type": "agentMessage",
+            "id": "assistant-turn-c5-restart1",
+            "text": "Half of the CLI tests ran before the restart.",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          }
+        ]
+      }
+    }
+  ],
+  "stopped": [
+    {
+      "recoverable": [],
+      "status": {
+        "type": "systemError"
+      },
+      "recovery": null,
+      "turn": {
+        "id": "turn-n4",
+        "status": "failed",
+        "startedAt": 1893453200,
+        "startedAtMs": 1893453200000,
+        "model": "gpt-6-luna",
+        "permissionProfile": "auto",
+        "completedAt": 1893456000,
+        "durationMs": 2800000,
+        "error": {
+          "message": "Agent session was interrupted by a Trebell restart. Send a new message to continue."
+        },
+        "modelTurns": 2,
+        "items": [
+          {
+            "type": "userMessage",
+            "id": "user-turn-n4",
+            "clientId": null,
+            "content": [
+              {
+                "type": "text",
+                "text": "Also add a test for range(0,0)."
+              }
+            ]
+          },
+          {
+            "type": "dynamicToolCall",
+            "id": "call-n4-write",
+            "namespace": "trebell_workspace",
+            "tool": "write_file",
+            "arguments": {
+              "path": "test/range.test.mjs",
+              "content": "import test from \"node:test\";\n"
+            },
+            "status": "completed",
+            "contentItems": [
+              {
+                "type": "inputText",
+                "text": "Wrote test/range.test.mjs."
+              }
+            ],
+            "success": true,
+            "durationMs": null,
+            "locations": [],
+            "rawOutput": "Wrote test/range.test.mjs."
+          },
+          {
+            "type": "userMessage",
+            "id": "steer-steer-n4",
+            "clientId": null,
+            "content": [
+              {
+                "type": "text",
+                "text": "Use node:test for it."
+              }
+            ]
+          },
+          {
+            "type": "agentMessage",
+            "id": "assistant-turn-n4-restart1",
+            "text": "I added the range(0,0) test to test/range.test.mjs.",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          }
+        ]
+      }
+    }
+  ]
+}

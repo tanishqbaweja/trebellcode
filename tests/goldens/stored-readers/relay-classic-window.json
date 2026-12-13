@@ -1,0 +1,4449 @@
+{
+  "sent": [
+    {
+      "id": 1,
+      "method": "initialize",
+      "params": {
+        "clientInfo": {
+          "name": "trebell-code",
+          "title": "Trebell Code",
+          "version": "golden"
+        },
+        "capabilities": {
+          "experimentalApi": true,
+          "mcpServerOpenaiFormElicitation": true,
+          "extensions": {
+            "openai/form": {},
+            "openai/elicitation": {
+              "form": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "initialized",
+      "params": {}
+    },
+    {
+      "id": 2,
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 20,
+        "sortDirection": "desc"
+      }
+    },
+    {
+      "id": 3,
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 2,
+        "sortDirection": "asc",
+        "itemsView": "full"
+      }
+    },
+    {
+      "id": 4,
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 2,
+        "sortDirection": "asc",
+        "itemsView": "full",
+        "cursor": "agent-turn-v1:base64url(turn-c3)"
+      }
+    },
+    {
+      "id": 5,
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 2,
+        "sortDirection": "asc",
+        "itemsView": "full",
+        "cursor": "agent-turn-v1:base64url(turn-c5)"
+      }
+    },
+    {
+      "id": 6,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 4,
+        "sortDirection": "asc"
+      }
+    },
+    {
+      "id": 7,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 4,
+        "sortDirection": "asc",
+        "cursor": "agent-item-v1:base64url([\"turn-c1\",\"plan-c1\"])"
+      }
+    },
+    {
+      "id": 8,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 4,
+        "sortDirection": "asc",
+        "cursor": "agent-item-v1:base64url([\"turn-c2\",\"error-turn-c2\"])"
+      }
+    },
+    {
+      "id": 9,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 4,
+        "sortDirection": "asc",
+        "cursor": "agent-item-v1:base64url([\"turn-c4\",\"session-handoff-turn-c4\"])"
+      }
+    },
+    {
+      "id": 10,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 4,
+        "sortDirection": "asc",
+        "cursor": "agent-item-v1:base64url([\"turn-c5\",\"call-c5-test\"])"
+      }
+    },
+    {
+      "id": 11,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 3,
+        "sortDirection": "desc"
+      }
+    },
+    {
+      "id": 12,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 3,
+        "sortDirection": "desc",
+        "cursor": "agent-item-v1:base64url([\"turn-c4\",\"call-c4-readme\"])"
+      }
+    },
+    {
+      "id": 13,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 3,
+        "sortDirection": "desc",
+        "cursor": "agent-item-v1:base64url([\"turn-c3\",\"compaction-turn-c3\"])"
+      }
+    },
+    {
+      "id": 14,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 3,
+        "sortDirection": "desc",
+        "cursor": "agent-item-v1:base64url([\"turn-c2\",\"call-c2-docs\"])"
+      }
+    },
+    {
+      "id": 15,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 3,
+        "sortDirection": "desc",
+        "cursor": "agent-item-v1:base64url([\"turn-c1\",\"plan-c1\"])"
+      }
+    },
+    {
+      "id": 16,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 3,
+        "sortDirection": "desc",
+        "cursor": "agent-item-v1:base64url([\"turn-c1\",\"reasoning-c1-1\"])"
+      }
+    },
+    {
+      "id": 17,
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "turnId": "turn-c1",
+        "limit": 150
+      }
+    },
+    {
+      "id": 18,
+      "method": "thread/list",
+      "params": {}
+    },
+    {
+      "id": 19,
+      "method": "thread/search",
+      "params": {
+        "searchTerm": "verbose"
+      }
+    },
+    {
+      "id": 20,
+      "method": "thread/searchOccurrences",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "searchTerm": "verbose",
+        "limit": 50
+      }
+    },
+    {
+      "id": 21,
+      "method": "thread/search",
+      "params": {
+        "searchTerm": "README"
+      }
+    },
+    {
+      "id": 22,
+      "method": "thread/searchOccurrences",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "searchTerm": "README",
+        "limit": 50
+      }
+    },
+    {
+      "id": 23,
+      "method": "thread/search",
+      "params": {
+        "searchTerm": "before I edit"
+      }
+    },
+    {
+      "id": 24,
+      "method": "thread/searchOccurrences",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "searchTerm": "before I edit",
+        "limit": 50
+      }
+    },
+    {
+      "id": 25,
+      "method": "thread/search",
+      "params": {
+        "searchTerm": "flag style"
+      }
+    },
+    {
+      "id": 26,
+      "method": "thread/searchOccurrences",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "searchTerm": "flag style",
+        "limit": 50
+      }
+    },
+    {
+      "id": 27,
+      "method": "thread/search",
+      "params": {
+        "searchTerm": "CLI tests"
+      }
+    },
+    {
+      "id": 28,
+      "method": "thread/searchOccurrences",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "searchTerm": "CLI tests",
+        "limit": 50
+      }
+    },
+    {
+      "id": 29,
+      "method": "turn/forceStop",
+      "params": {
+        "threadId": "thread-relay-fixture"
+      }
+    },
+    {
+      "id": 30,
+      "method": "thread/name/set",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "name": "Add a verbose flag to the CLI"
+      }
+    }
+  ],
+  "frames": [
+    {
+      "id": 1,
+      "result": {
+        "userAgent": "trebell-agent-relay",
+        "capabilities": {
+          "experimentalApi": true
+        }
+      }
+    },
+    {
+      "id": 2,
+      "result": {
+        "data": [
+          {
+            "id": "turn-c5",
+            "status": "inProgress",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": null,
+            "durationMs": null,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c5",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Run the CLI tests."
+                  }
+                ]
+              }
+            ],
+            "itemsView": "summary"
+          },
+          {
+            "id": "turn-c4",
+            "status": "completed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<time>",
+            "durationMs": 60000,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c4",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Now document the flag in the README."
+                  }
+                ]
+              },
+              {
+                "type": "agentMessage",
+                "id": "assistant-turn-c4",
+                "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null
+              }
+            ],
+            "providerMessageId": "msg_c4",
+            "itemsView": "summary"
+          },
+          {
+            "id": "turn-c3",
+            "status": "completed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "completedAt": "<time>",
+            "durationMs": 10000,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c3",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "/compact"
+                  }
+                ]
+              }
+            ],
+            "itemsView": "summary"
+          },
+          {
+            "id": "turn-c2",
+            "status": "failed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<time>",
+            "durationMs": 30000,
+            "error": {
+              "message": "OpenCode stopped: the provider refused the request."
+            },
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c2",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Look up the project's flag style in the docs."
+                  }
+                ]
+              }
+            ],
+            "itemsView": "summary"
+          },
+          {
+            "id": "turn-c1",
+            "status": "completed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<time>",
+            "durationMs": 80000,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c1",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Add a --verbose flag to the CLI."
+                  }
+                ]
+              },
+              {
+                "type": "agentMessage",
+                "id": "assistant-turn-c1",
+                "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null
+              }
+            ],
+            "providerMessageId": "msg_c1",
+            "itemsView": "summary"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-turn-v1:base64url(turn-c5)"
+      }
+    },
+    {
+      "id": 3,
+      "result": {
+        "data": [
+          {
+            "id": "turn-c1",
+            "status": "completed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<time>",
+            "durationMs": 80000,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c1",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Add a --verbose flag to the CLI."
+                  }
+                ]
+              },
+              {
+                "type": "reasoning",
+                "id": "reasoning-c1-1",
+                "summary": [],
+                "content": [
+                  "The flag belongs with the other options of the argument parser."
+                ]
+              },
+              {
+                "type": "commandExecution",
+                "id": "call-c1-find",
+                "command": "rg --files src/cli",
+                "cwd": "",
+                "processId": null,
+                "source": "agent",
+                "status": "completed",
+                "commandActions": [],
+                "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+                "exitCode": 0,
+                "durationMs": 120,
+                "rawInput": {
+                  "command": "rg --files src/cli"
+                },
+                "locations": []
+              },
+              {
+                "type": "fileChange",
+                "id": "call-c1-edit",
+                "changes": [
+                  {
+                    "path": "src/cli/args.mjs",
+                    "kind": {
+                      "type": "update"
+                    },
+                    "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                  }
+                ],
+                "status": "completed",
+                "rawInput": {
+                  "file_path": "src/cli/args.mjs"
+                },
+                "locations": []
+              },
+              {
+                "type": "plan",
+                "id": "plan-c1",
+                "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+              },
+              {
+                "type": "agentMessage",
+                "id": "assistant-turn-c1",
+                "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null
+              }
+            ],
+            "providerMessageId": "msg_c1",
+            "itemsView": "full"
+          },
+          {
+            "id": "turn-c2",
+            "status": "failed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<time>",
+            "durationMs": 30000,
+            "error": {
+              "message": "OpenCode stopped: the provider refused the request."
+            },
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c2",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Look up the project's flag style in the docs."
+                  }
+                ]
+              },
+              {
+                "type": "mcpToolCall",
+                "id": "call-c2-docs",
+                "server": "docs",
+                "tool": "lookup",
+                "arguments": {
+                  "topic": "flags"
+                },
+                "result": {
+                  "error": "The docs server timed out."
+                },
+                "status": "failed"
+              },
+              {
+                "type": "error",
+                "id": "error-turn-c2",
+                "message": "The docs server timed out."
+              }
+            ],
+            "itemsView": "full"
+          }
+        ],
+        "nextCursor": "agent-turn-v1:base64url(turn-c3)",
+        "backwardsCursor": "agent-turn-v1:base64url(turn-c1)"
+      }
+    },
+    {
+      "id": 4,
+      "result": {
+        "data": [
+          {
+            "id": "turn-c3",
+            "status": "completed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "completedAt": "<time>",
+            "durationMs": 10000,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c3",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "/compact"
+                  }
+                ]
+              },
+              {
+                "type": "contextCompaction",
+                "id": "compaction-turn-c3",
+                "status": "completed"
+              }
+            ],
+            "itemsView": "full"
+          },
+          {
+            "id": "turn-c4",
+            "status": "completed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<time>",
+            "durationMs": 60000,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c4",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Now document the flag in the README."
+                  }
+                ]
+              },
+              {
+                "type": "sessionHandoff",
+                "id": "session-handoff-turn-c4",
+                "status": "completed",
+                "title": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+                "runtime": "opencode",
+                "harness": "OpenCode",
+                "previousSessionId": "ses_lost",
+                "sessionId": "ses_fixture",
+                "reason": "Session not found",
+                "handedOver": {
+                  "included": 9,
+                  "omitted": 0
+                }
+              },
+              {
+                "type": "fileChange",
+                "id": "call-c4-readme",
+                "changes": [
+                  {
+                    "path": "README.md",
+                    "kind": {
+                      "type": "update"
+                    },
+                    "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                  }
+                ],
+                "status": "completed",
+                "rawInput": {
+                  "file_path": "README.md"
+                },
+                "locations": []
+              },
+              {
+                "type": "agentMessage",
+                "id": "assistant-turn-c4",
+                "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null
+              }
+            ],
+            "providerMessageId": "msg_c4",
+            "itemsView": "full"
+          }
+        ],
+        "nextCursor": "agent-turn-v1:base64url(turn-c5)",
+        "backwardsCursor": "agent-turn-v1:base64url(turn-c3)"
+      }
+    },
+    {
+      "id": 5,
+      "result": {
+        "data": [
+          {
+            "id": "turn-c5",
+            "status": "inProgress",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": null,
+            "durationMs": null,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c5",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Run the CLI tests."
+                  }
+                ]
+              },
+              {
+                "type": "commandExecution",
+                "id": "call-c5-test",
+                "command": "npm test -- cli",
+                "cwd": "",
+                "processId": null,
+                "source": "agent",
+                "status": "inProgress",
+                "commandActions": [],
+                "aggregatedOutput": "",
+                "exitCode": null,
+                "durationMs": null,
+                "rawInput": {
+                  "command": "npm test -- cli"
+                },
+                "locations": []
+              }
+            ],
+            "itemsView": "full"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-turn-v1:base64url(turn-c5)"
+      }
+    },
+    {
+      "id": 6,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c1",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Add a --verbose flag to the CLI."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "reasoning",
+              "id": "reasoning-c1-1",
+              "summary": [],
+              "content": [
+                "The flag belongs with the other options of the argument parser."
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "commandExecution",
+              "id": "call-c1-find",
+              "command": "rg --files src/cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+              "exitCode": 0,
+              "durationMs": 120,
+              "rawInput": {
+                "command": "rg --files src/cli"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "fileChange",
+              "id": "call-c1-edit",
+              "changes": [
+                {
+                  "path": "src/cli/args.mjs",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "src/cli/args.mjs"
+              },
+              "locations": []
+            }
+          }
+        ],
+        "nextCursor": "agent-item-v1:base64url([\"turn-c1\",\"plan-c1\"])",
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c1\",\"user-turn-c1\"])"
+      }
+    },
+    {
+      "id": 7,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "plan",
+              "id": "plan-c1",
+              "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-turn-c1",
+              "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c2",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Look up the project's flag style in the docs."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "mcpToolCall",
+              "id": "call-c2-docs",
+              "server": "docs",
+              "tool": "lookup",
+              "arguments": {
+                "topic": "flags"
+              },
+              "result": {
+                "error": "The docs server timed out."
+              },
+              "status": "failed"
+            }
+          }
+        ],
+        "nextCursor": "agent-item-v1:base64url([\"turn-c2\",\"error-turn-c2\"])",
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c1\",\"plan-c1\"])"
+      }
+    },
+    {
+      "id": 8,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "error",
+              "id": "error-turn-c2",
+              "message": "The docs server timed out."
+            }
+          },
+          {
+            "turnId": "turn-c3",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c3",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "/compact"
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c3",
+            "item": {
+              "type": "contextCompaction",
+              "id": "compaction-turn-c3",
+              "status": "completed"
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c4",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Now document the flag in the README."
+                }
+              ]
+            }
+          }
+        ],
+        "nextCursor": "agent-item-v1:base64url([\"turn-c4\",\"session-handoff-turn-c4\"])",
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c2\",\"error-turn-c2\"])"
+      }
+    },
+    {
+      "id": 9,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "sessionHandoff",
+              "id": "session-handoff-turn-c4",
+              "status": "completed",
+              "title": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+              "runtime": "opencode",
+              "harness": "OpenCode",
+              "previousSessionId": "ses_lost",
+              "sessionId": "ses_fixture",
+              "reason": "Session not found",
+              "handedOver": {
+                "included": 9,
+                "omitted": 0
+              }
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "fileChange",
+              "id": "call-c4-readme",
+              "changes": [
+                {
+                  "path": "README.md",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "README.md"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-turn-c4",
+              "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          },
+          {
+            "turnId": "turn-c5",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c5",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Run the CLI tests."
+                }
+              ]
+            }
+          }
+        ],
+        "nextCursor": "agent-item-v1:base64url([\"turn-c5\",\"call-c5-test\"])",
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c4\",\"session-handoff-turn-c4\"])"
+      }
+    },
+    {
+      "id": 10,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c5",
+            "item": {
+              "type": "commandExecution",
+              "id": "call-c5-test",
+              "command": "npm test -- cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "inProgress",
+              "commandActions": [],
+              "aggregatedOutput": "",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "npm test -- cli"
+              },
+              "locations": []
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c5\",\"call-c5-test\"])"
+      }
+    },
+    {
+      "id": 11,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c5",
+            "item": {
+              "type": "commandExecution",
+              "id": "call-c5-test",
+              "command": "npm test -- cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "inProgress",
+              "commandActions": [],
+              "aggregatedOutput": "",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "npm test -- cli"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c5",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c5",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Run the CLI tests."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-turn-c4",
+              "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          }
+        ],
+        "nextCursor": "agent-item-v1:base64url([\"turn-c4\",\"call-c4-readme\"])",
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c5\",\"call-c5-test\"])"
+      }
+    },
+    {
+      "id": 12,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "fileChange",
+              "id": "call-c4-readme",
+              "changes": [
+                {
+                  "path": "README.md",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "README.md"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "sessionHandoff",
+              "id": "session-handoff-turn-c4",
+              "status": "completed",
+              "title": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+              "runtime": "opencode",
+              "harness": "OpenCode",
+              "previousSessionId": "ses_lost",
+              "sessionId": "ses_fixture",
+              "reason": "Session not found",
+              "handedOver": {
+                "included": 9,
+                "omitted": 0
+              }
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c4",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Now document the flag in the README."
+                }
+              ]
+            }
+          }
+        ],
+        "nextCursor": "agent-item-v1:base64url([\"turn-c3\",\"compaction-turn-c3\"])",
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c4\",\"call-c4-readme\"])"
+      }
+    },
+    {
+      "id": 13,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c3",
+            "item": {
+              "type": "contextCompaction",
+              "id": "compaction-turn-c3",
+              "status": "completed"
+            }
+          },
+          {
+            "turnId": "turn-c3",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c3",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "/compact"
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "error",
+              "id": "error-turn-c2",
+              "message": "The docs server timed out."
+            }
+          }
+        ],
+        "nextCursor": "agent-item-v1:base64url([\"turn-c2\",\"call-c2-docs\"])",
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c3\",\"compaction-turn-c3\"])"
+      }
+    },
+    {
+      "id": 14,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "mcpToolCall",
+              "id": "call-c2-docs",
+              "server": "docs",
+              "tool": "lookup",
+              "arguments": {
+                "topic": "flags"
+              },
+              "result": {
+                "error": "The docs server timed out."
+              },
+              "status": "failed"
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c2",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Look up the project's flag style in the docs."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-turn-c1",
+              "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          }
+        ],
+        "nextCursor": "agent-item-v1:base64url([\"turn-c1\",\"plan-c1\"])",
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c2\",\"call-c2-docs\"])"
+      }
+    },
+    {
+      "id": 15,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "plan",
+              "id": "plan-c1",
+              "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "fileChange",
+              "id": "call-c1-edit",
+              "changes": [
+                {
+                  "path": "src/cli/args.mjs",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "src/cli/args.mjs"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "commandExecution",
+              "id": "call-c1-find",
+              "command": "rg --files src/cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+              "exitCode": 0,
+              "durationMs": 120,
+              "rawInput": {
+                "command": "rg --files src/cli"
+              },
+              "locations": []
+            }
+          }
+        ],
+        "nextCursor": "agent-item-v1:base64url([\"turn-c1\",\"reasoning-c1-1\"])",
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c1\",\"plan-c1\"])"
+      }
+    },
+    {
+      "id": 16,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "reasoning",
+              "id": "reasoning-c1-1",
+              "summary": [],
+              "content": [
+                "The flag belongs with the other options of the argument parser."
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c1",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Add a --verbose flag to the CLI."
+                }
+              ]
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c1\",\"reasoning-c1-1\"])"
+      }
+    },
+    {
+      "id": 17,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c1",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Add a --verbose flag to the CLI."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "reasoning",
+              "id": "reasoning-c1-1",
+              "summary": [],
+              "content": [
+                "The flag belongs with the other options of the argument parser."
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "commandExecution",
+              "id": "call-c1-find",
+              "command": "rg --files src/cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+              "exitCode": 0,
+              "durationMs": 120,
+              "rawInput": {
+                "command": "rg --files src/cli"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "fileChange",
+              "id": "call-c1-edit",
+              "changes": [
+                {
+                  "path": "src/cli/args.mjs",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "src/cli/args.mjs"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "plan",
+              "id": "plan-c1",
+              "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-turn-c1",
+              "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c1\",\"user-turn-c1\"])"
+      }
+    },
+    {
+      "id": 18,
+      "result": {
+        "data": [
+          {
+            "id": "thread-relay-fixture",
+            "runtime": "opencode",
+            "providerSessionId": "ses_fixture",
+            "cwd": "<root>/repo",
+            "model": "opencode/big-pickle",
+            "agent": null,
+            "name": "Add a verbose flag",
+            "preview": "Add a --verbose flag to the CLI.",
+            "providerMeta": {
+              "runtimeInstanceId": "opencode-default",
+              "environmentId": null,
+              "permissionProfile": "supervised",
+              "historyHandoff": {
+                "status": "pending",
+                "runtime": "opencode",
+                "previousSessionId": "ses_fixture",
+                "sessionId": null,
+                "reason": "Session not found",
+                "at": "<time>"
+              }
+            },
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "status": {
+              "type": "active",
+              "activeFlags": []
+            },
+            "archived": false,
+            "section": null,
+            "runtimeInstanceId": "opencode-default",
+            "turns": [],
+            "sectionRank": 0,
+            "sectionPlaced": false
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-thread-v1:base64url({\"id\":\"thread-relay-fixture\",\"signature\":\"{\\\"archived\\\":false,\\\"cwd\\\":null,\\\"section\\\":\\\"__all__\\\",\\\"searchTerm\\\":\\\"\\\",\\\"sortKey\\\":\\\"created_at\\\",\\\"sortDirection\\\":\\\"desc\\\"}\"})"
+      }
+    },
+    {
+      "id": 19,
+      "result": {
+        "data": [
+          {
+            "thread": {
+              "id": "thread-relay-fixture",
+              "runtime": "opencode",
+              "providerSessionId": "ses_fixture",
+              "cwd": "<root>/repo",
+              "model": "opencode/big-pickle",
+              "agent": null,
+              "name": "Add a verbose flag",
+              "preview": "Add a --verbose flag to the CLI.",
+              "providerMeta": {
+                "runtimeInstanceId": "opencode-default",
+                "environmentId": null,
+                "permissionProfile": "supervised",
+                "historyHandoff": {
+                  "status": "pending",
+                  "runtime": "opencode",
+                  "previousSessionId": "ses_fixture",
+                  "sessionId": null,
+                  "reason": "Session not found",
+                  "at": "<time>"
+                }
+              },
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "status": {
+                "type": "active",
+                "activeFlags": []
+              },
+              "archived": false,
+              "section": null,
+              "runtimeInstanceId": "opencode-default",
+              "turns": [],
+              "sectionRank": 0,
+              "sectionPlaced": false,
+              "historyMode": "paginated"
+            },
+            "snippet": "Add a verbose flag"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-thread-search-v1:base64url({\"id\":\"thread-relay-fixture\",\"signature\":\"{\\\"term\\\":\\\"verbose\\\",\\\"archived\\\":false,\\\"sortKey\\\":\\\"created_at\\\",\\\"sortDirection\\\":\\\"desc\\\"}\"})"
+      }
+    },
+    {
+      "id": 20,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c1",
+            "itemId": "user-turn-c1",
+            "snippet": "Add a --verbose flag to the CLI.",
+            "snippetMatchRange": {
+              "start": 8,
+              "end": 15
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c1)"
+          },
+          {
+            "turnId": "turn-c1",
+            "itemId": "assistant-turn-c1",
+            "snippet": "... /cli/args.mjs; I'll add the flag there. Added --verbose: the CLI now prints each step it runs.",
+            "snippetMatchRange": {
+              "start": 52,
+              "end": 59
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c1)"
+          },
+          {
+            "turnId": "turn-c4",
+            "itemId": "assistant-turn-c4",
+            "snippet": "... dd a line under Options. The README now lists --verbose under Options.",
+            "snippetMatchRange": {
+              "start": 52,
+              "end": 59
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c4)"
+          }
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "id": 21,
+      "result": {
+        "data": [
+          {
+            "thread": {
+              "id": "thread-relay-fixture",
+              "runtime": "opencode",
+              "providerSessionId": "ses_fixture",
+              "cwd": "<root>/repo",
+              "model": "opencode/big-pickle",
+              "agent": null,
+              "name": "Add a verbose flag",
+              "preview": "Add a --verbose flag to the CLI.",
+              "providerMeta": {
+                "runtimeInstanceId": "opencode-default",
+                "environmentId": null,
+                "permissionProfile": "supervised",
+                "historyHandoff": {
+                  "status": "pending",
+                  "runtime": "opencode",
+                  "previousSessionId": "ses_fixture",
+                  "sessionId": null,
+                  "reason": "Session not found",
+                  "at": "<time>"
+                }
+              },
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "status": {
+                "type": "active",
+                "activeFlags": []
+              },
+              "archived": false,
+              "section": null,
+              "runtimeInstanceId": "opencode-default",
+              "turns": [],
+              "sectionRank": 0,
+              "sectionPlaced": false,
+              "historyMode": "paginated"
+            },
+            "snippet": "Now document the flag in the README."
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-thread-search-v1:base64url({\"id\":\"thread-relay-fixture\",\"signature\":\"{\\\"term\\\":\\\"README\\\",\\\"archived\\\":false,\\\"sortKey\\\":\\\"created_at\\\",\\\"sortDirection\\\":\\\"desc\\\"}\"})"
+      }
+    },
+    {
+      "id": 22,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c4",
+            "itemId": "user-turn-c4",
+            "snippet": "Now document the flag in the README.",
+            "snippetMatchRange": {
+              "start": 29,
+              "end": 35
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c4)"
+          },
+          {
+            "turnId": "turn-c4",
+            "itemId": "assistant-turn-c4",
+            "snippet": "I'll add a line under Options. The README now lists --verbose under Options.",
+            "snippetMatchRange": {
+              "start": 35,
+              "end": 41
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c4)"
+          }
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "id": 23,
+      "result": {
+        "data": [],
+        "nextCursor": null,
+        "backwardsCursor": null
+      }
+    },
+    {
+      "id": 24,
+      "result": {
+        "data": [],
+        "nextCursor": null
+      }
+    },
+    {
+      "id": 25,
+      "result": {
+        "data": [
+          {
+            "thread": {
+              "id": "thread-relay-fixture",
+              "runtime": "opencode",
+              "providerSessionId": "ses_fixture",
+              "cwd": "<root>/repo",
+              "model": "opencode/big-pickle",
+              "agent": null,
+              "name": "Add a verbose flag",
+              "preview": "Add a --verbose flag to the CLI.",
+              "providerMeta": {
+                "runtimeInstanceId": "opencode-default",
+                "environmentId": null,
+                "permissionProfile": "supervised",
+                "historyHandoff": {
+                  "status": "pending",
+                  "runtime": "opencode",
+                  "previousSessionId": "ses_fixture",
+                  "sessionId": null,
+                  "reason": "Session not found",
+                  "at": "<time>"
+                }
+              },
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "status": {
+                "type": "active",
+                "activeFlags": []
+              },
+              "archived": false,
+              "section": null,
+              "runtimeInstanceId": "opencode-default",
+              "turns": [],
+              "sectionRank": 0,
+              "sectionPlaced": false,
+              "historyMode": "paginated"
+            },
+            "snippet": "Look up the project's flag style in the docs."
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-thread-search-v1:base64url({\"id\":\"thread-relay-fixture\",\"signature\":\"{\\\"term\\\":\\\"flag style\\\",\\\"archived\\\":false,\\\"sortKey\\\":\\\"created_at\\\",\\\"sortDirection\\\":\\\"desc\\\"}\"})"
+      }
+    },
+    {
+      "id": 26,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c2",
+            "itemId": "user-turn-c2",
+            "snippet": "Look up the project's flag style in the docs.",
+            "snippetMatchRange": {
+              "start": 22,
+              "end": 32
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c2)"
+          }
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "id": 27,
+      "result": {
+        "data": [
+          {
+            "thread": {
+              "id": "thread-relay-fixture",
+              "runtime": "opencode",
+              "providerSessionId": "ses_fixture",
+              "cwd": "<root>/repo",
+              "model": "opencode/big-pickle",
+              "agent": null,
+              "name": "Add a verbose flag",
+              "preview": "Add a --verbose flag to the CLI.",
+              "providerMeta": {
+                "runtimeInstanceId": "opencode-default",
+                "environmentId": null,
+                "permissionProfile": "supervised",
+                "historyHandoff": {
+                  "status": "pending",
+                  "runtime": "opencode",
+                  "previousSessionId": "ses_fixture",
+                  "sessionId": null,
+                  "reason": "Session not found",
+                  "at": "<time>"
+                }
+              },
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "status": {
+                "type": "active",
+                "activeFlags": []
+              },
+              "archived": false,
+              "section": null,
+              "runtimeInstanceId": "opencode-default",
+              "turns": [],
+              "sectionRank": 0,
+              "sectionPlaced": false,
+              "historyMode": "paginated"
+            },
+            "snippet": "Run the CLI tests."
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-thread-search-v1:base64url({\"id\":\"thread-relay-fixture\",\"signature\":\"{\\\"term\\\":\\\"CLI tests\\\",\\\"archived\\\":false,\\\"sortKey\\\":\\\"created_at\\\",\\\"sortDirection\\\":\\\"desc\\\"}\"})"
+      }
+    },
+    {
+      "id": 28,
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c5",
+            "itemId": "user-turn-c5",
+            "snippet": "Run the CLI tests.",
+            "snippetMatchRange": {
+              "start": 8,
+              "end": 17
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c5)"
+          }
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "turnId": "turn-c5",
+        "item": {
+          "type": "commandExecution",
+          "id": "call-c5-test",
+          "command": "npm test -- cli",
+          "cwd": "",
+          "processId": null,
+          "source": "agent",
+          "status": "stopped",
+          "commandActions": [],
+          "aggregatedOutput": "",
+          "exitCode": null,
+          "durationMs": null,
+          "rawInput": {
+            "command": "npm test -- cli"
+          },
+          "locations": []
+        },
+        "completedAtMs": "<clock+990ms>"
+      }
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "turn": {
+          "id": "turn-c5",
+          "status": "cancelled",
+          "startedAt": "<time>",
+          "startedAtMs": "<time>",
+          "permissionProfile": "supervised",
+          "completedAt": "<clock+0s>",
+          "durationMs": 2750990,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-turn-c5",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Run the CLI tests."
+                }
+              ]
+            },
+            {
+              "type": "commandExecution",
+              "id": "call-c5-test",
+              "command": "npm test -- cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "stopped",
+              "commandActions": [],
+              "aggregatedOutput": "",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "npm test -- cli"
+              },
+              "locations": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "status": {
+          "type": "idle"
+        }
+      }
+    },
+    {
+      "id": 29,
+      "result": {
+        "ok": true,
+        "ended": true
+      }
+    },
+    {
+      "method": "thread/name/updated",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "name": "Add a verbose flag to the CLI"
+      }
+    },
+    {
+      "id": 30,
+      "result": {
+        "thread": {
+          "id": "thread-relay-fixture",
+          "runtime": "opencode",
+          "providerSessionId": "ses_fixture",
+          "cwd": "<root>/repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": "Add a verbose flag to the CLI",
+          "preview": "Add a --verbose flag to the CLI.",
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "historyHandoff": {
+              "status": "pending",
+              "runtime": "opencode",
+              "previousSessionId": "ses_fixture",
+              "sessionId": null,
+              "reason": "Session not found",
+              "at": "<time>"
+            }
+          },
+          "createdAt": "<time>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "turns": [
+            {
+              "id": "turn-c1",
+              "status": "completed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<time>",
+              "durationMs": 80000,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c1",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Add a --verbose flag to the CLI."
+                    }
+                  ]
+                },
+                {
+                  "type": "reasoning",
+                  "id": "reasoning-c1-1",
+                  "summary": [],
+                  "content": [
+                    "The flag belongs with the other options of the argument parser."
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "call-c1-find",
+                  "command": "rg --files src/cli",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "completed",
+                  "commandActions": [],
+                  "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+                  "exitCode": 0,
+                  "durationMs": 120,
+                  "rawInput": {
+                    "command": "rg --files src/cli"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "fileChange",
+                  "id": "call-c1-edit",
+                  "changes": [
+                    {
+                      "path": "src/cli/args.mjs",
+                      "kind": {
+                        "type": "update"
+                      },
+                      "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                    }
+                  ],
+                  "status": "completed",
+                  "rawInput": {
+                    "file_path": "src/cli/args.mjs"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "plan",
+                  "id": "plan-c1",
+                  "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-turn-c1",
+                  "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "msg_c1"
+            },
+            {
+              "id": "turn-c2",
+              "status": "failed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<time>",
+              "durationMs": 30000,
+              "error": {
+                "message": "OpenCode stopped: the provider refused the request."
+              },
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c2",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Look up the project's flag style in the docs."
+                    }
+                  ]
+                },
+                {
+                  "type": "mcpToolCall",
+                  "id": "call-c2-docs",
+                  "server": "docs",
+                  "tool": "lookup",
+                  "arguments": {
+                    "topic": "flags"
+                  },
+                  "result": {
+                    "error": "The docs server timed out."
+                  },
+                  "status": "failed"
+                },
+                {
+                  "type": "error",
+                  "id": "error-turn-c2",
+                  "message": "The docs server timed out."
+                }
+              ]
+            },
+            {
+              "id": "turn-c3",
+              "status": "completed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "completedAt": "<time>",
+              "durationMs": 10000,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c3",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "/compact"
+                    }
+                  ]
+                },
+                {
+                  "type": "contextCompaction",
+                  "id": "compaction-turn-c3",
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "id": "turn-c4",
+              "status": "completed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<time>",
+              "durationMs": 60000,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c4",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Now document the flag in the README."
+                    }
+                  ]
+                },
+                {
+                  "type": "sessionHandoff",
+                  "id": "session-handoff-turn-c4",
+                  "status": "completed",
+                  "title": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+                  "runtime": "opencode",
+                  "harness": "OpenCode",
+                  "previousSessionId": "ses_lost",
+                  "sessionId": "ses_fixture",
+                  "reason": "Session not found",
+                  "handedOver": {
+                    "included": 9,
+                    "omitted": 0
+                  }
+                },
+                {
+                  "type": "fileChange",
+                  "id": "call-c4-readme",
+                  "changes": [
+                    {
+                      "path": "README.md",
+                      "kind": {
+                        "type": "update"
+                      },
+                      "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                    }
+                  ],
+                  "status": "completed",
+                  "rawInput": {
+                    "file_path": "README.md"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-turn-c4",
+                  "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "msg_c4"
+            },
+            {
+              "id": "turn-c5",
+              "status": "cancelled",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<clock+0s>",
+              "durationMs": 2750990,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c5",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Run the CLI tests."
+                    }
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "call-c5-test",
+                  "command": "npm test -- cli",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "stopped",
+                  "commandActions": [],
+                  "aggregatedOutput": "",
+                  "exitCode": null,
+                  "durationMs": null,
+                  "rawInput": {
+                    "command": "npm test -- cli"
+                  },
+                  "locations": []
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "reads": [
+    {
+      "method": "thread/read",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "includeTurns": false
+      },
+      "result": {
+        "thread": {
+          "id": "thread-relay-fixture",
+          "runtime": "opencode",
+          "providerSessionId": "ses_fixture",
+          "cwd": "<root>/repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": "Add a verbose flag to the CLI",
+          "preview": "Add a --verbose flag to the CLI.",
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "historyHandoff": {
+              "status": "pending",
+              "runtime": "opencode",
+              "previousSessionId": "ses_fixture",
+              "sessionId": null,
+              "reason": "Session not found",
+              "at": "<time>"
+            }
+          },
+          "createdAt": "<time>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "turns": []
+        }
+      }
+    },
+    {
+      "method": "thread/read",
+      "params": {
+        "threadId": "thread-relay-fixture"
+      },
+      "result": {
+        "thread": {
+          "id": "thread-relay-fixture",
+          "runtime": "opencode",
+          "providerSessionId": "ses_fixture",
+          "cwd": "<root>/repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": "Add a verbose flag to the CLI",
+          "preview": "Add a --verbose flag to the CLI.",
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "historyHandoff": {
+              "status": "pending",
+              "runtime": "opencode",
+              "previousSessionId": "ses_fixture",
+              "sessionId": null,
+              "reason": "Session not found",
+              "at": "<time>"
+            }
+          },
+          "createdAt": "<time>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "turns": [
+            {
+              "id": "turn-c1",
+              "status": "completed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<time>",
+              "durationMs": 80000,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c1",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Add a --verbose flag to the CLI."
+                    }
+                  ]
+                },
+                {
+                  "type": "reasoning",
+                  "id": "reasoning-c1-1",
+                  "summary": [],
+                  "content": [
+                    "The flag belongs with the other options of the argument parser."
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "call-c1-find",
+                  "command": "rg --files src/cli",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "completed",
+                  "commandActions": [],
+                  "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+                  "exitCode": 0,
+                  "durationMs": 120,
+                  "rawInput": {
+                    "command": "rg --files src/cli"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "fileChange",
+                  "id": "call-c1-edit",
+                  "changes": [
+                    {
+                      "path": "src/cli/args.mjs",
+                      "kind": {
+                        "type": "update"
+                      },
+                      "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                    }
+                  ],
+                  "status": "completed",
+                  "rawInput": {
+                    "file_path": "src/cli/args.mjs"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "plan",
+                  "id": "plan-c1",
+                  "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-turn-c1",
+                  "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "msg_c1"
+            },
+            {
+              "id": "turn-c2",
+              "status": "failed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<time>",
+              "durationMs": 30000,
+              "error": {
+                "message": "OpenCode stopped: the provider refused the request."
+              },
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c2",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Look up the project's flag style in the docs."
+                    }
+                  ]
+                },
+                {
+                  "type": "mcpToolCall",
+                  "id": "call-c2-docs",
+                  "server": "docs",
+                  "tool": "lookup",
+                  "arguments": {
+                    "topic": "flags"
+                  },
+                  "result": {
+                    "error": "The docs server timed out."
+                  },
+                  "status": "failed"
+                },
+                {
+                  "type": "error",
+                  "id": "error-turn-c2",
+                  "message": "The docs server timed out."
+                }
+              ]
+            },
+            {
+              "id": "turn-c3",
+              "status": "completed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "completedAt": "<time>",
+              "durationMs": 10000,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c3",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "/compact"
+                    }
+                  ]
+                },
+                {
+                  "type": "contextCompaction",
+                  "id": "compaction-turn-c3",
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "id": "turn-c4",
+              "status": "completed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<time>",
+              "durationMs": 60000,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c4",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Now document the flag in the README."
+                    }
+                  ]
+                },
+                {
+                  "type": "sessionHandoff",
+                  "id": "session-handoff-turn-c4",
+                  "status": "completed",
+                  "title": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+                  "runtime": "opencode",
+                  "harness": "OpenCode",
+                  "previousSessionId": "ses_lost",
+                  "sessionId": "ses_fixture",
+                  "reason": "Session not found",
+                  "handedOver": {
+                    "included": 9,
+                    "omitted": 0
+                  }
+                },
+                {
+                  "type": "fileChange",
+                  "id": "call-c4-readme",
+                  "changes": [
+                    {
+                      "path": "README.md",
+                      "kind": {
+                        "type": "update"
+                      },
+                      "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                    }
+                  ],
+                  "status": "completed",
+                  "rawInput": {
+                    "file_path": "README.md"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-turn-c4",
+                  "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "msg_c4"
+            },
+            {
+              "id": "turn-c5",
+              "status": "cancelled",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<clock+0s>",
+              "durationMs": 2750990,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c5",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Run the CLI tests."
+                    }
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "call-c5-test",
+                  "command": "npm test -- cli",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "stopped",
+                  "commandActions": [],
+                  "aggregatedOutput": "",
+                  "exitCode": null,
+                  "durationMs": null,
+                  "rawInput": {
+                    "command": "npm test -- cli"
+                  },
+                  "locations": []
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 20,
+        "sortDirection": "desc",
+        "itemsView": "full"
+      },
+      "result": {
+        "data": [
+          {
+            "id": "turn-c5",
+            "status": "cancelled",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<clock+0s>",
+            "durationMs": 2750990,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c5",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Run the CLI tests."
+                  }
+                ]
+              },
+              {
+                "type": "commandExecution",
+                "id": "call-c5-test",
+                "command": "npm test -- cli",
+                "cwd": "",
+                "processId": null,
+                "source": "agent",
+                "status": "stopped",
+                "commandActions": [],
+                "aggregatedOutput": "",
+                "exitCode": null,
+                "durationMs": null,
+                "rawInput": {
+                  "command": "npm test -- cli"
+                },
+                "locations": []
+              }
+            ],
+            "itemsView": "full"
+          },
+          {
+            "id": "turn-c4",
+            "status": "completed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<time>",
+            "durationMs": 60000,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c4",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Now document the flag in the README."
+                  }
+                ]
+              },
+              {
+                "type": "sessionHandoff",
+                "id": "session-handoff-turn-c4",
+                "status": "completed",
+                "title": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+                "runtime": "opencode",
+                "harness": "OpenCode",
+                "previousSessionId": "ses_lost",
+                "sessionId": "ses_fixture",
+                "reason": "Session not found",
+                "handedOver": {
+                  "included": 9,
+                  "omitted": 0
+                }
+              },
+              {
+                "type": "fileChange",
+                "id": "call-c4-readme",
+                "changes": [
+                  {
+                    "path": "README.md",
+                    "kind": {
+                      "type": "update"
+                    },
+                    "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                  }
+                ],
+                "status": "completed",
+                "rawInput": {
+                  "file_path": "README.md"
+                },
+                "locations": []
+              },
+              {
+                "type": "agentMessage",
+                "id": "assistant-turn-c4",
+                "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null
+              }
+            ],
+            "providerMessageId": "msg_c4",
+            "itemsView": "full"
+          },
+          {
+            "id": "turn-c3",
+            "status": "completed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "completedAt": "<time>",
+            "durationMs": 10000,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c3",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "/compact"
+                  }
+                ]
+              },
+              {
+                "type": "contextCompaction",
+                "id": "compaction-turn-c3",
+                "status": "completed"
+              }
+            ],
+            "itemsView": "full"
+          },
+          {
+            "id": "turn-c2",
+            "status": "failed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<time>",
+            "durationMs": 30000,
+            "error": {
+              "message": "OpenCode stopped: the provider refused the request."
+            },
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c2",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Look up the project's flag style in the docs."
+                  }
+                ]
+              },
+              {
+                "type": "mcpToolCall",
+                "id": "call-c2-docs",
+                "server": "docs",
+                "tool": "lookup",
+                "arguments": {
+                  "topic": "flags"
+                },
+                "result": {
+                  "error": "The docs server timed out."
+                },
+                "status": "failed"
+              },
+              {
+                "type": "error",
+                "id": "error-turn-c2",
+                "message": "The docs server timed out."
+              }
+            ],
+            "itemsView": "full"
+          },
+          {
+            "id": "turn-c1",
+            "status": "completed",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<time>",
+            "durationMs": 80000,
+            "error": null,
+            "items": [
+              {
+                "type": "userMessage",
+                "id": "user-turn-c1",
+                "clientId": null,
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Add a --verbose flag to the CLI."
+                  }
+                ]
+              },
+              {
+                "type": "reasoning",
+                "id": "reasoning-c1-1",
+                "summary": [],
+                "content": [
+                  "The flag belongs with the other options of the argument parser."
+                ]
+              },
+              {
+                "type": "commandExecution",
+                "id": "call-c1-find",
+                "command": "rg --files src/cli",
+                "cwd": "",
+                "processId": null,
+                "source": "agent",
+                "status": "completed",
+                "commandActions": [],
+                "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+                "exitCode": 0,
+                "durationMs": 120,
+                "rawInput": {
+                  "command": "rg --files src/cli"
+                },
+                "locations": []
+              },
+              {
+                "type": "fileChange",
+                "id": "call-c1-edit",
+                "changes": [
+                  {
+                    "path": "src/cli/args.mjs",
+                    "kind": {
+                      "type": "update"
+                    },
+                    "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                  }
+                ],
+                "status": "completed",
+                "rawInput": {
+                  "file_path": "src/cli/args.mjs"
+                },
+                "locations": []
+              },
+              {
+                "type": "plan",
+                "id": "plan-c1",
+                "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+              },
+              {
+                "type": "agentMessage",
+                "id": "assistant-turn-c1",
+                "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+                "phase": null,
+                "memoryCitation": null,
+                "delivery": null,
+                "questions": null
+              }
+            ],
+            "providerMessageId": "msg_c1",
+            "itemsView": "full"
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-turn-v1:base64url(turn-c5)"
+      }
+    },
+    {
+      "method": "thread/turns/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 1,
+        "sortDirection": "desc",
+        "itemsView": "notLoaded"
+      },
+      "result": {
+        "data": [
+          {
+            "id": "turn-c5",
+            "status": "cancelled",
+            "startedAt": "<time>",
+            "startedAtMs": "<time>",
+            "permissionProfile": "supervised",
+            "completedAt": "<clock+0s>",
+            "durationMs": 2750990,
+            "error": null,
+            "items": [],
+            "itemsView": "notLoaded"
+          }
+        ],
+        "nextCursor": "agent-turn-v1:base64url(turn-c4)",
+        "backwardsCursor": "agent-turn-v1:base64url(turn-c5)"
+      }
+    },
+    {
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "limit": 150,
+        "sortDirection": "desc"
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c5",
+            "item": {
+              "type": "commandExecution",
+              "id": "call-c5-test",
+              "command": "npm test -- cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "stopped",
+              "commandActions": [],
+              "aggregatedOutput": "",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "npm test -- cli"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c5",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c5",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Run the CLI tests."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-turn-c4",
+              "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "fileChange",
+              "id": "call-c4-readme",
+              "changes": [
+                {
+                  "path": "README.md",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "README.md"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "sessionHandoff",
+              "id": "session-handoff-turn-c4",
+              "status": "completed",
+              "title": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+              "runtime": "opencode",
+              "harness": "OpenCode",
+              "previousSessionId": "ses_lost",
+              "sessionId": "ses_fixture",
+              "reason": "Session not found",
+              "handedOver": {
+                "included": 9,
+                "omitted": 0
+              }
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c4",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Now document the flag in the README."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c3",
+            "item": {
+              "type": "contextCompaction",
+              "id": "compaction-turn-c3",
+              "status": "completed"
+            }
+          },
+          {
+            "turnId": "turn-c3",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c3",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "/compact"
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "error",
+              "id": "error-turn-c2",
+              "message": "The docs server timed out."
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "mcpToolCall",
+              "id": "call-c2-docs",
+              "server": "docs",
+              "tool": "lookup",
+              "arguments": {
+                "topic": "flags"
+              },
+              "result": {
+                "error": "The docs server timed out."
+              },
+              "status": "failed"
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c2",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Look up the project's flag style in the docs."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-turn-c1",
+              "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "plan",
+              "id": "plan-c1",
+              "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "fileChange",
+              "id": "call-c1-edit",
+              "changes": [
+                {
+                  "path": "src/cli/args.mjs",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "src/cli/args.mjs"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "commandExecution",
+              "id": "call-c1-find",
+              "command": "rg --files src/cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+              "exitCode": 0,
+              "durationMs": 120,
+              "rawInput": {
+                "command": "rg --files src/cli"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "reasoning",
+              "id": "reasoning-c1-1",
+              "summary": [],
+              "content": [
+                "The flag belongs with the other options of the argument parser."
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c1",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Add a --verbose flag to the CLI."
+                }
+              ]
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c5\",\"call-c5-test\"])"
+      }
+    },
+    {
+      "method": "thread/items/list",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "sortDirection": "asc"
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c1",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Add a --verbose flag to the CLI."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "reasoning",
+              "id": "reasoning-c1-1",
+              "summary": [],
+              "content": [
+                "The flag belongs with the other options of the argument parser."
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "commandExecution",
+              "id": "call-c1-find",
+              "command": "rg --files src/cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+              "exitCode": 0,
+              "durationMs": 120,
+              "rawInput": {
+                "command": "rg --files src/cli"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "fileChange",
+              "id": "call-c1-edit",
+              "changes": [
+                {
+                  "path": "src/cli/args.mjs",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "src/cli/args.mjs"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "plan",
+              "id": "plan-c1",
+              "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+            }
+          },
+          {
+            "turnId": "turn-c1",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-turn-c1",
+              "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c2",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Look up the project's flag style in the docs."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "mcpToolCall",
+              "id": "call-c2-docs",
+              "server": "docs",
+              "tool": "lookup",
+              "arguments": {
+                "topic": "flags"
+              },
+              "result": {
+                "error": "The docs server timed out."
+              },
+              "status": "failed"
+            }
+          },
+          {
+            "turnId": "turn-c2",
+            "item": {
+              "type": "error",
+              "id": "error-turn-c2",
+              "message": "The docs server timed out."
+            }
+          },
+          {
+            "turnId": "turn-c3",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c3",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "/compact"
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c3",
+            "item": {
+              "type": "contextCompaction",
+              "id": "compaction-turn-c3",
+              "status": "completed"
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c4",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Now document the flag in the README."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "sessionHandoff",
+              "id": "session-handoff-turn-c4",
+              "status": "completed",
+              "title": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+              "runtime": "opencode",
+              "harness": "OpenCode",
+              "previousSessionId": "ses_lost",
+              "sessionId": "ses_fixture",
+              "reason": "Session not found",
+              "handedOver": {
+                "included": 9,
+                "omitted": 0
+              }
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "fileChange",
+              "id": "call-c4-readme",
+              "changes": [
+                {
+                  "path": "README.md",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "README.md"
+              },
+              "locations": []
+            }
+          },
+          {
+            "turnId": "turn-c4",
+            "item": {
+              "type": "agentMessage",
+              "id": "assistant-turn-c4",
+              "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          },
+          {
+            "turnId": "turn-c5",
+            "item": {
+              "type": "userMessage",
+              "id": "user-turn-c5",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Run the CLI tests."
+                }
+              ]
+            }
+          },
+          {
+            "turnId": "turn-c5",
+            "item": {
+              "type": "commandExecution",
+              "id": "call-c5-test",
+              "command": "npm test -- cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "stopped",
+              "commandActions": [],
+              "aggregatedOutput": "",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "npm test -- cli"
+              },
+              "locations": []
+            }
+          }
+        ],
+        "nextCursor": null,
+        "backwardsCursor": "agent-item-v1:base64url([\"turn-c1\",\"user-turn-c1\"])"
+      }
+    },
+    {
+      "method": "thread/resume",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "excludeTurns": true
+      },
+      "result": {
+        "thread": {
+          "id": "thread-relay-fixture",
+          "runtime": "opencode",
+          "providerSessionId": "ses_fixture",
+          "cwd": "<root>/repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": "Add a verbose flag to the CLI",
+          "preview": "Add a --verbose flag to the CLI.",
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "historyHandoff": {
+              "status": "pending",
+              "runtime": "opencode",
+              "previousSessionId": "ses_fixture",
+              "sessionId": null,
+              "reason": "Session not found",
+              "at": "<time>"
+            }
+          },
+          "createdAt": "<time>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "turns": [],
+          "historyMode": "paginated"
+        },
+        "itemsBackwardsCursor": "agent-item-v1:base64url([\"turn-c5\",\"call-c5-test\"])",
+        "turnsBackwardsCursor": "agent-turn-v1:base64url(turn-c5)"
+      }
+    },
+    {
+      "method": "thread/resume",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "excludeTurns": false
+      },
+      "result": {
+        "thread": {
+          "id": "thread-relay-fixture",
+          "runtime": "opencode",
+          "providerSessionId": "ses_fixture",
+          "cwd": "<root>/repo",
+          "model": "opencode/big-pickle",
+          "agent": null,
+          "name": "Add a verbose flag to the CLI",
+          "preview": "Add a --verbose flag to the CLI.",
+          "providerMeta": {
+            "runtimeInstanceId": "opencode-default",
+            "environmentId": null,
+            "permissionProfile": "supervised",
+            "historyHandoff": {
+              "status": "pending",
+              "runtime": "opencode",
+              "previousSessionId": "ses_fixture",
+              "sessionId": null,
+              "reason": "Session not found",
+              "at": "<time>"
+            }
+          },
+          "createdAt": "<time>",
+          "updatedAt": "<clock+0s>",
+          "status": {
+            "type": "idle"
+          },
+          "archived": false,
+          "section": null,
+          "runtimeInstanceId": "opencode-default",
+          "turns": [
+            {
+              "id": "turn-c1",
+              "status": "completed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<time>",
+              "durationMs": 80000,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c1",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Add a --verbose flag to the CLI."
+                    }
+                  ]
+                },
+                {
+                  "type": "reasoning",
+                  "id": "reasoning-c1-1",
+                  "summary": [],
+                  "content": [
+                    "The flag belongs with the other options of the argument parser."
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "call-c1-find",
+                  "command": "rg --files src/cli",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "completed",
+                  "commandActions": [],
+                  "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+                  "exitCode": 0,
+                  "durationMs": 120,
+                  "rawInput": {
+                    "command": "rg --files src/cli"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "fileChange",
+                  "id": "call-c1-edit",
+                  "changes": [
+                    {
+                      "path": "src/cli/args.mjs",
+                      "kind": {
+                        "type": "update"
+                      },
+                      "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                    }
+                  ],
+                  "status": "completed",
+                  "rawInput": {
+                    "file_path": "src/cli/args.mjs"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "plan",
+                  "id": "plan-c1",
+                  "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-turn-c1",
+                  "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "msg_c1"
+            },
+            {
+              "id": "turn-c2",
+              "status": "failed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<time>",
+              "durationMs": 30000,
+              "error": {
+                "message": "OpenCode stopped: the provider refused the request."
+              },
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c2",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Look up the project's flag style in the docs."
+                    }
+                  ]
+                },
+                {
+                  "type": "mcpToolCall",
+                  "id": "call-c2-docs",
+                  "server": "docs",
+                  "tool": "lookup",
+                  "arguments": {
+                    "topic": "flags"
+                  },
+                  "result": {
+                    "error": "The docs server timed out."
+                  },
+                  "status": "failed"
+                },
+                {
+                  "type": "error",
+                  "id": "error-turn-c2",
+                  "message": "The docs server timed out."
+                }
+              ]
+            },
+            {
+              "id": "turn-c3",
+              "status": "completed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "completedAt": "<time>",
+              "durationMs": 10000,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c3",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "/compact"
+                    }
+                  ]
+                },
+                {
+                  "type": "contextCompaction",
+                  "id": "compaction-turn-c3",
+                  "status": "completed"
+                }
+              ]
+            },
+            {
+              "id": "turn-c4",
+              "status": "completed",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<time>",
+              "durationMs": 60000,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c4",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Now document the flag in the README."
+                    }
+                  ]
+                },
+                {
+                  "type": "sessionHandoff",
+                  "id": "session-handoff-turn-c4",
+                  "status": "completed",
+                  "title": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+                  "runtime": "opencode",
+                  "harness": "OpenCode",
+                  "previousSessionId": "ses_lost",
+                  "sessionId": "ses_fixture",
+                  "reason": "Session not found",
+                  "handedOver": {
+                    "included": 9,
+                    "omitted": 0
+                  }
+                },
+                {
+                  "type": "fileChange",
+                  "id": "call-c4-readme",
+                  "changes": [
+                    {
+                      "path": "README.md",
+                      "kind": {
+                        "type": "update"
+                      },
+                      "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                    }
+                  ],
+                  "status": "completed",
+                  "rawInput": {
+                    "file_path": "README.md"
+                  },
+                  "locations": []
+                },
+                {
+                  "type": "agentMessage",
+                  "id": "assistant-turn-c4",
+                  "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+                  "phase": null,
+                  "memoryCitation": null,
+                  "delivery": null,
+                  "questions": null
+                }
+              ],
+              "providerMessageId": "msg_c4"
+            },
+            {
+              "id": "turn-c5",
+              "status": "cancelled",
+              "startedAt": "<time>",
+              "startedAtMs": "<time>",
+              "permissionProfile": "supervised",
+              "completedAt": "<clock+0s>",
+              "durationMs": 2750990,
+              "error": null,
+              "items": [
+                {
+                  "type": "userMessage",
+                  "id": "user-turn-c5",
+                  "clientId": null,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Run the CLI tests."
+                    }
+                  ]
+                },
+                {
+                  "type": "commandExecution",
+                  "id": "call-c5-test",
+                  "command": "npm test -- cli",
+                  "cwd": "",
+                  "processId": null,
+                  "source": "agent",
+                  "status": "stopped",
+                  "commandActions": [],
+                  "aggregatedOutput": "",
+                  "exitCode": null,
+                  "durationMs": null,
+                  "rawInput": {
+                    "command": "npm test -- cli"
+                  },
+                  "locations": []
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/searchOccurrences",
+      "params": {
+        "threadId": "thread-relay-fixture",
+        "searchTerm": "verbose",
+        "limit": 50
+      },
+      "result": {
+        "data": [
+          {
+            "turnId": "turn-c1",
+            "itemId": "user-turn-c1",
+            "snippet": "Add a --verbose flag to the CLI.",
+            "snippetMatchRange": {
+              "start": 8,
+              "end": 15
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c1)"
+          },
+          {
+            "turnId": "turn-c1",
+            "itemId": "assistant-turn-c1",
+            "snippet": "... /cli/args.mjs; I'll add the flag there. Added --verbose: the CLI now prints each step it runs.",
+            "snippetMatchRange": {
+              "start": 52,
+              "end": 59
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c1)"
+          },
+          {
+            "turnId": "turn-c4",
+            "itemId": "assistant-turn-c4",
+            "snippet": "... dd a line under Options. The README now lists --verbose under Options.",
+            "snippetMatchRange": {
+              "start": 52,
+              "end": 59
+            },
+            "turnCursor": "agent-turn-v1:base64url(turn-c4)"
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  ],
+  "framesWhileReading": [],
+  "rendering": {
+    "fromRead": {
+      "cards": {
+        "turn-c1": [
+          {
+            "id": "call-c1-find",
+            "kind": "commandExecution",
+            "title": "rg --files src/cli",
+            "status": "done",
+            "raw": {
+              "type": "commandExecution",
+              "id": "call-c1-find",
+              "command": "rg --files src/cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+              "exitCode": 0,
+              "durationMs": 120,
+              "rawInput": {
+                "command": "rg --files src/cli"
+              },
+              "locations": []
+            },
+            "output": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+            "turnId": "turn-c1",
+            "fromItem": true
+          },
+          {
+            "id": "call-c1-edit",
+            "kind": "fileChange",
+            "title": "Editing files",
+            "status": "done",
+            "raw": {
+              "type": "fileChange",
+              "id": "call-c1-edit",
+              "changes": [
+                {
+                  "path": "src/cli/args.mjs",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "src/cli/args.mjs"
+              },
+              "locations": []
+            },
+            "output": "",
+            "turnId": "turn-c1",
+            "fromItem": true
+          },
+          {
+            "id": "plan-c1",
+            "kind": "plan",
+            "title": "Plan",
+            "status": "done",
+            "raw": {
+              "type": "plan",
+              "id": "plan-c1",
+              "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+            },
+            "output": "",
+            "turnId": "turn-c1",
+            "fromItem": true
+          }
+        ],
+        "turn-c2": [
+          {
+            "id": "call-c2-docs",
+            "kind": "mcpToolCall",
+            "title": "docs / lookup",
+            "status": "failed",
+            "raw": {
+              "type": "mcpToolCall",
+              "id": "call-c2-docs",
+              "server": "docs",
+              "tool": "lookup",
+              "arguments": {
+                "topic": "flags"
+              },
+              "result": {
+                "error": "The docs server timed out."
+              },
+              "status": "failed"
+            },
+            "output": "",
+            "turnId": "turn-c2",
+            "fromItem": true
+          },
+          {
+            "id": "error-turn-c2",
+            "kind": "error",
+            "title": "Agent activity",
+            "status": "done",
+            "raw": {
+              "type": "error",
+              "id": "error-turn-c2",
+              "message": "The docs server timed out."
+            },
+            "output": "",
+            "turnId": "turn-c2",
+            "fromItem": true
+          }
+        ],
+        "turn-c3": [
+          {
+            "id": "compaction-turn-c3",
+            "kind": "contextCompaction",
+            "title": "Context compacted",
+            "status": "done",
+            "raw": {
+              "type": "contextCompaction",
+              "id": "compaction-turn-c3",
+              "status": "completed"
+            },
+            "output": "",
+            "turnId": "turn-c3",
+            "fromItem": true
+          }
+        ],
+        "turn-c4": [
+          {
+            "id": "call-c4-readme",
+            "kind": "fileChange",
+            "title": "Editing files",
+            "status": "done",
+            "raw": {
+              "type": "fileChange",
+              "id": "call-c4-readme",
+              "changes": [
+                {
+                  "path": "README.md",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "README.md"
+              },
+              "locations": []
+            },
+            "output": "",
+            "turnId": "turn-c4",
+            "fromItem": true
+          }
+        ],
+        "turn-c5": [
+          {
+            "id": "call-c5-test",
+            "kind": "commandExecution",
+            "title": "npm test -- cli",
+            "status": "stopped",
+            "raw": {
+              "type": "commandExecution",
+              "id": "call-c5-test",
+              "command": "npm test -- cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "stopped",
+              "commandActions": [],
+              "aggregatedOutput": "",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "npm test -- cli"
+              },
+              "locations": []
+            },
+            "output": "",
+            "turnId": "turn-c5",
+            "fromItem": true
+          }
+        ]
+      },
+      "messages": [
+        {
+          "id": "user-turn-c1",
+          "role": "user",
+          "text": "Add a --verbose flag to the CLI.",
+          "turnId": "turn-c1",
+          "checkpointId": null
+        },
+        {
+          "id": "reasoning-c1-1",
+          "role": "reasoning",
+          "text": "The flag belongs with the other options of the argument parser.",
+          "turnId": "turn-c1"
+        },
+        {
+          "id": "assistant-turn-c1",
+          "role": "assistant",
+          "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+          "turnId": "turn-c1"
+        },
+        {
+          "id": "user-turn-c2",
+          "role": "user",
+          "text": "Look up the project's flag style in the docs.",
+          "turnId": "turn-c2",
+          "checkpointId": null
+        },
+        {
+          "id": "user-turn-c3",
+          "role": "user",
+          "text": "/compact",
+          "turnId": "turn-c3",
+          "checkpointId": null
+        },
+        {
+          "id": "user-turn-c4",
+          "role": "user",
+          "text": "Now document the flag in the README.",
+          "turnId": "turn-c4",
+          "checkpointId": null
+        },
+        {
+          "id": "session-handoff-turn-c4",
+          "role": "handoff",
+          "text": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+          "turnId": "turn-c4"
+        },
+        {
+          "id": "assistant-turn-c4",
+          "role": "assistant",
+          "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+          "turnId": "turn-c4"
+        },
+        {
+          "id": "user-turn-c5",
+          "role": "user",
+          "text": "Run the CLI tests.",
+          "turnId": "turn-c5",
+          "checkpointId": null
+        }
+      ]
+    },
+    "fromTurnPage": {
+      "cards": {
+        "turn-c1": [
+          {
+            "id": "call-c1-find",
+            "kind": "commandExecution",
+            "title": "rg --files src/cli",
+            "status": "done",
+            "raw": {
+              "type": "commandExecution",
+              "id": "call-c1-find",
+              "command": "rg --files src/cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+              "exitCode": 0,
+              "durationMs": 120,
+              "rawInput": {
+                "command": "rg --files src/cli"
+              },
+              "locations": []
+            },
+            "output": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+            "turnId": "turn-c1",
+            "fromItem": true
+          },
+          {
+            "id": "call-c1-edit",
+            "kind": "fileChange",
+            "title": "Editing files",
+            "status": "done",
+            "raw": {
+              "type": "fileChange",
+              "id": "call-c1-edit",
+              "changes": [
+                {
+                  "path": "src/cli/args.mjs",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "src/cli/args.mjs"
+              },
+              "locations": []
+            },
+            "output": "",
+            "turnId": "turn-c1",
+            "fromItem": true
+          },
+          {
+            "id": "plan-c1",
+            "kind": "plan",
+            "title": "Plan",
+            "status": "done",
+            "raw": {
+              "type": "plan",
+              "id": "plan-c1",
+              "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+            },
+            "output": "",
+            "turnId": "turn-c1",
+            "fromItem": true
+          }
+        ],
+        "turn-c2": [
+          {
+            "id": "call-c2-docs",
+            "kind": "mcpToolCall",
+            "title": "docs / lookup",
+            "status": "failed",
+            "raw": {
+              "type": "mcpToolCall",
+              "id": "call-c2-docs",
+              "server": "docs",
+              "tool": "lookup",
+              "arguments": {
+                "topic": "flags"
+              },
+              "result": {
+                "error": "The docs server timed out."
+              },
+              "status": "failed"
+            },
+            "output": "",
+            "turnId": "turn-c2",
+            "fromItem": true
+          },
+          {
+            "id": "error-turn-c2",
+            "kind": "error",
+            "title": "Agent activity",
+            "status": "done",
+            "raw": {
+              "type": "error",
+              "id": "error-turn-c2",
+              "message": "The docs server timed out."
+            },
+            "output": "",
+            "turnId": "turn-c2",
+            "fromItem": true
+          }
+        ],
+        "turn-c3": [
+          {
+            "id": "compaction-turn-c3",
+            "kind": "contextCompaction",
+            "title": "Context compacted",
+            "status": "done",
+            "raw": {
+              "type": "contextCompaction",
+              "id": "compaction-turn-c3",
+              "status": "completed"
+            },
+            "output": "",
+            "turnId": "turn-c3",
+            "fromItem": true
+          }
+        ],
+        "turn-c4": [
+          {
+            "id": "call-c4-readme",
+            "kind": "fileChange",
+            "title": "Editing files",
+            "status": "done",
+            "raw": {
+              "type": "fileChange",
+              "id": "call-c4-readme",
+              "changes": [
+                {
+                  "path": "README.md",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "README.md"
+              },
+              "locations": []
+            },
+            "output": "",
+            "turnId": "turn-c4",
+            "fromItem": true
+          }
+        ],
+        "turn-c5": [
+          {
+            "id": "call-c5-test",
+            "kind": "commandExecution",
+            "title": "npm test -- cli",
+            "status": "stopped",
+            "raw": {
+              "type": "commandExecution",
+              "id": "call-c5-test",
+              "command": "npm test -- cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "stopped",
+              "commandActions": [],
+              "aggregatedOutput": "",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "npm test -- cli"
+              },
+              "locations": []
+            },
+            "output": "",
+            "turnId": "turn-c5",
+            "fromItem": true
+          }
+        ]
+      },
+      "messages": [
+        {
+          "id": "user-turn-c1",
+          "role": "user",
+          "text": "Add a --verbose flag to the CLI.",
+          "turnId": "turn-c1",
+          "checkpointId": null
+        },
+        {
+          "id": "reasoning-c1-1",
+          "role": "reasoning",
+          "text": "The flag belongs with the other options of the argument parser.",
+          "turnId": "turn-c1"
+        },
+        {
+          "id": "assistant-turn-c1",
+          "role": "assistant",
+          "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+          "turnId": "turn-c1"
+        },
+        {
+          "id": "user-turn-c2",
+          "role": "user",
+          "text": "Look up the project's flag style in the docs.",
+          "turnId": "turn-c2",
+          "checkpointId": null
+        },
+        {
+          "id": "user-turn-c3",
+          "role": "user",
+          "text": "/compact",
+          "turnId": "turn-c3",
+          "checkpointId": null
+        },
+        {
+          "id": "user-turn-c4",
+          "role": "user",
+          "text": "Now document the flag in the README.",
+          "turnId": "turn-c4",
+          "checkpointId": null
+        },
+        {
+          "id": "session-handoff-turn-c4",
+          "role": "handoff",
+          "text": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+          "turnId": "turn-c4"
+        },
+        {
+          "id": "assistant-turn-c4",
+          "role": "assistant",
+          "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+          "turnId": "turn-c4"
+        },
+        {
+          "id": "user-turn-c5",
+          "role": "user",
+          "text": "Run the CLI tests.",
+          "turnId": "turn-c5",
+          "checkpointId": null
+        }
+      ]
+    },
+    "fromItemPage": {
+      "cards": {
+        "turn-c1": [
+          {
+            "id": "call-c1-find",
+            "kind": "commandExecution",
+            "title": "rg --files src/cli",
+            "status": "done",
+            "raw": {
+              "type": "commandExecution",
+              "id": "call-c1-find",
+              "command": "rg --files src/cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "completed",
+              "commandActions": [],
+              "aggregatedOutput": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+              "exitCode": 0,
+              "durationMs": 120,
+              "rawInput": {
+                "command": "rg --files src/cli"
+              },
+              "locations": []
+            },
+            "output": "src/cli/args.mjs\nsrc/cli/main.mjs\n",
+            "turnId": "turn-c1",
+            "fromItem": true
+          },
+          {
+            "id": "call-c1-edit",
+            "kind": "fileChange",
+            "title": "Editing files",
+            "status": "done",
+            "raw": {
+              "type": "fileChange",
+              "id": "call-c1-edit",
+              "changes": [
+                {
+                  "path": "src/cli/args.mjs",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -3 +3,2 @@\n   --help\n+  --verbose\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "src/cli/args.mjs"
+              },
+              "locations": []
+            },
+            "output": "",
+            "turnId": "turn-c1",
+            "fromItem": true
+          },
+          {
+            "id": "plan-c1",
+            "kind": "plan",
+            "title": "Plan",
+            "status": "done",
+            "raw": {
+              "type": "plan",
+              "id": "plan-c1",
+              "text": "1. Find the argument parser\n2. Add the flag\n3. Print each step when it is on"
+            },
+            "output": "",
+            "turnId": "turn-c1",
+            "fromItem": true
+          }
+        ],
+        "turn-c2": [
+          {
+            "id": "call-c2-docs",
+            "kind": "mcpToolCall",
+            "title": "docs / lookup",
+            "status": "failed",
+            "raw": {
+              "type": "mcpToolCall",
+              "id": "call-c2-docs",
+              "server": "docs",
+              "tool": "lookup",
+              "arguments": {
+                "topic": "flags"
+              },
+              "result": {
+                "error": "The docs server timed out."
+              },
+              "status": "failed"
+            },
+            "output": "",
+            "turnId": "turn-c2",
+            "fromItem": true
+          },
+          {
+            "id": "error-turn-c2",
+            "kind": "error",
+            "title": "Agent activity",
+            "status": "done",
+            "raw": {
+              "type": "error",
+              "id": "error-turn-c2",
+              "message": "The docs server timed out."
+            },
+            "output": "",
+            "turnId": "turn-c2",
+            "fromItem": true
+          }
+        ],
+        "turn-c3": [
+          {
+            "id": "compaction-turn-c3",
+            "kind": "contextCompaction",
+            "title": "Context compacted",
+            "status": "done",
+            "raw": {
+              "type": "contextCompaction",
+              "id": "compaction-turn-c3",
+              "status": "completed"
+            },
+            "output": "",
+            "turnId": "turn-c3",
+            "fromItem": true
+          }
+        ],
+        "turn-c4": [
+          {
+            "id": "call-c4-readme",
+            "kind": "fileChange",
+            "title": "Editing files",
+            "status": "done",
+            "raw": {
+              "type": "fileChange",
+              "id": "call-c4-readme",
+              "changes": [
+                {
+                  "path": "README.md",
+                  "kind": {
+                    "type": "update"
+                  },
+                  "diff": "@@ -12 +12,2 @@\n ## Options\n+- --verbose: print each step\n"
+                }
+              ],
+              "status": "completed",
+              "rawInput": {
+                "file_path": "README.md"
+              },
+              "locations": []
+            },
+            "output": "",
+            "turnId": "turn-c4",
+            "fromItem": true
+          }
+        ],
+        "turn-c5": [
+          {
+            "id": "call-c5-test",
+            "kind": "commandExecution",
+            "title": "npm test -- cli",
+            "status": "stopped",
+            "raw": {
+              "type": "commandExecution",
+              "id": "call-c5-test",
+              "command": "npm test -- cli",
+              "cwd": "",
+              "processId": null,
+              "source": "agent",
+              "status": "stopped",
+              "commandActions": [],
+              "aggregatedOutput": "",
+              "exitCode": null,
+              "durationMs": null,
+              "rawInput": {
+                "command": "npm test -- cli"
+              },
+              "locations": []
+            },
+            "output": "",
+            "turnId": "turn-c5",
+            "fromItem": true
+          }
+        ]
+      },
+      "messages": [
+        {
+          "id": "user-turn-c1",
+          "role": "user",
+          "text": "Add a --verbose flag to the CLI.",
+          "turnId": "turn-c1",
+          "checkpointId": null
+        },
+        {
+          "id": "reasoning-c1-1",
+          "role": "reasoning",
+          "text": "The flag belongs with the other options of the argument parser.",
+          "turnId": "turn-c1"
+        },
+        {
+          "id": "assistant-turn-c1",
+          "role": "assistant",
+          "text": "I'll look at the CLI's argument parser.\n\nThe parser is in src/cli/args.mjs; I'll add the flag there.\n\nAdded --verbose: the CLI now prints each step it runs.",
+          "turnId": "turn-c1"
+        },
+        {
+          "id": "user-turn-c2",
+          "role": "user",
+          "text": "Look up the project's flag style in the docs.",
+          "turnId": "turn-c2",
+          "checkpointId": null
+        },
+        {
+          "id": "user-turn-c3",
+          "role": "user",
+          "text": "/compact",
+          "turnId": "turn-c3",
+          "checkpointId": null
+        },
+        {
+          "id": "user-turn-c4",
+          "role": "user",
+          "text": "Now document the flag in the README.",
+          "turnId": "turn-c4",
+          "checkpointId": null
+        },
+        {
+          "id": "session-handoff-turn-c4",
+          "role": "handoff",
+          "text": "OpenCode no longer had this conversation, so it continues in a new session with the earlier messages.",
+          "turnId": "turn-c4"
+        },
+        {
+          "id": "assistant-turn-c4",
+          "role": "assistant",
+          "text": "I'll add a line under Options.\n\nThe README now lists --verbose under Options.",
+          "turnId": "turn-c4"
+        },
+        {
+          "id": "user-turn-c5",
+          "role": "user",
+          "text": "Run the CLI tests.",
+          "turnId": "turn-c5",
+          "checkpointId": null
+        }
+      ]
+    }
+  }
+}

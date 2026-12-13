@@ -1,0 +1,496 @@
+{
+  "stored": {
+    "id": "<id:1>",
+    "runtime": "claude",
+    "providerSessionId": "claude-fixture-session",
+    "cwd": "<fixture-root>/repo",
+    "model": "claude-sonnet-4-6",
+    "agent": null,
+    "name": "The retry loop",
+    "preview": "Explain the retry loop in src/net/retry.mjs.",
+    "providerMeta": {
+      "historyImport": {
+        "source": "claude",
+        "sourceId": "claude:fixture-session",
+        "importedAt": "<time>"
+      }
+    },
+    "createdAt": "<time>",
+    "updatedAt": "<time>",
+    "status": {
+      "type": "idle"
+    },
+    "archived": false,
+    "section": null,
+    "turns": [
+      {
+        "id": "import-u-1",
+        "status": "completed",
+        "startedAt": "<time>",
+        "completedAt": "<time>",
+        "durationMs": 0,
+        "error": null,
+        "items": [
+          {
+            "type": "userMessage",
+            "id": "user-import-u-1",
+            "clientId": null,
+            "content": [
+              {
+                "type": "text",
+                "text": "Explain the retry loop in src/net/retry.mjs."
+              }
+            ]
+          },
+          {
+            "type": "agentMessage",
+            "id": "assistant-a-1",
+            "text": "It retries three times, doubling the delay each time.",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          }
+        ]
+      },
+      {
+        "id": "import-c-1",
+        "status": "completed",
+        "startedAt": "<time>",
+        "completedAt": "<time>",
+        "durationMs": 0,
+        "error": null,
+        "items": [
+          {
+            "type": "contextCompaction",
+            "id": "compaction-import-c-1",
+            "status": "completed"
+          },
+          {
+            "type": "agentMessage",
+            "id": "assistant-a-2",
+            "text": "Continuing after the compaction: the delay stops growing at 8 seconds.",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          }
+        ]
+      },
+      {
+        "id": "import-u-2",
+        "status": "completed",
+        "startedAt": "<time>",
+        "completedAt": "<time>",
+        "durationMs": 0,
+        "error": null,
+        "items": [
+          {
+            "type": "userMessage",
+            "id": "user-import-u-2",
+            "clientId": null,
+            "content": [
+              {
+                "type": "text",
+                "text": "Make the cap configurable."
+              }
+            ]
+          },
+          {
+            "type": "agentMessage",
+            "id": "assistant-a-3",
+            "text": "Added a maxDelayMs option, 8000 by default.",
+            "phase": null,
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null
+          }
+        ]
+      }
+    ]
+  },
+  "readers": {
+    "nativeHistory": {
+      "whole": [
+        {
+          "role": "user",
+          "content": "Explain the retry loop in src/net/retry.mjs."
+        },
+        {
+          "role": "assistant",
+          "content": "It retries three times, doubling the delay each time."
+        },
+        {
+          "role": "assistant",
+          "content": "Continuing after the compaction: the delay stops growing at 8 seconds."
+        },
+        {
+          "role": "user",
+          "content": "Make the cap configurable."
+        },
+        {
+          "role": "assistant",
+          "content": "Added a maxDelayMs option, 8000 by default."
+        }
+      ],
+      "afterCompaction": null
+    },
+    "handoff": {
+      "entries": [
+        {
+          "role": "user",
+          "label": "user",
+          "text": "Explain the retry loop in src/net/retry.mjs.",
+          "turn": 1
+        },
+        {
+          "role": "assistant",
+          "label": "assistant",
+          "text": "It retries three times, doubling the delay each time.",
+          "turn": 1
+        },
+        {
+          "role": "assistant",
+          "label": "assistant",
+          "text": "Continuing after the compaction: the delay stops growing at 8 seconds.",
+          "turn": 2
+        },
+        {
+          "role": "user",
+          "label": "user",
+          "text": "Make the cap configurable.",
+          "turn": 3
+        },
+        {
+          "role": "assistant",
+          "label": "assistant",
+          "text": "Added a maxDelayMs option, 8000 by default.",
+          "turn": 3
+        }
+      ],
+      "lostSession": {
+        "text": "The earlier conversation of this thread, handed over because OpenCode no longer had it. Read it as context for the request that follows, not as a new request.\nIncluded: 3 of 3 earlier entries, oldest first. Attachments and the harness's own tool and reasoning state are not handed over.\n\n[turn 1 · user]\nExplain the retry loop in src/net/retry.mjs.\n\n[turn 1 · assistant]\nIt retries three times, doubling the delay each time.\n\n[turn 2 · assistant]\nContinuing after the compaction: the delay stops growing at 8 seconds.",
+        "included": 3,
+        "omitted": 0
+      },
+      "fork": {
+        "text": "The earlier conversation of this thread, handed over because this thread is a fork that continues in a new Muse Code session. Read it as context for the request that follows, not as a new request.\nIncluded: 5 of 5 earlier entries, oldest first. Attachments and the harness's own tool and reasoning state are not handed over.\n\n[turn 1 · user]\nExplain the retry loop in src/net/retry.mjs.\n\n[turn 1 · assistant]\nIt retries three times, doubling the delay each time.\n\n[turn 2 · assistant]\nContinuing after the compaction: the delay stops growing at 8 seconds.\n\n[turn 3 · user]\nMake the cap configurable.\n\n[turn 3 · assistant]\nAdded a maxDelayMs option, 8000 by default.",
+        "included": 5,
+        "omitted": 0
+      },
+      "rewind": {
+        "text": "The earlier conversation of this thread, handed over because this thread went back to an earlier message and continues in a new Grok Build session. Read it as context for the request that follows, not as a new request.\nIncluded: 3 of 3 earlier entries, oldest first. Attachments and the harness's own tool and reasoning state are not handed over.\n\n[turn 1 · user]\nExplain the retry loop in src/net/retry.mjs.\n\n[turn 1 · assistant]\nIt retries three times, doubling the delay each time.\n\n[turn 2 · assistant]\nContinuing after the compaction: the delay stops growing at 8 seconds.",
+        "included": 3,
+        "omitted": 0
+      },
+      "overBudget": {
+        "text": "The earlier conversation of this thread, handed over because Claude Code no longer had it. Read it as context for the request that follows, not as a new request.\nIncluded: 5 of 5 earlier entries, oldest first. Attachments and the harness's own tool and reasoning state are not handed over.\n\n[turn 1 · user]\nExplain the retry loop in src/net/retry.mjs.\n\n[turn 1 · assistant]\nIt retries three times, doubling the delay each time.\n\n[turn 2 · assistant]\nContinuing after the compaction: the delay stops growing at 8 seconds.\n\n[turn 3 · user]\nMake the cap configurable.\n\n[turn 3 · assistant]\nAdded a maxDelayMs option, 8000 by default.",
+        "included": 5,
+        "omitted": 0
+      }
+    },
+    "search": {
+      "rows": [
+        {
+          "turn_id": "import-u-1",
+          "item_id": "user-import-u-1",
+          "ordinal": 0,
+          "kind": "userMessage",
+          "text": "Explain the retry loop in src/net/retry.mjs."
+        },
+        {
+          "turn_id": "import-u-1",
+          "item_id": "assistant-a-1",
+          "ordinal": 1,
+          "kind": "agentMessage",
+          "text": "It retries three times, doubling the delay each time."
+        },
+        {
+          "turn_id": "import-c-1",
+          "item_id": "assistant-a-2",
+          "ordinal": 1,
+          "kind": "agentMessage",
+          "text": "Continuing after the compaction: the delay stops growing at 8 seconds."
+        },
+        {
+          "turn_id": "import-u-2",
+          "item_id": "user-import-u-2",
+          "ordinal": 0,
+          "kind": "userMessage",
+          "text": "Make the cap configurable."
+        },
+        {
+          "turn_id": "import-u-2",
+          "item_id": "assistant-a-3",
+          "ordinal": 1,
+          "kind": "agentMessage",
+          "text": "Added a maxDelayMs option, 8000 by default."
+        }
+      ],
+      "found": {
+        "retry": [
+          {
+            "id": "<id:1>",
+            "turns": []
+          }
+        ],
+        "configurable": [
+          {
+            "id": "<id:1>",
+            "turns": [
+              {
+                "id": "import-u-2",
+                "items": [
+                  {
+                    "type": "userMessage",
+                    "id": "user-import-u-2",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Make the cap configurable."
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "compaction": [
+          {
+            "id": "<id:1>",
+            "turns": [
+              {
+                "id": "import-c-1",
+                "items": [
+                  {
+                    "type": "agentMessage",
+                    "id": "assistant-a-2",
+                    "text": "Continuing after the compaction: the delay stops growing at 8 seconds."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "snippets": {
+        "retry": {
+          "snippets": [
+            "The retry loop"
+          ],
+          "nextCursor": null,
+          "backwardsCursor": "agent-thread-search-v1:base64url({\"id\":\"<id:1>\",\"signature\":\"{\\\"term\\\":\\\"retry\\\",\\\"archived\\\":false,\\\"sortKey\\\":\\\"created_at\\\",\\\"sortDirection\\\":\\\"desc\\\"}\"})"
+        },
+        "configurable": {
+          "snippets": [
+            "Make the cap configurable."
+          ],
+          "nextCursor": null,
+          "backwardsCursor": "agent-thread-search-v1:base64url({\"id\":\"<id:1>\",\"signature\":\"{\\\"term\\\":\\\"configurable\\\",\\\"archived\\\":false,\\\"sortKey\\\":\\\"created_at\\\",\\\"sortDirection\\\":\\\"desc\\\"}\"})"
+        },
+        "compaction": {
+          "snippets": [
+            "Continuing after the compaction: the delay stops growing at 8 seconds."
+          ],
+          "nextCursor": null,
+          "backwardsCursor": "agent-thread-search-v1:base64url({\"id\":\"<id:1>\",\"signature\":\"{\\\"term\\\":\\\"compaction\\\",\\\"archived\\\":false,\\\"sortKey\\\":\\\"created_at\\\",\\\"sortDirection\\\":\\\"desc\\\"}\"})"
+        }
+      },
+      "occurrences": {
+        "retry": {
+          "data": [
+            {
+              "turnId": "import-u-1",
+              "itemId": "user-import-u-1",
+              "snippet": "Explain the retry loop in src/net/retry.mjs.",
+              "snippetMatchRange": {
+                "start": 12,
+                "end": 17
+              },
+              "turnCursor": "agent-turn-v1:base64url(import-u-1)"
+            },
+            {
+              "turnId": "import-u-1",
+              "itemId": "user-import-u-1",
+              "snippet": "Explain the retry loop in src/net/retry.mjs.",
+              "snippetMatchRange": {
+                "start": 34,
+                "end": 39
+              },
+              "turnCursor": "agent-turn-v1:base64url(import-u-1)"
+            }
+          ],
+          "nextCursor": null
+        },
+        "configurable": {
+          "data": [
+            {
+              "turnId": "import-u-2",
+              "itemId": "user-import-u-2",
+              "snippet": "Make the cap configurable.",
+              "snippetMatchRange": {
+                "start": 13,
+                "end": 25
+              },
+              "turnCursor": "agent-turn-v1:base64url(import-u-2)"
+            }
+          ],
+          "nextCursor": null
+        },
+        "compaction": {
+          "data": [
+            {
+              "turnId": "import-c-1",
+              "itemId": "assistant-a-2",
+              "snippet": "Continuing after the compaction: the delay stops growing at 8 seconds.",
+              "snippetMatchRange": {
+                "start": 21,
+                "end": 31
+              },
+              "turnCursor": "agent-turn-v1:base64url(import-c-1)"
+            }
+          ],
+          "nextCursor": null
+        }
+      }
+    },
+    "summaryView": {
+      "data": [
+        {
+          "id": "import-u-1",
+          "status": "completed",
+          "startedAt": "<time>",
+          "completedAt": "<time>",
+          "durationMs": 0,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-import-u-1",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Explain the retry loop in src/net/retry.mjs."
+                }
+              ]
+            },
+            {
+              "type": "agentMessage",
+              "id": "assistant-a-1",
+              "text": "It retries three times, doubling the delay each time.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          ],
+          "itemsView": "summary"
+        },
+        {
+          "id": "import-c-1",
+          "status": "completed",
+          "startedAt": "<time>",
+          "completedAt": "<time>",
+          "durationMs": 0,
+          "error": null,
+          "items": [
+            {
+              "type": "agentMessage",
+              "id": "assistant-a-2",
+              "text": "Continuing after the compaction: the delay stops growing at 8 seconds.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          ],
+          "itemsView": "summary"
+        },
+        {
+          "id": "import-u-2",
+          "status": "completed",
+          "startedAt": "<time>",
+          "completedAt": "<time>",
+          "durationMs": 0,
+          "error": null,
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "user-import-u-2",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Make the cap configurable."
+                }
+              ]
+            },
+            {
+              "type": "agentMessage",
+              "id": "assistant-a-3",
+              "text": "Added a maxDelayMs option, 8000 by default.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null
+            }
+          ],
+          "itemsView": "summary"
+        }
+      ],
+      "nextCursor": null,
+      "backwardsCursor": "agent-turn-v1:base64url(import-u-1)"
+    },
+    "others": {
+      "highestProcessHandle": 0,
+      "restartSafety": [
+        {
+          "safe": true,
+          "reason": "no_uncertain_tool_action",
+          "uncertainTools": []
+        },
+        {
+          "safe": true,
+          "reason": "no_uncertain_tool_action",
+          "uncertainTools": []
+        },
+        {
+          "safe": true,
+          "reason": "no_uncertain_tool_action",
+          "uncertainTools": []
+        }
+      ],
+      "goal": {
+        "threadId": "<id:1>",
+        "objective": "Keep the fixture working",
+        "status": "active",
+        "createdAt": 0,
+        "toolCallBudget": 50,
+        "tokensUsed": 0,
+        "timeUsedSeconds": 0,
+        "turnsUsed": 3,
+        "toolCallsUsed": 0,
+        "toolCallTelemetryComplete": true,
+        "childAgentsUsed": null,
+        "childAgentTelemetryComplete": false,
+        "costUsedUsd": null,
+        "costTelemetryComplete": false,
+        "tokenBudgetRemaining": null,
+        "timeBudgetRemainingMinutes": null,
+        "turnBudgetRemaining": null,
+        "toolCallBudgetRemaining": 50,
+        "childAgentBudgetRemaining": null,
+        "costBudgetRemainingUsd": null,
+        "budgetExceeded": false,
+        "budgetExhausted": false
+      },
+      "verificationEvidence": [
+        [],
+        [],
+        []
+      ]
+    }
+  }
+}
