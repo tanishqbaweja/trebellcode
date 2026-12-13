@@ -80,8 +80,9 @@ async function standIn({answer,answerDelayMs=0}={}){
   const url=`ws://127.0.0.1:${server.address().port}/api/agent/ws`;
   return {url,connections,async close(){for(const client of sockets.clients)client.terminate();sockets.close();await new Promise(resolve=>server.close(resolve))}};
 }
-// Today's relay: initialize answered as src/agent-relay.mjs answers it, every other method unknown (-32601).
-const todaysRelay=message=>message.method==="initialize"
+// A relay older than the hello (before S1-6): initialize answered as src/agent-relay.mjs answers it, every other method unknown
+// (-32601), the hello among them.
+const relayBeforeHello=message=>message.method==="initialize"
   ?{result:{userAgent:"trebell-agent-relay",capabilities:{experimentalApi:true}}}
   :{error:{code:-32601,message:`Unsupported external-agent RPC method: ${message.method}`}};
 
@@ -92,7 +93,7 @@ function client(url,extra={}){
 }
 
 test("a fresh connection sends initialize, trebell/hello and initialized, each after the answer before it, and a server without the hello leaves it ready",async t=>{
-  const server=await standIn({answer:todaysRelay,answerDelayMs:80});t.after(()=>server.close());
+  const server=await standIn({answer:relayBeforeHello,answerDelayMs:80});t.after(()=>server.close());
   const {socket,changes,state}=client(server.url);t.after(()=>socket.stop());
   socket.start();
   await until(()=>state.status==="ready",10_000,"ready");
@@ -112,7 +113,7 @@ test("a fresh connection sends initialize, trebell/hello and initialized, each a
 });
 
 test("initialize carries the classic client's params under the new UI's own client name",async t=>{
-  const server=await standIn({answer:todaysRelay});t.after(()=>server.close());
+  const server=await standIn({answer:relayBeforeHello});t.after(()=>server.close());
   const {socket,state}=client(server.url);t.after(()=>socket.stop());socket.start();
   await until(()=>state.status==="ready");
   const nextInit=server.connections[0].messages.find(message=>message.method==="initialize").params;
@@ -169,12 +170,12 @@ test("Trebell's own relay answers the window's handshake, and the window is read
 
 test("a dropped socket connects again 500 ms after the drop and says hello again, starting classic: the dropped socket's hello answer is gone until the new one's comes",async t=>{
   // The first socket's hello is answered with version 1's timeline, the second's by a server that speaks only versions 2 and 3, and
-  // the third's as today's relay answers it.
+  // the third's as a relay older than the hello answers it.
   const hellos=[
     {result:{protocol:1,features:["timeline"],server:{version:"2.1.6"},serverNowMs:Date.now()}},
     {error:{code:-32602,message:"This server speaks versions 2 and 3 of the new UI's protocol.",data:{protocols:[2,3]}}},
   ];
-  const server=await standIn({answer:(message,connection)=>{const hello=hellos[server.connections.indexOf(connection)];return message.method==="trebell/hello"&&hello?hello:todaysRelay(message)},answerDelayMs:30});
+  const server=await standIn({answer:(message,connection)=>{const hello=hellos[server.connections.indexOf(connection)];return message.method==="trebell/hello"&&hello?hello:relayBeforeHello(message)},answerDelayMs:30});
   t.after(()=>server.close());
   const {socket,changes,state}=client(server.url);t.after(()=>socket.stop());socket.start();
   await until(()=>state.status==="ready");
@@ -256,7 +257,7 @@ test("a request waits 60 s for its answer, or 10 minutes for a method that may s
 // closes (src/agent-relay.mjs, serverRequest and the socket's close): a request a window keeps unanswered waits there, so the window
 // refuses at once every request it does not take.
 test("a request of the server's that the app does not take is refused at once with -32601 on the socket it came on, and notifications go to the app",async t=>{
-  const server=await standIn({answer:todaysRelay});t.after(()=>server.close());
+  const server=await standIn({answer:relayBeforeHello});t.after(()=>server.close());
   const notifications=[],offered=[];
   // As the app starts its socket (ui-next/src/socket/connection.ts), with no handler for requests, and with one that takes none.
   const plain=client(server.url,{onNotification:message=>notifications.push(message)});t.after(()=>plain.socket.stop());
@@ -279,7 +280,7 @@ test("a request of the server's that the app does not take is refused at once wi
 });
 
 test("a request the app takes waits for the app's answer, which goes once, on the socket the request came on and never on a later one",async t=>{
-  const server=await standIn({answer:todaysRelay});t.after(()=>server.close());
+  const server=await standIn({answer:relayBeforeHello});t.after(()=>server.close());
   const requests=[];
   const {socket,state}=client(server.url,{onServerRequest:request=>{requests.push(request);return true}});t.after(()=>socket.stop());
   socket.start();await until(()=>state.status==="ready");
@@ -378,8 +379,8 @@ test("on Trebell's own relay, a classic window's approval asked again of a new U
 // methods, an error answer as it came. Answers to the app's own requests are the timeline adapter's to check, not the socket's.
 test("the socket hands its own answers, initialize's and the hello's (a result or an error), to the contract check with their methods, and no other",async t=>{
   const helloAnswer={protocol:1,features:["timeline"],server:{version:"2.1.6"},serverNowMs:Date.now()};
-  const older=await standIn({answer:todaysRelay});t.after(()=>older.close());
-  const newer=await standIn({answer:message=>message.method==="trebell/hello"?{result:helloAnswer}:todaysRelay(message)});t.after(()=>newer.close());
+  const older=await standIn({answer:relayBeforeHello});t.after(()=>older.close());
+  const newer=await standIn({answer:message=>message.method==="trebell/hello"?{result:helloAnswer}:relayBeforeHello(message)});t.after(()=>newer.close());
   const seen=[];
   for(const server of [older,newer]){
     const checked=[];

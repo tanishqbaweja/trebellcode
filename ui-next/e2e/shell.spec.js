@@ -134,7 +134,7 @@ test("WIRE-SOCKET-01 b: the page opens the agent socket on its own origin, sends
   const connections=[];
   await page.routeWebSocket(/\/api\/agent\/ws$/,ws=>{
     const connection={ws,url:ws.url(),messages:[]};connections.push(connection);
-    // Today's relay (src/agent-relay.mjs): initialize answered, trebell/hello unknown.
+    // A relay older than the hello (src/agent-relay.mjs before S1-6): initialize answered, trebell/hello unknown.
     ws.onMessage(raw=>{
       const message=JSON.parse(String(raw));connection.messages.push(message);
       if(message.method==="initialize")ws.send(JSON.stringify({id:message.id,result:{userAgent:"trebell-agent-relay",capabilities:{experimentalApi:true}}}));
