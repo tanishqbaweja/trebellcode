@@ -6,7 +6,12 @@ The new UI speaks JSON-RPC in the shapes the classic UI already uses on the agen
 
 In the examples, `→` marks a message from the window to the server and `←` one from the server to the window; what follows the arrow is one JSON message. Times are milliseconds since 1970 (`...Ms`) or, where today's shapes have them, seconds (`startedAt`, `createdAt`).
 
-**Changelog.** None yet: version 1, first written for `spec-M1-1`.
+**Changelog.**
+
+- 2026-12-13 (R1-3): WIRE-SUBMIT-01's data and sources lines cite the code where S1-4a and S1-4b moved it: `presetFor` is now `permissionPreset` and a new thread's parameters `threadStartParams` (`src/thread-start-params.mjs`), a turn's parameters `turnStartParams` with `harnessTurnOptions`, `turnSandboxPolicy`, `turnToolNamespaces` and `turnInput` (`src/turn-start-params.mjs`), with the recorded rows in `tests/goldens/thread-start/` and `tests/goldens/turn-start/`; the window's `createThreadFor`, `startTurn` and Native follow-up lines are given as of `land-218` at `5262daff`. The behaviour is unchanged. Reason: S1-4a, S1-4b.
+- 2026-12-13 (R1-3): WIRE-SOCKET-01: the new UI's development page joins the request guard's opt-in list of development origins through S1-1b, not U1-1. Reason: DECISIONS, S1-1b and U1-1.
+- 2026-12-13 (R1-3): WIRE-PHASE-02: its Stop and Force stop hooks are CONV-STOP-01's, as 03-conversation now holds Stop and Force stop. Reason: R1-3.
+- Version 1, first written for `spec-M1-1`.
 
 ## Sockets and the hello
 
@@ -21,7 +26,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Rules:**
   - A request is answered within 60 s, or within 10 minutes for a method that may have to start the harness first (`turn/start`, `thread/start`, `thread/resume` and the others the classic lists, `ui/src/rpc.js:1-6`); after that the window treats it as failed and says so.
   - A connection that does not open within 12 s is given up and tried again, 500 ms after a failure and backing off to 5 s (WW-TIME-23, WW-TIME-50).
-  - The new UI's development server must be one of the origins the request guard takes as Trebell's own (`UI_DEV_ORIGINS`, `src/local-request-guard.mjs:15`), which U1-1 adds.
+  - The new UI's development server (`127.0.0.1:5174` and `localhost:5174`) is one of the origins the request guard takes as Trebell's own only while the development workflow opts in with `TREBELL_UI_DEV_SERVER=1`, which `npm run gui:server:dev` sets (`UI_NEXT_DEV_ORIGINS` and `UI_DEV_ORIGINS`, `src/local-request-guard.mjs:18-25`). S1-1b adds it to that opt-in list; UI items never change the guard.
 - **Example:**
 
   ```
@@ -505,7 +510,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - a. Given a scripted Native turn that ends 1 s after a Stop, then the window gets `stopping` and then `turn/completed` with `cancelled`, and no `stop-unanswered`.
   - b. Given a harness stand-in that ignores the Stop, then `stop-unanswered` comes 15 s after `stopping`, and `turn/forceStop` ends the turn.
   - c. Given a double press on Stop, then one `turn/interrupt` is sent.
-- **Test hooks:** schema `turnPhase`; `data-tb="turn.stop"`, `data-tb="turn.forceStop"` (05-requests).
+- **Test hooks:** schema `turnPhase`; `data-tb="turn.stop"`, `data-tb="turn.forceStop"` (CONV-STOP-01).
 - **Sources:** `src/agent-relay.mjs:877-881`, `:2798-2829`; LEDGER-CONV-32, LEDGER-CONV-35.
 
 ### WIRE-USAGE-01 Usage after each model call
@@ -542,7 +547,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `desktopTools`: `{browser, computer}`, whether this window can answer the browser and computer tools.
   - `followUp`: what to do when the thread's turn is running: `queue` (the follow-up waits in the thread's queue, to start as a turn of its own by the rules below), `steer` (it goes into the running turn), or null. The composer picks it, by the `followUpMode` setting or the person's choice (04-composer).
 - **States:** accepted (answered with its id) / under way (WIRE-SUBMIT-02) / started (its turn exists), queued or steered / failed or cancelled (WIRE-SUBMIT-04).
-- **Data:** today the window builds the thread and the turn and runs the send (`createThreadFor`, `ui/src/App.jsx:4264-4288`; `startTurn`, `:4399-4496`; window-work.md sections 5 and 6); the parameter modules (S1-4a, S1-4b); the submit itself (S1-10a) and its other steps (S1-10b); the message's `clientId`, null today (`src/agent-thread-store.mjs:302`); the access levels (`presetFor`, `ui/src/App.jsx:499-505`); the tool groups a new thread is given by whether the window can answer them (WW-NEW-2); Native's own queue, whose follow-up holds its input and starts with the thread's settings (`thread/queue/add` and `thread/queue/start`, `src/agent-relay.mjs:2596-2602`, `:2625-2634`), and Native's steering (`turn/steer`, `:2853-2863`); the follow-up setting (`followUpMode`, `src/trebell-state.mjs:23`).
+- **Data:** today the window builds the thread and the turn and runs the send (`createThreadFor`, `ui/src/App.jsx:4255-4262`, whose `thread/start` parameters `threadStartParams` builds, `src/thread-start-params.mjs:39`; `startTurn`, `ui/src/App.jsx:4374-4468`, whose `turn/start` parameters `turnStartParams` builds, `src/turn-start-params.mjs:120`, with `harnessTurnOptions` (`:22`), `turnSandboxPolicy` (`:34`), `turnToolNamespaces` (`:41`) and `turnInput` (`:94`); window-work.md sections 5 and 6); the parameter modules (S1-4a, S1-4b), with what the classic window sends recorded in `tests/goldens/thread-start/` and `tests/goldens/turn-start/`; the submit itself (S1-10a) and its other steps (S1-10b); the message's `clientId`, null today (`src/agent-thread-store.mjs:302`); the access levels (`permissionPreset`, `src/thread-start-params.mjs:24`); the tool groups a new thread is given by whether the window can answer them (WW-NEW-2); Native's own queue, whose follow-up holds its input and starts with the thread's settings (`thread/queue/add` and `thread/queue/start`, `src/agent-relay.mjs:2596-2602`, `:2625-2634`), and Native's steering (`turn/steer`, `:2853-2863`); the follow-up setting (`followUpMode`, `src/trebell-state.mjs:23`).
 - **Rules:**
   - The server builds `thread/start` and `turn/start` from these fields with the shared modules, so a submit and the classic window's send give the same parameters for the same input.
   - Every refusal comes as `trebell/submission/failed`, never as the request's error; only params that cannot be read are refused at once, with the error -32602, and then nothing starts.
@@ -577,7 +582,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - g. Given a follow-up queued behind a turn that the person then stops (and, in a second case, behind a turn scripted to fail), then the turn ends, the follow-up stays in the queue and no turn starts; when the window sends it with `thread/queue/start`, then it starts once.
   - h. Given a queued follow-up in a project thread that starts once the turn before it completes, then its turn has no `checkpoint` or `context` step: the server makes no checkpoint, asks for no context packet and sends no `trebell/submission/phase` for it, as for a follow-up queued in the classic.
 - **Test hooks:** schemas `submitParams`, `submitResult`.
-- **Sources:** `ui/src/App.jsx:499-505`, `:4264-4288`, `:4399-4496`, `:4306-4327` (the classic's Native follow-ups, queued without a checkpoint or a context packet); `src/agent-relay.mjs:1938`, `:2041-2044`, `:2596-2634`, `:2853-2863`; WW-NEW-1 to WW-NEW-9, WW-SEND-1 to WW-SEND-26, WW-QUEUE-19, WW-QUEUE-23; LEDGER-CONV-5, LEDGER-COMP-35, LEDGER-COMP-49.
+- **Sources:** `ui/src/App.jsx:4255-4262`, `:4374-4468`, `:4281-4302` (the classic's Native follow-ups, queued without a checkpoint or a context packet); `src/thread-start-params.mjs:24`, `:39`; `src/turn-start-params.mjs:22-120`; `src/agent-relay.mjs:1938`, `:2041-2044`, `:2596-2634`, `:2853-2863`; WW-NEW-1 to WW-NEW-9, WW-SEND-1 to WW-SEND-26, WW-QUEUE-19, WW-QUEUE-23; LEDGER-CONV-5, LEDGER-COMP-35, LEDGER-COMP-49.
 
 ### WIRE-SUBMIT-02 `trebell/submission/phase`
 

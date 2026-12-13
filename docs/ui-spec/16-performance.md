@@ -2,7 +2,11 @@
 
 How big the new UI may be, and how fast it must stay while a thread streams, opens, scrolls and sits idle, each with how it is measured. The classic UI's budgets (B11 to B24, `tests/bundle-budgets.test.mjs` and `ui/e2e/perf-budgets.spec.js`) are the lines these start from: the new UI holds the classic's line or a better one.
 
-**Changelog.** None yet: first written for `spec-M1-1`.
+**Changelog.**
+
+- 2026-12-13 (R1-3): PERF-BUDGET-02: code colouring is measured, with its own limit in B11-next, in the item that adds the library, not in U1-3 (none is installed for the new UI yet). Reason: U1-3 (DECISIONS, U1-3 questions).
+- 2026-12-13 (R1-3): PERF-P8: a row's height is estimated from its kind and its length (lines of text at the lane's width, lines of code), not from its kind alone: U1-4's census measured replies of 40 to 520 px and code blocks of 84 to 797 px within one kind. Reason: U1-4.
+- First written for `spec-M1-1`.
 
 ## How the checks run
 
@@ -48,11 +52,11 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
   |---|---|---|
   | Lazy app JS | 750 KB raw, 240 KB gzip | 820.8 KB raw, 274.4 KB gzip |
   | The terminal's emulator | about 110 KB gzip | none |
-  | Code colouring: its core, its JavaScript regex engine and one grammar | measured in U1-3 | none |
+  | Code colouring: its core, its JavaScript regex engine and one grammar | measured, with its own limit in B11-next, in the item that adds the library | none |
   | Math, only if it is added | about 80 KB gzip | none |
 
 - **States:** target / limit (PERF-BUDGET-03).
-- **Data:** `bundleReport`'s lazy chunks (`scripts/perf/lib/bundle.mjs:43-46`); U1-3.
+- **Data:** `bundleReport`'s lazy chunks (`scripts/perf/lib/bundle.mjs:43-46`); U1-3; the code-colouring part from the item that adds the library.
 - **Rules:**
   - A heavy part loads only with the feature that needs it, never as the app boots.
   - Code colouring needs no WebAssembly file: it uses its JavaScript engine, and shows plain text until a grammar has loaded.
@@ -208,7 +212,7 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 - **States:** opening / opening from the cache / scrolling.
 - **Data:** today the store reads and parses a whole thread before it pages it (`src/agent-thread-store.mjs:145-156`), which S4-4 changes; the classic keeps only nearby rows drawn (LEDGER-PERF-13) and a bounded sidebar (LEDGER-PERF-24).
 - **Rules:**
-  - Only the rows near the view are drawn; a row's height is estimated by its kind until it is measured, once.
+  - Only the rows near the view are drawn; a row's height is estimated from its kind and its length (lines of text at the lane's width, lines of code) until it is measured, once (`docs/ui-spec/notes/virtual-list.md`).
 - **Checks:**
   - a. Given the thread, when the person clicks it, then its newest turn shows within 300 ms (middle of three runs); opened again from the cache, within 100 ms.
   - b. Given the sweep, then the long tasks the page records during it are none over 50 ms.

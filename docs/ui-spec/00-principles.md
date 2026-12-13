@@ -2,7 +2,10 @@
 
 The rules every screen of the new UI follows: what the product puts first, how it shows the model at work, how it speaks, how it looks by role, how dense it is, how it moves and how it asks for the person's attention. Later chapters apply these rules to their own surfaces; where a later item and a principle disagree, the principle wins until the item's chapter changes it through its changelog.
 
-**Changelog.** None yet: first written for `spec-M1-1`.
+**Changelog.**
+
+- 2026-12-13 (R1-3): PRIN-LOOK-01 and PRIN-DENSITY-01: the interface text size is the look's token, `--fs-ui` (13.5 px in direction A), not a fixed 14 px; PRIN-LOOK-01: the focus ring is no longer one of the accent's roles, as it uses the secondary text colour, and the green accent marks live work only. Reason: U1-1 (DECISIONS, U1-1 questions).
+- First written for `spec-M1-1`.
 
 ## Product
 
@@ -165,8 +168,8 @@ The rules every screen of the new UI follows: what the product puts first, how i
 - **States:** dark / light (and later the person's themes, M3).
 - **Data:** the tokens file (`ui-next/src/theme/tokens.css`, U1-1); the appearance settings `appearance` and `appearanceMode` (`src/trebell-state.mjs:38-39`); the classic writes its first-frame key whenever it applies them (`ui/src/App.jsx:2037`), the new UI only its own (WIRE-COEXIST-01); Inter and JetBrains Mono are already Trebell's packages (`package.json:70-71`), Gabarito comes with U1-1.
 - **Rules:**
-  - Colours by role, each with a dark and a light value in the tokens file: canvas; sidebar; card (cards and the composer); raised (hover); border; strong border; text; secondary text; muted text; primary button and its text; accent (links, the focus ring, the working mark, the running rail); needs you (approval, question); failed; finished and not yet seen (an ink check, no colour of its own).
-  - Type by role: title (Gabarito), interface (Inter, 14 px), conversation text (Inter, 15 px), code (JetBrains Mono); numbers in tabular figures.
+  - Colours by role, each with a dark and a light value in the tokens file: canvas; sidebar; card (cards and the composer); raised (hover); border; strong border; text; secondary text; muted text; primary button and its text; accent (links, the working mark, the running rail); the focus ring (the secondary text colour); needs you (approval, question); failed; finished and not yet seen (an ink check, no colour of its own).
+  - Type by role: title (Gabarito), interface (Inter, at the look's interface size, the token `--fs-ui`: 13.5 px in direction A), conversation text (Inter, 15 px), code (JetBrains Mono); numbers in tabular figures.
   - Shape by role: the card and composer radius, and the control radius.
   - No colour, face, size or radius is written anywhere but the tokens file.
   - Every text role meets 4.5:1 contrast on each surface it sits on, in dark and light.
@@ -183,7 +186,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 ### PRIN-DENSITY-01 Density
 
 - **Milestone:** M1 (comfortable), M3 (the compact setting).
-- **What the person sees:** a comfortable layout by default: sidebar rows 32 px tall on an 8 px spacing grid, interface text at 14 px, conversation text at 15 px, the conversation in a reading width of about 44 rem. A compact setting (M3) tightens rows and text through the tokens. One line per tool step, and one line for a finished turn's folded work.
+- **What the person sees:** a comfortable layout by default: sidebar rows 32 px tall on an 8 px spacing grid, interface text at the look's interface size (`--fs-ui`, 13.5 px in direction A), conversation text at 15 px, the conversation in a reading width of about 44 rem. A compact setting (M3) tightens rows and text through the tokens. One line per tool step, and one line for a finished turn's folded work.
 - **States:** comfortable / compact.
 - **Data:** the tokens file (U1-1); the conversation width setting (M3, LAYOUT-LANE-01).
 - **Rules:**

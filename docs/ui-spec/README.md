@@ -2,6 +2,11 @@
 
 This folder describes Trebell Code's new UI (`ui-next/`): what a person sees and does, what the UI and the server send each other, and how each behaviour is checked. It is written in Trebell's own words, from Trebell's own code and plans. The new UI is built from it, beside the classic UI in `ui/`, and talks to the same server.
 
+**Changelog.**
+
+- 2026-12-13 (R1-3): `03-conversation.md` and `strings.md` written (their M1 parts); Stop and Force stop move from `05-requests.md` to `03-conversation.md` (CONV-STOP-01), with the rest of a turn's end; a chapter or a changelog entry may give its lines as of a later commit than the first set's. Reason: spec part 2.
+- First written for `spec-M1-1`.
+
 ## How builders use it
 
 A builder works from three things only: the spec, the brief of its work item, and Trebell's own code and tests (with the documentation of the libraries it uses). Everything a builder needs to know about a behaviour is in its item here. When an item is unclear or wrong, the builder asks, and the answer comes as a change to the spec, never as a note on the side.
@@ -27,7 +32,7 @@ Every behaviour is an item with an id, so code, tests and reviews can point at i
 
 Item ids are `<CHAPTER>-<AREA>-<nn>`, for example `WIRE-HELLO-01`, or `PERF-P1` for the numbered performance checks. An id never changes and is never given to another item. An item that is dropped keeps its heading, marked Removed, with the reason.
 
-Lines in data and sources lines are as of `land-218` at `607cf1c5`. Code moves: read it there before relying on a line number.
+Lines in data and sources lines are as of `land-218` at `607cf1c5`, unless the chapter or a changelog entry names a later commit for them (`03-conversation.md` and `strings.md` are as of `5262daff`). Code moves: read it there before relying on a line number.
 
 ### Milestones
 
@@ -45,9 +50,9 @@ Lines in data and sources lines are as of `land-218` at `607cf1c5`. Code moves: 
 | `00-principles.md` | Product principles (Native first, the model's work visible, calm streaming, keyboard first, the thin client), voice and strings rules, the look by role, density, motion and attention | Written (spec-M1-1) |
 | `01-layout.md` | Regions, Trebell's sizes and limits, resizing, narrow windows, focus areas, empty and loading states, Home and the start screen, Settings and Usage as large modals, the error screen | Written (spec-M1-1) |
 | `02-sidebar.md` | Sections, rows, statuses, actions, drag rules, search | To write (M1 parts with R1-4) |
-| `03-conversation.md` | Row kinds, the live turn, folds, streaming and resync, the visibility setting, scrolling, history, errors | To write (M1 parts with R1-3) |
+| `03-conversation.md` | Row kinds, the live turn, folds, streaming and resync, the visibility setting, scrolling, history, errors, waits and limits, Stop and Force stop | Written (M1 parts, R1-3) |
 | `04-composer.md` | Text entry, triggers, keys, input methods, paste, attachments, pickers, modes, send, steer, queue, stash | To write (M1 parts with R1-4) |
-| `05-requests.md` | Approvals, questions, MCP forms, auto review denials, Stop and Force stop | To write (M1 parts with R1-4) |
+| `05-requests.md` | Approvals, questions, MCP forms, auto review denials | To write (M1 parts with R1-4) |
 | `06-right-panel.md` | Tabs: Overview, Files, Diff, Git, Browser, Context, Goal, Agents, Runtime | To write (for M4) |
 | `07-terminal.md` | Drawer, tabs, splits, links, keys | To write (for M4) |
 | `08-palette-and-find.md` | Command palette, find in thread, all threads | To write (M1 parts with R1-4) |
@@ -58,7 +63,7 @@ Lines in data and sources lines are as of `land-218` at `607cf1c5`. Code moves: 
 | `15-wire.md` | What the UI receives and sends, in Trebell's names, and the coexistence contract with the classic UI | Written (version 1, spec-M1-1) |
 | `16-performance.md` | Bundle budgets and the performance checks, with how each is measured | Written (spec-M1-1) |
 | `components.md` | The component catalogue and its `data-tb` hooks | To write (M1 parts with R1-4) |
-| `strings.md` | Every visible string with its id | To write (M1 parts with R1-3) |
+| `strings.md` | Every visible string with its id | Written for 01-layout, 03-conversation and the error screen (R1-3); later chapters add theirs |
 | `ledger.md` | The carry-over ledger: every behaviour of the classic UI, its tests and the milestone the new UI carries it by | Written |
 | `window-work.md` | Everything the classic window does besides drawing, and where each piece goes | Written |
 
