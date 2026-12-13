@@ -1,7 +1,7 @@
 import { TimelineAdapter } from "../adapter/timeline-adapter";
 import { VERSION } from "../build-info";
 import { trebellStore } from "../store/store";
-import { AgentSocket, HELLO_FEATURES, RpcUnansweredError } from "./agent-socket";
+import { AgentSocket, ANSWERED_REQUESTS, HELLO_FEATURES, RpcUnansweredError } from "./agent-socket";
 
 // The app's connection to Trebell's server: the agent socket, opened on the page's own origin whatever the active harness is (M1,
 // WIRE-SOCKET-01), and the server's version from /api/bootstrap, read once as the app starts and kept so the error screen asks for
@@ -41,9 +41,11 @@ export function startConnection(): () => void {
     url: agentSocketUrl(window.location),
     clientVersion: VERSION,
     accepts: HELLO_FEATURES,
-    // The window takes none of the server's requests yet (the approval, question and form cards and the app's tools come with the
-    // requests chapter, R1-4): the socket refuses each at once with -32601 (WW-REQ-10), so none waits on this window, where nobody could
-    // answer it. The development build checks each first, as it checks every frame.
+    // The window answers none of the server's requests yet (the approval, question and form cards and the app's tools come with the
+    // requests chapter, R1-4), so its hello names none and the server gives it none: each goes to a window that answers it, or waits
+    // for one. Should one come all the same, the socket refuses it at once with -32601 (WW-REQ-10), so none waits on this window, where
+    // nobody could answer it. The development build checks each first, as it checks every frame.
+    answers: ANSWERED_REQUESTS,
     onServerRequest: check ? request => (check(request, null), false) : undefined,
     // The answers to the socket's own initialize and hello, which decide the features, are checked as they come too.
     check,

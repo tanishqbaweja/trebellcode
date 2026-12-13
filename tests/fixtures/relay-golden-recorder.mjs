@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { WebSocket } from "ws";
 import { attachAgentRelay } from "../../src/agent-relay.mjs";
+import { HELLO_FEATURES, PROTOCOL_VERSION } from "../../src/ui-protocol/hello.mjs";
 
 // A recording's clock is reckoned from 2030-01-01, so no run reads the real time and a stamp in a golden reads as the recording's own.
 // It starts 10 ms before a whole second, so each turn starts in one second and ends in the next: the stamps in whole seconds (a turn's
@@ -39,6 +40,10 @@ export const CLASSIC_INITIALIZE={
   clientInfo:{name:"trebell-code",title:"Trebell Code",version:GOLDEN_VERSION},
   capabilities:{experimentalApi:true,mcpServerOpenaiFormElicitation:true,extensions:{"openai/form":{},"openai/elicitation":{form:{}}}},
 };
+// A window of the new UI opens with the classic's initialize under its own client name, then its hello (WIRE-HELLO-01), which accepts
+// every feature of version 1 and names no request it answers, as ui-next/src/socket/connection.ts opens it.
+const NEXT_INITIALIZE={...CLASSIC_INITIALIZE,clientInfo:{...CLASSIC_INITIALIZE.clientInfo,name:"trebell-code-next"}};
+export const NEXT_HELLO={protocol:PROTOCOL_VERSION,accepts:[...HELLO_FEATURES],answers:[]};
 
 // The reads a classic window makes of a thread, with the parameters it sends them with (ui/src/App.jsx, thread-history-paging.js,
 // thread-actions.js), and the full read a window without paging makes.
@@ -93,28 +98,41 @@ async function openWindow(url){
 // the window, waits for the frames that end it and gives the thread's id. tick(ms) moves the mock timers and the clock on; a script
 // ticks only where what the relay does next waits on it (a frame it waited for, a call of its fake), so each tick falls between the
 // same two events in every run. searchTerm is a word the turn wrote, for thread/searchOccurrences.
-export async function recordRelayTurn(t,{open,play,searchTerm}){
+// nextWindow: a window of the new UI opens too, after the classic window and before the turn, and says hello (NEXT_HELLO). The recording
+// then holds what it got, apart (next): its hello's answer, the frames the relay sent it, and its own answers to the classic window's
+// reads, made once the classic window's recording is done, so the classic window's recording is the same with it as without it.
+export async function recordRelayTurn(t,{open,play,searchTerm},{nextWindow=false}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-relay-golden-"));
   t.mock.timers.enable({apis:["setTimeout","setInterval","Date"],now:GOLDEN_START_MS});
   const tick=ms=>t.mock.timers.tick(ms);
-  let scenario=null,server=null,relay=null,window=null;
+  let scenario=null,server=null,relay=null,window=null,next=null;
   try{
     scenario=await open({root});
     // The relay's clock is the mock's, so its stamps and the thread store's read one time.
     server=createServer((_request,response)=>{response.writeHead(404);response.end()});
     relay=attachAgentRelay(server,{terminals:{},version:GOLDEN_VERSION,...scenario.relayOptions,now:()=>Date.now(),newId:countingIds()});
     await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
-    window=await openWindow(`ws://127.0.0.1:${server.address().port}/api/agent/ws`);
+    const url=`ws://127.0.0.1:${server.address().port}/api/agent/ws`;
+    window=await openWindow(url);
     await window.request("initialize",CLASSIC_INITIALIZE);window.notify("initialized",{});
+    let hello=null;
+    if(nextWindow){next=await openWindow(url);await next.read("initialize",NEXT_INITIALIZE);hello=await next.read("trebell/hello",NEXT_HELLO);next.notify("initialized",{})}
     const threadId=await play({...scenario,window,tick});
     await window.quiet();
     const frames=window.frames.splice(0),reads=[];
     for(const [method,params] of classicReads(threadId,searchTerm)){const {id:_id,...answer}=await window.read(method,params);reads.push({method,params,...answer})}
     await window.quiet();
-    return {root,sent:window.sent.slice(),frames,reads,framesWhileReading:window.frames.splice(0)};
+    const record={root,sent:window.sent.slice(),frames,reads,framesWhileReading:window.frames.splice(0)};
+    if(next){
+      const nextFrames=next.frames.splice(0),nextReads=[];
+      for(const [method,params] of classicReads(threadId,searchTerm)){const {id:_id,...answer}=await next.read(method,params);nextReads.push({method,params,...answer})}
+      record.next={hello,frames:nextFrames,reads:nextReads};
+    }
+    return record;
   }finally{
     // The relay and the harness close on real timers: their waits for a session's end would never fire on mocked ones.
     t.mock.timers.reset();
+    next?.close();
     window?.close();
     await relay?.close().catch(()=>{});
     if(server)await new Promise(resolve=>server.close(()=>resolve()));

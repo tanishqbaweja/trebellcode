@@ -4,8 +4,9 @@
 // and one that speaks none of the window's versions -32602: either is an answer the window takes (the version notice says so), not
 // a failed connection. A socket that does not open within 12 s is given up; a dropped one connects again, 500 ms after the first
 // failure and backing off to 5 s (WW-TIME-23, WW-TIME-50), and starts classic: it holds no hello answer of the socket before it. The
-// server's own requests are answered on the socket they came on, and one the app does not take is refused at once (WIRE-REQUEST-01).
-// The client reports its state through onChange, which the app keeps in its store.
+// hello names the server's requests the window answers, so the server gives it no other; each is answered on the socket it came on, and
+// one the app does not take is refused at once (WIRE-REQUEST-01). The client reports its state through onChange, which the app keeps in
+// its store.
 
 import type { ConnectionState } from "../store/store";
 
@@ -14,6 +15,12 @@ export const CLIENT_TITLE = "Trebell Code";
 export const PROTOCOL_VERSION = 1;
 /** The features of the protocol's version 1 the window accepts (WIRE-HELLO-01); a frame of one it does not use yet is ignored. */
 export const HELLO_FEATURES: readonly string[] = Object.freeze(["timeline", "streamIdentity", "segments", "phases", "submit", "threadFeed", "itemRead", "toolAccess"]);
+/**
+ * The server's requests the window answers, by method, which its hello names: the server gives the window only requests of these
+ * methods, and asks every other of a window that answers it, or keeps it waiting for one. None yet: the approval, question and form
+ * cards and the app's tools add theirs as they come (the requests chapter, R1-4).
+ */
+export const ANSWERED_REQUESTS: readonly string[] = Object.freeze([]);
 
 export const OPEN_TIMEOUT_MS = 12_000;
 export const METHOD_NOT_FOUND = -32601;
@@ -105,14 +112,16 @@ export interface AgentSocketOptions {
   readonly url: string;
   readonly clientVersion: string;
   readonly accepts?: readonly string[];
+  /** The server's request methods the window answers, which the hello names; ANSWERED_REQUESTS when left out. */
+  readonly answers?: readonly string[];
   readonly onChange: (patch: Partial<ConnectionState>) => void;
   readonly onNotification?: (message: RpcNotification) => void;
   /**
-   * The server's own requests (approvals, questions, forms, the agent's calls of Trebell's app tools). The relay gives each to one
-   * window, takes an answer only from it, and asks another window only once that one closes, so a request a window keeps unanswered
-   * waits there: an approval until the page closes, a tool call for 5 minutes. The app returns true for a request it takes, which it
-   * then answers with answer() or refuses with refuse(); every other is refused at once with -32601 (WW-REQ-10), and so is every
-   * request while the app gives no handler.
+   * The server's own requests (approvals, questions, forms, the agent's calls of Trebell's app tools). The relay gives each only to a
+   * window whose hello names its method, to one window at a time, takes an answer only from it, and asks another window only once that
+   * one closes, so a request a window keeps unanswered waits there: an approval until the page closes, a tool call for 5 minutes. The
+   * app returns true for a request it takes, which it then answers with answer() or refuses with refuse(); every other is refused at
+   * once with -32601 (WW-REQ-10), and so is every request while the app gives no handler.
    */
   readonly onServerRequest?: (request: RpcServerRequest) => boolean;
   /**
@@ -149,6 +158,7 @@ const NOT_SAID_HELLO: Pick<ConnectionState, "hello" | "protocol" | "features" | 
 export class AgentSocket {
   readonly #options: AgentSocketOptions;
   readonly #accepts: readonly string[];
+  readonly #answers: readonly string[];
   readonly #setTimer: (run: () => void, ms: number) => unknown;
   readonly #clearTimer: (timer: unknown) => void;
   readonly #now: () => number;
@@ -166,6 +176,7 @@ export class AgentSocket {
   constructor(options: AgentSocketOptions) {
     this.#options = options;
     this.#accepts = [...(options.accepts ?? HELLO_FEATURES)];
+    this.#answers = [...(options.answers ?? ANSWERED_REQUESTS)];
     this.#setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms));
     this.#clearTimer = options.clearTimer ?? (timer => clearTimeout(timer as ReturnType<typeof setTimeout>));
     this.#now = options.now ?? (() => Date.now());
@@ -280,7 +291,7 @@ export class AgentSocket {
 
   async #hello(socket: SocketLike): Promise<HelloPatch> {
     try {
-      const result = await this.#send(socket, "trebell/hello", { protocol: PROTOCOL_VERSION, accepts: [...this.#accepts] });
+      const result = await this.#send(socket, "trebell/hello", { protocol: PROTOCOL_VERSION, accepts: [...this.#accepts], answers: [...this.#answers] });
       const answeredAt = this.#now();
       const answer = (result ?? {}) as { protocol?: unknown; features?: unknown; server?: { version?: unknown } | null; serverNowMs?: unknown };
       const features = Array.isArray(answer.features) ? answer.features.filter((feature): feature is string => typeof feature === "string" && this.#accepts.includes(feature)) : [];

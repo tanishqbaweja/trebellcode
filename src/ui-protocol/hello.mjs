@@ -10,8 +10,10 @@ export const helloFeature=z.enum(["timeline","streamIdentity","segments","phases
 export const HELLO_FEATURES=Object.freeze(helloFeature.options);
 
 // A window of a later version may name features this version does not know; the server switches on only those it has, so accepts takes
-// any name.
-export const helloParams=z.object({protocol:z.int().positive(),accepts:z.array(z.string().min(1))});
+// any name. answers names the server's requests the window answers, by method (approvals, questions, forms, the agent's calls of the
+// app's tools): the server gives the window only requests of those methods, so a hello that names none, or leaves answers out, gets
+// none. A window that never says hello (a classic window) is given every request, as before the hello.
+export const helloParams=z.object({protocol:z.int().positive(),accepts:z.array(z.string().min(1)),answers:z.array(z.string().min(1)).optional()});
 export const helloResult=z.object({
   protocol:z.int().positive(),
   features:z.array(helloFeature),

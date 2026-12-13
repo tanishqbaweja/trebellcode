@@ -113,6 +113,7 @@ import { prViewedKey, updateViewedRecord, viewedStates } from "./pr-viewed-state
 import { buildPullRequestLink, linkedPullRequestTerminalStatus, normalizePullRequestIdentity, parsePullRequestUrl, pullRequestForBranch, pullRequestIdentityKey } from "./pr-link-utils.mjs";
 import { createBranchPullRequestSweep } from "./branch-pull-request-sweep.mjs";
 import { commitSubjectIn } from "./commit-subject.mjs";
+import { CODEX_SOCKET_FEATURES, answerHello } from "./window-hello.mjs";
 
 const MIME = {
   ".html":"text/html; charset=utf-8",
@@ -3918,7 +3919,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       codexApprovalAllowances.delete(params);
       if(!message?.error&&allowsSession(method,message?.result))pending.allowance.add(pending.kind);
     },
-    handleRequest:async (message,{requestUpstream,sendUpstream,connected})=>{
+    handleRequest:async (message,{requestUpstream,sendUpstream,connected,window})=>{
+      // The window's hello is answered here, by the server, so Codex gets the window's initialize as it was sent and never a method of
+      // the new UI's protocol (WIRE-HELLO-02). The Codex socket has none of that protocol's features yet, and keeps its own hello.
+      if(message.method==="trebell/hello")return {handled:true,...answerHello(window,message.params,{features:CODEX_SOCKET_FEATURES,version:TREBELL_VERSION})};
       const params=message.params||{},threadId=params.threadId?String(params.threadId):"";
       // Codex answers a Stop once it has stopped the turn. One it has not answered within stopConfirmMs is answered as unanswered, so
       // the window offers Force stop (turn/forceStop) instead of reading Stopping for good; Codex's own answer still ends the turn. The

@@ -9,6 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GOLDEN_EPOCH_MS, assertMatchesGolden, countingIds, normaliseRelayRecord, recordRelayTurn } from "./fixtures/relay-golden-recorder.mjs";
 import { claudeTurn, nativeTurn, openCodeTurn } from "./fixtures/relay-golden-scenarios.mjs";
+import { frameIssues } from "../src/ui-protocol/index.mjs";
 
 test("a Trebell Native turn with text, a tool call and more text sends a classic window what its golden holds",{timeout:60_000},async t=>{
   await assertMatchesGolden("native-text-tool-text",await recordRelayTurn(t,nativeTurn));
@@ -20,6 +21,33 @@ test("a Claude Code turn with a tool call sends a classic window what its golden
 
 test("an OpenCode turn with a tool call sends a classic window what its golden holds",{timeout:60_000},async t=>{
   await assertMatchesGolden("opencode-tool-call",await recordRelayTurn(t,openCodeTurn));
+});
+
+// WIRE-COEXIST-05 a and WIRE-HELLO-01 b, c: with a window of the new UI connected too, whose hello switches the timeline on, the classic
+// window still receives exactly its golden. The new UI's window gets the same frames, since no feature the relay has yet changes a frame
+// (a window that accepts the timeline gets no trebell/ frame and no offset it did not get before), and its reads of the finished thread
+// are those of the classic window, which match the wire contract.
+async function assertGoldenWithNextWindow(t,name,scenario){
+  const record=await recordRelayTurn(t,scenario,{nextWindow:true});
+  await assertMatchesGolden(name,record);
+  const {hello,frames,reads}=record.next;
+  assert.deepEqual(hello.result?.features,["timeline"],"the new UI's window says hello: "+JSON.stringify(hello));
+  assert.deepEqual(frames,record.frames.filter(frame=>frame.method!==undefined),"the new UI's window gets every frame but the classic window's own answers");
+  assert.deepEqual(frames.filter(frame=>String(frame.method).startsWith("trebell/")),[]);
+  assert.deepEqual(reads,record.reads);
+  for(const {method,params:_params,...answer} of reads)assert.deepEqual(frameIssues({id:1,...answer},{from:"server",method}),[],method);
+}
+
+test("a Trebell Native turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames and reads",{timeout:60_000},async t=>{
+  await assertGoldenWithNextWindow(t,"native-text-tool-text",nativeTurn);
+});
+
+test("a Claude Code turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames and reads",{timeout:60_000},async t=>{
+  await assertGoldenWithNextWindow(t,"claude-tool-call",claudeTurn);
+});
+
+test("an OpenCode turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames and reads",{timeout:60_000},async t=>{
+  await assertGoldenWithNextWindow(t,"opencode-tool-call",openCodeTurn);
 });
 
 test("a recording's run-to-run differences become placeholders, and what the relay sent stays as it was",()=>{

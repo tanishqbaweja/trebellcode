@@ -60,6 +60,7 @@ import { compareSectionOrder, sectionMovePlacement, sectionRanks, threadSectionI
 import { trebellHome } from "./paths.mjs";
 import { userResponseTimeout } from "./user-response-timeout.mjs";
 import { RESTART_CONTINUATION_PROMPT } from "./restart-continuation.mjs";
+import { AGENT_SOCKET_FEATURES, answerHello, takesRequest, timelineRead, windowFrame } from "./window-hello.mjs";
 import { dirname, join } from "node:path";
 
 const IMAGE_MIME={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp",".bmp":"image/bmp"};
@@ -935,10 +936,25 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // (personWait) that goes (answered, withdrawn or ended with its turn) starts the retry watch's clock again (waitEnded).
   const pendingServer=new (class extends Map{delete(key){const pending=super.get(key),had=super.delete(key);if(had&&personWait(pending))waitEnded(pending.threadId);return had}})();let nextServerId=1;
   const isOpen=context=>Boolean(context)&&context.ws.readyState===context.ws.OPEN;
-  const openContext=preferred=>isOpen(preferred)?preferred:[...socketContexts].reverse().find(isOpen)||null;
-  function askAgain(context){
-    if(!context)return;
-    for(const [id,pending] of pendingServer)if(!pending.holder){pending.holder=context;context.ws.send(JSON.stringify({id,method:pending.method,params:pending.params}))}
+  // Whether an open window is given the server's requests of method (WIRE-REQUEST-01): a window that said hello is given those its
+  // hello names, and a classic window every one, as before the hello. A window between its initialize and its hello or initialized
+  // (opening) may yet say hello, so it is given nothing until one of them comes: what waits then reaches it with its initialized
+  // (askAgain), and a window of the new UI is never given, in the moment before its hello, a request it would refuse.
+  const takes=(context,method)=>isOpen(context)&&(context.hello?takesRequest(context.hello,method):!context.opening);
+  // The window a request goes to: the preferred one (the window of the session that asks) when it takes it, else the newest open window
+  // that takes it, else none, and the request waits for a window that does.
+  const holderFor=(method,preferred)=>takes(preferred,method)?preferred:[...socketContexts].reverse().find(context=>takes(context,method))||null;
+  // An answer in the window's own shape: a read in the timeline shape for a window whose hello switched it on (WIRE-SHAPE-01), and every
+  // other answer as it is.
+  const windowAnswer=(context,method,result)=>context.hello?.features.has("timeline")?timelineRead(method,result):result;
+  // Gives each request that waits with no window to a window that takes it: to context (a window whose initialized came), or without
+  // one (a window that held requests closed) each to the newest open window that takes it.
+  function askAgain(context=null){
+    for(const [id,pending] of pendingServer){
+      if(pending.holder)continue;
+      const holder=context?(takes(context,pending.method)?context:null):holderFor(pending.method,null);if(!holder)continue;
+      pending.holder=holder;holder.ws.send(JSON.stringify({id,method:pending.method,params:pending.params}));
+    }
   }
   // Whether an approval, a question or a form of the thread waits on the person (the idle sweep keeps its session).
   const waitsOn=threadId=>[...pendingServer.values()].some(pending=>pending.threadId===String(threadId||""));
@@ -1740,7 +1756,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     timer.unref?.();providerWaits.set(String(threadId),timer);
   }
 
-  function emit(method,params){
+  // Every open window gets the frame, each in its own shape (windowFrame): a classic window as it is, and a window that said hello what
+  // shape gives for its features, so a frame meant for the new UI's windows reaches no classic one (WIRE-COEXIST-05). The frame as it is
+  // is written out once for every window that gets it.
+  function emit(method,params,shape=null){
     const thread=params?.threadId?threadMetadata(params.threadId):null;
     journal?.recordProtocol?.({
       runtime:thread?.runtime||runtimeManager.activeRuntime(),
@@ -1749,7 +1768,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       direction:"runtime",
       method,params,
     });
-    for(const context of socketContexts)if(context.ws.readyState===context.ws.OPEN)context.ws.send(JSON.stringify({method,params}));
+    const frame={method,params};let text=null;
+    for(const context of socketContexts){
+      if(context.ws.readyState!==context.ws.OPEN)continue;
+      const sent=windowFrame(context.hello,frame,shape);
+      if(sent)context.ws.send(sent===frame?(text??=JSON.stringify(frame)):JSON.stringify(sent));
+    }
   }
 
   async function autoStartNextNativeQueue(threadId,context){
@@ -2970,10 +2994,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     wss.handleUpgrade(req,socket,head,ws=>{
       const context={
         ws,
-        // Asked of this window, or of the newest one open once this one has gone (pendingServer). signal: aborted when the harness
-        // withdraws the request (withdrawServerRequest). runless: no turn owns it, so Stop leaves it waiting (cancelThreadRequests).
+        // The window's flag (WIRE-HELLO-01): null for a classic window, which never says hello, else what its hello switched on and the
+        // requests it answers; helloAnswer is its first hello's answer, which a second hello gets again. opening: the window sent
+        // initialize and neither its hello nor initialized yet (see takes); initialized: its initialized came.
+        hello:null,helloAnswer:null,opening:false,initialized:false,
+        // Asked of this window when it takes the request's method, else of the newest open one that does, which is also where it goes
+        // once this one has gone (pendingServer). signal: aborted when the harness withdraws the request (withdrawServerRequest).
+        // runless: no turn owns it, so Stop leaves it waiting (cancelThreadRequests).
         serverRequest(method,params,owner=params?.threadId,signal=null,{runless=false}={}){
-          const id=`agent-${nextServerId++}`,holder=openContext(context);
+          const id=`agent-${nextServerId++}`,holder=holderFor(method,context);
           return new Promise((resolve,reject)=>{
             // An approval card, a question or a form waits until it is answered, its turn is stopped or its session closes: a person who
             // steps away answers it when back (the tour's write card went after 5 minutes, and the model was told a method name; a
@@ -3069,13 +3098,20 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         }
         if(!message.method)return;
         if(!Object.prototype.hasOwnProperty.call(message,"id")){
-          if(message.method==="initialized"){askAgain(context);recoverPending(context).catch(error=>log(error?.stack||String(error)))}
+          if(message.method==="initialized"){context.initialized=true;context.opening=false;askAgain(context);recoverPending(context).catch(error=>log(error?.stack||String(error)))}
           return;
         }
+        // The hello is answered in the same step that sets the window's flag, so every frame and answer the window gets before the hello's
+        // answer is classic, and every one after it is shaped by the flag (WIRE-HELLO-01).
+        if(message.method==="trebell/hello"){
+          const answer=answerHello(context,message.params,{features:AGENT_SOCKET_FEATURES,version,now});context.opening=false;
+          ws.send(JSON.stringify({id:message.id,...answer}));return;
+        }
+        if(message.method==="initialize"&&!context.hello&&!context.initialized)context.opening=true;
         try{
           // Only the person's own turns are checked: Trebell's continuations of a thread (queues, goals, recovery) run on its owner.
           if(message.method==="turn/start"){const ownerError=agentTurnOwnerError(threadStore.get(message.params?.threadId),runtimeManager.activeRuntime());if(ownerError)throw ownerError}
-          const result=await request(context,message.method,message.params||{});ws.send(JSON.stringify({id:message.id,result}))}
+          const result=await request(context,message.method,message.params||{});ws.send(JSON.stringify({id:message.id,result:windowAnswer(context,message.method,result)}))}
         catch(error){log(error?.stack||String(error));ws.send(JSON.stringify({id:message.id,error:{code:Number(error?.code)||-32000,message:error instanceof Error?error.message:String(error),...(error?.rpcData?{data:error.rpcData}:{})}}))}
       });
       // An app tool call this window was given may have run already (a click, typed text, a delegated task), so it is refused rather
@@ -3088,7 +3124,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           if(pending.method==="item/tool/call"){pendingServer.delete(id);clearTimeout(pending.timer);pending.reject(new Error("The Trebell window running this tool closed before it answered, so the tool may or may not have run."));continue}
           pending.holder=null;
         }
-        askAgain(openContext(null));
+        askAgain();
       });
     });
   };

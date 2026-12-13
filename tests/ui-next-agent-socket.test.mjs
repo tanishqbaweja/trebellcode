@@ -11,14 +11,14 @@ import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { ContextEngine } from "../src/context-engine.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
-import { AgentSocket, CLIENT_NAME, HELLO_FEATURES, OPEN_TIMEOUT_MS, reconnectDelayMs, requestTimeoutMs } from "../ui-next/src/socket/agent-socket.ts";
+import { AgentSocket, ANSWERED_REQUESTS, CLIENT_NAME, HELLO_FEATURES, OPEN_TIMEOUT_MS, reconnectDelayMs, requestTimeoutMs } from "../ui-next/src/socket/agent-socket.ts";
 import { INITIAL_CONNECTION } from "../ui-next/src/store/store.ts";
 
 // The new UI's client of the agent socket (ui-next/src/socket/agent-socket.ts, WIRE-SOCKET-01): its first messages on a connection
 // are initialize (the classic's params under the new UI's own name), trebell/hello and initialized, each after the answer before it.
-// Until the server answers the hello (S1-6), it answers -32601, which the window takes as an older server's answer, not a failure.
-// The server's own requests are answered on the socket they came on, and the window refuses at once each one it does not take
-// (WIRE-REQUEST-01, WW-REQ-10), so none waits on it.
+// A server older than the hello (S1-6) answers it -32601, which the window takes as an older server's answer, not a failure. The hello
+// names the server's requests the window answers; each request is answered on the socket it came on, and the window refuses at once each
+// one it does not take (WIRE-REQUEST-01, WW-REQ-10), so none waits on it.
 
 // What the window says when it refuses a request: the turn that asked reads it, so it says nothing was done and names no method.
 const REFUSED={code:-32601,message:"This Trebell Code window does not answer this request, so nothing was done."};
@@ -102,8 +102,10 @@ test("a fresh connection sends initialize, trebell/hello and initialized, each a
   assert.ok(hello.at>=connection.answeredAt.get(initialize.id),"the hello waits for initialize's answer");
   assert.ok(initialized.at>=connection.answeredAt.get(hello.id),"initialized waits for the hello's answer");
   assert.equal(initialized.id,undefined,"initialized is a notification");
-  assert.deepEqual(hello.params,{protocol:1,accepts:[...HELLO_FEATURES]});
+  assert.deepEqual(hello.params,{protocol:1,accepts:[...HELLO_FEATURES],answers:[...ANSWERED_REQUESTS]});
   assert.deepEqual(HELLO_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
+  // The window answers none of the server's requests yet, so its hello names none (R1-4 adds the cards' methods).
+  assert.deepEqual(ANSWERED_REQUESTS,[]);
   assert.deepEqual(changes.map(change=>change.status).filter(Boolean),["connecting","initializing","hello","ready"]);
   assert.deepEqual({hello:state.hello,protocol:state.protocol,features:state.features,attempt:state.attempt,error:state.error},{hello:"noHello",protocol:null,features:[],attempt:0,error:null});
   assert.equal(socket.ready,true);
@@ -158,8 +160,9 @@ test("Trebell's own relay answers the window's handshake, and the window is read
   const {socket,state:connection}=client(`ws://127.0.0.1:${httpServer.address().port}/api/agent/ws`);t.after(()=>socket.stop());
   socket.start();
   await until(()=>connection.status==="ready",15_000,"ready on the relay");
-  // Today's relay has no hello and answers -32601; once it has one (S1-6) it answers with its features.
-  assert.ok(["noHello","answered"].includes(connection.hello),connection.hello);
+  // The relay answers the hello (S1-6): version 1, with the one feature of the window's it has, the timeline reads.
+  assert.deepEqual({hello:connection.hello,protocol:connection.protocol,features:connection.features,serverVersion:connection.serverVersion},
+    {hello:"answered",protocol:1,features:["timeline"],serverVersion:"socket-test"});
   // The connection carries requests: one the relay knows is answered.
   assert.ok(await socket.request("thread/list",{limit:1}));
 });
@@ -318,7 +321,9 @@ async function plainWindow(url){
     close:()=>new Promise(resolve=>{if(socket.readyState===socket.CLOSED)return resolve();socket.addEventListener("close",resolve,{once:true});socket.close()})};
 }
 
-test("on Trebell's own relay, a classic window's approval asked again of the new UI's window when the classic window closes is refused at once, and the turn goes on instead of waiting there",{timeout:60_000},async t=>{
+// The relay gives a request only to a window whose hello names its method (S1-6), and the app names none yet, so here the new UI's
+// window names approvals in its hello while its app takes none: the refusal is the socket's own guard for a request it is given anyway.
+test("on Trebell's own relay, a classic window's approval asked again of a new UI window whose hello names approvals, when the classic window closes, is refused at once by a window whose app does not take it, and the turn goes on instead of waiting there",{timeout:60_000},async t=>{
   const root=await mkdtemp(join(tmpdir(),"trebell-next-socket-refuse-")),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:join(root,"home")},state=new TrebellStateStore(env);
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
@@ -342,10 +347,10 @@ test("on Trebell's own relay, a classic window's approval asked again of the new
   const thread=(await classic.request("thread/start",{model:"model-a",modelProvider:"agentrouter",cwd:repo,projectless:false,permissionProfile:"supervised",dynamicTools:[]})).thread;
   const turn=(await classic.request("turn/start",{threadId:thread.id,model:"model-a",modelProvider:"agentrouter",permissionProfile:"supervised",input:[{type:"text",text:"Write ran.txt"}]})).turn;
   const asked=await until(()=>classic.messages.find(message=>message.method==="item/tool/requestApproval"),15_000,"the classic window's approval");
-  // A page of the new UI opens on the same server, its socket started as ui-next/src/socket/connection.ts starts it, with every frame
-  // it gets and sends recorded.
+  // A page of the new UI opens on the same server, its socket started as ui-next/src/socket/connection.ts starts it but with a hello
+  // that names approvals, with every frame it gets and sends recorded.
   const frames=[],nextState={};
-  next=new AgentSocket({url,clientVersion:"9.9.9",accepts:HELLO_FEATURES,onChange:patch=>Object.assign(nextState,patch),createSocket:address=>{
+  next=new AgentSocket({url,clientVersion:"9.9.9",accepts:HELLO_FEATURES,answers:["item/tool/requestApproval"],onChange:patch=>Object.assign(nextState,patch),createSocket:address=>{
     const socket=new WebSocket(address),send=socket.send.bind(socket);
     socket.send=data=>{frames.push({way:"sent",message:JSON.parse(data),at:Date.now()});send(data)};
     socket.addEventListener("message",event=>frames.push({way:"got",message:JSON.parse(String(event.data)),at:Date.now()}));

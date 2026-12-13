@@ -148,7 +148,8 @@ test("WIRE-SOCKET-01 b: the page opens the agent socket on its own origin, sends
   expect(first.url).toBe(baseURL.replace(/^http/,"ws")+"/api/agent/ws");
   expect(first.messages.map(message=>message.method)).toEqual(["initialize","trebell/hello","initialized"]);
   expect(first.messages[0].params.clientInfo).toEqual({name:"trebell-code-next",title:"Trebell Code",version});
-  expect(first.messages[1].params).toEqual({protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]});
+  // The hello names no request the window answers yet, so the server gives it none (R1-4 adds the cards' methods).
+  expect(first.messages[1].params).toEqual({protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],answers:[]});
   // A drop is seen in the store, and the page connects again and says hello again.
   await page.evaluate(()=>{
     window.__connection=[];const shellElement=document.querySelector('[data-tb="layout.shell"]');

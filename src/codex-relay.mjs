@@ -104,6 +104,9 @@ export function attachCodexRelay(httpServer, {
         // back, or the connection that carried it closes (requestsInProgress).
         inProgress:new Map(),
         closed:false,
+        // What the server keeps of this window for as long as its socket is open, which handleRequest gets as window: the window's
+        // hello among it (src/window-hello.mjs), since each socket keeps its own (WIRE-HELLO-02).
+        window:{},
       };
       clients.add(context);
 
@@ -300,7 +303,7 @@ export function attachCodexRelay(httpServer, {
         try{onClientMessage(message,{primaryKey:context.primaryKey})}catch{}
         if(message?.method&&Object.prototype.hasOwnProperty.call(message,"id")&&handleRequest){
           try{
-            const handled=await handleRequest(message,{request,primaryKey:context.primaryKey,resolveTarget:routeFor,requestUpstream,sendUpstream,connected:()=>!context.closed});
+            const handled=await handleRequest(message,{request,primaryKey:context.primaryKey,resolveTarget:routeFor,requestUpstream,sendUpstream,connected:()=>!context.closed,window:context.window});
             if(handled?.handled){
               // An answer that comes later (later: a promise of the result) goes to the window once it settles, while the window's next
               // messages go on: a Stop that waited on Codex in this queue held the window's approval answers, its opening of other
@@ -310,6 +313,12 @@ export function attachCodexRelay(httpServer, {
               return;
             }
           }catch(error){sendBrowser({id:message.id,error:errorPayload(error)});return}
+        }
+        // The new UI's own methods (trebell/) are Trebell's alone: a request of one the server's hook did not answer is refused here, and a
+        // notification of one goes no further, so no Codex app-server ever gets one (WIRE-HELLO-02).
+        if(typeof message?.method==="string"&&message.method.startsWith("trebell/")){
+          if(Object.prototype.hasOwnProperty.call(message,"id"))sendBrowser({id:message.id,error:{code:-32601,message:`Unsupported Codex socket method: ${message.method}`}});
+          return;
         }
         const route=await routeFor(message);const record=await ensureUpstream(route);
         let forwardedMessage=message,forwardedRaw=raw;
