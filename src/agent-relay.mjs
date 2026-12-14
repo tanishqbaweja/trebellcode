@@ -1762,8 +1762,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // is written out once for every window that gets it.
   function emit(method,params,shape=null){
     const thread=params?.threadId?threadMetadata(params.threadId):null;
-    // Every window is a classic one until the relay's hello lets a window take the model's text as segments (WIRE-COEXIST-05): a frame
-    // carries a turn or a thread without them, and a segment's own start and end go to no window (classicFrame).
+    // No window takes the model's text as segments until its hello can switch them on (WIRE-HELLO-01's segments, S1-7a and S1-9), so
+    // every window, one that said hello too, gets a frame as a classic window does (WIRE-COEXIST-05): a turn or a thread without
+    // segments, and no frame at all for a segment's own start and end (classicFrame).
     if(params){params=classicFrame(method,params);if(!params)return}
     journal?.recordProtocol?.({
       runtime:thread?.runtime||runtimeManager.activeRuntime(),
@@ -2304,8 +2305,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A request about a thread holds its session from the idle sweep until it is answered, and its answer counts as use: a fork, a
   // compaction or a rewind waits on the live session with no prompt running, and the sweep closed the session under it ("ACP runtime
   // stopped").
-  // Every answer is a classic window's until the relay's hello lets a window take the model's text as segments: no turn it carries holds
-  // one (classicAnswer), so a classic window reads a thread that stores segments as it read it before them (WIRE-COEXIST-05).
+  // No window reads the model's text as segments until its hello can switch them on (WIRE-HELLO-01's segments, S1-7a and S1-9): no turn
+  // an answer carries holds one (classicAnswer), so a classic window reads a thread that stores segments as it read it before them
+  // (WIRE-COEXIST-05), and a window that said hello reads it without them too, in its own shape (windowAnswer).
   async function request(context,method,params={}){
     const threadId=params?.threadId?String(params.threadId):"";if(!threadId)return classicAnswer(method,await serveRequest(context,method,params));
     threadRequests.set(threadId,(threadRequests.get(threadId)||0)+1);

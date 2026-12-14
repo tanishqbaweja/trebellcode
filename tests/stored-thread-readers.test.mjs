@@ -7,7 +7,8 @@
 // (process handles, restart safety, a goal's tool calls, verification evidence), and what a classic window gets from the relay (its
 // reads, paged and whole, search, fork, rewind, rename and Force stop) and draws from it.
 // The same threads with the model's text stored as segments (textSegment items, src/text-segments.mjs) give every reader the same
-// output, byte for byte, as the goldens hold for them without (WIRE-SEGMENT-01 check d, WIRE-COEXIST-05 check b).
+// output, byte for byte, as the goldens hold for them without (WIRE-SEGMENT-01 check d, WIRE-COEXIST-05 check b), and a window of the
+// new UI that said hello gets none of them either until its hello can switch segments on (WIRE-HELLO-01, S1-7a and S1-9).
 // To record the goldens again, run this file with UPDATE_GOLDENS=1, only for a change meant to change what a reader gives, and read the
 // goldens' diff before committing it.
 import test from "node:test";
@@ -344,6 +345,31 @@ test("a classic window gets the same answers and frames, byte for byte, for a st
   const record=await recordStoredThread(t,storedRelayScenario(relayFixtureThreadWithSegments,{segments:RELAY_SEGMENT_COUNT}));
   assert.doesNotMatch(JSON.stringify(record),/textSegment/);
   await assertMatchesStoredGolden("relay-classic-window",record);
+});
+
+// What each read gives of the thread's turns and items, apart from the thread's own fields: Native's first thread/resume of a recording
+// starts the thread's session, which changes the thread's session fields between the classic window's reads and the new UI window's.
+const readTurnsAndItems=reads=>reads.map(({method,params,result,error})=>({method,params,turns:result?.thread?.turns,data:result?.data,error}));
+// WIRE-COEXIST-05 a with WIRE-HELLO-01: no window takes the model's text as segments until its hello can switch them on (the segments
+// feature, S1-7a and S1-9), which no socket offers yet. With a window of the new UI connected too, whose hello switches the timeline on,
+// the classic window still gets its golden for the thread with segments, and the new UI's window gets the same frames and reads the same
+// turns and items, in the timeline shape, none of them a segment.
+async function assertNoWindowGetsSegments(t,scenario,golden){
+  const raw=await recordRelayTurn(t,scenario,{nextWindow:true}),record=normaliseRelayRecord(raw);
+  await assertMatchesStoredGolden(golden,{...record,rendering:classicRendering(record.reads)});
+  const {hello,frames,reads}=raw.next;
+  assert.deepEqual(hello.result?.features,["timeline"],"the new UI's window says hello: "+JSON.stringify(hello));
+  assert.doesNotMatch(JSON.stringify(raw.next),/textSegment/);
+  assert.deepEqual(frames,raw.frames.filter(frame=>frame.method!==undefined),"the new UI's window gets every frame but the classic window's own answers");
+  assert.deepEqual(readTurnsAndItems(reads),readTurnsAndItems(raw.reads),"the new UI's window reads the turns and items the classic window reads");
+}
+
+test("a window of the new UI connected too gets no segment of a stored Native thread that has them, in a frame or a read, and the classic window still gets its golden",{timeout:120_000},async t=>{
+  await assertNoWindowGetsSegments(t,storedNativeScenario(nativeFixtureThreadWithSegments,{segments:NATIVE_SEGMENT_COUNT}),"native-classic-window");
+});
+
+test("a window of the new UI connected too gets no segment of a stored relay harness thread that has them, in a frame or a read, and the classic window still gets its golden",{timeout:120_000},async t=>{
+  await assertNoWindowGetsSegments(t,storedRelayScenario(relayFixtureThreadWithSegments,{segments:RELAY_SEGMENT_COUNT}),"relay-classic-window");
 });
 
 // The classic window shows a step for every item of a kind it does not know as a generic activity row, titled "Agent activity": an item
