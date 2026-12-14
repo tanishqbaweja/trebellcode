@@ -25,12 +25,19 @@ import type {
 import type { TurnRecord } from "../store/records";
 import { itemKey, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
 import {
+  storedCompactionId,
+  withCompacted,
+  withCompactionEnd,
+  withCompactionReadBack,
+  withCompactionStarted,
   withFeed,
   withItemFields,
   withItems,
   withoutRequest,
   withPhase,
   withRequest,
+  withSendCompaction,
+  withSendStopped,
   withSubmissionFailed,
   withSubmissionPhase,
   withSubmissionRead,
@@ -48,7 +55,9 @@ import { placeDelta } from "./offset-rule";
 // went missing (WIRE-READ-01), and after a reconnect reads the open thread, the feed and the submissions on their way again before it
 // applies any new frame (WIRE-RESYNC-02). A thread that shows while the socket is connected is read the same way, holding only that
 // thread's own frames meanwhile. With a thread's resume, a window that holds turns of the thread reads its newest turns too, which
-// carry the ends of the turns that ended while it was away and the turns it missed whole (WIRE-HISTORY-01).
+// carry the ends of the turns that ended while it was away and the turns it missed whole (WIRE-HISTORY-01); a window that draws the
+// conversation reads them as it opens any thread (newestTurnsOnOpen). It also keeps the compactions it sees happen (CONV-COMPACT-01):
+// the person's Compact, a send's compaction step and the server's thread/compacted, one record each.
 //
 // Streamed text is kept outside React's state: each delta goes into its item's buffer, and the buffers are written into the store at most
 // once per animation frame, all in one change, so a delta redraws its own item's row and nothing else, once a frame at most
@@ -75,6 +84,12 @@ export interface TimelineAdapterOptions {
   readonly cancel?: (handle: unknown) => void;
   /** Checks a message from the server, or the result of a request (with the request's method), against the wire contract. */
   readonly check?: (message: unknown, method: string | null) => void;
+  /**
+   * Whether a thread the window holds no turn of is read with its newest turns when it shows, as a window that draws the thread's
+   * conversation opens it (WIRE-RESUME-01: the resume, then its pages). Off, such a show reads the resume alone, and the newest turns are
+   * read only to catch up a thread whose turns the window holds.
+   */
+  readonly newestTurnsOnOpen?: boolean;
 }
 
 // Each streamed field of an item is a channel: its text (text items), its output (commands) or one content part (reasoning). length is
@@ -159,7 +174,10 @@ export class TimelineAdapter {
   readonly #schedule: (run: () => void) => unknown;
   readonly #cancel: (handle: unknown) => void;
   readonly #check: ((message: unknown, method: string | null) => void) | null;
+  readonly #newestTurnsOnOpen: boolean;
   readonly #streams = new Map<string, ItemStream>();
+  // The person's Compacts made in this window, counted for their keys.
+  #compacts = 0;
   readonly #dirty = new Set<string>();
   #flushHandle: unknown = null;
   #features: ReadonlySet<string> = new Set();
@@ -180,6 +198,7 @@ export class TimelineAdapter {
     this.#schedule = options.schedule ?? frames.schedule;
     this.#cancel = options.cancel ?? frames.cancel;
     this.#check = options.check ?? null;
+    this.#newestTurnsOnOpen = options.newestTurnsOnOpen === true;
   }
 
   /** The thread the window shows, whose missing items are read again; null for none. */
@@ -261,6 +280,32 @@ export class TimelineAdapter {
     const sync = this.#store.getState().sync.byThread[threadId];
     if (sync === "current" || sync === "reading") return;
     void this.#readAgain([this.#resumeRead(threadId)], threadId);
+  }
+
+  /**
+   * The person's Compact of a thread's context (CONV-COMPACT-01): its compaction runs after the thread's last turn until the server says
+   * it is done (thread/compacted, or the request's answer) or answers why it could not compact. A request that got no answer (the socket
+   * dropped) leaves it running: the server may still finish it, which its event or the thread's next read says. Returns false, sending
+   * nothing, while the socket is not ready.
+   */
+  compact(threadId: string): boolean {
+    if (!this.#connected || !isId(threadId)) return false;
+    this.#compacts += 1;
+    const key = `compact-${String(this.#compacts)}`;
+    this.#write(state => withCompactionStarted(state, threadId, key));
+    this.#request("thread/compact/start", { threadId }).then(
+      result => {
+        const id = asRecord(asRecord(result)?.["compaction"])?.["id"];
+        this.#write(state => withCompactionEnd(state, threadId, key, { state: "done", id: isId(id) ? id : null }));
+      },
+      (error: unknown) => {
+        // An answer with an error is the server's refusal, in plain words; no answer at all is no end of the compaction.
+        if (typeof asRecord(error)?.["code"] !== "number") return;
+        const message = error instanceof Error && error.message ? error.message : null;
+        this.#write(state => withCompactionEnd(state, threadId, key, { state: "failed", reason: message }));
+      },
+    );
+    return true;
   }
 
   /** Writes every item's text that waits for the next frame into the store now, in one change. */
@@ -381,12 +426,27 @@ export class TimelineAdapter {
       }
       case "trebell/submission/phase": {
         const phase = params as SubmissionPhaseParams | null;
-        if (isId(phase?.submissionId)) this.#write(state => withSubmissionPhase(state, phase));
+        if (!isId(phase?.submissionId)) return;
+        this.#write(
+          state => withSubmissionPhase(state, phase),
+          state => (phase.step === "compaction" ? withSendCompaction(state, phase.submissionId, state.submissions.byId[phase.submissionId]?.threadId ?? null, phase) : {}),
+        );
         return;
       }
       case "trebell/submission/failed": {
         const failed = params as SubmissionFailedParams | null;
-        if (isId(failed?.submissionId) && failed.error) this.#write(state => withSubmissionFailed(state, failed));
+        if (!isId(failed?.submissionId) || !failed.error) return;
+        this.#write(
+          state => withSubmissionFailed(state, failed),
+          state => withSendStopped(state, failed.submissionId, state.submissions.byId[failed.submissionId]?.threadId ?? null),
+        );
+        return;
+      }
+      case "thread/compacted": {
+        // The relay sends thread/compacted to every window as the classic gets it; Native's names its compaction.
+        const threadId = threadOf(message);
+        const id = asRecord(params?.["compaction"])?.["id"];
+        if (threadId !== null) this.#write(state => withCompacted(state, threadId, isId(id) ? id : null));
         return;
       }
       case "serverRequest/resolved": {
@@ -706,13 +766,15 @@ export class TimelineAdapter {
   // copy of that turn; the streams of its items start again from the answer's text. A window that holds turns of the thread reads its
   // newest turns too, once the resume has answered (WIRE-HISTORY-01): a turn the window holds as running that ended while it was away,
   // and a turn it missed whole, are in that page and in no resume. Each such turn is written as its turn/completed would have written
-  // it, and the thread's copy is current only when no turn it holds is still running but the one the resume names.
+  // it, and the thread's copy is current only when no turn it holds is still running but the one the resume names. With
+  // newestTurnsOnOpen the page is read for a thread the window holds no turn of too, so its stored turns come in the same way. A latest
+  // compaction the read names that the window did not know of ends the compaction it saw start, if one still runs.
   #resumeRead(threadId: string): Read {
     return {
       send: async (): Promise<Resumed> => {
         this.#write(state => withSync(state, threadId, "reading"));
         const resumed = await this.#request("thread/resume", { threadId, excludeTurns: true });
-        if (!this.#store.getState().turns.byThread[threadId]?.length) return { resumed, turns: null };
+        if (!this.#newestTurnsOnOpen && !this.#store.getState().turns.byThread[threadId]?.length) return { resumed, turns: null };
         const turns = await this.#request("thread/turns/list", { threadId, limit: TURN_PAGE, sortDirection: "desc", itemsView: "full" }).then(pageTurns, () => false as const);
         return { resumed, turns };
       },
@@ -734,7 +796,9 @@ export class TimelineAdapter {
         const page = turns || [];
         const ending = page.filter(turn => turn.status !== "inProgress" && !ended(state.turns.byKey[turnKey(threadId, turn.id)]));
         const endingIds = new Set(ending.map(turn => turn.id));
+        const compactedBefore = storedCompactionId(state.threads.byId[threadId]);
         this.#write(
+          next => withCompactionReadBack(next, threadId, compactedBefore, storedCompactionId(resumed.thread)),
           next => withThread(next, resumed.thread),
           next => (live ? withTurnRecord(next, threadId, live) : {}),
           next => (live ? withItems(next, threadId, live.id, live.items, "replace", { order: "server" }) : {}),
@@ -784,7 +848,15 @@ export class TimelineAdapter {
       send: () => this.#request("trebell/submission/read", { submissionId }),
       apply: result => {
         const read = result as SubmissionReadResult | null;
-        if (read && isId(read.submissionId)) this.#write(state => withSubmissionRead(state, read));
+        if (!read || !isId(read.submissionId)) return;
+        // Its compaction step as the read gives it, and a send that failed meanwhile stops the compaction it ran.
+        const compaction = read.steps?.find(step => step.step === "compaction");
+        const threadOfRead = (state: TimelineSlices): string | null => state.submissions.byId[read.submissionId]?.threadId ?? null;
+        this.#write(
+          state => withSubmissionRead(state, read),
+          state => (compaction ? withSendCompaction(state, read.submissionId, threadOfRead(state), compaction) : {}),
+          state => (read.state === "failed" ? withSendStopped(state, read.submissionId, threadOfRead(state)) : {}),
+        );
       },
       failed: () =>
         this.#write(state => {

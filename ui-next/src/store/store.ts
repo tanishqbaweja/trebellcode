@@ -1,7 +1,7 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
-import type { ItemRecord, PendingRequest, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
+import type { CompactionRecord, ItemRecord, PendingRequest, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
 
 // The new UI's one store: the connection to Trebell's server, what the server reports of threads, turns and items, and the window's
 // own layout. The server decides (PRIN-THIN-01): the store keeps what it reported and the view, never anything the server needs.
@@ -80,6 +80,11 @@ export interface RequestsState {
   readonly byId: Readonly<Record<string, PendingRequest>>;
 }
 
+export interface CompactionsState {
+  /** The compactions the window saw happen, by thread, in the order they started. */
+  readonly byThread: Readonly<Record<string, readonly CompactionRecord[]>>;
+}
+
 /** The right panel: closed or docked beside the main column (maximized and overlay come with the panel's own item). */
 export type PanelState = "closed" | "docked";
 
@@ -97,13 +102,14 @@ export interface TrebellState {
   readonly usage: UsageState;
   readonly submissions: SubmissionsState;
   readonly requests: RequestsState;
+  readonly compactions: CompactionsState;
   readonly layout: LayoutState;
   patchConnection(patch: Partial<ConnectionState>): void;
   setPanel(panel: PanelState): void;
 }
 
 /** The slices that hold what the server reports, which the timeline adapter replaces. */
-export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "requests">;
+export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "requests" | "compactions">;
 
 /** The key of a turn in the store: its thread's id with its own. */
 export const turnKey = (threadId: string, turnId: string): string => JSON.stringify([threadId, turnId]);
@@ -139,6 +145,7 @@ export function emptyTimeline(): TimelineSlices {
     usage: { byThread: {} },
     submissions: { byId: {} },
     requests: { byId: {} },
+    compactions: { byThread: {} },
   };
 }
 
@@ -209,6 +216,11 @@ export const selectSubmission =
   (state: TrebellState): SubmissionRecord | null =>
     state.submissions.byId[submissionId] ?? null;
 export const selectRequests = (state: TrebellState): RequestsState["byId"] => state.requests.byId;
+const NO_COMPACTIONS: readonly CompactionRecord[] = Object.freeze([]);
+export const selectCompactions =
+  (threadId: string) =>
+  (state: TrebellState): readonly CompactionRecord[] =>
+    state.compactions.byThread[threadId] ?? NO_COMPACTIONS;
 
 /** The part of a given store a component draws from: the gallery's pages draw from stores of their own, apart from the app's. */
 export function useTrebellStore<T>(store: TrebellStore, selector: (state: TrebellState) => T): T {

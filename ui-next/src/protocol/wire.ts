@@ -15,6 +15,8 @@ export type TextSegmentItem = z.infer<typeof items.textSegmentItem>;
 export type AgentMessageItem = z.infer<typeof items.agentMessageItem>;
 export type ReasoningItem = z.infer<typeof items.reasoningItem>;
 export type CommandExecutionItem = z.infer<typeof items.commandExecutionItem>;
+export type ContextItem = z.infer<typeof items.contextItem>;
+export type SessionHandoffItem = z.infer<typeof items.sessionHandoffItem>;
 export type ToolStatus = z.infer<typeof items.toolStatus>;
 /** An item of a kind the contract names, each kind with its own fields. */
 export type KnownTimelineItem = z.infer<typeof items.knownTimelineItem>;
@@ -65,3 +67,7 @@ export const isTextItem = (item: TimelineItem): item is TextSegmentItem | AgentM
 export const isReasoningItem = (item: TimelineItem): item is ReasoningItem => item.type === "reasoning";
 export const isCommandItem = (item: TimelineItem): item is CommandExecutionItem => item.type === "commandExecution";
 export const isSegmentItem = (item: TimelineItem): item is TextSegmentItem => item.type === "textSegment";
+// A check of type alone does not narrow an item: an item of a kind the window does not know has a type of any string. These guards do.
+export const isUserMessageItem = (item: TimelineItem): item is UserMessageItem => item.type === "userMessage";
+export const isContextItem = (item: TimelineItem): item is ContextItem => item.type === "context";
+export const isSessionHandoffItem = (item: TimelineItem): item is SessionHandoffItem => item.type === "sessionHandoff";

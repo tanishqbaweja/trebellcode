@@ -22,7 +22,9 @@ export type FrameStep =
   | { readonly at: number; readonly answer: ScriptedAnswer }
   | { readonly at: number; readonly connection: "ready"; readonly features: readonly string[] }
   | { readonly at: number; readonly connection: "dropped" }
-  | { readonly at: number; readonly show: string | null };
+  | { readonly at: number; readonly show: string | null }
+  /** The person's Compact of a thread (CONV-COMPACT-01), which the window asks of the server. */
+  | { readonly at: number; readonly compact: string };
 
 /** A sequence: its steps in the order of their times, a JSON array. */
 export type FrameSequence = readonly FrameStep[];
@@ -38,6 +40,8 @@ export interface FramePlayerOptions {
   readonly clearTimer?: (timer: unknown) => void;
   /** Told after each step, and when playing starts or stops. */
   readonly onChange?: () => void;
+  /** Whether the adapter reads a thread's newest turns as it opens one it holds no turn of, as the conversation does. */
+  readonly newestTurnsOnOpen?: boolean;
 }
 
 /** A request of the window's, as the player got it. */
@@ -82,6 +86,7 @@ export class FramePlayer {
       transport: { request: (method, params) => this.request(method, params) },
       ...(options.schedule ? { schedule: options.schedule } : {}),
       ...(options.cancel ? { cancel: options.cancel } : {}),
+      newestTurnsOnOpen: options.newestTurnsOnOpen === true,
     });
   }
 
@@ -179,6 +184,7 @@ export class FramePlayer {
       else this.adapter.receive(frame);
     } else if ("answer" in step) this.#answer(step.answer);
     else if ("show" in step) this.adapter.showThread(step.show);
+    else if ("compact" in step) this.adapter.compact(step.compact);
     else if (step.connection === "ready") this.adapter.connected(step.features);
     else this.#drop();
   }

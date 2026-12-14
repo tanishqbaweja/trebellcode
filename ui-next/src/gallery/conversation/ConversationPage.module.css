@@ -1,0 +1,55 @@
+/* The gallery's conversation pages: a bar of controls over the conversation, which fills the rest of the window and scrolls inside
+   itself, or over the rows drawn one after another. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-w) solid var(--border);
+}
+
+.title {
+  font-family: var(--font-title);
+  font-size: var(--fs-brand);
+  font-weight: var(--fw-title);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.button {
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.button[aria-pressed="true"] {
+  border-color: var(--text-2);
+}
+
+.position {
+  color: var(--text-2);
+}
+
+/* The page of rows: every row in order, with no virtual list, scrolling as a whole. */
+.rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3) 0;
+}

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { RpcAnswerError, RpcUnansweredError } from "../socket/agent-socket";
 import { createTrebellStore, itemKey, turnKey } from "../store/store";
+import { CONVERSATION_SEQUENCES, ROW_SAMPLE } from "./conversation-sequences";
 import { FramePlayer, type FrameSequence } from "./frame-player";
 import { NATIVE_TEXTS, NATIVE_TURN, SEQUENCES, THREAD, TIMELINE_FEATURES } from "./sequences";
 
@@ -164,11 +165,31 @@ test("a thread whose read a drop cut off is out of date, so showing it again rea
   assert.equal(player.sent.length, 2, "read once before the drop, and again after it");
 });
 
+test("a sequence's compact step is the person's Compact of a thread, which the window asks of the server", async () => {
+  const store = createTrebellStore();
+  const sequence: FrameSequence = [
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 1, compact: THREAD },
+  ];
+  const player = new FramePlayer({ store, sequence, schedule: now, cancel: () => {} });
+  while (player.step()) await settle();
+  assert.deepEqual(player.sent, [{ method: "thread/compact/start", params: { threadId: THREAD } }]);
+  assert.equal(player.unanswered, 1, "the Compact waits for the server's answer");
+  assert.equal(store.getState().compactions.byThread[THREAD]?.[0]?.state, "running");
+});
+
+// Every sequence the gallery plays: the player page's, the conversation's live and opened again, and the conversation's page of rows.
+const GALLERY_SEQUENCES: readonly (readonly [string, FrameSequence])[] = [
+  ...Object.entries(SEQUENCES),
+  ...Object.entries(CONVERSATION_SEQUENCES).flatMap(([name, sequence]) => [[`conversation ${name}`, sequence.live] as const, [`conversation ${name} opened again`, sequence.reopen] as const]),
+  ["the conversation's rows", ROW_SAMPLE],
+];
+
 test("every frame and every scripted answer of the gallery's sequences matches the wire contract (src/ui-protocol)", async () => {
   type FrameIssues = (message: unknown, options: { from: "server" | "window"; method?: string | null }) => readonly string[];
   const { frameIssues } = (await import("../../../src/ui-protocol/index.mjs")) as { frameIssues: FrameIssues };
   const mismatches: string[] = [];
-  for (const [name, sequence] of Object.entries(SEQUENCES)) {
+  for (const [name, sequence] of GALLERY_SEQUENCES) {
     for (const step of sequence) {
       let issues: readonly string[] = [];
       if ("frame" in step) issues = frameIssues(step.frame, { from: "server" });
@@ -183,10 +204,12 @@ test("every frame and every scripted answer of the gallery's sequences matches t
 });
 
 test("every sequence of the gallery plays to its end with no step left unanswered, and the Native turn ends as its frames say", async () => {
-  for (const [name, sequence] of Object.entries(SEQUENCES)) {
+  for (const [name, sequence] of GALLERY_SEQUENCES) {
     let changes = 0;
     const store = createTrebellStore();
-    const player = new FramePlayer({ store, sequence, schedule: now, cancel: () => {}, onChange: () => (changes += 1) });
+    // The conversation's sequences play as the conversation opens a thread: with its newest turns.
+    const newestTurnsOnOpen = name.startsWith("conversation");
+    const player = new FramePlayer({ store, sequence, newestTurnsOnOpen, schedule: now, cancel: () => {}, onChange: () => (changes += 1) });
     while (player.step()) await settle();
     assert.equal(player.done, true, name);
     assert.equal(player.unanswered, 0, `${name}: every request the window sent was answered`);

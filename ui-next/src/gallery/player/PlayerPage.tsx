@@ -200,10 +200,10 @@ function ItemRow({ session, itemKey: key }: { readonly session: Session; readonl
 
 function StoreText({ store }: { readonly store: TrebellStore }) {
   const state = useTrebellStore(store, whole => whole);
-  const { threads, turns, items, feed, sync, usage, submissions, requests } = state;
+  const { threads, turns, items, feed, sync, usage, submissions, requests, compactions } = state;
   return (
     <pre className={styles.text} data-tb="player.state" data-tb-data="">
-      {JSON.stringify({ threads, turns, items, feed, sync, usage, submissions, requests }, null, 1)}
+      {JSON.stringify({ threads, turns, items, feed, sync, usage, submissions, requests, compactions }, null, 1)}
     </pre>
   );
 }

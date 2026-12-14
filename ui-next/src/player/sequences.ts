@@ -3,7 +3,8 @@ import type { FrameSequence, FrameStep, ScriptedAnswer } from "./frame-player";
 // Sequences of the server's frames for the frame player, written by hand from the examples of docs/ui-spec/15-wire.md: thread th-41,
 // its turns and items under the spec's ids, its texts and times. Each starts with the socket ready. The unit tests play them
 // (src/adapter/timeline-adapter.test.ts) and the gallery's player page draws them. A delta's offset is the length of its item's text
-// before it, worked out here from the pieces, so every offset follows from the text.
+// before it, worked out here from the pieces, so every offset follows from the text. The conversation's sequences
+// (conversation-sequences.ts) are built with the same frames, which is why their builders are exported.
 
 export const THREAD = "th-41";
 /** The features a timeline window takes for a turn's frames and item reads. */
@@ -13,15 +14,15 @@ export const ALL_FEATURES: readonly string[] = Object.freeze([...TIMELINE_FEATUR
 
 // The times of a sequence, from its start, as the server's milliseconds.
 const START_MS = 1765350301000;
-const ms = (at: number): number => START_MS + at;
+export const ms = (at: number): number => START_MS + at;
 
-const frame = (at: number, method: string, params: Readonly<Record<string, unknown>>): FrameStep => ({ at, frame: { method, params } });
-const answer = (at: number, given: ScriptedAnswer): FrameStep => ({ at, answer: given });
+export const frame = (at: number, method: string, params: Readonly<Record<string, unknown>>): FrameStep => ({ at, frame: { method, params } });
+export const answer = (at: number, given: ScriptedAnswer): FrameStep => ({ at, answer: given });
 
 const userMessage = (turnId: string, clientId: string, text: string) => ({ type: "userMessage", id: `user-${turnId}`, clientId, content: [{ type: "text", text }] });
 export const segment = (id: string, fields: Readonly<Record<string, unknown>> = {}) => ({ type: "textSegment", id, phase: null, text: "", reply: null, superseded: null, ...fields });
 
-const turn = (id: string, at: number, items: readonly unknown[], fields: Readonly<Record<string, unknown>> = {}) => ({
+export const turn = (id: string, at: number, items: readonly unknown[], fields: Readonly<Record<string, unknown>> = {}) => ({
   id,
   status: "inProgress",
   startedAt: Math.floor(ms(at) / 1000),
@@ -34,15 +35,15 @@ const turn = (id: string, at: number, items: readonly unknown[], fields: Readonl
   items,
   ...fields,
 });
-const turnStarted = (at: number, id: string, items: readonly unknown[]) => frame(at, "turn/started", { threadId: THREAD, turn: turn(id, at, items) });
-const turnCompleted = (at: number, id: string, startedAt: number, items: readonly unknown[], status = "completed") =>
+export const turnStarted = (at: number, id: string, items: readonly unknown[]) => frame(at, "turn/started", { threadId: THREAD, turn: turn(id, at, items) });
+export const turnCompleted = (at: number, id: string, startedAt: number, items: readonly unknown[], status = "completed") =>
   frame(at, "turn/completed", { threadId: THREAD, turn: turn(id, startedAt, items, { status, completedAt: Math.floor(ms(at) / 1000), durationMs: at - startedAt }) });
-const status = (at: number, type: "active" | "idle") => frame(at, "thread/status/changed", { threadId: THREAD, status: type === "active" ? { type, activeFlags: [] } : { type } });
-const phase = (at: number, turnId: string, value: Readonly<Record<string, unknown>>) => frame(at, "trebell/turn/phase", { threadId: THREAD, turnId, phase: { ...value, startedAtMs: ms(at) } });
-const modelCall = (at: number, turnId: string, call: number) => phase(at, turnId, { kind: "model-call", model: "gpt-5.6", provider: "openai", call });
-const started = (at: number, turnId: string, item: unknown) => frame(at, "item/started", { threadId: THREAD, turnId, item, startedAtMs: ms(at) });
-const completed = (at: number, turnId: string, item: unknown) => frame(at, "item/completed", { threadId: THREAD, turnId, item, completedAtMs: ms(at) });
-const progress = (at: number, turnId: string, item: unknown) => frame(at, "item/tool/progress", { threadId: THREAD, turnId, item });
+export const status = (at: number, type: "active" | "idle") => frame(at, "thread/status/changed", { threadId: THREAD, status: type === "active" ? { type, activeFlags: [] } : { type } });
+export const phase = (at: number, turnId: string, value: Readonly<Record<string, unknown>>) => frame(at, "trebell/turn/phase", { threadId: THREAD, turnId, phase: { ...value, startedAtMs: ms(at) } });
+export const modelCall = (at: number, turnId: string, call: number) => phase(at, turnId, { kind: "model-call", model: "gpt-5.6", provider: "openai", call });
+export const started = (at: number, turnId: string, item: unknown) => frame(at, "item/started", { threadId: THREAD, turnId, item, startedAtMs: ms(at) });
+export const completed = (at: number, turnId: string, item: unknown) => frame(at, "item/completed", { threadId: THREAD, turnId, item, completedAtMs: ms(at) });
+export const progress = (at: number, turnId: string, item: unknown) => frame(at, "item/tool/progress", { threadId: THREAD, turnId, item });
 
 /** Text deltas of an item, one every everyMs from at, each at the offset where the pieces before it end; from: the first's offset. */
 function deltas(method: string, at: number, turnId: string, itemId: string, pieces: readonly string[], { everyMs = 50, from = 0 }: { everyMs?: number; from?: number } = {}): FrameStep[] {
@@ -53,11 +54,11 @@ function deltas(method: string, at: number, turnId: string, itemId: string, piec
     return step;
   });
 }
-const textDeltas = (at: number, turnId: string, itemId: string, pieces: readonly string[], options?: { everyMs?: number; from?: number }) => deltas("item/agentMessage/delta", at, turnId, itemId, pieces, options);
+export const textDeltas = (at: number, turnId: string, itemId: string, pieces: readonly string[], options?: { everyMs?: number; from?: number }) => deltas("item/agentMessage/delta", at, turnId, itemId, pieces, options);
 const outputDeltas = (at: number, turnId: string, itemId: string, pieces: readonly string[], options?: { everyMs?: number; from?: number }) =>
   deltas("item/commandExecution/outputDelta", at, turnId, itemId, pieces, options);
 
-const readSource = (id: string, state: "inProgress" | "completed") => ({
+export const readSource = (id: string, state: "inProgress" | "completed") => ({
   type: "dynamicToolCall",
   id,
   namespace: "trebell_repo",
@@ -66,7 +67,7 @@ const readSource = (id: string, state: "inProgress" | "completed") => ({
   status: state,
   ...(state === "completed" ? { success: true } : {}),
 });
-const npmTest = (fields: Readonly<Record<string, unknown>>) => ({ type: "commandExecution", id: "call_b7", command: "npm test", cwd: "H:/work/parser", status: "inProgress", aggregatedOutput: "", exitCode: null, ...fields });
+export const npmTest = (fields: Readonly<Record<string, unknown>>) => ({ type: "commandExecution", id: "call_b7", command: "npm test", cwd: "H:/work/parser", status: "inProgress", aggregatedOutput: "", exitCode: null, ...fields });
 
 const feedRecord = (seq: number, fields: Readonly<Record<string, unknown>> = {}) => ({
   id: THREAD,
@@ -89,7 +90,7 @@ const feedRecord = (seq: number, fields: Readonly<Record<string, unknown>> = {})
   ...fields,
 });
 const feedChanged = (at: number, seq: number, fields: Readonly<Record<string, unknown>>) => frame(at, "trebell/threads/changed", { seq, threads: [feedRecord(seq, fields)], removed: [] });
-const thread = (type: "active" | "idle") => ({
+export const thread = (type: "active" | "idle") => ({
   id: THREAD,
   runtime: "native",
   cwd: "H:/work/parser",
@@ -216,7 +217,7 @@ export const TU_7 = {
 } as const;
 /** The params of the read of a thread's newest turns that goes with a resume (WIRE-HISTORY-01). */
 export const NEWEST_TURNS = { threadId: THREAD, limit: 20, sortDirection: "desc", itemsView: "full" } as const;
-const newestTurns = (at: number, turns: readonly unknown[], nextCursor: string | null = null) =>
+export const newestTurns = (at: number, turns: readonly unknown[], nextCursor: string | null = null) =>
   answer(at, { method: "thread/turns/list", params: NEWEST_TURNS, result: { data: turns, nextCursor, backwardsCursor: "agent-turn-v1:dHUtOA" } });
 
 // A reconnect with a gap (WIRE-RESYNC-02, WIRE-RESUME-01, WIRE-RESYNC-01): the window shows th-41 while its turn streams and an

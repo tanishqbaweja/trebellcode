@@ -1,5 +1,5 @@
 import { isSegmentItem, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
-import type { ItemRecord, PendingRequest, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
+import type { CompactionRecord, ItemRecord, PendingRequest, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
 import { itemKey, turnKey, type TimelineSlices } from "./store";
 
 // The changes the timeline adapter makes to the store, as functions of the store's timeline slices that return the slices they change.
@@ -247,6 +247,108 @@ export function withSubmissionRead(state: Slices, read: SubmissionReadResult): C
     draft: read.draft ?? held.draft,
   };
   return { submissions: { byId: { ...state.submissions.byId, [read.submissionId]: next } } };
+}
+
+// The compactions the window saw happen (CONV-COMPACT-01). One compaction is one record, under the key it started with, which its later
+// events change in place; each sits after the last turn its thread had when it started.
+
+/** The id of the last turn the store holds of a thread, or null. */
+export function lastTurnId(state: Slices, threadId: string): string | null {
+  const keys = state.turns.byThread[threadId];
+  const key = keys?.[keys.length - 1];
+  return key === undefined ? null : (state.turns.byKey[key]?.id ?? null);
+}
+
+const withCompactions = (state: Slices, threadId: string, records: readonly CompactionRecord[]): Change => ({
+  compactions: { byThread: { ...state.compactions.byThread, [threadId]: records } },
+});
+
+/** A compaction that starts, the person's Compact or a send's compaction step, after the thread's last turn; a key held changes nothing. */
+export function withCompactionStarted(state: Slices, threadId: string, key: string, submissionId: string | null = null): Change {
+  const held = state.compactions.byThread[threadId] ?? [];
+  if (held.some(record => record.key === key)) return {};
+  const record: CompactionRecord = { key, threadId, id: null, state: "running", reason: null, afterTurnId: lastTurnId(state, threadId), submissionId };
+  return withCompactions(state, threadId, [...held, record]);
+}
+
+/** A compaction's end, or a later end of the same compaction, written in place; a record the store does not hold changes nothing. */
+export function withCompactionEnd(state: Slices, threadId: string, key: string, end: { readonly state: CompactionRecord["state"]; readonly reason?: string | null; readonly id?: string | null }): Change {
+  const held = state.compactions.byThread[threadId] ?? [];
+  const at = held.findIndex(record => record.key === key);
+  const record = held[at];
+  if (!record) return {};
+  const next: CompactionRecord = { ...record, state: end.state, reason: end.reason ?? null, id: end.id ?? record.id };
+  if (next.state === record.state && next.reason === record.reason && next.id === record.id) return {};
+  return withCompactions(state, threadId, held.map((item, index) => (index === at ? next : item)));
+}
+
+/**
+ * A compaction the server says is done (thread/compacted): the one the store holds under its id, else the thread's oldest running one
+ * (the person's Compact, or a send's compaction step, which the server ends with this event), else one another window ran, added after
+ * the thread's last turn.
+ */
+export function withCompacted(state: Slices, threadId: string, id: string | null): Change {
+  const held = state.compactions.byThread[threadId] ?? [];
+  const target = (id === null ? undefined : held.find(record => record.id === id)) ?? held.find(record => record.state === "running");
+  if (target) return withCompactionEnd(state, threadId, target.key, { state: "done", id: id ?? target.id });
+  // One that names no id (another harness's) is counted among those of its kind, which are never taken away, so its key is new.
+  const unnamed = held.filter(record => record.key.startsWith("compacted-")).length;
+  const record: CompactionRecord = { key: id === null ? `compacted-${String(unnamed + 1)}` : `compaction-${id}`, threadId, id, state: "done", reason: null, afterTurnId: lastTurnId(state, threadId), submissionId: null };
+  return withCompactions(state, threadId, [...held, record]);
+}
+
+/** The key of a send's compaction: its submission's. */
+export const sendCompactionKey = (submissionId: string): string => `send-${submissionId}`;
+
+/**
+ * A send's compaction step (WIRE-SUBMIT-02): running starts its compaction, done and failed end it (failed with the step's notice as the
+ * reason), and skipped takes away one that had started, as no compaction ran.
+ */
+export function withSendCompaction(state: Slices, submissionId: string, threadId: string | null, step: { readonly state: string; readonly detail?: Readonly<Record<string, unknown>> }): Change {
+  if (threadId === null) return {};
+  const key = sendCompactionKey(submissionId);
+  if (step.state === "skipped") {
+    const held = state.compactions.byThread[threadId] ?? [];
+    const kept = held.filter(record => record.key !== key || record.state !== "running");
+    return kept.length === held.length ? {} : withCompactions(state, threadId, kept);
+  }
+  const started = withCompactionStarted(state, threadId, key, submissionId);
+  if (step.state === "running") return started;
+  const ended = { ...state, ...started };
+  const notice = step.detail?.["notice"];
+  const end = step.state === "done" ? { state: "done" as const } : { state: "failed" as const, reason: typeof notice === "string" && notice ? notice : null };
+  // A compaction the server already said is done (thread/compacted) stays done when its step's own end comes after it.
+  const record = ended.compactions.byThread[threadId]?.find(item => item.key === key);
+  if (record?.state === "done" && end.state === "done") return started;
+  return { ...started, ...withCompactionEnd(ended, threadId, key, end) };
+}
+
+/** A send that ended before its turn (WIRE-SUBMIT-04) stops the compaction it was running: it never reads compacted. */
+export function withSendStopped(state: Slices, submissionId: string, threadId: string | null): Change {
+  if (threadId === null) return {};
+  const key = sendCompactionKey(submissionId);
+  const record = state.compactions.byThread[threadId]?.find(item => item.key === key);
+  return record?.state === "running" ? withCompactionEnd(state, threadId, key, { state: "stopped" }) : {};
+}
+
+/** The id of the latest compaction a thread record keeps (Native's, in its providerMeta), or null. */
+export function storedCompactionId(thread: { readonly providerMeta?: unknown } | null | undefined): string | null {
+  const meta = thread?.providerMeta;
+  const stored = meta !== null && typeof meta === "object" ? (meta as { nativeCompaction?: unknown }).nativeCompaction : null;
+  const id = stored !== null && typeof stored === "object" ? (stored as { id?: unknown }).id : null;
+  return typeof id === "string" && id ? id : null;
+}
+
+/**
+ * A read of the thread names a latest compaction the window did not know of while one it saw start still runs: that one ended while the
+ * window was away (its answer or its event went with a dropped socket), so it is done, under the id the read gives.
+ */
+export function withCompactionReadBack(state: Slices, threadId: string, before: string | null, after: string | null): Change {
+  if (after === null || after === before) return {};
+  const held = state.compactions.byThread[threadId] ?? [];
+  if (held.some(record => record.id === after)) return {};
+  const running = held.find(record => record.state === "running");
+  return running ? withCompactionEnd(state, threadId, running.key, { state: "done", id: after }) : {};
 }
 
 export function withRequest(state: Slices, request: PendingRequest): Change {

@@ -1,31 +1,23 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentType, type RefObject } from "react";
+import type { VirtualListHandle } from "../../list/VirtualList";
 import { t } from "../../strings/strings";
 import { startTimeline, timelineReducer, type TimelineRow } from "./timeline-data";
 import { TimelineRowView } from "./TimelineRow";
 import styles from "./Timeline.module.css";
 
 // The gallery's virtual timeline (U1-4): a synthetic timeline of 5,000 rows of very different heights, drawn by the virtual list the
-// conversation is to use, TanStack Virtual, picked against two others by the measurements in docs/ui-spec/notes/virtual-list.md. Its
-// e2e (ui-next/e2e/virtual-timeline.spec.js) keeps the page working and holds what the list was picked for. The list is a chunk of its
-// own, loaded when the page opens, and only in the browser: a drawing outside it (the strings check) draws the page's bar alone.
+// conversation draws in (src/list/VirtualList.tsx, TanStack Virtual), picked against two others by the measurements in
+// docs/ui-spec/notes/virtual-list.md. Its e2e (ui-next/e2e/virtual-timeline.spec.js) keeps the page working and holds what the list was
+// picked for. The list is loaded when the page opens, and only in the browser: a drawing outside it (the strings check) draws the page's
+// bar alone.
 //
 // The list knows nothing of how a row looks: the page hands it the row to draw and the class of its scrolling element. So the list's
-// chunk holds its library and its own code and imports nothing from the gallery's chunk. The list's handle also does the drawing at
-// once the tests ask for (drawNow), with React DOM's flushSync, which the list's library already uses to draw a scroll's change at once.
+// code imports nothing from the gallery's chunk, and the list itself and its library are shared with the gallery's conversation page,
+// which loads them the same way. The list's handle also does the drawing at once the tests ask for (drawNow), with React DOM's
+// flushSync, which the list's library already uses to draw a scroll's change at once.
 
-/** What the page's list does for the page: its scrolling element, the two scrolls the tests ask for, and a change drawn at once. */
-export interface TimelineListHandle {
-  scroller(): HTMLElement | null;
-  /** Shows the row at this index at the top of the list, and stops following the end. */
-  scrollToIndex(index: number): void;
-  /** Shows the end of the list, and keeps it shown while the last row grows and rows are added. */
-  scrollToEnd(): void;
-  /**
-   * Makes the changes change asks for and draws them before it returns (React DOM's flushSync), so changes made in two calls are two
-   * drawings, as those of two messages handled one after the other between two frames are.
-   */
-  drawNow(change: () => void): void;
-}
+/** What the page's list does for the page: the virtual list's handle (src/list/VirtualList.tsx). */
+export type TimelineListHandle = VirtualListHandle;
 
 export interface TimelineListProps {
   readonly rows: readonly TimelineRow[];

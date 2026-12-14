@@ -27,6 +27,25 @@ const STRINGS = {
   "thread.title": "This thread opens in the classic UI",
   "classic.threadsThere": "In this version, threads open in the classic UI.",
 
+  "conv.row.failed": "This part of the conversation could not be shown.",
+  "conv.row.reload": "Reload",
+  "conv.step.unknown": "Unknown step: {kind}",
+  "conv.message.steered": "Sent during the turn",
+  "conv.message.files": "Files sent with this message",
+  "conv.text.restartCut": "Cut off when Trebell restarted",
+  "conv.context": { one: "Trebell context, 1 file", other: "Trebell context, {count} files" },
+  "conv.context.tokens": { one: "{count} token", other: "{count} tokens" },
+  "conv.notice.warning": "Warning",
+  "conv.error.noMessage": "The turn failed without saying why.",
+  "conv.end.noReply": "The turn finished without a reply.",
+  "conv.compaction.running": "Compacting the thread's context",
+  "conv.compaction.done": "Compacted the thread's context",
+  "conv.compaction.failed": "Could not compact the thread's context",
+  "conv.compaction.stopped": "The compaction stopped before it finished",
+
+  "format.tokens.thousands": "{value}k",
+  "format.tokens.millions": "{value}M",
+
   "error.heading": "The new UI stopped working",
   "error.safe": "Your threads and any running turns are safe on Trebell's server.",
   "error.noMessage": "The error has no message.",
@@ -78,6 +97,17 @@ const STRINGS = {
   "gallery.player.items": "Items",
   "gallery.player.state": "The store",
   "gallery.player.sent": "Requests the window sent",
+  "gallery.entry.conversation": "A conversation drawn from the server's frames",
+  "gallery.entry.conversationRows": "The conversation's rows, one of each kind",
+  "gallery.conversation.reload": "Open it again after a reload",
+  "gallery.conversation.sequence.liveTurn": "A Native turn with its context, a warning, a steered message and its reply",
+  "gallery.conversation.sequence.storedTurns": "A thread opened again: imported replies, a reply a restart cut off and an unknown step",
+  "gallery.conversation.sequence.turnEnds": "Turns that failed, finished without a reply or stopped",
+  "gallery.conversation.sequence.compactions": "Compactions: the person's Compact, a send's and a refused one",
+  "gallery.conversation.sequence.reopenedCompaction": "A thread compacted through its third turn, opened again",
+  "gallery.conversation.sequence.outOfDate": "The shown thread out of date, read again",
+  "gallery.conversation.sequence.brokenRow": "A row that breaks while drawing",
+  "gallery.conversation.sequence.longReplies": "Long replies and code blocks",
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

@@ -1,0 +1,225 @@
+/* The conversation (03-conversation): a list that fills its region and scrolls inside itself, each row's words in a reading lane of the
+   conversation's width (LAYOUT-LANE-01). Rows are spaced by their own padding, never margins, as the virtual list measures each row's
+   own box; the row height estimates (estimate.ts) follow the sizes written here. */
+
+.conversation {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+/* The list's scrolling element: it fills its region and scrolls inside itself. Its size never follows its content, so strict
+   containment keeps a change inside the list from laying out the page around it. */
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  contain: strict;
+}
+
+.row {
+  padding: var(--space-1) var(--space-4);
+}
+
+.lane {
+  max-width: var(--lane-w);
+  margin: 0 auto;
+}
+
+.mark {
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+}
+
+/* The person's message: a bubble on the right of the lane, three quarters of it wide at most (CONV-MSG-01). */
+.message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.steered {
+  padding-bottom: var(--space-1);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.bubble {
+  max-width: 75%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--user-bg);
+}
+
+.messageText {
+  font-size: var(--fs-conv);
+  line-height: var(--lh-conv);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: var(--space-1) 0 0;
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.fileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The model's text (CONV-TEXT-01): the lane's width, no bubble. Commentary reads a step lighter than the answer. */
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  font-size: var(--fs-conv);
+  line-height: var(--lh-conv);
+}
+
+.answer {
+  color: var(--text);
+}
+
+.commentary {
+  color: var(--text-2);
+}
+
+.prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A block of code scrolls sideways inside itself rather than wrap, so the lane never does (CONV-WIDTH-01). */
+.code {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  white-space: pre;
+}
+
+.note {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+/* A notice: one quiet line with a mark of its kind (CONV-NOTICE-01). */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  color: var(--text-2);
+  line-height: var(--lh-ui);
+}
+
+.tokens {
+  color: var(--text-3);
+}
+
+.warning {
+  align-items: flex-start;
+}
+
+.warningMark {
+  margin-top: 2px;
+  color: var(--needs);
+}
+
+/* How a turn ended without an answer (CONV-ERROR-01). */
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  line-height: var(--lh-ui);
+}
+
+.errorMark {
+  margin-top: 2px;
+  color: var(--fail);
+}
+
+.errorText {
+  overflow-wrap: anywhere;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  color: var(--text-2);
+  line-height: var(--lh-ui);
+}
+
+.step {
+  font-size: var(--fs-small);
+}
+
+.reload {
+  height: auto;
+  padding: 0 var(--space-2);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+}
+
+/* The compaction divider: a rule across the lane with its words in the middle (CONV-COMPACT-01). */
+.divider {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  color: var(--text-2);
+  line-height: var(--lh-ui);
+}
+
+.dividerWords {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.dividerWords::before,
+.dividerWords::after {
+  content: "";
+  flex: 1;
+  border-top: var(--border-w) solid var(--border);
+}
+
+.dividerReason {
+  max-width: 100%;
+  color: var(--text-2);
+  text-align: center;
+  overflow-wrap: anywhere;
+}

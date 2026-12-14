@@ -61,6 +61,26 @@ export interface SubmissionRecord {
   readonly draft: SubmitDraft | null;
 }
 
+/**
+ * A compaction of a thread's context that the window saw happen (CONV-COMPACT-01): the person's Compact, the compaction a send runs
+ * first (its submission's compaction step), or one another window ran, which this window learns of by thread/compacted. One compaction
+ * is one record, which changes in place as its events come.
+ */
+export interface CompactionRecord {
+  /** The window's own name for it, the same from its first event to its last. */
+  readonly key: string;
+  readonly threadId: string;
+  /** The server's id for it, once an event or an answer names it. */
+  readonly id: string | null;
+  /** Running; done; failed, with the server's reason; or stopped, when a Stop or an error ended the send it ran for. */
+  readonly state: "running" | "done" | "failed" | "stopped";
+  readonly reason: string | null;
+  /** Where it happened: after this turn, the thread's last when it ran, or before the thread's first turn when null. */
+  readonly afterTurnId: string | null;
+  /** The send whose compaction step it is, or null. */
+  readonly submissionId: string | null;
+}
+
 /** A request of the server's that waits on the person (WIRE-REQUEST-01): an approval, a question or a form. */
 export interface PendingRequest {
   readonly id: string | number;
