@@ -221,8 +221,9 @@ test("the notices plugin lists the packages a stylesheet's @import or url() or a
 // Vite writes the styles of each chunk's modules into a stylesheet of the chunk's own and names the chunk's facade module as the
 // stylesheet's source. A chunk that is no one entry's own has no facade: a chunk that several pages share, and a page's chunk that must
 // also export to the chunks the page loads, which the page's module alone cannot speak for. A chunk of styles alone that several pages
-// share is folded into the pages' chunks, which take its stylesheet as theirs. Each such stylesheet names no source, but the chunks that
-// load it list it, and the modules of its styles are theirs or stylesheets the build read, which the notices place either way.
+// share is folded into the pages' chunks, which take its stylesheet as theirs, and is then dropped from the bundle. Each such stylesheet
+// names no source, but the chunks that load it list it, and the modules of its styles are theirs or the folded chunk's, which the
+// notices place as the build rendered them.
 test("the notices plugin follows the stylesheet of a chunk that is no entry's own, which names no source, by the chunks that list it, and still fails the build for such a stylesheet that no chunk lists",async t=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-notices-chunk-styles-"));
   t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
@@ -295,4 +296,43 @@ test("the notices plugin follows the stylesheet of a chunk that is no entry's ow
   // chunk lists, still fails the build.
   const unlistedStylesheet={name:"unlisted-stylesheet",generateBundle(){this.emitFile({type:"asset",fileName:"extra.css",source:".extra{color:red}\n"})}};
   await assert.rejects(build({...options,plugins:[bundledNotices(),unlistedStylesheet]}),/files that name no source the notices can follow: extra\.css\./);
+
+  // The folded chunk of styles alone is gone from the bundle by the time the notices read it, so they must place its modules as the build
+  // rendered them. A stylesheet that a plugin serves itself is no file the build read, so nothing else places it: served from a package's
+  // file, the notices list the package, as they do when the build reads the file, and served under an id of the plugin's own, which names
+  // no package, it fails the build, as it does in a chunk with code. In both builds below a plugin serves the stylesheet that the third and
+  // fourth pages import.
+
+  // What a build rendered, what its bundle holds when the notices read it (the recorder is listed before the notices, so it reads first)
+  // and the files it read.
+  const recorder=()=>{
+    const seen={rendered:[],bundled:[],read:[]},slash=id=>id.replace(/\\/g,"/");
+    return {seen,plugin:{name:"record-build",enforce:"post",
+      renderChunk(_code,chunk){seen.rendered.push(...Object.keys(chunk.modules).map(slash));return null},
+      generateBundle(_options,bundle){
+        for(const output of Object.values(bundle))if(output.type==="chunk")seen.bundled.push(...Object.keys(output.modules).map(slash));
+        seen.read=this.getWatchFiles().map(slash);
+      }}};
+  };
+  await t.test("the notices name the package of a stylesheet that a plugin serves from the package's own file in a chunk of styles alone that Vite folds away",async()=>{
+    const servedFile={name:"served-file",load:id=>id.replace(/\\/g,"/").endsWith("/node_modules/styles-only-lib/style.css")?readFile(id,"utf8"):null};
+    const {seen,plugin}=recorder();
+    await build({...options,plugins:[servedFile,plugin,bundledNotices()]});
+    const stylesheet=seen.rendered.find(id=>id.endsWith("/node_modules/styles-only-lib/style.css"));
+    assert.ok(stylesheet,"the build rendered the library's stylesheet");
+    assert.ok(!seen.bundled.includes(stylesheet),"the chunk of styles alone is gone from the bundle");
+    assert.deepEqual(seen.read.filter(file=>file.includes("/node_modules/styles-only-lib/")),[],"the build read no file of the library");
+    const styled=[];
+    for(const name of await readdir(assets))if((await readFile(join(assets,name),"utf8")).includes("styles-only-lib-mark"))styled.push(name);
+    assert.equal(styled.length,1,"the library's styles are in the build");
+    const {packages}=JSON.parse(await readFile(join(out,NOTICES),"utf8"));
+    assert.deepEqual(packages.map(entry=>entry.name),["page-styles-lib","shared-code-lib","shared-styles-lib","styles-only-lib","vite"]);
+  });
+  await t.test("a stylesheet that a plugin serves under an id of its own, in a chunk of styles alone that Vite folds away, fails the build",async()=>{
+    const madeUp={name:"made-up-stylesheet",enforce:"pre",resolveId:id=>id==="styles-only-lib/style.css"?"\0made-up-styles.css":null,load:id=>id==="\0made-up-styles.css"?".made-up-styles-mark{color:maroon}\n":null};
+    const {seen,plugin}=recorder();
+    await assert.rejects(build({...options,plugins:[madeUp,plugin,bundledNotices()]}),/come from no package the notices can name: \\0made-up-styles\.css\./);
+    assert.ok(seen.rendered.includes("\0made-up-styles.css"),"the build rendered the made-up stylesheet");
+    assert.ok(!seen.bundled.includes("\0made-up-styles.css"),"the chunk of styles alone is gone from the bundle");
+  });
 });

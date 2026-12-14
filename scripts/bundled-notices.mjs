@@ -41,16 +41,21 @@ function packageFolder(id,{viteFolder}){
  *   the build read that is no script module is placed too: Vite's CSS step writes the stylesheets a stylesheet @imports and the files
  *   its url()s name into the build's stylesheets, and reports them only as files the build read. A script module is not placed from
  *   there: it is a module of a chunk, placed as such, or one the bundle left out, whose code the output does not hold.
+ * - rendered are the ids of the modules of every chunk the build rendered, as the plugin's renderChunk saw them. Vite folds a chunk of
+ *   styles alone into the chunks that load it, which then list its stylesheet, and drops the chunk from the bundle in its own
+ *   generateBundle (vite:css-post), which runs before a post plugin's, so the bundle no longer holds the modules whose styles that
+ *   stylesheet holds. They are placed from here, as the modules of a chunk the bundle holds are, so one that names no package fails the
+ *   build all the same.
  * - workers are what the builds of the app's web workers hold, as workerNotices keeps them.
  */
-export function bundledPackageFolders(bundle,{root,watchFiles=[],moduleIds=[],workers=[]}){
+export function bundledPackageFolders(bundle,{root,watchFiles=[],moduleIds=[],rendered=[],workers=[]}){
   // Vite's folder as the build's root finds it, or else as this file finds it.
   let vite=null;
   const viteFolder=()=>vite??=dirname((()=>{try{return createRequire(join(root,"package.json")).resolve("vite/package.json")}catch{return createRequire(import.meta.url).resolve("vite/package.json")}})()).replace(/\\/g,"/");
   const folders=new Set(workers.flatMap(worker=>worker.folders)),unplaced=new Set(),unnamed=[];
   const place=id=>{const folder=packageFolder(id,{viteFolder});if(folder===undefined)unplaced.add(id.replace(/^\0/,"\\0"));else if(folder)folders.add(folder)};
   // A web worker's files, which Vite builds apart and writes into this build, each chunk's source map, whose sources are the chunk's
-  // modules, and each stylesheet a chunk lists as its own name no source of their own.
+  // modules, and each stylesheet a chunk lists, which holds the styles of modules the build rendered, name no source of their own.
   const followed=new Set(workers.flatMap(worker=>worker.files));
   for(const output of Object.values(bundle)){
     // A chunk's modules are its code; an emitted file (a stylesheet, a font, an image) names the files it was made from.
@@ -59,29 +64,31 @@ export function bundledPackageFolders(bundle,{root,watchFiles=[],moduleIds=[],wo
       if(output.sourcemapFileName)followed.add(output.sourcemapFileName);
       // Vite writes the styles of a chunk's modules into a stylesheet that names the chunk's facade module as its source, and a chunk
       // that is no one entry's own has no facade: a chunk that several entries share, or a dynamic entry's chunk that also exports to
-      // the chunks it loads. The chunk lists that stylesheet (viteMetadata.importedCss), so its styles come from the chunk's modules,
-      // placed here, or from a chunk of styles alone that Vite folded into this one, whose modules are stylesheets the build read,
-      // placed with the files below.
+      // the chunks it loads. The chunk lists that stylesheet (viteMetadata.importedCss), whose styles come from the modules placed
+      // here, and the stylesheet of each chunk of styles alone that Vite folded into it, whose modules are placed with the rendered ones
+      // below, as the bundle no longer holds that chunk.
       for(const name of output.viteMetadata?.importedCss??[])followed.add(name);
     }else if(output.originalFileNames?.length)for(const name of output.originalFileNames)place(filePath(name,root));
     else unnamed.push(output.fileName);
   }
+  for(const id of rendered)place(id);
   const scripts=new Set([...moduleIds.filter(id=>!isCSSRequest(id)).map(id=>filePath(id,root)),...workers.flatMap(worker=>worker.scripts)]);
   for(const file of watchFiles){const path=filePath(file,root);if(!scripts.has(path))place(path)}
   return {folders:[...folders].sort(),unplaced:[...unplaced].sort(),unnamed:unnamed.filter(name=>!followed.has(name)).sort(),scripts:[...scripts]};
 }
 
 /**
- * Reads the build a plugin's generateBundle sees (context is its this) with the web workers it builds, and fails the build for a module
- * the notices cannot place in a package or a file whose sources they cannot follow, so no package's license is left out unseen. A
- * worker's build is taken when the build read the worker's source file: Vite reports each worker's files to the build that starts it,
- * so a worker whose files it did not report leaves the worker's own files unfollowed, which fails the build.
+ * Reads the build a plugin's generateBundle sees (context is its this), with the modules of the chunks it rendered and the web workers
+ * it builds, and fails the build for a module the notices cannot place in a package or a file whose sources they cannot follow, so no
+ * package's license is left out unseen. A worker's build is taken when the build read the worker's source file: Vite reports each
+ * worker's files to the build that starts it, so a worker whose files it did not report leaves the worker's own files unfollowed, which
+ * fails the build.
  */
-function readBuild(context,bundle,{root,workerBuilds}){
+function readBuild(context,bundle,{root,workerBuilds,rendered}){
   const watchFiles=context.getWatchFiles(),read=new Set(watchFiles.map(file=>filePath(file,root)));
   const entries=new Set(Object.values(bundle).filter(output=>output.type==="chunk"&&output.facadeModuleId).map(output=>filePath(output.facadeModuleId,root)));
   const workers=[...workerBuilds].filter(([entry])=>read.has(entry)&&!entries.has(entry)).map(([,worker])=>worker);
-  const found=bundledPackageFolders(bundle,{root,watchFiles,moduleIds:[...context.getModuleIds()],workers});
+  const found=bundledPackageFolders(bundle,{root,watchFiles,moduleIds:[...context.getModuleIds()],rendered,workers});
   if(found.unplaced.length)context.error(`The build holds modules that come from no package the notices can name: ${found.unplaced.join(", ")}. Make scripts/bundled-notices.mjs place them, so their license is listed.`);
   if(found.unnamed.length)context.error(`The build writes files that name no source the notices can follow: ${found.unnamed.join(", ")}. Make scripts/bundled-notices.mjs account for them, so the licenses of the packages they hold are listed.`);
   return {...found,entries,workers};
@@ -94,13 +101,16 @@ function readBuild(context,bundle,{root,workerBuilds}){
  * and its script modules, which the app's build read too but whose code it does not hold.
  */
 function workerNotices(workerBuilds){
-  let root=process.cwd();
+  let root=process.cwd(),rendered=new Set();
   return {
     name:"trebell-bundled-notices-worker",
     enforce:"post",
     configResolved(config){root=config.root},
+    // The modules of each chunk the worker's build renders, kept as the app's part keeps them.
+    renderStart(){rendered=new Set()},
+    renderChunk(_code,chunk){for(const id of Object.keys(chunk.modules))rendered.add(id);return null},
     generateBundle(_options,bundle){
-      const {folders,scripts,entries,workers}=readBuild(this,bundle,{root,workerBuilds});
+      const {folders,scripts,entries,workers}=readBuild(this,bundle,{root,workerBuilds,rendered:[...rendered]});
       const record={folders,scripts,files:[...Object.keys(bundle),...workers.flatMap(worker=>worker.files)]};
       for(const entry of entries)workerBuilds.set(entry,record);
     },
@@ -108,7 +118,7 @@ function workerNotices(workerBuilds){
 }
 
 export function bundledNotices({fileName=NEW_UI_NOTICES}={}){
-  let root=process.cwd();
+  let root=process.cwd(),rendered=new Set();
   const workerBuilds=new Map();
   return {
     name:"trebell-bundled-notices",
@@ -119,8 +129,12 @@ export function bundledNotices({fileName=NEW_UI_NOTICES}={}){
     // not see.
     config:()=>({worker:{plugins:()=>[workerNotices(workerBuilds)]}}),
     configResolved(config){root=config.root},
+    // The modules of each chunk as the build renders it, which generateBundle places: Vite drops a chunk of styles alone from the bundle
+    // before then. They are kept for one output at a time, as Vite writes a build's outputs one after another.
+    renderStart(){rendered=new Set()},
+    renderChunk(_code,chunk){for(const id of Object.keys(chunk.modules))rendered.add(id);return null},
     async generateBundle(_options,bundle){
-      const {folders}=readBuild(this,bundle,{root,workerBuilds});
+      const {folders}=readBuild(this,bundle,{root,workerBuilds,rendered:[...rendered]});
       const packages=new Map(),silent=[];
       for(const folder of folders){
         const facts=packageFacts(JSON.parse(readFileSync(join(folder,"package.json"),"utf8"))),key=`${facts.name}@${facts.version}`;
