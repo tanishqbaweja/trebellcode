@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CONVERSATION_SEQUENCES, ROW_SAMPLE, type ConversationSequenceName } from "../player/conversation-sequences";
 import { FramePlayer, type FrameSequence } from "../player/frame-player";
-import { THREAD } from "../player/sequences";
+import { NEWEST_TURNS, segment, THREAD, TIMELINE_FEATURES } from "../player/sequences";
 import { createTrebellStore, itemKey, type TrebellStore } from "../store/store";
 import { rowKey, threadRowsSelector, type ConversationRow } from "./rows";
 
@@ -84,6 +84,23 @@ test("CONV-ROWS-01: every row keeps one key: an item's is its thread, turn and i
   const store = await live("liveTurn");
   const all = rowsOf(store).map(row => row.key);
   assert.equal(new Set(all).size, all.length, "no two rows share a key");
+});
+
+test("CONV-ROWS-01: the same item id in two turns is two rows, each in its own turn, under keys that name the turn", async () => {
+  const turn = (id: string) => ({
+    id,
+    status: "completed",
+    items: [{ type: "userMessage", id: `user-${id}`, clientId: null, content: [{ type: "text", text: "Go on" }] }, segment("call_1", { phase: "final", text: `The answer of ${id}.` })],
+  });
+  const store = await play([
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 1, show: THREAD },
+    { at: 2, answer: { method: "thread/resume", params: { threadId: THREAD }, result: { thread: { id: THREAD, runtime: "native", status: { type: "idle" } } } } },
+    { at: 3, answer: { method: "thread/turns/list", params: NEWEST_TURNS, result: { data: [turn("tu-2"), turn("tu-1")], nextCursor: null } } },
+  ]);
+  const texts = rowsOf(store).filter(row => row.kind === "text");
+  assert.deepEqual(texts.map(row => row.key), [rowKey("item", THREAD, "tu-1", "call_1"), rowKey("item", THREAD, "tu-2", "call_1")]);
+  assert.deepEqual(texts.map(row => (row.kind === "text" ? row.turnId : null)), ["tu-1", "tu-2"]);
 });
 
 test("a streamed delta changes no row: the list and every row keep their objects, and a row comes only as its item starts", async () => {
