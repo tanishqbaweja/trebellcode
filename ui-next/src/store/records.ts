@@ -30,6 +30,11 @@ export interface TurnRecord {
   readonly permissionProfile: string | null;
   /** What the turn is doing (WIRE-PHASE-01): the last phase the server named, until the turn ends. */
   readonly phase: TurnPhaseValue | null;
+  /**
+   * Whether the window holds every item of the turn: its end came with the items the server stored, in its turn/completed or in a page
+   * of whole turns. A turn that runs, or whose end came without them all, may lack items (CONV-ERROR-01).
+   */
+  readonly itemsWhole: boolean;
 }
 
 /** An item of a turn: its kind (type), its id, unique within its turn, the fields of its kind (WIRE-SHAPE-02), and where it is. */
@@ -75,7 +80,10 @@ export interface CompactionRecord {
   /** Running; done; failed, with the server's reason; or stopped, when a Stop or an error ended the send it ran for. */
   readonly state: "running" | "done" | "failed" | "stopped";
   readonly reason: string | null;
-  /** Where it happened: after this turn, the thread's last when it ran, or before the thread's first turn when null. */
+  /**
+   * Where it happened: after this turn, the thread's last when it ran. Null when the window knows no turn of the thread to put it after:
+   * it started before the window read the thread's turns, until a read gives them (withCompactionReadBack), or before the first.
+   */
   readonly afterTurnId: string | null;
   /** The send whose compaction step it is, or null. */
   readonly submissionId: string | null;

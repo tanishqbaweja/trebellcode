@@ -35,6 +35,7 @@ const emptyTurn = (threadId: string, turnId: string): TurnRecord => ({
   modelLabel: null,
   permissionProfile: null,
   phase: null,
+  itemsWhole: false,
 });
 
 function placeTurn(state: Slices, record: TurnRecord): Change {
@@ -64,8 +65,11 @@ export function withTurnOrder(state: Slices, threadId: string, turnIds: readonly
   return order === held || order.length === 0 ? {} : { turns: { ...state.turns, byThread: { ...state.turns.byThread, [threadId]: order } } };
 }
 
-/** A turn's record from a frame or a read; ended: the turn's end, which ends its phase. */
-export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTurn | LiveTurn, { ended = false }: { ended?: boolean } = {}): Change {
+/**
+ * A turn's record from a frame or a read; ended: the turn's end, which ends its phase; whole: that end came with every item the server
+ * stored of the turn. A turn written as running may lack items until its end comes with them.
+ */
+export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTurn | LiveTurn, { ended = false, whole = false }: { ended?: boolean; whole?: boolean } = {}): Change {
   const held = state.turns.byKey[turnKey(threadId, turn.id)];
   const phase = ended ? null : "phase" in turn && turn.phase !== undefined ? turn.phase : (held?.phase ?? null);
   return placeTurn(state, {
@@ -81,6 +85,7 @@ export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTu
     modelLabel: turn.modelLabel ?? held?.modelLabel ?? null,
     permissionProfile: turn.permissionProfile ?? held?.permissionProfile ?? null,
     phase,
+    itemsWhole: ended && whole,
   });
 }
 
@@ -331,24 +336,68 @@ export function withSendStopped(state: Slices, submissionId: string, threadId: s
   return record?.state === "running" ? withCompactionEnd(state, threadId, key, { state: "stopped" }) : {};
 }
 
-/** The id of the latest compaction a thread record keeps (Native's, in its providerMeta), or null. */
-export function storedCompactionId(thread: { readonly providerMeta?: unknown } | null | undefined): string | null {
+/**
+ * The latest compaction a thread record keeps (Native's, in its providerMeta): its id, and where it happened, after the last turn it
+ * kept as it was, else after the turn it summarised through; null when the record keeps none.
+ */
+export function storedCompaction(thread: { readonly providerMeta?: unknown } | null | undefined): { readonly id: string; readonly afterTurnId: string | null } | null {
   const meta = thread?.providerMeta;
   const stored = meta !== null && typeof meta === "object" ? (meta as { nativeCompaction?: unknown }).nativeCompaction : null;
-  const id = stored !== null && typeof stored === "object" ? (stored as { id?: unknown }).id : null;
-  return typeof id === "string" && id ? id : null;
+  if (stored === null || typeof stored !== "object") return null;
+  const { id, throughTurnId, retainedTurnIds } = stored as { id?: unknown; throughTurnId?: unknown; retainedTurnIds?: unknown };
+  if (typeof id !== "string" || !id) return null;
+  const retained = Array.isArray(retainedTurnIds) ? retainedTurnIds.filter((turnId): turnId is string => typeof turnId === "string" && turnId.length > 0) : [];
+  return { id, afterTurnId: retained.at(-1) ?? (typeof throughTurnId === "string" && throughTurnId ? throughTurnId : null) };
 }
 
 /**
- * A read of the thread names a latest compaction the window did not know of while one it saw start still runs: that one ended while the
- * window was away (its answer or its event went with a dropped socket), so it is done, under the id the read gives.
+ * Where a send's compaction happened once the store holds the turn its send started: after the turn before that one, or null, before
+ * the thread's first turn, when it is the first. Undefined for the person's Compact, and while the store does not hold the send's turn.
  */
-export function withCompactionReadBack(state: Slices, threadId: string, before: string | null, after: string | null): Change {
-  if (after === null || after === before) return {};
+function beforeSendTurn(state: Slices, threadId: string, record: CompactionRecord): string | null | undefined {
+  const turnId = record.submissionId === null ? null : (state.submissions.byId[record.submissionId]?.turnId ?? null);
+  const order = state.turns.byThread[threadId] ?? [];
+  const at = turnId === null ? -1 : order.indexOf(turnKey(threadId, turnId));
+  if (at < 0) return undefined;
+  const previous = order[at - 1];
+  return previous === undefined ? null : (state.turns.byKey[previous]?.id ?? null);
+}
+
+/** The id of the latest compaction a thread record keeps (Native's, in its providerMeta), or null. */
+export function storedCompactionId(thread: { readonly providerMeta?: unknown } | null | undefined): string | null {
+  return storedCompaction(thread)?.id ?? null;
+}
+
+/**
+ * The compactions after a read of the thread, written once the read's turns are (WIRE-RESUME-01), so that a divider once drawn stays
+ * through later reads (CONV-SYNC-02). before: the latest compaction the thread record named before the read.
+ * - A latest compaction the window did not know of, while one it saw start still runs: that one ended while the window was away (its
+ *   answer or its event went with a dropped socket), so it is done, under the id the read gives.
+ * - Else a latest compaction the window holds no record of is kept as one, done, where it happened: a later read that names a newer
+ *   compaction does not take its divider away.
+ * - A record made while the store held none of the thread's turns has no place yet, and takes it now that the read gives them: the
+ *   place the read gives its latest compaction when it is that one, else right before its send's turn when the store holds that turn,
+ *   else after the thread's last turn, as one started then.
+ */
+export function withCompactionReadBack(state: Slices, threadId: string, before: string | null, thread: { readonly providerMeta?: unknown } | null | undefined): Change {
   const held = state.compactions.byThread[threadId] ?? [];
-  if (held.some(record => record.id === after)) return {};
-  const running = held.find(record => record.state === "running");
-  return running ? withCompactionEnd(state, threadId, running.key, { state: "done", id: after }) : {};
+  const stored = storedCompaction(thread);
+  let records = held;
+  if (stored && stored.id !== before && !held.some(record => record.id === stored.id)) {
+    const running = held.find(record => record.state === "running");
+    records = running
+      ? held.map(record => (record === running ? { ...record, state: "done", reason: null, id: stored.id } : record))
+      : [...held, { key: `compaction-${stored.id}`, threadId, id: stored.id, state: "done", reason: null, afterTurnId: stored.afterTurnId, submissionId: null }];
+  }
+  const last = lastTurnId(state, threadId);
+  const placed = records.map(record => {
+    if (record.afterTurnId !== null) return record;
+    const sendPlace = beforeSendTurn(state, threadId, record);
+    const afterTurnId = stored !== null && record.id === stored.id ? stored.afterTurnId : sendPlace === undefined ? last : sendPlace;
+    return afterTurnId === null ? record : { ...record, afterTurnId };
+  });
+  const same = placed.length === held.length && placed.every((record, index) => record === held[index]);
+  return same ? {} : withCompactions(state, threadId, placed);
 }
 
 export function withRequest(state: Slices, request: PendingRequest): Change {

@@ -3,6 +3,7 @@ import test from "node:test";
 import { CONVERSATION_SEQUENCES } from "../player/conversation-sequences";
 import { FramePlayer, type FrameSequence } from "../player/frame-player";
 import { NEWEST_TURNS, THREAD, TIMELINE_FEATURES, TU_7 } from "../player/sequences";
+import { rowKey, threadRowsSelector, type ConversationRow } from "../conversation/rows";
 import type { CompactionRecord } from "../store/records";
 import { createTrebellStore, turnKey, type TrebellStore } from "../store/store";
 
@@ -94,6 +95,78 @@ test("CONV-COMPACT-01: a Compact answered before its event ends by its answer, a
   assert.deepEqual(seen[5], ["compact-1 done native-compact-1"], "the answer ends it, named by the server's id");
   assert.deepEqual(seen[7], ["compact-1 done native-compact-1", "compact-2 running"], "a request the drop took leaves it running");
   assert.deepEqual(seen.at(-1), ["compact-1 done native-compact-1", "compact-2 done native-compact-2"], "the read after the reconnect names the compaction that ended meanwhile");
+});
+
+const storedAs = (id: string, kept: { readonly throughTurnId: string; readonly retainedTurnIds: readonly string[] } = { throughTurnId: "tu-7", retainedTurnIds: [] }) => ({
+  ...idle,
+  providerMeta: { nativeCompaction: { id, ...kept } },
+});
+
+test("CONV-COMPACT-01, CONV-SYNC-02: a divider once drawn stays, the one the thread opened with too, through a drop and a read that names the newer compaction", async () => {
+  const sequence: FrameSequence = [
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 1, show: THREAD },
+    { at: 2, answer: { method: "thread/resume", params: { threadId: THREAD }, result: { thread: storedAs("native-compact-old") } } },
+    { at: 3, answer: { method: "thread/turns/list", params: NEWEST_TURNS, result: { data: [TU_7], nextCursor: null } } },
+    { at: 10, compact: THREAD },
+    { at: 11, frame: { method: "thread/compacted", params: { threadId: THREAD, compaction: { id: "native-compact-new", throughTurnId: "tu-7", createdAt: 1 } } } },
+    { at: 12, answer: { method: "thread/compact/start", params: { threadId: THREAD }, result: { ok: true, compaction: { id: "native-compact-new", throughTurnId: "tu-7" } } } },
+    { at: 20, connection: "dropped" },
+    { at: 30, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 31, answer: { method: "thread/resume", params: { threadId: THREAD }, result: { thread: storedAs("native-compact-new") } } },
+    { at: 32, answer: { method: "thread/turns/list", params: NEWEST_TURNS, result: { data: [TU_7], nextCursor: null } } },
+  ];
+  const store = createTrebellStore();
+  const player = new FramePlayer({ store, sequence, newestTurnsOnOpen: true, schedule: run => (run(), null), cancel: () => {} });
+  // One selector for the run, as a conversation keeps one: it keeps a row's object while the row does not change.
+  const select = threadRowsSelector(THREAD);
+  const seen: (readonly ConversationRow[])[] = [];
+  while (player.step()) {
+    await settle();
+    seen.push(select(store.getState()).filter(row => row.kind === "compaction"));
+  }
+  const beforeDrop = seen[6] ?? [];
+  assert.deepEqual(
+    beforeDrop.map(row => `${row.key} ${row.kind === "compaction" ? row.state : ""}`),
+    [`${rowKey("compaction", THREAD, "compaction-native-compact-old")} done`, `${rowKey("compaction", THREAD, "compact-1")} done`],
+    "the thread's stored compaction, then the person's Compact",
+  );
+  for (const [at, rows] of seen.slice(7).entries()) {
+    assert.equal(rows.length, beforeDrop.length, `both dividers stay at step ${String(at + 7)}`);
+    rows.forEach((row, index) => assert.equal(row, beforeDrop[index], `${row.key} keeps its object at step ${String(at + 7)}`));
+  }
+  assert.equal(select(store.getState()).at(-1)?.key, rowKey("compaction", THREAD, "compact-1"), "after tu-7, in the order they happened");
+});
+
+test("CONV-COMPACT-01 (where it happened): a Compact made before the thread's turns are read sits after its last turn once the read gives them", async () => {
+  const { store } = await play([
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 1, show: THREAD },
+    { at: 2, compact: THREAD },
+    { at: 3, answer: { method: "thread/resume", params: { threadId: THREAD }, result: { thread: idle } } },
+    { at: 4, answer: { method: "thread/turns/list", params: NEWEST_TURNS, result: { data: [TU_7], nextCursor: null } } },
+  ]);
+  assert.equal(store.getState().compactions.byThread[THREAD]?.[0]?.afterTurnId, "tu-7");
+  const rows = threadRowsSelector(THREAD)(store.getState());
+  assert.equal(rows.at(-1)?.key, rowKey("compaction", THREAD, "compact-1"), "its divider follows tu-7's rows");
+  assert.equal(rows.filter(row => row.kind === "compaction").length, 1);
+});
+
+test("CONV-COMPACT-01 (where it happened): a compaction another window ran on a thread this window held no turn of sits where the thread's read says, after the last turn it kept", async () => {
+  const tu8 = { id: "tu-8", status: "completed", itemsView: "full", items: [{ type: "userMessage", id: "user-tu-8", clientId: null, content: [{ type: "text", text: "Go on" }] }] };
+  const { store } = await play([
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 1, frame: { method: "thread/compacted", params: { threadId: THREAD, compaction: { id: "native-compact-3c", throughTurnId: "tu-6", createdAt: 1 } } } },
+    { at: 2, show: THREAD },
+    { at: 3, answer: { method: "thread/resume", params: { threadId: THREAD }, result: { thread: storedAs("native-compact-3c", { throughTurnId: "tu-6", retainedTurnIds: ["tu-7"] }) } } },
+    { at: 4, answer: { method: "thread/turns/list", params: NEWEST_TURNS, result: { data: [tu8, TU_7], nextCursor: null } } },
+  ]);
+  const rows = threadRowsSelector(THREAD)(store.getState());
+  const at = rows.findIndex(row => row.kind === "compaction");
+  assert.equal(rows.filter(row => row.kind === "compaction").length, 1, "one compaction, one divider");
+  assert.equal(rows[at - 1]?.key, rowKey("item", THREAD, "tu-7", "segment-tu-7-2"), "after tu-7, the last turn it kept");
+  const next = rows[at + 1];
+  assert.ok(next?.kind === "message" && next.turnId === "tu-8", "and before tu-8's message");
 });
 
 test("a Compact while the socket is not ready sends nothing and keeps no record", () => {

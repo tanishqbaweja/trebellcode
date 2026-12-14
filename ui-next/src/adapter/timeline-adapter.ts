@@ -156,6 +156,11 @@ const threadOf = (message: ServerMessage): string | null => {
 };
 /** Whether the store holds a turn as ended: completed, failed or stopped. */
 const ended = (turn: TurnRecord | undefined): boolean => turn !== undefined && turn.status !== "inProgress";
+/** Whether the store holds a turn as ended with every item it has. */
+const endedWhole = (turn: TurnRecord | undefined): boolean => ended(turn) && turn?.itemsWhole === true;
+// Whether a turn's end gives every item of the turn: a turn/completed always does, and so does a page's turn unless the page gives it
+// lighter than whole (its itemsView, WIRE-HISTORY-01).
+const givesWhole = (turn: TimelineTurn): boolean => Array.isArray(turn.items) && (asRecord(turn)?.["itemsView"] ?? "full") === "full";
 // The turns of a page of turns that the window can write, oldest first; false for an answer that is no page of turns.
 function pageTurns(answer: unknown): readonly TimelineTurn[] | false {
   const data = asRecord(answer)?.["data"];
@@ -521,11 +526,12 @@ export class TimelineAdapter {
 
   // A turn's end, as its turn/completed gives it or a read of the thread's turns does: its record, whose end ends its phase, and its
   // stored items, which are final: those the window holds open are replaced by them, those it lacks are added, and those that
-  // completed by their own frames stay as they are.
+  // completed by their own frames stay as they are. An end that gives every item marks the turn's items whole.
   #endSteps(threadId: string, turn: TimelineTurn): Step[] {
     const open = (key: string): boolean => this.#streams.get(key)?.completed !== true;
+    const whole = givesWhole(turn);
     return [
-      state => withTurnRecord(state, threadId, turn, { ended: true }),
+      state => withTurnRecord(state, threadId, turn, { ended: true, whole }),
       state => withItems(state, threadId, turn.id, Array.isArray(turn.items) ? turn.items : [], "insert", { replaceHeld: open }),
     ];
   }
@@ -766,9 +772,11 @@ export class TimelineAdapter {
   // copy of that turn; the streams of its items start again from the answer's text. A window that holds turns of the thread reads its
   // newest turns too, once the resume has answered (WIRE-HISTORY-01): a turn the window holds as running that ended while it was away,
   // and a turn it missed whole, are in that page and in no resume. Each such turn is written as its turn/completed would have written
-  // it, and the thread's copy is current only when no turn it holds is still running but the one the resume names. With
-  // newestTurnsOnOpen the page is read for a thread the window holds no turn of too, so its stored turns come in the same way. A latest
-  // compaction the read names that the window did not know of ends the compaction it saw start, if one still runs.
+  // it, as is a turn the window holds as ended without all its items, and the thread's copy is current only when no turn it holds is
+  // still running but the one the resume names. With newestTurnsOnOpen the page is read for a thread the window holds no turn of too,
+  // so its stored turns come in the same way. The thread's latest compaction is kept as the read gives it (withCompactionReadBack): it
+  // ends the compaction the window saw start if one still runs and the read names one the window did not know of, and else stays as a
+  // divider of its own.
   #resumeRead(threadId: string): Read {
     return {
       send: async (): Promise<Resumed> => {
@@ -792,18 +800,20 @@ export class TimelineAdapter {
             this.#dirty.delete(key);
           }
         }
-        // The page's turns that have ended, which the window does not hold as ended yet; a running one is the resume's to give.
+        // The page's turns that have ended, which the window does not hold as ended with every item yet; a running one is the resume's
+        // to give.
         const page = turns || [];
-        const ending = page.filter(turn => turn.status !== "inProgress" && !ended(state.turns.byKey[turnKey(threadId, turn.id)]));
+        const ending = page.filter(turn => turn.status !== "inProgress" && !endedWhole(state.turns.byKey[turnKey(threadId, turn.id)]));
         const endingIds = new Set(ending.map(turn => turn.id));
         const compactedBefore = storedCompactionId(state.threads.byId[threadId]);
         this.#write(
-          next => withCompactionReadBack(next, threadId, compactedBefore, storedCompactionId(resumed.thread)),
           next => withThread(next, resumed.thread),
           next => (live ? withTurnRecord(next, threadId, live) : {}),
           next => (live ? withItems(next, threadId, live.id, live.items, "replace", { order: "server" }) : {}),
           next => withTurnOrder(next, threadId, page.filter(turn => endingIds.has(turn.id) || next.turns.byKey[turnKey(threadId, turn.id)]).map(turn => turn.id)),
           ...ending.flatMap(turn => this.#endSteps(threadId, turn)),
+          // Once the turns are written, so a compaction without a place yet takes it among them.
+          next => withCompactionReadBack(next, threadId, compactedBefore, resumed.thread),
           next => withSync(next, threadId, turns !== false && !this.#runsBesides(next, threadId, liveKey) ? "current" : "outOfDate"),
         );
         for (const turn of ending) this.#closeStreams(threadId, turn.id);

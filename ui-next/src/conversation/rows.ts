@@ -1,5 +1,5 @@
 import type { ItemKind } from "../protocol/wire";
-import type { CompactionRecord, ItemRecord, SubmissionRecord, ThreadSync, TurnRecord } from "../store/records";
+import type { CompactionRecord, ItemRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, turnKey, type TrebellState } from "../store/store";
 
 // The conversation's rows (03-conversation): one column of rows in the order things happened, worked out from the store alone
@@ -132,17 +132,19 @@ export function isAnswer(item: ItemRecord): boolean {
 // names them "import-..."), so one of them never reads as finished without a reply.
 const isImported = (turn: TurnRecord): boolean => turn.id.startsWith("import-");
 
-/** How a turn ended without an answer, or null: a stopped turn says so on its fold line alone, and a running one has not ended. */
-export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[], sync: ThreadSync | null): EndRow["state"] | null {
+/**
+ * How a turn ended without an answer, or null: a stopped turn says so on its fold line alone, and a running one has not ended. A turn
+ * whose items the window does not all hold may have an answer it lacks, so it never reads as finished without a reply until a read gives
+ * it whole; one whose end came with its items keeps its end through a drop and the reads after it (CONV-SYNC-02).
+ */
+export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow["state"] | null {
   if (turn.status === "failed") return "failed";
-  if (turn.status !== "completed" || isImported(turn)) return null;
-  // A copy of the thread being read again, or out of date, may lack items: no turn of it reads as finished without a reply until then.
-  if (sync === "reading" || sync === "outOfDate") return null;
+  if (turn.status !== "completed" || isImported(turn) || !turn.itemsWhole) return null;
   return items.some(isAnswer) ? null : "noReply";
 }
 
 /** The rows of one turn's items and end, in the order they started. */
-function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord[], notices: readonly SendNoticeRow[], sync: ThreadSync | null): ConversationRow[] {
+function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord[], notices: readonly SendNoticeRow[]): ConversationRow[] {
   const rows: ConversationRow[] = [];
   // The turn's own message is its first; any later one the person steered into the turn while it ran.
   let ownMessage = false;
@@ -174,7 +176,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   }
   // A turn whose message the window does not hold still shows its send's notices, first.
   if (!ownMessage) rows.unshift(...notices);
-  const end = turnEnd(turn, items, sync);
+  const end = turnEnd(turn, items);
   if (end) rows.push({ kind: "end", key: rowKey("end", threadId, turn.id), turnKey: turnKey(threadId, turn.id), turnId: turn.id, state: end });
   return rows;
 }
@@ -193,23 +195,6 @@ function sendNotices(threadId: string, submissions: Readonly<Record<string, Subm
     }
   }
   return byTurn;
-}
-
-/** The latest compaction a thread record keeps (Native's), placed after the last turn it kept, else the turn it summarised through. */
-function storedCompaction(threadId: string, providerMeta: unknown): CompactionRecord | null {
-  const stored = providerMeta !== null && typeof providerMeta === "object" ? (providerMeta as { nativeCompaction?: unknown }).nativeCompaction : null;
-  if (stored === null || typeof stored !== "object") return null;
-  const { id, throughTurnId, retainedTurnIds } = stored as { id?: unknown; throughTurnId?: unknown; retainedTurnIds?: unknown };
-  if (typeof id !== "string" || !id) return null;
-  const retained = Array.isArray(retainedTurnIds) ? retainedTurnIds.filter((turnId): turnId is string => typeof turnId === "string" && turnId.length > 0) : [];
-  const after = retained.at(-1) ?? (typeof throughTurnId === "string" && throughTurnId ? throughTurnId : null);
-  return { key: `compaction-${id}`, threadId, id, state: "done", reason: null, afterTurnId: after, submissionId: null };
-}
-
-/** The thread's dividers: those the window saw happen, and the thread record's latest unless the window saw that one. */
-function compactions(threadId: string, seen: readonly CompactionRecord[], providerMeta: unknown): readonly CompactionRecord[] {
-  const stored = storedCompaction(threadId, providerMeta);
-  return stored && !seen.some(record => record.id === stored.id) ? [stored, ...seen] : seen;
 }
 
 const compactionRow = (threadId: string, record: CompactionRecord): CompactionRow => ({
@@ -241,11 +226,11 @@ interface TurnInputs {
   readonly keys: readonly string[];
   readonly items: readonly ItemRecord[];
   readonly notices: readonly SendNoticeRow[];
-  readonly sync: ThreadSync | null;
   readonly rows: readonly ConversationRow[];
 }
 
 const NO_NOTICES: readonly SendNoticeRow[] = Object.freeze([]);
+const NO_COMPACTIONS: readonly CompactionRecord[] = Object.freeze([]);
 const sameList = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
 // Whether the store still holds the same item records under the same keys as held: a delta writes a new record, so it fails this.
 const sameItems = (held: TurnInputs, keys: readonly string[], byKey: TrebellState["items"]["byKey"]): boolean =>
@@ -254,14 +239,14 @@ const sameItems = (held: TurnInputs, keys: readonly string[], byKey: TrebellStat
 /**
  * Makes the function that gives a thread's rows from the store, for a selector: it gives the same list, row for row the same objects,
  * while the thread's rows have not changed, so a delta that grows one item's text changes nothing here. A turn's rows are worked out
- * again only when its record, its list of items, one of its items, its send's notices or the thread's sync changed.
+ * again only when its record, its list of items, one of its items or its send's notices changed; a drop and the reads after it change
+ * none of them for a turn they bring back as it was, so its rows keep their objects and do not draw again (CONV-SYNC-02).
  */
 export function threadRowsSelector(threadId: string): (state: TrebellState) => readonly ConversationRow[] {
   const turns = new Map<string, TurnInputs>();
   let dividers = new Map<string, CompactionRow>();
   let last: readonly ConversationRow[] = [];
   return state => {
-    const sync = state.sync.byThread[threadId] ?? null;
     const noticesByTurn = sendNotices(threadId, state.submissions.byId);
     const order = state.turns.byThread[threadId] ?? [];
     const byTurn = new Map<string, readonly ConversationRow[]>();
@@ -273,19 +258,21 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
       const keys = state.items.byTurn[tKey] ?? [];
       const held = turns.get(tKey);
       const notices = kept(held?.notices, noticesByTurn.get(turn.id) ?? NO_NOTICES);
-      if (held && held.turn === turn && held.sync === sync && held.notices === notices && sameItems(held, keys, state.items.byKey)) {
+      if (held && held.turn === turn && held.notices === notices && sameItems(held, keys, state.items.byKey)) {
         byTurn.set(turn.id, held.rows);
         continue;
       }
       const items = keys.map(key => state.items.byKey[key]).filter((item): item is ItemRecord => item !== undefined);
-      const rows = kept(held?.rows, turnRows(threadId, turn, items, notices, sync));
-      turns.set(tKey, { turn, keys, items, notices, sync, rows });
+      const rows = kept(held?.rows, turnRows(threadId, turn, items, notices));
+      turns.set(tKey, { turn, keys, items, notices, rows });
       byTurn.set(turn.id, rows);
     }
     for (const tKey of turns.keys()) if (!seen.has(tKey)) turns.delete(tKey);
-    // The dividers, each after the turn it happened after; one after a turn the window does not hold sits before the turns it holds,
-    // which all came later, and one before the thread's first turn opens the list.
-    const records = compactions(threadId, state.compactions.byThread[threadId] ?? [], state.threads.byId[threadId]?.providerMeta);
+    // The dividers, each after the turn it happened after: the compactions the window saw happen and those its reads of the thread gave,
+    // which the store keeps, so a divider once drawn stays. One after a turn the window does not hold sits before the turns it holds,
+    // which all came later, and one with no turn to follow (it started before the window read the thread's turns, or before the
+    // thread's first turn) opens the list.
+    const records = state.compactions.byThread[threadId] ?? NO_COMPACTIONS;
     const after = new Map<string | null, CompactionRow[]>();
     const nextDividers = new Map<string, CompactionRow>();
     for (const record of records) {

@@ -58,6 +58,21 @@ test("a page of a thread's newest turns puts each turn the store lacks in its pl
   assert.deepEqual(withTurnOrder(state, "th-52", []), {}, "an empty page of a thread the store does not hold changes nothing");
 });
 
+test("a turn's items are whole only once its end comes with them all: a running turn, and an end without them, may lack items (CONV-ERROR-01)", () => {
+  let state = emptyTimeline();
+  const whole = (): boolean | undefined => state.turns.byKey[turnKey("th-41", "tu-8")]?.itemsWhole;
+  state = apply(state, withItems(state, "th-41", "tu-8", [segment("s1")], "insert"));
+  assert.equal(whole(), false, "a turn known from an item first runs");
+  state = apply(state, withTurnRecord(state, "th-41", { id: "tu-8", status: "inProgress", items: [] }));
+  assert.equal(whole(), false);
+  state = apply(state, withTurnRecord(state, "th-41", { id: "tu-8", status: "completed", items: [] }, { ended: true }));
+  assert.equal(whole(), false, "an end that did not give every item");
+  state = apply(state, withTurnRecord(state, "th-41", { id: "tu-8", status: "completed", items: [] }, { ended: true, whole: true }));
+  assert.equal(whole(), true);
+  state = apply(state, withTurnRecord(state, "th-41", { id: "tu-8", status: "inProgress", items: [] }));
+  assert.equal(whole(), false, "a turn run again after a restart runs again");
+});
+
 test("a superseded segment keeps its mark when a later copy without it comes, and its reply stays null (WIRE-SEGMENT-02)", () => {
   let state = emptyTimeline();
   state = apply(state, withItems(state, "th-41", "tu-9", [segment("s2", { phase: "final", text: "The offsets count from the line's start.", superseded: { reason: "replaced" } })], "replace"));

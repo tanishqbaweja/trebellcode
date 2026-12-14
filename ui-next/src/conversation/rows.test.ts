@@ -165,15 +165,59 @@ test("CONV-ERROR-01: a failed turn ends with its error row, one that completed w
   assert.deepEqual(rowsOf(await reopened("turnEnds")).map(brief), expected);
 });
 
-test("CONV-ERROR-01 c: no turn reads as finished without a reply while its thread's copy is read again or out of date, as it may lack items", async () => {
+test("CONV-ERROR-01 c: a turn whose end came with its items keeps its end row, the same object, while its thread's copy is read again or out of date", async () => {
   const store = await live("turnEnds");
   const select = threadRowsSelector(THREAD);
-  assert.ok(select(store.getState()).some(row => row.kind === "end" && row.state === "noReply"));
-  store.setState({ sync: { byThread: { [THREAD]: "reading" } } });
-  assert.ok(!select(store.getState()).some(row => row.kind === "end" && row.state === "noReply"));
-  store.setState({ sync: { byThread: { [THREAD]: "outOfDate" } } });
-  assert.ok(!select(store.getState()).some(row => row.kind === "end" && row.state === "noReply"));
-  assert.ok(select(store.getState()).some(row => row.kind === "end" && row.state === "failed"), "a failed turn says so whatever the copy");
+  const ends = select(store.getState()).filter(row => row.kind === "end");
+  assert.deepEqual(ends.map(brief), ["failed tu-20", "failed tu-21", "noReply tu-22", "failed tu-23"]);
+  for (const sync of ["reading", "outOfDate", "current"] as const) {
+    store.setState({ sync: { byThread: { [THREAD]: sync } } });
+    const rows = select(store.getState());
+    for (const end of ends) assert.equal(rows.find(row => row.key === end.key), end, `${brief(end)} stays while the copy is ${sync}`);
+  }
+});
+
+test("CONV-ERROR-01: a turn whose items the window does not all hold never reads as finished without a reply, until a read gives it whole", async () => {
+  const message = { type: "userMessage", id: "user-tu-22", clientId: "c-32", content: [{ type: "text", text: "Do the tests cover the offsets?" }] };
+  const commentary = segment("segment-tu-22-1", { phase: "commentary", text: "The parser's tests already cover the offsets." });
+  const turn = (itemsView: string, items: readonly unknown[]) => ({ id: "tu-22", status: "completed", itemsView, items });
+  const resume = (at: number): FrameSequence[number] => ({ at, answer: { method: "thread/resume", params: { threadId: THREAD }, result: { thread: { id: THREAD, runtime: "native", status: { type: "idle" } } } } });
+  const page = (at: number, data: readonly unknown[]): FrameSequence[number] => ({ at, answer: { method: "thread/turns/list", params: NEWEST_TURNS, result: { data, nextCursor: null } } });
+  const select = threadRowsSelector(THREAD);
+  const rows: string[][] = [];
+  await play(
+    [
+      { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+      { at: 1, show: THREAD },
+      resume(2),
+      // A lighter page gives the turn with its message alone, as a page that is not whole may.
+      page(3, [turn("summary", [message])]),
+      { at: 10, connection: "dropped" },
+      { at: 11, connection: "ready", features: TIMELINE_FEATURES },
+      resume(12),
+      page(13, [turn("full", [message, commentary])]),
+    ],
+    store => rows.push(select(store.getState()).map(brief)),
+  );
+  assert.deepEqual(rows[3], ["message user-tu-22"], "read without all its items, the turn has no end row");
+  assert.deepEqual(rows.at(-1), ["message user-tu-22", "text segment-tu-22-1", "noReply tu-22"], "read whole, it ends finished without a reply");
+});
+
+test("CONV-SYNC-02 c: through a drop and the reconnect's reads every row keeps its key, its place and its object, the turns' end rows with them", async () => {
+  const { live: frames, reopen } = CONVERSATION_SEQUENCES.turnEnds;
+  // The reconnect's reads, answered as the server stores the thread: its resume, then its newest turns.
+  const reads = reopen.flatMap((step, index) => ("answer" in step ? [{ at: 2601 + index, answer: step.answer }] : []));
+  const select = threadRowsSelector(THREAD);
+  const seen: (readonly ConversationRow[])[] = [];
+  const syncs: (string | null)[] = [];
+  await play([...frames, { at: 2500, connection: "dropped" }, { at: 2600, connection: "ready", features: TIMELINE_FEATURES }, ...reads], store => {
+    seen.push(select(store.getState()));
+    syncs.push(store.getState().sync.byThread[THREAD] ?? null);
+  });
+  const before = seen[frames.length - 1];
+  assert.ok(before?.some(row => row.kind === "end" && row.state === "noReply" && row.turnId === "tu-22"), "tu-22 ends finished without a reply before the drop");
+  assert.deepEqual(syncs.slice(frames.length), ["outOfDate", "reading", "reading", "current"], "the copy is out of date at the drop, read again, then current");
+  seen.slice(frames.length).forEach((rows, index) => assert.equal(rows, before, `the rows stay as they were at step ${String(frames.length + index)} (${String(syncs[frames.length + index])})`));
 });
 
 test("CONV-COMPACT-01 a to c: the person's Compact is one divider after the thread's last turn, running then done in place; a send's sits before its message; a refused one reads failed with the server's reason", async () => {
