@@ -49,14 +49,20 @@ export function bundledPackageFolders(bundle,{root,watchFiles=[],moduleIds=[],wo
   const viteFolder=()=>vite??=dirname((()=>{try{return createRequire(join(root,"package.json")).resolve("vite/package.json")}catch{return createRequire(import.meta.url).resolve("vite/package.json")}})()).replace(/\\/g,"/");
   const folders=new Set(workers.flatMap(worker=>worker.folders)),unplaced=new Set(),unnamed=[];
   const place=id=>{const folder=packageFolder(id,{viteFolder});if(folder===undefined)unplaced.add(id.replace(/^\0/,"\\0"));else if(folder)folders.add(folder)};
-  // A web worker's files, which Vite builds apart and writes into this build, and each chunk's source map, whose sources are the
-  // chunk's modules, name no source of their own.
+  // A web worker's files, which Vite builds apart and writes into this build, each chunk's source map, whose sources are the chunk's
+  // modules, and each stylesheet a chunk lists as its own name no source of their own.
   const followed=new Set(workers.flatMap(worker=>worker.files));
   for(const output of Object.values(bundle)){
     // A chunk's modules are its code; an emitted file (a stylesheet, a font, an image) names the files it was made from.
     if(output.type==="chunk"){
       for(const id of Object.keys(output.modules))place(id);
       if(output.sourcemapFileName)followed.add(output.sourcemapFileName);
+      // Vite writes the styles of a chunk's modules into a stylesheet that names the chunk's facade module as its source, and a chunk
+      // that is no one entry's own has no facade: a chunk that several entries share, or a dynamic entry's chunk that also exports to
+      // the chunks it loads. The chunk lists that stylesheet (viteMetadata.importedCss), so its styles come from the chunk's modules,
+      // placed here, or from a chunk of styles alone that Vite folded into this one, whose modules are stylesheets the build read,
+      // placed with the files below.
+      for(const name of output.viteMetadata?.importedCss??[])followed.add(name);
     }else if(output.originalFileNames?.length)for(const name of output.originalFileNames)place(filePath(name,root));
     else unnamed.push(output.fileName);
   }

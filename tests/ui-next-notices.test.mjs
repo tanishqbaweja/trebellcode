@@ -217,3 +217,82 @@ test("the notices plugin lists the packages a stylesheet's @import or url() or a
   assert.deepEqual(packages.map(entry=>entry.name),["css-only-reset","inline-worker-lib","plain-lib","url-only-icons","vite","worker-only-lib"]);
   for(const entry of packages.filter(entry=>entry.name!=="vite"))assert.deepEqual(entry,{name:entry.name,version:"1.0.0",license:"MIT",homepage:null,text:`LICENSE\n=======\nMIT License\n\nCopyright (c) ${entry.name} contributors`});
 });
+
+// Vite writes the styles of each chunk's modules into a stylesheet of the chunk's own and names the chunk's facade module as the
+// stylesheet's source. A chunk that is no one entry's own has no facade: a chunk that several pages share, and a page's chunk that must
+// also export to the chunks the page loads, which the page's module alone cannot speak for. A chunk of styles alone that several pages
+// share is folded into the pages' chunks, which take its stylesheet as theirs. Each such stylesheet names no source, but the chunks that
+// load it list it, and the modules of its styles are theirs or stylesheets the build read, which the notices place either way.
+test("the notices plugin follows the stylesheet of a chunk that is no entry's own, which names no source, by the chunks that list it, and still fails the build for such a stylesheet that no chunk lists",async t=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-notices-chunk-styles-"));
+  t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
+  const app=join(home,"app"),out=join(home,"out");
+  const put=async(path,text)=>{await mkdir(dirname(join(app,path)),{recursive:true});await writeFile(join(app,path),text)};
+  // Each library's code or styles carry a mark of its own, so the output shows where each one went.
+  const libraries={
+    "shared-code-lib":["index.js","export const code='shared-code-lib-mark';\n"],
+    "shared-styles-lib":["style.css",".shared-styles-lib-mark{color:teal}\n"],
+    "page-styles-lib":["style.css",".page-styles-lib-mark{color:navy}\n"],
+    "styles-only-lib":["style.css",".styles-only-lib-mark{color:olive}\n"],
+  };
+  for(const [name,[file,source]] of Object.entries(libraries)){
+    await put(`node_modules/${name}/package.json`,JSON.stringify({name,version:"1.0.0",license:"MIT",type:"module",main:file}));
+    await put(`node_modules/${name}/${file}`,source);
+    await put(`node_modules/${name}/LICENSE`,`MIT License\n\nCopyright (c) ${name} contributors\n`);
+  }
+  // Two pages that the app loads apart use one module with code and styles, which therefore goes into a chunk they share.
+  await put("shared.js",'import "shared-styles-lib/style.css";\nimport { code } from "shared-code-lib";\nexport const shared=()=>code;\n');
+  await put("first.js",'import { shared } from "./shared.js";\nexport const first=()=>shared()+" first";\n');
+  await put("second.js",'import { shared } from "./shared.js";\nexport const second=()=>shared()+" second";\n');
+  // A page loads a part of its own, and both use a helper. The helper is loaded with the page, before the part, so it stays in the
+  // page's chunk, which then exports it to the part's chunk and so is not the facade of the page's module alone.
+  await put("helper.js","export const helper=value=>'helper-mark '+value;\n");
+  await put("page.js",'import "page-styles-lib/style.css";\nimport { helper } from "./helper.js";\nexport const page=()=>import("./part.js").then(module=>module.part(helper("page")));\n');
+  await put("part.js",'import { helper } from "./helper.js";\nexport const part=value=>helper(value);\n');
+  // Two more pages share a library's stylesheet and nothing else.
+  await put("third.js",'import "styles-only-lib/style.css";\nexport const third=()=>"third";\n');
+  await put("fourth.js",'import "styles-only-lib/style.css";\nexport const fourth=()=>"fourth";\n');
+  await put("main.js",["first","second","third","fourth"].map(name=>`import("./${name}.js").then(module=>console.log(module.${name}()));`).concat('import("./page.js").then(module=>module.page()).then(console.log);','').join("\n"));
+  await put("index.html",'<!doctype html><html><head><script type="module" src="/main.js"></script></head><body></body></html>\n');
+  // The chunks and the files of the build as the notices read them: each chunk's facade module, its modules and the stylesheets it
+  // lists, and the sources each file names.
+  const chunks=[],sources={};
+  const readBundle={name:"read-bundle",enforce:"post",generateBundle(_options,bundle){
+    for(const output of Object.values(bundle)){
+      if(output.type==="chunk")chunks.push({fileName:output.fileName,facade:output.facadeModuleId,modules:Object.keys(output.modules).map(id=>id.replace(/\\/g,"/")),stylesheets:[...output.viteMetadata.importedCss]});
+      else sources[output.fileName]=output.originalFileNames;
+    }
+  }};
+  const options={root:app,logLevel:"silent",configFile:false,build:{outDir:out,emptyOutDir:true}};
+  await build({...options,plugins:[bundledNotices(),readBundle]});
+
+  // The build has the shapes this test is about. The shared chunk and the page's chunk are no module's facade, the chunk of styles alone
+  // is gone from the bundle, and the stylesheet that holds each library's styles names no source and is listed by the chunks that load
+  // it.
+  const chunkWith=end=>chunks.find(chunk=>chunk.modules.some(id=>id.endsWith(end)));
+  const [shared,page,third,fourth]=["/shared.js","/page.js","/third.js","/fourth.js"].map(chunkWith);
+  assert.equal(shared.facade,null,"the shared chunk is no module's facade");
+  assert.equal(page.facade,null,"the page's chunk is not its module's facade");
+  assert.equal(chunkWith("/styles-only-lib/style.css"),undefined,"the chunk of styles alone is folded into the pages that load it");
+  const assets=join(out,"assets"),files={};
+  for(const name of await readdir(assets))files[`assets/${name}`]=await readFile(join(assets,name),"utf8");
+  const holding=mark=>Object.keys(files).filter(name=>files[name].includes(mark));
+  assert.deepEqual(holding("shared-code-lib-mark"),[shared.fileName],"the shared library's code is in the shared chunk");
+  for(const [mark,listedBy] of [["shared-styles-lib-mark",[shared]],["page-styles-lib-mark",[page]],["styles-only-lib-mark",[third,fourth]]]){
+    const found=holding(mark);
+    assert.equal(found.length,1,`${mark} is in one file`);
+    assert.match(found[0],/\.css$/,`${mark} is in a stylesheet`);
+    assert.deepEqual(sources[found[0]],[],`${found[0]} names no source`);
+    for(const chunk of listedBy)assert.ok(chunk.stylesheets.includes(found[0]),`${chunk.fileName} lists ${found[0]}`);
+  }
+
+  // The notices name each library whose code or styles the build holds.
+  const {packages}=JSON.parse(await readFile(join(out,NOTICES),"utf8"));
+  assert.deepEqual(packages.map(entry=>entry.name),["page-styles-lib","shared-code-lib","shared-styles-lib","styles-only-lib","vite"]);
+  for(const entry of packages.filter(entry=>entry.name!=="vite"))assert.deepEqual(entry,{name:entry.name,version:"1.0.0",license:"MIT",homepage:null,text:`LICENSE\n=======\nMIT License\n\nCopyright (c) ${entry.name} contributors`});
+
+  // What the notices follow is a chunk's list, not a file's type: a stylesheet that a plugin writes without naming its source, which no
+  // chunk lists, still fails the build.
+  const unlistedStylesheet={name:"unlisted-stylesheet",generateBundle(){this.emitFile({type:"asset",fileName:"extra.css",source:".extra{color:red}\n"})}};
+  await assert.rejects(build({...options,plugins:[bundledNotices(),unlistedStylesheet]}),/files that name no source the notices can follow: extra\.css\./);
+});
