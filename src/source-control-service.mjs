@@ -46,7 +46,8 @@ async function run(command,args,{cwd,timeout=120000,maxBuffer=8*1024*1024,allowF
   if(signal?.aborted)throw gitCancelled(signal);
   if(executor?.run){
     const result=await executor.run(command,args,{cwd,timeout,maxBuffer,...(signal?{signal}:{})});
-    const normalized={ok:result?.ok!==false&&Number(result?.code??result?.exitCode??0)===0,stdout:result?.stdout||"",stderr:result?.stderr||"",code:Number(result?.code??result?.exitCode??0)};
+    const code=result?.code??result?.exitCode??0;
+    const normalized={ok:result?.ok!==false&&Number(code)===0,stdout:result?.stdout||"",stderr:result?.stderr||"",code:code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER"?code:Number(code)};
     if(normalized.ok||allowFailure)return normalized;
     throw new Error(refusal(normalized,`${command} failed`));
   }
@@ -66,7 +67,8 @@ async function runStdin(command,args,input,{cwd,timeout=120000,maxBuffer=8*1024*
   if(signal?.aborted)throw gitCancelled(signal);
   if(executor?.runStdin){
     const result=await executor.runStdin(command,args,input,{cwd,timeout,maxBuffer,...(signal?{signal}:{})});
-    const normalized={ok:result?.ok!==false&&Number(result?.code??result?.exitCode??0)===0,stdout:result?.stdout||"",stderr:result?.stderr||"",code:Number(result?.code??result?.exitCode??0)};
+    const code=result?.code??result?.exitCode??0;
+    const normalized={ok:result?.ok!==false&&Number(code)===0,stdout:result?.stdout||"",stderr:result?.stderr||"",code:code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER"?code:Number(code)};
     if(normalized.ok||allowFailure)return normalized;
     throw new Error(refusal(normalized,`${command} failed`));
   }

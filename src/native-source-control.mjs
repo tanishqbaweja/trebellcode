@@ -89,7 +89,8 @@ async function spawnLocal({command,args,env},input,{cwd,timeout,maxBuffer,signal
   });
 }
 // A command's result as the executor gives it, from runProcessTree's: its deadline says so in words of its own, where execFile said
-// only that the command failed.
+// only that the command failed. A read past its buffer keeps the buffer's own code (with the output up to the buffer), so a caller
+// that takes a cut read as read (the review range) can tell it from a failure.
 async function runLocal(launch,{cwd,timeout,maxBuffer,signal}){
   try{
     const result=await runProcessTree(launch.command,launch.args,{cwd,env:launch.env,timeout,maxBuffer,signal});
@@ -97,7 +98,7 @@ async function runLocal(launch,{cwd,timeout,maxBuffer,signal}){
   }catch(error){
     if(error?.name==="AbortError")throw error;
     const stopped=error?.killed?`${launch.command} had not ended after ${Math.round(timeout/1000)} s, so it was stopped.`:"";
-    return {ok:false,code:Number.isFinite(Number(error?.code))&&error?.code!=null?Number(error.code):1,stdout:String(error?.stdout||""),stderr:[String(error?.stderr||"").trim(),stopped].filter(Boolean).join("\n")||String(error?.message||"")};
+    return {ok:false,code:error?.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER"?error.code:Number.isFinite(Number(error?.code))&&error?.code!=null?Number(error.code):1,stdout:String(error?.stdout||""),stderr:[String(error?.stderr||"").trim(),stopped].filter(Boolean).join("\n")||String(error?.message||"")};
   }
 }
 
