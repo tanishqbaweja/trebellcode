@@ -131,3 +131,13 @@ test("the contract refuses frames that break the spec's rules",()=>{
   assert.ok(issues([]).length>0);
   assert.deepEqual(issues(frame("thread/compacted",{threadId:"th-41"})),[],"a classic frame the contract does not name is only checked as a message");
 });
+
+test("a person's message that a stopped turn never took in carries the server's sentence as its notSent, which the contract reads as text",()=>{
+  // The relay stores and sends the sentence itself (markNotTaken in src/agent-relay.mjs), so the development check reads it as it comes.
+  const notSent="Not sent: Claude Code had not taken this message in when the turn was stopped.";
+  const steered={type:"userMessage",id:"steer-4e1a",clientId:null,content:[{type:"text",text:"Also run the tests"}],notSent};
+  assert.deepEqual(issues(frame("item/completed",{threadId:"th-41",turnId:"tu-8",item:steered,completedAtMs:5})),[]);
+  const page={data:[{id:"tu-8",status:"cancelled",items:[{type:"userMessage",id:"user-tu-8",clientId:"c-20",content:[{type:"text",text:"Add a test for the offsets"}]},steered]}],nextCursor:null};
+  assert.deepEqual(issues({id:13,result:page},"server","thread/turns/list"),[]);
+  assert.ok(issues(frame("item/completed",{threadId:"th-41",turnId:"tu-8",item:{...steered,notSent:true},completedAtMs:5})).some(line=>/notSent/.test(line)),"a flag is not the server's sentence");
+});
