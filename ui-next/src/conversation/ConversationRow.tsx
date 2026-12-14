@@ -209,6 +209,15 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   );
 }
 
+/** The server's words on one line: words that do not fit end with an ellipsis and show whole in the tooltip (CONV-NOTICE-01). */
+function OneLine({ text }: { readonly text: string }) {
+  return (
+    <span className={styles.oneLine} data-tb-data="">
+      <span title={text}>{text}</span>
+    </span>
+  );
+}
+
 function NoticeRowView({ row }: { readonly row: NoticeRow }) {
   const item = useItem(row.itemKey);
   useBreaks(item);
@@ -217,7 +226,7 @@ function NoticeRowView({ row }: { readonly row: NoticeRow }) {
       <div className={styles.row} {...itemHooks(row, item, "context")}>
         <p className={`${styles.lane} ${styles.notice}`} data-tb="turn.notice" data-tb-kind="context" data-tb-tone="info">
           <StackIcon className={styles.mark} aria-hidden="true" focusable="false" />
-          <span>{t("conv.context", { count: item.files })}</span>
+          <span className={styles.oneLine}>{t("conv.context", { count: item.files })}</span>
           <span className={styles.tokens}>{t("conv.context.tokens", { count: formatTokens(item.tokens) })}</span>
         </p>
       </div>
@@ -228,7 +237,7 @@ function NoticeRowView({ row }: { readonly row: NoticeRow }) {
     <div className={styles.row} {...itemHooks(row, item, item?.type ?? "sessionHandoff")}>
       <p className={`${styles.lane} ${styles.notice}`} data-tb="turn.notice" data-tb-kind="sessionHandoff" data-tb-tone="info">
         <ArrowsLeftRightIcon className={styles.mark} aria-hidden="true" focusable="false" />
-        <span data-tb-data="">{title}</span>
+        <OneLine text={title} />
       </p>
     </div>
   );
@@ -237,9 +246,9 @@ function NoticeRowView({ row }: { readonly row: NoticeRow }) {
 function SendNoticeRowView({ row }: { readonly row: SendNoticeRow }) {
   return (
     <div className={styles.row} data-tb-row-id={row.key} data-tb="turn.notice" data-tb-kind={row.step} data-tb-tone="warning" data-tb-turn-id={row.turnId}>
-      <p className={`${styles.lane} ${styles.notice} ${styles.warning}`}>
+      <p className={`${styles.lane} ${styles.notice}`}>
         <WarningIcon className={`${styles.mark} ${styles.warningMark}`} role="img" aria-label={t("conv.notice.warning")} focusable="false" />
-        <span data-tb-data="">{row.notice}</span>
+        <OneLine text={row.notice} />
       </p>
     </div>
   );

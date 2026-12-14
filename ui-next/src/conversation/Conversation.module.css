@@ -143,12 +143,15 @@
   color: var(--text-3);
 }
 
-.warning {
-  align-items: flex-start;
+/* A notice is one line: words that do not fit end with an ellipsis, and its tooltip holds them whole. */
+.oneLine {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .warningMark {
-  margin-top: 2px;
   color: var(--needs);
 }
 

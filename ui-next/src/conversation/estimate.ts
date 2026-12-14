@@ -77,9 +77,9 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
     case "compaction":
       return ROW_PAD_PX + 16 + UI_LINE_PX + (row.reason ? wrappedLines(row.reason, LANE_PX, 6.8) * UI_LINE_PX : 0);
     case "sendNotice":
-      return ROW_PAD_PX + 8 + wrappedLines(row.notice, LANE_PX - 24, 6.8) * UI_LINE_PX;
     case "notice":
     case "unknown":
+      // A notice and a step line are one line whatever their length.
       return ROW_PAD_PX + 8 + UI_LINE_PX;
   }
 }
