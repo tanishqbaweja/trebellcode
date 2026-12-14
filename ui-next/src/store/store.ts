@@ -216,11 +216,6 @@ export const selectSubmission =
   (state: TrebellState): SubmissionRecord | null =>
     state.submissions.byId[submissionId] ?? null;
 export const selectRequests = (state: TrebellState): RequestsState["byId"] => state.requests.byId;
-const NO_COMPACTIONS: readonly CompactionRecord[] = Object.freeze([]);
-export const selectCompactions =
-  (threadId: string) =>
-  (state: TrebellState): readonly CompactionRecord[] =>
-    state.compactions.byThread[threadId] ?? NO_COMPACTIONS;
 
 /** The part of a given store a component draws from: the gallery's pages draw from stores of their own, apart from the app's. */
 export function useTrebellStore<T>(store: TrebellStore, selector: (state: TrebellState) => T): T {

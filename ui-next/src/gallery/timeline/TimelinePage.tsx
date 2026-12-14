@@ -8,12 +8,12 @@ import styles from "./Timeline.module.css";
 // The gallery's virtual timeline (U1-4): a synthetic timeline of 5,000 rows of very different heights, drawn by the virtual list the
 // conversation draws in (src/list/VirtualList.tsx, TanStack Virtual), picked against two others by the measurements in
 // docs/ui-spec/notes/virtual-list.md. Its e2e (ui-next/e2e/virtual-timeline.spec.js) keeps the page working and holds what the list was
-// picked for. The list is loaded when the page opens, and only in the browser: a drawing outside it (the strings check) draws the page's
-// bar alone.
+// picked for. The page's list is loaded when the page opens, and only in the browser: a drawing outside it (the strings check) draws the
+// page's bar alone.
 //
-// The list knows nothing of how a row looks: the page hands it the row to draw and the class of its scrolling element. So the list's
-// code imports nothing from the gallery's chunk, and the list itself and its library are shared with the gallery's conversation page,
-// which loads them the same way. The list's handle also does the drawing at once the tests ask for (drawNow), with React DOM's
+// The list knows nothing of how a row looks: the page hands it the row to draw and the class of its scrolling element. The list and its
+// library are shared with the gallery's conversation page, so the build keeps them in the gallery's chunk, and the chunk this page loads
+// holds only its own use of them. The list's handle also does the drawing at once the tests ask for (drawNow), with React DOM's
 // flushSync, which the list's library already uses to draw a scroll's change at once.
 
 /** What the page's list does for the page: the virtual list's handle (src/list/VirtualList.tsx). */
