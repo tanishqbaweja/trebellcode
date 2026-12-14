@@ -10,12 +10,8 @@ import styles from "./Timeline.module.css";
 // own, loaded when the page opens, and only in the browser: a drawing outside it (the strings check) draws the page's bar alone.
 //
 // The list knows nothing of how a row looks: the page hands it the row to draw and the class of its scrolling element. So the list's
-// chunk holds its library and its own code and imports nothing from the gallery's chunk, which keeps the gallery's chunk the entry of
-// the gallery alone, the one kind of chunk whose stylesheet the build's notices can follow (scripts/bundled-notices.mjs). For the same
-// reason the gallery's chunk imports nothing the list's chunk imports and the app's entry does not, such as React DOM's main module,
-// which the list's library imports and the entry does not (it imports react-dom/client): a module both chunks import would be put in
-// the gallery's chunk and handed from there to the list's.
-// So the drawing at once the tests ask for (drawNow) is the list's to do.
+// chunk holds its library and its own code and imports nothing from the gallery's chunk. The list's handle also does the drawing at
+// once the tests ask for (drawNow), with React DOM's flushSync, which the list's library already uses to draw a scroll's change at once.
 
 /** What the page's list does for the page: its scrolling element, the two scrolls the tests ask for, and a change drawn at once. */
 export interface TimelineListHandle {
