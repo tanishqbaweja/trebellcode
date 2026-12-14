@@ -4,7 +4,7 @@ This folder describes Trebell Code's new UI (`ui-next/`): what a person sees and
 
 **Changelog.**
 
-- 2026-12-14 (R1-4): `02-sidebar.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md` and `components.md` written (their M1 parts), with their strings in `strings.md`; their data and sources lines are as of `land-218` at `d6177073`. The owed changelog entries applied: `strings.md` and `03-conversation.md` (U1-6), `notes/virtual-list.md` (PLUMB-2) and `15-wire.md` (S1-6); and, for the new chapters, `15-wire.md` WIRE-COEXIST-02 and `01-layout.md` LAYOUT-START-01. Reason: spec part 3.
+- 2026-12-14 (R1-4): `02-sidebar.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md` and `components.md` written (their M1 parts), with their strings in `strings.md`; their data and sources lines are as of `land-218` at `d6177073`. The owed changelog entries applied: `strings.md` and `03-conversation.md` (U1-6), `notes/virtual-list.md` (PLUMB-2), `15-wire.md` (S1-6) and `12-desktop.md` (S1-14's watchdog, DESKTOP-WATCH-01); and, for the new chapters, `15-wire.md` WIRE-COEXIST-02 and `01-layout.md` LAYOUT-START-01. The work-item table lists S4-1 and S5-1, which `12-desktop.md` names. Reason: spec part 3.
 - 2026-12-13 (R1-3): `03-conversation.md` and `strings.md` written (their M1 parts); Stop and Force stop move from `05-requests.md` to `03-conversation.md` (CONV-STOP-01), with the rest of a turn's end; a chapter or a changelog entry may give its lines as of a later commit than the first set's; the work-item table lists S1-1b, U1-4 and S3-2, which the chapters name. Reason: spec part 2.
 - First written for `spec-M1-1`.
 
@@ -108,9 +108,11 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | S2-6 | Stored plans and task lists (`turnPlan` items). |
 | S2-7 | Verification planning, auto-settle, the snooze wake and restart continuation run by the server, announced so the classic window stops running them. |
 | S3-2 | Usage limit windows with their length and reset time, sent as fields rather than inside a harness's own message (M3). |
+| S4-1 | The agent's calls of the app's browser and computer tools answered by the desktop app's main process, so they work with the window hidden (12-desktop: DESKTOP-TOOLS-01). |
 | S4-2 | Pushes instead of polls for what the right panel shows. |
 | S4-4 | Bounded history: lighter pages, item bodies on demand, store-level page reads. |
 | S4-5 | Desktop notifications that name their thread and open it when clicked; if two windows that can notify ever exist, the desktop app showing each event's id once. |
+| S5-1 | The new UI made the desktop app's default, through the main process's choice of UI, with the classic UI still one step away (12-desktop: DESKTOP-CHOICE-01). |
 | U1-1 | The new UI's scaffold: build, tokens, router, store, socket client, string module, `data-tb` hooks, the error screen. |
 | U1-3 | Build plumbing: the bundle measurement taking a config and a base, the new UI's budgets, the packed-size check. |
 | U1-4 | The conversation's virtual list, picked by measurement, and what it needs from the rows (done: TanStack Virtual; `docs/ui-spec/notes/virtual-list.md`). |

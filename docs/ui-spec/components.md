@@ -117,8 +117,8 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | Thread list | The sections and their rows, drawn in part | SIDEBAR-LIST-01, SIDEBAR-KEYS-01 | `sidebar.list`, `sidebar.count`, `sidebar.section` |
 | Thread row | One thread on one line | SIDEBAR-ROW-01, SIDEBAR-STATUS-01, SIDEBAR-OPEN-01 | `sidebar.row`, `sidebar.row.mark`, `sidebar.row.harness`, `sidebar.row.pr`, `sidebar.row.age`, `sidebar.row.menuButton` |
 | Row menu | The thread's actions | SIDEBAR-MENU-01 | `sidebar.menu`, `sidebar.menu.item` |
-| Snooze dialog | For or Until a time | SIDEBAR-SNOOZE-01 | `dialog.snooze`, `snooze.for`, `snooze.until`, `snooze.wakes`, `snooze.confirm` |
-| Delete dialog | Delete, asked first | SIDEBAR-DELETE-01 | `dialog.delete` |
+| Snooze dialog | For or Until a time | SIDEBAR-SNOOZE-01, COMPONENT-DIALOG-01 | `dialog.snooze`, `snooze.for`, `snooze.until`, `snooze.wakes`, `dialog.confirm`, `dialog.cancel` |
+| Delete dialog | Delete, asked first | SIDEBAR-DELETE-01, COMPONENT-DIALOG-01 | `dialog.delete`, `dialog.confirm`, `dialog.cancel` |
 | Undo toast | What was done, with Undo | SIDEBAR-UNDO-01 | `toast.undo`, `toast.undoButton` |
 | Failure line | An action that failed | SIDEBAR-FAIL-01 | `sidebar.failure` |
 | Empty and failed list | Loading, empty, failed | SIDEBAR-EMPTY-01 | `sidebar.placeholder`, `sidebar.empty`, `sidebar.listFailed`, `sidebar.retry` |
@@ -151,7 +151,7 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | Chip | A file on the draft, with its remove button | COMPOSER-ATTACH-01, COMPOSER-PASTE-01 | `composer.chip`, `composer.chipRemove`, `composer.attach`, `composer.drop` |
 | Composer menu | The @ and / menus | COMPOSER-MENTION-01, COMPOSER-SLASH-01 | `composer.menu`, `composer.menu.item` |
 | Model picker | The harness and model, and the list | COMPOSER-MODEL-01 | `composer.model`, `composer.model.option` |
-| Thinking, Speed and access pickers | The model's options and the access level | COMPOSER-EFFORT-01, COMPOSER-ACCESS-01 | `composer.thinking`, `composer.speed`, `composer.access` |
+| Thinking, Speed and access pickers | The model's options and the access level | COMPOSER-EFFORT-01, COMPOSER-ACCESS-01 | `composer.thinking`, `composer.thinking.option`, `composer.speed`, `composer.access` |
 | Context meter | The share of the context window, and Compact | COMPOSER-CONTEXT-01 | `composer.context` |
 | Send | Send, Queue or Steer, and why it is off | COMPOSER-SEND-01, COMPOSER-FOLLOW-01 | `composer.send`, `composer.configure` |
 | Queue | The queued follow-ups | COMPOSER-QUEUE-01 | `queue`, `queue.item`, `queue.sendNow`, `queue.edit`, `queue.remove`, `composer.editing` |
@@ -162,6 +162,6 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 |---|---|---|---|
 | Approval card | An approval in its turn | REQUEST-APPROVAL-01, REQUEST-ANSWER-01 | `turn.request`, `request.approval`, `request.command`, `request.files`, `request.option` |
 | Question card | A question in its turn | REQUEST-QUESTION-01, REQUEST-ANSWER-01 | `turn.request`, `request.question`, `question.option`, `question.own`, `question.attach`, `question.file`, `question.submit`, `question.cancel` |
-| A card's notes | Where it waits, how many more, an answer not sent | REQUEST-PLACE-01, REQUEST-ANSWER-01 | `request.waitingIn`, `request.more`, `request.notSent`, `request.sendAgain` |
+| A card's notes | Where it waits, how many more, an answer not sent, a request now in another window | REQUEST-PLACE-01, REQUEST-ANSWER-01 | `request.waitingIn`, `request.more`, `request.notSent`, `request.sendAgain`, `request.moved` |
 | Palette | The command palette | PALETTE-OPEN-01, PALETTE-LIST-01, PALETTE-RUN-01 | `palette`, `palette.field`, `palette.group`, `palette.item`, `palette.none`, `palette.projectsFailed`, `palette.retry` |
 | Tooltip | A part's whole text or name, and its key | COMPONENT-TIP-01 | `tooltip` |

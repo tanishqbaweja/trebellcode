@@ -541,7 +541,16 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `composer.model.choose` | Choose a model | The same, with no model picked |
 | `composer.model.gone` | {model} is no longer offered. Choose a model to send. | The note line, for a thread whose model the list no longer has |
 | `composer.thinking` | Thinking | The Thinking picker (COMPOSER-EFFORT-01) |
-| `composer.option.default` | default | Beside the model's own level in the Thinking picker |
+| `composer.thinking.default` | Default | Its first option, which sends no level, on every model that has no measured level |
+| `composer.thinking.defaultNote` | The provider's own level | Under Default |
+| `composer.option.default` | default | Beside the level a model was measured at, in the Thinking picker (GPT-6 Luna's Max) |
+| `composer.thinking.level.none` | None | A Thinking level's name, for the level id `none` |
+| `composer.thinking.level.minimal` | Minimal | The same, `minimal` |
+| `composer.thinking.level.low` | Low | The same, `low` |
+| `composer.thinking.level.medium` | Medium | The same, `medium` |
+| `composer.thinking.level.high` | High | The same, `high` |
+| `composer.thinking.level.xhigh` | Extra high | The same, `xhigh` |
+| `composer.thinking.level.max` | Max | The same, `max` |
 | `composer.speed` | Speed | The Speed picker |
 | `composer.speed.standard` | Standard | Its options |
 | `composer.speed.fast` | Fast | The same |
@@ -591,6 +600,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `request.answered.question` | Answered | The same, for a question |
 | `request.answered.cancelled` | Cancelled | The same, for a question cancelled |
 | `request.settled` | No longer waiting for an answer | A card the server settled without this window's answer |
+| `request.moved` | Waiting for an answer in another window | A card whose request the server gave to another window while this one's connection was down (REQUEST-ANSWER-01) |
 | `request.notSent` | Your answer was not sent. | A card whose answer did not go, followed by the reason |
 | `request.sendAgain` | Send again | Its button |
 | `request.question.title` | {harness} asks | A question card's title (REQUEST-QUESTION-01) |

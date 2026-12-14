@@ -71,12 +71,12 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### SIDEBAR-LIST-01 The thread list and its sections
 
 - **Milestone:** M1 (every thread in its section, by activity), M4 (the order a person gives a section with Move up and Move down; archived threads on the All threads page).
-- **What the person sees:** under the search field, the heading "Threads" with how many threads the list holds, then the threads in sections, each under its name and its count: Pinned; General (General chats in no other section); Active (threads of a project in no other section); a section of its own for each other section a thread is in, named as the thread's section is; then Snoozed and Settled. Every thread is in exactly one section. Within a section the threads read newest activity first, as the feed orders them: a thread whose turn starts or ends moves to the top of its section, while opening it, reading it, renaming it or moving it to another section does not move it among the others. Pressing a section's heading folds or opens it; Snoozed and Settled start folded. A section with no thread does not show. The list holds every thread of every harness the feed gives; it draws only the rows near its view, so a list of thousands scrolls as one of ten, and End takes the view to the last thread at once.
+- **What the person sees:** under the search field, the heading "Threads" with how many threads the list holds, then the threads in sections, each under its name and its count: Pinned; General (General chats in no other section); Active (threads of a project in no other section); a section of its own for each other section a thread is in, named as the thread's section is; then Snoozed and Settled. Every thread is in exactly one section. Within a section the threads read newest activity first, as the feed orders them: a thread whose turn starts or ends, or that is renamed, moves to the top of its section, while opening it, reading it or moving it to another section (a pin, a snooze, a settle) does not change its place by activity. Pressing a section's heading folds or opens it; Snoozed and Settled start folded. A section with no thread does not show. The list holds every thread of every harness the feed gives; it draws only the rows near its view, so a list of thousands scrolls as one of ten, and End takes the view to the last thread at once.
 - **States:** loading (SIDEBAR-EMPTY-01) / listed / a section folded or open / filtered (SIDEBAR-SEARCH-01).
-- **Data:** the feed: every page of `trebell/threads/list`, read in turn until `nextCursor` is null, then kept up by `trebell/threads/changed` (WIRE-FEED-01, WIRE-FEED-02; S1-11); each record's `section` `{kind, name}` and `activityAtMs`, which orders the feed (WIRE-FEED-03); archived threads are not in the feed unless asked for; the classic's groups and their order (`THREAD_GROUP_NAMES` and `sidebarThreadGroups`, `ui/src/thread-sidebar-groups.js:1`, `:38-47`); the classic's bounded drawing of long groups (`ui/src/sidebar-virtualization.js:10-39`); which sections are folded, kept in the new UI's own key `trebell-next:sidebar` (WIRE-COEXIST-01).
+- **Data:** the feed: every page of `trebell/threads/list`, read in turn until `nextCursor` is null, then kept up by `trebell/threads/changed` (WIRE-FEED-01, WIRE-FEED-02; S1-11); each record's `section` `{kind, name}` and `activityAtMs`, which orders the feed (WIRE-FEED-03): the thread's stored last-update time, which a rename moves as its turns do (`rename`, `src/agent-thread-store.mjs:351`, through `update`, `:286-288`) and a section move does not (`src/agent-relay.mjs:2451-2465`); archived threads are not in the feed unless asked for; the classic's groups and their order (`THREAD_GROUP_NAMES` and `sidebarThreadGroups`, `ui/src/thread-sidebar-groups.js:1`, `:38-47`); the classic's bounded drawing of long groups (`ui/src/sidebar-virtualization.js:10-39`); which sections are folded, kept in the new UI's own key `trebell-next:sidebar` (WIRE-COEXIST-01).
 - **Rules:**
   - The sections and their order are the classic's. A `named` section shows its `name`, between Active and Snoozed, in the order the sections first appear in the feed.
-  - Within a section the order is the feed's. The sidebar never sorts by anything else, and a write that leaves `activityAtMs` as it was (a pin, a snooze, a seen mark, a rename) never moves a thread among the others (WIRE-FEED-01).
+  - Within a section the order is the feed's. The sidebar never sorts by anything else: a write that leaves `activityAtMs` as it was (a pin, a snooze, a settle, a seen mark) never moves a thread among the others (WIRE-FEED-01), and one that moves it (a turn's start, item or end, a rename) takes the thread to the top of its section (WIRE-FEED-03).
   - In M1, a section a person arranged with Move up and Move down in the classic shows by activity: the feed carries no place a person gave, and the new UI offers no Move until M4.
   - The list reads every page of the feed once at start and again after each reconnect (WIRE-RESYNC-02), keeps each thread once by its id, keeps for each the record with the highest `seq`, and stops at a cursor it has already read.
   - A record that comes in a changed frame takes its place in the frame it comes in: a new section, a new title, a new status. A thread in `removed` leaves the list.
@@ -84,14 +84,14 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Which sections are folded is kept per window in `trebell-next:sidebar`; a section the person has not touched starts as the rule above says.
 - **Checks:**
   - a. Given a feed with pinned threads, General chats, project threads, threads in a section named "Release", snoozed threads and settled threads, then the sections read Pinned, General, Active, Release, Snoozed, Settled, each with its count, and each thread shows once.
-  - b. Given threads A, B and C in Active whose last turns ended in that order, when the person opens A, renames B and pins and then unpins C, then Active still reads C, B, A.
+  - b. Given threads A, B and C in Active whose last turns ended in that order, when the person opens A, and pins and then unpins C, then Active still reads C, B, A; when the person then renames B, Active reads B, C, A, in the frame B's changed record comes.
   - c. Given that list, when a turn of A ends, then A moves to the top of Active in the frame its record comes.
   - d. Given 1,000 threads in Active, then at most 100 rows are drawn; with the keyboard in the list, End shows the last thread at the bottom of the list's view in one press, in dark and in light.
   - e. Given 450 threads read in pages of 200, then the list holds 450 threads, each once, and the heading reads "Threads" with 450.
   - f. Given Settled folded, when the person presses its heading, then its threads show; after a reload it is still open.
   - g. Given threads of Trebell Native, Claude Code and Codex, when Codex is the active harness, then all three show, each in its section.
 - **Test hooks:** `data-tb="sidebar.list"`; `data-tb="sidebar.count"`; `data-tb="sidebar.section"` with `data-tb-section="pinned|general|active|named|snoozed|settled"`, `data-tb-section-name` for a named section and `aria-expanded`; `data-tb="sidebar.row"` (SIDEBAR-ROW-01).
-- **Sources:** `ui/src/thread-sidebar-groups.js:1-47`; `ui/src/sidebar-virtualization.js:10-39`; `ui/src/components/ThreadSidebar.jsx:286`, `:308-315`; WIRE-FEED-01 to WIRE-FEED-03; PRIN-DENSITY-01; LEDGER-THREAD-4, LEDGER-THREAD-14, LEDGER-THREAD-15, LEDGER-THREAD-33, LEDGER-THREAD-76, LEDGER-THREAD-81, LEDGER-THREAD-91, LEDGER-THREAD-102, LEDGER-PERF-24, LEDGER-PERF-60.
+- **Sources:** `ui/src/thread-sidebar-groups.js:1-47`; `ui/src/sidebar-virtualization.js:10-39`; `ui/src/components/ThreadSidebar.jsx:286`, `:308-315`; `src/agent-thread-store.mjs:286-288`, `:351`; WIRE-FEED-01 to WIRE-FEED-03; PRIN-DENSITY-01; LEDGER-THREAD-4, LEDGER-THREAD-14, LEDGER-THREAD-15, LEDGER-THREAD-33, LEDGER-THREAD-76, LEDGER-THREAD-81, LEDGER-THREAD-91, LEDGER-THREAD-102, LEDGER-PERF-24, LEDGER-PERF-60.
 
 ### SIDEBAR-ROW-01 A thread row
 
@@ -168,7 +168,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Milestone:** M1 (Trebell Native's threads), M2 (every harness's).
 - **What the person sees:** a press on a row (a click, or Enter or Space with the keyboard on it) shows that thread: the address becomes `/next/thread/<thread id>`, the row is the current one at once, the header names the thread, and the lane shows it at once from the cache or as LAYOUT-LOADING-01 says, with the keyboard in its composer (LAYOUT-FOCUS-01). A press on another row while a thread opens shows that one instead: the thread asked for last is the one shown, whichever answer comes first. A press on the row of the thread already opening or shown reads nothing again. A thread that fails to open says so in the lane with Retry, and its row keeps its place. A thread of another harness shows the lane's note that it opens in the classic UI, with "Back to classic", and nothing is read for it (PRIN-NATIVE-01). The pointer resting on a row reads its thread ahead (CONV-HISTORY-02).
 - **States:** shown / opening / failed to open / another harness's.
-- **Data:** the open: `thread/resume` and the first page (WIRE-RESUME-01, WIRE-HISTORY-01), the cache of recent timelines (CONV-HISTORY-02); the record's `harness` (WIRE-FEED-03); the seen mark, sent when a thread with an `unseen` mark shows in a visible, focused window (WIRE-FEED-04); the classic's open, which makes the thread the selected one at once and lets the last open asked for win (`ui/src/App.jsx:3851-3866`; LEDGER-THREAD-21, LEDGER-THREAD-23).
+- **Data:** the open: `thread/resume` and the first page (WIRE-RESUME-01, WIRE-HISTORY-01), the cache of recent timelines (CONV-HISTORY-02); the record's `harness` (WIRE-FEED-03); the seen mark, sent when a thread with an `unseen` mark shows in a visible, focused window (WIRE-FEED-04); the classic's open, which makes the thread the selected one at once and lets the last open asked for win (`openThread`, `ui/src/App.jsx:3917-3939`; LEDGER-THREAD-21, LEDGER-THREAD-23).
 - **Rules:**
   - One open at a time in a window: a newer open drops the older one's answer, so the lane never shows a thread the person left.
   - Opening a thread is not activity: its row keeps its place (SIDEBAR-LIST-01).
@@ -183,7 +183,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - e. Given a thread with `unseen` `finished`, when the person opens it in a visible, focused window, then one `trebell/thread/seen` is sent.
   - f. Given the keyboard on a row, when the person presses Enter, then the thread shows and its composer has the keyboard.
 - **Test hooks:** `data-tb="sidebar.row"` with `aria-current`; `data-tb="lane.opening"`, `data-tb="lane.openFailed"`, `data-tb="lane.retry"` (LAYOUT-LOADING-01); `data-tb="empty"` with `data-tb-kind="other-harness"` (LAYOUT-EMPTY-01).
-- **Sources:** `ui/src/App.jsx:3851-3866`; LAYOUT-LOADING-01; CONV-HISTORY-02; WIRE-RESUME-01; WIRE-FEED-04; PRIN-NATIVE-01; LEDGER-THREAD-4, LEDGER-THREAD-20, LEDGER-THREAD-21, LEDGER-THREAD-22, LEDGER-THREAD-23, LEDGER-THREAD-26, LEDGER-THREAD-28.
+- **Sources:** `ui/src/App.jsx:3917-3939`; LAYOUT-LOADING-01; CONV-HISTORY-02; WIRE-RESUME-01; WIRE-FEED-04; PRIN-NATIVE-01; LEDGER-THREAD-4, LEDGER-THREAD-20, LEDGER-THREAD-21, LEDGER-THREAD-22, LEDGER-THREAD-23, LEDGER-THREAD-26, LEDGER-THREAD-28.
 
 ### SIDEBAR-NEW-01 New thread, and a new thread in the list
 
@@ -260,7 +260,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - b. Given "Until" a time already past, then Snooze is off and the line beside it says why.
   - c. Given a snoozed thread, when the person picks Wake thread, then it is back in its section and its wake time is cleared.
   - d. Given the dialog open, when the person presses Escape, then nothing is sent and the keyboard is back on the row.
-- **Test hooks:** `data-tb="dialog.snooze"` with `data-tb="snooze.for"`, `data-tb="snooze.until"`, `data-tb="snooze.wakes"`, `data-tb="snooze.confirm"`.
+- **Test hooks:** `data-tb="dialog.snooze"` with `data-tb="snooze.for"`, `data-tb="snooze.until"`, `data-tb="snooze.wakes"`, and its Snooze and Cancel as `data-tb="dialog.confirm"` and `data-tb="dialog.cancel"` (COMPONENT-DIALOG-01).
 - **Sources:** `ui/src/components/SnoozeDialog.jsx`; `ui/src/snooze-until.js:20-36`; `ui/src/thread-snooze.js:1-4`; `ui/src/thread-actions.js:66-76`; WIRE-COEXIST-04; LEDGER-THREAD-97.
 
 ### SIDEBAR-ARCHIVE-01 Archive
@@ -419,7 +419,7 @@ Every row of `ledger.md` in the sidebar and threads area (THREAD) and in the pro
 | LEDGER-THREAD-22 | SIDEBAR-OPEN-01, LAYOUT-LOADING-01, restated: a thread that fails to open says so in the lane with Retry, its row keeps its place, and the composer is that thread's own |
 | LEDGER-THREAD-23 | SIDEBAR-OPEN-01 |
 | LEDGER-THREAD-24 | SIDEBAR-NEW-01, LAYOUT-FOCUS-01 |
-| LEDGER-THREAD-25 | KEYS-TABLE-01 (the thread commands act on the thread the header names) |
+| LEDGER-THREAD-25 | KEYS-TABLE-01, restated: the thread commands act on the thread the header names, also while it opens, so Stop, Settle and Pin act on the thread being opened where the classic ignored them until the open ended; previous and next step from it, as before |
 | LEDGER-THREAD-26 | SIDEBAR-OPEN-01 (the last thing asked for wins); pages come in M3 and M4 |
 | LEDGER-THREAD-27 | SIDEBAR-ARCHIVE-01 |
 | LEDGER-THREAD-28 | SIDEBAR-OPEN-01, restated: the thread left keeps its draft, its place and its requests, and nothing of it acts on the thread opened; its find bar, goal and review are M4's |

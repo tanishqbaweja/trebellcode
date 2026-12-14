@@ -6,7 +6,10 @@ In M1 the new UI is reached in the desktop app only through the developer switch
 
 Lines in this chapter's data and sources lines are as of `land-218` at `d6177073`.
 
-**Changelog.** None yet: first written for `spec-M1-3` (R1-4).
+**Changelog.**
+
+- 2026-12-15 (R1-4): DESKTOP-WATCH-01: when the watch loads the classic UI, it does so for that start only. The kept choice stays the new UI, so each start tries it again, and the log says why the classic was loaded (its check a too). Reason: S1-14's watchdog, as settled for R1-4's questions: a busy machine can miss the 15 s once, and switching back for good would hide the new UI from the developer testing it.
+- First written for `spec-M1-3` (R1-4).
 
 ## Which UI the window loads
 
@@ -42,25 +45,26 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Checks:**
   - a. Given the desktop app in a hidden window with the new UI kept, when the person presses the error screen's "Back to classic", then the window loads `/`, and after a restart it loads `/` again (LAYOUT-ERROR-01 check e).
   - b. Given a browser tab at `/next/`, when the person presses "Back to classic", then the tab goes to `/`.
-- **Test hooks:** `data-tb="error.backToClassic"`, `data-tb="empty.backToClassic"` and every other Back to classic carry `data-tb-action="backToClassic"`.
+- **Test hooks:** every Back to classic carries `data-tb-action="backToClassic"`, whatever its own hook: the error screen's `data-tb="error.backToClassic"` (LAYOUT-ERROR-01), the button in the lane's notes (`data-tb="empty"`, LAYOUT-EMPTY-01), the startup failure's, the version notice's, the Settings dialog's "Open the classic UI" and the palette's entry.
 - **Sources:** LAYOUT-ERROR-01; LAYOUT-ERROR-02; LAYOUT-MODAL-01; PRIN-NATIVE-01; S1-14.
 
 ### DESKTOP-WATCH-01 When the new UI never draws
 
 - **Milestone:** M1.
-- **What the person sees:** with the new UI chosen, the desktop app watches its start. When the new UI's page has not drawn its first frame 15 s after the window began to load it, or its load fails (the server cannot serve `/next/`), or the page's process goes away before it has drawn, the app loads the classic UI in the same window instead, makes it the kept choice, and writes why in its log. The person is in the classic UI and can work on at once. A page that drew its error screen or its startup failure has drawn: those offer their own way back.
+- **What the person sees:** with the new UI chosen, the desktop app watches its start. When the new UI's page has not drawn its first frame 15 s after the window began to load it, or its load fails (the server cannot serve `/next/`), or the page's process goes away before it has drawn, the app loads the classic UI in the same window instead, for that start only, and writes why in its log: the kept choice stays the new UI, so the next start tries it again. The person is in the classic UI and can work on at once. A page that drew its error screen or its startup failure has drawn: those offer their own way back.
 - **States:** watching / drawn (the watch ends) / given up (the classic loaded).
-- **Data:** the window's load and its page's process (`webContents`, `desktop/main.mjs:900-921`); the page says it has drawn once, after its first frame, through the bridge's `ui.drawn()` (S1-14); the time, 15 s, which `TREBELL_UI_WATCHDOG_MS` sets for tests; the app's log (`console.error` in the main process, as the other failures of the window's start, `desktop/main.mjs:848`).
+- **Data:** the window's load and its page's process (`webContents`, `desktop/main.mjs:900-921`); the page says it has drawn once, after its first frame, through the bridge's `ui.drawn()` (S1-14); the time, 15 s, which `TREBELL_UI_WATCHDOG_MS` sets for tests; the app's log (`console.error` in the main process, where a failed start of the window is logged too, `desktop/main.mjs:1050-1052`).
 - **Rules:**
   - The watch runs only for the new UI and only until its first frame: once drawn, a later break is the error screen's (LAYOUT-ERROR-01).
+  - The watch never changes the kept choice: only a person's own choice does (the developer switch, `--classic-ui`, and the ways back of DESKTOP-BACK-01).
   - The classic UI says nothing of it in M1, as the classic changes only through its listed fixes; the log says which of the three cases happened.
   - The watch never runs in a browser tab.
 - **Checks:**
-  - a. Given a hidden window with the new UI chosen and a `/next/` page that never says it has drawn, with `TREBELL_UI_WATCHDOG_MS` 2000, then 2 s after the load the window loads `/`, the kept choice is the classic, and the log names the missed first frame.
+  - a. Given a hidden window with the new UI chosen and a `/next/` page that never says it has drawn, with `TREBELL_UI_WATCHDOG_MS` 2000, then 2 s after the load the window loads `/`, the kept choice is still the new UI, and the log names the missed first frame; the next start loads `/next/` again.
   - b. Given the GUI server answering `/next/` with an error, then the window loads `/` at once.
   - c. Given a new UI that draws its first frame in 1 s, then after 20 s the window still shows `/next/`.
 - **Test hooks:** the desktop test reads the window's address, `desktop-prefs.json` and the main process's log.
-- **Sources:** `desktop/main.mjs:848`, `:900-921`; LAYOUT-ERROR-01; S1-14.
+- **Sources:** `desktop/main.mjs:900-921`, `:1050-1052`; LAYOUT-ERROR-01; DESKTOP-BACK-01; S1-14.
 
 ## Notifications
 
@@ -76,7 +80,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
   It sounds only when the person's sound setting is on. A click on it brings the window back in M1, and opens the thread from M4. In a browser tab there is none.
 - **States:** none of its own.
-- **Data:** the event and its id, `attention` `{id, kind}`, and what waits, `pending` (WIRE-FEED-03), with the rule for which events notify (PRIN-ATTENTION-01); the settings `notifications` and `notificationSound` (`src/trebell-state.mjs:43-44`); the bridge's `notify({title, body, silent})`, which the new UI also passes the event's id to (`desktop/preload.cjs:27`); the main process shows a notification only while the window is not both visible and focused, and a click brings the window back (`desktop/main.mjs:970-984`); the classic's texts, which name no thread (`desktopNotify`, `ui/src/App.jsx:1860`, its calls at `:3232`, `:3238`, `:3251`, `:3432`, `:3678`).
+- **Data:** the event and its id, `attention` `{id, kind}`, and what waits, `pending` (WIRE-FEED-03), with the rule for which events notify (PRIN-ATTENTION-01); the settings `notifications` and `notificationSound` (`src/trebell-state.mjs:43-44`); the bridge's `notify({title, body, silent})`, which the new UI also passes the event's id to (`desktop/preload.cjs:27`); the main process shows a notification only while the window is not both visible and focused, and a click brings the window back (`desktop/main.mjs:970-984`); the classic's texts (`desktopNotify`, `ui/src/App.jsx:1860`, its calls at `:3232`, `:3238`, `:3251`, `:3432`, `:3678`), most of which name no thread: only a finished turn of the thread the window shows names it (`:3432`), as does, on Codex, an auto review's denial (`:3531`).
 - **Rules:**
   - The title says what the event is and the body names the thread by its title (WIRE-FEED-03); a thread with no title is "Untitled thread".
   - `silent` is the opposite of `notificationSound`; with `notifications` off, nothing is sent (PRIN-ATTENTION-01).

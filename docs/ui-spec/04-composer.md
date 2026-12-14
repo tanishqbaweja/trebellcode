@@ -147,7 +147,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given two chips, when the person double clicks the first one's remove button, then only the first chip goes, and the keyboard is on the second one's remove button.
   - d. Given 98 files attached, when the person attaches 5 more, then 2 are added and the note line says 3 were left out.
   - e. Given a browser tab with no desktop bridge, when the person attaches a file with the picker, then its chip shows once it is in.
-- **Test hooks:** `data-tb="composer.attach"`; `data-tb="composer.drop"`; `data-tb="composer.chip"` with `data-tb-state="uploading|attaching|attached"` and `data-tb-file-kind="image|audio|video|document|file"`; `data-tb="composer.chipRemove"`.
+- **Test hooks:** `data-tb="composer.attach"`; `data-tb="composer.drop"`; `data-tb="composer.chip"` with `data-tb-state="uploading|attaching|attached"` and `data-tb-file-kind="image|audio|video|document|pasted|file"` (`pasted` for a long paste's text file, COMPOSER-PASTE-01); `data-tb="composer.chipRemove"`.
 - **Sources:** `ui/src/App.jsx:393-399`, `:4870-4920`; `src/gui-server.mjs:3713-3761`; `src/attachment-line.mjs:22`; LEDGER-COMP-3, LEDGER-COMP-4, LEDGER-COMP-17, LEDGER-COMP-54, LEDGER-COMP-147, LEDGER-COMP-182.
 
 ### COMPOSER-PASTE-01 Pasting
@@ -155,33 +155,34 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Milestone:** M1.
 - **What the person sees:** pasted files and images attach as files (COMPOSER-ATTACH-01). Pasted text goes into the draft where the caret is, unless it is 32,768 characters or more, or would take the draft past 200,000: then it attaches as a text file, "Pasted text", with its size, and the draft keeps what it had. When that file cannot be made, the text goes into the draft after all, and the note line says it could not be attached.
 - **States:** pasted into the draft / attached as a file / kept in the draft after a failure.
-- **Data:** the classic's paste (`onPaste`, `ui/src/App.jsx:4898-4913`): files to the upload, long text to `POST /api/attachments/text` (`src/gui-server.mjs:3713`) as `pasted-context.txt`, and back into the draft when that fails; the long-draft size, 32,768 characters (`LONG_DRAFT_CHARS`, `ui/src/App.jsx:405`).
+- **Data:** the classic's paste (`onPaste`, `ui/src/App.jsx:4898-4913`): files to the upload, long text to `POST /api/attachments/text` (`src/gui-server.mjs:3713`) as `pasted-context.txt`, and back into the draft when that fails; the paste's own threshold, 32,768 characters, a number written in the paste's check itself (`ui/src/App.jsx:4901`), with the draft's limit beside it (`MAX_COMPOSER_CHARS`, `:402`).
 - **Rules:**
   - A paste never loses text: it is either in the draft or in the attached file.
 - **Checks:**
   - a. Given 40,000 characters pasted, then the draft is unchanged and a chip "Pasted text" shows.
   - b. Given the text route scripted to fail, when 40,000 characters are pasted, then they are in the draft and the note line says they could not be attached.
 - **Test hooks:** `data-tb="composer.chip"` with `data-tb-file-kind="pasted"`.
-- **Sources:** `ui/src/App.jsx:405`, `:4898-4913`; `src/gui-server.mjs:3713`; LEDGER-COMP-54.
+- **Sources:** `ui/src/App.jsx:402`, `:4898-4913`; `src/gui-server.mjs:3713`; LEDGER-COMP-54.
 
 ### COMPOSER-MENTION-01 The @ menu
 
 - **Milestone:** M1 (the project's files), M4 (folders and threads).
-- **What the person sees:** typing @ in a project's composer opens a menu of the project's files that match the word after the @, best matches first: a file whose name is the word, then names that start with it, then the rest the search finds. ArrowUp and ArrowDown move the highlight, which stays on its file as the menu narrows; Enter, Tab or a click picks the file. The pick replaces the whole @ word, keeps what follows it, and attaches the file: a chip reading "Attaching" shows where the file's chip will be until it is in. The menu then stays shut over that word; it opens again on an edit of the word or another @ word. Escape shuts the menu for the draft as it stands, so Enter then sends the draft as typed; any edit of the draft opens it again. A search that fails, or a file that cannot be attached, says so in the menu with Retry.
+- **What the person sees:** typing @ in a project's composer opens a menu of the project's files that match the word after the @, best matches first: a file whose name is the word, then names that start with it, then the rest the search finds. ArrowUp and ArrowDown move the highlight, which stays on its file as the menu narrows; Enter, Tab or a click picks the file. The pick puts the file's path after the @ in place of the whole word typed there ("@log" becomes "@src/login.js"), then a space unless a space or the punctuation that ends a word already follows; it keeps what follows the word, and attaches the file: a chip reading "Attaching" shows where the file's chip will be until it is in. The menu then stays shut over that word; it opens again on an edit of the word or another @ word. Escape shuts the menu for the draft as it stands, so Enter then sends the draft as typed; any edit of the draft opens it again. A search that fails, or a file that cannot be attached, says so in the menu with Retry.
 - **States:** shut / searching / offering files / no match / attaching a pick / failed.
-- **Data:** the project's file search (`GET /api/workspace/search`, `src/gui-server.mjs:3469`) and the import of a picked file (`POST /api/attachments/import`, `:3741`); the classic's rules for the @ word, the pick and the ranking (`ui/src/composer-mentions.js`) and its menu (`ui/src/App.jsx:1014-1019`, `:1062-1095`); a picked file goes to the submit as a chip, `{type:"mention", path}` (WIRE-SUBMIT-01).
+- **Data:** the project's file search (`GET /api/workspace/search`, `src/gui-server.mjs:3469`) and the import of a picked file (`POST /api/attachments/import`, `:3741`); the classic's rules for the @ word, the pick and the ranking (`ui/src/composer-mentions.js`; the pick's text, `applyFileMention`, `:59-65`) and its menu (`ui/src/App.jsx:1014-1019`, `:1062-1095`); a picked file goes to the submit as a chip, `{type:"mention", path}` (WIRE-SUBMIT-01).
 - **Rules:**
   - The @ word is the one at the caret: from the @, also right after an opening bracket or quote, up to a space, the draft's end or the punctuation after it; a path with a space in it is one word. Its query is the part up to the caret.
+  - A pick writes the @ and the file's path, each run of spaces in the path as one space, so the message keeps the @ before the file as the classic's does (PRIN-NATIVE-01); from then on that @ word is what names the file in the draft (LEDGER-COMP-143).
   - The menu offers only what the search found for the word as it reads now: never an earlier word's files, never the file just picked for that word, and, for a word that starts with a file already on the draft, only files the whole word names.
   - Letters typed while a picked file attaches stay where they were typed, and the file stays on its word. If the word is erased meanwhile, the attach is dropped and no chip is left.
   - A send pressed while a picked file attaches waits for it and goes with it; Send's tooltip says so (COMPOSER-SEND-01).
   - A held Enter picks once and does not send.
   - A General chat has no files to offer: @ there is plain text.
 - **Checks:**
-  - a. Given files `src/login.js` and `src/logout.js`, when the person types "@log", then both are offered, `src/login.js` first; Enter attaches it and the draft reads "src/login.js" in place of the @ word.
-  - b. Given "see (@par", when the person picks `src/parser.mjs`, then the draft reads "see (src/parser.mjs" and the menu is shut.
+  - a. Given files `src/login.js` and `src/logout.js`, when the person types "@log", then both are offered, `src/login.js` first; Enter attaches it and the draft reads "@src/login.js " (the path after the @, then a space).
+  - b. Given "see (@par", when the person picks `src/parser.mjs`, then the draft reads "see (@src/parser.mjs " and the menu is shut; given "(see @log)" with the caret after its "g", a pick of `src/login.js` reads "(see @src/login.js)", the bracket kept right after the path.
   - c. Given the menu open, when the person presses Escape and then Enter, then the draft is sent as typed, with no file.
-  - d. Given a pick attaching, when the person types " now" after it, then the draft reads the file's path then " now", and the file attaches.
+  - d. Given "@log" and a pick of `src/login.js` still attaching, when the person types "now", then the draft reads "@src/login.js now", and the file attaches.
   - e. Given a pick attaching, when the person sends, then the message waits and goes with the file once it is in.
   - f. Given the search scripted to fail, then the menu says it could not search, with Retry, which searches again.
 - **Test hooks:** `data-tb="composer.menu"` with `data-tb-kind="mention"` and `data-tb-state="searching|offering|empty|failed"`; `data-tb="composer.menu.item"` with `data-tb-path` and `aria-selected`; `data-tb="composer.chip"` with `data-tb-state="attaching"`.
@@ -239,19 +240,21 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### COMPOSER-EFFORT-01 Thinking and Speed
 
 - **Milestone:** M1 (Trebell Native's), M2 (each harness's).
-- **What the person sees:** Thinking offers the levels the picked model takes (for example Low, Medium, High, Max), with the model's own default marked; a model with none shows no Thinking. Speed offers Standard and Fast on a provider and model that have it, and says in its options what Fast does and that it costs more. Each pick is kept for that model, Thinking apart from Speed, and the next message is sent with them. A level the model does not offer reads, and runs, as the provider's default.
-- **States:** per picker: the model's default / a level picked / not offered.
-- **Data:** the levels a model takes and its default (`supportedReasoningEfforts`, `defaultReasoningEffort` and `reasoningEffortPicker`, `src/model-reasoning-effort.mjs:38-93`); the speeds (`supportedModelServiceTiers`, `src/model-service-tier.mjs:122`; Anthropic's fast mode, `:138`); the picks kept per harness, provider and model in the settings the classic writes, `modelReasoningEfforts` and `modelServiceTiers` (`src/trebell-state.mjs:57-58`; the classic's saves, `ui/src/App.jsx:5275-5284`), which the new UI writes in the same shape (WIRE-COEXIST-02); the picks go to the submit as `thinking` and `speed` (WIRE-SUBMIT-01).
+- **What the person sees:** Thinking offers Default and then the levels the picked model takes, by their names (for example Low, Medium, High, Extra high and Max). Default sends no level, so the model thinks at its provider's own level, as the line under it says, and with nothing saved for a model, Thinking reads Default. A model Trebell Native was measured with at a level of its own is the exception: with nothing saved it reads that level, marked as its default (GPT-6 Luna reads Max), and it offers no Default, which there would read as that same level and never stay picked. A model with no levels shows no Thinking. Speed offers Standard and Fast on a provider and model that have it, and says in its options what Fast does and that it costs more. Each pick is kept for that model, Thinking apart from Speed, and the next message is sent with them. A saved level the model no longer offers reads, and runs, as the model's default: its measured level, or Default.
+- **States:** per picker: Default, nothing saved / the measured level, nothing saved / a level picked / not offered.
+- **Data:** the levels a model takes and its default (`supportedReasoningEfforts`, `defaultReasoningEffort` and `reasoningEffortPicker`, `src/model-reasoning-effort.mjs:38-96`); the models measured at a level of their own (`NATIVE_MEASURED_MODELS`, `src/native-configuration.mjs:61-63`), for which `reasoningEffortPicker` gives `defaultOption` false and their level as the one shown (`src/model-reasoning-effort.mjs:93-96`); the classic's picker, which offers "Thinking · Default" first wherever `defaultOption` is not false (`ui/src/App.jsx:1243`); the levels' names as the classic shows them (`codexReasoningEffortLabel`, `src/codex-model-catalog.mjs:41-57`), which the server does not send: the levels are ids, which the shared module works out from the model and its catalog row, and `/api/models` names none of them (`selectedModelsPayload`, `src/gui-server.mjs:2211-2223`); the speeds (`supportedModelServiceTiers`, `src/model-service-tier.mjs:122`; Anthropic's fast mode, `:138`); the picks kept per harness, provider and model in the settings the classic writes, `modelReasoningEfforts` and `modelServiceTiers` (`src/trebell-state.mjs:57-58`; the classic's saves, `ui/src/App.jsx:5273-5286`, where Default clears the model's saved level, `:5276`), which the new UI writes in the same shape (WIRE-COEXIST-02); the picks go to the submit as `thinking` and `speed` (WIRE-SUBMIT-01), Default as `thinking` null.
 - **Rules:**
   - Thinking and Speed are kept apart: picking Fast never changes Thinking, and picking Max never changes Speed.
-  - A model whose only level is Max shows Max with nothing saved, and offers no Default it could never keep.
-  - The pickers' words come from `strings.md`; the levels' names are the server's.
+  - Default sends no level (`thinking` null), so the turn runs at the provider's own level, as the classic's Default does (PRIN-NATIVE-01); picking it clears the model's saved level.
+  - A model with a measured level shows that level with nothing saved and offers no Default; every other model offers Default first.
+  - The levels' names are strings of the UI, one for each level Trebell Native has (`composer.thinking.level.*` in `strings.md`), since the server sends their ids only. A level with no string of its own (another harness's, M2) reads as its id comes from the server.
 - **Checks:**
-  - a. Given GPT-6 Luna on OpenAI, then Thinking shows Max with nothing saved and offers no Default; picking Fast keeps Max.
+  - a. Given GPT-6 Luna on OpenAI and nothing saved for it, then Thinking reads Max, marked as its default, and offers None, Low, Medium, High, Extra high and Max, with no Default; picking Fast keeps Max.
   - b. Given Fast picked, when the person sends, then the submit has `speed` `fast` and `thinking` as picked; after a reload both are still picked.
   - c. Given a model with no levels, then no Thinking picker shows.
-- **Test hooks:** `data-tb="composer.thinking"` with `data-tb-level`; `data-tb="composer.speed"` with `data-tb-speed`.
-- **Sources:** `src/model-reasoning-effort.mjs:38-93`; `src/model-service-tier.mjs:110-144`; `ui/src/App.jsx:5275-5284`; LEDGER-COMP-29, LEDGER-COMP-32, LEDGER-COMP-33, LEDGER-COMP-153, LEDGER-COMP-154.
+  - d. Given GPT-5.6 on OpenAI and nothing saved for it, then Thinking reads Default and offers Default, then Low, Medium, High and Extra high, and a send carries `thinking` null; given High picked and then Default, the model's saved level is cleared and the next send carries `thinking` null again.
+- **Test hooks:** `data-tb="composer.thinking"` with `data-tb-level` (the level's id, empty for Default); `data-tb="composer.thinking.option"` with `data-tb-level` and `aria-checked`; `data-tb="composer.speed"` with `data-tb-speed`.
+- **Sources:** `src/model-reasoning-effort.mjs:38-96`; `src/native-configuration.mjs:61-63`; `src/codex-model-catalog.mjs:41-57`; `src/model-service-tier.mjs:110-144`; `ui/src/App.jsx:1243`, `:5273-5286`; PRIN-NATIVE-01; LEDGER-COMP-29, LEDGER-COMP-32, LEDGER-COMP-33, LEDGER-COMP-153, LEDGER-COMP-154.
 
 ### COMPOSER-ACCESS-01 The access level
 

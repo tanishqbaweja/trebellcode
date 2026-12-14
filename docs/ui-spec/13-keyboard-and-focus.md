@@ -37,11 +37,11 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
   A command's key shows in its tooltip, its palette entry and its menu entry, as the person's rules have it (PRIN-KEYS-01). The table's other commands (the terminal's, the preview's, find, back and forward, stash, the number keys for threads and models, the copy keys, the theme and the pages of M4) run nothing in the new UI until their surfaces are built.
 - **States:** none of its own.
-- **Data:** the commands, their defaults and their conditions (`KEYBINDING_COMMANDS`, `ui/src/keybindings.js:1-47`); the person's rules, `keybindingRules`, and the older `keyboardShortcuts` (`src/trebell-state.mjs:48-49`), read together (`normalizeKeybindingRules`, `ui/src/keybindings.js:53-73`); the classic runs each command (`ui/src/App.jsx:3058-3156`).
+- **Data:** the commands, their defaults and their conditions (`KEYBINDING_COMMANDS`, `ui/src/keybindings.js:1-47`); the person's rules, `keybindingRules`, and the older `keyboardShortcuts` (`src/trebell-state.mjs:48-49`), read together (`normalizeKeybindingRules`, `ui/src/keybindings.js:53-73`); the classic runs each command (`ui/src/App.jsx:3058-3156`), and while a thread opens it skips Stop, Settle and Pin (`openingPending`, `:3097-3101`) and steps previous and next from the thread being opened (`:3102-3103`).
 - **Rules:**
   - The new UI reads the person's rules as the classic does, and never writes them in M1 (WIRE-COEXIST-02).
   - A command whose surface is not built in the new UI yet does nothing, and its key passes on as if it had no rule.
-  - A thread command acts on the thread the header names: the one asked for last, also while it opens (SIDEBAR-OPEN-01).
+  - A thread command acts on the thread the header names: the one asked for last, also while it opens (SIDEBAR-OPEN-01). Stop, Settle and Pin act on that thread at once, from its feed record, where the classic ignores them until the open ends (LEDGER-THREAD-25, restated); previous and next step from it, as in the classic.
   - A held key runs its command once; only `threadPrevious` and `threadNext` go on while held.
   - The key names read as the platform has them: Ctrl, Shift, Alt, and ⌘ for Mod on macOS.
 - **Checks:**
@@ -56,7 +56,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### KEYS-MATCH-01 How a key press finds its command
 
 - **Milestone:** M1.
-- **What the person sees:** a key press runs the command whose key it is, exactly: its modifiers must be the key's, no more and no fewer, and Mod is Ctrl (Cmd on macOS) but not both. Among the rules on one key, the last one whose condition holds runs. A rule whose key or condition cannot be read runs nothing. Plain keys with no Ctrl, Cmd or Alt never run a command while the keyboard is in a text field, and no key runs a command while an input method composes.
+- **What the person sees:** a key press runs the command whose key it is, exactly: its modifiers must be the key's, no more and no fewer, and Mod is Ctrl or Cmd (the Windows key on Windows), one of the two and never both, on every platform; it reads as Ctrl, and as ⌘ on macOS (KEYS-TABLE-01). Among the rules on one key, the last one whose condition holds runs. A rule whose key or condition cannot be read runs nothing. Plain keys with no Ctrl, Cmd or Alt never run a command while the keyboard is in a text field, and no key runs a command while an input method composes.
 - **States:** none of its own.
 - **Data:** the matching (`shortcutMatches`, `ui/src/keybindings.js:160-186`), the conditions and the window's state they read (`evaluateWhen`, `:93-112`; `KEYBINDING_CONTEXTS`, `:114`), which rule runs (`resolveKeybinding`, `:284-291`, which reads the rules from the last), a rule that cannot be read (`ruleRuns`, `:281`).
 - **Rules:**
@@ -64,7 +64,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - `modalOpen` holds while a dialog, the palette or a card's own question takes the keyboard (KEYS-LAYER-01).
   - A key that runs a command does nothing else: the browser's own use of it is stopped.
 - **Checks:**
-  - a. Given the default rules, when the person presses Ctrl+Alt+B, then nothing runs; Mod+Alt+B shows or hides the panel.
+  - a. Given the default rules, when the person presses Ctrl+Alt+B, or Cmd+Alt+B, then `rightPanelToggle` runs (its key is Mod+Alt+B); when they press Ctrl+Shift+Alt+B, a modifier more, or Ctrl+Cmd+Alt+B, Ctrl and Cmd both, then nothing runs.
   - b. Given the keyboard in the composer, when the person presses "[", then the letter is typed and no command runs.
   - c. Given two rules on Ctrl+Shift+S whose conditions both hold, then the later one runs.
 - **Test hooks:** unit tests of the matching, run against the classic's cases (`tests/keybindings.test.mjs`).
@@ -143,7 +143,7 @@ The keyboard area (KEY) has no row of M1: its rows are M4's. These M1 rows of ot
 
 | Ledger row | Carried by |
 |---|---|
-| LEDGER-THREAD-25 | KEYS-TABLE-01 |
+| LEDGER-THREAD-25 | KEYS-TABLE-01, restated: while a thread opens, Stop, Settle and Pin act on the thread being opened, which the header names, where the classic ignored them until the open ended; previous and next step from it, as before |
 | LEDGER-THREAD-37 | KEYS-LAYER-01 |
 | LEDGER-REQ-6 | KEYS-LAYER-01, REQUEST-ANSWER-01 |
 | LEDGER-CONV-32 | CONV-STOP-01, KEYS-TABLE-01 (`threadStop`) |
