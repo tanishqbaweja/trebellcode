@@ -464,11 +464,18 @@ test("CONV-SYNC-03 c: the shown thread marked out of date while its turn runs is
   await expect(item(page,"segment-tu-8-1")).toHaveText("I'll read the parser first. Then the tests.");
 });
 
-test("PERF-P8 (the estimates): long replies and code blocks are estimated by their length, each within a fifth of its measured height, so they do not jump as the list measures them",async({page})=>{
-  await open(page);
-  await page.evaluate(()=>document.fonts.ready);
-  await load(page,"longReplies");
-  await playTo(page);
+// The width of the lane the rows' words sit in, as drawn.
+const laneOf=page=>page.evaluate(()=>document.querySelector('[data-tb="conv.scroller"] [data-tb-row-id] > div')?.getBoundingClientRect().width??null);
+
+// Whether the conversation's view is at the end of its rows.
+const atEnd=page=>page.evaluate(()=>{const el=window.__tbConversation.scroller();return el.scrollHeight-el.clientHeight-el.scrollTop<=1});
+
+/**
+ * PERF-P8's check on the sequence the page shows: the height the list gives each row before it measures it, read from the list now,
+ * against the row's height once drawn, each within a fifth, and the list's whole height within a twentieth, so long replies and code
+ * blocks do not jump as the list measures them.
+ */
+async function checkEstimates(page){
   const estimates=await page.evaluate(()=>window.__tbConversation.estimates());
   const keys=await modelKeys(page);
   const measured={};
@@ -479,11 +486,71 @@ test("PERF-P8 (the estimates): long replies and code blocks are estimated by the
     measured[keys[index]]=height;
   }
   const off=keys.map(key=>({key,estimate:Math.round(estimates[key]),measured:Math.round(measured[key]),share:Math.abs(estimates[key]-measured[key])/measured[key]}));
-  console.log("PERF-P8 estimates against measured heights:",JSON.stringify(off));
+  console.log(`PERF-P8 estimates against measured heights at a ${String(await laneOf(page))} px lane:`,JSON.stringify(off));
   const texts=off.filter(entry=>entry.key.includes("segment-"));
   expect(Math.max(...texts.map(entry=>entry.measured))/Math.min(...texts.map(entry=>entry.measured)),"the replies' heights spread over a factor of ten").toBeGreaterThan(10);
   for(const entry of off)expect(entry.share,`${entry.key}: estimated ${entry.estimate} px, measured ${entry.measured} px`).toBeLessThanOrEqual(0.2);
   // The list's whole height as estimated at the start is within a twentieth of its height once every row is measured.
   const total=off.reduce((sum,entry)=>sum+entry.estimate,0),whole=off.reduce((sum,entry)=>sum+entry.measured,0);
-  expect(Math.abs(total-whole)/whole).toBeLessThanOrEqual(0.05);
+  expect(Math.abs(total-whole)/whole,`estimated ${total} px in all, measured ${whole} px`).toBeLessThanOrEqual(0.05);
+}
+
+test("PERF-P8 (the estimates): long replies and code blocks are estimated by their length, each within a fifth of its measured height, so they do not jump as the list measures them",async({page})=>{
+  await open(page);
+  await page.evaluate(()=>document.fonts.ready);
+  await load(page,"longReplies");
+  await playTo(page);
+  expect(await laneOf(page),"the lane at its reading width").toBe(704);
+  await checkEstimates(page);
+});
+
+// LAYOUT-LANE-01 lets the lane narrow with the main column (a narrower window, or the right panel docked beside it), and PERF-P8 counts
+// lines of text at the lane's width: a 560 px window holds a 528 px lane, a 400 px one a 368 px lane.
+for(const [width,lane] of [[560,528],[400,368]]){
+  test.describe(`a ${String(width)} px window`,()=>{
+    test.use({viewport:{width,height:980}});
+
+    test(`PERF-P8 (the estimates at the lane's width): at a ${String(lane)} px lane each long reply and code block is estimated within a fifth of its measured height`,async({page})=>{
+      await open(page);
+      await page.evaluate(()=>document.fonts.ready);
+      await load(page,"longReplies");
+      await playTo(page);
+      expect(await laneOf(page)).toBe(lane);
+      await checkEstimates(page);
+    });
+  });
+}
+
+test("PERF-P8 (the estimates when the lane narrows): the rows the list has not measured are estimated again at the narrower lane, and the view stays at the end",async({page})=>{
+  await open(page);
+  await page.evaluate(()=>document.fonts.ready);
+  await load(page,"longReplies");
+  await playTo(page);
+  const wide=await page.evaluate(()=>window.__tbConversation.estimates());
+  expect(await atEnd(page)).toBe(true);
+  await page.setViewportSize({width:400,height:980});
+  await settle(page);
+  expect(await laneOf(page)).toBe(368);
+  expect(await atEnd(page),"a conversation read at its end stays at its end").toBe(true);
+  const narrow=await page.evaluate(()=>window.__tbConversation.estimates());
+  // The second turn's reply, three paragraphs, far above the view and never drawn.
+  const key=rowKey("item","th-41","tu-2","segment-tu-2-1");
+  expect(narrow[key],"a reply far above the view is estimated taller in the narrower lane").toBeGreaterThan(wide[key]*1.5);
+  await checkEstimates(page);
+});
+
+test("PERF-P8 (the estimates when the lane narrows): the row at the top of the view stays in place while the rows above it are estimated again",async({page})=>{
+  await open(page);
+  await page.evaluate(()=>document.fonts.ready);
+  await load(page,"longReplies");
+  await playTo(page);
+  const keys=await modelKeys(page);
+  const top=keys[Math.floor(keys.length/2)];
+  await show(page,top);
+  const offset=()=>row(page,top).evaluate(element=>Math.round(element.getBoundingClientRect().top-window.__tbConversation.scroller().getBoundingClientRect().top));
+  expect(await offset()).toBe(0);
+  await page.setViewportSize({width:400,height:980});
+  await settle(page);
+  expect(await laneOf(page)).toBe(368);
+  expect(await offset(),`${top} stays at the top of the view`).toBe(0);
 });

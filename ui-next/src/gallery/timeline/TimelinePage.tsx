@@ -77,6 +77,7 @@ export function TimelineGalleryPage() {
       scrollToEnd: () => handle.current?.scrollToEnd(),
       // Before the list has loaded there is nothing to draw at once, and the change is made as any other.
       drawNow: change => (handle.current ? handle.current.drawNow(change) : change()),
+      estimates: () => handle.current?.estimates() ?? {},
     };
     window.__tbTimeline = driver;
     return () => {

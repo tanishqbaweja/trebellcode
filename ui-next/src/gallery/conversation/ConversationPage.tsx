@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Conversation } from "../../conversation/Conversation";
-import { estimateRow } from "../../conversation/estimate";
 import { followShownThread } from "../../conversation/follow-shown-thread";
 import { threadRowsSelector } from "../../conversation/rows";
 import type { VirtualListHandle } from "../../list/VirtualList";
@@ -57,8 +56,8 @@ export interface ConversationDriver {
   sent(): readonly SentRequest[];
   /** The conversation's rows in order, from the store. */
   rows(): readonly DriverRow[];
-  /** Each row's height estimate, by its key, as the list estimates a row before it measures it. */
-  estimates(): Record<string, number>;
+  /** Each row's height estimate, by its key, as the list holds it for a row until it measures the row: at the lane's width now. */
+  estimates(): Readonly<Record<string, number>>;
   /** How current the thread's copy is. */
   sync(): string | null;
   /** Stops the rows a test build breaks from breaking, so Reload draws them. */
@@ -138,10 +137,7 @@ export function ConversationGalleryPage() {
       done: () => session.player.done,
       sent: () => session.player.sent,
       rows: () => rowsOf(session.store.getState()).map(row => ({ key: row.key, kind: row.kind })),
-      estimates: () => {
-        const state = session.store.getState();
-        return Object.fromEntries(rowsOf(state).map(row => [row.key, estimateRow(row, state)]));
-      },
+      estimates: () => handle.current?.estimates() ?? {},
       sync: () => session.store.getState().sync.byThread[THREAD] ?? null,
       mend: () => setMended(true),
       scroller: () => handle.current?.scroller() ?? null,
