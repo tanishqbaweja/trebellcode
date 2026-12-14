@@ -6,7 +6,10 @@ In M1 the conversation runs Trebell Native threads; an item names where it exten
 
 Lines in this chapter's data and sources lines are as of `land-218` at `5262daff`.
 
-**Changelog.** None yet: first written for `spec-M1-2` (R1-3).
+**Changelog.**
+
+- 2026-12-14 (R1-4): CONV-NOTICE-01's notice hook takes the kinds `checkpoint`, `context`, `form` and `sessionHandoff`: the handoff line carries `data-tb="turn.notice"` with `data-tb-kind="sessionHandoff"`, beside its item's hook. Reason: U1-6, which draws the handoff as a notice.
+- First written for `spec-M1-2` (R1-3).
 
 A running turn and a finished one, in the lane:
 
@@ -251,7 +254,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - b. Given a checkpoint step that fails with its notice, then the turn shows the notice as a warning, and it is still in view after the turn folds.
   - c. Given a General chat's turn, then no context line shows.
   - d. Given a finished turn with its context line, a handoff line and steps, then after the fold the context line and the handoff line are still in view, the steps are not, and pressing the context line opens nothing.
-- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"` or `sessionHandoff`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form"` and `data-tb-tone="info|warning"`.
+- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"` or `sessionHandoff`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|sessionHandoff"` and `data-tb-tone="info|warning"`.
 - **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-183, LEDGER-CONV-258.
 
 ### CONV-ERROR-01 How a turn ends without an answer

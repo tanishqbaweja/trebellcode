@@ -2,7 +2,10 @@
 
 The window's regions and their sizes, how they resize and give way in a narrow window, where the keyboard goes, what each region shows while empty or loading, the screens that are not a thread (Home, the start screen, Settings and Usage), and the screens for when something breaks.
 
-**Changelog.** None yet: first written for `spec-M1-1`.
+**Changelog.**
+
+- 2026-12-14 (R1-4): LAYOUT-START-01's project picker says it is loading the projects until they come, and that it could not load them, with the reason and Retry, when the read fails; it shows the no-projects state only for a list it has read. Reason: LEDGER-PROJ-9, which 02-sidebar's coverage table gives to this item.
+- First written for `spec-M1-1`.
 
 ## The shell
 
@@ -265,20 +268,22 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 - **Milestone:** M1.
 - **What the person sees:** a new draft shows its composer in the middle of the main column, under a heading: "What do you want to build?" in a project, and "What do you want to think through?" in a General chat. Under the heading, the project picker: the projects opened most recently, "Open a folder" (the desktop's folder picker, or a path field in a browser tab), and "General chat" (no project). The first send turns the draft into a thread: the composer moves to its docked place at the speed of the panel animation setting (at once by default), the person's message shows at the top of the conversation, and the working line under it.
-- **States:** a project picked / General chat / no projects / sending / failed before the thread existed (the draft back, with the reason).
+- **States:** a project picked / General chat / no projects / the projects loading / the projects failed to load / sending / failed before the thread existed (the draft back, with the reason).
 - **Data:** the projects (`GET /api/projects`, `src/gui-server.mjs:2747`); a folder opened as a project (`POST /api/projects`, the same route; the desktop's folder picker, `pickDirectory`, `desktop/preload.cjs:21`); the General chat's folder (`POST /api/general-workspace`, `src/gui-server.mjs:2389`), which the submit asks for itself; the submit with a new-thread target (WIRE-SUBMIT-01); `panelAnimationMs` (`src/trebell-state.mjs:40`).
 - **Rules:**
   - The start screen sends as a thread's composer does: one submit.
   - A submit that fails before its thread exists leaves the screen as it was, with the draft and the reason; one that fails after shows the new thread with the draft back in its composer (WIRE-SUBMIT-04).
   - The composer keeps the keyboard while it moves.
   - The screen fits the room the window leaves, nothing cut (LEDGER-WELCOME-9).
+  - The picker never says there are no projects when it does not know: until the projects come it reads "Loading projects", and a read that fails reads "Could not load the projects." with the reason and Retry, which reads them again. The no-projects state shows only for a list it has read.
 - **Checks:**
   - a. Given project "parser" picked, then the heading reads "What do you want to build?" and the picker names "parser".
   - b. Given the person picks General chat, then the heading reads "What do you want to think through?", and a send's submit names a General chat as its target.
   - c. Given a draft in "parser", when the person sends, then one `trebell/turn/submit` names that project as its target, the composer moves to its docked place and the message shows at the top of the conversation.
   - d. Given the desktop's folder picker answering a folder's path, when the person picks Open a folder, then the folder is added as a project and the picker names it.
-- **Test hooks:** `data-tb="start"`, `data-tb="start.heading"`, `data-tb="start.projectPicker"`, `data-tb="start.project"` with `data-tb-project`, `data-tb="start.openFolder"`, `data-tb="start.general"`.
-- **Sources:** `ui/src/App.jsx:5593-5598` (the classic's empty thread and its headings); LEDGER-WELCOME-9.
+  - e. Given `GET /api/projects` scripted to fail, then the picker reads "Could not load the projects." with the reason and Retry, and not that there are no projects; Retry reads them again and the picker lists them.
+- **Test hooks:** `data-tb="start"`, `data-tb="start.heading"`, `data-tb="start.projectPicker"`, `data-tb="start.project"` with `data-tb-project`, `data-tb="start.openFolder"`, `data-tb="start.general"`, `data-tb="start.projectsLoading"`, `data-tb="start.projectsFailed"` with `data-tb="start.projectsRetry"`.
+- **Sources:** `ui/src/App.jsx:5593-5598` (the classic's empty thread and its headings); LEDGER-WELCOME-9, LEDGER-PROJ-9.
 
 ### LAYOUT-MODAL-01 Settings and Usage
 

@@ -4,6 +4,7 @@ This folder describes Trebell Code's new UI (`ui-next/`): what a person sees and
 
 **Changelog.**
 
+- 2026-12-14 (R1-4): `02-sidebar.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md` and `components.md` written (their M1 parts), with their strings in `strings.md`; their data and sources lines are as of `land-218` at `d6177073`. The owed changelog entries applied: `strings.md` and `03-conversation.md` (U1-6), `notes/virtual-list.md` (PLUMB-2) and `15-wire.md` (S1-6); and, for the new chapters, `15-wire.md` WIRE-COEXIST-02 and `01-layout.md` LAYOUT-START-01. Reason: spec part 3.
 - 2026-12-13 (R1-3): `03-conversation.md` and `strings.md` written (their M1 parts); Stop and Force stop move from `05-requests.md` to `03-conversation.md` (CONV-STOP-01), with the rest of a turn's end; a chapter or a changelog entry may give its lines as of a later commit than the first set's; the work-item table lists S1-1b, U1-4 and S3-2, which the chapters name. Reason: spec part 2.
 - First written for `spec-M1-1`.
 
@@ -32,7 +33,7 @@ Every behaviour is an item with an id, so code, tests and reviews can point at i
 
 Item ids are `<CHAPTER>-<AREA>-<nn>`, for example `WIRE-HELLO-01`, or `PERF-P1` for the numbered performance checks. An id never changes and is never given to another item. An item that is dropped keeps its heading, marked Removed, with the reason.
 
-Lines in data and sources lines are as of `land-218` at `607cf1c5`, unless the chapter or a changelog entry names a later commit for them (`03-conversation.md` and `strings.md` are as of `5262daff`). Code moves: read it there before relying on a line number.
+Lines in data and sources lines are as of `land-218` at `607cf1c5`, unless the chapter or a changelog entry names a later commit for them (`03-conversation.md` and `strings.md` are as of `5262daff`; `02-sidebar.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md` and `components.md` as of `d6177073`). Code moves: read it there before relying on a line number.
 
 ### Milestones
 
@@ -49,21 +50,21 @@ Lines in data and sources lines are as of `land-218` at `607cf1c5`, unless the c
 | `README.md` | This file: the format, the rules of the spec, the chapter list | Written |
 | `00-principles.md` | Product principles (Native first, the model's work visible, calm streaming, keyboard first, the thin client), voice and strings rules, the look by role, density, motion and attention | Written (spec-M1-1) |
 | `01-layout.md` | Regions, Trebell's sizes and limits, resizing, narrow windows, focus areas, empty and loading states, Home and the start screen, Settings and Usage as large modals, the error screen | Written (spec-M1-1) |
-| `02-sidebar.md` | Sections, rows, statuses, actions, drag rules, search | To write (M1 parts with R1-4) |
+| `02-sidebar.md` | Sections, rows, statuses, actions, drag rules, search | Written (M1 parts, R1-4) |
 | `03-conversation.md` | Row kinds, the live turn, folds, streaming and resync, the visibility setting, scrolling, history, errors, waits and limits, Stop and Force stop | Written (M1 parts, R1-3) |
-| `04-composer.md` | Text entry, triggers, keys, input methods, paste, attachments, pickers, modes, send, steer, queue, stash | To write (M1 parts with R1-4) |
-| `05-requests.md` | Approvals, questions, MCP forms, auto review denials | To write (M1 parts with R1-4) |
+| `04-composer.md` | Text entry, triggers, keys, input methods, paste, attachments, pickers, modes, send, steer, queue, stash | Written (M1 parts, R1-4) |
+| `05-requests.md` | Approvals, questions, MCP forms, auto review denials | Written (M1 parts, R1-4) |
 | `06-right-panel.md` | Tabs: Overview, Files, Diff, Git, Browser, Context, Goal, Agents, Runtime | To write (for M4) |
 | `07-terminal.md` | Drawer, tabs, splits, links, keys | To write (for M4) |
-| `08-palette-and-find.md` | Command palette, find in thread, all threads | To write (M1 parts with R1-4) |
+| `08-palette-and-find.md` | Command palette, find in thread, all threads | Written (M1 parts, R1-4) |
 | `09-settings.md`, `10-usage.md`, `11-welcome.md` | Settings, Usage, first run | To write (for M3) |
-| `12-desktop.md` | Window controls, the UI choice and recovery, notifications, tray, updates, SnapShots, Agent Browser, computer use, zoom | To write (M1 parts with R1-4) |
-| `13-keyboard-and-focus.md` | Shortcut table, layers and Escape rules, focus areas and return | To write (M1 parts with R1-4) |
+| `12-desktop.md` | Window controls, the UI choice and recovery, notifications, tray, updates, SnapShots, Agent Browser, computer use, zoom | Written (M1 parts, R1-4) |
+| `13-keyboard-and-focus.md` | Shortcut table, layers and Escape rules, focus areas and return | Written (M1 parts, R1-4) |
 | `14-access-and-language.md` | Screen reader announcements, roles, right-to-left text, the string layer | To write (for M5) |
 | `15-wire.md` | What the UI receives and sends, in Trebell's names, and the coexistence contract with the classic UI | Written (version 1, spec-M1-1) |
 | `16-performance.md` | Bundle budgets and the performance checks, with how each is measured | Written (spec-M1-1) |
-| `components.md` | The component catalogue and its `data-tb` hooks | To write (M1 parts with R1-4) |
-| `strings.md` | Every visible string with its id | Written for 01-layout, 03-conversation and the error screen (R1-3); later chapters add theirs |
+| `components.md` | The component catalogue and its `data-tb` hooks | Written (M1 parts, R1-4) |
+| `strings.md` | Every visible string with its id | Written for 01-layout, 02-sidebar, 03-conversation, 04-composer, 05-requests, 08-palette-and-find, 12-desktop, 13-keyboard-and-focus and the error screen (R1-3, R1-4); later chapters add theirs |
 | `ledger.md` | The carry-over ledger: every behaviour of the classic UI, its tests and the milestone the new UI carries it by | Written |
 | `window-work.md` | Everything the classic window does besides drawing, and where each piece goes | Written |
 
@@ -99,7 +100,7 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | S1-11 | The thread feed (`trebell/threads/list`, `trebell/threads/changed`, `trebell/thread/seen`) for every harness's threads, ordered by activity; the seen times, kept apart from the threads' meta records, and the feed's baseline, stored the first time the feed is listed, from which a thread never seen in the new UI counts as seen. |
 | S1-12 | Native command output while the command runs. |
 | S1-13 | The agent's pull request link and delegation answered by the server for the calling thread; the thread's own access level sent with browser and computer calls. |
-| S1-14 | The desktop app's choice of UI, the developer switch, the boot watchdog, the `--classic-ui` flag and the way back to the classic UI. |
+| S1-14 | The desktop app's choice of UI, the developer switch, the boot watchdog, the `--classic-ui` flag and the way back to the classic UI (12-desktop: DESKTOP-CHOICE-01, DESKTOP-BACK-01, DESKTOP-WATCH-01). |
 | S2-1 | Each harness reports its own start-up steps (starting its process, signing in, starting MCP servers, opening the session) as turn phases. |
 | S2-2 | Segmentation and streaming identity for every relay harness. |
 | S2-3 | The submit for every harness, Codex through the GUI server's hook. |

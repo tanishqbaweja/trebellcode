@@ -6,6 +6,10 @@ The conversation will be a virtual list: a thread can hold thousands of rows of 
 
 **Changes.** 2026-12-14 (U1-6): the spike's compiled variant was run again and does not reproduce: the installed React Compiler (`babel-plugin-react-compiler` 1.0.0) leaves a component that calls `useVirtualizer` alone, so the lines about the compiler below say so. The list moved from the gallery's timeline to `ui-next/src/list/VirtualList.tsx`, where the conversation and the gallery's timeline both draw in it.
 
+**Changelog.**
+
+- 2026-12-14 (R1-4): "For later items" no longer says the build's notices cannot follow a stylesheet in a chunk that is not an entry's alone: since PLUMB-2 (32edad09, dab082fc) they follow it through the chunks whose `viteMetadata.importedCss` lists it, so the timeline page's chunk layout is no longer needed for them (55d2e727). Reason: PLUMB-2.
+
 ## How it was measured
 
 - **The pages.** During the spike the gallery had one page per library, `/next/gallery/timeline-<library>`, each loading its library in a chunk of its own. All three drew the same synthetic timeline (`ui-next/src/gallery/timeline/timeline-data.ts`): 5,000 rows made from each row's id, so every page and every load gets the same rows. About 10% are a person's message (one to three sentences in a bubble), 25% a short line, 30% a long reply (one to three paragraphs), 25% a tool line and 10% a code block (3 to 40 lines). A row's key is `r<id>`; older rows take ids below the first row's, newer rows ids above the last.
@@ -172,5 +176,5 @@ Legend List is out on its cost: it is the only one that never left the end, but 
 
 ## For later items
 
-- **The build's notices cannot follow a stylesheet in a chunk that is not an entry's alone.** While the lazy list chunks imported the page's stylesheet module, the gallery's chunk had to export it to them, stopped being the gallery's entry alone, and Vite named its stylesheet after no module; `scripts/bundled-notices.mjs` then failed the build. The page works round it (its list imports nothing from the gallery's chunk); the conversation's own code splitting will meet it again.
+- **The build's notices follow a stylesheet through the chunks that list it** (PLUMB-2, 32edad09). While the lazy list chunks imported the page's stylesheet module, the gallery's chunk had to export it to them, stopped being the gallery's entry alone, and Vite named its stylesheet after no module, which `scripts/bundled-notices.mjs` could not follow then. The notices now follow a stylesheet through each chunk whose `viteMetadata.importedCss` lists it: a chunk several entries share, a dynamic entry's chunk that exports to the chunks it loads, and a chunk of styles alone that Vite folds into the chunks that load it, whose rendered modules are placed since dab082fc. So the timeline page's chunk layout is no longer needed for the notices (its comment says so since 55d2e727), and the conversation's own code splitting is free of it.
 - **PERF-P8's new UI part, as far as this page goes:** in the sweep, TanStack Virtual's middle run had no task over 50 ms and no blank frame; one run of three had one task of 63 ms.

@@ -2,9 +2,13 @@
 
 Every string the new UI shows, with its id, its text and where it shows. The UI takes each string from its string module by id (`ui-next/src/strings/strings.ts`, U1-1), and the module follows this file: a string the UI shows has an id here, and an id here is used by the UI (PRIN-VOICE-03). A chapter that quotes a string gives its first text; from then on this file is where it lives, and a change of wording is a change here.
 
-This part holds the strings of `01-layout.md` (with the principles' strings its screens draw), `03-conversation.md` and the error screen. Later chapters add theirs.
+This part holds the strings of `01-layout.md` (with the principles' strings its screens draw), `02-sidebar.md`, `03-conversation.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md` and the error screen. Later chapters add theirs.
 
-**Changelog.** None yet: first written for `spec-M1-2` (R1-3).
+**Changelog.**
+
+- 2026-12-14 (R1-4): the strings of `02-sidebar.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md` (the desktop notifications PRIN-ATTENTION-01 asks for) and `13-keyboard-and-focus.md`, and the project list's two of LAYOUT-START-01, `projects.loading` and `projects.failed`. Reason: spec part 3.
+- 2026-12-14 (R1-4): the gallery's table gains `gallery.entry.conversation`, `gallery.entry.conversationRows`, `gallery.conversation.reload` and the eight `gallery.conversation.sequence.*` ids; `conv.context.tokens` says how its one form is written in the string module. Reason: U1-6 (7fbdf6fd).
+- First written for `spec-M1-2` (R1-3).
 
 ## How to read it
 
@@ -97,6 +101,8 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `start.general` | General chat | The picker's entry for no project |
 | `start.path` | Folder path | The path field that stands for the folder picker in a browser tab |
 | `start.pathOpen` | Open | Its button |
+| `projects.loading` | Loading projects | The start screen's picker until the projects come (LAYOUT-START-01), and the palette's Projects (PALETTE-LIST-01) |
+| `projects.failed` | Could not load the projects. | The same, when the read fails, followed by the reason and Retry (`action.retry`) |
 
 ## The right panel (LAYOUT-PANEL-01)
 
@@ -293,7 +299,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | Id | Text | Where it shows |
 |---|---|---|
 | `conv.context` | one: Trebell context, 1 file; other: Trebell context, {count} files | The context line (CONV-NOTICE-01) |
-| `conv.context.tokens` | one: 1 token; other: {count} tokens | Beside it, `{count}` the tokens read by PRIN-VOICE-02 ("3.2k tokens") |
+| `conv.context.tokens` | one: 1 token; other: {count} tokens | Beside it, `{count}` the tokens read by PRIN-VOICE-02 ("3.2k tokens"). The one form is written `{count} token` in `ui-next/src/strings/strings.ts`, as the strings check's rule for a sentence's start asks, and reads "1 token" |
 | `conv.notice.warning` | Warning | The name of a warning's mark |
 | `conv.error.noMessage` | The turn failed without saying why. | A failed turn with no message (CONV-ERROR-01) |
 | `conv.end.noReply` | The turn finished without a reply. | A turn that completed with no reply |
@@ -395,6 +401,266 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.history.loading` | Loading earlier messages | The same while a page loads |
 | `conv.history.failed` | Could not load earlier messages. | The same when a page failed, followed by the reason and Retry |
 
+## The sidebar (02-sidebar)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `sidebar.hide` | Hide the sidebar | The sidebar's top (SIDEBAR-TOP-01) |
+| `sidebar.newThread` | New thread | The same |
+| `sidebar.jump` | Search or jump to | The same, the button that opens the palette |
+| `sidebar.search` | Search threads | The search field's name and hint (SIDEBAR-SEARCH-01) |
+| `sidebar.searchClear` | Clear the search | Its clear button |
+| `sidebar.noMatch` | No matching threads | The list when a search matches nothing |
+| `sidebar.threads` | Threads | The list's heading, beside its count (SIDEBAR-LIST-01) |
+| `sidebar.section.pinned` | Pinned | A section's heading |
+| `sidebar.section.general` | General | The same |
+| `sidebar.section.active` | Active | The same |
+| `sidebar.section.snoozed` | Snoozed | The same |
+| `sidebar.section.settled` | Settled | The same |
+| `sidebar.row.untitled` | Untitled thread | A row, the header and a notification, for a thread with neither a name nor a message (SIDEBAR-ROW-01) |
+| `sidebar.row.wakes` | Wakes {time} | A snoozed row in place of its age, and its tooltip with the full date |
+| `sidebar.row.wakeDue` | Due to wake | A snoozed row whose wake time has passed |
+| `sidebar.row.pr` | #{number} | A row's pull request chip |
+| `sidebar.row.prMore` | #{number} +{count} | The same, with more pull requests |
+| `sidebar.row.general` | General chat | A row's tooltip, for a thread with no project |
+| `sidebar.row.activity` | Last activity {date} | A row's tooltip |
+| `sidebar.row.menu` | Thread actions | A row's menu button |
+| `sidebar.status.approval` | Waiting for your approval | A row's mark and tooltip (SIDEBAR-STATUS-01) |
+| `sidebar.status.question` | Waiting for your answer | The same |
+| `sidebar.status.form` | Waiting for you to fill in a form | The same |
+| `sidebar.status.stopping` | Stopping | The same |
+| `sidebar.status.working` | Working | The same |
+| `sidebar.status.sending` | Sending | The same |
+| `sidebar.status.failed` | Failed | The same, followed by the failure's message |
+| `sidebar.status.finished` | Finished | The same |
+| `sidebar.menu.pin` | Pin | The row's menu (SIDEBAR-MENU-01) |
+| `sidebar.menu.unpin` | Unpin | The same, on a pinned thread |
+| `sidebar.menu.snooze` | Snooze | The same |
+| `sidebar.menu.wake` | Wake thread | The same, on a snoozed thread |
+| `sidebar.menu.settle` | Settle | The same |
+| `sidebar.menu.unsettle` | Un-settle | The same, on a settled thread |
+| `sidebar.menu.fork` | Fork thread | The same, on a harness that can fork |
+| `sidebar.menu.copyId` | Copy ID | The same |
+| `sidebar.menu.archive` | Archive | The same |
+| `sidebar.menu.delete` | Delete | The same |
+| `sidebar.snooze.heading` | Snooze “{title}” | The snooze dialog's heading (SIDEBAR-SNOOZE-01) |
+| `sidebar.snooze.for` | For | Its first way |
+| `sidebar.snooze.until` | Until | Its second way |
+| `sidebar.snooze.amount` | How long | The duration's field |
+| `sidebar.snooze.minutes` | Minutes | The duration's unit |
+| `sidebar.snooze.hours` | Hours | The same |
+| `sidebar.snooze.days` | Days | The same |
+| `sidebar.snooze.dateTime` | Date and time | Until's field |
+| `sidebar.snooze.wakes` | Wakes {date} | The line under the two ways |
+| `sidebar.snooze.past` | Pick a time in the future. | Beside Snooze, while the time has passed |
+| `sidebar.snooze.whole` | Enter a whole number of 1 or more. | Beside Snooze, while the duration is not one |
+| `sidebar.snooze.confirm` | Snooze | The dialog's main button |
+| `sidebar.delete.question` | Delete “{title}”? This cannot be undone. | The delete dialog (SIDEBAR-DELETE-01) |
+| `sidebar.delete.confirm` | Delete thread | Its main button |
+| `sidebar.undo` | Undo | The undo toast's button (SIDEBAR-UNDO-01) |
+| `sidebar.undo.pinned` | Thread pinned | The undo toast |
+| `sidebar.undo.unpinned` | Thread unpinned | The same |
+| `sidebar.undo.settled` | Thread settled | The same |
+| `sidebar.undo.unsettled` | Thread un-settled | The same |
+| `sidebar.undo.snoozed` | Thread snoozed | The same |
+| `sidebar.undo.woken` | Thread woken | The same |
+| `sidebar.undo.archived` | Thread archived | The same |
+| `sidebar.undo.failed` | Could not put back “{title}”. | The toast's place when an Undo fails, followed by the reason |
+| `sidebar.fail.pin` | Could not pin “{title}”. | The failure line (SIDEBAR-FAIL-01), followed by the reason |
+| `sidebar.fail.unpin` | Could not unpin “{title}”. | The same |
+| `sidebar.fail.snooze` | Could not snooze “{title}”. | The same |
+| `sidebar.fail.wake` | Could not wake “{title}”. | The same |
+| `sidebar.fail.settle` | Could not settle “{title}”. | The same |
+| `sidebar.fail.unsettle` | Could not un-settle “{title}”. | The same |
+| `sidebar.fail.fork` | Could not fork “{title}”. | The same |
+| `sidebar.fail.archive` | Could not archive “{title}”. | The same |
+| `sidebar.fail.delete` | Could not delete “{title}”. | The same |
+| `sidebar.fail.copy` | Could not copy the ID of “{title}”. | The same, when the clipboard refuses |
+| `sidebar.fail.offline` | The connection to Trebell's server is down, so nothing was changed. | The same, for an action while the socket is down |
+| `sidebar.loading` | Loading threads | The list's placeholder (SIDEBAR-EMPTY-01) |
+| `sidebar.empty` | No threads yet. Send a message to start one. | An empty list |
+| `sidebar.loadFailed` | Could not load threads. | A first read that failed, followed by the reason and Retry |
+| `sidebar.refreshFailed` | Could not refresh threads. | A later read that failed over the list, followed by the reason and Retry |
+| `sidebar.retrying` | Retrying | Retry while it runs |
+| `sidebar.harness.connected` | Connected | The harness button's state (SIDEBAR-FOOTER-01) |
+| `sidebar.harness.connecting` | Connecting | The same |
+| `sidebar.harness.disconnected` | Not connected | The same |
+| `sidebar.harness.starting` | Starting | The same, before Trebell says which harness runs |
+| `sidebar.harness.configure` | Configure {harness} | The harness button's tooltip |
+| `sidebar.harness.agent` | Agent harness | Under the name of a harness that is not Trebell Native |
+
+## The composer (04-composer)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `composer.hint` | Type a message, / for commands, @ for files | The empty text box (COMPOSER-TEXT-01) |
+| `composer.queue` | Queue | The button with a draft while a turn runs, by the setting (COMPOSER-FOLLOW-01) |
+| `composer.queue.tooltip` | Send after this turn completes | Its tooltip |
+| `composer.steer` | Steer | The same button, by the setting |
+| `composer.steer.tooltip` | Send into the running turn | Its tooltip |
+| `composer.off.connecting` | Connecting to Trebell's server | Send's tooltip while it is off (COMPOSER-SEND-01) |
+| `composer.off.sending` | A message is being sent | The same |
+| `composer.off.empty` | Type a message or attach a file to send | The same |
+| `composer.off.tooLong` | one: The message is 1 character over the limit of 200,000. Shorten it or attach it as a file.; other: The message is {count} characters over the limit of 200,000. Shorten it or attach it as a file. | The same, and the note line (COMPOSER-TEXT-01) |
+| `composer.off.uploading` | Waiting for the attached files to upload | Send's tooltip while it is off |
+| `composer.off.switching` | Switching the harness | The same |
+| `composer.off.modelsLoading` | Loading the models | The same |
+| `composer.off.noModels` | {harness} has no models to offer. | The note line, followed by the server's reason and Configure |
+| `composer.off.modelsFailed` | Could not load the models of {harness}. | The same, when the read fails |
+| `composer.waitingFile` | Sends once {file} is attached | Send's tooltip while a picked file attaches |
+| `composer.configure` | Configure | The note line's action, LAYOUT-MODAL-01's dialog in M1 |
+| `composer.notSent` | Your message was not sent. | The note line after a send failed, followed by the server's reason (COMPOSER-SENT-01) |
+| `composer.attach` | Attach files | The footer's + (COMPOSER-ATTACH-01) |
+| `composer.drop` | Drop files to attach them | The composer while files are over it |
+| `composer.attach.imageTooLarge` | {name} is over 10 MB, the most an image can be. | The note line, for a refused image |
+| `composer.attach.fileTooLarge` | {name} is over 50 MB, the most a file can be. | The same, for any other file |
+| `composer.attach.folder` | {name} is a folder, which cannot be attached. | The same, for a folder |
+| `composer.attach.unreadable` | Could not read {name}. | The same, followed by the reason |
+| `composer.attach.failed` | Could not attach {name}. | The same, when the server cannot keep it, followed by the reason |
+| `composer.attach.leftOut` | one: A message holds up to 100 files, so 1 was left out.; other: A message holds up to 100 files, so {count} were left out. | The same, past 100 files |
+| `composer.chip.uploading` | Uploading | A chip while its file uploads |
+| `composer.chip.attaching` | Attaching | A chip while a file picked from the @ menu attaches |
+| `composer.chip.remove` | Remove {name} | A chip's remove button |
+| `composer.chip.pasted` | Pasted text | The chip of a long paste (COMPOSER-PASTE-01) |
+| `composer.paste.failed` | Could not attach the pasted text, so it is in the message instead. | The note line, followed by the reason |
+| `composer.mention.label` | Files | The @ menu's name (COMPOSER-MENTION-01) |
+| `composer.mention.searching` | Searching | The same while it searches |
+| `composer.mention.none` | No matching files | The same with no match |
+| `composer.mention.failed` | Could not search the project's files. | The same when the search fails, followed by the reason and Retry |
+| `composer.mention.attachFailed` | Could not attach {path}. | The same when a pick fails, followed by the reason and Retry |
+| `composer.slash.label` | Commands | The / menu's name (COMPOSER-SLASH-01) |
+| `composer.slash.none` | No matching commands | The same with no match |
+| `composer.slash.compact` | Compact the thread's context | `/compact` in the menu |
+| `composer.slash.plan` | Plan the work, then do it | `/plan` |
+| `composer.slash.model` | Choose Trebell Native's model provider | `/model` |
+| `composer.slash.palette` | Open the command palette | `/palette` |
+| `composer.slash.new` | Start a new thread | `/new` |
+| `composer.plan.prompt` | Create a clear execution plan, then carry it out. | The words `/plan` puts in the draft |
+| `composer.slash.failed` | Could not run {command}. | The note line, followed by the reason |
+| `composer.model.label` | {harness}, {model} | The model picker (COMPOSER-MODEL-01) |
+| `composer.model.choose` | Choose a model | The same, with no model picked |
+| `composer.model.gone` | {model} is no longer offered. Choose a model to send. | The note line, for a thread whose model the list no longer has |
+| `composer.thinking` | Thinking | The Thinking picker (COMPOSER-EFFORT-01) |
+| `composer.option.default` | default | Beside the model's own level in the Thinking picker |
+| `composer.speed` | Speed | The Speed picker |
+| `composer.speed.standard` | Standard | Its options |
+| `composer.speed.fast` | Fast | The same |
+| `composer.speed.fastNote` | Faster answers, at a higher price | Under Fast |
+| `composer.access` | Access | The access level picker's name (COMPOSER-ACCESS-01); its options are `access.*` |
+| `composer.workspace.thisFolder` | This folder | The footer's workspace in a project |
+| `composer.context` | Context | The context meter's name (COMPOSER-CONTEXT-01) |
+| `composer.context.tip` | {used} of {window} tokens in the last request, {total} in this turn so far | Its tooltip |
+| `composer.context.tipNoWindow` | {used} tokens in the last request, {total} in this turn so far | The same, with no window known |
+| `composer.context.compact` | Compact the thread's context | Its tooltip's last line, and the meter's press |
+| `composer.editing` | Editing a queued message | The composer while a follow-up is edited (COMPOSER-QUEUE-01) |
+| `composer.editing.save` | Save | Its button; Cancel is `action.cancel` |
+| `queue.label` | one: 1 queued message; other: {count} queued messages | The queue's heading (COMPOSER-QUEUE-01) |
+| `queue.waiting` | These wait until you send one now or a later turn completes. | The queue after a turn was stopped or failed |
+| `queue.sendNow` | Send now | A queued follow-up's button |
+| `queue.edit` | Edit | The same |
+| `queue.remove` | Remove | The same |
+| `queue.moveUp` | Move up | Its menu |
+| `queue.moveDown` | Move down | The same |
+| `queue.sending` | Sending | A follow-up on its way |
+| `queue.files` | one: 1 file; other: {count} files | A follow-up's files |
+| `queue.fileGone` | {file} is gone, so it was taken off this message. | The note line, after Send now found a file gone |
+| `queue.failed` | Could not send the queued message. | The note line, followed by the reason |
+
+## Requests (05-requests)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `request.approval.command` | Command needs approval | An approval card's title when the harness gives none (REQUEST-APPROVAL-01) |
+| `request.approval.files` | File changes need approval | The same, for file changes |
+| `request.approval.network` | Network access needs approval | The same, for a network host |
+| `request.approval.access` | Additional access requested | The same, for more access |
+| `request.approval.accessNetwork` | Network access | The access a request for more access names |
+| `request.approval.accessFiles` | Filesystem access | The same |
+| `request.approval.accessBoth` | Network and filesystem access | The same |
+| `request.deny` | Deny | An approval card's buttons |
+| `request.allowSession` | Allow session | The same |
+| `request.allowCommands` | Allow commands this session | The same, where the session covers commands |
+| `request.allowEdits` | Allow edits this session | The same, where the session covers edits |
+| `request.allowOnce` | Allow once | The same, the main button |
+| `request.waitingIn` | Waiting in {thread} | A card shown outside its thread (REQUEST-PLACE-01) |
+| `request.more` | one: 1 more question waiting; other: {count} more questions waiting | A question card with more waiting |
+| `request.answered.allowOnce` | Allowed once | An answered card's line (REQUEST-ANSWER-01, CONV-REQ-01) |
+| `request.answered.allowSession` | Allowed for this session | The same |
+| `request.answered.deny` | Denied | The same |
+| `request.answered.option` | Answered: {option} | The same, for the harness's own choice |
+| `request.answered.question` | Answered | The same, for a question |
+| `request.answered.cancelled` | Cancelled | The same, for a question cancelled |
+| `request.settled` | No longer waiting for an answer | A card the server settled without this window's answer |
+| `request.notSent` | Your answer was not sent. | A card whose answer did not go, followed by the reason |
+| `request.sendAgain` | Send again | Its button |
+| `request.question.title` | {harness} asks | A question card's title (REQUEST-QUESTION-01) |
+| `request.question.own` | Your own answer | Its field |
+| `request.question.attach` | Attach files | Its files' button |
+| `request.question.submit` | Submit | Its main button; Cancel is `action.cancel` |
+| `request.question.needsAnswer` | Answer every question to submit | Submit's tooltip while it is off |
+| `request.question.files` | one: 1 file of 100; other: {count} files of 100 | Its files' count |
+| `request.form.refused` | {server} asked for a form, which this version of the new UI cannot show. It was refused, and the turn was told why. | The turn's warning for a refused form (REQUEST-FORM-01) |
+
+## The palette (08-palette-and-find)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `palette.name` | Command palette | The palette's name (PALETTE-OPEN-01) |
+| `palette.field` | Search for a command, a thread or a project | Its field's hint |
+| `palette.loading` | Loading | Its lists while its code loads |
+| `palette.group.commands` | Commands | A group's name (PALETTE-LIST-01) |
+| `palette.group.threads` | Threads | The same |
+| `palette.group.projects` | Projects | The same |
+| `palette.none` | Nothing matches | The palette with no match |
+| `palette.project` | New thread in {project} | A project's entry |
+| `palette.cmd.newThread` | New thread | A command's entry |
+| `palette.cmd.newGeneral` | New General chat | The same |
+| `palette.cmd.openFolder` | Open a folder | The same |
+| `palette.cmd.stop` | Stop the turn | The same |
+| `palette.cmd.pin` | Pin the thread | The same |
+| `palette.cmd.unpin` | Unpin the thread | The same |
+| `palette.cmd.settle` | Settle the thread | The same |
+| `palette.cmd.unsettle` | Un-settle the thread | The same |
+| `palette.cmd.rename` | Rename the thread | The same |
+| `palette.cmd.copyId` | Copy the thread's ID | The same |
+| `palette.cmd.hideSidebar` | Hide the sidebar | The same |
+| `palette.cmd.showSidebar` | Show the sidebar | The same |
+| `palette.cmd.showPanel` | Show the right panel | The same |
+| `palette.cmd.hidePanel` | Hide the right panel | The same |
+| `palette.cmd.light` | Switch to light | The same |
+| `palette.cmd.dark` | Switch to dark | The same |
+| `palette.cmd.searchThreads` | Search threads | The same |
+| `palette.cmd.model` | Choose a model | The same |
+| `palette.cmd.settings` | Settings | The same |
+| `palette.cmd.usage` | Usage | The same |
+| `palette.cmd.backToClassic` | Back to classic | The same |
+
+## The desktop (12-desktop)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `desktop.notify.approval.title` | Approval needed | A desktop notification's title (DESKTOP-NOTIFY-01) |
+| `desktop.notify.approval.body` | {thread} is waiting for your approval. | Its body |
+| `desktop.notify.question.title` | Question for you | The same |
+| `desktop.notify.question.body` | {thread} is waiting for your answer. | The same |
+| `desktop.notify.form.title` | Form waiting | The same |
+| `desktop.notify.form.body` | {thread} is waiting for you to fill in a form. | The same |
+| `desktop.notify.finished.title` | Turn finished | The same |
+| `desktop.notify.finished.body` | {thread} finished its turn. | The same |
+| `desktop.notify.failed.title` | Turn failed | The same |
+| `desktop.notify.failed.body` | {thread} stopped with an error. | The same |
+
+## Keys (13-keyboard-and-focus)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `keys.ctrl` | Ctrl | A key's name where a shortcut shows (KEYS-TABLE-01) |
+| `keys.shift` | Shift | The same |
+| `keys.alt` | Alt | The same |
+| `keys.mod.mac` | ⌘ | Mod on macOS |
+| `keys.enter` | Enter | The same |
+| `keys.tooltip` | {name}, {keys} | A tooltip that gives a command's key (COMPONENT-TIP-01) |
+
 ## Shown by the scaffold until their items are built
 
 The scaffold of U1-1 shows these while the screens their items describe are not built yet. Each goes when its item is built.
@@ -442,3 +708,14 @@ The gallery (`/next/gallery`, U1-1) draws parts of the new UI for development an
 | `gallery.player.items` | Items |
 | `gallery.player.state` | The store |
 | `gallery.player.sent` | Requests the window sent |
+| `gallery.entry.conversation` | A conversation drawn from the server's frames |
+| `gallery.entry.conversationRows` | The conversation's rows, one of each kind |
+| `gallery.conversation.reload` | Open it again after a reload |
+| `gallery.conversation.sequence.liveTurn` | A Native turn with its context, a warning, a steered message and its reply |
+| `gallery.conversation.sequence.storedTurns` | A thread opened again: imported replies, a reply a restart cut off and an unknown step |
+| `gallery.conversation.sequence.turnEnds` | Turns that failed, finished without a reply or stopped |
+| `gallery.conversation.sequence.compactions` | Compactions: the person's Compact, a send's and a refused one |
+| `gallery.conversation.sequence.reopenedCompaction` | A thread compacted through its third turn, opened again |
+| `gallery.conversation.sequence.outOfDate` | The shown thread out of date, read again |
+| `gallery.conversation.sequence.brokenRow` | A row that breaks while drawing |
+| `gallery.conversation.sequence.longReplies` | Long replies and code blocks |

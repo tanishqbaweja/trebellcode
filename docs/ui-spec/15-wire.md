@@ -8,6 +8,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-14 (R1-4): what S1-6 added. WIRE-HELLO-01's params gain `answers`, the server's request methods the window answers: left out, it names none, and a window that never says hello is given every request. WIRE-REQUEST-01 gains three rules: a request goes only to a window that answers its method; a window in the middle of its handshake (it sent `initialize`, and neither its hello nor `initialized` yet) is given none, and what waits reaches it with its `initialized`; with no open window that answers a method, its request waits. WIRE-SHAPE-01: a stored turn a restart cut off (`interrupted`) reads `cancelled` in a timeline read. WIRE-FEED-02: a timeline window's rename answer gives its thread in the timeline shape. Their lines are as of `land-218` at `d6177073`. Reason: S1-6.
+- 2026-12-14 (R1-4): WIRE-COEXIST-02's shared keys gain `modelReasoningEfforts` and `modelServiceTiers`, written in the classic's shape, so a Thinking or Speed pick is kept for its model in both UIs (COMPOSER-EFFORT-01). Reason: 04-composer, LEDGER-COMP-29 and LEDGER-COMP-33.
 - 2026-12-13 (R1-3): WIRE-SUBMIT-01's data and sources lines cite the code where S1-4a and S1-4b moved it: `presetFor` is now `permissionPreset` and a new thread's parameters `threadStartParams` (`src/thread-start-params.mjs`), a turn's parameters `turnStartParams` with `harnessTurnOptions`, `turnSandboxPolicy`, `turnToolNamespaces` and `turnInput` (`src/turn-start-params.mjs`), with the recorded rows in `tests/goldens/thread-start/` and `tests/goldens/turn-start/`; the window's `createThreadFor`, `startTurn` and Native follow-up lines are given as of `land-218` at `5262daff`. The behaviour is unchanged. Reason: S1-4a, S1-4b.
 - 2026-12-13 (R1-3): WIRE-PHASE-01: a timeline window with `phases` on gets Trebell Native's waits only as `retry-wait` phases, never as the `error` frames with `willRetry` (or the 30 s wait row) that classic windows keep getting (its rule and check d); its `working` phase names the conversation's live tool line (CONV-LIVE-02), which names the running steps; its test hook puts the phases of the turn's work on that line, `data-tb="turn.live"`, and the stopping states on the working line. Reason: R1-3's build question on Native's waits, settled for S1-7b; 03-conversation's live tool line.
 - 2026-12-13 (R1-3): WIRE-SOCKET-01: the new UI's development page joins the request guard's opt-in list of development origins through S1-1b, not U1-1. Reason: S1-1b and U1-1 both changed those lines, and the guard's list has one owner, lane S's S1-1b.
@@ -48,7 +50,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-HELLO-01 The hello on the agent socket
 
 - **Milestone:** M1.
-- **What is sent, and when:** once per socket, after `initialize` is answered and before `initialized`, the window asks for the version of the protocol it speaks and the features it can take. The server switches on, for this window only, each feature the window accepts and the server has, and answers which. From the answer on, the window gets frames and read answers shaped by those features.
+- **What is sent, and when:** once per socket, after `initialize` is answered and before `initialized`, the window asks for the version of the protocol it speaks and the features it can take, and names, in `answers`, the server's requests it answers, by method (REQUEST-METHODS-01). The server switches on, for this window only, each feature the window accepts and the server has, and answers which. From the answer on, the window gets frames and read answers shaped by those features, and only the server's requests of the methods it named (WIRE-REQUEST-01).
 
   | Feature | What it switches on | Item | Work |
   |---|---|---|---|
@@ -62,9 +64,11 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `toolAccess` | The calling thread's access level on the agent's calls of the app's tools | WIRE-REQUEST-01 | S1-13 |
 
 - **States:** classic (before the answer, or a window that never says hello) / timeline (from the answer on, with its features).
-- **Data:** today the relay's `initialize` reads none of its params (`src/agent-relay.mjs:2289`) and `emit` sends one frame to every window (`:1740-1750`); the flag kept per window and the frames shaped per window are S1-6; `serverNowMs` is the server's clock as it answers (S1-6).
+- **Data:** today the relay's `initialize` reads none of its params (`src/agent-relay.mjs:2289`) and `emit` sends one frame to every window (`:1740-1750`); the flag kept per window and the frames shaped per window are S1-6; `serverNowMs` is the server's clock as it answers (S1-6). As of `d6177073`: the hello's params with `answers` (`helloParams`, `src/ui-protocol/hello.mjs:16`), answered and kept with the socket (`answerHello`, `src/window-hello.mjs:27-42`; the relay's hello, `src/agent-relay.mjs:3116-3118`).
 - **Rules:**
   - The answer's `features` are those the window accepts and the server has. A feature not in the answer stays off, and a feature the window did not name is never switched on.
+  - `answers` names the server's request methods the window answers. Left out, it names none: a window that says hello is never given a request it did not name. A window that never says hello (every classic window) is given every request, as before the hello.
+  - A hello the server cannot serve (-32602) switches on no feature, and the window is still given only the requests its `answers` names.
   - `protocol` is the highest version the window speaks; the server answers the highest it speaks up to that, or the error -32602 with `data.protocols`, the versions it speaks, when it speaks none of them.
   - Frames sent before the answer are classic. Because the hello comes before `initialized`, the approvals, questions and forms the server asks again on `initialized` (`src/agent-relay.mjs:3069`) already come to the window in its shape.
   - A second hello on the same socket gets the first one's answer and changes nothing.
@@ -74,7 +78,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Example:** a window that takes only the timeline reads:
 
   ```
-  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline"]}}
+  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline"],"answers":["item/tool/requestApproval"]}}
   ← {"id":2,"result":{"protocol":1,"features":["timeline"],"server":{"version":"2.1.6"},"serverNowMs":1765350000123}}
   ```
 
@@ -96,8 +100,9 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given a window that accepts only `timeline`, then it gets no `trebell/*` notification and its deltas carry no `offset` it did not get before.
   - d. Given a server without hello, when the window says hello, then it shows the version notice and sends no `trebell/*` request; given a server that answers -32602 with `data.protocols` `[2]`, the same.
   - e. Given a hello answer whose `serverNowMs` is 5,000 ms ahead of the page's clock, when a turn's `turn/started` names a start time 2,000 ms before the server's time of the answer, then the working line reads `0:02` at once.
+  - f. Given a window whose hello names only `item/tool/requestApproval`, then it is given that method's requests and no question, form or tool call; given a hello with no `answers`, it is given no request; given a classic window, it is given every request.
 - **Test hooks:** schemas `helloParams`, `helloResult`.
-- **Sources:** `src/agent-relay.mjs:2289`, `:1740-1750`, `:3069`; S1-3, S1-6.
+- **Sources:** `src/agent-relay.mjs:2289`, `:1740-1750`, `:3069`; `src/window-hello.mjs:27-46`; S1-3, S1-6.
 
 ### WIRE-HELLO-02 The hello on the Codex socket
 
@@ -128,7 +133,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Milestone:** M1.
 - **What is sent, and when:** with `timeline` on, `thread/read`, `thread/resume`, `thread/turns/list` and `thread/items/list` answer in the timeline shape:
   - a thread as the relay stores it: `{id, runtime, providerSessionId, cwd, model, agent, name, preview, providerMeta, createdAt, updatedAt, status:{type, activeFlags}, turns, archived, section}`, with `status.type` one of `idle`, `active`, `systemError` and times in seconds;
-  - a turn: `{id, status, startedAt, startedAtMs, completedAt, durationMs, error, model, modelLabel, permissionProfile, items}`, with `status` one of `inProgress`, `completed`, `failed`, `cancelled` (a stopped turn);
+  - a turn: `{id, status, startedAt, startedAtMs, completedAt, durationMs, error, model, modelLabel, permissionProfile, items}`, with `status` one of `inProgress`, `completed`, `failed`, `cancelled` (a stopped turn, and a turn a restart cut off, which the store keeps as `interrupted` and a timeline read gives as `cancelled`, with its `error`);
   - its items in the order they started, each `{type, id, ...}`, the model's text as `textSegment` items (WIRE-SEGMENT-01) in their places between the tool items.
 - **States:** a stored turn / the running turn (its open items with their text so far, WIRE-RESUME-01).
 - **Data:** the stored thread (`src/agent-thread-store.mjs:263-268`), turn (`:299-304`, ended at `:341-347`) and items (`:333-339`, bounded and redacted at `:80-92`); the reads (`src/agent-relay.mjs:2305-2398`); today's item ids: the person's message `user-<turnId>` (`src/agent-thread-store.mjs:302`), a steered message `steer-<id>` (`src/agent-relay.mjs:2849`, `:2860`), the turn's reply `assistant-<turnId>` (`:1781`), a reply a restart cut off `assistant-<turnId>-restart<n>` (`src/agent-thread-store.mjs:24-28`), a run of reasoning `reasoning-<uuid>` (`src/agent-relay.mjs:1139-1143`), a tool item the harness's own call id; a text segment `segment-<turnId>-<n>`, numbered from 1 in its turn (S1-5).
@@ -156,8 +161,9 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - a. Given a scripted Native turn (text, tool, text), when it ends and the thread is read in the timeline shape, then its items are the person's message, a commentary segment, the tool item and a final segment, in that order.
   - b. Given the same turn watched live by a timeline window, then the items its frames built equal the read's items, id for id and in order.
   - c. Given two turns whose tools have the same call id, then each item is named by its turn's id with it, and `trebell/item/read` returns each one's own.
+  - d. Given a stored turn a restart cut off (`interrupted`), when a timeline window reads its thread, then the turn's `status` is `cancelled` and its `error` is kept; a classic window's read of it is as before.
 - **Test hooks:** schemas `timelineThread`, `timelineTurn`, `timelineItem`.
-- **Sources:** `src/agent-thread-store.mjs:263-347`; `src/agent-relay.mjs:2305-2398`; `ui/src/activity-item.js:22` (ids are unique only inside a turn).
+- **Sources:** `src/agent-thread-store.mjs:263-347`; `src/agent-relay.mjs:2305-2398`; `src/window-hello.mjs:64-91` (as of `d6177073`: a timeline read's turn statuses); `ui/src/activity-item.js:22` (ids are unique only inside a turn).
 
 ### WIRE-SHAPE-02 The item kinds
 
@@ -756,8 +762,11 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **States:** asked / answered / waiting for another window (the one asked has closed) / given up.
 - **Data:** the requests and their routing (`serverRequest`, `src/agent-relay.mjs:2972-2986`; on a window's close, `:3078-3088`); the call's params (`src/agent-relay.mjs:1521`); the classic's answers and refusals (`ui/src/turn-support.js:42-107`; `ui/src/App.jsx:3240-3261`); today a session keeps the window it started on, also for a later turn sent from another window (`src/agent-relay.mjs:1396-1413`); the access level with the call (S1-13).
 - **Rules:**
-  - A request of a turn goes to the window that sent that turn (its submit or its `turn/start`); S1-10a and S1-13 make it so.
-  - When that window has closed, approvals, questions and forms go to the newest open window and wait there; an app tool call given to a window that closed before answering fails, since it may have run.
+  - A request goes only to a window that answers its method: a window that said hello answers the methods its hello's `answers` names (WIRE-HELLO-01), a classic window every method.
+  - A window in the middle of its handshake (it sent `initialize`, and neither its hello nor `initialized` yet) is given no request; the requests that waited reach it with its `initialized`.
+  - With no open window that answers a request's method, the request waits, and goes to the next window that answers it, once that window's `initialized` comes.
+  - A request of a turn goes to the window that sent that turn (its submit or its `turn/start`), when that window answers its method; S1-10a and S1-13 make it so.
+  - When that window has closed, approvals, questions and forms go to the newest open window that answers their method and wait there; an app tool call given to a window that closed before answering fails, since it may have run.
   - `trebell_source_control/link_pull_request` and `trebell_delegate` are answered by the server for the calling thread and never reach a window (S1-13).
   - A window refuses a request it does not answer with -32601 (WW-REQ-10). An app tool call no window answers fails after 5 minutes (`src/agent-relay.mjs:2976-2981`).
 - **Example:**
@@ -781,8 +790,11 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given a session started from window A and a later turn sent from window B, then that turn's approval goes to B.
   - c. Given a computer click from a Supervised thread, then the window answers `success:false` with the Full access reason, whatever its composer shows.
   - d. Given a Native call of `link_pull_request`, then no window gets a request for it, and the link is the calling thread's.
+  - e. Given a classic window and a window whose hello names no `item/tool/requestUserInput`, when a question comes of a session the second window started, then the question goes to the classic window.
+  - f. Given only that second window open, then the question waits; when a classic window connects, it gets the question once its `initialized` comes, under the same id.
+  - g. Given a window that has sent `initialize` and not yet its hello, when an approval is asked, then that window is not given it; once its hello names `item/tool/requestApproval`, the next approval goes to it.
 - **Test hooks:** schemas `toolCallParams`, `toolCallResult`; the e2e bridge stub records each browser and computer call and its answer.
-- **Sources:** `src/agent-relay.mjs:1396-1413`, `:1507-1521`, `:2972-2986`, `:3078-3088`; `ui/src/turn-support.js:42-107`; WW-REQ-5, WW-TOOL-8, WW-TOOL-12, WW-TOOL-16.
+- **Sources:** `src/agent-relay.mjs:1396-1413`, `:1507-1521`, `:2972-2986`, `:3078-3088`; as of `d6177073`, the routing by method and the handshake (`takes`, `holderFor` and `askAgain`, `src/agent-relay.mjs:944-959`; `:3111`, `:3116-3120`; `takesRequest`, `src/window-hello.mjs:44-46`); `ui/src/turn-support.js:42-107`; WW-REQ-5, WW-TOOL-8, WW-TOOL-12, WW-TOOL-16.
 
 ## The thread feed
 
@@ -829,7 +841,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   ← {"method":"trebell/threads/changed","params":{"seq":4411,"threads":[{"id":"th-41","harness":"native","runtimeInstanceId":"native-default","title":"Fix the parser's offsets","project":{"path":"H:/work/parser","environmentId":null},"section":{"kind":"active","name":null},"snoozedUntil":null,"archived":false,"parentThreadId":null,"run":"working","pending":"approval","lastError":null,"unseen":null,"attention":{"id":"th-41:tu-9:approval:1","kind":"needs-you","atMs":1765350402000},"activityAtMs":1765350401000,"pullRequests":[{"number":42,"url":"https://github.com/acme/parser/pull/42","state":"open"}],"seq":4411}],"removed":[]}}
   ```
 
-  A rename (`thread/name/set`, `src/agent-relay.mjs:2400-2402`): every window gets `thread/name/updated` as today, timeline windows the changed record too. The answer's thread is shortened here; today it is the stored thread.
+  A rename (`thread/name/set`, `src/agent-relay.mjs:2400-2402`): every window gets `thread/name/updated` as today, timeline windows the changed record too. The answer's thread is shortened here: a classic window gets the stored thread, as today, and a timeline window the thread in the timeline shape (WIRE-SHAPE-01; `timelineRead`, `src/window-hello.mjs:82-91` as of `d6177073`), so a turn a restart cut off reads `cancelled` in it.
 
   ```
   → {"id":61,"method":"thread/name/set","params":{"threadId":"th-41","name":"Fix offsets"}}
@@ -842,6 +854,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - a. Given a Native turn that asks for an approval, then a changed frame comes with `pending` `approval` and a new `attention` id, and when the approval is answered, one with `pending` null.
   - b. Given a reply streaming 32 deltas a second, then no changed frame comes for its text.
   - c. Given a classic window, then it gets no `trebell/threads/changed`.
+  - d. Given a thread with a turn a restart cut off, when a timeline window renames it, then the answer's thread gives that turn `cancelled`; a classic window's rename of it answers with the stored thread, as before.
 - **Test hooks:** schema `threadsChanged`.
 - **Sources:** `src/agent-relay.mjs:933-939`, `:1937`, `:2008`; PRIN-ATTENTION-01.
 
@@ -966,7 +979,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-COEXIST-02 Settings
 
 - **Milestone:** M1.
-- **What is sent, and when:** both UIs read and change one settings object: `GET /api/settings`, and `POST /api/settings` with a patch that replaces each key it names. The new UI keeps its own settings under one key it owns, `nextUi` (for example the conversation width and the step visibility), and since a patch replaces a key's whole value, it always sends its whole `nextUi` object. Shared keys it may write, only in the shapes the classic reads: `appearance` and `appearanceMode`, `panelAnimationMs`, `keybindingRules`, `followUpMode`, `notifications` and `notificationSound`, `defaultPermissionMode`.
+- **What is sent, and when:** both UIs read and change one settings object: `GET /api/settings`, and `POST /api/settings` with a patch that replaces each key it names. The new UI keeps its own settings under one key it owns, `nextUi` (for example the conversation width and the step visibility), and since a patch replaces a key's whole value, it always sends its whole `nextUi` object. Shared keys it may write, only in the shapes the classic reads: `appearance` and `appearanceMode`, `panelAnimationMs`, `keybindingRules`, `followUpMode`, `notifications` and `notificationSound`, `defaultPermissionMode`, and the Thinking and Speed kept for each model, `modelReasoningEfforts` and `modelServiceTiers` (`src/trebell-state.mjs:57-58` as of `d6177073`; the classic writes one entry per harness, provider and model, `ui/src/App.jsx:5275-5284`).
 - **States:** none of its own.
 - **Data:** the settings and their defaults (`src/trebell-state.mjs:22-64`); the patch, merged one key deep (`updateSettings`, `src/trebell-state.mjs:336-365`); the route (`src/gui-server.mjs:2357-2369`), where a patch naming `agentRuntime` selects the harness.
 - **Rules:**
@@ -983,6 +996,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - a. Given the new UI sets the conversation width, then it posts its whole `nextUi`, and every other key reads as before.
   - b. Given `nextUi` saved, when the server restarts, then `nextUi` is still there.
   - c. Given the appearance switched to light in the new UI, then the classic shows light after a reload.
+  - d. Given Fast picked for GPT-5.6 in the new UI's composer, then `modelServiceTiers` holds it in the classic's shape, and the classic's composer shows Fast for that model after a reload.
 - **Test hooks:** the e2e suite records `POST /api/settings` bodies.
 - **Sources:** `src/trebell-state.mjs:22-64`, `:336-365`; `src/gui-server.mjs:2357-2369`.
 
