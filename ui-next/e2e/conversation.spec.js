@@ -1039,7 +1039,7 @@ test("CONV-REASON-01 a and d: the reasoning line shows before the text, reading 
   expect(keys.indexOf(rowKey("item",THREAD,"tu-1","reasoning-tu-1-a"))).toBeLessThan(keys.indexOf(rowKey("item",THREAD,"tu-1","segment-tu-1-1")));
 });
 
-test("CONV-REASON-01 b (the conversation's part): pressed, the reasoning line opens to the whole thought, both lines, and stays open while it streams and after its turn ends; the bold is U1-8's Markdown",async({page})=>{
+test("CONV-REASON-01 b: pressed, the reasoning line opens to the whole thought as Markdown, both lines with tests in bold, and stays open while it streams and after its turn ends",async({page})=>{
   await open(page);
   await load(page,"reasoning");
   await playTo(page,510);
@@ -1048,7 +1048,8 @@ test("CONV-REASON-01 b (the conversation's part): pressed, the reasoning line op
   await expect(thought.locator('[data-tb="reasoning.toggle"]')).toHaveAttribute("aria-expanded","true");
   await expect(thought.locator('[data-tb="reasoning.text"]')).toHaveText("First, the offsets.",{useInnerText:true});
   await playTo(page,2200);
-  await expect(thought.locator('[data-tb="reasoning.text"]')).toHaveText("First, the offsets.\nThen the **tests**.",{useInnerText:true});
+  await expect(thought.locator('[data-tb="reasoning.text"]')).toHaveText("First, the offsets.\nThen the tests.",{useInnerText:true});
+  await expect(thought.locator('[data-tb="reasoning.text"] strong')).toHaveText("tests");
   // The turn ends and folds; opened again, the thought the person opened is still open.
   await playTo(page);
   await pressLine(page,"tu-1");

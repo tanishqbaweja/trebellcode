@@ -1,3 +1,4 @@
+import { markdownReply } from "../../../scripts/perf/lib/fake-openai.mjs";
 import type { SubmitDraft } from "../protocol/wire";
 import type { FrameSequence, FrameStep } from "./frame-player";
 import { answer, completed, frame, modelCall, ms, newestTurns, npmTest, outputDeltas, phase, progress, readSource, reasoningDeltas, segment, started, status, textDeltas, thread, THREAD, TIMELINE_FEATURES, TU_7, turn, turnStarted } from "./sequences";
@@ -809,6 +810,78 @@ const BROKEN_STEP_TURNS = [
 ];
 const BROKEN_STEP: ConversationSequence = { live: opened(BROKEN_STEP_TURNS), reopen: opened(BROKEN_STEP_TURNS), breaks: ["call_x7"] };
 
+// The model's text as Markdown (U1-8): a Native turn whose reply streams into segment-tu-8-1 after its model call starts, then completes
+// as the turn's answer and the turn ends. Each is also the thread opened again, its turn stored.
+
+/** A turn whose reply streams in pieces everyMs apart once its segment starts, completes 1.5 s after its last piece, and then ends. */
+function markdownTurn(said: string, pieces: readonly string[], everyMs: number): ConversationSequence {
+  const items = (text: string) => [message("tu-8", "c-20", said), reply("tu-8", "segment-tu-8-1", text)];
+  const text = pieces.join("");
+  const last = 1010 + (pieces.length - 1) * everyMs;
+  return {
+    live: [
+      ...opened([]),
+      turnStarted(100, "tu-8", items("").slice(0, 1)),
+      modelCall(110, "tu-8", 1),
+      started(1000, "tu-8", segment("segment-tu-8-1")),
+      ...textDeltas(1010, "tu-8", "segment-tu-8-1", pieces, { everyMs }),
+      completed(last + 1500, "tu-8", reply("tu-8", "segment-tu-8-1", text)),
+      ended(last + 1600, "tu-8", 100, items(text), "completed"),
+    ],
+    reopen: opened([storedTurn("tu-8", 100, items(text))]),
+  };
+}
+
+// A reply that shows each kind of block as it streams (CONV-TEXT-02, CONV-STREAM-01): a paragraph, a second one, a fenced block whose
+// first two lines come before its closing fence, and after it 20 more pieces, a third paragraph and a last one.
+export const MARKDOWN_PIECES: readonly string[] = [
+  "The offsets were counted from the start of the file, so every error pointed at the wrong column.\n\n",
+  "Here is the fix:\n\n",
+  "```js\nconst offset = index - line.start;\n",
+  "const column = offset + 1;\n",
+  "```\n\n",
+  ...["The tests ", "now cover ", "a tab, ", "a line ", "of only ", "spaces, ", "a file ", "that starts ", "with a byte ", "order mark ", "and the last ", "line of a file ", "with no newline ", "at its end.", "\n\n", "Each error ", "names its line ", "and its column ", "as the editor ", "shows them."],
+];
+export const MARKDOWN_CODE = "const offset = index - line.start;\nconst column = offset + 1;";
+const MARKDOWN_REPLY = markdownTurn("Fix the offsets and show me the code", MARKDOWN_PIECES, 200);
+
+// PERF-P2's stream: 20 KB of the perf corpus (scripts/perf/lib/fake-openai.mjs), the reply the classic's B16 streams, cut at its last
+// whole block and ended by a short paragraph, so no code block closes only as the reply ends. A reply streamed at 24 characters a delta
+// and 32 deltas a second reaches the window as the server sends it: its first piece at once, then 48 characters every 62.5 ms.
+const PERF_CORPUS = markdownReply(20_000, { seed: 3 });
+export const PERF_REPLY = `${PERF_CORPUS.slice(0, PERF_CORPUS.lastIndexOf("\n\n"))}\n\nThat is the whole reply.`;
+const PERF_PIECES = [PERF_REPLY.slice(0, 24), ...Array.from({ length: Math.ceil((PERF_REPLY.length - 24) / 48) }, (_, index) => PERF_REPLY.slice(24 + index * 48, 72 + index * 48))];
+const MARKDOWN_STREAM = markdownTurn("Explain how the relay streams a long reply", PERF_PIECES, 62.5);
+
+// PERF-P7's first reply after a load: a heading, bold text, a list and a code block, the classic's B11 reply.
+export const FIRST_REPLY_PIECES: readonly string[] = [
+  "## The relay\n\nIt keeps each turn **in order** and writes `item/completed` once, after the call returns, so a reader sees the same history after a reload as while the turn runs.\n\n",
+  "- one\n- two\n\n",
+  "```js\nconst value = 1;\n```\n",
+];
+const MARKDOWN_FIRST = markdownTurn("Say how the relay orders turns", FIRST_REPLY_PIECES, 300);
+
+// A missing piece of a Markdown reply read again (CONV-SYNC-01 a): the window holds the reply's first 10 characters, a heading, when a
+// piece comes at 14, so it reads the item; the piece at 23 waits for the answer, which holds the first 23 characters, and then goes on
+// from it. Each character shows once, and the reply reads as Markdown throughout.
+export const RESYNC_TEXTS = { held: "## Offsets", read: "## Offsets\n\nThe offsets", whole: "## Offsets\n\nThe offsets now count from the start of the line." } as const;
+const RESYNC_ITEMS = (text: string) => [message("tu-8", "c-20", "Fix the offsets"), reply("tu-8", "segment-tu-8-1", text)];
+const MARKDOWN_RESYNC: ConversationSequence = {
+  live: [
+    ...opened([]),
+    turnStarted(100, "tu-8", RESYNC_ITEMS("").slice(0, 1)),
+    modelCall(110, "tu-8", 1),
+    started(1000, "tu-8", segment("segment-tu-8-1")),
+    frame(1010, "item/agentMessage/delta", { threadId: THREAD, turnId: "tu-8", itemId: "segment-tu-8-1", offset: 0, delta: RESYNC_TEXTS.held }),
+    frame(1100, "item/agentMessage/delta", { threadId: THREAD, turnId: "tu-8", itemId: "segment-tu-8-1", offset: 14, delta: "e offsets" }),
+    frame(1200, "item/agentMessage/delta", { threadId: THREAD, turnId: "tu-8", itemId: "segment-tu-8-1", offset: 23, delta: " now count from the start of the line." }),
+    answer(1300, { method: "trebell/item/read", params: { itemId: "segment-tu-8-1" }, result: { item: segment("segment-tu-8-1", { text: RESYNC_TEXTS.read }), open: true, turnStatus: "inProgress" } }),
+    completed(1400, "tu-8", reply("tu-8", "segment-tu-8-1", RESYNC_TEXTS.whole)),
+    ended(1500, "tu-8", 100, RESYNC_ITEMS(RESYNC_TEXTS.whole), "completed"),
+  ],
+  reopen: opened([storedTurn("tu-8", 100, RESYNC_ITEMS(RESYNC_TEXTS.whole))]),
+};
+
 /** The conversation's sequences, by name, which the gallery's conversation page offers. */
 export const CONVERSATION_SEQUENCES = {
   liveTurn: LIVE_TURN,
@@ -829,6 +902,10 @@ export const CONVERSATION_SEQUENCES = {
   clock: CLOCK,
   waits: WAITS,
   brokenStep: BROKEN_STEP,
+  markdownReply: MARKDOWN_REPLY,
+  markdownStream: MARKDOWN_STREAM,
+  markdownFirst: MARKDOWN_FIRST,
+  markdownResync: MARKDOWN_RESYNC,
 } as const satisfies Record<string, ConversationSequence>;
 export type ConversationSequenceName = keyof typeof CONVERSATION_SEQUENCES;
 

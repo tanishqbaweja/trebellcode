@@ -1,0 +1,195 @@
+/* The model's text as Markdown (CONV-TEXT-01, CONV-TEXT-02, CONV-STREAM-01), in the conversation's face and size: 15 px at a line height
+   of 1.6, 24 px a line, as the text's row sets it. Its elements stand 8 px apart, between two blocks and inside one alike, so a text drawn
+   as one block reads the same as one drawn block by block. Every colour and size comes from the tokens (src/theme/tokens.css); the row
+   height estimate (src/conversation/estimate.ts) follows the sizes written here. */
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* A block that came while the text streamed fades in once (CONV-STREAM-01); reduced motion stops it (src/styles/global.css). */
+.fresh {
+  animation: block-fade var(--dur-fade) var(--ease-out);
+}
+
+@keyframes block-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.block :where(p, ul, ol, li, blockquote, table, h1, h2, h3, h4, h5, h6, hr) {
+  margin: 0;
+}
+
+.block :where(p, li, h1, h2, h3, h4, h5, h6, th, td) {
+  overflow-wrap: anywhere;
+}
+
+.block :where(h1, h2, h3, h4, h5, h6) {
+  font-weight: var(--fw-strong);
+}
+
+.block h1 {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.block h2 {
+  font-size: 17px;
+  line-height: 26px;
+}
+
+.block :where(h3, h4, h5, h6) {
+  font-size: var(--fs-conv);
+  line-height: var(--lh-conv);
+}
+
+.block h6 {
+  color: var(--text-2);
+}
+
+.block strong {
+  font-weight: var(--fw-strong);
+}
+
+/* Lists stand in from the lane by 24 px; their items follow one another with no gap, and an item's own paragraphs stand 8 px apart. */
+.block :where(ul, ol) {
+  padding-left: var(--space-5);
+}
+
+.block li > p + * {
+  margin-top: var(--space-2);
+}
+
+.block blockquote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-2);
+}
+
+.block hr {
+  height: 0;
+  border: 0;
+  border-top: var(--border-w) solid var(--border);
+}
+
+/* A table scrolls sideways inside itself when it is wider than the lane, so the lane never does. */
+.block table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.block :where(th, td) {
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-w) solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.block th {
+  font-weight: var(--fw-strong);
+}
+
+.block :not(pre) > code {
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+.block a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 2px;
+}
+
+.block img {
+  max-width: 100%;
+}
+
+/* A code block (CONV-TEXT-02): its head over its code, on the code's own background. */
+.code {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+}
+
+/* The head reads the block's language, or Code, and offers Copy once the block is closed. It is 28 px high whether Copy shows or not, so
+   nothing moves when the closing fence comes. */
+.codeHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.language {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 22px;
+  margin-left: auto;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.copy:hover {
+  background: var(--hl);
+  color: var(--text);
+}
+
+.copy svg {
+  flex: none;
+  width: var(--fs-small);
+  height: var(--fs-small);
+}
+
+.refused {
+  color: var(--fail);
+}
+
+/* The code keeps its lines and scrolls sideways inside its block rather than wrap, so the lane never does (CONV-TEXT-02 d). */
+.pre {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  overflow-x: auto;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  white-space: pre;
+}
+
+.pre code {
+  font-family: inherit;
+  font-size: inherit;
+}

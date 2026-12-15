@@ -29,7 +29,7 @@ function sampleStore(): TrebellStore {
 }
 
 export function RowsGalleryPage() {
-  const [scope] = useState<ConversationScope>(() => ({ store: sampleStore(), threadId: THREAD, breaks: null, onDraw: null, onForceStop: null }));
+  const [scope] = useState<ConversationScope>(() => ({ store: sampleStore(), threadId: THREAD, breaks: null, onDraw: null, onParse: null, onForceStop: null }));
   const [rows] = useState(() => threadRowsSelector(THREAD)(scope.store.getState()));
   return (
     <main className={styles.page} data-tb="gallery.rows">

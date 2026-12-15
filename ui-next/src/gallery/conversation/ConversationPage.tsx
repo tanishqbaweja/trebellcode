@@ -38,6 +38,10 @@ const TITLES: Readonly<Record<ConversationSequenceName, StringId>> = {
   clock: "gallery.conversation.sequence.clock",
   waits: "gallery.conversation.sequence.waits",
   brokenStep: "gallery.conversation.sequence.brokenStep",
+  markdownReply: "gallery.conversation.sequence.markdownReply",
+  markdownStream: "gallery.conversation.sequence.markdownStream",
+  markdownFirst: "gallery.conversation.sequence.markdownFirst",
+  markdownResync: "gallery.conversation.sequence.markdownResync",
 };
 const NAMES = Object.keys(CONVERSATION_SEQUENCES) as ConversationSequenceName[];
 // "Play faster": this many times the sequence's own pace.
@@ -76,6 +80,8 @@ export interface ConversationDriver {
   mend(): void;
   /** How often each row drew since the sequence started, by its key: the render count PERF-P1 is held by. */
   renders(): Record<string, number>;
+  /** The length of each Markdown text parsed since the sequence started, in order: the parse count PERF-P2 is held by. */
+  markdownParses(): readonly number[];
   /** The turns whose Force stop the person pressed, in order. */
   forceStops(): readonly string[];
   scroller(): HTMLElement | null;
@@ -90,8 +96,8 @@ declare global {
 }
 
 /**
- * One sequence playing: its own number, its store, its player, who to tell when the player moves, how often each row drew, and the Force
- * stops pressed.
+ * One sequence playing: its own number, its store, its player, who to tell when the player moves, how often each row drew, the lengths
+ * of the Markdown texts parsed, and the Force stops pressed.
  */
 interface Session {
   readonly id: number;
@@ -100,27 +106,79 @@ interface Session {
   readonly store: TrebellStore;
   readonly player: FramePlayer;
   readonly listeners: Set<() => void>;
+  /** The bar's subscription to the player, and where the player is, as one string. */
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly place: () => string;
   readonly renders: Map<string, number>;
   readonly drew: (rowKey: string) => void;
+  readonly parses: number[];
+  readonly parsed: (length: number) => void;
   readonly forceStops: string[];
   readonly forceStop: (turnId: string) => void;
 }
 
 let sessions = 0;
 
+/**
+ * Work for the next animation frame, all of one frame's work in one call: the adapter's flush of the streamed text and the bar's place
+ * change the page in the same task, so they draw in one commit, as a window whose bar does not move commits once a batch (PERF-P2).
+ */
+function frameWork(): { readonly schedule: (run: () => void) => unknown; readonly cancel: (handle: unknown) => void } {
+  let runs: (() => void)[] = [];
+  let frame: number | null = null;
+  return {
+    schedule: run => {
+      runs.push(run);
+      frame ??= requestAnimationFrame(() => {
+        frame = null;
+        const due = runs;
+        runs = [];
+        // A run that throws does not keep the others from running: its error is thrown again on its own, where the page reports it.
+        for (const each of due) {
+          try {
+            each();
+          } catch (error) {
+            queueMicrotask(() => {
+              throw error;
+            });
+          }
+        }
+      });
+      return run;
+    },
+    cancel: handle => {
+      runs = runs.filter(run => run !== handle);
+    },
+  };
+}
+
 function startSession(name: ConversationSequenceName, reopened: boolean): Session {
   sessions += 1;
   const listeners = new Set<() => void>();
   const store = createTrebellStore();
   const sequence = CONVERSATION_SEQUENCES[name];
+  const frames = frameWork();
+  // The bar is told where the player is at the next frame, once however many steps played meanwhile.
+  let told = true;
+  const tell = (): void => {
+    told = true;
+    listeners.forEach(listener => listener());
+  };
   const player = new FramePlayer({
     store,
     sequence: reopened ? sequence.reopen : sequence.live,
     // The conversation opens a thread with its newest turns, as the app's conversation does.
     newestTurnsOnOpen: true,
-    onChange: () => listeners.forEach(listener => listener()),
+    schedule: frames.schedule,
+    cancel: frames.cancel,
+    onChange: () => {
+      if (!told) return;
+      told = false;
+      frames.schedule(tell);
+    },
   });
   const renders = new Map<string, number>();
+  const parses: number[] = [];
   const forceStops: string[] = [];
   return {
     id: sessions,
@@ -129,8 +187,15 @@ function startSession(name: ConversationSequenceName, reopened: boolean): Sessio
     store,
     player,
     listeners,
+    subscribe: listener => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    place: () => `${String(player.position)} ${String(player.speed)}`,
     renders,
     drew: rowKey => renders.set(rowKey, (renders.get(rowKey) ?? 0) + 1),
+    parses,
+    parsed: length => parses.push(length),
     forceStops,
     forceStop: turnId => forceStops.push(turnId),
   };
@@ -181,6 +246,7 @@ export function ConversationGalleryPage() {
       sync: () => session.store.getState().sync.byThread[THREAD] ?? null,
       mend: () => setMended(true),
       renders: () => Object.fromEntries(session.renders),
+      markdownParses: () => [...session.parses],
       forceStops: () => [...session.forceStops],
       scroller: () => handle.current?.scroller() ?? null,
       scrollToIndex: index => handle.current?.scrollToIndex(index),
@@ -199,7 +265,7 @@ export function ConversationGalleryPage() {
     <main className={styles.page} data-tb="gallery.conversation" data-tb-sequence={session.name} data-tb-reopened={String(session.reopened)}>
       <header className={styles.bar}>
         <h1 className={styles.title}>{t("gallery.entry.conversation")}</h1>
-        <nav className={styles.buttons} aria-label={t("gallery.player.sequences")}>
+        <nav className={`${styles.buttons} ${styles.sequences}`} aria-label={t("gallery.player.sequences")}>
           {NAMES.map(name => (
             <button
               key={name}
@@ -221,24 +287,26 @@ export function ConversationGalleryPage() {
       </header>
       {/* Each session draws a conversation of its own, as a new page does: what its rows remember (the turns that folded once) starts again. */}
       {inBrowser && (
-        <Conversation key={session.id} store={session.store} threadId={THREAD} handle={handle} breaks={breaks} onDraw={session.drew} onForceStop={session.forceStop} />
+        <Conversation
+          key={session.id}
+          store={session.store}
+          threadId={THREAD}
+          handle={handle}
+          breaks={breaks}
+          onDraw={session.drew}
+          onParse={session.parsed}
+          onForceStop={session.forceStop}
+        />
       )}
     </main>
   );
 }
 
 // Where the player is, as one string the bar draws from: the player is not React's state, so the bar reads none of it while it draws.
+// The session makes the bar's functions, so they change with the session: a function made here, memoized by the React Compiler on the
+// player's position and speed, would go on reading the player of an earlier sequence that stood at the same place.
 function usePlace(session: Session): { readonly position: number; readonly speed: number } {
-  const { player, listeners } = session;
-  const place = () => `${String(player.position)} ${String(player.speed)}`;
-  const text = useSyncExternalStore(
-    listener => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    place,
-    place,
-  );
+  const text = useSyncExternalStore(session.subscribe, session.place, session.place);
   const [position = 0, speed = 0] = text.split(" ").map(Number);
   return { position, speed };
 }

@@ -168,6 +168,10 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
     overscan: 4,
     anchorTo: "end",
     followOnAppend: true,
+    // A row measured at a new size, or a scroll, moves the rows and the list's height in the page itself, and the list draws again only
+    // when the rows in view or the scrolling state change: a reply growing as it streams costs its own commit a frame, where a drawing of
+    // the list for each measurement and each scroll to the end nearly doubled the commits (PERF-P2).
+    directDomUpdates: true,
   });
   earlier.current = virtualizer;
 
@@ -236,7 +240,7 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
 
   return (
     <div ref={scroller} className={className} data-tb={hook}>
-      <div style={{ position: "relative", height: virtualizer.getTotalSize() }}>
+      <div ref={virtualizer.containerRef} style={{ position: "relative", height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map(item => {
           const row = rows[item.index];
           return row !== undefined ? (

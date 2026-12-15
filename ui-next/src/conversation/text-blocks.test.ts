@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { textBlocks } from "./text-blocks";
 
-// The model's text as this part of the conversation draws it, until U1-8's Markdown: prose with its line breaks, and each fenced block of
-// code apart, an open fence holding the rest of the text. The row draws these blocks and the height estimate counts them.
+// The model's text as the row height estimate reads it before the row is drawn as Markdown: the text between fences with its line breaks,
+// and each fenced block of code apart, an open fence holding the rest of the text.
 
 const brief = (text: string) => textBlocks(text).map(block => `${block.kind}${block.language ? `:${block.language}` : ""}${block.open ? " open" : ""} ${JSON.stringify(block.text)}`);
 

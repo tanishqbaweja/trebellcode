@@ -21,19 +21,19 @@ import { WrenchIcon } from "@phosphor-icons/react/dist/csr/Wrench";
 import { attachmentName } from "../../../src/attachment-line.mjs";
 import { clockText, durationText } from "../format/durations";
 import { formatTokens } from "../format/tokens";
+import { useMarkdown } from "../markdown/load";
 import { isContextItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { SubmitDraft, UserMessageItem } from "../protocol/wire";
 import type { ItemRecord, SendRecord } from "../store/records";
 import { turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
-import { liveLine, providerName, reasoningDone, sendLine, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
+import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
 import type { CompactionRow, ConversationRow, EndRow, GroupRow, LiveRow, MessageRow, NoticeRow, ReasoningRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
 import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, lastLines, nativeEditChanges, readableText, refusalText, toolText, type ChangeKind, type DiffLine } from "./step-details";
 import { STEP_ACTIONS, stepAction, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
-import { textBlocks } from "./text-blocks";
 import styles from "./Conversation.module.css";
 
 // The conversation's rows as they draw (03-conversation): the person's message (CONV-MSG-01), the turn's line, working and then folded
@@ -53,6 +53,8 @@ export interface ConversationScope {
   readonly breaks: ReadonlySet<string> | null;
   /** In a test build, told each time a row draws, by the row's key: the render count PERF-P1 is held by. */
   readonly onDraw: ((rowKey: string) => void) | null;
+  /** In a test build, told the length of each Markdown text parsed: the parse count PERF-P2 is held by. */
+  readonly onParse: ((length: number) => void) | null;
   /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
   readonly onForceStop: ((turnId: string) => void) | null;
 }
@@ -191,6 +193,26 @@ function itemHooks(row: { readonly key: string; readonly turnId: string | null }
 /** The lane of a row of a turn's work: the rail of the running turn runs down its left (CONV-LIVE-03). */
 const workLane = (running: boolean, ...classes: (string | undefined)[]): string => [styles.lane, running ? styles.rail : "", ...classes].filter(Boolean).join(" ");
 
+// Every clock of the page reads the time at one shared tick, four times a second, so clocks whose seconds turn in the same quarter second
+// draw in one commit: a turn's working line and the live tool line of its first call count from starts a few ms apart, and while a reply
+// streams they add one commit a second between them, not two (PERF-P2).
+const clockTicks = new Set<() => void>();
+let clockTimer: ReturnType<typeof setInterval> | null = null;
+
+function onClockTick(listener: () => void): () => void {
+  clockTicks.add(listener);
+  clockTimer ??= setInterval(() => {
+    for (const tick of clockTicks) tick();
+  }, 250);
+  return () => {
+    clockTicks.delete(listener);
+    if (clockTicks.size === 0 && clockTimer !== null) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+  };
+}
+
 /** The whole seconds from a server time to now, or from now to it when counting down, never below 0, read again as each second turns. */
 function useSeconds(atMs: number, down: boolean): number {
   const { store } = useScope();
@@ -207,8 +229,7 @@ function useSeconds(atMs: number, down: boolean): number {
       setSeconds(Math.max(0, down ? Math.ceil((atMs - now) / 1000) : Math.floor((now - atMs) / 1000)));
     };
     tick();
-    const timer = setInterval(tick, 250);
-    return () => clearInterval(timer);
+    return onClockTick(tick);
   }, [atMs, down, offset]);
   return seconds;
 }
@@ -402,26 +423,19 @@ function textPhase(item: ItemRecord | null, row: TextRow): "open" | "commentary"
   return row.restartCut ? "commentary" : "final";
 }
 
-/** Text as this part draws it: prose with its line breaks kept, and each fenced block of code apart (text-blocks.ts). */
-function TextBlocks({ text }: { readonly text: string }) {
-  return textBlocks(text).map((block, index) =>
-    block.kind === "code" ? (
-      <pre key={index} className={styles.code}>
-        <code>{block.text}</code>
-      </pre>
-    ) : (
-      <p key={index} className={styles.prose}>
-        {block.text}
-      </p>
-    ),
-  );
-}
-
+/**
+ * The model's text (CONV-TEXT-01) as Markdown, drawn block by block as it streams (CONV-STREAM-01): each finished block is parsed once and
+ * kept, and only the open block at the end is parsed again as text arrives. Until the renderer has loaded, the text is held and the row
+ * draws none of it, so a reply never shows as its Markdown source (PERF-P7).
+ */
 function TextRowView({ row }: { readonly row: TextRow }) {
   const item = useItem(row.itemKey);
   useBreaks(item);
   useDraw(row.key);
+  const { store, threadId, onParse } = useScope();
   const running = useTurnRunning(row.turnId);
+  const done = useTrebellStore(store, state => textDone(state, turnKey(threadId, row.turnId), row.itemKey));
+  const markdown = useMarkdown();
   const text = item && isTextItem(item) ? item.text : "";
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
   const answer = item !== null && isAnswer(item);
@@ -434,7 +448,7 @@ function TextRowView({ row }: { readonly row: TextRow }) {
           </p>
         )}
         <div className={styles.text} dir="auto" data-tb-data="">
-          <TextBlocks text={text} />
+          {markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />}
         </div>
       </div>
     </div>
@@ -443,14 +457,15 @@ function TextRowView({ row }: { readonly row: TextRow }) {
 
 /**
  * The reasoning line (CONV-REASON-01): a quiet line labelled Reasoning with one line of the thought, its latest line while it streams and
- * its first once done, in plain words. Pressed, it opens to the whole thought, which grows while it streams; a thought the person opened
- * stays open.
+ * its first once done, in plain words. Pressed, it opens to the whole thought as Markdown, which grows while it streams; a thought the
+ * person opened stays open.
  */
 function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
   const item = useItem(row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store } = useScope();
+  const { store, onParse } = useScope();
+  const markdown = useMarkdown();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => reasoningDone(state, row.turnKey, row.itemKey));
   const open = useTrebellStore(store, state => state.view.choices[row.key] === true);
@@ -476,7 +491,7 @@ function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
         </button>
         {open && (
           <div className={`${styles.text} ${styles.thought}`} dir="auto" data-tb="reasoning.text" data-tb-data="">
-            <TextBlocks text={text} />
+            {markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />}
           </div>
         )}
       </div>

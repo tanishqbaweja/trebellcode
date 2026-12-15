@@ -39,6 +39,10 @@ const STRINGS = {
   "conv.message.steered": "Sent during the turn",
   "conv.message.files": "Files sent with this message",
   "conv.text.restartCut": "Cut off when Trebell restarted",
+  "conv.code.language": "Code",
+  "conv.code.copy": "Copy code",
+  "conv.code.copied": "Copied",
+  "conv.code.copyFailed": "Copy failed",
   "conv.context": { one: "Trebell context, 1 file", other: "Trebell context, {count} files" },
   "conv.context.tokens": { one: "{count} token", other: "{count} tokens" },
   "conv.notice.warning": "Warning",
@@ -266,6 +270,10 @@ const STRINGS = {
   "gallery.conversation.sequence.clock": "The working line's clock, and each turn's model",
   "gallery.conversation.sequence.waits": "Waits to send a call again",
   "gallery.conversation.sequence.brokenStep": "A command step that breaks while drawing",
+  "gallery.conversation.sequence.markdownReply": "A reply in Markdown whose code block closes as it streams",
+  "gallery.conversation.sequence.markdownStream": "A 20 KB reply in Markdown at the server's pace",
+  "gallery.conversation.sequence.markdownFirst": "The first reply after a load, in Markdown",
+  "gallery.conversation.sequence.markdownResync": "A missing piece of a Markdown reply, read again",
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

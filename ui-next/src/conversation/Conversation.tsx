@@ -19,6 +19,8 @@ export interface ConversationProps {
   readonly breaks?: ReadonlySet<string> | null;
   /** In a test build, told each time a row draws, by its key: the render count PERF-P1 is held by. */
   readonly onDraw?: ((rowKey: string) => void) | null;
+  /** In a test build, told the length of each Markdown text parsed: the parse count PERF-P2 is held by. */
+  readonly onParse?: ((length: number) => void) | null;
   /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
   readonly onForceStop?: ((turnId: string) => void) | null;
 }
@@ -26,11 +28,11 @@ export interface ConversationProps {
 const keyOf = (row: ConversationRow): string => row.key;
 const kindOf = (row: ConversationRow): string => row.kind;
 
-export function Conversation({ store, threadId, handle, breaks = null, onDraw = null, onForceStop = null }: ConversationProps) {
+export function Conversation({ store, threadId, handle, breaks = null, onDraw = null, onParse = null, onForceStop = null }: ConversationProps) {
   // The selector keeps what it worked out last, so each conversation has its own, made once for its thread.
   const select = useMemo(() => threadRowsSelector(threadId), [threadId]);
   const rows = useTrebellStore(store, select);
-  const scope = useMemo<ConversationScope>(() => ({ store, threadId, breaks, onDraw, onForceStop }), [store, threadId, breaks, onDraw, onForceStop]);
+  const scope = useMemo<ConversationScope>(() => ({ store, threadId, breaks, onDraw, onParse, onForceStop }), [store, threadId, breaks, onDraw, onParse, onForceStop]);
   // The lane's width: the reading width until the list is laid out, then as wide as the list allows. A new width is a new estimate
   // function, with which the list estimates again the rows it has not measured.
   const [lane, setLane] = useState(() => laneWidth(0));

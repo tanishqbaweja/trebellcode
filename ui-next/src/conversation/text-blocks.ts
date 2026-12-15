@@ -1,7 +1,6 @@
-// The model's text as this part of the conversation draws it, until the Markdown renderer of U1-8 draws it block by block: plain text
-// with every line break kept, and each fenced block of code apart, in the code face, scrolling sideways rather than wrapping. A fence
-// still open (the model is writing inside it) holds the rest of the text. The row draws these blocks and the height estimate counts them,
-// so the two agree.
+// The model's text as the row height estimate reads it (estimate.ts) before the row is drawn as Markdown (src/markdown/): the text between
+// fences, and each fenced block of code apart, whose lines scroll sideways rather than wrap. A fence still open (the model is writing
+// inside it) holds the rest of the text. It reads only the fences, so the estimate stays out of the Markdown renderer, which loads later.
 
 export interface TextBlock {
   readonly kind: "prose" | "code";

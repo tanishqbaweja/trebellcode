@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { AppErrorBoundary } from "./app/AppErrorBoundary";
 import { startAppearance } from "./appearance/appearance";
+import { loadMarkdown } from "./markdown/load";
 import { startRouter } from "./router/router";
 import { startConnection } from "./socket/connection";
 import { t } from "./strings/strings";
@@ -19,6 +20,8 @@ import { t } from "./strings/strings";
 document.title = t("app.name");
 startAppearance();
 startRouter();
+// The Markdown renderer starts loading as the app boots, so it is there before the first reply draws (PERF-P7).
+loadMarkdown().catch((error: unknown) => console.error("The Markdown renderer could not be loaded", error));
 
 const container = document.getElementById("root");
 if (container) {

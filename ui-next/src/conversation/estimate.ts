@@ -11,12 +11,13 @@ import { textBlocks } from "./text-blocks";
 // replies of 40 to 520 px, code blocks of 84 to 797 px). The closer the estimate, the less a long reply or a code block moves the rows
 // in view when it is measured as the person scrolls to it (docs/ui-spec/notes/virtual-list.md).
 //
-// The figures follow the tokens (src/theme/tokens.css) and the rows' styles (Conversation.module.css): the lane is --lane-w, 704 px, or
-// the list's width less the rows' 16 px of padding at each side where that is less (LAYOUT-LANE-01: a narrow window, or the right panel
-// docked beside the main column), so text is wrapped at the lane's width as the list gives it (laneWidth); the conversation's text is
-// 15 px at a line height of 1.6, 24 px a line; the interface's text is 13.5 px at 1.45, under 20 px a line; code is 12 px at 1.45. Each
-// row is spaced by its own padding, 4 px above and below. Text is wrapped by the widths of its characters in Inter (ADVANCES), as the
-// page wraps it, since an average width puts a line near the lane's width on the wrong side of it and its row a line off.
+// The figures follow the tokens (src/theme/tokens.css) and the rows' styles (Conversation.module.css, and for the model's text, drawn
+// as Markdown, src/markdown/Markdown.module.css): the lane is --lane-w, 704 px, or the list's width less the rows' 16 px of padding at
+// each side where that is less (LAYOUT-LANE-01: a narrow window, or the right panel docked beside the main column), so text is wrapped
+// at the lane's width as the list gives it (laneWidth); the conversation's text is 15 px at a line height of 1.6, 24 px a line; the
+// interface's text is 13.5 px at 1.45, under 20 px a line; code is 12 px at 1.45. Each row is spaced by its own padding, 4 px above and
+// below. Text is wrapped by the widths of its characters in Inter (ADVANCES), as the page wraps it, since an average width puts a line
+// near the lane's width on the wrong side of it and its row a line off.
 
 const LANE_PX = 704;
 const ROW_SIDE_PX = 16;
@@ -26,9 +27,17 @@ const TEXT_LINE_PX = 24;
 const UI_LINE_PX = 20;
 const SMALL_LINE_PX = 18;
 const CODE_LINE_PX = 17.4;
-// A code block's padding, 8 px above and below, and the gap between two blocks of one text.
-const CODE_PAD_PX = 16;
+// The model's text as Markdown: a code block's head, 28 px, and its padding below its code, 8 px; the gap between two blocks of one text;
+// a heading's size and line by its level (the third level on are the text's own); a list's indent; a quote's indent and rule; a table
+// row, a line with 4 px of padding above and below and its 1 px border; a rule's line.
+const CODE_HEAD_PX = 28;
+const CODE_PAD_PX = 8;
 const BLOCK_GAP_PX = 8;
+const HEADINGS: Readonly<Record<number, { readonly textPx: number; readonly linePx: number }>> = { 1: { textPx: 20, linePx: 28 }, 2: { textPx: 17, linePx: 26 } };
+const LIST_INDENT_PX = 24;
+const QUOTE_INDENT_PX = 14;
+const TABLE_ROW_PX = 33;
+const RULE_PX = 1;
 const ROW_PAD_PX = 8;
 // The person's bubble: at most three quarters of the lane, with 12 px of padding at each side and 8 px above and below.
 const BUBBLE_SHARE = 0.75;
@@ -119,17 +128,106 @@ export function wrappedLines(text: string, widthPx: number, textPx = TEXT_PX): n
   return lines;
 }
 
+// How the height reads the lines of Markdown between its fences: a heading, a rule, a list item, a quote, a table's rows and its delimiter
+// row, and a line that is blank.
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+|$)/;
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const LIST_ITEM = /^([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/;
+const QUOTE = /^ {0,3}>[ \t]?/;
+const TABLE_ROW = /^ {0,3}\|/;
+const TABLE_DELIMITER = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const BLANK = /^[ \t]*$/;
+
+/** A line's words as Markdown shows them, near enough to wrap them: a link's words without its address, and no emphasis or code marks. */
+const shownWords = (line: string): string =>
+  line
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<((?:https?:|mailto:)[^>\s]+)>/g, "$1")
+    .replace(/\*\*|__|~~|`/g, "");
+
 /**
- * The height of a text as the conversation draws it (text-blocks.ts): prose wraps at the lane's width, and a code block's lines are one
- * line of code each, which scroll sideways rather than wrap, inside the block's padding; blocks are 8 px apart.
+ * The height of the Markdown between a text's fences (src/markdown/Markdown.module.css) and how many blocks it is: a paragraph's lines
+ * each wrap at the lane's width, a single line break being kept; a heading wraps at its own size; a list's items wrap at the lane less
+ * their indent, a blank line between them keeping the list; a quote's lines wrap inside its indent; a table is a line a row; a rule is its
+ * line. The blank lines between blocks are the 8 px gap between them.
+ */
+function markdownHeight(text: string, widthPx: number): { readonly height: number; readonly blocks: number } {
+  type Kind = "paragraph" | "heading" | "rule" | "list" | "quote" | "table";
+  const lines = text.split("\n");
+  let height = 0;
+  let blocks = 0;
+  let kind: Kind | null = null;
+  let blank = false;
+  let itemPx = widthPx;
+  const begin = (next: Kind): Kind => {
+    blocks += 1;
+    return next;
+  };
+  const lineHeight = (words: string, roomPx: number): number => wrappedLines(shownWords(words.trim()), Math.max(1, roomPx)) * TEXT_LINE_PX;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (BLANK.test(line)) {
+      blank = true;
+      continue;
+    }
+    const heading = HEADING.exec(line);
+    const rule = RULE.test(line);
+    const item = rule ? null : LIST_ITEM.exec(line);
+    if (heading) {
+      kind = begin("heading");
+      const size = HEADINGS[heading[1]?.length ?? 0] ?? { textPx: TEXT_PX, linePx: TEXT_LINE_PX };
+      height += wrappedLines(shownWords(line.slice(heading[0].length).trim()), widthPx, size.textPx) * size.linePx;
+    } else if (rule && (kind !== "paragraph" || blank)) {
+      kind = begin("rule");
+      height += RULE_PX;
+    } else if (TABLE_ROW.test(line) && ((kind === "table" && !blank) || TABLE_DELIMITER.test(lines[index + 1] ?? ""))) {
+      // A table's first row is its head, whose delimiter row below it draws nothing but the table's last border.
+      if (kind !== "table" || blank) {
+        kind = begin("table");
+        height += RULE_PX;
+        index += 1;
+      }
+      height += TABLE_ROW_PX;
+    } else if (item) {
+      if (kind !== "list") kind = begin("list");
+      itemPx = widthPx - LIST_INDENT_PX * (1 + Math.min(3, Math.floor((item[1]?.length ?? 0) / 2)));
+      height += lineHeight(line.slice(item[0].length), itemPx);
+    } else if (kind === "list" && (!blank || /^[ \t]/.test(line))) {
+      // A line of the item above: its next line, or after a blank line an indented paragraph of its own, 8 px below the one before.
+      height += (blank ? BLOCK_GAP_PX : 0) + lineHeight(line, itemPx);
+    } else if (QUOTE.test(line) || (kind === "quote" && !blank)) {
+      if (kind !== "quote" || blank) kind = begin("quote");
+      height += lineHeight(line.replace(/^(?: {0,3}>[ \t]?)+/, ""), widthPx - QUOTE_INDENT_PX);
+    } else if (kind === "table" && !blank) {
+      height += TABLE_ROW_PX;
+    } else {
+      if (kind !== "paragraph" || blank) kind = begin("paragraph");
+      height += lineHeight(line, widthPx);
+    }
+    blank = false;
+  }
+  return { height, blocks };
+}
+
+/**
+ * The height of a text as the conversation draws it, as Markdown: its blocks 8 px apart, each fenced block of code (text-blocks.ts) its
+ * head over one line of code a line, which scroll sideways rather than wrap, and the Markdown between the fences as markdownHeight reads
+ * it.
  */
 export function textHeight(text: string, widthPx = LANE_PX): number {
-  const blocks = textBlocks(text);
-  let height = Math.max(0, blocks.length - 1) * BLOCK_GAP_PX;
-  for (const block of blocks) {
-    height += block.kind === "prose" ? wrappedLines(block.text, widthPx) * TEXT_LINE_PX : CODE_PAD_PX + Math.max(1, block.text.split("\n").length) * CODE_LINE_PX;
+  let height = 0;
+  let blocks = 0;
+  for (const block of textBlocks(text)) {
+    if (block.kind === "code") {
+      height += CODE_HEAD_PX + Math.max(1, block.text.split("\n").length) * CODE_LINE_PX + CODE_PAD_PX;
+      blocks += 1;
+      continue;
+    }
+    const prose = markdownHeight(block.text, widthPx);
+    height += prose.height;
+    blocks += prose.blocks;
   }
-  return height;
+  return height + Math.max(0, blocks - 1) * BLOCK_GAP_PX;
 }
 
 const textOf = (item: ItemRecord | undefined): string => {

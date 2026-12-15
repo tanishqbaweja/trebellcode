@@ -216,6 +216,17 @@ export function reasoningDone(state: Pick<TrebellState, "items" | "turns">, turn
   return state.items.byTurn[turnKey]?.at(-1) !== key;
 }
 
+/**
+ * Whether the model's text has ended, so its last block is finished and its code blocks closed (CONV-TEXT-02, CONV-STREAM-01): its turn
+ * ended, its item/completed came, or it is a segment whose phase is known, which only its completion gives (WIRE-SEGMENT-01).
+ */
+export function textDone(state: Pick<TrebellState, "items" | "turns">, turnKey: string, key: string): boolean {
+  if (state.turns.byKey[turnKey]?.status !== "inProgress") return true;
+  if (state.items.times[key]?.completedAtMs != null) return true;
+  const item = state.items.byKey[key];
+  return item?.type === "textSegment" && item.phase !== null;
+}
+
 const EMPTY_LIVE: Omit<LiveLine, "pulsing" | "state" | "words"> = {
   data: false,
   clockFrom: null,
