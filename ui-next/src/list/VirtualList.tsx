@@ -1,6 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, type ComponentType, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import type { Virtualizer } from "@tanstack/react-virtual";
+import { useListVirtualizer } from "./virtualizer";
 
 // The virtual list the conversation draws its rows in, TanStack Virtual, picked by U1-4's measurements (docs/ui-spec/notes/virtual-list.md).
 // Only the rows near the view are drawn, each under its own key. It estimates a row it has not drawn from what the row is and measures
@@ -8,7 +9,8 @@ import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 // the edges change (a page of history added at the top), and while the view is at the end it stays there as the last row grows and
 // follows rows added after it. When its own size changes (a narrower or shorter window, a panel docked beside it) a view at the end stays
 // at the end, and the page can estimate the rows again for the new width, which keeps the view where it was. The gallery's long timeline
-// and the conversation both draw in it.
+// and the conversation both draw in it. The rows' places and the list's height are written in the page by the list's virtualizer
+// (virtualizer.ts), which draws the list again only when the rows it draws change.
 
 /** What the list does for its page: its scrolling element, the two scrolls tests ask for, a change drawn at once, and its estimates. */
 export interface VirtualListHandle {
@@ -95,7 +97,7 @@ function shapeOf<Row>(last: { current: CheckedShape<Row> | null }, rows: readonl
  * Whether the view is at the end of the rows as the virtualizer has measured them while the scrolling element reads as away from the
  * end: the mark of growth drawn but not measured yet.
  */
-function endHiddenByGrowth(virtualizer: Virtualizer<HTMLDivElement, Element>): boolean {
+function endHiddenByGrowth(virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>): boolean {
   const threshold = virtualizer.options.scrollEndThreshold;
   const fromMeasuredEnd = virtualizer.getTotalSize() - (virtualizer.scrollRect?.height ?? 0) - (virtualizer.scrollOffset ?? 0);
   return fromMeasuredEnd <= threshold && !virtualizer.isAtEnd(threshold);
@@ -107,7 +109,7 @@ const atEnd = (element: HTMLElement, threshold: number): boolean => element.scro
 // Where the view is, among the rows as the virtualizer has placed them so far: at the end when it follows the end, else on the row at
 // its top. The element's own scroll position is read rather than the virtualizer's, which a scroll it has just written reaches only with
 // the scroll's event.
-function viewPlace(virtualizer: Virtualizer<HTMLDivElement, Element>, element: HTMLElement | null, followsEnd: boolean): ViewPlace | null {
+function viewPlace(virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>, element: HTMLElement | null, followsEnd: boolean): ViewPlace | null {
   if (!element) return null;
   if (followsEnd || atEnd(element, virtualizer.options.scrollEndThreshold)) return { end: true };
   const top = element.scrollTop;
@@ -117,12 +119,11 @@ function viewPlace(virtualizer: Virtualizer<HTMLDivElement, Element>, element: H
 
 export function VirtualList<Row>(props: VirtualListProps<Row>) {
   // The virtualizer is one object that changes inside itself, so memoizing what is drawn from it would keep stale rows on screen: this
-  // component is left to React's own drawing. The React Compiler skips it anyway, as it knows useVirtualizer cannot be memoized safely
-  // (the virtual list's note), and this says so where it is read.
+  // component is left to React's own drawing, and this says so where it is read (the virtual list's note).
   "use no memo";
   const { rows, handle, Row, className, hook, onWidth } = props;
   const scroller = useRef<HTMLDivElement>(null);
-  const earlier = useRef<Virtualizer<HTMLDivElement, Element> | null>(null);
+  const earlier = useRef<Virtualizer<HTMLDivElement, HTMLDivElement> | null>(null);
   // The virtualizer works out what a change of the rows did (rows added at the top or at the end, the row to keep in place) by reading
   // the rows as they were through the key function it was given before the change, also when it has measured a row since and must
   // place the rows again first. So its key and estimate functions read one fixed shape of the rows, and new ones come only with a new
@@ -160,7 +161,11 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
   const showEnd = useRef(false);
   const lastKeyChanges = drawnLastKey.current !== undefined && lastKey !== drawnLastKey.current;
   showEnd.current = lastKeyChanges && earlier.current !== null && endHiddenByGrowth(earlier.current);
-  const virtualizer = useVirtualizer({
+  // A row measured at a new size, or a scroll, moves the rows and the list's height in the page itself, and the list draws again only
+  // when the rows it draws change (those in view and the overscan around them): a reply growing as it streams costs its own commit a
+  // frame, where a drawing of the list for each measurement, each scroll to the end and each start and stop of scrolling nearly doubled
+  // the commits (PERF-P2).
+  const virtualizer = useListVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
     getItemKey,
@@ -168,10 +173,6 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
     overscan: 4,
     anchorTo: "end",
     followOnAppend: true,
-    // A row measured at a new size, or a scroll, moves the rows and the list's height in the page itself, and the list draws again only
-    // when the rows in view or the scrolling state change: a reply growing as it streams costs its own commit a frame, where a drawing of
-    // the list for each measurement and each scroll to the end nearly doubled the commits (PERF-P2).
-    directDomUpdates: true,
   });
   earlier.current = virtualizer;
 
@@ -240,16 +241,12 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
 
   return (
     <div ref={scroller} className={className} data-tb={hook}>
-      <div ref={virtualizer.containerRef} style={{ position: "relative", height: virtualizer.getTotalSize() }}>
+      {/* The virtualizer gives this element its height and each row its place (virtualizer.ts), so neither is in their style. */}
+      <div ref={virtualizer.containerRef} style={{ position: "relative" }}>
         {virtualizer.getVirtualItems().map(item => {
           const row = rows[item.index];
           return row !== undefined ? (
-            <div
-              key={item.key}
-              ref={virtualizer.measureElement}
-              data-index={item.index}
-              style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${item.start}px)` }}
-            >
+            <div key={item.key} ref={virtualizer.measureElement} data-index={item.index} style={{ position: "absolute", top: 0, left: 0, width: "100%" }}>
               <Row row={row} />
             </div>
           ) : null;

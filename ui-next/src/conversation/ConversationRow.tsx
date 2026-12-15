@@ -222,11 +222,17 @@ function useSeconds(atMs: number, down: boolean): number {
     return Math.max(0, down ? Math.ceil((atMs - now) / 1000) : Math.floor((now - atMs) / 1000));
   };
   const [seconds, setSeconds] = useState(read);
-  // Read four times a second, a drawing only when the second it reads changes: the clock is never more than a quarter second late.
+  // Read four times a second, a drawing only when the second it reads changes: the clock is never more than a quarter second late. A
+  // reading of the second it last set sets nothing: React does not always see at once that a state set to what it holds changes nothing,
+  // and the first such set after each drawing drew the clock again to find out, a commit a second beyond its own (PERF-P2).
+  const last = useRef(seconds);
   useEffect(() => {
     const tick = (): void => {
       const now = Date.now() + offset;
-      setSeconds(Math.max(0, down ? Math.ceil((atMs - now) / 1000) : Math.floor((now - atMs) / 1000)));
+      const next = Math.max(0, down ? Math.ceil((atMs - now) / 1000) : Math.floor((now - atMs) / 1000));
+      if (next === last.current) return;
+      last.current = next;
+      setSeconds(next);
     };
     tick();
     return onClockTick(tick);

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { useRoute } from "../router/router";
+import type { Route } from "../router/routes";
 import { Home } from "../screens/Home";
 import { ThreadPlaceholder } from "../screens/ThreadPlaceholder";
 import { Shell } from "../shell/Shell";
@@ -11,8 +12,6 @@ const Gallery = lazy(() => import("../gallery/Gallery"));
 /** The app: the shell around the screen the route names, or the gallery, which draws its entries on the whole window. */
 export function App() {
   const route = useRoute();
-  const panel = useTrebell(selectPanel);
-  const connection = useTrebell(selectConnectionStatus);
   if (route.name === "gallery") {
     return (
       <Suspense fallback={null}>
@@ -20,6 +19,17 @@ export function App() {
       </Suspense>
     );
   }
+  return <AppShell route={route} />;
+}
+
+/**
+ * The shell around the screen the route names. It alone reads the panel and the connection, so the gallery, which shows neither, is not
+ * drawn again as they change: its pages count their commits (PERF-P2), and a socket that keeps trying to connect changes the
+ * connection's state every few seconds.
+ */
+function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "gallery" }> }) {
+  const panel = useTrebell(selectPanel);
+  const connection = useTrebell(selectConnectionStatus);
   const togglePanel = (): void => trebellStore.getState().setPanel(panel === "closed" ? "docked" : "closed");
   return (
     <Shell panel={panel} connection={connection} onTogglePanel={togglePanel}>

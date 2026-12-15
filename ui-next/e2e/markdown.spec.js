@@ -148,8 +148,7 @@ test("PERF-P2 a, b and c: a 20 KB reply streamed at the server's pace parses no 
   expect(parsed.length,"the reply was parsed as it streamed").toBeGreaterThan(100);
   expect(overFourKb,"parses of more than 4 KB").toBe(0);
   expect(charsParsed,"characters parsed in all").toBeLessThanOrEqual(200_000);
-  // Soft, so the checks after it still run and report when it fails.
-  expect.soft(commitsPerSecond,`${commits} commits in ${seconds} s`).toBeLessThanOrEqual(17);
+  expect(commitsPerSecond,`${commits} commits in ${seconds} s`).toBeLessThanOrEqual(17);
   // The reply completes and its turn ends: nothing is drawn again, and the finished reply is what the stream showed last.
   await expect(item(page,REPLY)).toHaveAttribute("data-tb-phase","final",{timeout:10_000});
   await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","ended");
@@ -359,4 +358,45 @@ test("CONV-STREAM-01 c (the gallery's part: the thread opened again as after a r
   expect(fades.length).toBeGreaterThan(0);
   expect(fades).toEqual(fades.map(()=>0));
   expect(await page.evaluate(()=>document.getAnimations().length)).toBe(0);
+});
+
+// The list's drawn rows in index order: each row's box and its place as written in its style.
+const drawnRows=page=>page.evaluate(()=>{
+  const holder=document.querySelector('[data-tb="conv.scroller"] > div');
+  const rows=[...holder.children].filter(element=>element.dataset.index!==undefined).map(element=>{const box=element.getBoundingClientRect();return {index:Number(element.dataset.index),top:box.top,bottom:box.bottom,transform:element.style.transform}}).sort((a,b)=>a.index-b.index);
+  return {rows,holderBottom:holder.getBoundingClientRect().bottom,holderHeight:holder.style.height};
+});
+
+test("U1-8 the list places each drawn row itself, in one form (translateY), with no gap or overlap between rows and its height ending at its last row: at the end, after jumps to rows far away, at a narrower window and back",async({page})=>{
+  await open(page);
+  await page.evaluate(()=>document.fonts.ready);
+  await load(page,"longReplies");
+  await playTo(page);
+  const count=await page.evaluate(()=>window.__tbConversation.rows().length);
+  const look=async label=>{
+    const {rows,holderBottom,holderHeight}=await drawnRows(page);
+    expect(rows.length,`${label}: rows are drawn`).toBeGreaterThan(0);
+    expect(rows.filter(row=>!/^translateY\(-?\d+(\.\d+)?px\)$/.test(row.transform)).map(row=>`row ${row.index}: ${row.transform}`),`${label}: every row is placed by translateY`).toEqual([]);
+    const gaps=[];
+    for(let at=1;at<rows.length;at+=1)if(rows[at].index===rows[at-1].index+1&&Math.abs(rows[at].top-rows[at-1].bottom)>1)gaps.push({from:rows[at-1].index,to:rows[at].index,gap:rows[at].top-rows[at-1].bottom});
+    expect(gaps,`${label}: no gap or overlap between rows`).toEqual([]);
+    expect(holderHeight,`${label}: the list writes its height`).toMatch(/^\d+(\.\d+)?px$/);
+    const last=rows.find(row=>row.index===count-1);
+    if(last)expect(Math.abs(holderBottom-last.bottom),`${label}: the list ends at its last row`).toBeLessThanOrEqual(1);
+  };
+  await look("at the end");
+  for(const index of [0,Math.floor(count/3),Math.floor(count/2),count-3]){
+    await page.evaluate(index=>window.__tbConversation.scrollToIndex(index),index);
+    await settle(page);
+    await look(`at row ${index}`);
+  }
+  await page.setViewportSize({width:560,height:980});
+  await settle(page);
+  await look("at a 560 px window");
+  await page.evaluate(()=>window.__tbConversation.scrollToIndex(0));
+  await settle(page);
+  await look("at a 560 px window, at row 0");
+  await page.setViewportSize({width:1600,height:980});
+  await settle(page);
+  await look("back at 1600 px");
 });
