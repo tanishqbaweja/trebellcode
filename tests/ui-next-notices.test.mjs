@@ -29,11 +29,12 @@ function packageOf(path){
 // scripts' source maps name (a web worker's too), the files each emitted file was made from (the fonts), and Vite, whose module preload
 // helper the page's script carries. The output keeps no record of a stylesheet that a stylesheet @imports or of a file a url() names, so
 // beside these the notices may name only a package of a file the build read that is none of its modules; the plugin's own tests below
-// show it names such a package only when its files reach the output.
-async function buildNewUi(outDir){
+// show it names such a package only when its files reach the output. With minify false the build is the same but for the minifier, so
+// its output holds all the code Rollup rendered, also code the minifier would take out as unused.
+async function buildNewUi(outDir,{minify=true}={}){
   let root="";const emitted=[],readBeside=new Set(),imported=new Set();
   const add=(names,path)=>{const name=packageOf(path)?.name;if(name)names.add(name)};
-  await build({configFile:join(repoRoot,"ui-next","vite.config.ts"),logLevel:"warn",build:{outDir,emptyOutDir:true,sourcemap:true},
+  await build({configFile:join(repoRoot,"ui-next","vite.config.ts"),logLevel:"warn",build:{outDir,emptyOutDir:true,sourcemap:true,...minify?{}:{minify:false}},
     plugins:[{name:"read-build",enforce:"post",configResolved(config){root=config.root},generateBundle(_options,bundle){
       for(const output of Object.values(bundle))if(output.type==="asset")for(const name of output.originalFileNames||[])emitted.push(resolve(root,name));
       const modules=new Set([...this.getModuleIds()].map(id=>resolve(root,id.replace(/^\0/,"").replace(/\?.*$/s,""))));
@@ -63,11 +64,16 @@ function getJson(port,path){
 }
 
 test("the new UI's build writes the notices of every package it bundles, and /api/licenses lists them beside the installed packages, marked as the new UI's",{timeout:180_000},async t=>{
-  const home=await mkdtemp(join(tmpdir(),"trebell-next-notices-")),outDir=join(home,"ui-next-dist");
+  const home=await mkdtemp(join(tmpdir(),"trebell-next-notices-")),outDir=join(home,"ui-next-dist"),unminifiedDir=join(home,"ui-next-dist-unminified");
   t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
-  const {holds,copies,readBeside,imported}=await buildNewUi(outDir);
+  const {holds,copies,imported}=await buildNewUi(outDir);
+  // What Rollup rendered: the same config built again without the minifier. The notices follow Rollup's records, so they also name a
+  // package whose code only the minifier takes out, such as devlop, whose empty checks the Markdown libraries call with arguments that
+  // read properties: Rollup keeps those calls, as reading a property may have effects, and the minifier drops them. An extra notice is
+  // harmless, while leaving out the notice of code that ships is not, so what the notices may name is checked against this build.
+  const rendered=await buildNewUi(unminifiedDir,{minify:false});
 
-  await t.test("the notices name every package the build's output holds, once, with its installed version, license and license text, and none whose files the build did not read",async()=>{
+  await t.test("the notices name every package the build's output holds, once, with its installed version, license and license text, and only packages whose code the build rendered or whose files it read",async()=>{
     // The scaffold's libraries: React (and the scheduler under it), the store, the icons and the three font packages, and Vite's helpers.
     for(const name of ["react","react-dom","scheduler","zustand","@phosphor-icons/react","@fontsource-variable/inter","@fontsource-variable/jetbrains-mono","@fontsource/gabarito","vite"])assert.ok(holds.includes(name),`the build's output holds ${name}`);
     const file=join(outDir,NOTICES);
@@ -77,13 +83,19 @@ test("the new UI's build writes the notices of every package it bundles, and /ap
     assert.deepEqual(names,[...names].sort(),"the entries are in name order");
     assert.equal(new Set(packages.map(entry=>`${entry.name}@${entry.version}`)).size,packages.length,"one entry for each package");
     assert.deepEqual(holds.filter(name=>!names.includes(name)),[],"every package the build's output holds is listed");
-    assert.deepEqual(names.filter(name=>!holds.includes(name)&&!readBeside.has(name)),[],"no package is listed whose files the build did not read");
+    // The unminified build is a record of the same code: the minifier only takes code out, so each copy of a package the output holds is
+    // one the unminified build holds too.
+    assert.deepEqual(holds.filter(name=>!rendered.holds.includes(name)),[],"the unminified build holds every package the output holds");
+    for(const [name,versions] of copies)for(const version of versions.keys())assert.ok(rendered.copies.get(name)?.has(version),`the unminified build holds ${name}@${version}`);
+    assert.deepEqual(names.filter(name=>!rendered.holds.includes(name)&&!rendered.readBeside.has(name)),[],"no package is listed whose code the build did not render and whose files it did not read");
+    // The notices follow what Rollup rendered, which the minifier does not change: the unminified build wrote the same ones.
+    assert.deepEqual(JSON.parse(await readFile(join(unminifiedDir,NOTICES),"utf8")).packages,packages,"the unminified build wrote the same notices");
     for(const entry of packages){
-      // The entry's facts are those of the copy the output holds: the Markdown renderer bundles escape-string-regexp from
-      // mdast-util-find-and-replace's own node_modules, another version than the one installed at the top. A package the output holds no
-      // file of (Vite, whose helpers the build writes into the page's script) is the one installed at the top.
-      const pkg=copies.has(entry.name)?copies.get(entry.name).get(entry.version):installed(entry.name);
-      assert.ok(pkg,`${entry.name}@${entry.version} is a copy the build's output holds`);
+      // The entry's facts are those of the copy whose code the build rendered: the Markdown renderer bundles escape-string-regexp from
+      // mdast-util-find-and-replace's own node_modules, another version than the one installed at the top. A package the build rendered
+      // no file of (Vite, whose helpers the build writes into the page's script) is the one installed at the top.
+      const pkg=rendered.copies.has(entry.name)?rendered.copies.get(entry.name).get(entry.version):installed(entry.name);
+      assert.ok(pkg,`${entry.name}@${entry.version} is a copy whose code the build rendered`);
       assert.equal(entry.version,pkg.version,entry.name);
       assert.equal(entry.license,typeof pkg.license==="string"?pkg.license:(pkg.license?.type||"Unknown"),entry.name);
       assert.equal(entry.homepage,pkg.homepage||pkg.repository?.url||null,entry.name);
