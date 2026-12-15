@@ -132,6 +132,40 @@ test("a request no open window answers waits, as with no window open, and goes t
   assert.deepEqual([...sender.requests(),...page.given],[],"no window of the new UI was given it");
 });
 
+// WIRE-REQUEST-01 with 05-requests REQUEST-ANSWER-01: a window is asked every request that waits for it as its initialized comes,
+// before the server answers anything the window asks after that. The new UI relies on this order: a card whose request has not come
+// again by the answer to its first read went to another window, or was settled.
+test("a request that waits reaches a window with its initialized, before the answer to the read the window sends right after it",{timeout:60_000},async t=>{
+  const {url,repo,status}=await nativeRelay(t);
+  const first=await classicWindow(url);
+  const {threadId,turnId}=await startTurn(first,repo);
+  const asked=await until(()=>approvalOf(first),15_000,"the first window's approval");
+  // The window that held the approval goes, and no other is open: the approval waits.
+  await first.close();
+  await sleep(300);
+  // A window of the new UI connects, its hello naming approvals, and reads the thread the moment it has said initialized.
+  const socket=new WebSocket(url),order=[];
+  await new Promise((resolve,reject)=>{socket.addEventListener("open",resolve,{once:true});socket.addEventListener("error",reject,{once:true})});
+  t.after(()=>socket.close());
+  socket.addEventListener("message",event=>order.push(JSON.parse(String(event.data))));
+  const answerTo=id=>until(()=>order.find(message=>message.method===undefined&&message.id===id),10_000,"the answer to request "+id);
+  socket.send(JSON.stringify({id:1,method:"initialize",params:{clientInfo:{name:"trebell-code-next",title:"Trebell Code",version:"9.9.9"},capabilities:{experimentalApi:true}}}));
+  await answerTo(1);
+  socket.send(JSON.stringify({id:2,method:"trebell/hello",params:{protocol:1,accepts:[...HELLO_FEATURES],answers:["item/tool/requestApproval"]}}));
+  await answerTo(2);
+  assert.deepEqual(order.filter(message=>message.method!==undefined&&message.id!==undefined),[],"no request before the window is initialized");
+  socket.send(JSON.stringify({method:"initialized",params:{}}));
+  socket.send(JSON.stringify({id:3,method:"thread/resume",params:{threadId,excludeTurns:true}}));
+  await answerTo(3);
+  const seen=order.map(message=>message.method??"answer "+message.id).join(", ");
+  const again=order.findIndex(message=>message.method==="item/tool/requestApproval"),read=order.findIndex(message=>message.method===undefined&&message.id===3);
+  assert.ok(again>=0,"the approval is asked again of the window: "+seen);
+  assert.ok(again<read,"the approval comes before the answer to the read sent right after initialized: "+seen);
+  assert.deepEqual({id:order[again].id,params:order[again].params},{id:asked.id,params:asked.params},"the same request, under its own id");
+  socket.send(JSON.stringify({id:order[again].id,result:{decision:"decline"}}));
+  await until(()=>status(threadId,turnId)!=="inProgress",15_000,"the end of the turn");
+});
+
 test("a window between its initialize and its hello or initialized is given no request: a classic one gets what waits with its initialized, and one whose hello names no request never does",{timeout:60_000},async t=>{
   const {url,repo,status}=await nativeRelay(t);
   const first=await classicWindow(url);t.after(()=>first.close());
