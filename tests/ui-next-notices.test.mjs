@@ -31,12 +31,13 @@ function packageOf(path){
 // beside these the notices may name only a package of a file the build read that is none of its modules; the plugin's own tests below
 // show it names such a package only when its files reach the output.
 async function buildNewUi(outDir){
-  let root="";const emitted=new Set(),readBeside=new Set();
+  let root="";const emitted=new Set(),readBeside=new Set(),imported=new Set();
   const add=(names,path)=>{const name=packageOf(path);if(name)names.add(name)};
   await build({configFile:join(repoRoot,"ui-next","vite.config.ts"),logLevel:"warn",build:{outDir,emptyOutDir:true,sourcemap:true},
     plugins:[{name:"read-build",enforce:"post",configResolved(config){root=config.root},generateBundle(_options,bundle){
       for(const output of Object.values(bundle))if(output.type==="asset")for(const name of output.originalFileNames||[])add(emitted,resolve(root,name));
       const modules=new Set([...this.getModuleIds()].map(id=>resolve(root,id.replace(/^\0/,"").replace(/\?.*$/s,""))));
+      for(const path of modules)add(imported,path);
       for(const file of this.getWatchFiles()){const path=resolve(root,file.replace(/\?.*$/s,""));if(!modules.has(path))add(readBeside,path)}
     }}]});
   const holds=new Set(emitted),assets=join(outDir,"assets"),names=await readdir(assets);
@@ -45,7 +46,7 @@ async function buildNewUi(outDir){
     for(const source of map.sources)add(holds,resolve(assets,map.sourceRoot||"",source));
   }
   for(const name of names.filter(name=>name.endsWith(".js")))if((await readFile(join(assets,name),"utf8")).includes('supports("modulepreload")'))holds.add("vite");
-  return {holds:[...holds].sort(),readBeside};
+  return {holds:[...holds].sort(),readBeside,imported};
 }
 
 async function freePort(){const server=createServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port}
@@ -60,7 +61,7 @@ function getJson(port,path){
 test("the new UI's build writes the notices of every package it bundles, and /api/licenses lists them beside the installed packages, marked as the new UI's",{timeout:180_000},async t=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-next-notices-")),outDir=join(home,"ui-next-dist");
   t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
-  const {holds,readBeside}=await buildNewUi(outDir);
+  const {holds,readBeside,imported}=await buildNewUi(outDir);
 
   await t.test("the notices name every package the build's output holds, once, with its installed version, license and license text, and none whose files the build did not read",async()=>{
     // The scaffold's libraries: React (and the scheduler under it), the store, the icons and the three font packages, and Vite's helpers.
@@ -87,8 +88,15 @@ test("the new UI's build writes the notices of every package it bundles, and /ap
     assert.equal(text("@fontsource/gabarito"),"LICENSE\n=======\n"+own("@fontsource/gabarito","LICENSE"));
     assert.equal(text("vite"),"LICENSE.md\n==========\n"+own("vite","LICENSE.md"));
     assert.match(text("@fontsource/gabarito"),/SIL OPEN FONT LICENSE/i);
-    // A library the new UI does not import is not listed, though it is installed.
-    for(const name of ["lucide-react","react-markdown","@base-ui/react"])assert.ok(!packages.some(entry=>entry.name===name),name);
+    // The libraries of the Markdown renderer, which the new UI imports, are in the build's output and listed.
+    for(const name of ["react-markdown","remark-gfm","micromark"]){assert.ok(holds.includes(name),`the build's output holds ${name}`);assert.ok(names.includes(name),`${name} is listed`)}
+    // A library the new UI does not import is not listed, though it is installed: each one here is installed, and no module of the build
+    // comes from it. The classic UI draws its icons with lucide-react and highlights its code blocks with Prism.
+    for(const name of ["lucide-react","prismjs","@base-ui/react"]){
+      assert.equal(installed(name).name,name,`${name} is installed`);
+      assert.ok(!imported.has(name),`no module of the build comes from ${name}`);
+      assert.ok(!packages.some(entry=>entry.name===name),name);
+    }
   });
 
   await t.test("/api/licenses lists them, marked as the new UI's, and /api/licenses/detail gives the text the build wrote",async t=>{
