@@ -2050,7 +2050,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const leftForRestart=cut=>{
       if(!closing||!cut||stoppedTurns.get(session)===turn.id||!state?.settings?.().continueThreadsAfterRestart)return false;
       const stored=lastTurnOf(thread.id);if(stored?.id!==turn.id||stored.status!=="inProgress")return false;
-      endLiveReply(thread.id,turn.id);keepLiveTurn(thread.id,turn.id,session);
+      endLiveReply(thread.id,turn.id);keepLiveTurn(thread.id,turn.id,session);keepNativeLaterItems(session);
       return true;
     };
     // A turn the retry watch stopped fails with why (stopStalledRetry), whatever its harness ended it with.
@@ -2239,9 +2239,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const text=update.content?.type==="text"?String(update.content.text||""):"";if(!text||turn.closed.has(key))return;
       let segment=turn.open?.key===key?turn.open:null;
       if(!segment){
-        // One segment is open at a time: one the session left open closes as commentary before the next starts.
+        // One segment is open at a time: one the session left open closes as commentary before the next starts. later: the items that
+        // started after it and ended while it was open, which are stored right after it (keepLaterItems).
         if(turn.open)closeNativeSegment(turn,turn.open,{phase:"commentary"});
-        turn.count++;segment=turn.open={key,number:turn.count,id:textSegmentId(turnId,turn.count),text:"",emitted:0,pending:"",timer:null};
+        turn.count++;segment=turn.open={key,number:turn.count,id:textSegmentId(turnId,turn.count),text:"",emitted:0,pending:"",timer:null,later:[],stored:false};
         emitSegment("item/started",{threadId,turnId,item:{type:TEXT_SEGMENT,id:segment.id,phase:null,text:"",reply:null,superseded:null},startedAtMs:now()});
       }
       segment.text+=text;segment.pending+=text;
@@ -2267,19 +2268,36 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     threadStore.addItem(turn.threadId,turn.turnId,item);
     turn.closed.set(segment.key,{id:segment.id,number:segment.number,superseded:Boolean(reason)});
     emitSegment("item/completed",{threadId:turn.threadId,turnId:turn.turnId,item,completedAtMs:now()});
+    keepLaterItems(segment);
+  }
+  // A segment is stored only as it closes, and an item that started after it can end first: a call that writes, thinks, then asks for a
+  // tool ends its run of thought at the tool call and closes its segment only as it returns. Such an item waits for the segment and is
+  // stored right after it, so the turn keeps its items in the order they started and a read gives them as their frames built them
+  // (WIRE-SHAPE-01 b); its frames went out as it ended. Once the segment is stored, nothing waits for it.
+  function keepLaterItems(segment){
+    segment.stored=true;const later=segment.later.splice(0);
+    for(const {threadId,turnId,item} of later)threadStore.addItem(threadId,turnId,item);
   }
   // A turn's end closes the segment its session left open as commentary: text a Force stop or a stalled retry cut off stays where it was.
+  // A segment that is not closed here still lets go of the items waiting for it.
   function endNativeSegments(source,threadId){
     const turn=source?.__nativeSegments;if(!turn)return;delete source.__nativeSegments;
     if(turn.open&&turn.threadId===threadId)closeNativeSegment(turn,turn.open,{phase:"commentary"});
+    else if(turn.open)keepLaterItems(turn.open);
   }
+  // The segment of the turn its session has open now, if any.
+  function openNativeSegment(source,turnId){const turn=source?.__nativeSegments;return turn?.turnId===turnId?turn.open:null}
+  // A restart that leaves the turn running loses the segment its session had open, which only the relay held: the items waiting for it
+  // are stored now, as they streamed.
+  function keepNativeLaterItems(session){const open=session?.__nativeSegments?.open;if(open)keepLaterItems(open)}
 
   // Trebell Native's reasoning as reasoning items of its turn (03-conversation CONV-REASON-01, WIRE-STREAM-02), for the windows whose
   // hello switched segments on, which read the model's work as items. The session names each run of a call's thinking by an id of its
   // own; here it gets its item id, reasoning-<turnId>-<n>, numbered from 1 in its turn after those the turn stores already. It starts
   // with its first words and streams as deltas of its one content part, each with the offset it starts at, the first piece at once and
-  // later ones at most every 50 ms, as a segment's do; it is stored as it ends. No other window gets any of it (emitSegment), and their
-  // reads leave it out (text-segments.mjs).
+  // later ones at most every 50 ms, as a segment's do; it is stored as it ends, or, when it started while a segment of the turn was open
+  // (after), once that segment is (keepLaterItems). No other window gets any of it (emitSegment), and their reads leave it out
+  // (text-segments.mjs).
   function handleNativeReasoning(threadId,update,source){
     const turnId=source?.__liveTurnId,key=String(update?.reasoningId||"");if(!turnId||!key)return;
     let turn=source.__nativeReasoning;
@@ -2290,7 +2308,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!run){
         // One run is open at a time: one the session left open ends before the next starts.
         if(turn.open)closeNativeReasoning(turn,turn.open);
-        turn.count++;run=turn.open={key,id:nativeReasoningId(turnId,turn.count),text:"",emitted:0,pending:"",timer:null};
+        turn.count++;run=turn.open={key,id:nativeReasoningId(turnId,turn.count),text:"",emitted:0,pending:"",timer:null,after:openNativeSegment(source,turnId)};
         emitSegment("item/started",{threadId,turnId,item:{type:"reasoning",id:run.id,summary:[],content:[""]},startedAtMs:now()});
       }
       run.text+=text;run.pending+=text;
@@ -2306,7 +2324,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function closeNativeReasoning(turn,run){
     flushNativeReasoning(turn,run);if(turn.open===run)turn.open=null;turn.ended.add(run.key);
     const item={type:"reasoning",id:run.id,summary:[],content:[run.text]};
-    threadStore.addItem(turn.threadId,turn.turnId,item);
+    if(run.after&&!run.after.stored)run.after.later.push({threadId:turn.threadId,turnId:turn.turnId,item});
+    else threadStore.addItem(turn.threadId,turn.turnId,item);
     emitSegment("item/completed",{threadId:turn.threadId,turnId:turn.turnId,item,completedAtMs:now()});
   }
   // A turn's end ends the run of reasoning its session left open: what streamed stays.

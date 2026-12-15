@@ -3,8 +3,9 @@
 // call's stream observer as reasoning events, before the call's text, while the request and the reply stay the ones sent without an
 // observer; OpenAI's reasoning text is never passed on (it stays off in version 1). On the real relay, with a scripted provider, a
 // window whose hello switches segments on gets each run of a call's thinking as a reasoning item of the turn, its start, its deltas
-// with their offsets and its end, before the call's text, stored in its place and read back there; a classic window and a window that
-// takes the timeline alone, watching the same turn, get none of it, in frames or in reads.
+// with their offsets and its end, before the call's text, stored in its place and read back there, also when steering cuts the thought
+// off or the thought comes after the call's text; a classic window and a window that takes the timeline alone, watching the same turn,
+// get none of it, in frames or in reads.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -169,6 +170,70 @@ test("a window that reads segments gets each run of a Native call's thinking as 
     const items=(await window.request("thread/items/list",{threadId,turnId})).data.map(entry=>entry.item.id);
     assert.deepEqual(items.filter(id=>id.startsWith("reasoning-")),[]);
   }
+});
+
+// A call that waits until it is aborted (steering), after telling the test it has streamed.
+const thinksUntilAborted=(request,streamed)=>new Promise((_resolve,reject)=>{streamed();request.signal.addEventListener("abort",()=>reject(Object.assign(new Error("aborted"),{name:"AbortError"})),{once:true})});
+// The items a window's frames built for the turn, by id in the order they first came: the turn's own at its start, then each item's.
+function framedItems(frames,turnId){
+  const ids=[];
+  for(const frame of frames){
+    if(frame.method==="turn/started"&&frame.params.turn.id===turnId)ids.push(...frame.params.turn.items.map(item=>item.id));
+    else if((frame.method==="item/started"||frame.method==="item/completed")&&frame.params.turnId===turnId&&!ids.includes(frame.params.item.id))ids.push(frame.params.item.id);
+  }
+  return ids;
+}
+const readItems=async(window,threadId)=>(await window.request("thread/read",{threadId,includeTurns:true})).thread.turns[0].items;
+
+// WIRE-SHAPE-01 b: steering cuts off a call that is thinking, and its run of thought ends at once, so the relay stores it before the
+// steered message and a read gives them in the order their frames started them, as for a segment steering cuts off
+// (tests/native-text-segments-relay.test.mjs).
+test("steering while a call thinks ends its run of thought at once, stored before the steered message so a read gives them in the order they started",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),thought="Tap or node:test? Tap, I think.";let streamed;const streaming=new Promise(resolve=>{streamed=resolve});
+  const {threadId,turnId,ended}=await relay.start("Add a test for the offsets.",[
+    async(request,hook)=>{hook({type:"reasoning",delta:thought});return thinksUntilAborted(request,streamed)},
+    async(request,hook)=>{hook({type:"text",delta:"I wrote it with node:test."});return reply("I wrote it with node:test.")},
+  ]);
+  await streaming;
+  const id=`reasoning-${turnId}-1`;
+  await relay.next.waitFor(frame=>frame.method==="item/started"&&frame.params.item?.id===id);
+  const steered=await relay.classic.request("turn/steer",{threadId,expectedTurnId:turnId,input:[{type:"text",text:"Use node:test instead."}]});
+  assert.equal(steered.accepted,true);
+  await ended;
+  const frames=relay.next.frames,completed=match=>frames.findIndex(frame=>frame.method==="item/completed"&&match(frame.params.item));
+  const steer=frames[completed(item=>String(item?.id).startsWith("steer-"))].params.item.id;
+  assert.ok(completed(item=>item?.id===id)<completed(item=>item?.id===steer),"the thought ends before the steered message comes");
+  assert.deepEqual(frames[completed(item=>item?.id===id)].params.item.content,[thought],"it stays as it streamed");
+  const read=(await readItems(relay.next,threadId)).map(item=>item.id);
+  assert.deepEqual(read,[`user-${turnId}`,id,steer,`segment-${turnId}-1`]);
+  assert.deepEqual(read,framedItems(frames,turnId),"the read gives the items the frames built, in order");
+});
+
+// WIRE-SHAPE-01 b: adaptive thinking interleaves thought with a reply, so a call can write, think, then ask for a tool (a progress note
+// streams as a thinking block right before the tool call it introduces). The run of thought ends at the tool call, but the call's
+// segment, which started first, closes only as the call returns; in a text-only answer the thought ends before the answer's segment
+// closes at the turn's end. Each thought is stored right after its segment, so a read gives the items in the order their frames
+// started them.
+test("a thought that starts after its call's text is stored after that text's segment, so a read keeps the order the frames started them in",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),note="The parser first.",aside="From zero, as the test says.";
+  const {threadId,turnId,ended}=await relay.start("How does the parser count offsets?",[
+    async(request,hook)=>{hook({type:"text",delta:"Let me look."});hook({type:"reasoning",delta:note});hook({type:"tool_call"});return reply("Let me look.",[readCall("call_parser","parser.mjs")])},
+    async(request,hook)=>{hook({type:"text",delta:"The offsets"});hook({type:"reasoning",delta:aside});hook({type:"text",delta:" count from zero."});return reply("The offsets count from zero.")},
+  ]);
+  await ended;
+  const frames=relay.next.frames;
+  for(const frame of frames)assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
+  const started=frames.filter(frame=>frame.method==="item/started"&&frame.params.turnId===turnId).map(frame=>frame.params.item.id);
+  assert.deepEqual(started,[`segment-${turnId}-1`,`reasoning-${turnId}-1`,"call_parser",`segment-${turnId}-2`,`reasoning-${turnId}-2`]);
+  const items=await readItems(relay.next,threadId);
+  assert.deepEqual(items.map(item=>item.id),[`user-${turnId}`,...started]);
+  assert.deepEqual(items.map(item=>item.id),framedItems(frames,turnId),"the read gives the items the frames built, in order");
+  // The answer's segment holds the reply whole, and each thought is kept as it streamed.
+  const byId=id=>items.find(item=>item.id===id);
+  assert.deepEqual([byId(`segment-${turnId}-2`).phase,byId(`segment-${turnId}-2`).text],["final","The offsets count from zero."]);
+  assert.deepEqual([byId(`reasoning-${turnId}-1`).content,byId(`reasoning-${turnId}-2`).content],[[note],[aside]]);
+  // A classic window reads the turn as before.
+  assert.deepEqual((await readItems(relay.classic,threadId)).map(item=>item.id),[`user-${turnId}`,"call_parser",`assistant-${turnId}`]);
 });
 
 // The stored item (src/text-segments.mjs): named after its turn as a segment is, left out of every classic view (WIRE-COEXIST-05) while a
