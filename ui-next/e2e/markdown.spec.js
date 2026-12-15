@@ -282,17 +282,16 @@ test("CONV-STREAM-01 b and d: as the reply streams each block, once finished, ke
   expect(withoutStates(await text(page).innerHTML())).toBe(withoutStates(lastHtml));
 });
 
-test("CONV-STREAM-01 c: a finished reply drawn again, after another thread and back or after a reload, runs no animation on its blocks",async({page})=>{
+test("CONV-STREAM-01 c (the gallery's part: the thread opened again as after a reload, the gallery having one thread): a finished reply drawn again runs no animation on its blocks",async({page})=>{
   await open(page);
   await load(page,"markdownReply");
   await playTo(page);
   await expect(item(page,REPLY)).toHaveAttribute("data-tb-phase","final");
-  // Another sequence's thread, then this one again as after a reload: its reply is drawn anew, as it stands.
-  await load(page,"markdownFirst");
-  await page.evaluate(()=>window.__tbConversation.load("markdownReply"));
+  // The same thread opened again as after a reload: its finished reply is drawn anew, as it stands.
   await page.evaluate(()=>window.__tbConversation.reload());
-  await expect.poll(()=>page.evaluate(()=>window.__tbConversation.reopened())).toBe(true);
+  await expect.poll(()=>page.evaluate(()=>`${window.__tbConversation.sequence()} ${window.__tbConversation.reopened()}`)).toBe("markdownReply true");
   await playTo(page);
+  await expect(text(page).locator("p").first()).toHaveText("The offsets were counted from the start of the file, so every error pointed at the wrong column.");
   await expect(text(page).locator('[data-tb="md.block"]').first()).toBeVisible();
   const fades=await text(page).evaluate(element=>[...element.querySelectorAll('[data-tb="md.block"]')].map(block=>block.__tbFades??0));
   expect(fades.length).toBeGreaterThan(0);
