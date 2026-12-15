@@ -284,3 +284,20 @@ test("a draft observer changes no request byte: the same script with drafts on a
   assert.equal(sends[0].hooked,true);assert.equal(sends[1].hooked,false);
   assert.deepEqual(sends[0].payloads,sends[1].payloads);
 });
+
+// The app's text segments (streamSegments, the new UI's windows) ride on the same observer as its drafts, on every call that can answer
+// whatever the prompt: the same script with segments on and off sends the same payloads too.
+test("a segment observer changes no request byte: the same script with segments on and off sends the same payloads",async()=>{
+  const sends=[],{root,repo}=await fixtureRepo();roots.push(root);
+  for(const streamSegments of [true,false]){
+    const record=newRecord(),manager=scriptedManager(record),logs=join(root,"segments-"+streamSegments);await mkdir(logs,{recursive:true});
+    const run=await createHarborNativeRun({root:repo,instruction:PLAIN_TASK,manager,env:{...SAFE_ENV(),TREBELL_HOME:join(logs,"home"),TREBELL_METRICS_PATH:join(logs,"m.json"),TREBELL_EVENTS_PATH:join(logs,"e.jsonl"),TREBELL_TOOL_CALLS_PATH:join(logs,"t.jsonl"),TREBELL_FINAL_DIFF_PATH:join(logs,"f.diff"),TREBELL_TOOL_OUTPUT_DIR:join(logs,"out")}});
+    const segments=[],onUpdate=run.session.onUpdate;run.session.onUpdate=update=>{if(/^agent_message_segment_/.test(update?.update?.sessionUpdate))segments.push(update.update);return onUpdate(update)};
+    run.session.streamSegments=streamSegments;
+    await run.run();
+    sends.push({payloads:record.wsPayloads,hooked:record.turns.some(turn=>typeof turn.options.onStream==="function"),segments:segments.length});
+  }
+  assert.equal(sends[0].hooked,true);assert.equal(sends[1].hooked,false);
+  assert.ok(sends[0].segments>0,"the script's answer streamed into a segment");assert.equal(sends[1].segments,0);
+  assert.deepEqual(sends[0].payloads,sends[1].payloads);
+});

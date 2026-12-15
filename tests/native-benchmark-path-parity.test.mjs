@@ -16,9 +16,10 @@ import { BENCHMARK_PATH_FIXTURE_URL, BENCHMARK_PATH_SCENARIOS, runBenchmarkPathS
 const fixture=JSON.parse(await readFile(BENCHMARK_PATH_FIXTURE_URL,"utf8"));
 
 test("Harbor Native runner never opts into reply streaming",async()=>{
+  // Drafts and the text segments of the new UI's windows (streamSegments) ride on the same stream observer, so the runner opts into neither.
   for(const file of ["trebell-native-runner.mjs","native-harbor-run.mjs"]){
     const source=await readFile(new URL("../benchmarks/harbor/"+file,import.meta.url),"utf8");
-    for(const name of ["streamDrafts","NATIVE_REPLY_STREAM","onStream","streamChat"])assert.equal(source.includes(name),false,"the runner must not mention "+name+" ("+file+")");
+    for(const name of ["streamDrafts","streamSegments","NATIVE_REPLY_STREAM","onStream","streamChat"])assert.equal(source.includes(name),false,"the runner must not mention "+name+" ("+file+")");
   }
   // It sends through the app's own provider turn (src/native-provider-turn.mjs), with no draft observer on the request.
   const run=await readFile(new URL("../benchmarks/harbor/native-harbor-run.mjs",import.meta.url),"utf8");
