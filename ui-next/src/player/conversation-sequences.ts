@@ -749,10 +749,19 @@ const CLOCK: ConversationSequence = {
   reopen: opened([]),
 };
 
-// Waits to send a call again (CONV-RETRY-01): the provider limits requests and asks for 4 s, then the call is sent again; the network
-// then fails, and the call gets through once it is back, and the turn goes on to its reply.
+// Waits to send a call again (CONV-RETRY-01): OpenAI limits requests and asks for 4 s, then the call is sent again; the network then
+// fails, and the call gets through once it is back, and the turn goes on to its reply. The next turn calls xAI, whose server errs once,
+// and the last calls a provider Trebell has no name for (one a newer server could name), which is busy once. Each wait names the
+// provider of its turn's last call by Trebell's name for it, or "Your model provider" when Trebell has none.
 const WAIT_MESSAGE = message("tu-1", "c-99", "Fix the offsets");
 const WAIT_ITEMS: readonly unknown[] = [WAIT_MESSAGE, reply("tu-1", "segment-tu-1-1", "The offsets now count from the start of the line.")];
+const GROK = { model: "grok-4.7", modelLabel: "Grok 4.7" } as const;
+const XAI_WAIT_MESSAGE = message("tu-2", "c-100", "Count a tab as one column");
+const XAI_WAIT_ITEMS: readonly unknown[] = [XAI_WAIT_MESSAGE, reply("tu-2", "segment-tu-2-1", "A tab now counts as one column.")];
+const UNNAMED_PROVIDER = "lab-gateway";
+const UNNAMED_WAIT_MESSAGE = message("tu-3", "c-101", "Check a column past the end of the line");
+const UNNAMED_WAIT_ITEMS: readonly unknown[] = [UNNAMED_WAIT_MESSAGE, reply("tu-3", "segment-tu-3-1", "A column past the end of the line now reads as its end.")];
+const unnamedCall = (at: number) => phase(at, "tu-3", { kind: "model-call", model: "gpt-5.6", provider: UNNAMED_PROVIDER, call: 1 });
 const WAITS: ConversationSequence = {
   live: [
     ...opened([]),
@@ -766,8 +775,28 @@ const WAITS: ConversationSequence = {
     ...textDeltas(6910, "tu-1", "segment-tu-1-1", ["The offsets now count from the start of the line."]),
     completed(7000, "tu-1", WAIT_ITEMS[1]),
     labelledEnd(7100, "tu-1", 100, WAIT_ITEMS, "completed"),
+    frame(7200, "turn/started", { threadId: THREAD, turn: turn("tu-2", 7200, [XAI_WAIT_MESSAGE], GROK) }),
+    phase(7210, "tu-2", { kind: "model-call", model: GROK.model, provider: "xai", call: 1 }),
+    phase(7400, "tu-2", { kind: "retry-wait", reason: "server", attempt: 1, maxAttempts: 4, retryAtMs: ms(11_400) }),
+    phase(11_400, "tu-2", { kind: "model-call", model: GROK.model, provider: "xai", call: 1 }),
+    started(11_900, "tu-2", segment("segment-tu-2-1")),
+    ...textDeltas(11_910, "tu-2", "segment-tu-2-1", ["A tab now counts as one column."]),
+    completed(12_000, "tu-2", XAI_WAIT_ITEMS[1]),
+    frame(12_100, "turn/completed", { threadId: THREAD, turn: turn("tu-2", 7200, XAI_WAIT_ITEMS, { ...GROK, status: "completed", completedAt: SECONDS(12_100), durationMs: 4900 }) }),
+    labelledStart(12_200, "tu-3", [UNNAMED_WAIT_MESSAGE]),
+    unnamedCall(12_210),
+    phase(12_400, "tu-3", { kind: "retry-wait", reason: "provider", attempt: 1, maxAttempts: 4, retryAtMs: ms(16_400) }),
+    unnamedCall(16_400),
+    started(16_900, "tu-3", segment("segment-tu-3-1")),
+    ...textDeltas(16_910, "tu-3", "segment-tu-3-1", ["A column past the end of the line now reads as its end."]),
+    completed(17_000, "tu-3", UNNAMED_WAIT_ITEMS[1]),
+    labelledEnd(17_100, "tu-3", 12_200, UNNAMED_WAIT_ITEMS, "completed"),
   ],
-  reopen: opened([storedLabelled("tu-1", 100, WAIT_ITEMS, { durationMs: 7000 })]),
+  reopen: opened([
+    storedLabelled("tu-3", 12_200, UNNAMED_WAIT_ITEMS, { completedAt: SECONDS(17_100), durationMs: 4900 }),
+    storedTurn("tu-2", 7200, XAI_WAIT_ITEMS, { ...GROK, completedAt: SECONDS(12_100), durationMs: 4900 }),
+    storedLabelled("tu-1", 100, WAIT_ITEMS, { durationMs: 7000 }),
+  ]),
 };
 
 // A command step that breaks while it draws (CONV-ROWS-01 e): a stored turn's failed command, which stays in view in its folded turn.

@@ -1214,7 +1214,7 @@ test("CONV-FOLD-02 c and d: folded, a turn keeps in view the message steered int
 
 // The wait to send a call again (CONV-RETRY-01, the live tool line's part) and the Stop's lines (CONV-STOP-01, the conversation's part).
 
-test("CONV-RETRY-01 a and c (the live tool line's part): a wait reads that the provider is limiting requests with its countdown and its try, then names the call sent again; no step reads failed and the rail has no tick",async({page})=>{
+test("CONV-RETRY-01 a and c (the live tool line's part): a wait reads OpenAI is limiting requests with its countdown and its try, then names the call sent again; no step reads failed and the rail has no tick",async({page})=>{
   await open(page);
   await load(page,"waits");
   await playTo(page,300);
@@ -1223,7 +1223,7 @@ test("CONV-RETRY-01 a and c (the live tool line's part): a wait reads that the p
   await expect(live).toHaveAttribute("data-tb-reason","rate-limit");
   const words=live.locator("[data-tb-clock]");
   await expect(words).toHaveAttribute("data-tb-clock",String(ms(4300)));
-  await expect(words).toHaveText(/^Your model provider is limiting requests\. Trying again in 0:0[1-5]\.$/);
+  await expect(words).toHaveText(/^OpenAI is limiting requests\. Trying again in 0:0[1-5]\.$/);
   const first=await words.textContent();
   await expect(words,"it counts down").not.toHaveText(String(first),{timeout:4_000});
   await expect(live).toContainText("Try 1 of 4");
@@ -1255,6 +1255,32 @@ test("CONV-RETRY-01 b and c (the live tool line's part): a network failure reads
   await playTo(page);
   await expect(liveOf(page)).toHaveCount(0);
   await expect(lineOf(page,"tu-1")).toHaveAttribute("data-tb-outcome","finished");
+  await expect(page.locator('[data-tb="turn.item"][data-tb-state="failed"]')).toHaveCount(0);
+});
+
+test("CONV-RETRY-01 a (who it waits on): a wait names the provider of its turn's last call by Trebell's name for it, xAI as xAI writes it, and Your model provider after a call to a provider Trebell has no name for",async({page})=>{
+  await open(page);
+  await load(page,"waits");
+  await playTo(page,7400);
+  const live=liveOf(page);
+  await expect(live).toHaveAttribute("data-tb-turn-id","tu-2");
+  await expect(live).toHaveAttribute("data-tb-state","retry");
+  await expect(live).toHaveAttribute("data-tb-reason","server");
+  const words=live.locator("[data-tb-clock]");
+  await expect(words).toHaveAttribute("data-tb-clock",String(ms(11_400)));
+  await expect(words).toHaveText(/^xAI answered with a server error\. Trying again in \d+:\d\d\.$/);
+  await expect(live).toContainText("Try 1 of 4");
+  await playTo(page,11_400);
+  await expect(live).toHaveAttribute("data-tb-state","call");
+  await expect(live).toContainText("Calling Grok 4.7");
+  await playTo(page,12_400);
+  await expect(live).toHaveAttribute("data-tb-turn-id","tu-3");
+  await expect(live).toHaveAttribute("data-tb-state","retry");
+  await expect(live).toHaveAttribute("data-tb-reason","provider");
+  await expect(words).toHaveAttribute("data-tb-clock",String(ms(16_400)));
+  await expect(words).toHaveText(/^Your model provider is busy\. Trying again in \d+:\d\d\.$/);
+  await playTo(page);
+  await expect(liveOf(page)).toHaveCount(0);
   await expect(page.locator('[data-tb="turn.item"][data-tb-state="failed"]')).toHaveCount(0);
 });
 

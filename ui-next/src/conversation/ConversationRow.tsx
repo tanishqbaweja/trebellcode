@@ -27,7 +27,7 @@ import type { ItemRecord, SendRecord } from "../store/records";
 import { turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
-import { liveLine, reasoningDone, sendLine, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
+import { liveLine, providerName, reasoningDone, sendLine, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
 import type { CompactionRow, ConversationRow, EndRow, GroupRow, LiveRow, MessageRow, NoticeRow, ReasoningRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
@@ -749,7 +749,7 @@ function liveLineText(state: TrebellState, threadId: string, row: LiveRow): stri
 function WaitWords({ line, rowKey }: { readonly line: LiveLine; readonly rowKey: string }) {
   const seconds = useSeconds(line.retryAtMs ?? 0, true);
   useTickDraw(rowKey, seconds);
-  const words = t(WAIT_WORDS[line.reason ?? "provider"], { provider: t("conv.wait.someProvider"), countdown: clockText(seconds * 1000) });
+  const words = t(WAIT_WORDS[line.reason ?? "provider"], { provider: line.provider ?? providerName(null), countdown: clockText(seconds * 1000) });
   return (
     <>
       <span className={styles.oneLine} data-tb-clock={line.retryAtMs ?? undefined}>

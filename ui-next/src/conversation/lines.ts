@@ -39,6 +39,8 @@ export interface LiveLine {
   readonly stepId: string | null;
   readonly stepStatus: StepStatus | null;
   readonly more: number;
+  /** Who a wait waits on: the provider of the turn's last call, by Trebell's name for it (providerName); null for a line that is no wait. */
+  readonly provider: string | null;
   /** A wait's reason, its try, its last try and when it tries again (CONV-RETRY-01). */
   readonly reason: RetryWait["reason"] | null;
   readonly attempt: number | null;
@@ -71,6 +73,26 @@ const ACCESS: Readonly<Record<string, StringId>> = {
   full: "access.full",
   "read-only": "access.readOnly",
 };
+
+// Trebell's short names for the model providers Trebell Native calls, by the provider id a call's phase names (src/provider-manager.mjs
+// MODEL_PROVIDERS), so that a wait says who it waits on (CONV-RETRY-01).
+const PROVIDERS: Readonly<Record<string, StringId>> = {
+  openai: "provider.openai",
+  anthropic: "provider.anthropic",
+  gemini: "provider.gemini",
+  xai: "provider.xai",
+  meta: "provider.meta",
+  agentrouter: "provider.agentrouter",
+  justworker: "provider.justworker",
+  hcnsec: "provider.hcnsec",
+  vyceai: "provider.vyceai",
+};
+
+/** A provider by Trebell's short name for it; "Your model provider" for an id Trebell has no name for, or none (CONV-RETRY-01). */
+export function providerName(provider: string | null | undefined): string {
+  const id = provider && Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : undefined;
+  return t(id ?? "conv.wait.someProvider");
+}
 
 const lastPart = (model: string | null | undefined): string => String(model ?? "").split("/").filter(Boolean).pop() ?? "";
 
@@ -200,6 +222,7 @@ const EMPTY_LIVE: Omit<LiveLine, "pulsing" | "state" | "words"> = {
   stepId: null,
   stepStatus: null,
   more: 0,
+  provider: null,
   reason: null,
   attempt: null,
   maxAttempts: null,
@@ -260,7 +283,7 @@ function stepLine(state: Pick<TrebellState, "items">, keys: readonly string[], i
   };
 }
 
-/** The wait's words by its reason (CONV-RETRY-01), filled in with the provider and the countdown as the line draws. */
+/** The wait's words by its reason (CONV-RETRY-01), filled in with the provider's name and the countdown as the line draws. */
 export const WAIT_WORDS: Readonly<Record<RetryWait["reason"], StringId>> = {
   "rate-limit": "conv.wait.rateLimit",
   network: "conv.wait.network",
@@ -280,7 +303,10 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
   // After a Stop the line says what it said before, until the turn ends.
   const work = phase === null || phase.kind === "stopping" ? turn.workPhase : phase;
   if (work?.kind === "retry-wait") {
-    return { ...EMPTY_LIVE, state: "retry", words: "", reason: work.reason, attempt: work.attempt, maxAttempts: work.maxAttempts, retryAtMs: work.retryAtMs, pulsing };
+    // Native sends the same call again, so a wait is on the provider of the turn's last call; a window that saw no call of the turn (it
+    // opened the thread during the wait) knows of none.
+    const provider = providerName(turn.callPhase?.kind === "model-call" ? turn.callPhase.provider : null);
+    return { ...EMPTY_LIVE, state: "retry", words: "", provider, reason: work.reason, attempt: work.attempt, maxAttempts: work.maxAttempts, retryAtMs: work.retryAtMs, pulsing };
   }
   if (work?.kind === "working") {
     const step = stepLine(state, keys, items, work.startedAtMs);

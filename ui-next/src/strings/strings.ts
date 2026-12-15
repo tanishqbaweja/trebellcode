@@ -10,7 +10,8 @@
 // strings.md writes a step's status words, a file change's kinds and "under 1s" in lower case; the strings check takes every string as
 // a sentence starts, so they are written here with a capital, the rest of their words as strings.md has them. For the same reason the
 // one form of a count that starts with its number is written with {count} ("{count} step"), which reads "1 step", and a fold line whose
-// turn took under a second is a whole sentence of its own (conv.fold.*UnderSecond), so "under 1s" reads in lower case inside it.
+// turn took under a second is a whole sentence of its own (conv.fold.*UnderSecond), so "under 1s" reads in lower case inside it. A brand
+// that starts in lower case keeps its maker's capitals (xAI): the strings check lists each such string, the only ones that start so.
 
 export interface Plural {
   readonly one: string;
@@ -174,6 +175,15 @@ const STRINGS = {
   "access.auto": "Auto",
   "access.full": "Full access",
   "access.readOnly": "Read only",
+  "provider.openai": "OpenAI",
+  "provider.anthropic": "Anthropic",
+  "provider.gemini": "Google Gemini",
+  "provider.xai": "xAI",
+  "provider.meta": "Meta",
+  "provider.agentrouter": "AgentRouter",
+  "provider.justworker": "JustWorker.icu",
+  "provider.hcnsec": "HCNSec.cn",
+  "provider.vyceai": "VyceAi",
 
   "format.duration.underSecond": "Under 1s",
   "format.duration.seconds": "{seconds}s",

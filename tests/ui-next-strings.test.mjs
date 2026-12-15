@@ -242,14 +242,19 @@ test("the drawing check finds words a part holds in a variable, in the sidebar a
   assert.deepEqual([...new Set(drawings.flatMap(drawing=>drawing.unlisted))].sort(),["Unlisted words in the app","Unlisted words in the sidebar"]);
 });
 
+// The brand names that start in lower case as their makers write them, each by its id with its words: the only strings that may start
+// so (PRIN-VOICE-01 keeps a name's own capitals). Listed one by one, so no other string can start in lower case.
+const LOWER_CASE_BRANDS=new Map([["provider.xai","xAI"]]);
+
 test("the string module's strings follow the voice rules, each is used by the new UI, and placeholders and counts fill in",async()=>{
   const {strings,format,t:text}=await import("../ui-next/src/strings/strings.ts");
+  for(const [id,words] of LOWER_CASE_BRANDS)assert.equal(strings[id],words,`${id} is the module's string for the brand ${words}`);
   const all=Object.entries(strings).flatMap(([id,entry])=>typeof entry==="string"?[[id,entry]]:[[id,entry.one],[id,entry.other]]);
   for(const [id,value] of all){
     assert.doesNotMatch(value,/!|—|–|\s-\s|\.\.\.|…/,`${id}: no exclamation mark, dash used as punctuation or three dots`);
     assert.doesNotMatch(value,/\b(please|oops|sorry|simply)\b/i,`${id}: no filler`);
     assert.equal(value,value.trim(),`${id}: no space at either end`);
-    assert.match(value,/^[A-Z{]/,`${id}: starts as a sentence does`);
+    if(LOWER_CASE_BRANDS.get(id)!==value)assert.match(value,/^[A-Z{]/,`${id}: starts as a sentence does`);
   }
   const sources=(await Promise.all((await sourceFiles(join(uiRoot,"src"),[".ts",".tsx"])).filter(file=>!file.endsWith(join("strings","strings.ts"))).map(file=>readFile(file,"utf8")))).join("\n");
   for(const id of Object.keys(strings))assert.ok(sources.includes(`"${id}"`),`${id} is used by the new UI`);

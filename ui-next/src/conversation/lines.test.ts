@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { durationText } from "../format/durations";
 import { CONVERSATION_SEQUENCES, type ConversationSequenceName } from "../player/conversation-sequences";
-import { FramePlayer } from "../player/frame-player";
-import { ms, THREAD } from "../player/sequences";
+import { FramePlayer, type FrameSequence } from "../player/frame-player";
+import { answer, modelCall, ms, newestTurns, phase, thread, THREAD, TIMELINE_FEATURES, turn } from "../player/sequences";
 import type { ItemRecord } from "../store/records";
 import { createTrebellStore, turnKey, type TrebellStore } from "../store/store";
-import { foldWords, liveLine, sendLine, workingLine, type LiveLine, type WorkingLine } from "./lines";
+import { foldWords, liveLine, providerName, sendLine, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { threadRowsSelector } from "./rows";
 
 // What a turn's working line and live tool line say (lines.ts), at each step of the conversation's sequences, played into a store as the
@@ -31,9 +31,9 @@ function linesOf(store: TrebellStore, turnId: string): Lines {
   return { working: workingLine(state, THREAD, turn, items, steps, durationText), live: turn.status === "inProgress" ? liveLine(state, THREAD, turn, keys, items) : null };
 }
 
-/** The lines of a turn after each step of a sequence, by the step's time (the last step at a time wins). */
-async function linesThrough(name: ConversationSequenceName, turnId: string): Promise<(at: number) => Lines> {
-  const sequence = CONVERSATION_SEQUENCES[name].live;
+/** The lines of a turn after each step of a sequence (one of the conversation's by name), by the step's time (the last step at a time wins). */
+async function linesThrough(name: ConversationSequenceName | FrameSequence, turnId: string): Promise<(at: number) => Lines> {
+  const sequence = typeof name === "string" ? CONVERSATION_SEQUENCES[name].live : name;
   const store = createTrebellStore();
   const frames: (() => void)[] = [];
   const player = new FramePlayer({ store, sequence, newestTurnsOnOpen: true, schedule: run => frames.push(run), cancel: () => {} });
@@ -184,11 +184,49 @@ test("CONV-LIVE-02 f, CONV-STEP-01 e: a thread opened while its command runs nam
   assert.deepEqual([at(500).live?.words, at(500).live?.stepStatus], ["npm test", "done"]);
 });
 
-test("CONV-RETRY-01 (the live tool line's part): a wait names its reason, its try and when it tries again, and the call sent again names the call", async () => {
+test("CONV-RETRY-01 a (the live tool line's part): a wait names the provider it waits on, its reason, its try and when it tries again, and the call sent again names the call", async () => {
   const at = await linesThrough("waits", "tu-1");
   const wait = at(300).live;
-  assert.deepEqual([wait?.state, wait?.reason, wait?.attempt, wait?.maxAttempts, wait?.retryAtMs], ["retry", "rate-limit", 1, 4, ms(4300)]);
-  assert.deepEqual([at(4300).live?.state, at(4300).live?.words], ["call", "Calling GPT-5.6"]);
+  assert.deepEqual([wait?.state, wait?.provider, wait?.reason, wait?.attempt, wait?.maxAttempts, wait?.retryAtMs], ["retry", "OpenAI", "rate-limit", 1, 4, ms(4300)]);
+  assert.deepEqual([at(4300).live?.state, at(4300).live?.words, at(4300).live?.provider], ["call", "Calling GPT-5.6", null]);
+});
+
+test("CONV-RETRY-01 a (who it waits on): a wait names the provider of its turn's last call by Trebell's name for it, xAI as xAI writes it, and Your model provider for a provider Trebell has no name for", async () => {
+  const openai = await linesThrough("waits", "tu-1");
+  assert.equal(openai(4400).live?.provider, "OpenAI", "the network's wait keeps the call's provider, though its words do not name one");
+  const xai = await linesThrough("waits", "tu-2");
+  assert.deepEqual([xai(7400).live?.state, xai(7400).live?.reason, xai(7400).live?.provider], ["retry", "server", "xAI"]);
+  assert.deepEqual([xai(11_400).live?.state, xai(11_400).live?.words], ["call", "Calling Grok 4.7"]);
+  const unnamed = await linesThrough("waits", "tu-3");
+  assert.deepEqual([unnamed(12_400).live?.state, unnamed(12_400).live?.reason, unnamed(12_400).live?.provider], ["retry", "provider", "Your model provider"]);
+});
+
+test("CONV-RETRY-01: the providers Trebell Native calls read by Trebell's short names for them, and any other id as Your model provider", () => {
+  const ids = ["openai", "anthropic", "gemini", "xai", "meta", "agentrouter", "justworker", "hcnsec", "vyceai"];
+  assert.deepEqual(ids.map(providerName), ["OpenAI", "Anthropic", "Google Gemini", "xAI", "Meta", "AgentRouter", "JustWorker.icu", "HCNSec.cn", "VyceAi"]);
+  for (const id of ["lab-gateway", "", null, undefined, "constructor", "toString"]) assert.equal(providerName(id), "Your model provider", String(id));
+});
+
+test("CONV-RETRY-01: every provider the server can call has Trebell's short name, so a wait on one never reads Your model provider", async () => {
+  const { MODEL_PROVIDERS } = (await import("../../../src/provider-manager.mjs")) as { MODEL_PROVIDERS: Readonly<Record<string, unknown>> };
+  assert.ok(Object.keys(MODEL_PROVIDERS).length >= 9, "the server's providers are read");
+  assert.deepEqual(Object.keys(MODEL_PROVIDERS).filter(id => providerName(id) === providerName(null)), [], "providers with no short name");
+});
+
+test("CONV-RETRY-01: a thread opened while its turn waits reads Your model provider, as the window saw no call of the turn, and names the provider once the call is sent again", async () => {
+  const message = { type: "userMessage", id: "user-tu-1", clientId: "c-1", content: [{ type: "text", text: "Fix the offsets" }] };
+  const waiting = { ...turn("tu-1", -3000, [message], { modelLabel: "GPT-5.6" }), phase: { kind: "retry-wait", reason: "rate-limit", attempt: 1, maxAttempts: 4, retryAtMs: ms(1000), startedAtMs: ms(-1000) } };
+  const sequence: FrameSequence = [
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES, serverNowMs: ms(0) },
+    { at: 1, show: THREAD },
+    answer(2, { method: "thread/resume", params: { threadId: THREAD }, result: { thread: thread("active"), turnsBackwardsCursor: null, itemsBackwardsCursor: null, liveTurn: waiting } }),
+    newestTurns(3, [{ ...waiting, itemsView: "full" }]),
+    modelCall(1000, "tu-1", 1),
+    phase(1200, "tu-1", { kind: "retry-wait", reason: "server", attempt: 2, maxAttempts: 4, retryAtMs: ms(5200) }),
+  ];
+  const at = await linesThrough(sequence, "tu-1");
+  assert.deepEqual([at(3).live?.state, at(3).live?.reason, at(3).live?.provider], ["retry", "rate-limit", "Your model provider"]);
+  assert.deepEqual([at(1200).live?.state, at(1200).live?.reason, at(1200).live?.provider], ["retry", "server", "OpenAI"]);
 });
 
 test("CONV-RETRY-01 b (the live tool line's part): a network failure's wait names its reason, its try and when it tries again, and the turn goes on once the call gets through", async () => {
