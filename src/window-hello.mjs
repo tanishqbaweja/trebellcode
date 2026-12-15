@@ -7,11 +7,20 @@ import { PROTOCOL_VERSION, helloParams } from "./ui-protocol/hello.mjs";
 
 // The versions of the new UI's protocol this server speaks.
 export const SERVER_PROTOCOLS=Object.freeze([PROTOCOL_VERSION]);
-// The features each socket has. The agent socket reads threads in the timeline shape (WIRE-SHAPE-01) and gives Trebell Native's text
-// as textSegment items with their superseded marks (segments, WIRE-SEGMENT-01 to WIRE-SEGMENT-03); the other features come with the
-// items that build them. The Codex socket has none in M1 (WIRE-HELLO-02), and never the thread feed, which is the agent socket's alone.
-export const AGENT_SOCKET_FEATURES=Object.freeze(["timeline","segments"]);
+// The features each socket has. The agent socket reads threads in the timeline shape (WIRE-SHAPE-01), gives Trebell Native's text as
+// textSegment items with their superseded marks and its reasoning as reasoning items (segments, WIRE-SEGMENT-01 to WIRE-SEGMENT-03,
+// WIRE-STREAM-02), and its turn's phases, its waits among them, with its usage after each model call (phases, WIRE-PHASE-01,
+// WIRE-PHASE-02, WIRE-USAGE-01); the other features come with the items that build them. The Codex socket has none in M1
+// (WIRE-HELLO-02), and never the thread feed, which is the agent socket's alone.
+export const AGENT_SOCKET_FEATURES=Object.freeze(["timeline","segments","phases"]);
 export const CODEX_SOCKET_FEATURES=Object.freeze([]);
+// The feature each notification of the new UI's protocol needs (WIRE-HELLO-01's table): a window gets one only once its hello switched
+// that feature on. A method no feature names (a progress note, which version 1 does not send) reaches no window.
+const TREBELL_FRAME_FEATURES=Object.freeze({
+  "trebell/turn/phase":"phases",
+  "trebell/submission/phase":"submit","trebell/submission/failed":"submit",
+  "trebell/threads/changed":"threadFeed",
+});
 
 const SPOKEN=`This server speaks version ${SERVER_PROTOCOLS.join(" and ")} of the new UI's protocol.`;
 const UNREADABLE="A hello names the highest protocol version the window speaks (protocol) and the features it accepts (accepts).";
@@ -50,11 +59,13 @@ const isTrebellMethod=method=>typeof method==="string"&&method.startsWith("trebe
 /**
  * What one window gets of a frame the server sends every window ({method, params}). A classic window gets it as it is, and never one of
  * the new UI's own (a trebell/ method, WIRE-COEXIST-05). A window that said hello gets what shape gives for its flag: another frame,
- * null for none, or undefined for the frame as it is. A trebell/ frame goes to the windows that said hello, which shape narrows to
- * those whose hello switched its feature on.
+ * null for none, or undefined for the frame as it is. A trebell/ frame goes only to the windows whose hello switched its feature on
+ * (TREBELL_FRAME_FEATURES), whatever shape says, so a window that takes the timeline alone never gets one (WIRE-HELLO-01 c).
  */
 export function windowFrame(hello,frame,shape=null){
-  if(!hello)return isTrebellMethod(frame?.method)?null:frame;
+  const own=isTrebellMethod(frame?.method);
+  if(!hello)return own?null:frame;
+  if(own&&!hello.features.has(TREBELL_FRAME_FEATURES[frame.method]))return null;
   const shaped=typeof shape==="function"?shape(hello):undefined;
   return shaped===undefined?frame:shaped;
 }

@@ -517,8 +517,8 @@ function preserveCacheableProviderHistory(provider){
 // What the model's context held at the turn's last coding request, sent with a turn's usage as its context reading (the relay's
 // tokenUsage.last, as Claude Code's meter sends its latest request): the context meter, the window's automatic compaction and the next
 // message's context budget read it as the context's size. The turn's summed usage stays its total: a turn of six 45K requests holds
-// 45K, not 270K, of a 272K window.
-function nativeContextReading(usage){
+// 45K, not 270K, of a 272K window. The relay reads each model call's the same way for the usage it sends after the call (WIRE-USAGE-01).
+export function nativeContextReading(usage){
   if(!usage||typeof usage!=="object")return {};
   const count=value=>Math.max(0,Math.trunc(Number(value)||0)),input=count(usage.inputTokens),output=count(usage.outputTokens);
   return {context:{totalTokens:input+output,inputTokens:input,cachedInputTokens:count(usage.cachedInputTokens),cacheWriteInputTokens:count(usage.cacheWriteInputTokens),outputTokens:output,reasoningOutputTokens:count(usage.reasoningOutputTokens)}};
@@ -550,14 +550,16 @@ function nativePermissionModeMessage(from,to){
 }
 
 export class NativeAgentSession{
-  constructor({cwd=process.cwd(),providerTurn,executeTool,toolOutputStore=null,provider=null,model=null,contextWindow=null,openAiServerCompactionThreshold=null,semanticCompletionGate=NATIVE_LOOP_OPTIONS.semanticCompletionGate,reasoningEffort=null,serviceTier=null,tools=[],permissionMode="supervised",onUpdate=()=>{},onEvent=null,onClose=null,initialMessages=[],streamDrafts=false,streamSegments=false}={}){
-    // Drafts (reply text shown while a provider call streams) and text segments (each call's text as an item of the turn) are off
-    // unless the app asks for them; the benchmark runner never does. They change no request (NATIVE_CONTAINER_ONLY in
-    // native-configuration.mjs). The gate and the budgets default to the shared ones.
+  constructor({cwd=process.cwd(),providerTurn,executeTool,toolOutputStore=null,provider=null,model=null,contextWindow=null,openAiServerCompactionThreshold=null,semanticCompletionGate=NATIVE_LOOP_OPTIONS.semanticCompletionGate,reasoningEffort=null,serviceTier=null,tools=[],permissionMode="supervised",onUpdate=()=>{},onEvent=null,onClose=null,initialMessages=[],streamDrafts=false,streamSegments=false,streamReasoning=false}={}){
+    // Drafts (reply text shown while a provider call streams), text segments (each call's text as an item of the turn) and reasoning
+    // (each run of a call's thinking its provider passes on, as an item of the turn) are off unless the app asks for them; the
+    // benchmark runner never does. They change no request (NATIVE_CONTAINER_ONLY in native-configuration.mjs). The gate and the
+    // budgets default to the shared ones.
     this.streamDrafts=streamDrafts===true;this.draft=null;
     // segment: the one segment not closed yet; lastSegment: the latest provider call's segment, closed or waiting, which the loop may
     // still drop.
     this.streamSegments=streamSegments===true;this.segment=null;this.lastSegment=null;this.segmentCall=null;
+    this.streamReasoning=streamReasoning===true;
     if(typeof providerTurn!=="function")throw new Error("NativeAgentSession requires providerTurn");
     if(typeof executeTool!=="function")throw new Error("NativeAgentSession requires executeTool");
     this.cwd=cwd;this.providerTurn=providerTurn;this.executeTool=executeTool;this.toolOutputStore=toolOutputStore;this.provider=provider;this.model=model;this.reasoningEffort=reasoningEffort?String(reasoningEffort):null;this.serviceTier=serviceTier?String(serviceTier):null;this.semanticCompletionGate=semanticCompletionGate===true;this.contextWindow=null;this.setContextWindow(contextWindow);const compactThreshold=Math.trunc(Number(openAiServerCompactionThreshold));this.openAiServerCompactionThreshold=Number.isFinite(compactThreshold)&&compactThreshold>0?compactThreshold:null;this.openAiServerCompactionArmed=false;this.maxOpenAiInputTokens=0;this.tools=Array.isArray(tools)?tools:[];this.permissionMode=permissionMode;this.statedPermissionMode=String(permissionMode||"supervised")||"supervised";this.onUpdate=onUpdate;this.onEvent=onEvent;this.onClose=onClose;const reconstructed=[...(Array.isArray(initialMessages)?initialMessages:[])],restartCooling=coolRestartProviderHistory(reconstructed,provider);this.messages=restartCooling.messages;this.restartHistoryCooling=restartCooling.count?restartCooling:null;this.sessionId=null;this.controller=null;this.modelController=null;this.pendingSteering=[];this.turnActive=false;this.closed=false;this.observationCache=new Map();this.processOutputCursors=new Map();this.steeringWake=null;this.lastProviderResponseId=null;this.previousTerminalRuns=recentPersistedTerminalRuns(this.messages);
@@ -725,6 +727,29 @@ export class NativeAgentSession{
       end:()=>{live=false},
     };
     return call;
+  }
+  // The model's reasoning as it streams (03-conversation CONV-REASON-01, WIRE-STREAM-02), for the app's timeline windows: each run of a
+  // call's thinking that its provider passes on (Anthropic's, the stream sink's reasoning events) is one reasoning item. It opens with
+  // its first words that are not white space and streams as it comes (agent_reasoning_delta); it ends (agent_reasoning_end) at the
+  // call's text, its tool call, an attempt sent again or the call's end, and the relay gives it its item id and stores it then. The
+  // thought stays as it streamed whatever the call does next: reasoning is never the reply and is never replaced. Nothing here changes a
+  // request: the observer only reads the stream, and no loop event is sent.
+  #reasoningUpdate(update){try{this.onUpdate({update})}catch{}}
+  #openReasoningCall(){
+    let run=null,pending="",live=true;
+    const end=()=>{pending="";if(!run)return;const reasoningId=run;run=null;this.#reasoningUpdate({sessionUpdate:"agent_reasoning_end",reasoningId})};
+    return {
+      onStream:event=>{
+        if(!live)return;
+        if(event?.type!=="reasoning"){if(event?.type==="text"||event?.type==="tool_call"||event?.type==="restart")end();return}
+        if(typeof event.delta!=="string"||!event.delta)return;
+        // White space before the first word waits with it, so a run of white space alone makes no item.
+        let text=event.delta;
+        if(!run){pending+=text;if(!pending.trim())return;text=pending;pending="";run=randomUUID()}
+        this.#reasoningUpdate({sessionUpdate:"agent_reasoning_delta",reasoningId:run,content:{type:"text",text}});
+      },
+      end:()=>{live=false;end()},
+    };
   }
   steer(prompt){
     if(this.closed)throw new Error("Native session is closed");
@@ -1004,9 +1029,14 @@ export class NativeAgentSession{
           const draftCall=draftsOn&&eligible?this.#openDraftCall():null;
           if(this.streamSegments)this.#segmentCallStarts(eligible);
           const segmentCall=this.streamSegments&&eligible?this.#openSegmentCall():null;this.segmentCall=segmentCall;
+          // A check of the turn's answer (the completion gate) is no work of the turn's, so its thinking is not shown.
+          const reasoningCall=this.streamReasoning&&request?.metadata?.completionGate!==true?this.#openReasoningCall():null;
           // One hook for the call: the draft's alone when segments are off, so a draft sees each event as it always did. With both, a
           // throw in the segment's part is kept from the stream sink, which would otherwise stop passing the call's text to the draft too.
-          const onStream=draftCall&&segmentCall?event=>{draftCall.onStream(event);try{segmentCall.onStream(event)}catch{}}:draftCall?draftCall.onStream:segmentCall?segmentCall.onStream:null;
+          const textStream=draftCall&&segmentCall?event=>{draftCall.onStream(event);try{segmentCall.onStream(event)}catch{}}:draftCall?draftCall.onStream:segmentCall?segmentCall.onStream:null;
+          // The reasoning observer sees each event first, so a run of thought ends before the text after it starts; a throw in it is
+          // kept from the sink too.
+          const onStream=reasoningCall&&textStream?event=>{try{reasoningCall.onStream(event)}catch{}textStream(event)}:reasoningCall?reasoningCall.onStream:textStream;
           const modelController=new AbortController();this.modelController=modelController;
           const signals=[request.signal,modelController.signal].filter(Boolean),signal=signals.length>1?AbortSignal.any(signals):signals[0];
           try{
@@ -1017,6 +1047,8 @@ export class NativeAgentSession{
             const gateParent=controlGateRetry?controlGateContinuationId:comparisonResponseId;
             const cacheComparisonResponseId=completionGate?(gateFork?gateParent:controlGateContinuationId):comparisonResponseId,contextManagement=this.openAiServerCompactionRequest();
             const response=await this.providerTurn({...request,provider:this.provider,serviceTier:this.serviceTier,signal,...(cacheComparisonResponseId?{promptCacheComparisonResponseId:cacheComparisonResponseId}:{}),...(gateFork?{metadata:{...request.metadata,sessionId:"gate-"+gateSessionId}}:{}),...(this.provider==="openai"?{openAiContinuationResponseId:completionGate?(gateFork?gateParent:controlGateContinuationId):comparisonResponseId,openAiDisableWebSocket:completionGate&&!gateFork}:{}),...(contextManagement?{contextManagement}:{}),...(onStream?{[NATIVE_REPLY_STREAM]:onStream}:{})});
+            // The call's run of thought ends as it returns, before its text goes on as a segment.
+            if(reasoningCall)reasoningCall.end();
             if(draftCall)this.#parkDraft(draftCall.current(),response);
             if(segmentCall)segmentCall.returned(response);
             // The context reading the turn's usage carries (nativeContextReading): the latest coding request's, never a gate's fork.
@@ -1038,7 +1070,7 @@ export class NativeAgentSession{
             if(segmentCall)segmentCall.failed(steering?"steer":this.controller?.signal.aborted?"stopped":"failed");
             if(steering){const steered=new Error("Native model request interrupted by steering");steered.code="NATIVE_STEER";steered.nativeSteered=true;throw steered}
             throw error;
-          }finally{if(draftCall)draftCall.end();if(segmentCall){segmentCall.end();if(this.segmentCall===segmentCall)this.segmentCall=null}if(this.modelController===modelController)this.modelController=null}
+          }finally{if(reasoningCall)reasoningCall.end();if(draftCall)draftCall.end();if(segmentCall){segmentCall.end();if(this.segmentCall===segmentCall)this.segmentCall=null}if(this.modelController===modelController)this.modelController=null}
         },executeTool:wrappedExecutor,executeInternalTool:call=>rawExecutor({...call,_trebellInternalRecovery:true}),
       });
       // The kept history now holds the note, so the model knows the profile this turn started with.

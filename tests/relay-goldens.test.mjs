@@ -23,22 +23,23 @@ test("an OpenCode turn with a tool call sends a classic window what its golden h
   await assertMatchesGolden("opencode-tool-call",await recordRelayTurn(t,openCodeTurn));
 });
 
-// WIRE-COEXIST-05 a and WIRE-HELLO-01 b, c: with a window of the new UI connected too, whose hello switches the timeline and Native's
-// text as segments on (every feature the relay has), the classic window still receives exactly its golden. The new UI's window gets the
-// same frames for a relay harness's turn, whose text no harness gives as segments yet (S2-2), and its reads of the finished thread are
-// those of the classic window, which match the wire contract. A window that accepts the timeline alone gets no trebell/ frame and no
-// offset it did not get before.
+// WIRE-COEXIST-05 a and WIRE-HELLO-01 b, c: with a window of the new UI connected too, whose hello switches the timeline, Native's
+// text as segments and its turn's phases on (every feature the relay has), the classic window still receives exactly its golden. The
+// new UI's window gets the same frames for a relay harness's turn, whose text no harness gives as segments yet (S2-2) and whose work
+// gives no phase (only Native's loop reports them, WIRE-PHASE-01), and its reads of the finished thread are those of the classic
+// window, which match the wire contract. A window that accepts the timeline alone gets no trebell/ frame and no offset it did not get
+// before.
 async function assertGoldenWithNextWindow(t,name,scenario){
   const record=await recordRelayTurn(t,scenario,{nextWindow:true});
   await assertMatchesGolden(name,record);
-  const {hello,frames,reads}=record.next;
-  assert.deepEqual(hello.result?.features,["timeline","segments"],"the new UI's window says hello: "+JSON.stringify(hello));
-  assert.deepEqual(frames.filter(frame=>String(frame.method).startsWith("trebell/")),[]);
+  const {hello,reads}=record.next;
+  assert.deepEqual(hello.result?.features,["timeline","segments","phases"],"the new UI's window says hello: "+JSON.stringify(hello));
   for(const {method,params:_params,...answer} of reads)assert.deepEqual(frameIssues({id:1,...answer},{from:"server",method}),[],method);
   return record;
 }
 async function assertSameFramesWithNextWindow(t,name,scenario){
   const {frames:classicFrames,reads:classicReads,next:{frames,reads}}=await assertGoldenWithNextWindow(t,name,scenario);
+  assert.deepEqual(frames.filter(frame=>String(frame.method).startsWith("trebell/")),[]);
   assert.deepEqual(frames,classicFrames.filter(frame=>frame.method!==undefined),"the new UI's window gets every frame but the classic window's own answers");
   assert.deepEqual(reads,classicReads);
 }
@@ -58,16 +59,41 @@ function withoutItems(value,test){
 // segment or the reply item is.
 const readTurnsAndItems=reads=>reads.map(({method,params,result,error})=>({method,params,turns:result?.thread?.turns,data:result?.data,error}));
 
-// WIRE-SEGMENT-01 to WIRE-SEGMENT-03 on the recorded Native turn: the new UI's window gets the model's text as two segments, the
-// preamble the tool call closed as commentary and the answer as the final one, which names the reply, in place of the classic window's
-// draft, reset, reply deltas and reply item; every other frame is the classic window's, in the same order, and a read gives the turn's
-// items as its frames built them, the reply item left out. The classic window still gets its golden.
-test("a Trebell Native turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the turn's text as segments and every other frame and read the same",{timeout:60_000},async t=>{
-  const {frames:classicFrames,reads:classicReads,next:{frames,reads}}=await assertGoldenWithNextWindow(t,"native-text-tool-text",nativeTurn);
+// WIRE-SEGMENT-01 to WIRE-SEGMENT-03, WIRE-PHASE-01 and WIRE-USAGE-01 on the recorded Native turn: the new UI's window gets the model's
+// text as two segments, the preamble the tool call closed as commentary and the answer as the final one, which names the reply, in
+// place of the classic window's draft, reset, reply deltas and reply item; the turn's phases, each model call and the read between them;
+// and the turn's usage after each of its two model calls as well as at its end. Every other frame is the classic window's, in the same
+// order, and a read gives the turn's items as its frames built them, the reply item left out. The classic window still gets its golden.
+test("a Trebell Native turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the turn's text as segments, its phases and its usage after each model call, and every other frame and read the same",{timeout:60_000},async t=>{
+  const {frames:classicFrames,reads:classicReads,next:{frames:all,reads}}=await assertGoldenWithNextWindow(t,"native-text-tool-text",nativeTurn);
   const notifications=classicFrames.filter(frame=>frame.method!==undefined);
+  // The turn's phases and its usage after each model call are the new UI's window's alone: the classic window gets usage once, as
+  // the turn ends, which the new UI's window gets too.
+  const isUsage=frame=>frame.method==="thread/tokenUsage/updated",ending=notifications.filter(isUsage);
+  assert.equal(ending.length,1,"the classic window gets the turn's usage once");
+  const phaseFrames=all.filter(frame=>frame.method==="trebell/turn/phase"),usage=all.filter(isUsage);
+  assert.deepEqual(all.filter(frame=>String(frame.method).startsWith("trebell/")),phaseFrames,"the new UI's own frames are the turn's phases alone");
+  assert.equal(usage.length,3,"the new UI's window gets the usage after each of the two model calls, then the turn's end as every window gets it");
+  assert.deepEqual(usage.at(-1),ending[0]);
+  const frames=all.filter(frame=>!phaseFrames.includes(frame)&&!(isUsage(frame)&&frame!==usage.at(-1)));
+  for(const frame of [...phaseFrames,...usage])assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
   assert.deepEqual(withoutItems(frames.filter(frame=>!segmentFrame(frame)),isSegment),withoutItems(notifications.filter(frame=>!classicTextFrame(frame)),item=>item?.type==="agentMessage"));
   assert.deepEqual(frames.filter(frame=>classicTextFrame(frame)&&!segmentFrame(frame)),[],"no draft, reset, reply delta or reply item");
   const turnId=frames.find(frame=>frame.method==="turn/started").params.turn.id,answer=NATIVE_ANSWER.join("");
+  // A model call, the read it asked for, the next model call: each phase on the recording's clock, from the moment it came.
+  const phases=phaseFrames.map(frame=>frame.params.phase);
+  assert.deepEqual(phaseFrames.map(frame=>[frame.params.threadId,frame.params.turnId]),phaseFrames.map(()=>[frames.find(frame=>frame.method==="turn/started").params.threadId,turnId]));
+  assert.deepEqual(phases.map(({startedAtMs:_at,...phase})=>phase),[{kind:"model-call",model:"gpt-5.6",provider:"openai",call:1},{kind:"working"},{kind:"model-call",model:"gpt-5.6",provider:"openai",call:2}]);
+  for(const [index,phase] of phases.entries())assert.ok(phase.startedAtMs>=GOLDEN_EPOCH_MS&&(index===0||phase.startedAtMs>=phases[index-1].startedAtMs),"each phase starts on the recording's clock, in order");
+  const index=match=>all.findIndex(match),read=frame=>frame.params?.item?.id==="golden-read";
+  assert.ok(all.indexOf(phaseFrames[0])<index(frame=>frame.method==="item/started"&&isSegment(frame.params.item)),"the first call's phase comes before its text");
+  assert.ok(all.indexOf(phaseFrames[1])<index(frame=>frame.method==="item/started"&&read(frame)),"working comes before the read starts");
+  assert.ok(all.indexOf(phaseFrames[2])>index(frame=>frame.method==="item/completed"&&read(frame)),"the second call comes after the read");
+  // Each call's usage comes after it answered: the turn's totals so far, and that call's prompt.
+  assert.ok(all.indexOf(usage[0])>all.indexOf(phaseFrames[0])&&all.indexOf(usage[0])<all.indexOf(phaseFrames[1]));
+  assert.ok(all.indexOf(usage[1])>all.indexOf(phaseFrames[2])&&all.indexOf(usage[1])<all.indexOf(usage[2]));
+  assert.deepEqual(usage.map(frame=>frame.params.tokenUsage.total.totalTokens),[160,320,320]);
+  assert.deepEqual(usage.slice(0,2).map(frame=>frame.params.tokenUsage.last),usage.slice(0,2).map(()=>ending[0].params.tokenUsage.last));
   const text=frames.filter(segmentFrame);
   for(const frame of text)assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
   assert.deepEqual(text.map(frame=>[frame.method,frame.params.item?.id??frame.params.itemId]),[

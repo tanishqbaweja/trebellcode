@@ -500,7 +500,9 @@ function anthropicStreamError(providerError={}){
 // as they come (content_block_start, then its deltas: text_delta, input_json_delta, and thinking_delta and signature_delta, whose string fields are
 // added to the block's fields of the same name; shared/preserved-thinking-migration/causes.md names a parser that loses the
 // signature_delta as a cause of broken thinking), and the kept content goes out on the last chunk as anthropic_content.
-export function anthropicSseToChatStream(source,{model="",anthropicApi=false}={}){
+// thinking: each thinking delta's words also go out as a chunk of their own (anthropic_thinking), for a Native call whose stream an
+// observer reads (the provider manager's stream sink passes them on as reasoning); the reply the chunks add up to is the same without.
+export function anthropicSseToChatStream(source,{model="",anthropicApi=false,thinking=false}={}){
   const decoder=new TextDecoder();
   const encoder=new TextEncoder();
   const id=`chatcmpl_${randomUUID()}`;
@@ -567,7 +569,10 @@ export function anthropicSseToChatStream(source,{model="",anthropicApi=false}={}
                 if(block)toolJson.set(event.index,(toolJson.get(event.index)||"")+(delta.partial_json||""));
                 const toolIndex=toolIndexes.get(event.index)??0;
                 controller.enqueue(line(openAiChunk({id,model,delta:{tool_calls:[{index:toolIndex,function:{arguments:delta.partial_json||""}}]}})));
-              }else if(block&&(delta.type==="thinking_delta"||delta.type==="signature_delta"))addFields(block,delta);
+              }else if(delta.type==="thinking_delta"||delta.type==="signature_delta"){
+                if(block)addFields(block,delta);
+                if(thinking===true&&delta.type==="thinking_delta"&&typeof delta.thinking==="string"&&delta.thinking)controller.enqueue(line(openAiChunk({id,model,delta:{anthropic_thinking:delta.thinking}})));
+              }
             }else if(event.type==="message_delta"){
               stopReason=event.delta?.stop_reason||stopReason;
               finishReason=mapStopReason(event.delta?.stop_reason)||finishReason;
@@ -624,11 +629,11 @@ export function anthropicMessageToChatCompletion(message={},fallbackModel="",{an
   };
 }
 
-export async function adaptAnthropicResponse(upstream,{stream,model,anthropicApi=false}={}){
+export async function adaptAnthropicResponse(upstream,{stream,model,anthropicApi=false,thinking=false}={}){
   if(!upstream.ok)return upstream;
   const contentType=upstream.headers.get("content-type")||"";
   if(stream&&upstream.body&&!contentType.includes("application/json")){
-    return new Response(anthropicSseToChatStream(upstream.body,{model,anthropicApi}),{
+    return new Response(anthropicSseToChatStream(upstream.body,{model,anthropicApi,thinking}),{
       status:upstream.status,
       headers:{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache","connection":"keep-alive"},
     });

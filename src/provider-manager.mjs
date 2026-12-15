@@ -442,14 +442,15 @@ function statelessIncludeRefused(status,providerError){
   return /\binclude\b|encrypted[\s_-]?content/i.test(String(providerError?.message||""));
 }
 
-// A turn's reply text as it arrives, for Native's drafts and the call's text segment (native-agent-session.mjs). The sink only
-// observes the stream: the turn's request and result are the same with or without it, every call into onStream is caught, and the
-// first throw turns the sink off. Every text delta of the call is passed on, as a segment holds the call's whole text; text of an
-// OpenAI commentary item is passed on as held. A draft is withdrawn at the first tool-call event and shows nothing after it, so text
-// past that event (pastToolCall) is marked for the draft to leave, and so is a restart that only such text came before: a draft sees
-// the events it saw when the sink passed on nothing after the tool call.
+// A turn's reply text as it arrives, for Native's drafts and the call's text segment (native-agent-session.mjs), and Anthropic's
+// thinking, for the call's reasoning. The sink only observes the stream: the turn's request and result are the same with or without
+// it, every call into onStream is caught, and the first throw turns the sink off. Every text delta of the call is passed on, as a
+// segment holds the call's whole text; text of an OpenAI commentary item is passed on as held. A draft is withdrawn at the first
+// tool-call event and shows nothing after it, so text past that event (pastToolCall) is marked for the draft to leave, and so is a
+// restart that only such text, or only thinking, came before: a draft sees the events it saw when the sink passed on nothing after the
+// tool call and no thinking.
 function createStreamSink(onStream){
-  // forwarded: text a draft saw in this attempt; passed: any text passed on in it.
+  // forwarded: text a draft saw in this attempt; passed: any text or thinking passed on in it.
   let forwarded=false,passed=false,toolStarted=false,disabled=false;const commentary=new Set();
   const send=event=>{if(disabled)return;try{onStream(event)}catch{disabled=true}};
   const guarded=fn=>value=>{if(disabled)return;try{fn(value)}catch{disabled=true}};
@@ -475,8 +476,11 @@ function createStreamSink(onStream){
       if(type==="response.output_item.added"&&event.item?.type==="message"&&event.item.phase==="commentary")return void commentary.add(event.output_index);
       if(type==="response.output_text.delta"&&typeof event.delta==="string")text(event.delta,commentary.has(event.output_index));
     }),
-    // Some proxies send tool_calls:[] on every chunk, so only a listed call starts a tool. Reasoning and refusal text are never passed on.
+    // Some proxies send tool_calls:[] on every chunk, so only a listed call starts a tool. The only reasoning passed on is Anthropic's
+    // thinking, which the Anthropic adapter gives as anthropic_thinking for Anthropic's own API: any other provider's reasoning text and
+    // every refusal text are never passed on, and OpenAI's reasoning stays off (its summaries are never asked for).
     chatDelta:guarded(delta=>{
+      if(typeof delta?.anthropic_thinking==="string"&&delta.anthropic_thinking){passed=true;send({type:"reasoning",delta:delta.anthropic_thinking})}
       if(typeof delta?.content==="string")text(delta.content);
       if(Array.isArray(delta?.tool_calls)&&delta.tool_calls.length>0)toolCall();
     }),
@@ -1043,7 +1047,9 @@ export class ProviderManager {
     };
   }
 
-  async forwardChat(providerId, chatBody, { signal, userAgent, onWire, promptCaching=false, anthropicBody=null } = {}) {
+  // thinkingDeltas: a stream observer reads the call, so Anthropic's own API passes its thinking on as it streams (the adapter's
+  // thinking), which changes nothing the request sends or the reply holds.
+  async forwardChat(providerId, chatBody, { signal, userAgent, onWire, promptCaching=false, anthropicBody=null, thinkingDeltas=false } = {}) {
     const provider = this.get(providerId);
     const key = this.key(provider.id);
     if (!key) throw new Error(`${provider.name} API key is not configured.`);
@@ -1079,7 +1085,7 @@ export class ProviderManager {
           ...(requestBody.stream ? { timeout: false } : {}),
         });
         // Anthropic's own API (not a relay that speaks its format): its replies keep their thinking blocks and report their thinking tokens.
-        return await adaptAnthropicResponse(upstream, { stream: requestBody.stream, model: requestBody.model, anthropicApi: provider.id==="anthropic" });
+        return await adaptAnthropicResponse(upstream, { stream: requestBody.stream, model: requestBody.model, anthropicApi: provider.id==="anthropic", thinking: thinkingDeltas===true&&provider.id==="anthropic" });
       }finally{headerGuard?.release()}
     }
 
@@ -1360,7 +1366,7 @@ export class ProviderManager {
     sink?.restart();
     let upstream=provider.wireApi==="responses"
       ?await forwardResponsesBody(responsesBody)
-      :await this.forwardChat(provider.id,chatBody,{signal,onWire,promptCaching,anthropicBody:directAnthropicBody});
+      :await this.forwardChat(provider.id,chatBody,{signal,onWire,promptCaching,anthropicBody:directAnthropicBody,thinkingDeltas:Boolean(sink)});
     // Anthropic refused the request for a thinking block it carried back (HTTP 400, "Invalid `signature` in `thinking` block", with "The
     // block is bound to a different conversation" when something before it changed): every kept reply of the conversation drops its
     // thinking for good (dropAnthropicContent deletes them from Native's own messages, so later requests and turns send the same history)
@@ -1374,7 +1380,7 @@ export class ProviderManager {
         const dropped=dropAnthropicContent(request.messages);
         anthropicThinkingStripped={status:400,replies:dropped};
         directAnthropicBody=anthropicBody();sink?.restart();
-        upstream=await this.forwardChat(provider.id,chatBody,{signal,onWire,promptCaching,anthropicBody:directAnthropicBody});
+        upstream=await this.forwardChat(provider.id,chatBody,{signal,onWire,promptCaching,anthropicBody:directAnthropicBody,thinkingDeltas:Boolean(sink)});
       }else upstream=new Response(raw,{status:upstream.status,statusText:upstream.statusText,headers:upstream.headers});
     }
     const refusedResend=sentCompacted();

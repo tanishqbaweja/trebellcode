@@ -12,7 +12,7 @@ const options={features:AGENT_SOCKET_FEATURES,version:"2.1.6",now:()=>1_765_350_
 test("the server speaks the contract's version and has only features of it, and the Codex socket never the thread feed",()=>{
   assert.deepEqual(SERVER_PROTOCOLS,[PROTOCOL_VERSION]);
   for(const feature of [...AGENT_SOCKET_FEATURES,...CODEX_SOCKET_FEATURES])assert.ok(HELLO_FEATURES.includes(feature),feature);
-  assert.deepEqual(AGENT_SOCKET_FEATURES,["timeline","segments"]);
+  assert.deepEqual(AGENT_SOCKET_FEATURES,["timeline","segments","phases"]);
   assert.deepEqual(CODEX_SOCKET_FEATURES,[]);
 });
 
@@ -74,6 +74,21 @@ test("a classic window gets every frame as it is and never one of the new UI's o
   const shaped={...frame,params:{...frame.params,offset:0}};
   assert.equal(windowFrame(timeline.hello,frame,()=>shaped),shaped);
   assert.equal(windowFrame(timeline.hello,frame,()=>undefined),frame);
+});
+
+// WIRE-HELLO-01 c: a frame of the new UI's protocol needs its feature, whatever shape it is sent with, so a window that takes the
+// timeline alone gets none of the turn's phases; version 1 has no progress note, which no window gets.
+test("a frame of the new UI's own reaches a window only once its hello switched that frame's feature on, shaped or not, and one of no feature reaches none",()=>{
+  const own={method:"trebell/turn/phase",params:{threadId:"th-41",turnId:"tu-8",phase:{kind:"working",startedAtMs:1}}};
+  const timeline={};answerHello(timeline,{protocol:1,accepts:["timeline"]},options);
+  const next={};answerHello(next,{protocol:1,accepts:[...HELLO_FEATURES]},options);
+  assert.ok(next.hello.features.has("phases"),"the agent socket has phases");
+  assert.equal(windowFrame(timeline.hello,own),null,"a window whose hello did not switch phases on gets no phase");
+  assert.equal(windowFrame(timeline.hello,own,()=>undefined),null,"not even through a shape that passes it on");
+  assert.equal(windowFrame(next.hello,own),own);
+  assert.equal(windowFrame(next.hello,own,()=>undefined),own);
+  const note={method:"trebell/turn/progress",params:{threadId:"th-41",turnId:"tu-8",note:"Reading the parser"}};
+  for(const hello of [null,timeline.hello,next.hello])assert.equal(windowFrame(hello,note),null);
 });
 
 test("a timeline read gives a turn a restart cut off as cancelled, in each read that carries turns, and every other answer as it is",()=>{

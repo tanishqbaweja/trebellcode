@@ -9,7 +9,7 @@ import { fileUri } from "./file-uri.mjs";
 import { isHarnessSessionLost } from "./harness-session-lost.mjs";
 import { isSessionRefusal } from "./session-refusal.mjs";
 import { threadHistoryHandoff } from "./thread-history-handoff.mjs";
-import { TEXT_SEGMENT, classicAnswer, classicFrame, isFinalTextSegment, lastTextSegmentNumber, replyHeldBySegment, segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments } from "./text-segments.mjs";
+import { TEXT_SEGMENT, classicAnswer, classicFrame, isFinalTextSegment, lastNativeReasoningNumber, lastTextSegmentNumber, nativeReasoningId, replyHeldBySegment, segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments } from "./text-segments.mjs";
 import { runtimeHarnessLabel } from "./runtime-instructions.mjs";
 import { OpenCodeAgentSession, remapOpenCodeTurns } from "./opencode-agent-session.mjs";
 import { OpenCode2AgentSession } from "./opencode2-agent-session.mjs";
@@ -20,7 +20,8 @@ import { NativeAttachedFiles } from "./native-attached-files.mjs";
 import { ClaudeAgentSession, claudeTurnUsageRows } from "./claude-agent-session.mjs";
 import { MUSE_COMPACTION_STOPPED, MuseAgentSession } from "./muse-agent-session.mjs";
 import { NOT_APPROVED_TEXT } from "./muse-rows.mjs";
-import { NativeAgentSession, nativeCompactionMessage, nativeMessagesFromThread } from "./native-agent-session.mjs";
+import { NativeAgentSession, nativeCompactionMessage, nativeContextReading, nativeMessagesFromThread } from "./native-agent-session.mjs";
+import { addNativeUsage, nativeLoopPhase } from "./native-turn-phases.mjs";
 import { createNativeBuiltins, safeWorkspacePath } from "./native-builtins.mjs";
 import { nativeProjectReadNeedsNoApproval, nativeReadTool } from "./native-read-approval.mjs";
 import { NativeBackgroundProcessManager, highestProcessHandle } from "./native-background-processes.mjs";
@@ -100,6 +101,13 @@ const FILE_INPUTS=new Set(["localImage","localAudio","mention"]);
 const TURN_WORK_UPDATES=new Set(["agent_message_chunk","agent_thought_chunk","tool_call","tool_call_update","plan"]);
 // A Native session's text segments (NativeAgentSession streamSegments): only windows whose hello switched segments on get them.
 const NATIVE_SEGMENT_UPDATES=new Set(["agent_message_segment_delta","agent_message_segment_end","agent_message_segment_superseded"]);
+// A Native session's reasoning (NativeAgentSession streamReasoning): only windows whose hello switched segments on get it too.
+const NATIVE_REASONING_UPDATES=new Set(["agent_reasoning_delta","agent_reasoning_end"]);
+// What a window whose hello switched phases on is not sent: the rows of Native's waits and of a Stop the turn has not answered, which
+// the turn's phases stand in for (WIRE-PHASE-01, WIRE-PHASE-02).
+const notToPhaseWindows=hello=>hello.features.has("phases")?null:undefined;
+// The phases of a Stop: once the server takes one, the turn reads stopping until it ends.
+const STOP_PHASES=new Set(["stopping","stop-unanswered"]);
 // What a window whose hello switched segments on is not sent: the draft and reset frames and the reply item a Native turn's segments
 // stand in for (windowFrame's shape).
 const notToSegmentWindows=hello=>hello.features.has("segments")?null:undefined;
@@ -911,6 +919,26 @@ export function nativeRateLimitWaitMessage(data={},providerId=null){
   return `Waiting on ${Object.hasOwn(MODEL_PROVIDERS,id)?MODEL_PROVIDERS[id].name:"the model provider"}, which is limiting requests right now. Trying again in ${seconds} s.`;
 }
 
+// A harness's usage update as the turn's usage frame gives it (thread/tokenUsage/updated): the turn's totals (total), what the context
+// holds (last), the model's context window and the turn's cost. A harness that reports what its context holds apart from the turn's
+// tokens sends it: Claude Code and Trebell Native their latest request's prompt (context, by kind of token), Muse Code what its context
+// holds (contextTokens, from session/contextUsage). The context meter, automatic compaction and the next message's context budget read
+// it as the last request's input, as they read Codex's, and the turn keeps its own totals.
+function tokenUsageOf(update){
+  const usage=update.usage||{};
+  const input=Number(usage.input_tokens??usage.inputTokens??0)||0;
+  const output=Number(usage.output_tokens??usage.outputTokens??0)||0;
+  const cached=Number(usage.cache_read_input_tokens??usage.cacheReadInputTokens??0)||0;
+  const cacheWrite=Number(usage.cache_write_input_tokens??usage.cache_creation_input_tokens??usage.cacheWriteInputTokens??0)||0;
+  const reasoning=Number(usage.reasoning_tokens??usage.reasoningOutputTokens??0)||0;
+  const used=Number(update.used)||(input+output+cached+cacheWrite+reasoning),size=Number(update.size)||0;
+  const snapshot={totalTokens:used,inputTokens:input||Math.max(0,used-output-reasoning),cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:reasoning};
+  const context=update.context&&typeof update.context==="object"?update.context:null,contextTokens=Number(update.contextTokens)>0?Number(update.contextTokens):0;
+  const last=context?{totalTokens:Number(context.totalTokens)||0,inputTokens:Number(context.inputTokens)||0,cachedInputTokens:Number(context.cachedInputTokens)||0,cacheWriteInputTokens:Number(context.cacheWriteInputTokens)||0,outputTokens:Number(context.outputTokens)||0,reasoningOutputTokens:Number(context.reasoningOutputTokens)||0}
+    :contextTokens?{totalTokens:contextTokens,inputTokens:contextTokens,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0,reasoningOutputTokens:0}:snapshot;
+  return {total:snapshot,last,modelContextWindow:size||null,cost:update.cost||null};
+}
+
 // claudeSdk: the Claude Agent SDK the relay's Claude Code sessions drive, when not the installed one (tests pass a scripted one).
 // now and newId: the relay's clock and id source. Every time it stamps on a frame or a stored item, and every id it makes for one,
 // comes from them, so a test can run a turn on a clock and ids of its own and compare what the windows receive byte for byte
@@ -1125,6 +1153,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // The last context reading of each thread whose turn runs, kept on the thread when the turn ends (finishTurn).
   const tokenReadings=new Map();
+  // Each running turn's phase and its usage so far, by thread, which its end lets go (sendPhase and nativeTurnWork below).
+  const turnPhases=new Map(),turnUsage=new Map();
   // A turn that was stopped or failed ends the calls it still had pending or running as stopped, in the thread and in the open window
   // before its turn/completed: a harness may run a call it calls pending (Antigravity's commands and Cursor's edits go from pending to
   // completed with nothing between), so one cut off with its turn may have run, and the ACP client marks a turn's unfinished calls
@@ -1145,7 +1175,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const stopped=threadStore.addItem(threadId,turnId,ended);if(stopped)emit("item/completed",{threadId,turnId,item:stopped,completedAtMs:now()});
       }
     }
-    const finished=threadStore.finishTurn(threadId,turnId,{status,error});clearRetryWatch(threadId);
+    const finished=threadStore.finishTurn(threadId,turnId,{status,error});clearRetryWatch(threadId);endTurnPhases(threadId,turnId);
     const waits=turnEndWaits.get(String(threadId));if(waits){turnEndWaits.delete(String(threadId));for(const ended of waits)ended(true)}
     return finished;
   }
@@ -1573,17 +1603,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const storedCompaction=thread.providerMeta?.nativeCompaction||null;
       const compactionBoundary=storedCompaction?.throughTurnId&&thread.turns?.some(turn=>String(turn.id)===String(storedCompaction.throughTurnId))?storedCompaction:null;
       const compactedMessage=compactionBoundary?nativeCompactionMessage(compactionBoundary.summary):null;
-      // Native updates name the session that sent them, so a draft's frames and a text segment belong to the turn that session is running.
-      // A segment's text says nothing a window did not see before segments (the provider's answer was already coming), so it does not end
-      // the wait for the provider, which classic windows read as before.
+      // Native updates name the session that sent them, so a draft's frames, a text segment and a run of reasoning belong to the turn that
+      // session is running. A segment's text and a run of reasoning say nothing a classic window sees (the provider's answer was already
+      // coming), so neither ends the wait for the provider, which classic windows read as before.
       const runtime=new NativeAgentSession({
-        ...common,streamDrafts:true,streamSegments:true,onUpdate:params=>{if(!NATIVE_SEGMENT_UPDATES.has(params?.update?.sessionUpdate))endProviderWait(thread.id);handleUpdate(thread.id,params,runtime)},provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model:model||thread.model||null,reasoningEffort:configuredReasoningEffort(state?.settings?.()||{},"native",thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model||thread.model||null),serviceTier:configuredModelServiceTier(state?.settings?.()||{},"native",thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model||thread.model||null),
+        ...common,streamDrafts:true,streamSegments:true,streamReasoning:true,onUpdate:params=>{const type=params?.update?.sessionUpdate;if(!NATIVE_SEGMENT_UPDATES.has(type)&&!NATIVE_REASONING_UPDATES.has(type))endProviderWait(thread.id);handleUpdate(thread.id,params,runtime)},provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model:model||thread.model||null,reasoningEffort:configuredReasoningEffort(state?.settings?.()||{},"native",thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model||thread.model||null),serviceTier:configuredModelServiceTier(state?.settings?.()||{},"native",thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model||thread.model||null),
         // The shared configuration's gate, window and server compaction threshold (native-configuration.mjs); turn/start applies the
         // window and threshold again for the model each message runs.
         ...nativeSessionSettings({provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model:model||thread.model||null}),
         tools,executeTool,toolOutputStore:outputStore,
         onClose:()=>mcpBroker.close(),
-        providerTurn:request=>nativeProviderTurn(request),initialMessages:[
+        // Each call the loop sends ends a wait to send it again: the call's phase comes back (callSentAgain).
+        providerTurn:request=>{callSentAgain(thread.id);return nativeProviderTurn(request)},initialMessages:[
           {role:"system",content:nativeSystemPrompt({tools,permissionMode:effectivePermissionMode,projectless})},
           ...(thread.providerMeta?.developerInstructions?[{role:"developer",content:String(thread.providerMeta.developerInstructions)}]:[]),
           ...(compactedMessage?[compactedMessage]:[]),
@@ -1601,12 +1632,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             const count=Math.max(0,Math.floor(Number(event?.data?.modelTurn)||0));
             if(active&&count>Number(active.modelTurns||0))threadStore.updateTurn(thread.id,active.id,{modelTurns:count});
           }
-          // The turn goes on while the request waits for the network, and its retry row says so, as Codex's does.
-          if(event?.name==="native.model.retrying"&&event.data?.waitingForNetwork===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeNetworkWaitMessage(event.data)}});
+          // The turn goes on while the request waits for the network, and its retry row says so, as Codex's does. A window whose hello
+          // switched phases on gets the wait as a phase instead (nativeTurnWork), so it gets none of these rows.
+          if(event?.name==="native.model.retrying"&&event.data?.waitingForNetwork===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeNetworkWaitMessage(event.data)}},notToPhaseWindows);
           // So does a wait for an overloaded or failing provider.
-          else if(event?.name==="native.model.retrying"&&event.data?.waitingForProvider===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeProviderBusyWaitMessage(MODEL_PROVIDERS[providerId]?.name,event.data)}});
+          else if(event?.name==="native.model.retrying"&&event.data?.waitingForProvider===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeProviderBusyWaitMessage(MODEL_PROVIDERS[providerId]?.name,event.data)}},notToPhaseWindows);
           // So does a wait for a provider that limits requests: up to 6 waits of up to a minute each were silent.
-          else if(event?.name==="native.model.retrying"&&event.data?.rateLimited===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeRateLimitWaitMessage(event.data,providerId)}});
+          else if(event?.name==="native.model.retrying"&&event.data?.rateLimited===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeRateLimitWaitMessage(event.data,providerId)}},notToPhaseWindows);
+          nativeTurnWork(thread.id,activeTurnId,event,{providerId,session:runtime});
           journal?.record?.({runtime:"native",provider:providerId,environmentId:current?.providerMeta?.environmentId??null,threadId:thread.id,turnId:activeTurnId,category,name:event.name,status:event.status,data:event.data||{}});
         },
       });
@@ -1753,14 +1786,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
 
   // A Native model request that its provider has not answered within nativeProviderWaitNoticeMs says the turn is still waiting for
   // that provider, in the turn's retry row (waiting), which settles once the turn goes on; nothing shows for a quick answer. One sent
-  // again after a delay (afterMs, the retry's) is counted from when it goes out.
+  // again after a delay (afterMs, the retry's) is counted from when it goes out. A window whose hello switched phases on has the call's
+  // phase, which says the same from the moment the call goes, so it gets no such row (WIRE-PHASE-01).
   const providerWaits=new Map();
   function endProviderWait(threadId){const timer=providerWaits.get(String(threadId));if(timer){clearTimeout(timer);providerWaits.delete(String(threadId))}}
   function awaitProvider(threadId,turnId,providerId,afterMs=0){
     endProviderWait(threadId);if(!turnId)return;
     const timer=setTimeout(()=>{
       providerWaits.delete(String(threadId));
-      if(threadStore.get(threadId)?.turns?.some(item=>String(item?.id)===String(turnId)&&item.status==="inProgress"))emit("error",{threadId,turnId,willRetry:true,waiting:true,error:{message:providerWaitNotice(providerId)}});
+      if(threadStore.get(threadId)?.turns?.some(item=>String(item?.id)===String(turnId)&&item.status==="inProgress"))emit("error",{threadId,turnId,willRetry:true,waiting:true,error:{message:providerWaitNotice(providerId)}},notToPhaseWindows);
     },nativeProviderWaitNoticeMs+Math.max(0,Math.min(60_000,Number(afterMs)||0)));
     timer.unref?.();providerWaits.set(String(threadId),timer);
   }
@@ -1793,11 +1827,71 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       context.ws.send(sent===plain?(plainText??=JSON.stringify(plain)):sent===segmented?(segmentedText??=JSON.stringify(segmented)):JSON.stringify(sent));
     }
   }
-  // A frame of the model's text as segments (an item/started, a delta or an item/completed of a textSegment): only the windows whose
-  // hello switched segments on get it. The journal keeps no segment frame: what it kept of a turn stays what classic windows get.
+  // A frame of the model's text as segments (an item/started, a delta or an item/completed of a textSegment) or of Native's reasoning:
+  // only the windows whose hello switched segments on get it. The journal keeps no such frame: what it kept of a turn stays what classic
+  // windows get.
   function emitSegment(method,params){
     let text=null;
     for(const context of socketContexts)if(context.ws.readyState===context.ws.OPEN&&context.hello?.features.has("segments"))context.ws.send(text??=JSON.stringify({method,params}));
+  }
+  // A frame for the windows whose hello switched feature on, and no other: the turn's phases and its usage after each model call
+  // (phases). The journal keeps none of them either.
+  function emitFeature(feature,method,params){
+    let text=null;
+    for(const context of socketContexts){
+      if(context.ws.readyState!==context.ws.OPEN||!context.hello?.features.has(feature))continue;
+      const sent=windowFrame(context.hello,{method,params});if(sent)context.ws.send(text??=JSON.stringify(sent));
+    }
+  }
+
+  // What each running turn is doing (docs/ui-spec/15-wire.md WIRE-PHASE-01, WIRE-PHASE-02), by thread: {turnId, phase, call}, call being
+  // the phase of the turn's latest model call, which a wait sends again. Only the windows whose hello switched phases on get the phases
+  // (trebell/turn/phase), each replacing the one before; the turn's end ends its phase (finishTurn). Trebell Native's phases come from what
+  // its loop reports (nativeTurnWork), never from a timer; the one a timer makes is stop-unanswered, a Stop the turn has not answered. Once
+  // a Stop is taken, the turn reads stopping until it ends, whatever its loop reports meanwhile.
+  function sendPhase(threadId,turnId,phase){
+    const id=String(threadId),own=turnPhases.get(id)?.turnId===turnId?turnPhases.get(id):null;
+    if(STOP_PHASES.has(own?.phase.kind)&&!STOP_PHASES.has(phase.kind))return;
+    turnPhases.set(id,{turnId,phase,call:phase.kind==="model-call"?phase:own?.call||null});
+    emitFeature("phases","trebell/turn/phase",{threadId:id,turnId,phase});
+  }
+  const phaseOf=(threadId,turnId)=>{const own=turnPhases.get(String(threadId));return own?.turnId===turnId?own.phase:null};
+  // A wait ends when the loop sends its call again: the call's phase comes back, from that moment (the provider call starts).
+  function callSentAgain(threadId){
+    const own=turnPhases.get(String(threadId));if(own?.phase.kind!=="retry-wait"||!own.call)return;
+    const running=lastTurnOf(String(threadId));if(running?.id!==own.turnId||running.status!=="inProgress")return;
+    sendPhase(threadId,own.turnId,{...own.call,startedAtMs:now()});
+  }
+  // The turn's usage so far, by thread, for the usage a window whose hello switched phases on gets after each model call
+  // (WIRE-USAGE-01): {turnId, total, reading, gate}, the totals as the loop adds them up, the latest call's prompt that is not a check of
+  // the turn's answer (the reading the turn ends with, nativeContextReading), and whether the call under way is such a check.
+  function endTurnPhases(threadId,turnId){
+    const id=String(threadId);
+    if(turnPhases.get(id)?.turnId===turnId)turnPhases.delete(id);
+    if(turnUsage.get(id)?.turnId===turnId)turnUsage.delete(id);
+  }
+  // What a Native turn's loop reports, for the windows whose hello switched phases on: each model call and each wait before one is sent
+  // again (nativeLoopPhase), the turn running its tools (working, as its first tool of the call starts) and its usage after each model
+  // call. A compaction's call is no work of the turn's.
+  function nativeTurnWork(threadId,turnId,event,{providerId=null,session=null}={}){
+    if(!turnId)return;
+    const name=String(event?.name||""),data=event?.data||{},id=String(threadId);
+    if(name==="native.model.requested"||name==="native.model.retrying"){
+      const phase=nativeLoopPhase(event,{now:now(),provider:providerId});if(phase)sendPhase(threadId,turnId,phase);
+      if(name==="native.model.requested"&&data.compaction!==true){
+        const own=turnUsage.get(id)?.turnId===turnId?turnUsage.get(id):{turnId,total:null,reading:null};
+        turnUsage.set(id,{...own,gate:data.completionGate===true||data.abstractionRepairVerificationGate===true});
+      }
+    }else if(name==="native.tool.requested"){
+      if(phaseOf(threadId,turnId)?.kind!=="working")sendPhase(threadId,turnId,{kind:"working",startedAtMs:now()});
+    }else if(name==="native.model.completed"&&data.compaction!==true){
+      const own=turnUsage.get(id)?.turnId===turnId?turnUsage.get(id):{turnId,total:null,reading:null,gate:false},usage=data.usage;
+      const counted=usage&&typeof usage==="object"&&Object.keys(usage).length>0;
+      const next={...own,total:addNativeUsage(own.total,usage),reading:counted&&!own.gate?nativeContextReading(usage).context:own.reading};turnUsage.set(id,next);
+      // The update a turn's end sends (NativeAgentSession's usage_update), read the same way, so the last call's frame is the end's.
+      const tokenUsage=tokenUsageOf({usage:{input_tokens:next.total.inputTokens,output_tokens:next.total.outputTokens,reasoning_tokens:next.total.reasoningOutputTokens,cache_read_input_tokens:next.total.cachedInputTokens,cache_write_input_tokens:next.total.cacheWriteInputTokens},used:next.total.totalTokens,size:session?.contextWindow||0,...(next.reading?{context:next.reading}:{})});
+      emitFeature("phases","thread/tokenUsage/updated",{threadId:id,turnId,tokenUsage});
+    }
   }
 
   async function autoStartNextNativeQueue(threadId,context){
@@ -2124,10 +2218,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A session that streams its text as segments gives windows that read segments its text that way: they are not sent its drafts, its
   // resets or its reply's deltas, which every other window gets as before (WIRE-SEGMENT-02, WIRE-SEGMENT-03).
   function textShape(source){return source?.streamSegments===true?notToSegmentWindows:null}
-  // The turn's last draft ends with it, and so does any segment its session left open (a Force stop, a stalled retry); a session that
-  // already runs a later turn keeps that turn's draft and segments.
+  // The turn's last draft ends with it, and so does any segment or run of reasoning its session left open (a Force stop, a stalled
+  // retry); a session that already runs a later turn keeps that turn's draft, segments and reasoning.
   function endNativeDraft(session,threadId,turnId){
-    if(!session||session.__liveTurnId!==turnId)return;dropNativeDraft(session,threadId,"turn_end");endNativeSegments(session,threadId);delete session.__liveTurnId;
+    if(!session||session.__liveTurnId!==turnId)return;dropNativeDraft(session,threadId,"turn_end");endNativeSegments(session,threadId);endNativeReasoning(session,threadId);delete session.__liveTurnId;
   }
 
   // Trebell Native's model-call text as textSegment items (docs/ui-spec/15-wire.md WIRE-SEGMENT-01 to WIRE-SEGMENT-03), for the windows
@@ -2180,6 +2274,47 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(turn.open&&turn.threadId===threadId)closeNativeSegment(turn,turn.open,{phase:"commentary"});
   }
 
+  // Trebell Native's reasoning as reasoning items of its turn (03-conversation CONV-REASON-01, WIRE-STREAM-02), for the windows whose
+  // hello switched segments on, which read the model's work as items. The session names each run of a call's thinking by an id of its
+  // own; here it gets its item id, reasoning-<turnId>-<n>, numbered from 1 in its turn after those the turn stores already. It starts
+  // with its first words and streams as deltas of its one content part, each with the offset it starts at, the first piece at once and
+  // later ones at most every 50 ms, as a segment's do; it is stored as it ends. No other window gets any of it (emitSegment), and their
+  // reads leave it out (text-segments.mjs).
+  function handleNativeReasoning(threadId,update,source){
+    const turnId=source?.__liveTurnId,key=String(update?.reasoningId||"");if(!turnId||!key)return;
+    let turn=source.__nativeReasoning;
+    if(turn?.turnId!==turnId){endNativeReasoning(source,threadId);turn=source.__nativeReasoning={turnId,threadId,count:lastNativeReasoningNumber(peekThread(threadId)?.turns?.find(entry=>entry.id===turnId)),open:null,ended:new Set()}}
+    if(update.sessionUpdate==="agent_reasoning_delta"){
+      const text=update.content?.type==="text"?String(update.content.text||""):"";if(!text||turn.ended.has(key))return;
+      let run=turn.open?.key===key?turn.open:null;
+      if(!run){
+        // One run is open at a time: one the session left open ends before the next starts.
+        if(turn.open)closeNativeReasoning(turn,turn.open);
+        turn.count++;run=turn.open={key,id:nativeReasoningId(turnId,turn.count),text:"",emitted:0,pending:"",timer:null};
+        emitSegment("item/started",{threadId,turnId,item:{type:"reasoning",id:run.id,summary:[],content:[""]},startedAtMs:now()});
+      }
+      run.text+=text;run.pending+=text;
+      if(!run.emitted){flushNativeReasoning(turn,run);return}
+      if(!run.timer){run.timer=setTimeout(()=>{run.timer=null;if(turn.open===run)flushNativeReasoning(turn,run)},50);run.timer.unref?.()}
+    }else if(update.sessionUpdate==="agent_reasoning_end"&&turn.open?.key===key)closeNativeReasoning(turn,turn.open);
+  }
+  function flushNativeReasoning(turn,run){
+    if(run.timer){clearTimeout(run.timer);run.timer=null}if(!run.pending)return;
+    emitSegment("item/reasoning/textDelta",{threadId:turn.threadId,turnId:turn.turnId,itemId:run.id,contentIndex:0,offset:run.emitted,delta:run.pending});
+    run.emitted+=run.pending.length;run.pending="";
+  }
+  function closeNativeReasoning(turn,run){
+    flushNativeReasoning(turn,run);if(turn.open===run)turn.open=null;turn.ended.add(run.key);
+    const item={type:"reasoning",id:run.id,summary:[],content:[run.text]};
+    threadStore.addItem(turn.threadId,turn.turnId,item);
+    emitSegment("item/completed",{threadId:turn.threadId,turnId:turn.turnId,item,completedAtMs:now()});
+  }
+  // A turn's end ends the run of reasoning its session left open: what streamed stays.
+  function endNativeReasoning(source,threadId){
+    const turn=source?.__nativeReasoning;if(!turn)return;delete source.__nativeReasoning;
+    if(turn.open&&turn.threadId===threadId)closeNativeReasoning(turn,turn.open);
+  }
+
   // The Trebell turn a harness's own turn came with, from the first update that named it (params.turnKey): a Muse Code workflow or
   // subagent runs on past its turn, and its later rows go to that turn, not the thread's last one.
   const harnessTurns=new Map();
@@ -2202,6 +2337,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(draftType==="agent_message_draft_delta"||draftType==="agent_message_draft_reset")return handleNativeDraft(threadId,params.update,source);
     // A segment is no sign of the turn's work a classic window sees (TURN_WORK_UPDATES): its text came as a draft or comes as the reply.
     if(NATIVE_SEGMENT_UPDATES.has(draftType))return handleNativeSegment(threadId,params.update,source);
+    // Nor is a run of Native's reasoning, which no classic window gets.
+    if(NATIVE_REASONING_UPDATES.has(draftType))return handleNativeReasoning(threadId,params.update,source);
     // Also before the thread's first turn, as during a session's start.
     if(draftType==="protocol_warning")return droppedAcpMessage(threadId,params.update);
     // A chunk needs only the last turn's id and status; reading the stored thread for each one read and parsed all of its history.
@@ -2254,27 +2391,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const planEvent=acpPlanEvent(update);
       if(turnId&&planEvent)emit("turn/plan/updated",{threadId,turnId,...planEvent});
     }else if(type==="usage_update"){
-      const usage=update.usage||{};
-      const input=Number(usage.input_tokens??usage.inputTokens??0)||0;
-      const output=Number(usage.output_tokens??usage.outputTokens??0)||0;
-      const cached=Number(usage.cache_read_input_tokens??usage.cacheReadInputTokens??0)||0;
-      const cacheWrite=Number(usage.cache_write_input_tokens??usage.cache_creation_input_tokens??usage.cacheWriteInputTokens??0)||0;
-      const reasoning=Number(usage.reasoning_tokens??usage.reasoningOutputTokens??0)||0;
-      const used=Number(update.used)||(input+output+cached+cacheWrite+reasoning),size=Number(update.size)||0;
-      const snapshot={totalTokens:used,inputTokens:input||Math.max(0,used-output-reasoning),cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:reasoning};
+      const tokenUsage=tokenUsageOf(update),snapshot=tokenUsage.total;
       // Tokens carried from an earlier turn (Claude Code's meter before this turn's first request) show, but are not this turn's
       // usage: only a cost of its own that comes with them is. A Native session names itself (source): its last update can come as a
       // close takes it out of the list, and the turn it ends still records what its provider answered.
       const runtimeSession=source||sessions.get(threadId),own=update.carried?(update.cost?Object.fromEntries(Object.keys(snapshot).map(key=>[key,0])):null):snapshot;
       if(runtimeSession&&own)runtimeSession.__usage={usage:own,cost:update.cost||null,at:now()};
-      // A harness that reports what its context holds apart from the turn's tokens sends it: Claude Code and Trebell Native their latest
-      // request's prompt (context, by kind of token), Muse Code what its context holds (contextTokens, from session/contextUsage). The
-      // context meter, automatic compaction and the next message's context budget read it as the last request's input, as they read
-      // Codex's, and the turn keeps its own totals.
-      const context=update.context&&typeof update.context==="object"?update.context:null,contextTokens=Number(update.contextTokens)>0?Number(update.contextTokens):0;
-      const last=context?{totalTokens:Number(context.totalTokens)||0,inputTokens:Number(context.inputTokens)||0,cachedInputTokens:Number(context.cachedInputTokens)||0,cacheWriteInputTokens:Number(context.cacheWriteInputTokens)||0,outputTokens:Number(context.outputTokens)||0,reasoningOutputTokens:Number(context.reasoningOutputTokens)||0}
-        :contextTokens?{totalTokens:contextTokens,inputTokens:contextTokens,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0,reasoningOutputTokens:0}:snapshot;
-      const tokenUsage={total:snapshot,last,modelContextWindow:size||null,cost:update.cost||null};tokenReadings.set(threadId,tokenUsage);
+      tokenReadings.set(threadId,tokenUsage);
       emit("thread/tokenUsage/updated",{threadId,turnId,tokenUsage});
     }else if(type==="diff"){
       emit("turn/diff/updated",{threadId,turnId,diff:update.diff||[]});
@@ -2925,7 +3048,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A Muse Code compaction still waiting for its host to start ends there (museCompactionStarts).
       museCompactionStarts.get(String(params.threadId||""))?.stop();
       const target=sessions.get(params.threadId),running=target?lastTurnOf(String(params.threadId||"")):null;
-      if(running?.id&&running.status==="inProgress")stoppedTurns.set(target,running.id);
+      if(running?.id&&running.status==="inProgress"){
+        stoppedTurns.set(target,running.id);
+        // A window whose hello switched phases on reads the turn as stopping from the moment the server takes the Stop (WIRE-PHASE-02);
+        // a second Stop changes nothing it reads.
+        if(!STOP_PHASES.has(phaseOf(params.threadId,running.id)?.kind))sendPhase(params.threadId,running.id,{kind:"stopping",startedAtMs:now()});
+      }
       target?.cancel();
       // Stop answers a harness's waiting approvals, questions and form requests as cancelled and withdraws their cards, for Claude Code,
       // OpenCode and Trebell Native as for the ACP harnesses. A Native
@@ -2936,9 +3064,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // its interrupt), which left the window on Stopping with nothing to do. Force stop (turn/forceStop) then ends the turn.
       // The turn's row says so too, as a wait that only the turn's end settles (stopUnanswered): the harness going on with the turn is
       // no answer to the Stop.
+      // A window whose hello switched phases on gets the stop-unanswered phase in place of that row, the one phase a timer makes.
       if(running?.id&&running.status==="inProgress"&&!await turnEnds(params.threadId,stopConfirmMs)){
         const label=runtimeHarnessLabel(peekThread(String(params.threadId))?.runtime);
-        emit("error",{threadId:params.threadId,turnId:running.id,willRetry:true,waiting:true,stopUnanswered:true,message:stopUnansweredMessage(label,stopConfirmMs)});
+        if(phaseOf(params.threadId,running.id)?.kind!=="stop-unanswered")sendPhase(params.threadId,running.id,{kind:"stop-unanswered",startedAtMs:now()});
+        emit("error",{threadId:params.threadId,turnId:running.id,willRetry:true,waiting:true,stopUnanswered:true,message:stopUnansweredMessage(label,stopConfirmMs)},notToPhaseWindows);
         return {ok:true,unanswered:true};
       }
       return {ok:true};

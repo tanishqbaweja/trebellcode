@@ -4,7 +4,8 @@
 // (assistant-<turnId>), and every reader of a stored thread that came before segments reads the turn as if it had none: Native's history
 // for the model, the handoff text, search, the summary view and every read a classic window makes. This module is the kind's stored
 // shape, the classic view of what the relay sends, the view a window whose hello switched segments on reads, and the bound that keeps
-// a turn's own items when the store cuts its items short.
+// a turn's own items when the store cuts its items short. Trebell Native's reasoning items go with its segments: only a window that
+// reads segments gets them, and the classic view leaves them out too.
 
 export const TEXT_SEGMENT="textSegment";
 // phase: commentary for text the model wrote on its way, final for the text that answers. A segment is stored once it closes, so a
@@ -17,15 +18,29 @@ export const SUPERSEDED_REASONS=Object.freeze(["restart","steer","rejected","rep
 export const isTextSegment=item=>item?.type===TEXT_SEGMENT;
 // A segment's id: its turn's id and its number in that turn, counted from 1.
 export function textSegmentId(turnId,number){return `segment-${turnId}-${number}`}
-// The highest number a segment of the turn stored under its id: a turn a restart continued numbers its next segment after it.
-export function lastTextSegmentNumber(turn){
-  const prefix=`segment-${turn?.id}-`;let last=0;
+// The highest number an item of the turn stored under its turn's name (prefix-<turnId>-<n>): a turn a restart continued numbers its
+// next one after it.
+function lastNumber(turn,prefix,kind){
+  const named=`${prefix}-${turn?.id}-`;let last=0;
   for(const item of Array.isArray(turn?.items)?turn.items:[]){
-    if(!isTextSegment(item)||!String(item.id||"").startsWith(prefix))continue;
-    const number=Number(String(item.id).slice(prefix.length));if(Number.isInteger(number)&&number>last)last=number;
+    if(!kind(item)||!String(item.id||"").startsWith(named))continue;
+    const number=Number(String(item.id).slice(named.length));if(Number.isInteger(number)&&number>last)last=number;
   }
   return last;
 }
+export function lastTextSegmentNumber(turn){return lastNumber(turn,"segment",isTextSegment)}
+
+// Trebell Native's reasoning (03-conversation CONV-REASON-01, WIRE-STREAM-02): each run of a model call's thinking its provider gives
+// (Anthropic's) is a reasoning item of its turn, named after the turn and numbered from 1 in it, as a segment is. A harness's reasoning
+// item names no turn (reasoning-<uuid>, the relay's appendReasoning) and is read as it always was.
+export function nativeReasoningId(turnId,number){return `reasoning-${turnId}-${number}`}
+export function isNativeReasoning(item,turnId){
+  return item?.type==="reasoning"&&typeof turnId==="string"&&turnId!==""&&String(item.id||"").startsWith(`reasoning-${turnId}-`);
+}
+export function lastNativeReasoningNumber(turn){return lastNumber(turn,"reasoning",item=>item?.type==="reasoning")}
+// What only a window that reads segments is given of a turn: its segments and Native's reasoning items.
+const segmentsWindowOnly=(item,turnId)=>isTextSegment(item)||isNativeReasoning(item,turnId);
+const turnIdOf=turn=>turn?.id==null?"":String(turn.id);
 // The turn's answer as a segment: its final segment that was not replaced (WIRE-SEGMENT-03 allows one).
 export const isFinalTextSegment=item=>isTextSegment(item)&&item.phase==="final"&&!item.superseded;
 // The reply items the turn's final segments hold: a window that reads segments gets the reply's text from its final segment.
@@ -62,8 +77,12 @@ export function storedTextSegment({turnId,number,phase,text,reply=null,supersede
 export function withoutTextSegments(items){
   return Array.isArray(items)&&items.some(isTextSegment)?items.filter(item=>!isTextSegment(item)):items;
 }
+// A turn as every reader before segments reads it: without its segments and without Native's reasoning items. The same turn when it
+// has neither.
 export function turnWithoutTextSegments(turn){
-  const items=withoutTextSegments(turn?.items);return items===turn?.items?turn:{...turn,items};
+  const items=turn?.items,id=turnIdOf(turn);
+  if(!Array.isArray(items)||!items.some(item=>segmentsWindowOnly(item,id)))return turn;
+  return {...turn,items:items.filter(item=>!segmentsWindowOnly(item,id))};
 }
 export function turnsWithoutTextSegments(turns){
   if(!Array.isArray(turns))return turns;
@@ -112,18 +131,19 @@ export function segmentsAnswer(method,result){
 export function segmentsFrame(_method,params){return withSegmentsIn(params)}
 
 // The thread store bounds every array it writes (AgentThreadStore's redaction bound, 10,000 entries) by cutting its end. A turn whose
-// items pass the bound loses its segments first, so the cut never takes one of the turn's own items, its reply among them: the
-// replaced ones, then commentary, each oldest first, then its final segment. A turn whose own items alone pass the bound is cut as it
-// was before segments. The same items when nothing goes.
-export function itemsWithinBound(items,bound){
-  if(!Array.isArray(items)||items.length<=bound||!items.some(isTextSegment))return items;
+// items pass the bound loses Native's reasoning items and its segments first, so the cut never takes one of the turn's own items, its
+// reply among them: the reasoning items (turnId names them), then the replaced segments, then commentary, each oldest first, then its
+// final segment. A turn whose own items alone pass the bound is cut as it was before segments. The same items when nothing goes.
+export function itemsWithinBound(items,bound,turnId=""){
+  if(!Array.isArray(items)||items.length<=bound||!items.some(item=>segmentsWindowOnly(item,turnId)))return items;
   let excess=items.length-bound;const dropped=new Set();
   const drop=test=>{for(const item of items){if(excess<=0)return;if(!dropped.has(item)&&test(item)){dropped.add(item);excess--}}};
+  drop(item=>isNativeReasoning(item,turnId));
   drop(item=>isTextSegment(item)&&Boolean(item.superseded));drop(item=>isTextSegment(item)&&!isFinalTextSegment(item));drop(isTextSegment);
   return items.filter(item=>!dropped.has(item));
 }
 export function turnWithinBound(turn,bound){
-  const items=itemsWithinBound(turn?.items,bound);return items===turn?.items?turn:{...turn,items};
+  const items=itemsWithinBound(turn?.items,bound,turnIdOf(turn));return items===turn?.items?turn:{...turn,items};
 }
 
 // The thread or turn an answer or a frame carries, as a classic window reads it: without segments. The same object when it has none.
@@ -136,26 +156,30 @@ function withoutSegmentsIn(value){
 }
 
 /**
- * An answer of the relay as a classic window reads it (WIRE-COEXIST-05): no textSegment item in any turn it carries, so the window gets
- * what it got before segments were stored. A thread (thread/read, thread/resume, a fork, a rename and every other answer with the stored
- * thread), a turn, a page of turns (thread/turns/list) and a page of items (thread/items/list). A paged read must also count its page and
- * its cursors over the items without segments (the relay pages threadWithoutTextSegments of the thread), which no view of the page can
- * do afterwards. The answer itself when nothing in it changes; the stored thread it was read from is never changed.
+ * An answer of the relay as a classic window reads it (WIRE-COEXIST-05): no textSegment item and no reasoning item of Native's in any
+ * turn it carries, so the window gets what it got before they were stored. A thread (thread/read, thread/resume, a fork, a rename and
+ * every other answer with the stored thread), a turn, a page of turns (thread/turns/list) and a page of items (thread/items/list). A
+ * paged read must also count its page and its cursors over the items without them (the relay pages threadWithoutTextSegments of the
+ * thread), which no view of the page can do afterwards. The answer itself when nothing in it changes; the stored thread it was read from
+ * is never changed.
  */
 export function classicAnswer(method,result){
   const next=withoutSegmentsIn(result);if(!next||typeof next!=="object"||!Array.isArray(next.data))return next;
+  const classicEntry=entry=>!segmentsWindowOnly(entry?.item,String(entry?.turnId??""));
   const data=method==="thread/turns/list"?turnsWithoutTextSegments(next.data)
-    :method==="thread/items/list"&&next.data.some(entry=>isTextSegment(entry?.item))?next.data.filter(entry=>!isTextSegment(entry?.item))
+    :method==="thread/items/list"&&!next.data.every(classicEntry)?next.data.filter(classicEntry)
     :next.data;
   return data===next.data?next:{...next,data};
 }
 
 /**
- * A frame of the relay ({method, params}'s params) as a classic window gets it: the thread or turn it carries without segments (a turn's
- * end carries its stored items, a fork the stored thread), and no frame at all (null) for a segment's own start or end. The params
- * themselves when nothing in them changes.
+ * A frame of the relay ({method, params}'s params) as a classic window gets it: the thread or turn it carries without segments and
+ * Native's reasoning items (a turn's end carries its stored items, a fork the stored thread), and no frame at all (null) for the start,
+ * a delta or the end of one of them. The params themselves when nothing in them changes.
  */
 export function classicFrame(method,params){
-  if((method==="item/started"||method==="item/completed")&&isTextSegment(params?.item))return null;
+  const turnId=String(params?.turnId??"");
+  if((method==="item/started"||method==="item/completed")&&segmentsWindowOnly(params?.item,turnId))return null;
+  if(method==="item/reasoning/textDelta"&&isNativeReasoning({type:"reasoning",id:params?.itemId},turnId))return null;
   return withoutSegmentsIn(params);
 }
