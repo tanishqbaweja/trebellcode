@@ -4,43 +4,58 @@ import { CONVERSATION_SEQUENCES, ROW_SAMPLE, type ConversationSequenceName } fro
 import { FramePlayer, type FrameSequence } from "../player/frame-player";
 import { NEWEST_TURNS, segment, THREAD, TIMELINE_FEATURES } from "../player/sequences";
 import { createTrebellStore, itemKey, type TrebellStore } from "../store/store";
-import { rowKey, threadRowsSelector, type ConversationRow } from "./rows";
+import { rowKey, threadRowsSelector, turnLineKey, type ConversationRow } from "./rows";
 
 // The conversation's rows (rows.ts) from the conversation's sequences (src/player/conversation-sequences.ts), played by the frame player
 // into a store of their own, as the gallery's conversation page plays them: what rows a thread reads as, in which order, under which
-// keys, and that a row keeps its object while nothing in it changes.
+// keys, what its folds keep in view, and that a row keeps its object while nothing in it changes.
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
 /** Plays a sequence to its end, a step at a time, each step's answers and frame taken in before the next; after: called after each. */
-async function play(sequence: FrameSequence, after?: (store: TrebellStore) => void): Promise<TrebellStore> {
+async function play(sequence: FrameSequence, after?: (store: TrebellStore, index: number) => void): Promise<TrebellStore> {
   const store = createTrebellStore();
   const frames: (() => void)[] = [];
   const player = new FramePlayer({ store, sequence, newestTurnsOnOpen: true, schedule: run => frames.push(run), cancel: () => {} });
+  let index = 0;
   while (player.step()) {
     await settle();
     for (const run of frames.splice(0)) run();
-    after?.(store);
+    after?.(store, index);
+    index += 1;
   }
   assert.equal(player.unanswered, 0, "every request the window sent was answered");
   return store;
 }
 const live = (name: ConversationSequenceName) => play(CONVERSATION_SEQUENCES[name].live);
 const reopened = (name: ConversationSequenceName) => play(CONVERSATION_SEQUENCES[name].reopen);
+/** A sequence's steps up to a time of it. */
+const upTo = (name: ConversationSequenceName, at: number): FrameSequence => CONVERSATION_SEQUENCES[name].live.filter(step => step.at <= at);
 
-/** A row in short: its kind and what names it (the item it draws, a send's step, a turn's end or a compaction's state). */
+/** A row in short: its kind and what names it (the item it draws, a send's step, a turn's end or line, or a compaction's state). */
 function brief(row: ConversationRow): string {
+  const id = (key: string): string => JSON.parse(key)[2] as string;
   switch (row.kind) {
     case "message":
-      return `${row.steered ? "steered" : "message"} ${JSON.parse(row.itemKey)[2] as string}`;
+      return row.itemKey === null ? `sending ${String(row.sendId)}` : `${row.steered ? "steered" : "message"} ${id(row.itemKey)}`;
+    case "turnLine":
+      return `line ${row.turnId ?? `of ${String(row.sendId)}`}${row.open ? "" : " folded"}`;
     case "text":
-      return `text ${JSON.parse(row.itemKey)[2] as string}${row.restartCut ? " (cut)" : ""}`;
+      return `text ${id(row.itemKey)}${row.restartCut ? " (cut)" : ""}`;
+    case "reasoning":
+      return `reasoning ${id(row.itemKey)}`;
+    case "step":
+      return `step ${row.itemId}`;
+    case "group":
+      return `group ${String(row.steps)}${row.failed ? ` (${String(row.failed)} failed)` : ""}${row.open ? " open" : ""}`;
     case "notice":
-      return `notice ${JSON.parse(row.itemKey)[2] as string}`;
+      return `notice ${id(row.itemKey)}`;
     case "sendNotice":
-      return `warning ${row.step} ${row.turnId}`;
+      return `warning ${row.step} ${row.turnId ?? "of its send"}`;
     case "end":
       return `${row.state} ${row.turnId}`;
+    case "live":
+      return `live ${row.turnId}`;
     case "compaction":
       return `compaction ${row.state}`;
     case "unknown":
@@ -48,45 +63,126 @@ function brief(row: ConversationRow): string {
   }
 }
 const rowsOf = (store: TrebellStore): readonly ConversationRow[] => threadRowsSelector(THREAD)(store.getState());
+const briefs = (store: TrebellStore): string[] => rowsOf(store).map(brief);
+/** The person's press on the lines of these turns, which opens or folds their work. */
+function press(store: TrebellStore, ...turnIds: string[]): void {
+  for (const turnId of turnIds) {
+    const line = rowsOf(store).find(row => row.kind === "turnLine" && row.turnId === turnId);
+    assert.ok(line?.kind === "turnLine", `the turn ${turnId} has its line`);
+    store.getState().choose(line.key, !line.open);
+  }
+}
 
-const LIVE_ROWS = [
-  "message user-tu-7",
-  "text segment-tu-7-1",
-  "text segment-tu-7-2",
+const TU_7_FOLDED = ["message user-tu-7", "line tu-7 folded", "text segment-tu-7-2"];
+const LIVE_RUNNING = [
+  ...TU_7_FOLDED,
   "message user-tu-8",
+  "line tu-8",
   "warning checkpoint tu-8",
   "notice context-pk-8",
   "text segment-tu-8-1",
+  "step call_a2",
   "text segment-tu-8-2",
+  "step call_b7",
   "steered steer-4e1a",
   "text segment-tu-8-3",
+  "live tu-8",
 ];
+const LIVE_FOLDED = [...TU_7_FOLDED, "message user-tu-8", "line tu-8 folded", "warning checkpoint tu-8", "notice context-pk-8", "steered steer-4e1a", "text segment-tu-8-3"];
 
-test("CONV-ROWS-01 a: a Native turn reads in the order its items started: its message, its send's warning, its context, commentary, commentary, a message steered in and its final reply", async () => {
-  const store = await live("liveTurn");
-  assert.deepEqual(rowsOf(store).map(brief), LIVE_ROWS);
+test("CONV-ROWS-01 a: a running Native turn reads its message, its working line, its send's warning, its context, commentary, the read step, commentary, the command step, a steered message, the final reply and the live tool line, in that order", async () => {
+  // The reply has completed; the turn's end comes next.
+  const store = await play(upTo("liveTurn", 4100));
+  assert.deepEqual(briefs(store), LIVE_RUNNING);
 });
 
-test("CONV-ROWS-01 b: the same turn read back after a reload is the same items in the same order, without the send's warning, which only the window that sent saw (CONV-NOTICE-01)", async () => {
-  const store = await reopened("liveTurn");
-  assert.deepEqual(rowsOf(store).map(brief), LIVE_ROWS.filter(row => !row.startsWith("warning")));
+test("CONV-ROWS-01 b, CONV-FOLD-01: the same turn folds as it ends, and read back after a reload it is the same items in the same order, the live tool line gone and the working line now the fold line, without the send's warning", async () => {
+  assert.deepEqual(briefs(await live("liveTurn")), LIVE_FOLDED);
+  const back = await reopened("liveTurn");
+  assert.deepEqual(briefs(back), LIVE_FOLDED.filter(row => !row.startsWith("warning")));
+  // Opened, the turn read back is its items in the order they ran live.
+  press(back, "tu-8");
+  assert.deepEqual(
+    briefs(back).slice(TU_7_FOLDED.length),
+    LIVE_RUNNING.slice(TU_7_FOLDED.length).filter(row => !row.startsWith("warning") && !row.startsWith("live")),
+  );
 });
 
-test("CONV-ROWS-01: every row keeps one key: an item's is its thread, turn and id, a message sent from a window its client id's, live and read back alike", async () => {
-  const keys = (store: TrebellStore) => new Map(rowsOf(store).map(row => [brief(row), row.key]));
+test("CONV-ROWS-01 g: every row keeps one key: an item's is its thread, turn and id, a message sent from a window its client id's, and the turn's line its message's client id's, live and read back alike", async () => {
+  const keys = (store: TrebellStore) => new Map(rowsOf(store).map(row => [brief(row).replace(" folded", ""), row.key]));
+  const running = keys(await play(upTo("liveTurn", 4100)));
   const liveKeys = keys(await live("liveTurn"));
   const backKeys = keys(await reopened("liveTurn"));
   assert.equal(liveKeys.get("message user-tu-8"), rowKey("message", THREAD, "c-20"));
   assert.equal(liveKeys.get("text segment-tu-8-3"), rowKey("item", THREAD, "tu-8", "segment-tu-8-3"));
+  assert.equal(liveKeys.get("line tu-8"), turnLineKey(THREAD, "tu-8", "c-20"));
+  assert.equal(running.get("line tu-8"), liveKeys.get("line tu-8"), "the working line becomes the fold line under its key");
   // A message steered in has no client id: its key is its item's.
   assert.equal(liveKeys.get("steered steer-4e1a"), rowKey("item", THREAD, "tu-8", "steer-4e1a"));
   for (const [row, key] of backKeys) assert.equal(liveKeys.get(row), key, `${row} keeps its key after a reload`);
-  const store = await live("liveTurn");
-  const all = rowsOf(store).map(row => row.key);
+  const all = rowsOf(await play(upTo("liveTurn", 4100))).map(row => row.key);
   assert.equal(new Set(all).size, all.length, "no two rows share a key");
+  // A turn a classic window sent, or one imported, has no client id: its line's key is built from the turn's id.
+  const imported = rowsOf(await live("storedTurns")).find(row => row.kind === "turnLine" && row.turnId === "import-a1");
+  assert.equal(imported?.key, turnLineKey(THREAD, "import-a1", null));
+  assert.equal(imported?.key, rowKey("turn", THREAD, "turn", "import-a1"));
 });
 
-test("CONV-ROWS-01: the same item id in two turns is two rows, each in its own turn, under keys that name the turn", async () => {
+test("CONV-ROWS-01 g, CONV-MSG-01 a (the conversation's part): a send of this window shows its message and its working line from the press, before its turn exists, its step's warning under them, and its turn's message, line and warning take their places under the same keys", async () => {
+  const sequence = CONVERSATION_SEQUENCES.liveTurn.live;
+  const seen: (readonly ConversationRow[])[] = [];
+  await play(sequence, store => seen.push(rowsOf(store)));
+  const at = (time: number): readonly ConversationRow[] => (seen[sequence.findLastIndex(step => step.at <= time)] ?? []).slice(TU_7_FOLDED.length);
+  assert.deepEqual(at(50).map(brief), ["sending c-20", "line of c-20"], "the press shows the message and its working line");
+  assert.deepEqual(at(400).map(brief), ["sending c-20", "line of c-20", "warning checkpoint of its send"], "the failed checkpoint's warning shows under the line");
+  assert.deepEqual(at(710).map(brief), ["message user-tu-8", "line tu-8", "warning checkpoint tu-8"], "the turn's start takes the send's place, before its submission names the turn");
+  assert.deepEqual(at(710).map(row => row.key), at(400).map(row => row.key), "under the same keys");
+  assert.deepEqual(at(50)[0]?.key, rowKey("message", THREAD, "c-20"));
+  assert.deepEqual(at(50)[1]?.key, turnLineKey(THREAD, "tu-8", "c-20"));
+});
+
+test("CONV-MSG-01 d (the conversation's part): a send that fails before its turn exists, or whose params the server refuses, takes its message and its working line away", async () => {
+  const pressed = CONVERSATION_SEQUENCES.liveTurn.live.filter(step => step.at <= 50);
+  const failed = await play([
+    ...pressed,
+    { at: 60, answer: { method: "trebell/turn/submit", params: { clientMessageId: "c-20" }, result: { submissionId: "sub-2b07" } } },
+    {
+      at: 100,
+      frame: {
+        method: "trebell/submission/failed",
+        params: {
+          submissionId: "sub-2b07",
+          threadId: THREAD,
+          reason: "refused",
+          error: { code: "files-missing", message: "log.txt is no longer there.", files: ["log.txt"] },
+          draft: { text: "Fix the offsets", attachments: [], contextChips: [] },
+        },
+      },
+    },
+  ]);
+  assert.deepEqual(briefs(failed), TU_7_FOLDED);
+  const refused = await play([...pressed, { at: 60, answer: { method: "trebell/turn/submit", params: { clientMessageId: "c-20" }, error: { code: -32602, message: "The send's params could not be read." } } }]);
+  assert.deepEqual(briefs(refused), TU_7_FOLDED);
+});
+
+test("CONV-LIVE-01 g, CONV-FOLD-01 g: the person's press on the working line while the send's checkpoint runs folds the turn's work: once the turn starts its steps and commentary come folded, its warning, notices, steered message and answer stay with the live tool line, and the turn stays folded at its end", async () => {
+  const sequence = CONVERSATION_SEQUENCES.liveTurn.live;
+  const seen: string[][] = [];
+  await play(sequence, (store, index) => {
+    if (sequence[index]?.at === 100) {
+      const line = rowsOf(store).find(row => row.kind === "turnLine" && row.sendId === "c-20");
+      assert.ok(line);
+      store.getState().choose(line.key, false);
+    }
+    seen.push(briefs(store));
+  });
+  const at = (time: number): string[] => (seen[sequence.findLastIndex(step => step.at <= time)] ?? []).slice(TU_7_FOLDED.length);
+  assert.deepEqual(at(100), ["sending c-20", "line of c-20 folded"]);
+  assert.deepEqual(at(4100), ["message user-tu-8", "line tu-8 folded", "warning checkpoint tu-8", "notice context-pk-8", "steered steer-4e1a", "text segment-tu-8-3", "live tu-8"]);
+  assert.deepEqual(seen.at(-1), LIVE_FOLDED);
+});
+
+test("CONV-ROWS-01 c: the same item id in two turns is two rows, each in its own turn, under keys that name the turn", async () => {
   const turn = (id: string) => ({
     id,
     status: "completed",
@@ -107,36 +203,66 @@ test("a streamed delta changes no row: the list and every row keep their objects
   const select = threadRowsSelector(THREAD);
   const seen: (readonly ConversationRow[])[] = [];
   const deltas: boolean[] = [];
-  const sequence = CONVERSATION_SEQUENCES.liveTurn.live;
-  let index = 0;
-  await play(sequence, store => {
-    const step = sequence[index];
-    index += 1;
-    seen.push(select(store.getState()));
-    deltas.push(step !== undefined && "frame" in step && step.frame.method === "item/agentMessage/delta");
-  });
-  for (let at = 1; at < seen.length; at += 1) if (deltas[at]) assert.equal(seen[at], seen[at - 1], `the delta at step ${String(at)} kept the list`);
-  // The rows that stay keep their objects as rows come after them.
-  const first = seen.find(rows => rows.some(row => row.kind === "text"));
-  const last = seen.at(-1);
-  assert.ok(first && last);
-  for (const row of first) if (last.some(other => other.key === row.key)) assert.equal(last.find(other => other.key === row.key), row, `${row.key} kept its object`);
+  for (const name of ["liveTurn", "toolTurn"] as const) {
+    seen.length = 0;
+    deltas.length = 0;
+    const sequence = CONVERSATION_SEQUENCES[name].live;
+    await play(sequence, (store, index) => {
+      const step = sequence[index];
+      seen.push(select(store.getState()));
+      deltas.push(step !== undefined && "frame" in step && /delta$/i.test(step.frame.method));
+    });
+    assert.ok(deltas.filter(Boolean).length >= 3, `${name} streams text, and output in toolTurn`);
+    for (let at = 1; at < seen.length; at += 1) if (deltas[at]) assert.equal(seen[at], seen[at - 1], `${name}: the delta at step ${String(at)} kept the list`);
+    // The rows that stay as they were keep their objects as rows come after them; a row that changed what it says is a new object.
+    const first = seen.find(rows => rows.some(row => row.kind === "text"));
+    const last = seen.at(-1);
+    assert.ok(first && last);
+    let kept = 0;
+    for (const row of first) {
+      const later: ConversationRow | undefined = last.find(other => other.key === row.key);
+      if (!later || JSON.stringify(later) !== JSON.stringify(row)) continue;
+      assert.equal(later, row, `${name}: ${row.key} kept its object`);
+      kept += 1;
+    }
+    assert.ok(kept > 0, `${name}: rows stayed as they were`);
+  }
 });
 
-test("CONV-ROWS-01 d: an item of a kind the window does not know is one row naming its kind, and the rows after it draw; known kinds this part does not draw have no row", async () => {
+test("CONV-ROWS-01 d: an item of a kind the window does not know is one row naming its kind, and the rows after it draw", async () => {
   const store = await live("storedTurns");
-  const rows = rowsOf(store).map(brief);
+  // Stored turns open folded; the unknown item folds with the turn's other work.
+  assert.ok(!briefs(store).includes("unknown futureKind"));
+  press(store, "tu-9");
+  const rows = briefs(store);
   const at = rows.indexOf("unknown futureKind");
   assert.ok(at > 0, "the unknown item has its row");
   assert.equal(rows[at + 1], "text segment-tu-9-1", "the row after it draws");
-  // The turns' tool steps are drawn by a later part of the conversation; none has a row here.
-  const sample = rowsOf(await live("liveTurn")).map(brief);
-  assert.ok(!sample.some(row => row.includes("call_")));
 });
 
-test("CONV-TEXT-01 f: a reply a restart cut off is a text row marked cut, and the turn's answer is the final segment after it", async () => {
+test("CONV-ROWS-01 f: a stopped turn's command that ends after the next turn's turn/started shows in the stopped turn, and the next turn shows none of it", async () => {
+  const store = await live("stopped");
+  press(store, "tu-2");
+  // Opened once it has folded, the stopped turn's steps are grouped: the group opened shows each.
+  const group = rowsOf(store).find(row => row.kind === "group" && row.turnId === "tu-2");
+  assert.ok(group);
+  store.getState().choose(group.key, true);
+  const rows = briefs(store);
+  const stopped = rows.indexOf("line tu-2");
+  const next = rows.indexOf("message user-tu-3");
+  const step = rows.indexOf("step call_d4");
+  assert.ok(stopped >= 0 && next > stopped, "both turns show");
+  assert.ok(step > stopped && step < next, "the command shows in its own turn");
+  assert.equal(rows.filter(row => row === "step call_d4").length, 1);
+  assert.equal(store.getState().items.byTurn[JSON.stringify([THREAD, "tu-3"])]?.includes(itemKey(THREAD, "tu-3", "call_d4")) ?? false, false);
+});
+
+test("CONV-TEXT-01 f: a reply a restart cut off is a text row marked cut, and the turn's answer is the final segment after it; folded, only the answer of the two stays", async () => {
   const store = await live("storedTurns");
-  const rows = rowsOf(store).map(brief);
+  assert.ok(briefs(store).includes("text segment-tu-8-1"));
+  assert.ok(!briefs(store).includes("text assistant-tu-8-restart1 (cut)"), "the cut reply folds as commentary does");
+  press(store, "tu-8");
+  const rows = briefs(store);
   const cut = rows.indexOf("text assistant-tu-8-restart1 (cut)");
   assert.ok(cut > 0);
   assert.equal(rows[cut + 1], "text segment-tu-8-1");
@@ -146,23 +272,27 @@ test("CONV-TEXT-01 f: a reply a restart cut off is a text row marked cut, and th
 test("CONV-ERROR-01: a failed turn ends with its error row, one that completed without an answer with its end row, and a stopped one with neither, live and read back", async () => {
   const expected = [
     "message user-tu-20",
-    "text segment-tu-20-1",
+    "line tu-20 folded",
     "failed tu-20",
     "message user-tu-21",
+    "line tu-21 folded",
     "failed tu-21",
     "message user-tu-22",
-    "text segment-tu-22-1",
+    "line tu-22 folded",
     "noReply tu-22",
     "message user-tu-23",
+    "line tu-23 folded",
     "failed tu-23",
+    // The stopped turn is the thread's newest: it stays open (CONV-FOLD-01).
     "message user-tu-24",
+    "line tu-24",
     "text segment-tu-24-1",
     "steered steer-5b2c",
   ];
   const liveStore = await live("turnEnds");
-  assert.deepEqual(rowsOf(liveStore).map(brief), expected);
+  assert.deepEqual(briefs(liveStore), expected);
   assert.match(String(liveStore.getState().turns.byKey[JSON.stringify([THREAD, "tu-23"])]?.error?.message), /cannot be reached/, "the turn's last end is its error");
-  assert.deepEqual(rowsOf(await reopened("turnEnds")).map(brief), expected);
+  assert.deepEqual(briefs(await reopened("turnEnds")), expected);
 });
 
 test("CONV-ERROR-01 c: a turn whose end came with its items keeps its end row, the same object, while its thread's copy is read again or out of date", async () => {
@@ -199,8 +329,8 @@ test("CONV-ERROR-01: a turn whose items the window does not all hold never reads
     ],
     store => rows.push(select(store.getState()).map(brief)),
   );
-  assert.deepEqual(rows[3], ["message user-tu-22"], "read without all its items, the turn has no end row");
-  assert.deepEqual(rows.at(-1), ["message user-tu-22", "text segment-tu-22-1", "noReply tu-22"], "read whole, it ends finished without a reply");
+  assert.deepEqual(rows[3], ["message user-tu-22", "line tu-22 folded"], "read without all its items, the turn has no end row");
+  assert.deepEqual(rows.at(-1), ["message user-tu-22", "line tu-22 folded", "noReply tu-22"], "read whole, it ends finished without a reply");
 });
 
 test("CONV-SYNC-02 c: through a drop and the reconnect's reads every row keeps its key, its place and its object, the turns' end rows with them", async () => {
@@ -224,54 +354,255 @@ test("CONV-COMPACT-01 a to c: the person's Compact is one divider after the thre
   const sequence = CONVERSATION_SEQUENCES.compactions.live;
   const select = threadRowsSelector(THREAD);
   const states: string[] = [];
-  let index = 0;
-  const store = await play(sequence, played => {
-    index += 1;
-    if (index === 5 || index === 6) states.push(select(played.getState()).filter(row => row.kind === "compaction").map(row => `${row.key} ${(row as { state: string }).state}`).join(", "));
+  const store = await play(sequence, (played, index) => {
+    if (index === 4 || index === 5) states.push(select(played.getState()).filter(row => row.kind === "compaction").map(row => `${row.key} ${(row as { state: string }).state}`).join(", "));
   });
   const compactKey = rowKey("compaction", THREAD, "compact-1");
   assert.deepEqual(states, [`${compactKey} running`, `${compactKey} done`], "the Compact's divider runs, then reads done under the same key");
   const rows = rowsOf(store);
   assert.deepEqual(rows.map(brief), [
     "message user-tu-1",
+    "line tu-1 folded",
     "text segment-tu-1-1",
     "message user-tu-2",
+    "line tu-2 folded",
     "text segment-tu-2-1",
     "compaction done",
     "compaction done",
     "message user-tu-3",
+    "line tu-3 folded",
     "text segment-tu-3-1",
     "compaction failed",
   ]);
   const failed = rows.at(-1);
   assert.ok(failed?.kind === "compaction");
   assert.match(String(failed.reason), /too long to summarize/);
-  assert.equal(rows[5]?.key, rowKey("compaction", THREAD, "send-sub-3c1"), "the send's compaction is under its submission's key");
+  assert.equal(rows[7]?.key, rowKey("compaction", THREAD, "send-sub-3c1"), "the send's compaction is under its submission's key");
 });
 
 test("CONV-COMPACT-01: read back, a thread shows only its latest compaction, after the last turn it kept", async () => {
-  assert.deepEqual(rowsOf(await reopened("compactions")).map(brief), [
+  assert.deepEqual(briefs(await reopened("compactions")), [
     "message user-tu-1",
+    "line tu-1 folded",
     "text segment-tu-1-1",
     "message user-tu-2",
+    "line tu-2 folded",
     "text segment-tu-2-1",
     "compaction done",
     "message user-tu-3",
+    "line tu-3 folded",
     "text segment-tu-3-1",
   ]);
 });
 
 test("CONV-COMPACT-01 d: a thread of five turns compacted through its third, keeping its fourth and fifth, opened again shows its divider after the fifth", async () => {
-  const rows = rowsOf(await live("reopenedCompaction")).map(brief);
+  const rows = briefs(await live("reopenedCompaction"));
   assert.equal(rows.at(-1), "compaction done");
   assert.equal(rows.at(-2), "text segment-tu-5-1");
   assert.equal(rows.filter(row => row.startsWith("compaction")).length, 1);
 });
 
+test("CONV-STEP-01: a running turn's tool steps each have their row as their item starts, in order between its texts, and its live tool line is its last row", async () => {
+  const seen: string[][] = [];
+  const sequence = CONVERSATION_SEQUENCES.toolTurn.live;
+  await play(sequence, store => seen.push(briefs(store)));
+  const at = (time: number): string[] => seen[sequence.findLastIndex(step => step.at <= time)] ?? [];
+  assert.deepEqual(at(110), ["message user-tu-1", "line tu-1", "live tu-1"], "the live tool line shows from the turn's first phase");
+  assert.deepEqual(at(2220), ["message user-tu-1", "line tu-1", "text segment-tu-1-1", "step call_s1", "live tu-1"], "a step's row comes as its item starts");
+  assert.deepEqual(at(5900), [
+    "message user-tu-1",
+    "line tu-1",
+    "text segment-tu-1-1",
+    "step call_s1",
+    "step call_r1",
+    "step call_l1",
+    "text segment-tu-1-2",
+    "step call_t1",
+    "step call_w1",
+    "step call_t2",
+    "text segment-tu-1-3",
+    "live tu-1",
+  ]);
+  // CONV-LIVE-02 g: at the turn's end the live tool line is gone, and the turn folds.
+  assert.deepEqual(seen.at(-1), ["message user-tu-1", "line tu-1 folded", "step call_t2", "text segment-tu-1-3"], "folded, the turn keeps its failed lint and its answer in view");
+});
+
+test("CONV-LIVE-02 b: the live tool line is one row under the turn's key from the turn's first phase to its end, always the turn's last row", async () => {
+  const keys = new Set<string>();
+  let shown = 0;
+  const sequence = CONVERSATION_SEQUENCES.toolTurn.live;
+  await play(sequence, (store, index) => {
+    const rows = rowsOf(store);
+    const liveRow = rows.find(row => row.kind === "live");
+    const step = sequence[index];
+    if (!liveRow) return;
+    shown += 1;
+    keys.add(liveRow.key);
+    assert.equal(rows.at(-1), liveRow, `the live tool line is the last row at ${String(step?.at)}`);
+  });
+  assert.deepEqual([...keys], [rowKey("live", THREAD, "tu-1")]);
+  assert.ok(shown > 30, "it showed through the turn");
+});
+
+test("CONV-FOLD-01 d, CONV-FOLD-02 a, b and e: stored turns open folded, each keeping in view its messages, its notices, its failed steps, its answer and how it ended", async () => {
+  for (const store of [await live("folds"), await reopened("folds")]) {
+    assert.deepEqual(briefs(store), [
+      // 184,310 ms and 9 steps, the failed npm test in view.
+      "message user-tu-1",
+      "line tu-1 folded",
+      "step call_t1",
+      "text segment-tu-1-3",
+      // Its context and its answer; commentary, three steps and a thought fold.
+      "message user-tu-2",
+      "line tu-2 folded",
+      "notice context-pk-2",
+      "text segment-tu-2-2",
+      "message user-tu-3",
+      "line tu-3 folded",
+      "text segment-tu-3-1",
+      // Four steps whose third, a command, failed: it shows between the rows that stayed around it.
+      "message user-tu-4",
+      "line tu-4 folded",
+      "step call_c4",
+      "text segment-tu-4-1",
+      // A failed turn of two steps and no reply: its error line.
+      "message user-tu-5",
+      "line tu-5 folded",
+      "failed tu-5",
+      "message user-import-f1",
+      "line import-f1 folded",
+      "text assistant-import-f1",
+      "message user-tu-7",
+      "line tu-7 folded",
+      "step call_x7",
+      "text segment-tu-7-5",
+    ]);
+  }
+});
+
+test("CONV-FOLD-01 a, CONV-GROUP-01 a and b: pressing a fold line opens the turn's work in order, runs of steps grouped with their failed steps under a closed group, and pressing again folds it", async () => {
+  const store = await live("folds");
+  press(store, "tu-1");
+  const opened = briefs(store);
+  const from = opened.indexOf("line tu-1");
+  assert.deepEqual(opened.slice(from, opened.indexOf("message user-tu-2")), [
+    "line tu-1",
+    "text segment-tu-1-1",
+    "group 4 (1 failed)",
+    "step call_t1",
+    "text segment-tu-1-2",
+    "group 5",
+    "text segment-tu-1-3",
+  ]);
+  const group = rowsOf(store).find(row => row.kind === "group" && row.turnId === "tu-1");
+  assert.ok(group?.kind === "group");
+  assert.deepEqual([group.steps, group.command, group.edit, group.write, group.search, group.read, group.other, group.failed], [4, 1, 0, 0, 1, 2, 0, 1], "4 steps: 1 command, 1 search, 2 reads, 1 failed");
+  // A group opened shows its steps, one line each.
+  store.getState().choose(group.key, true);
+  const steps = briefs(store);
+  assert.deepEqual(steps.slice(steps.indexOf("group 4 (1 failed) open") + 1, steps.indexOf("text segment-tu-1-2")), ["step call_r1", "step call_r2", "step call_s1", "step call_t1"]);
+  press(store, "tu-1");
+  assert.deepEqual(briefs(store).slice(from, from + 3), ["line tu-1 folded", "step call_t1", "text segment-tu-1-3"]);
+  // Two reads, a search and a command that went through: one group line, no failed step under it.
+  press(store, "tu-3");
+  const third = briefs(store);
+  assert.deepEqual(third.slice(third.indexOf("line tu-3"), third.indexOf("message user-tu-4")), ["line tu-3", "group 4", "text segment-tu-3-1"]);
+});
+
+test("CONV-GROUP-01 c: while a turn runs its steps are never grouped, and a single step between two texts is never a group", async () => {
+  const running = briefs(await play(upTo("toolTurn", 5900)));
+  assert.ok(!running.some(row => row.startsWith("group")));
+  const store = await live("folds");
+  press(store, "tu-7");
+  const rows = briefs(store);
+  assert.deepEqual(rows.slice(rows.indexOf("line tu-7")), [
+    "line tu-7",
+    "text segment-tu-7-1",
+    "step call_e7",
+    "text segment-tu-7-2",
+    "step call_s7",
+    "text segment-tu-7-3",
+    "step call_e8",
+    "text segment-tu-7-4",
+    "step call_x7",
+    "text segment-tu-7-5",
+  ]);
+});
+
+test("CONV-FOLD-01 b: a stopped turn that is the thread's newest stays open, also read back, and folds once the person sends the thread's next message, before its turn starts", async () => {
+  const sequence = CONVERSATION_SEQUENCES.stopped.live;
+  const seen: string[][] = [];
+  await play(sequence, store => seen.push(briefs(store)));
+  const at = (time: number): string[] => seen[sequence.findLastIndex(step => step.at <= time)] ?? [];
+  const stoppedRows = ["message user-tu-2", "line tu-2", "step call_d1", "step call_d2", "step call_d3", "step call_d4"];
+  assert.deepEqual(at(54_000).slice(-stoppedRows.length), stoppedRows, "stopped, the newest turn stays open, its steps on their own lines");
+  assert.ok(at(60_000).includes("line tu-2 folded"), "the send folds it before its turn starts");
+  assert.ok(!at(60_000).includes("message user-tu-3"));
+  assert.ok(seen.at(-1)?.includes("line tu-2 folded"), "and it stays folded");
+  const back = briefs(await reopened("stopped"));
+  assert.deepEqual(back.slice(-stoppedRows.length), stoppedRows, "read back, the stopped turn, the thread's newest, is open");
+});
+
+test("CONV-FOLD-01 g and h: a turn the person folded while it ran stays folded when it ends, one folded and opened again stays open, and a finished turn the person opened stays open through the next turn", async () => {
+  const sequence = CONVERSATION_SEQUENCES.toolTurn.live;
+  const foldedEnd = await play(sequence, (store, index) => {
+    if (sequence[index]?.at === 2210) press(store, "tu-1");
+  });
+  assert.ok(briefs(foldedEnd).includes("line tu-1 folded"));
+  const reopenedEnd = await play(sequence, (store, index) => {
+    if (sequence[index]?.at === 2210) press(store, "tu-1");
+    if (sequence[index]?.at === 3060) press(store, "tu-1");
+  });
+  assert.ok(briefs(reopenedEnd).includes("line tu-1"), "folded and opened again, it stays open");
+  // A folded running turn keeps its live tool line in view, and its new steps come folded.
+  const midway = await play(upTo("toolTurn", 3070), (store, index) => {
+    if (sequence[index]?.at === 2210) press(store, "tu-1");
+  });
+  assert.deepEqual(briefs(midway), ["message user-tu-1", "line tu-1 folded", "live tu-1"]);
+  const stoppedSequence = CONVERSATION_SEQUENCES.stopped.live;
+  const opened = await play(stoppedSequence, (store, index) => {
+    if (stoppedSequence[index]?.at === 1300) press(store, "tu-1");
+  });
+  assert.ok(briefs(opened).includes("line tu-1"), "the finished turn the person opened is still open after the next turns");
+});
+
+test("CONV-REASON-01 d: a thought with no words has no row, and one whose words come later shows from its first word", async () => {
+  const sequence = CONVERSATION_SEQUENCES.reasoning.live;
+  const seen: string[][] = [];
+  await play(sequence, store => seen.push(briefs(store)));
+  const at = (time: number): string[] => seen[sequence.findLastIndex(step => step.at <= time)] ?? [];
+  assert.ok(!at(500).some(row => row.startsWith("reasoning")), "started with no words: no row");
+  assert.ok(at(510).includes("reasoning reasoning-tu-1-a"), "its first word gives it its row");
+  assert.ok(!seen.some(rows => rows.includes("reasoning reasoning-tu-1-b")), "the thought with no words never has one");
+});
+
 test("the gallery's page of rows holds one row of every kind, each state of a compaction among them", async () => {
-  const rows = rowsOf(await play(ROW_SAMPLE));
+  const store = await play(ROW_SAMPLE);
+  // The page draws every turn opened, as a person who opened each fold sees it.
+  for (const row of rowsOf(store)) if (row.kind === "turnLine" && !row.open) store.getState().choose(row.key, true);
+  const rows = rowsOf(store);
   const kinds = new Set(rows.map(row => (row.kind === "compaction" ? `compaction ${row.state}` : row.kind === "end" ? `end ${row.state}` : row.kind)));
-  assert.deepEqual([...kinds].sort(), ["compaction done", "compaction failed", "compaction running", "compaction stopped", "end failed", "end noReply", "message", "notice", "sendNotice", "text", "unknown"]);
+  assert.deepEqual(
+    [...kinds].sort(),
+    [
+      "compaction done",
+      "compaction failed",
+      "compaction running",
+      "compaction stopped",
+      "end failed",
+      "end noReply",
+      "group",
+      "live",
+      "message",
+      "notice",
+      "reasoning",
+      "sendNotice",
+      "step",
+      "text",
+      "turnLine",
+      "unknown",
+    ],
+  );
   assert.ok(rows.some(row => row.kind === "message" && row.steered));
   assert.ok(rows.some(row => row.kind === "text" && row.restartCut));
   assert.ok(rows.some(row => row.kind === "notice" && row.itemKey === itemKey(THREAD, "tu-3", "session-handoff-tu-3")));

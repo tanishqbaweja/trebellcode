@@ -17,16 +17,20 @@ export interface ConversationProps {
   readonly handle?: RefObject<VirtualListHandle | null>;
   /** In a test build, the items whose rows break while drawing (CONV-ROWS-01 e). */
   readonly breaks?: ReadonlySet<string> | null;
+  /** In a test build, told each time a row draws, by its key: the render count PERF-P1 is held by. */
+  readonly onDraw?: ((rowKey: string) => void) | null;
+  /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
+  readonly onForceStop?: ((turnId: string) => void) | null;
 }
 
 const keyOf = (row: ConversationRow): string => row.key;
 const kindOf = (row: ConversationRow): string => row.kind;
 
-export function Conversation({ store, threadId, handle, breaks = null }: ConversationProps) {
+export function Conversation({ store, threadId, handle, breaks = null, onDraw = null, onForceStop = null }: ConversationProps) {
   // The selector keeps what it worked out last, so each conversation has its own, made once for its thread.
   const select = useMemo(() => threadRowsSelector(threadId), [threadId]);
   const rows = useTrebellStore(store, select);
-  const scope = useMemo<ConversationScope>(() => ({ store, threadId, breaks }), [store, threadId, breaks]);
+  const scope = useMemo<ConversationScope>(() => ({ store, threadId, breaks, onDraw, onForceStop }), [store, threadId, breaks, onDraw, onForceStop]);
   // The lane's width: the reading width until the list is laid out, then as wide as the list allows. A new width is a new estimate
   // function, with which the list estimates again the rows it has not measured.
   const [lane, setLane] = useState(() => laneWidth(0));

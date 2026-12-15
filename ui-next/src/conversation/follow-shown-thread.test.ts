@@ -42,8 +42,8 @@ test("CONV-SYNC-03 c: the shown thread marked out of date while its turn runs is
   assert.equal(segment?.text, OUT_OF_DATE_TEXTS.whole, "the row's text is the server's");
   assert.deepEqual(
     threadRowsSelector(THREAD)(store.getState()).map(row => row.kind),
-    ["message", "text", "text", "message", "text"],
-    "tu-7's message, commentary and reply, then tu-8's message and its commentary",
+    ["message", "turnLine", "text", "message", "turnLine", "text", "live"],
+    "tu-7's message, fold line and reply, its commentary and step folded, then tu-8's message, working line, commentary and live tool line",
   );
   stop();
 });

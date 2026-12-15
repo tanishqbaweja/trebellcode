@@ -18,7 +18,7 @@ const brief = (state: TimelineSlices): string[] => records(state).map(record => 
 function withTurns(...turnIds: string[]): TimelineSlices {
   const state = emptyTimeline();
   const keys = turnIds.map(turnId => turnKey(THREAD, turnId));
-  const byKey = Object.fromEntries(turnIds.map(turnId => [turnKey(THREAD, turnId), { id: turnId, threadId: THREAD, status: "completed" as const, startedAt: null, startedAtMs: null, completedAt: null, durationMs: null, error: null, model: null, modelLabel: null, permissionProfile: null, phase: null, itemsWhole: true }]));
+  const byKey = Object.fromEntries(turnIds.map(turnId => [turnKey(THREAD, turnId), { id: turnId, threadId: THREAD, status: "completed" as const, startedAt: null, startedAtMs: null, completedAt: null, durationMs: null, error: null, model: null, modelLabel: null, permissionProfile: null, phase: null, callPhase: null, workPhase: null, stopStartedAtMs: null, itemsWhole: true }]));
   return { ...state, turns: { byKey, byThread: { [THREAD]: keys } } };
 }
 

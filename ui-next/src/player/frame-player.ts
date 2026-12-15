@@ -1,4 +1,5 @@
 import { TimelineAdapter, type ServerMessage } from "../adapter/timeline-adapter";
+import type { SubmitParams } from "../protocol/wire";
 import { RpcAnswerError, RpcUnansweredError, type RpcErrorBody } from "../socket/agent-socket";
 import type { TrebellStore } from "../store/store";
 
@@ -20,11 +21,17 @@ export interface ScriptedAnswer {
 export type FrameStep =
   | { readonly at: number; readonly frame: ServerMessage }
   | { readonly at: number; readonly answer: ScriptedAnswer }
-  | { readonly at: number; readonly connection: "ready"; readonly features: readonly string[] }
+  /**
+   * The socket ready with the features the hello switched on. serverNowMs: the server's clock as the hello's answer gives it, which the
+   * player keeps as the socket does, as the store's clock offset, so every server time shows through it (PRIN-THIN-01).
+   */
+  | { readonly at: number; readonly connection: "ready"; readonly features: readonly string[]; readonly serverNowMs?: number }
   | { readonly at: number; readonly connection: "dropped" }
   | { readonly at: number; readonly show: string | null }
   /** The person's Compact of a thread (CONV-COMPACT-01), which the window asks of the server. */
-  | { readonly at: number; readonly compact: string };
+  | { readonly at: number; readonly compact: string }
+  /** The person's send (WIRE-SUBMIT-01), as the composer makes it, with the model's name as the window shows it. */
+  | { readonly at: number; readonly send: SubmitParams; readonly modelLabel?: string };
 
 /** A sequence: its steps in the order of their times, a JSON array. */
 export type FrameSequence = readonly FrameStep[];
@@ -185,8 +192,11 @@ export class FramePlayer {
     } else if ("answer" in step) this.#answer(step.answer);
     else if ("show" in step) this.adapter.showThread(step.show);
     else if ("compact" in step) this.adapter.compact(step.compact);
-    else if (step.connection === "ready") this.adapter.connected(step.features);
-    else this.#drop();
+    else if ("send" in step) this.adapter.submit(step.send, step.modelLabel ?? null);
+    else if (step.connection === "ready") {
+      if (typeof step.serverNowMs === "number") this.#options.store.getState().patchConnection({ clockOffsetMs: step.serverNowMs - Date.now() });
+      this.adapter.connected(step.features);
+    } else this.#drop();
   }
 
   /** The socket's side of the adapter's requests: each is answered by the first answer of the sequence that is for it. */

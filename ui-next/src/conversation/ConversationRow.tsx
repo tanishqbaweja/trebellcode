@@ -1,35 +1,60 @@
-import { Component, createContext, memo, use, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, memo, use, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { ArrowsInLineVerticalIcon } from "@phosphor-icons/react/dist/csr/ArrowsInLineVertical";
 import { ArrowsLeftRightIcon } from "@phosphor-icons/react/dist/csr/ArrowsLeftRight";
+import { BrainIcon } from "@phosphor-icons/react/dist/csr/Brain";
+import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 import { FileIcon } from "@phosphor-icons/react/dist/csr/File";
+import { FilePlusIcon } from "@phosphor-icons/react/dist/csr/FilePlus";
+import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText";
 import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image";
+import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlugIcon } from "@phosphor-icons/react/dist/csr/Plug";
 import { StackIcon } from "@phosphor-icons/react/dist/csr/Stack";
+import { TerminalWindowIcon } from "@phosphor-icons/react/dist/csr/TerminalWindow";
 import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
 import { WarningCircleIcon } from "@phosphor-icons/react/dist/csr/WarningCircle";
 import { WaveformIcon } from "@phosphor-icons/react/dist/csr/Waveform";
+import { WrenchIcon } from "@phosphor-icons/react/dist/csr/Wrench";
 import { attachmentName } from "../../../src/attachment-line.mjs";
+import { clockText, durationText } from "../format/durations";
 import { formatTokens } from "../format/tokens";
 import { isContextItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
-import type { ItemRecord } from "../store/records";
-import { useTrebellStore, type TrebellStore } from "../store/store";
+import type { SubmitDraft, UserMessageItem } from "../protocol/wire";
+import type { ItemRecord, SendRecord } from "../store/records";
+import { turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
-import type { CompactionRow, ConversationRow, EndRow, MessageRow, NoticeRow, SendNoticeRow, TextRow, UnknownRow } from "./rows";
+import { TAIL_LINES } from "./estimate";
+import { liveLine, reasoningDone, sendLine, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
+import { reasoningItemText, reasoningPreview } from "./reasoning-text";
+import type { CompactionRow, ConversationRow, EndRow, GroupRow, LiveRow, MessageRow, NoticeRow, ReasoningRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
+import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, lastLines, nativeEditChanges, readableText, refusalText, toolText, type ChangeKind, type DiffLine } from "./step-details";
+import { STEP_ACTIONS, stepAction, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
 import { textBlocks } from "./text-blocks";
 import styles from "./Conversation.module.css";
 
-// The conversation's rows as they draw (03-conversation): the person's message (CONV-MSG-01), the model's text (CONV-TEXT-01), the
-// notices (CONV-NOTICE-01), how a turn ended without an answer (CONV-ERROR-01) and the compaction divider (CONV-COMPACT-01). Each row is
-// given its row from the row model (rows.ts) and reads its own item from the store, so a streamed delta draws the row it grows and no
-// other (PERF-P1). Words the server sends (the person's text, the model's text, an error, a file's name) are data, in elements marked
-// data-tb-data; every other word is the string module's. A row is spaced by its own padding, never a margin, as the virtual list
-// measures the row's own box (docs/ui-spec/notes/virtual-list.md).
+// The conversation's rows as they draw (03-conversation): the person's message (CONV-MSG-01), the turn's line, working and then folded
+// (CONV-LIVE-01, CONV-FOLD-01), the model's text (CONV-TEXT-01) and reasoning (CONV-REASON-01), tool steps and their groups (CONV-STEP-01
+// to CONV-STEP-03, CONV-GROUP-01), the notices (CONV-NOTICE-01), how a turn ended without an answer (CONV-ERROR-01), the live tool line
+// (CONV-LIVE-02) and the compaction divider (CONV-COMPACT-01). Each row is given its row from the row model (rows.ts) and reads its own
+// item from the store, so a streamed delta draws the row it grows and no other (PERF-P1); the two lines read what they say as one string,
+// so they draw only when it changes, and a clock draws its row once a second at most. Words the server sends (the person's text, the
+// model's text, a command line, an error, a file's name) are data, in elements marked data-tb-data; every other word is the string
+// module's. A row is spaced by its own padding, never a margin, as the virtual list measures the row's own box
+// (docs/ui-spec/notes/virtual-list.md).
 
-/** What every row of one conversation reads: its store, its thread, and in a test build the items whose rows break while drawing. */
+/** What every row of one conversation reads: its store, its thread, and in a test build the rows that break and the count of drawings. */
 export interface ConversationScope {
   readonly store: TrebellStore;
   readonly threadId: string;
   readonly breaks: ReadonlySet<string> | null;
+  /** In a test build, told each time a row draws, by the row's key: the render count PERF-P1 is held by. */
+  readonly onDraw: ((rowKey: string) => void) | null;
+  /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
+  readonly onForceStop: ((turnId: string) => void) | null;
 }
 
 export const ConversationScopeContext = createContext<ConversationScope | null>(null);
@@ -40,15 +65,42 @@ function useScope(): ConversationScope {
   return scope;
 }
 
-function useItem(key: string): ItemRecord | null {
+function useItem(key: string | null): ItemRecord | null {
   const { store } = useScope();
-  return useTrebellStore(store, state => state.items.byKey[key] ?? null);
+  return useTrebellStore(store, state => (key === null ? null : (state.items.byKey[key] ?? null)));
 }
 
 /** A row that breaks while drawing in a test build (CONV-ROWS-01 e): its item is one of the scope's breaks. */
 function useBreaks(item: ItemRecord | null): void {
   const { breaks } = useScope();
   if (item && breaks?.has(item.id)) throw new Error(`The test build breaks the row of ${item.id}`);
+}
+
+/** Counts each drawing a row commits, after it commits, for a test build's render count (PERF-P1). */
+function useDraw(key: string): void {
+  const { onDraw } = useScope();
+  useLayoutEffect(() => {
+    onDraw?.(key);
+  });
+}
+
+/**
+ * Counts a clock's own drawings in its row's render count (PERF-P1): those its second turning causes. A drawing of the row around it,
+ * which draws the clock too, is the row's own and counted once, by the row.
+ */
+function useTickDraw(key: string, seconds: number): void {
+  const { onDraw } = useScope();
+  const drawn = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (drawn.current !== null && drawn.current !== seconds) onDraw?.(key);
+    drawn.current = seconds;
+  });
+}
+
+/** Whether a turn runs: its rows draw the rail of a running turn's work (CONV-LIVE-03). */
+function useTurnRunning(turnId: string | null): boolean {
+  const { store, threadId } = useScope();
+  return useTrebellStore(store, state => turnId !== null && state.turns.byKey[turnKey(threadId, turnId)]?.status === "inProgress");
 }
 
 /** One row of the conversation: the row its kind draws, inside a boundary that holds a break to this row alone. */
@@ -64,14 +116,24 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
   switch (row.kind) {
     case "message":
       return <MessageRowView row={row} />;
+    case "turnLine":
+      return <TurnLineView row={row} />;
     case "text":
       return <TextRowView row={row} />;
+    case "reasoning":
+      return <ReasoningRowView row={row} />;
+    case "step":
+      return <StepRowView row={row} />;
+    case "group":
+      return <GroupRowView row={row} />;
     case "notice":
       return <NoticeRowView row={row} />;
     case "sendNotice":
       return <SendNoticeRowView row={row} />;
     case "end":
       return <EndRowView row={row} />;
+    case "live":
+      return <LiveLineView row={row} />;
     case "compaction":
       return <CompactionRowView row={row} />;
     case "unknown":
@@ -116,29 +178,135 @@ class RowBoundary extends Component<BoundaryProps, { readonly failed: boolean }>
 }
 
 /** The data-tb hooks every item's row carries (CONV-ROWS-01). */
-function itemHooks(row: { readonly key: string; readonly turnId: string }, item: ItemRecord | null, kind: string) {
+function itemHooks(row: { readonly key: string; readonly turnId: string | null }, item: ItemRecord | null, kind: string) {
   return {
     "data-tb-row-id": row.key,
     "data-tb": "turn.item",
     "data-tb-item-id": item?.id,
-    "data-tb-turn-id": row.turnId,
+    "data-tb-turn-id": row.turnId ?? undefined,
     "data-tb-kind": kind,
   };
+}
+
+/** The lane of a row of a turn's work: the rail of the running turn runs down its left (CONV-LIVE-03). */
+const workLane = (running: boolean, ...classes: (string | undefined)[]): string => [styles.lane, running ? styles.rail : "", ...classes].filter(Boolean).join(" ");
+
+/** The whole seconds from a server time to now, or from now to it when counting down, never below 0, read again as each second turns. */
+function useSeconds(atMs: number, down: boolean): number {
+  const { store } = useScope();
+  const offset = useTrebellStore(store, state => state.connection.clockOffsetMs ?? 0);
+  const read = (): number => {
+    const now = Date.now() + offset;
+    return Math.max(0, down ? Math.ceil((atMs - now) / 1000) : Math.floor((now - atMs) / 1000));
+  };
+  const [seconds, setSeconds] = useState(read);
+  // Read four times a second, a drawing only when the second it reads changes: the clock is never more than a quarter second late.
+  useEffect(() => {
+    const tick = (): void => {
+      const now = Date.now() + offset;
+      setSeconds(Math.max(0, down ? Math.ceil((atMs - now) / 1000) : Math.floor((now - atMs) / 1000)));
+    };
+    tick();
+    const timer = setInterval(tick, 250);
+    return () => clearInterval(timer);
+  }, [atMs, down, offset]);
+  return seconds;
+}
+
+/**
+ * A running clock (PRIN-VOICE-02): 0:42, counted from a start the server gave, through the hello's clock offset (PRIN-THIN-01), in its
+ * own element. It draws its row again once a second.
+ */
+function Clock({ from, rowKey, hook, label }: { readonly from: number; readonly rowKey: string; readonly hook?: string; readonly label?: string }) {
+  const seconds = useSeconds(from, false);
+  useTickDraw(rowKey, seconds);
+  return (
+    <span className={styles.clock} data-tb={hook} data-tb-clock={from} aria-label={label} data-tb-data="">
+      {clockText(seconds * 1000)}
+    </span>
+  );
+}
+
+/**
+ * The working mark (PRIN-MOTION-01): it pulses while the turn works, stepped at two changes a second, paused while it is out of view or
+ * the page is hidden, and rests while the person is waited on; reduced motion stops it (src/styles/global.css).
+ */
+function WorkMark({ pulsing }: { readonly pulsing: boolean }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const element = mark.current;
+    if (!pulsing || !element) return;
+    let inView = true;
+    const apply = (): void => {
+      if (inView && document.visibilityState !== "hidden") element.removeAttribute("data-tb-paused");
+      else element.setAttribute("data-tb-paused", "");
+    };
+    const observer =
+      typeof IntersectionObserver === "function"
+        ? new IntersectionObserver(entries => {
+            inView = entries.some(entry => entry.isIntersecting);
+            apply();
+          })
+        : null;
+    observer?.observe(element);
+    document.addEventListener("visibilitychange", apply);
+    apply();
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", apply);
+      element.removeAttribute("data-tb-paused");
+    };
+  }, [pulsing]);
+  return <span ref={mark} className={pulsing ? styles.pulse : styles.rest} data-tb-loop={pulsing ? "" : undefined} aria-hidden="true" />;
 }
 
 const FILE_KINDS = { localImage: "image", localAudio: "audio", mention: "file" } as const;
 type FileKind = (typeof FILE_KINDS)[keyof typeof FILE_KINDS];
 const FILE_MARKS: Readonly<Record<FileKind, typeof FileIcon>> = { image: ImageIcon, audio: WaveformIcon, file: FileIcon };
 
+interface MessageFile {
+  readonly kind: FileKind;
+  readonly path: string;
+  readonly name: string;
+}
+
+/** A message's text and its files, from the server's copy of it. */
+function messageParts(content: UserMessageItem["content"]): { readonly text: string; readonly files: readonly MessageFile[] } {
+  const text = content.map(part => (part.type === "text" ? part.text : "")).filter(Boolean).join("\n");
+  const files = content.flatMap(part => (part.type === "text" ? [] : [{ kind: FILE_KINDS[part.type], path: part.path, name: part.name || attachmentName(part.path) }]));
+  return { text, files };
+}
+
+/** A message as the person sent it, before the server's copy comes: its text, its attached files by their kind, and its mentions. */
+function draftParts(draft: SubmitDraft): { readonly text: string; readonly files: readonly MessageFile[] } {
+  const kindOf = (mime: string): FileKind => (mime.startsWith("image/") ? "image" : mime.startsWith("audio/") ? "audio" : "file");
+  const files = [
+    ...draft.attachments.map(file => ({ kind: kindOf(file.mime), path: file.path, name: file.name || attachmentName(file.path) })),
+    ...draft.contextChips.map(chip => ({ kind: "file" as const, path: chip.path, name: attachmentName(chip.path) })),
+  ];
+  return { text: draft.text, files };
+}
+
+function useSend(clientId: string | null): SendRecord | null {
+  const { store } = useScope();
+  return useTrebellStore(store, state => (clientId === null ? null : (state.sends.byClientId[clientId] ?? null)));
+}
+
+/**
+ * The person's message (CONV-MSG-01): a bubble on the right of the lane with each file it went with by its name, the server's copy once
+ * it comes; before it, from the press of Send, the send as the person sent it, under the key the server's copy keeps.
+ */
 function MessageRowView({ row }: { readonly row: MessageRow }) {
   const item = useItem(row.itemKey);
+  const send = useSend(row.sendId);
   useBreaks(item);
-  const parts = item && isUserMessageItem(item) ? item.content : [];
-  const text = parts.map(part => (part.type === "text" ? part.text : "")).filter(Boolean).join("\n");
-  const files = parts.flatMap(part => (part.type === "text" ? [] : [{ kind: FILE_KINDS[part.type], path: part.path, name: part.name || attachmentName(part.path) }]));
+  useDraw(row.key);
+  const running = useTurnRunning(row.turnId);
+  const { text, files } = item && isUserMessageItem(item) ? messageParts(item.content) : send ? draftParts(send.draft) : { text: "", files: [] };
+  const state = row.sendId !== null ? "sending" : row.steered ? "steered" : "sent";
   return (
-    <div className={styles.row} {...itemHooks(row, item, "userMessage")} data-tb-state={row.steered ? "steered" : "sent"}>
-      <div className={`${styles.lane} ${styles.message}`}>
+    <div className={styles.row} {...itemHooks(row, item, "userMessage")} data-tb-state={state}>
+      <div className={row.steered ? workLane(running, styles.message) : `${styles.lane} ${styles.message}`}>
         {row.steered && (
           <p className={styles.steered} data-tb="message.steered">
             {t("conv.message.steered")}
@@ -171,56 +339,476 @@ function MessageRowView({ row }: { readonly row: MessageRow }) {
   );
 }
 
+/** What a turn line says now, as one string, so the line draws only when it changes: its turn's line, or before the turn its send's. */
+function workingLineText(state: TrebellState, threadId: string, row: TurnLineRow): string {
+  const turn = row.turnKey === null ? undefined : state.turns.byKey[row.turnKey];
+  if (!turn || row.turnKey === null) {
+    const send = row.sendId === null ? undefined : state.sends.byClientId[row.sendId];
+    return send ? JSON.stringify(sendLine(state, threadId, send)) : "";
+  }
+  // An ended turn's line needs none of its items; a running turn's reads whether a step waits for its approval.
+  const keys = turn.status === "inProgress" ? (state.items.byTurn[row.turnKey] ?? []) : [];
+  const items = keys.map(key => state.items.byKey[key]).filter((item): item is ItemRecord => item !== undefined);
+  return JSON.stringify(workingLine(state, threadId, turn, items, row.steps, durationText));
+}
+
+/**
+ * The turn's line (CONV-LIVE-01, CONV-FOLD-01): under the person's message, the working line with its mark and clock while the turn runs,
+ * then, in the same element, the fold line saying how the turn ended. Pressing it folds or opens the turn's work, whatever the turn's
+ * state, and the turn keeps the choice. Its right side names the turn's harness, model and access level.
+ */
+function TurnLineView({ row }: { readonly row: TurnLineRow }) {
+  useDraw(row.key);
+  const { store, threadId } = useScope();
+  const said = useTrebellStore(store, state => workingLineText(state, threadId, row));
+  if (!said) return null;
+  const line = JSON.parse(said) as WorkingLine;
+  const ended = line.state === "ended";
+  const Caret = row.open ? CaretDownIcon : CaretRightIcon;
+  return (
+    <button
+      type="button"
+      className={`${styles.row} ${styles.lineButton}`}
+      data-tb-row-id={row.key}
+      data-tb="turn.working"
+      data-tb-key={row.key}
+      data-tb-turn-id={row.turnId ?? undefined}
+      data-tb-state={line.state}
+      data-tb-step={line.step ?? undefined}
+      data-tb-outcome={line.outcome ?? undefined}
+      data-tb-steps={row.steps}
+      data-tb-failed={row.failed}
+      aria-expanded={row.open}
+      aria-label={t(row.open ? "conv.fold.hide" : "conv.fold.show")}
+      onClick={() => store.getState().choose(row.key, !row.open)}
+    >
+      <span className={`${styles.lane} ${styles.line}`}>
+        {ended ? <Caret className={styles.mark} aria-hidden="true" focusable="false" /> : <WorkMark pulsing={line.pulsing} />}
+        <span className={styles.lineWords}>{line.words}</span>
+        {line.clockFrom !== null && <Clock from={line.clockFrom} rowKey={row.key} />}
+        {ended && row.failed > 0 && <span className={styles.failedMark}>{t("conv.group.failed", { count: row.failed })}</span>}
+        {!ended && <span className={styles.railHead} data-tb="turn.rail" data-tb-steps={row.steps} />}
+        <span className={styles.meta} data-tb="turn.meta">
+          {line.meta}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 /** The phase a text row shows: an open segment's is not known yet, and a turn's reply as one text is its final text. */
 function textPhase(item: ItemRecord | null, row: TextRow): "open" | "commentary" | "final" {
   if (item && isSegmentItem(item)) return item.phase ?? "open";
   return row.restartCut ? "commentary" : "final";
 }
 
+/** Text as this part draws it: prose with its line breaks kept, and each fenced block of code apart (text-blocks.ts). */
+function TextBlocks({ text }: { readonly text: string }) {
+  return textBlocks(text).map((block, index) =>
+    block.kind === "code" ? (
+      <pre key={index} className={styles.code}>
+        <code>{block.text}</code>
+      </pre>
+    ) : (
+      <p key={index} className={styles.prose}>
+        {block.text}
+      </p>
+    ),
+  );
+}
+
 function TextRowView({ row }: { readonly row: TextRow }) {
   const item = useItem(row.itemKey);
   useBreaks(item);
+  useDraw(row.key);
+  const running = useTurnRunning(row.turnId);
   const text = item && isTextItem(item) ? item.text : "";
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
   const answer = item !== null && isAnswer(item);
   return (
     <div className={styles.row} {...itemHooks(row, item, item?.type ?? "textSegment")} data-tb-phase={textPhase(item, row)}>
-      <div className={`${styles.lane} ${answer ? styles.answer : styles.commentary}`}>
+      <div className={workLane(running, answer ? styles.answer : styles.commentary)}>
         {row.restartCut && (
           <p className={styles.note} data-tb="text.restartCut">
             {t("conv.text.restartCut")}
           </p>
         )}
         <div className={styles.text} dir="auto" data-tb-data="">
-          {textBlocks(text).map((block, index) =>
-            block.kind === "code" ? (
-              <pre key={index} className={styles.code}>
-                <code>{block.text}</code>
-              </pre>
-            ) : (
-              <p key={index} className={styles.prose}>
-                {block.text}
-              </p>
-            ),
-          )}
+          <TextBlocks text={text} />
         </div>
       </div>
     </div>
   );
 }
 
-/** The server's words on one line: words that do not fit end with an ellipsis and show whole in the tooltip (CONV-NOTICE-01). */
-function OneLine({ text }: { readonly text: string }) {
+/**
+ * The reasoning line (CONV-REASON-01): a quiet line labelled Reasoning with one line of the thought, its latest line while it streams and
+ * its first once done, in plain words. Pressed, it opens to the whole thought, which grows while it streams; a thought the person opened
+ * stays open.
+ */
+function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
+  const item = useItem(row.itemKey);
+  useBreaks(item);
+  useDraw(row.key);
+  const { store } = useScope();
+  const running = useTurnRunning(row.turnId);
+  const done = useTrebellStore(store, state => reasoningDone(state, row.turnKey, row.itemKey));
+  const open = useTrebellStore(store, state => state.view.choices[row.key] === true);
+  const text = item ? reasoningItemText(item) : "";
   return (
-    <span className={styles.oneLine} data-tb-data="">
+    <div className={styles.row} {...itemHooks(row, item, "reasoning")} data-tb-state={done ? "done" : "streaming"}>
+      <div className={workLane(running, styles.reasoning)}>
+        <button
+          type="button"
+          className={styles.toggle}
+          data-tb="reasoning.toggle"
+          aria-expanded={open}
+          aria-label={t(open ? "conv.reasoning.hide" : "conv.reasoning.show")}
+          onClick={() => store.getState().choose(row.key, !open)}
+        >
+          <BrainIcon className={styles.mark} aria-hidden="true" focusable="false" />
+          <span className={styles.reasoningLabel}>{t("conv.reasoning")}</span>
+          {!open && (
+            <span className={styles.oneLine} data-tb="reasoning.line" data-tb-data="">
+              {reasoningPreview(text, { latest: !done })}
+            </span>
+          )}
+        </button>
+        {open && (
+          <div className={`${styles.text} ${styles.thought}`} dir="auto" data-tb="reasoning.text" data-tb-data="">
+            <TextBlocks text={text} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const STATUS_WORDS: Readonly<Record<StepStatus, StringId>> = {
+  running: "conv.status.running",
+  done: "conv.status.done",
+  failed: "conv.status.failed",
+  declined: "conv.status.declined",
+  notAllowed: "conv.status.notAllowed",
+  notRun: "conv.status.notRun",
+  awaitingApproval: "conv.status.awaitingApproval",
+  stopped: "conv.status.stopped",
+  pending: "conv.status.pending",
+};
+
+/** A step's mark of its kind: a command, a file change, a read, a search, an MCP tool or one of Trebell's other tools (CONV-STEP-01). */
+function KindMark({ action, mcp }: { readonly action: StepAction; readonly mcp: boolean }) {
+  const Mark = mcp ? PlugIcon : { command: TerminalWindowIcon, edit: PencilSimpleIcon, write: FilePlusIcon, search: MagnifyingGlassIcon, read: FileTextIcon, other: WrenchIcon }[action];
+  return <Mark className={styles.mark} aria-hidden="true" focusable="false" />;
+}
+
+/**
+ * A step's status in a word and a mark, never by colour alone (CONV-STEP-03): a done step's check mark, its duration in its tooltip when
+ * the server reported one; failed in the failed colour; declined, not allowed, not run, waiting and stopped in their words.
+ */
+function StepStatusView({ status, durationMs }: { readonly status: StepStatus; readonly durationMs: number | null }) {
+  if (status === "done") {
+    return (
+      <span className={styles.status} data-tb="step.status" data-tb-state="done" title={durationMs === null ? t("conv.status.done") : durationText(durationMs)}>
+        <CheckIcon className={styles.mark} role="img" aria-label={t("conv.status.done")} focusable="false" />
+      </span>
+    );
+  }
+  return (
+    <span className={`${styles.status} ${status === "failed" ? styles.failedWord : ""}`} data-tb="step.status" data-tb-state={status}>
+      {t(STATUS_WORDS[status])}
+    </span>
+  );
+}
+
+/** The rail's tick of a running turn's step (CONV-LIVE-03): the accent while it runs, ink once done, the failed colour when it failed. */
+const tickState = (status: StepStatus): "running" | "done" | "failed" => (status === "failed" ? "failed" : status === "running" || status === "awaitingApproval" || status === "pending" ? "running" : "done");
+
+/** Words on one line: words that do not fit end with an ellipsis and show whole in the tooltip (CONV-STEP-01, CONV-NOTICE-01). */
+function OneLine({ text, data, hook }: { readonly text: string; readonly data?: boolean; readonly hook?: string }) {
+  return (
+    <span className={styles.oneLine} data-tb={hook} data-tb-data={data ? "" : undefined}>
       <span title={text}>{text}</span>
     </span>
+  );
+}
+
+/** How long a command took, when the server reported it. */
+const durationOf = (item: ToolItem): number | null => (isCommand(item) ? commandFacts(item).durationMs : null);
+
+/**
+ * A tool step on one line (CONV-STEP-01): its kind's mark, what it does in plain words and its status; while it runs, its clock counts
+ * from its own item/started, and a running command shows its last 6 lines of output under it (CONV-LIVE-03). Pressed, it opens to what it
+ * did (CONV-STEP-02), and stays open while it updates.
+ */
+function StepRowView({ row }: { readonly row: StepRow }) {
+  const item = useItem(row.itemKey);
+  useBreaks(item);
+  useDraw(row.key);
+  const { store } = useScope();
+  const running = useTurnRunning(row.turnId);
+  const startedAtMs = useTrebellStore(store, state => state.items.times[row.itemKey]?.startedAtMs ?? null);
+  const open = useTrebellStore(store, state => state.view.choices[row.key] === true);
+  const tool = (item ?? { type: "dynamicToolCall" }) as unknown as ToolItem;
+  const status = stepStatus(tool, !running);
+  const words = stepWords(tool);
+  const said = wordsText(words);
+  const tail = status === "running" && isCommand(tool) ? lastLines(commandOutput(tool), TAIL_LINES) : "";
+  return (
+    <div className={styles.row} {...itemHooks(row, item, item?.type ?? "dynamicToolCall")} data-tb-state={status}>
+      <div className={workLane(running, styles.stepRow)}>
+        {running && <span className={styles.tick} data-tb="rail.tick" data-tb-state={tickState(status)} />}
+        <button
+          type="button"
+          className={`${styles.toggle} ${styles.stepLine}`}
+          data-tb="step.toggle"
+          aria-expanded={open}
+          aria-label={t(open ? "conv.step.hide" : "conv.step.show")}
+          onClick={() => store.getState().choose(row.key, !open)}
+        >
+          <KindMark action={stepAction(tool)} mcp={tool.type === "mcpToolCall"} />
+          <OneLine text={said} data={words.kind === "data"} hook="step.label" />
+          {status === "running" && startedAtMs !== null ? (
+            <Clock from={startedAtMs} rowKey={row.key} hook="step.clock" label={t("conv.status.running")} />
+          ) : (
+            <StepStatusView status={status} durationMs={durationOf(tool)} />
+          )}
+        </button>
+        {tail && (
+          <pre className={styles.tail} data-tb="step.tail" data-tb-data="">
+            {tail}
+          </pre>
+        )}
+        {open && <StepBody item={tool} status={status} />}
+      </div>
+    </div>
+  );
+}
+
+const CHANGE_WORDS: Readonly<Record<ChangeKind, StringId>> = {
+  added: "conv.step.change.added",
+  changed: "conv.step.change.changed",
+  deleted: "conv.step.change.deleted",
+  moved: "conv.step.change.moved",
+};
+const TONES: Readonly<Record<DiffLine["tone"], string | undefined>> = { meta: styles.diffMeta, hunk: styles.diffHunk, add: styles.diffAdd, del: styles.diffDel, ctx: undefined };
+
+/** A cut text's count of the lines left out (CONV-STEP-02). */
+function Cut({ id, left }: { readonly id: StringId; readonly left: number }) {
+  return left > 0 ? (
+    <p className={styles.cut} data-tb="step.cut">
+      {t(id, { count: left })}
+    </p>
+  ) : null;
+}
+
+/**
+ * What an opened step did, each fact once (CONV-STEP-02): a command's line, exit code, folder and duration, then its output, its end kept
+ * when it is long; a file change's files with what happened to each and its diff; the text one of Trebell's tools answered with; why a
+ * step did not run; any other step's arguments and result as readable text. Output and diffs show in the code face, never as Markdown.
+ */
+function StepBody({ item, status }: { readonly item: ToolItem; readonly status: StepStatus }) {
+  const why = status === "declined" || status === "notAllowed" || status === "notRun" ? refusalText(item) : null;
+  if (isCommand(item)) {
+    const facts = commandFacts(item);
+    const output = cutEnd(commandOutput(item));
+    return (
+      <div className={styles.body} data-tb="step.body">
+        {facts.line && (
+          <pre className={styles.output} data-tb="step.command" data-tb-data="">
+            {facts.line}
+          </pre>
+        )}
+        {(facts.exitCode !== null || facts.cwd || facts.durationMs !== null) && (
+          <p className={styles.facts} data-tb="step.facts">
+            {facts.exitCode !== null && <span className={facts.exitCode === 0 ? undefined : styles.failedWord}>{t("conv.step.exitCode", { code: facts.exitCode })}</span>}
+            {facts.cwd && (
+              <span data-tb-data="" title={facts.cwd}>
+                {facts.cwd}
+              </span>
+            )}
+            {facts.durationMs !== null && <span>{durationText(facts.durationMs)}</span>}
+          </p>
+        )}
+        <Cut id="conv.step.cutBefore" left={output.left} />
+        {output.text && (
+          <pre className={styles.output} data-tb="step.output" data-tb-data="">
+            {output.text}
+          </pre>
+        )}
+        {why && (
+          <p className={styles.why} data-tb="step.why" data-tb-data="">
+            {why}
+          </p>
+        )}
+      </div>
+    );
+  }
+  // A change that failed or was declined claims no change: it shows why, or the call itself.
+  const edit = nativeEditChanges(item);
+  const changes = status === "done" ? (item.type === "fileChange" ? fileChangeRows(item["changes"]) : edit ? fileChangeRows(edit) : []) : [];
+  const answer = changes.length === 0 && !why ? toolText(item) : null;
+  const text = answer === null ? null : cutStart(answer);
+  return (
+    <div className={styles.body} data-tb="step.body">
+      {changes.map((change, index) => (
+        <div key={`${change.path}\n${String(index)}`} className={styles.change} data-tb="step.change" data-tb-change-kind={change.kind || undefined}>
+          <p className={styles.facts}>
+            <span data-tb-data="" title={change.path}>
+              {change.path}
+            </span>
+            {change.kind && <span>{t(CHANGE_WORDS[change.kind], { path: change.movePath })}</span>}
+          </p>
+          {change.lines.length > 0 && (
+            <pre className={styles.output} data-tb="step.diff" data-tb-data="">
+              {change.lines.map((line, at) => (
+                <span key={at} className={TONES[line.tone]}>
+                  {`${line.text}\n`}
+                </span>
+              ))}
+            </pre>
+          )}
+          <Cut id="conv.step.cutAfter" left={change.more} />
+        </div>
+      ))}
+      {why && (
+        <p className={styles.why} data-tb="step.why" data-tb-data="">
+          {why}
+        </p>
+      )}
+      {text && (
+        <>
+          <pre className={styles.output} data-tb="step.output" data-tb-data="">
+            {text.text}
+          </pre>
+          <Cut id="conv.step.cutAfter" left={text.left} />
+        </>
+      )}
+      {changes.length === 0 && !why && text === null && (
+        <pre className={styles.output} data-tb="step.output" data-tb-data="">
+          {readableText(item)}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+const KIND_WORDS: Readonly<Record<StepAction, StringId>> = {
+  command: "conv.group.kind.command",
+  edit: "conv.group.kind.edit",
+  write: "conv.group.kind.write",
+  search: "conv.group.kind.search",
+  read: "conv.group.kind.read",
+  other: "conv.group.kind.other",
+};
+// The group line for each number of kinds it names, whole, so nothing of it is joined in code (PRIN-VOICE-03).
+const GROUP_LINES: readonly StringId[] = ["conv.group.line.1", "conv.group.line.2", "conv.group.line.3", "conv.group.line.4", "conv.group.line.5", "conv.group.line.6"];
+
+/** A group line (CONV-GROUP-01): how many steps and of what kinds, how many failed; pressed, it opens its steps. */
+function GroupRowView({ row }: { readonly row: GroupRow }) {
+  useDraw(row.key);
+  const { store } = useScope();
+  const kinds = STEP_ACTIONS.filter(action => row[action] > 0).map(action => t(KIND_WORDS[action], { count: row[action] }));
+  const values: Record<string, string> = { steps: t("conv.group.steps", { count: row.steps }) };
+  kinds.forEach((kind, index) => {
+    values[`kind${String(index + 1)}`] = kind;
+  });
+  const Caret = row.open ? CaretDownIcon : CaretRightIcon;
+  return (
+    <div className={styles.row} data-tb-row-id={row.key}>
+      <div className={styles.lane}>
+        <button
+          type="button"
+          className={`${styles.toggle} ${styles.group}`}
+          data-tb="turn.group"
+          data-tb-turn-id={row.turnId}
+          data-tb-count={row.steps}
+          data-tb-failed={row.failed}
+          aria-expanded={row.open}
+          onClick={() => store.getState().choose(row.key, !row.open)}
+        >
+          <Caret className={styles.mark} aria-hidden="true" focusable="false" />
+          <OneLine text={t(GROUP_LINES[Math.max(0, kinds.length - 1)] ?? "conv.group.line.1", values)} />
+          {row.failed > 0 && <span className={styles.failedMark}>{t("conv.group.failed", { count: row.failed })}</span>}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** What a live tool line says now, as one string, so the line draws only when it changes. */
+function liveLineText(state: TrebellState, threadId: string, row: LiveRow): string {
+  const turn = state.turns.byKey[row.turnKey];
+  if (!turn) return "";
+  const keys = state.items.byTurn[row.turnKey] ?? [];
+  const items = keys.map(key => state.items.byKey[key]).filter((item): item is ItemRecord => item !== undefined);
+  return JSON.stringify(liveLine(state, threadId, turn, keys, items));
+}
+
+/** A wait's words with its countdown, drawn again as each second turns (CONV-RETRY-01). */
+function WaitWords({ line, rowKey }: { readonly line: LiveLine; readonly rowKey: string }) {
+  const seconds = useSeconds(line.retryAtMs ?? 0, true);
+  useTickDraw(rowKey, seconds);
+  const words = t(WAIT_WORDS[line.reason ?? "provider"], { provider: t("conv.wait.someProvider"), countdown: clockText(seconds * 1000) });
+  return (
+    <>
+      <span className={styles.oneLine} data-tb-clock={line.retryAtMs ?? undefined}>
+        <span title={words}>{words}</span>
+      </span>
+      {line.attempt !== null && line.maxAttempts !== null && <span className={styles.meta}>{t("conv.wait.try", { attempt: line.attempt, maxAttempts: line.maxAttempts })}</span>}
+    </>
+  );
+}
+
+/**
+ * The live tool line (CONV-LIVE-02): one row for the whole running turn, its last, one line high, whose words alone change: the call it
+ * waits on, the call answering, a wait, the steps open now, and after a Stop what it named before, until the unanswered note. Its mark is
+ * the working line's.
+ */
+function LiveLineView({ row }: { readonly row: LiveRow }) {
+  useDraw(row.key);
+  const { store, threadId, onForceStop } = useScope();
+  const said = useTrebellStore(store, state => liveLineText(state, threadId, row));
+  if (!said) return null;
+  const line = JSON.parse(said) as LiveLine;
+  const many = line.state === "step" && line.more > 0;
+  return (
+    <div
+      className={styles.row}
+      data-tb-row-id={row.key}
+      data-tb="turn.live"
+      data-tb-key={row.key}
+      data-tb-turn-id={row.turnId}
+      data-tb-state={line.state}
+      data-tb-step-id={line.stepId ?? undefined}
+      data-tb-more={line.state === "step" ? line.more : undefined}
+      data-tb-reason={line.reason ?? undefined}
+    >
+      <div className={`${styles.lane} ${styles.live} ${line.state === "unanswered" ? styles.liveNote : ""}`}>
+        <WorkMark pulsing={line.pulsing} />
+        {line.state === "retry" ? (
+          <WaitWords line={line} rowKey={row.key} />
+        ) : line.state === "unanswered" ? (
+          <span className={styles.noteWords}>{line.words}</span>
+        ) : (
+          <OneLine text={many ? t("conv.live.steps", { step: line.words, count: line.more }) : line.words} data={line.data && !many} />
+        )}
+        {line.clockFrom !== null && <Clock from={line.clockFrom} rowKey={row.key} />}
+        {line.stepStatus !== null && <StepStatusView status={line.stepStatus} durationMs={null} />}
+        {line.state === "unanswered" && onForceStop && (
+          <button type="button" className={styles.reload} data-tb="turn.forceStop" onClick={() => onForceStop(row.turnId)}>
+            {t("conv.forceStop")}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
 function NoticeRowView({ row }: { readonly row: NoticeRow }) {
   const item = useItem(row.itemKey);
   useBreaks(item);
+  useDraw(row.key);
   if (item && isContextItem(item)) {
     return (
       <div className={styles.row} {...itemHooks(row, item, "context")}>
@@ -237,24 +825,26 @@ function NoticeRowView({ row }: { readonly row: NoticeRow }) {
     <div className={styles.row} {...itemHooks(row, item, item?.type ?? "sessionHandoff")}>
       <p className={`${styles.lane} ${styles.notice}`} data-tb="turn.notice" data-tb-kind="sessionHandoff" data-tb-tone="info">
         <ArrowsLeftRightIcon className={styles.mark} aria-hidden="true" focusable="false" />
-        <OneLine text={title} />
+        <OneLine text={title} data />
       </p>
     </div>
   );
 }
 
 function SendNoticeRowView({ row }: { readonly row: SendNoticeRow }) {
+  useDraw(row.key);
   return (
-    <div className={styles.row} data-tb-row-id={row.key} data-tb="turn.notice" data-tb-kind={row.step} data-tb-tone="warning" data-tb-turn-id={row.turnId}>
+    <div className={styles.row} data-tb-row-id={row.key} data-tb="turn.notice" data-tb-kind={row.step} data-tb-tone="warning" data-tb-turn-id={row.turnId ?? undefined}>
       <p className={`${styles.lane} ${styles.notice}`}>
         <WarningIcon className={`${styles.mark} ${styles.warningMark}`} role="img" aria-label={t("conv.notice.warning")} focusable="false" />
-        <OneLine text={row.notice} />
+        <OneLine text={row.notice} data />
       </p>
     </div>
   );
 }
 
 function EndRowView({ row }: { readonly row: EndRow }) {
+  useDraw(row.key);
   const { store } = useScope();
   const message = useTrebellStore(store, state => state.turns.byKey[row.turnKey]?.error?.message ?? "");
   if (row.state === "noReply") {
@@ -288,6 +878,7 @@ const COMPACTION_WORDS: Readonly<Record<CompactionRow["state"], StringId>> = {
 };
 
 function CompactionRowView({ row }: { readonly row: CompactionRow }) {
+  useDraw(row.key);
   return (
     <div className={styles.row} data-tb-row-id={row.key} data-tb="conv.compaction" data-tb-state={row.state}>
       <div className={`${styles.lane} ${styles.divider}`}>
@@ -308,6 +899,7 @@ function CompactionRowView({ row }: { readonly row: CompactionRow }) {
 function UnknownRowView({ row }: { readonly row: UnknownRow }) {
   const item = useItem(row.itemKey);
   useBreaks(item);
+  useDraw(row.key);
   return (
     <div className={styles.row} {...itemHooks(row, item, row.itemKind)}>
       <p className={`${styles.lane} ${styles.quiet} ${styles.step}`}>{t("conv.step.unknown", { kind: row.itemKind })}</p>

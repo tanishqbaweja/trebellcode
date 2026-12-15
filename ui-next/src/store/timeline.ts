@@ -1,5 +1,5 @@
 import { isSegmentItem, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
-import type { CompactionRecord, ItemRecord, PendingRequest, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
+import type { CompactionRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
 import { itemKey, turnKey, type TimelineSlices } from "./store";
 
 // The changes the timeline adapter makes to the store, as functions of the store's timeline slices that return the slices they change.
@@ -35,8 +35,28 @@ const emptyTurn = (threadId: string, turnId: string): TurnRecord => ({
   modelLabel: null,
   permissionProfile: null,
   phase: null,
+  callPhase: null,
+  workPhase: null,
+  stopStartedAtMs: null,
   itemsWhole: false,
 });
+
+// The phases of the turn's own work, which a Stop's phases come after (WIRE-PHASE-01, WIRE-PHASE-02).
+const WORK_PHASES: ReadonlySet<string> = new Set(["model-call", "retry-wait", "working"]);
+
+/**
+ * What a turn keeps of its phases as a new one comes: the phase itself, its last model call, the last phase of its work, and when the
+ * server took its Stop, which an unanswered Stop keeps. The turn's end (phase null) ends them all.
+ */
+function phaseFields(held: TurnRecord | undefined, phase: TurnPhaseValue | null): Pick<TurnRecord, "phase" | "callPhase" | "workPhase" | "stopStartedAtMs"> {
+  if (phase === null) return { phase: null, callPhase: null, workPhase: null, stopStartedAtMs: null };
+  return {
+    phase,
+    callPhase: phase.kind === "model-call" ? phase : (held?.callPhase ?? null),
+    workPhase: WORK_PHASES.has(phase.kind) ? phase : (held?.workPhase ?? null),
+    stopStartedAtMs: phase.kind === "stopping" ? phase.startedAtMs : phase.kind === "stop-unanswered" ? (held?.stopStartedAtMs ?? null) : null,
+  };
+}
 
 function placeTurn(state: Slices, record: TurnRecord): Change {
   const key = turnKey(record.threadId, record.id);
@@ -72,6 +92,8 @@ export function withTurnOrder(state: Slices, threadId: string, turnIds: readonly
 export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTurn | LiveTurn, { ended = false, whole = false }: { ended?: boolean; whole?: boolean } = {}): Change {
   const held = state.turns.byKey[turnKey(threadId, turn.id)];
   const phase = ended ? null : "phase" in turn && turn.phase !== undefined ? turn.phase : (held?.phase ?? null);
+  // A phase the frame or read names afresh is taken in as a phase frame would be; one it leaves as it was keeps what the turn kept of it.
+  const phases = phase === null || phase !== held?.phase ? phaseFields(held, phase) : { phase, callPhase: held.callPhase, workPhase: held.workPhase, stopStartedAtMs: held.stopStartedAtMs };
   return placeTurn(state, {
     id: turn.id,
     threadId,
@@ -84,7 +106,7 @@ export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTu
     model: turn.model ?? held?.model ?? null,
     modelLabel: turn.modelLabel ?? held?.modelLabel ?? null,
     permissionProfile: turn.permissionProfile ?? held?.permissionProfile ?? null,
-    phase,
+    ...phases,
     itemsWhole: ended && whole,
   });
 }
@@ -95,7 +117,7 @@ export function withPhase(state: Slices, threadId: string, turnId: string, phase
   const key = turnKey(threadId, turnId);
   const held = turns.byKey[key];
   if (!held || held.phase === phase) return known;
-  return { turns: { ...turns, byKey: { ...turns.byKey, [key]: { ...held, phase } } } };
+  return { turns: { ...turns, byKey: { ...turns.byKey, [key]: { ...held, ...phaseFields(held, phase) } } } };
 }
 
 // A superseded segment keeps its mark (WIRE-SEGMENT-02): a replaced attempt never stands as the turn's answer again, so a later copy of
@@ -163,10 +185,22 @@ export function withItems(
   return {
     ...known,
     items: {
+      ...state.items,
       byKey: byKey ?? state.items.byKey,
       byTurn: sameOrder ? state.items.byTurn : { ...state.items.byTurn, [tKey]: nextOrder },
     },
   };
+}
+
+/**
+ * When an item started or completed, as its item/started or item/completed frame says: the first such frame of the item gives it, and a
+ * repeat (a superseded mark's second completion) changes nothing. No read changes or takes away a time the window was given.
+ */
+export function withItemTime(state: Slices, key: string, field: keyof ItemTimes, atMs: number): Change {
+  const held = state.items.times[key];
+  if (!Number.isFinite(atMs) || (held?.[field] ?? null) !== null) return {};
+  const times: ItemTimes = { startedAtMs: held?.startedAtMs ?? null, completedAtMs: held?.completedAtMs ?? null, [field]: atMs };
+  return { items: { ...state.items, times: { ...state.items.times, [key]: times } } };
 }
 
 /** Fields of items the store holds, written at once: the streamed text of every item that grew since the last frame. */
@@ -252,6 +286,20 @@ export function withSubmissionRead(state: Slices, read: SubmissionReadResult): C
     draft: read.draft ?? held.draft,
   };
   return { submissions: { byId: { ...state.submissions.byId, [read.submissionId]: next } } };
+}
+
+/** A send of this window, from the press of Send (WIRE-SUBMIT-01): kept under its client id, which a second press of the same send keeps. */
+export function withSendStarted(state: Slices, send: SendRecord): Change {
+  if (state.sends.byClientId[send.clientMessageId]) return {};
+  return { sends: { byClientId: { ...state.sends.byClientId, [send.clientMessageId]: send } } };
+}
+
+/** The server's answer to a send: the submission it names, or null when the server could not read the send and started nothing. */
+export function withSendAnswered(state: Slices, clientMessageId: string, submissionId: string | null): Change {
+  const held = state.sends.byClientId[clientMessageId];
+  if (!held) return {};
+  const next: SendRecord = submissionId === null ? { ...held, refused: true } : { ...held, submissionId };
+  return { sends: { byClientId: { ...state.sends.byClientId, [clientMessageId]: next } } };
 }
 
 // The compactions the window saw happen (CONV-COMPACT-01). One compaction is one record, under the key it started with, which its later

@@ -44,7 +44,7 @@ test("the store keeps the connection and empty threads, turns and items, read th
   const {createTrebellStore,itemKey,turnKey,selectConnectionStatus,selectItemKeys,selectPanel,selectThread,selectThreadOrder,selectTurnKeys,INITIAL_CONNECTION}=await import("../ui-next/src/store/store.ts");
   const store=createTrebellStore();
   const state=store.getState();
-  assert.deepEqual({threads:state.threads,turns:state.turns,items:state.items},{threads:{byId:{},order:[]},turns:{byKey:{},byThread:{}},items:{byKey:{},byTurn:{}}});
+  assert.deepEqual({threads:state.threads,turns:state.turns,items:state.items},{threads:{byId:{},order:[]},turns:{byKey:{},byThread:{}},items:{byKey:{},byTurn:{},times:{}}});
   assert.equal(selectConnectionStatus(state),"connecting");
   assert.deepEqual(state.connection,INITIAL_CONNECTION);
   assert.equal(selectPanel(state),"docked","the window's stored panel state");

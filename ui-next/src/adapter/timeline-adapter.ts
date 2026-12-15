@@ -10,6 +10,7 @@ import type {
   SubmissionFailedParams,
   SubmissionPhaseParams,
   SubmissionReadResult,
+  SubmitParams,
   ThreadNameUpdatedParams,
   ThreadsChangedParams,
   ThreadsListResult,
@@ -33,10 +34,13 @@ import {
   withFeed,
   withItemFields,
   withItems,
+  withItemTime,
   withoutRequest,
   withPhase,
   withRequest,
+  withSendAnswered,
   withSendCompaction,
+  withSendStarted,
   withSendStopped,
   withSubmissionFailed,
   withSubmissionPhase,
@@ -57,7 +61,8 @@ import { placeDelta } from "./offset-rule";
 // thread's own frames meanwhile. With a thread's resume, a window that holds turns of the thread reads its newest turns too, which
 // carry the ends of the turns that ended while it was away and the turns it missed whole (WIRE-HISTORY-01); a window that draws the
 // conversation reads them as it opens any thread (newestTurnsOnOpen). It also keeps the compactions it sees happen (CONV-COMPACT-01):
-// the person's Compact, a send's compaction step and the server's thread/compacted, one record each.
+// the person's Compact, a send's compaction step and the server's thread/compacted, one record each; and the person's sends, each kept
+// from the press under its client id (WIRE-SUBMIT-01).
 //
 // Streamed text is kept outside React's state: each delta goes into its item's buffer, and the buffers are written into the store at most
 // once per animation frame, all in one change, so a delta redraws its own item's row and nothing else, once a frame at most
@@ -313,6 +318,45 @@ export class TimelineAdapter {
     return true;
   }
 
+  /**
+   * The person's send (WIRE-SUBMIT-01): one trebell/turn/submit. The send is kept from the press under the message's client id, so the
+   * conversation shows the message and its working line at once, before the server answers (CONV-MSG-01, CONV-LIVE-01); the answer
+   * names the submission, whose steps the working line then names until its turn starts (WIRE-SUBMIT-02). An answer with an error is the
+   * server's refusal of params it could not read: nothing started, and the message leaves (WIRE-SUBMIT-01). A request that got no answer
+   * (the socket dropped) leaves the send as it was: its submission's events or the thread's next read say what became of it.
+   * modelLabel: the model's name as the window shows it, for the working line until the turn names its own. Returns false, sending
+   * nothing, while the socket is not ready, the server takes no submit, or the client id was sent already.
+   */
+  submit(params: SubmitParams, modelLabel: string | null = null): boolean {
+    const { clientMessageId } = params;
+    if (!this.#can("submit") || !isId(clientMessageId) || this.#store.getState().sends.byClientId[clientMessageId]) return false;
+    const threadId = "threadId" in params.target ? params.target.threadId : null;
+    this.#write(state =>
+      withSendStarted(state, {
+        clientMessageId,
+        threadId,
+        draft: params.draft,
+        harness: params.harness,
+        model: params.model,
+        modelLabel,
+        permissionMode: params.permissionMode,
+        followUp: params.followUp,
+        submissionId: null,
+        refused: false,
+      }),
+    );
+    this.#request("trebell/turn/submit", params).then(
+      result => {
+        const submissionId = asRecord(result)?.["submissionId"];
+        if (isId(submissionId)) this.#write(state => withSendAnswered(state, clientMessageId, submissionId));
+      },
+      (error: unknown) => {
+        if (typeof asRecord(error)?.["code"] === "number") this.#write(state => withSendAnswered(state, clientMessageId, null));
+      },
+    );
+    return true;
+  }
+
   /** Writes every item's text that waits for the next frame into the store now, in one change. */
   flush(): void {
     if (this.#flushHandle !== null) {
@@ -468,9 +512,15 @@ export class TimelineAdapter {
   #itemStarted(params: ItemStartedParams | null): void {
     if (!isId(params?.threadId) || !isId(params.turnId) || !hasItem(params)) return;
     const { threadId, turnId, item } = params;
-    // An item the window holds already came in a read, a resume or a frame before: this start repeats it.
-    if (this.#store.getState().items.byKey[itemKey(threadId, turnId, item.id)]) return;
-    this.#write(state => withItems(state, threadId, turnId, [item], "insert"));
+    const key = itemKey(threadId, turnId, item.id);
+    // The start is the frame's alone (no read gives it), so it is kept even for an item the window holds already, which came in a read,
+    // a resume or a frame before: this start repeats it, and the item stays as it is.
+    const started = (state: TimelineSlices): Partial<TimelineSlices> => (typeof params.startedAtMs === "number" ? withItemTime(state, key, "startedAtMs", params.startedAtMs) : {});
+    if (this.#store.getState().items.byKey[key]) {
+      this.#write(started);
+      return;
+    }
+    this.#write(state => withItems(state, threadId, turnId, [item], "insert"), started);
   }
 
   #itemCompleted(params: ItemCompletedParams | null): void {
@@ -484,7 +534,10 @@ export class TimelineAdapter {
     stream.held = [];
     stream.channels.clear();
     this.#dirty.delete(key);
-    this.#write(state => withItems(state, threadId, turnId, [item], "replace"));
+    this.#write(
+      state => withItems(state, threadId, turnId, [item], "replace"),
+      state => (typeof params.completedAtMs === "number" ? withItemTime(state, key, "completedAtMs", params.completedAtMs) : {}),
+    );
   }
 
   #toolProgress(params: ToolProgressParams | null): void {

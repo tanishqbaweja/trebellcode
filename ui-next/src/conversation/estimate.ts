@@ -2,6 +2,8 @@ import { isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { ItemRecord } from "../store/records";
 import type { TrebellState } from "../store/store";
 import type { ConversationRow } from "./rows";
+import { commandOutput, isCommand, lastLines } from "./step-details";
+import { stepStatus, type ToolItem } from "./steps";
 import { textBlocks } from "./text-blocks";
 
 // A row's height before the virtual list has drawn and measured it (PERF-P8 as changed by R1-3): from what the row is and how long it is,
@@ -141,12 +143,15 @@ const textOf = (item: ItemRecord | undefined): string => {
  * A row's estimated height in px, from its kind and its length, as the store holds its item when the row comes into the list, with its
  * words wrapped at the lane's width (laneWidth; the reading width when none is given).
  */
-export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "items" | "turns">, lanePx = LANE_PX): number {
+export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "items" | "turns" | "sends">, lanePx = LANE_PX): number {
   switch (row.kind) {
     case "message": {
-      const item = state.items.byKey[row.itemKey];
-      const files = item && isUserMessageItem(item) ? item.content.filter(part => part.type !== "text").length : 0;
-      const text = Math.max(1, wrappedLines(textOf(item), lanePx * BUBBLE_SHARE - BUBBLE_SIDES_PX)) * TEXT_LINE_PX;
+      // The server's copy of the message, or before it the send as the person sent it.
+      const item = row.itemKey === null ? undefined : state.items.byKey[row.itemKey];
+      const draft = row.sendId === null ? undefined : state.sends.byClientId[row.sendId]?.draft;
+      const files = item && isUserMessageItem(item) ? item.content.filter(part => part.type !== "text").length : draft ? draft.attachments.length + draft.contextChips.length : 0;
+      const said = item ? textOf(item) : (draft?.text ?? "");
+      const text = Math.max(1, wrappedLines(said, lanePx * BUBBLE_SHARE - BUBBLE_SIDES_PX)) * TEXT_LINE_PX;
       return ROW_PAD_PX + BUBBLE_PAD_PX + text + (files > 0 ? 4 + files * SMALL_LINE_PX : 0) + (row.steered ? 4 + SMALL_LINE_PX : 0);
     }
     case "text": {
@@ -159,10 +164,24 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
     }
     case "compaction":
       return ROW_PAD_PX + 16 + UI_LINE_PX + (row.reason ? wrappedLines(row.reason, lanePx, UI_TEXT_PX) * UI_LINE_PX : 0);
+    case "step": {
+      // One line, and under a running command its last lines of output, one line of code each (CONV-LIVE-03).
+      const item = state.items.byKey[row.itemKey] as unknown as ToolItem | undefined;
+      const running = item !== undefined && state.turns.byKey[row.turnKey]?.status === "inProgress" && stepStatus(item, false) === "running" && isCommand(item);
+      const tail = running ? lastLines(commandOutput(item), TAIL_LINES) : "";
+      return ROW_PAD_PX + 8 + UI_LINE_PX + (tail ? 4 + tail.split("\n").length * CODE_LINE_PX : 0);
+    }
+    case "turnLine":
+    case "live":
+    case "group":
+    case "reasoning":
     case "sendNotice":
     case "notice":
     case "unknown":
-      // A notice and a step line are one line whatever their length.
+      // A turn's line, the live tool line, a group line, a closed thought, a notice and a step line are one line whatever their length.
       return ROW_PAD_PX + 8 + UI_LINE_PX;
   }
 }
+
+/** The lines of a running command's output its step shows under its line (CONV-LIVE-03). */
+export const TAIL_LINES = 6;

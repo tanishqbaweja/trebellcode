@@ -1,7 +1,7 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
-import type { CompactionRecord, ItemRecord, PendingRequest, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
+import type { CompactionRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
 
 // The new UI's one store: the connection to Trebell's server, what the server reports of threads, turns and items, and the window's
 // own layout. The server decides (PRIN-THIN-01): the store keeps what it reported and the view, never anything the server needs.
@@ -53,6 +53,8 @@ export interface ItemsState {
   readonly byKey: Readonly<Record<string, ItemRecord>>;
   /** Each turn's item keys by turnKey, in the order the items started. */
   readonly byTurn: Readonly<Record<string, readonly string[]>>;
+  /** When each item started and completed, by item key, as its own frames said; an item no such frame named has none. */
+  readonly times: Readonly<Record<string, ItemTimes>>;
 }
 
 /** The thread feed (WIRE-FEED-01, WIRE-FEED-02): each thread's record with the highest seq; their order is threads.order. */
@@ -75,6 +77,11 @@ export interface SubmissionsState {
   readonly byId: Readonly<Record<string, SubmissionRecord>>;
 }
 
+export interface SendsState {
+  /** This window's sends by their client id, in the order they were sent. */
+  readonly byClientId: Readonly<Record<string, SendRecord>>;
+}
+
 export interface RequestsState {
   /** The server's requests that wait on the person, by their id as a string. */
   readonly byId: Readonly<Record<string, PendingRequest>>;
@@ -92,6 +99,15 @@ export interface LayoutState {
   readonly panel: PanelState;
 }
 
+/**
+ * What the person opened or folded in the conversation, by the row's key: a turn's work open (true) or folded (false) on its line, and a
+ * step, a group of steps or a thought opened (true) or closed. A row the person never pressed follows its rules (CONV-FOLD-01). The
+ * window keeps the choices while the page is open; after a reload every row starts from its rules again.
+ */
+export interface ViewState {
+  readonly choices: Readonly<Record<string, boolean>>;
+}
+
 export interface TrebellState {
   readonly connection: ConnectionState;
   readonly threads: ThreadsState;
@@ -101,15 +117,19 @@ export interface TrebellState {
   readonly sync: SyncState;
   readonly usage: UsageState;
   readonly submissions: SubmissionsState;
+  readonly sends: SendsState;
   readonly requests: RequestsState;
   readonly compactions: CompactionsState;
   readonly layout: LayoutState;
+  readonly view: ViewState;
   patchConnection(patch: Partial<ConnectionState>): void;
   setPanel(panel: PanelState): void;
+  /** The person's press on a row that opens or folds: the row's choice, open or not. */
+  choose(key: string, open: boolean): void;
 }
 
-/** The slices that hold what the server reports, which the timeline adapter replaces. */
-export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "requests" | "compactions">;
+/** The slices that hold what the server reports, with the sends the window made, which the timeline adapter writes and replaces. */
+export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "sends" | "requests" | "compactions">;
 
 /** The key of a turn in the store: its thread's id with its own. */
 export const turnKey = (threadId: string, turnId: string): string => JSON.stringify([threadId, turnId]);
@@ -139,11 +159,12 @@ export function emptyTimeline(): TimelineSlices {
   return {
     threads: { byId: {}, order: [] },
     turns: { byKey: {}, byThread: {} },
-    items: { byKey: {}, byTurn: {} },
+    items: { byKey: {}, byTurn: {}, times: {} },
     feed: { records: {}, seq: null },
     sync: { byThread: {} },
     usage: { byThread: {} },
     submissions: { byId: {} },
+    sends: { byClientId: {} },
     requests: { byId: {} },
     compactions: { byThread: {} },
   };
@@ -154,11 +175,14 @@ export function createTrebellStore() {
     connection: INITIAL_CONNECTION,
     ...emptyTimeline(),
     layout: { panel: storedPanel() },
+    view: { choices: {} },
     patchConnection: patch => set(state => ({ connection: { ...state.connection, ...patch } })),
     setPanel: panel => {
       writeNextJson(sessionStore(), "panel", { state: panel });
       set(state => ({ layout: { ...state.layout, panel } }));
     },
+    // A choice the store holds already changes nothing, so no selector is woken for it.
+    choose: (key, open) => set(state => (state.view.choices[key] === open ? state : { view: { choices: { ...state.view.choices, [key]: open } } })),
   }));
 }
 

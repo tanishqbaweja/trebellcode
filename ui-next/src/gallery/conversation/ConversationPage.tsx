@@ -10,12 +10,13 @@ import { createTrebellStore, type TrebellStore } from "../../store/store";
 import { t, type StringId } from "../../strings/strings";
 import styles from "./ConversationPage.module.css";
 
-// The gallery's conversation (U1-6): one of the conversation's sequences (src/player/conversation-sequences.ts) played by the frame
+// The gallery's conversation (U1-6, U1-7): one of the conversation's sequences (src/player/conversation-sequences.ts) played by the frame
 // player into a store of the page's own, through the timeline adapter, and drawn by the conversation itself in the virtual list, as a
 // window that shows thread th-41 draws it. Each sequence also opens again as after a reload: a new store reads the thread as the server
 // stores it. The page keeps the shown thread read again when its copy turns out of date (follow-shown-thread.ts), as the app's
 // conversation does. The list draws only in the browser: a drawing outside it (the strings check) draws the page's bar alone, and the
-// gallery's page of rows (RowsPage.tsx) draws every kind of row for that check. The page's controls, for the tests, are
+// gallery's page of rows (RowsPage.tsx) draws every kind of row for that check. Each row counts its drawings, as the frame player's
+// rows do, which the e2e reads to hold that a delta draws its own row alone (PERF-P1). The page's controls, for the tests, are
 // window.__tbConversation.
 
 const TITLES: Readonly<Record<ConversationSequenceName, StringId>> = {
@@ -27,15 +28,26 @@ const TITLES: Readonly<Record<ConversationSequenceName, StringId>> = {
   outOfDate: "gallery.conversation.sequence.outOfDate",
   brokenRow: "gallery.conversation.sequence.brokenRow",
   longReplies: "gallery.conversation.sequence.longReplies",
+  toolTurn: "gallery.conversation.sequence.toolTurn",
+  parallel: "gallery.conversation.sequence.parallel",
+  reasoning: "gallery.conversation.sequence.reasoning",
+  folds: "gallery.conversation.sequence.folds",
+  stopped: "gallery.conversation.sequence.stopped",
+  stopping: "gallery.conversation.sequence.stopping",
+  resumedRunning: "gallery.conversation.sequence.resumedRunning",
+  clock: "gallery.conversation.sequence.clock",
+  waits: "gallery.conversation.sequence.waits",
+  brokenStep: "gallery.conversation.sequence.brokenStep",
 };
 const NAMES = Object.keys(CONVERSATION_SEQUENCES) as ConversationSequenceName[];
 // "Play faster": this many times the sequence's own pace.
 const FASTER = 8;
 
-/** A row as the conversation's rows give it, for the tests. */
+/** A row as the conversation's rows give it, for the tests: its key, its kind and the turn it is in, when it is in one. */
 export interface DriverRow {
   readonly key: string;
   readonly kind: string;
+  readonly turnId: string | null;
 }
 
 /** The page's controls, which the tests reach as window.__tbConversation. */
@@ -62,6 +74,10 @@ export interface ConversationDriver {
   sync(): string | null;
   /** Stops the rows a test build breaks from breaking, so Reload draws them. */
   mend(): void;
+  /** How often each row drew since the sequence started, by its key: the render count PERF-P1 is held by. */
+  renders(): Record<string, number>;
+  /** The turns whose Force stop the person pressed, in order. */
+  forceStops(): readonly string[];
   scroller(): HTMLElement | null;
   scrollToIndex(index: number): void;
   scrollToEnd(): void;
@@ -73,16 +89,27 @@ declare global {
   }
 }
 
-/** One sequence playing: its store, its player, and who to tell when the player moves. */
+/**
+ * One sequence playing: its own number, its store, its player, who to tell when the player moves, how often each row drew, and the Force
+ * stops pressed.
+ */
 interface Session {
+  readonly id: number;
   readonly name: ConversationSequenceName;
   readonly reopened: boolean;
   readonly store: TrebellStore;
   readonly player: FramePlayer;
   readonly listeners: Set<() => void>;
+  readonly renders: Map<string, number>;
+  readonly drew: (rowKey: string) => void;
+  readonly forceStops: string[];
+  readonly forceStop: (turnId: string) => void;
 }
 
+let sessions = 0;
+
 function startSession(name: ConversationSequenceName, reopened: boolean): Session {
+  sessions += 1;
   const listeners = new Set<() => void>();
   const store = createTrebellStore();
   const sequence = CONVERSATION_SEQUENCES[name];
@@ -93,7 +120,20 @@ function startSession(name: ConversationSequenceName, reopened: boolean): Sessio
     newestTurnsOnOpen: true,
     onChange: () => listeners.forEach(listener => listener()),
   });
-  return { name, reopened, store, player, listeners };
+  const renders = new Map<string, number>();
+  const forceStops: string[] = [];
+  return {
+    id: sessions,
+    name,
+    reopened,
+    store,
+    player,
+    listeners,
+    renders,
+    drew: rowKey => renders.set(rowKey, (renders.get(rowKey) ?? 0) + 1),
+    forceStops,
+    forceStop: turnId => forceStops.push(turnId),
+  };
 }
 
 // Lets the answers the player gave reach the adapter: they come as promises, as a socket's do.
@@ -136,10 +176,12 @@ export function ConversationGalleryPage() {
       },
       done: () => session.player.done,
       sent: () => session.player.sent,
-      rows: () => rowsOf(session.store.getState()).map(row => ({ key: row.key, kind: row.kind })),
+      rows: () => rowsOf(session.store.getState()).map(row => ({ key: row.key, kind: row.kind, turnId: "turnId" in row ? row.turnId : null })),
       estimates: () => handle.current?.estimates() ?? {},
       sync: () => session.store.getState().sync.byThread[THREAD] ?? null,
       mend: () => setMended(true),
+      renders: () => Object.fromEntries(session.renders),
+      forceStops: () => [...session.forceStops],
       scroller: () => handle.current?.scroller() ?? null,
       scrollToIndex: index => handle.current?.scrollToIndex(index),
       scrollToEnd: () => handle.current?.scrollToEnd(),
@@ -177,7 +219,10 @@ export function ConversationGalleryPage() {
         </nav>
         <Controls session={session} onReload={() => setSession(startSession(session.name, true))} />
       </header>
-      {inBrowser && <Conversation store={session.store} threadId={THREAD} handle={handle} breaks={breaks} />}
+      {/* Each session draws a conversation of its own, as a new page does: what its rows remember (the turns that folded once) starts again. */}
+      {inBrowser && (
+        <Conversation key={session.id} store={session.store} threadId={THREAD} handle={handle} breaks={breaks} onDraw={session.drew} onForceStop={session.forceStop} />
+      )}
     </main>
   );
 }

@@ -31,6 +31,15 @@ export interface TurnRecord {
   /** What the turn is doing (WIRE-PHASE-01): the last phase the server named, until the turn ends. */
   readonly phase: TurnPhaseValue | null;
   /**
+   * The turn's last model call, kept through the phases after it until the turn ends: a working phase that comes before its first
+   * step's start keeps the call's words on the live tool line (CONV-LIVE-02).
+   */
+  readonly callPhase: TurnPhaseValue | null;
+  /** The last phase of the turn's work (a model call, a wait or its tools), kept through a Stop: after a Stop the live tool line names what it named before. */
+  readonly workPhase: TurnPhaseValue | null;
+  /** When the server took the turn's Stop (its stopping phase's start), kept while the Stop goes unanswered: the working line's clock counts from it. */
+  readonly stopStartedAtMs: number | null;
+  /**
    * Whether the window holds every item of the turn: its end came with the items the server stored, in its turn/completed or in a page
    * of whole turns. A turn that runs, or whose end came without them all, may lack items (CONV-ERROR-01).
    */
@@ -39,6 +48,16 @@ export interface TurnRecord {
 
 /** An item of a turn: its kind (type), its id, unique within its turn, the fields of its kind (WIRE-SHAPE-02), and where it is. */
 export type ItemRecord = TimelineItem & { readonly threadId: string; readonly turnId: string };
+
+/**
+ * When an item started and when it completed, as its item/started and item/completed frames said (server times in ms). Only those
+ * frames give them: neither a read nor a resume gives a running step's start, so an item the window holds from a read alone has none,
+ * and a window that drops and reconnects keeps the times it had (CONV-STEP-01).
+ */
+export interface ItemTimes {
+  readonly startedAtMs: number | null;
+  readonly completedAtMs: number | null;
+}
 
 /**
  * How current the window's copy of a thread is (WIRE-RESYNC-01): current; reading again; or out of date, when frames for it were
@@ -64,6 +83,30 @@ export interface SubmissionRecord {
   readonly steps: readonly { readonly step: string; readonly state: string; readonly detail?: Readonly<Record<string, unknown>> }[];
   readonly failure: { readonly reason: string; readonly code: string; readonly message: string; readonly files?: readonly string[] } | null;
   readonly draft: SubmitDraft | null;
+}
+
+/**
+ * A send of this window (WIRE-SUBMIT-01), from the press of Send on: the message as the person sent it, under the window's own id for
+ * it (its client id, which the server stores as the message's clientId), the thread it goes to, what the turn is sent with, and its
+ * submission once the server's answer names it. The conversation shows the message and its working line from the press, before the
+ * server answers, until the turn the send started shows them (CONV-MSG-01, CONV-LIVE-01).
+ */
+export interface SendRecord {
+  readonly clientMessageId: string;
+  /** The thread it goes to: the target's, or for a new thread the one its submission's thread step names, until then null. */
+  readonly threadId: string | null;
+  readonly draft: SubmitDraft;
+  readonly harness: string;
+  readonly model: string | null;
+  /** The model's name as the window shows it, when the window gave one, for the working line until the turn carries its own. */
+  readonly modelLabel: string | null;
+  readonly permissionMode: string;
+  /** A follow-up to the thread's running turn, queued or steered in, which starts no turn of its own at the press. */
+  readonly followUp: "queue" | "steer" | null;
+  /** The submission the server's answer named, null until it comes. */
+  readonly submissionId: string | null;
+  /** The server could not read the send and started nothing (its answer was an error): the message leaves the conversation. */
+  readonly refused: boolean;
 }
 
 /**

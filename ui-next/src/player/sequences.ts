@@ -55,7 +55,10 @@ function deltas(method: string, at: number, turnId: string, itemId: string, piec
   });
 }
 export const textDeltas = (at: number, turnId: string, itemId: string, pieces: readonly string[], options?: { everyMs?: number; from?: number }) => deltas("item/agentMessage/delta", at, turnId, itemId, pieces, options);
-const outputDeltas = (at: number, turnId: string, itemId: string, pieces: readonly string[], options?: { everyMs?: number; from?: number }) =>
+/** Reasoning deltas of one content part of an item, each at the offset where the pieces before it end within that part. */
+export const reasoningDeltas = (at: number, turnId: string, itemId: string, pieces: readonly string[], options?: { everyMs?: number; from?: number }): FrameStep[] =>
+  deltas("item/reasoning/textDelta", at, turnId, itemId, pieces, options).map(step => ("frame" in step ? { ...step, frame: { ...step.frame, params: { ...(step.frame.params as Record<string, unknown>), contentIndex: 0 } } } : step));
+export const outputDeltas = (at: number, turnId: string, itemId: string, pieces: readonly string[], options?: { everyMs?: number; from?: number }) =>
   deltas("item/commandExecution/outputDelta", at, turnId, itemId, pieces, options);
 
 export const readSource = (id: string, state: "inProgress" | "completed") => ({

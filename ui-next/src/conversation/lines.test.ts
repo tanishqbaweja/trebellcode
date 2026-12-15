@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { durationText } from "../format/durations";
+import { CONVERSATION_SEQUENCES, type ConversationSequenceName } from "../player/conversation-sequences";
+import { FramePlayer } from "../player/frame-player";
+import { ms, THREAD } from "../player/sequences";
+import type { ItemRecord } from "../store/records";
+import { createTrebellStore, turnKey, type TrebellStore } from "../store/store";
+import { liveLine, sendLine, workingLine, type LiveLine, type WorkingLine } from "./lines";
+import { threadRowsSelector } from "./rows";
+
+// What a turn's working line and live tool line say (lines.ts), at each step of the conversation's sequences, played into a store as the
+// gallery's conversation page plays them (CONV-LIVE-01, CONV-LIVE-02, CONV-FOLD-01).
+
+const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+
+interface Lines {
+  readonly working: WorkingLine;
+  readonly live: LiveLine | null;
+}
+
+function linesOf(store: TrebellStore, turnId: string): Lines {
+  const state = store.getState();
+  const tKey = turnKey(THREAD, turnId);
+  const turn = state.turns.byKey[tKey];
+  assert.ok(turn, `the store holds ${turnId}`);
+  const keys = state.items.byTurn[tKey] ?? [];
+  const items = keys.map(key => state.items.byKey[key]).filter((item): item is ItemRecord => item !== undefined);
+  const line = threadRowsSelector(THREAD)(state).find(row => row.kind === "turnLine" && row.turnId === turnId);
+  const steps = line?.kind === "turnLine" ? line.steps : 0;
+  return { working: workingLine(state, THREAD, turn, items, steps, durationText), live: turn.status === "inProgress" ? liveLine(state, THREAD, turn, keys, items) : null };
+}
+
+/** The lines of a turn after each step of a sequence, by the step's time (the last step at a time wins). */
+async function linesThrough(name: ConversationSequenceName, turnId: string): Promise<(at: number) => Lines> {
+  const sequence = CONVERSATION_SEQUENCES[name].live;
+  const store = createTrebellStore();
+  const frames: (() => void)[] = [];
+  const player = new FramePlayer({ store, sequence, newestTurnsOnOpen: true, schedule: run => frames.push(run), cancel: () => {} });
+  const seen = new Map<number, Lines>();
+  while (player.step()) {
+    await settle();
+    for (const run of frames.splice(0)) run();
+    const step = sequence[player.position - 1];
+    if (step && store.getState().turns.byKey[turnKey(THREAD, turnId)]) seen.set(step.at, linesOf(store, turnId));
+  }
+  return at => {
+    const lines = seen.get(at);
+    assert.ok(lines, `the sequence has a step at ${String(at)}`);
+    return lines;
+  };
+}
+
+test("CONV-LIVE-01 b: before its turn exists, a send's working line reads Sending from the press, then each step of the send from its event, the checkpoint while it runs and the context while it runs, with no clock", async () => {
+  const sequence = CONVERSATION_SEQUENCES.liveTurn.live;
+  const store = createTrebellStore();
+  const frames: (() => void)[] = [];
+  const player = new FramePlayer({ store, sequence, newestTurnsOnOpen: true, schedule: run => frames.push(run), cancel: () => {} });
+  const seen = new Map<number, string>();
+  while (player.step()) {
+    await settle();
+    for (const run of frames.splice(0)) run();
+    const step = sequence[player.position - 1];
+    const state = store.getState();
+    const line = threadRowsSelector(THREAD)(state).find(row => row.kind === "turnLine" && row.sendId === "c-20");
+    const send = state.sends.byClientId["c-20"];
+    if (step && line && send) {
+      const said = sendLine(state, THREAD, send);
+      seen.set(step.at, `${said.state} ${String(said.step)} ${said.words} ${String(said.clockFrom)} ${said.meta}`);
+    }
+  }
+  assert.deepEqual(Object.fromEntries(seen), {
+    50: "sending null Sending null Trebell Native, gpt-5.6, Supervised",
+    60: "sending null Sending null Trebell Native, gpt-5.6, Supervised",
+    100: "preparing checkpoint Saving a checkpoint null Trebell Native, gpt-5.6, Supervised",
+    101: "preparing checkpoint Saving a checkpoint null Trebell Native, gpt-5.6, Supervised",
+    400: "preparing context Reading the repository null Trebell Native, gpt-5.6, Supervised",
+    700: "preparing context Reading the repository null Trebell Native, gpt-5.6, Supervised",
+    705: "preparing turn Starting the turn null Trebell Native, gpt-5.6, Supervised",
+  });
+});
+
+test("CONV-LIVE-01 a and d: a running turn's working line reads Working with the turn's clock, its mark pulsing, and names the turn's harness, model and access level", async () => {
+  const at = await linesThrough("toolTurn", "tu-1");
+  assert.deepEqual(at(110).working, { state: "working", step: null, outcome: null, words: "Working", clockFrom: ms(100), pulsing: true, meta: "Trebell Native, GPT-5.6, Supervised" });
+});
+
+test("CONV-LIVE-01 d: the next turn, sent after a switch of model and access level, names its own", async () => {
+  const at = await linesThrough("clock", "tu-2");
+  assert.equal(at(50).working.meta, "Trebell Native, GPT-5.6 mini, Auto-accept edits");
+  const first = await linesThrough("clock", "tu-1");
+  assert.equal(first(20).working.meta, "Trebell Native, GPT-5.6, Supervised");
+  // The clock counts from the turn's start on the server, given in its turn/started.
+  assert.equal(first(20).working.clockFrom, ms(7000));
+});
+
+test("CONV-LIVE-02 a: a call's line reads Calling GPT-5.6 with the call's clock, then GPT-5.6 is answering once its text starts to come, the clock going on", async () => {
+  const at = await linesThrough("toolTurn", "tu-1");
+  assert.deepEqual([at(110).live?.state, at(110).live?.words, at(110).live?.clockFrom], ["call", "Calling GPT-5.6", ms(110)]);
+  assert.deepEqual([at(2110).live?.state, at(2110).live?.words, at(2110).live?.clockFrom], ["answering", "GPT-5.6 is answering", ms(110)], "a segment started with no text yet is open: the call answers");
+  assert.deepEqual([at(2120).live?.state, at(2120).live?.words, at(2120).live?.clockFrom], ["answering", "GPT-5.6 is answering", ms(110)]);
+});
+
+test("CONV-LIVE-02 c: during working the line names the running step in its words with its running status and no clock, then the step ended last with its status until the next phase", async () => {
+  const at = await linesThrough("toolTurn", "tu-1");
+  // The working phase before its first step's start keeps the call's words.
+  assert.equal(at(2210).live?.words, "GPT-5.6 is answering");
+  assert.deepEqual([at(2220).live?.state, at(2220).live?.words, at(2220).live?.stepStatus, at(2220).live?.clockFrom], ["step", "Looked for slugify in src", "running", null]);
+  assert.deepEqual([at(2300).live?.words, at(2300).live?.stepStatus], ["Looked for slugify in src", "done"]);
+  assert.deepEqual([at(3070).live?.words, at(3070).live?.data, at(3070).live?.stepStatus, at(3070).live?.clockFrom], ["npm test", true, "running", null]);
+  assert.deepEqual([at(4070).live?.words, at(4070).live?.stepStatus], ["npm test", "running"], "the command's output does not change the line");
+  assert.deepEqual([at(5100).live?.words, at(5100).live?.stepStatus], ["npm test", "done"]);
+  assert.deepEqual([at(5300).live?.words, at(5300).live?.stepStatus], ["npm run lint", "failed"]);
+  assert.deepEqual([at(5310).live?.state, at(5310).live?.words], ["call", "Calling GPT-5.6"]);
+});
+
+test("CONV-LIVE-02 d: of three reads run side by side, the line names the one that started last and how many more are open, the count going down as each ends", async () => {
+  const at = await linesThrough("parallel", "tu-1");
+  assert.deepEqual([at(512).live?.words, at(512).live?.more, at(512).live?.stepId], ["Read src/parser.mjs", 2, "call_p3"]);
+  assert.deepEqual([at(600).live?.words, at(600).live?.more], ["Read src/parser.mjs", 1]);
+  assert.deepEqual([at(700).live?.words, at(700).live?.more], ["Read src/parser.mjs", 0]);
+  assert.deepEqual([at(800).live?.words, at(800).live?.more, at(800).live?.stepStatus], ["Read src/parser.mjs", 0, "done"], "none open: the step that ended last, done");
+});
+
+test("CONV-LIVE-01 e, CONV-LIVE-02 e: while a write waits on its approval the working line reads Waiting for you, its clock running and its mark at rest, and the live tool line names the write waiting", async () => {
+  const at = await linesThrough("parallel", "tu-1");
+  assert.deepEqual([at(1020).working.state, at(1020).working.words, at(1020).working.pulsing, at(1020).working.clockFrom], ["waiting", "Waiting for you", false, ms(100)]);
+  assert.deepEqual([at(1020).live?.words, at(1020).live?.stepStatus, at(1020).live?.pulsing], ["Write w3.txt", "awaitingApproval", false]);
+  assert.deepEqual([at(3100).working.state, at(3100).live?.words, at(3100).live?.stepStatus, at(3100).live?.pulsing], ["working", "Wrote w3.txt", "done", true]);
+});
+
+test("CONV-FOLD-01 a, c and e, CONV-STEP-03 b: the fold line says how the turn ended, how long it took and how many steps it made, a declined step not counted as failed", async () => {
+  const tools = await linesThrough("toolTurn", "tu-1");
+  assert.deepEqual(tools(6000).working, { state: "ended", step: null, outcome: "finished", words: "Finished in 6s, 6 steps", clockFrom: null, pulsing: false, meta: "Trebell Native, GPT-5.6, Supervised" });
+  const parallel = await linesThrough("parallel", "tu-1");
+  assert.equal(parallel(5000).working.words, "Finished in 5s, 5 steps");
+  const rows = threadRowsSelector(THREAD);
+  const store = createTrebellStore();
+  const player = new FramePlayer({ store, sequence: CONVERSATION_SEQUENCES.folds.live, newestTurnsOnOpen: true, schedule: run => (run(), null), cancel: () => {} });
+  while (player.step()) await settle();
+  const said = (turnId: string): string => linesOf(store, turnId).working.words;
+  const line = (turnId: string) => rows(store.getState()).find(row => row.kind === "turnLine" && row.turnId === turnId);
+  assert.equal(said("tu-1"), "Finished in 3m 4s, 9 steps");
+  const first = line("tu-1");
+  assert.ok(first?.kind === "turnLine");
+  assert.deepEqual([first.steps, first.failed], [9, 1], "9 steps, the failed npm test counted, the declined write not");
+  assert.equal(said("import-f1"), "Finished, 2 steps", "an imported turn has no measured time");
+  assert.equal(said("tu-5"), "Failed in 3s, 2 steps");
+});
+
+test("CONV-FOLD-01 b, CONV-STEP-03 c: a turn stopped after 52 s with four steps reads Stopped in 52s, 4 steps, its cut-off command stopped", async () => {
+  const at = await linesThrough("stopped", "tu-2");
+  assert.deepEqual([at(54_000).working.outcome, at(54_000).working.words], ["stopped", "Stopped in 52s, 4 steps"]);
+  // A turn that ended while its command still read running: the command reads done (CONV-STEP-03 d), and a stopped one stopped.
+  const first = await linesThrough("stopped", "tu-1");
+  assert.equal(first(1300).working.words, "Finished in 1s, 1 step");
+});
+
+test("CONV-LIVE-01, CONV-LIVE-02: after a Stop the working line reads Stopping with a clock from the Stop and the live tool line names what it named before, until the Stop goes unanswered", async () => {
+  const at = await linesThrough("stopping", "tu-1");
+  assert.deepEqual([at(1310).working.state, at(1310).working.words, at(1310).working.clockFrom], ["stopping", "Stopping", ms(1310)]);
+  assert.deepEqual([at(1310).live?.state, at(1310).live?.words], ["step", "npm run test:long"]);
+  assert.deepEqual([at(16_310).working.state, at(16_310).working.words, at(16_310).working.clockFrom], ["unanswered", "Stopping", ms(1310)]);
+  assert.equal(at(16_310).live?.state, "unanswered");
+  assert.equal(at(16_310).live?.words, "Trebell Native has not stopped this turn 15 seconds after Stop. Force stop ends the turn and closes its session, and your next message starts it again.");
+  assert.equal(at(17_000).live, null, "the live tool line goes at the turn's end");
+});
+
+test("CONV-LIVE-02 f, CONV-STEP-01 e: a thread opened while its command runs names that command at once, from the resume", async () => {
+  const at = await linesThrough("resumedRunning", "tu-1");
+  assert.deepEqual([at(3).live?.state, at(3).live?.words, at(3).live?.stepStatus], ["step", "npm test", "running"]);
+  assert.deepEqual([at(500).live?.words, at(500).live?.stepStatus], ["npm test", "done"]);
+});
+
+test("CONV-RETRY-01 (the live tool line's part): a wait names its reason, its try and when it tries again, and the call sent again names the call", async () => {
+  const at = await linesThrough("waits", "tu-1");
+  const wait = at(300).live;
+  assert.deepEqual([wait?.state, wait?.reason, wait?.attempt, wait?.maxAttempts, wait?.retryAtMs], ["retry", "rate-limit", 1, 4, ms(4300)]);
+  assert.deepEqual([at(4300).live?.state, at(4300).live?.words], ["call", "Calling GPT-5.6"]);
+});
+
+test("CONV-LIVE-02 a (the model it names): a call to the turn's model reads as the turn names it", async () => {
+  const at = await linesThrough("reasoning", "tu-1");
+  assert.equal(at(110).live?.words, "Calling Claude Opus 4.8");
+  assert.equal(at(500).live?.words, "Claude Opus 4.8 is answering", "the call answers once its thought is open");
+  assert.equal(at(2200).live?.words, "Claude Opus 4.8 is answering", "and goes on answering to the call's end");
+});

@@ -226,3 +226,270 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
+
+/* A row that opens or folds is pressed as a whole line: a button that reads as the line it is. */
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  width: 100%;
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  line-height: var(--lh-ui);
+  cursor: pointer;
+}
+
+/* The turn's line (CONV-LIVE-01, CONV-FOLD-01): the whole row is its button, the words in the lane, the turn's meta muted on its right. */
+.lineButton {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  text-align: start;
+  cursor: pointer;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  line-height: var(--lh-ui);
+}
+
+.lineWords {
+  flex: none;
+  color: var(--text);
+}
+
+.meta {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A running clock, in tabular figures so it does not jitter (PRIN-VOICE-02). */
+.clock {
+  flex: none;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.failedMark {
+  flex: none;
+  color: var(--fail);
+  font-size: var(--fs-small);
+}
+
+/* The working mark: a dot in the accent, which pulses in two steps a second while the turn works and rests while the person is waited
+   on (PRIN-MOTION-01). Out of view or on a hidden page its pulse pauses; reduced motion stops it (src/styles/global.css). */
+.pulse,
+.rest {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin: 0 var(--space-1);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.pulse {
+  animation: working-pulse 1s steps(1, end) infinite;
+}
+
+.pulse[data-tb-paused] {
+  animation-play-state: paused;
+}
+
+.rest {
+  background: var(--needs);
+}
+
+@keyframes working-pulse {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The rail of a running turn's work (CONV-LIVE-03): a thin line down the left of its rows, with a tick on each step's row in the accent
+   while the step runs, ink once done and the failed colour when it failed. It is drawn in the row's side padding, outside the lane, so
+   nothing in the lane moves when it goes at the turn's end. */
+.rail {
+  position: relative;
+}
+
+.rail::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  bottom: calc(-1 * var(--space-1));
+  left: calc(-1 * var(--space-2));
+  border-left: var(--border-w) solid var(--border-strong);
+}
+
+.railHead {
+  flex: none;
+  width: 0;
+  height: 0;
+}
+
+.tick {
+  position: absolute;
+  top: calc(var(--space-1) + 0.5em);
+  left: calc(-1 * var(--space-2) - var(--space-1));
+  width: var(--space-2);
+  height: var(--border-w);
+  background: var(--text);
+}
+
+.tick[data-tb-state="running"] {
+  height: calc(2 * var(--border-w));
+  background: var(--accent);
+}
+
+.tick[data-tb-state="failed"] {
+  background: var(--fail);
+}
+
+/* A tool step on one line (CONV-STEP-01), its words ending with an ellipsis when they do not fit. */
+.stepRow {
+  color: var(--text-2);
+}
+
+.stepLine {
+  font-size: var(--fs-ui);
+}
+
+.status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.failedWord {
+  color: var(--fail);
+}
+
+/* A running command's last lines of output under its line (CONV-LIVE-03). */
+.tail {
+  margin: 0 0 var(--space-1) calc(var(--ic) + var(--space-2));
+  overflow-x: auto;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  white-space: pre;
+}
+
+/* An opened step (CONV-STEP-02): its facts, and its output or diff in the code face, scrolling sideways inside itself. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-left: calc(var(--ic) + var(--space-2));
+  padding: 0 0 var(--space-2);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.output {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  white-space: pre;
+}
+
+.diffMeta {
+  color: var(--text-3);
+}
+
+.diffHunk {
+  color: var(--text-2);
+}
+
+.diffAdd {
+  color: var(--add);
+}
+
+.diffDel {
+  color: var(--del);
+}
+
+.cut,
+.why {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* A group line in an opened fold (CONV-GROUP-01). */
+.group {
+  color: var(--text-2);
+}
+
+/* The reasoning line (CONV-REASON-01): quiet, its one line of the thought muted beside its label. */
+.reasoning {
+  color: var(--text-3);
+}
+
+.reasoningLabel {
+  flex: none;
+  color: var(--text-2);
+}
+
+.thought {
+  color: var(--text-2);
+}
+
+/* The live tool line (CONV-LIVE-02): one line, whose words end with an ellipsis; only the unanswered note may take more lines. */
+.live {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  color: var(--text-2);
+  line-height: var(--lh-ui);
+}
+
+.liveNote {
+  align-items: flex-start;
+}
+
+.noteWords {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

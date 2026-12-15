@@ -1,28 +1,58 @@
 import type { ItemKind } from "../protocol/wire";
-import type { CompactionRecord, ItemRecord, SubmissionRecord, TurnRecord } from "../store/records";
+import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, turnKey, type TrebellState } from "../store/store";
+import { reasoningItemText } from "./reasoning-text";
+import { stepAction, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } from "./steps";
 
 // The conversation's rows (03-conversation): one column of rows in the order things happened, worked out from the store alone
-// (PRIN-THIN-01). Each turn reads its message, then its items in the order they started, then how it ended when it ended without an
-// answer; a compaction's divider sits between the turns where it happened. Every row has one key from its first frame to its last
-// (CONV-ROWS-01), which the virtual list keeps its measured height by.
+// (PRIN-THIN-01). Each turn reads its message, then the turn's line (the working line while it runs, the fold line once it ends), then
+// its items in the order they started, then how it ended when it ended without an answer, and, while it runs, the live tool line at its
+// end; a compaction's divider sits between the turns where it happened. A send of this window whose turn has not started reads its
+// message and its working line, after the thread's turns, from the press of Send on. Every row has one key from its first frame to its
+// last (CONV-ROWS-01), which the virtual list keeps its measured height by: a send's message and line keep theirs once its turn starts.
 //
-// A row holds what decides that it is there and what it is, never what grows: a message, a text or a notice reads its own item from the
-// store, so a streamed delta draws its own row and changes no row here (PERF-P1). The rows are worked out again on every change of the
-// store, and a row, a turn's rows and the whole list keep their objects while nothing in them changed, so the list draws again only when
-// a row comes, goes or changes what it is.
+// A row holds what decides that it is there and what it is, never what grows: a message, a text, a step or a thought reads its own item
+// from the store, so a streamed delta draws its own row and changes no row here (PERF-P1). The rows are worked out again on every change
+// of the store, and a row, a turn's rows and the whole list keep their objects while nothing in them changed, so the list draws again only
+// when a row comes, goes or changes what it is.
 //
-// This part draws the person's messages, the model's text, the notices, how a turn ended and the compaction dividers; the kinds of items
-// the later parts draw (reasoning, tool steps) have no row here yet, and an item of a kind the window does not know shows as one line
-// naming its kind (WIRE-SHAPE-02).
+// A turn's work folds under its line (CONV-FOLD-01): a turn that completed or failed folds by itself when it ends, a stopped one stays
+// open while it is the thread's newest, and the person's press on the line folds or opens it whatever its state. Folded, a turn keeps in
+// view what CONV-FOLD-02 keeps: its messages, notices, failed steps, its answer and how it ended. Opened again once it has ended, runs of
+// two or more steps show as one group line each (CONV-GROUP-01). An item of a kind the window does not know shows as one line naming its
+// kind (WIRE-SHAPE-02).
 
-/** The person's message: the turn's own, its first message, or one the person steered into the running turn, where it went in. */
+/**
+ * The person's message: the turn's own, its first message, or one the person steered into the running turn, where it went in; or a
+ * send of this window whose turn has not started, shown as the person sent it (CONV-MSG-01).
+ */
 export interface MessageRow {
   readonly kind: "message";
   readonly key: string;
-  readonly itemKey: string;
-  readonly turnId: string;
+  /** The message's item, or null while the row shows a send (sendId). */
+  readonly itemKey: string | null;
+  /** The client id of the send the row shows until its turn starts, or null. */
+  readonly sendId: string | null;
+  readonly turnId: string | null;
   readonly steered: boolean;
+}
+
+/**
+ * The turn's line: the working line while the turn runs, the fold line once it ends, in the same place under one key (CONV-LIVE-01).
+ * Before its turn exists it is the line of the send that starts it (sendId), and names the send's steps.
+ */
+export interface TurnLineRow {
+  readonly kind: "turnLine";
+  readonly key: string;
+  readonly turnKey: string | null;
+  readonly turnId: string | null;
+  /** The client id of the send whose line it is until its turn starts, or null. */
+  readonly sendId: string | null;
+  /** Whether the turn's work shows: the person's choice, else CONV-FOLD-01's rules. */
+  readonly open: boolean;
+  /** The turn's tool steps, of every status, and those of them that read failed (CONV-FOLD-01, CONV-STEP-03). */
+  readonly steps: number;
+  readonly failed: number;
 }
 
 /** A stretch of the model's text: a text segment, or a turn's reply as one text (agentMessage). */
@@ -33,6 +63,41 @@ export interface TextRow {
   readonly turnId: string;
   /** A reply a restart of Trebell cut off: it reads as commentary under a note, and is never the turn's answer. */
   readonly restartCut: boolean;
+}
+
+/** The model's reasoning: one quiet line that opens to the whole thought (CONV-REASON-01). */
+export interface ReasoningRow {
+  readonly kind: "reasoning";
+  readonly key: string;
+  readonly itemKey: string;
+  readonly turnKey: string;
+  readonly turnId: string;
+}
+
+/** A tool step on one line (CONV-STEP-01), which opens to what it did (CONV-STEP-02). */
+export interface StepRow {
+  readonly kind: "step";
+  readonly key: string;
+  readonly itemKey: string;
+  readonly itemId: string;
+  readonly turnKey: string;
+  readonly turnId: string;
+}
+
+/** Two or more steps that followed each other with no text between them, in an opened fold of a finished turn (CONV-GROUP-01). */
+export interface GroupRow {
+  readonly kind: "group";
+  readonly key: string;
+  readonly turnId: string;
+  readonly open: boolean;
+  readonly steps: number;
+  readonly failed: number;
+  readonly command: number;
+  readonly edit: number;
+  readonly write: number;
+  readonly search: number;
+  readonly read: number;
+  readonly other: number;
 }
 
 /** A notice the turn keeps as an item: the repository context the message went with, or the thread moving to a new session. */
@@ -47,7 +112,8 @@ export interface NoticeRow {
 export interface SendNoticeRow {
   readonly kind: "sendNotice";
   readonly key: string;
-  readonly turnId: string;
+  /** The turn the send started, or null while it has not started. */
+  readonly turnId: string | null;
   readonly step: string;
   readonly notice: string;
 }
@@ -59,6 +125,14 @@ export interface EndRow {
   readonly turnKey: string;
   readonly turnId: string;
   readonly state: "failed" | "noReply";
+}
+
+/** The live tool line at the end of a running turn: what the turn does now (CONV-LIVE-02). */
+export interface LiveRow {
+  readonly kind: "live";
+  readonly key: string;
+  readonly turnKey: string;
+  readonly turnId: string;
 }
 
 /** A compaction's divider (CONV-COMPACT-01). */
@@ -78,7 +152,19 @@ export interface UnknownRow {
   readonly itemKind: string;
 }
 
-export type ConversationRow = MessageRow | TextRow | NoticeRow | SendNoticeRow | EndRow | CompactionRow | UnknownRow;
+export type ConversationRow =
+  | MessageRow
+  | TurnLineRow
+  | TextRow
+  | ReasoningRow
+  | StepRow
+  | GroupRow
+  | NoticeRow
+  | SendNoticeRow
+  | EndRow
+  | LiveRow
+  | CompactionRow
+  | UnknownRow;
 export type RowKind = ConversationRow["kind"];
 
 // Every item kind of the wire contract (WIRE-SHAPE-02): a kind not listed here is one the window does not know. Written as a record of
@@ -112,6 +198,14 @@ const NOTICE_STEPS: ReadonlySet<string> = new Set(["checkpoint", "context"]);
 /** A row's key, from the parts that name it: a JSON array, so no two parts can run together. */
 export const rowKey = (...parts: readonly string[]): string => JSON.stringify(parts);
 
+/**
+ * The key of a turn's line, the working line and then the fold line (CONV-ROWS-01): its message's client id when the message has one
+ * (from the press of Send on, and read back from the message's clientId after a reload), else the turn's id (a turn a classic window
+ * sent, or one imported).
+ */
+export const turnLineKey = (threadId: string, turnId: string, clientId: string | null): string =>
+  clientId === null ? rowKey("turn", threadId, "turn", turnId) : rowKey("turn", threadId, "message", clientId);
+
 /** Whether an agentMessage is a reply a restart cut off: the turn's reply id with "-restart" and a count (keepCutReply on the server). */
 export function isRestartCut(item: ItemRecord): boolean {
   if (item.type !== "agentMessage") return false;
@@ -143,58 +237,216 @@ export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow[
   return items.some(isAnswer) ? null : "noReply";
 }
 
-/** The rows of one turn's items and end, in the order they started. */
-function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord[], notices: readonly SendNoticeRow[]): ConversationRow[] {
+/** What a turn's rows are worked out from besides its record and items: where it stands among the thread's turns and sends. */
+interface TurnPlace {
+  readonly notices: readonly SendNoticeRow[];
+  readonly choices: TrebellState["view"]["choices"];
+  /** The thread's newest turn, with no send of this window waiting for a turn after it. */
+  readonly newest: boolean;
+  /** A stopped turn that has folded by the rules once: no turn opens by itself again (CONV-FOLD-01). */
+  readonly foldedOnce: boolean;
+  /** A running turn whose live tool line has shown: it stays until the turn ends, whatever a later read says of its phase. */
+  readonly liveShown: boolean;
+}
+
+/**
+ * Whether a turn's work shows when the person has not pressed its line (CONV-FOLD-01): a running turn's does; a turn that completed or
+ * failed folds when it ends; a stopped one stays open while it is the thread's newest and no send waits after it, and folds once that is
+ * no longer so, for good.
+ */
+function openByRule(turn: TurnRecord, place: TurnPlace): boolean {
+  if (turn.status === "inProgress") return true;
+  return turn.status === "cancelled" && place.newest && !place.foldedOnce;
+}
+
+/** What the rows of a turn's steps need: what each step does and whether it reads failed, by the step's row key. */
+type StepFacts = Map<string, { readonly action: StepAction; readonly failed: boolean }>;
+
+// Runs of two or more steps with nothing else between them, each as its group line (CONV-GROUP-01), the steps under it when the person
+// opened the group, else only its failed ones; a single step keeps its own line. A group is keyed by its first step, so it keeps its key
+// as steps are added after it.
+function groupedRows(threadId: string, turnId: string, work: readonly ConversationRow[], facts: StepFacts, choices: TurnPlace["choices"]): ConversationRow[] {
   const rows: ConversationRow[] = [];
-  // The turn's own message is its first; any later one the person steered into the turn while it ran.
-  let ownMessage = false;
-  for (const item of items) {
-    const key = itemKey(threadId, turn.id, item.id);
-    const own = rowKey("item", threadId, turn.id, item.id);
-    switch (item.type) {
-      case "userMessage": {
-        const steered = ownMessage;
-        ownMessage = true;
-        // A message sent from a window keeps its client id's key from the press on.
-        const clientId = !steered && typeof item.clientId === "string" && item.clientId ? item.clientId : null;
-        rows.push({ kind: "message", key: clientId === null ? own : rowKey("message", threadId, clientId), itemKey: key, turnId: turn.id, steered });
-        // The send's notices show first among the turn's own items, under its message.
-        if (!steered) rows.push(...notices);
-        break;
+  let run: StepRow[] = [];
+  const close = (): void => {
+    const first = run[0];
+    if (run.length >= 2 && first) {
+      const key = rowKey("group", threadId, turnId, first.itemId);
+      const open = choices[key] === true;
+      const counts: Record<StepAction, number> = { command: 0, edit: 0, write: 0, search: 0, read: 0, other: 0 };
+      let failed = 0;
+      for (const step of run) {
+        const fact = facts.get(step.key);
+        counts[fact?.action ?? "other"] += 1;
+        if (fact?.failed) failed += 1;
       }
-      case "textSegment":
-      case "agentMessage":
-        rows.push({ kind: "text", key: own, itemKey: key, turnId: turn.id, restartCut: isRestartCut(item) });
-        break;
-      case "context":
-      case "sessionHandoff":
-        rows.push({ kind: "notice", key: own, itemKey: key, turnId: turn.id });
-        break;
-      default:
-        if (!isKnownKind(item.type)) rows.push({ kind: "unknown", key: own, itemKey: key, turnId: turn.id, itemKind: item.type });
+      rows.push({ kind: "group", key, turnId, open, steps: run.length, failed, ...counts });
+      rows.push(...(open ? run : run.filter(step => facts.get(step.key)?.failed === true)));
+    } else rows.push(...run);
+    run = [];
+  };
+  for (const row of work) {
+    if (row.kind === "step") {
+      run.push(row);
+      continue;
     }
+    close();
+    rows.push(row);
   }
-  // A turn whose message the window does not hold still shows its send's notices, first.
-  if (!ownMessage) rows.unshift(...notices);
-  const end = turnEnd(turn, items);
-  if (end) rows.push({ kind: "end", key: rowKey("end", threadId, turn.id), turnKey: turnKey(threadId, turn.id), turnId: turn.id, state: end });
+  close();
   return rows;
 }
 
-/** The notices of the sends that started the thread's turns, by turn: each step that failed with a notice and let the turn go on. */
-function sendNotices(threadId: string, submissions: Readonly<Record<string, SubmissionRecord>>): Map<string, SendNoticeRow[]> {
-  const byTurn = new Map<string, SendNoticeRow[]>();
-  for (const submission of Object.values(submissions)) {
-    const { turnId } = submission;
-    if (turnId === null || submission.threadId !== threadId) continue;
-    for (const step of submission.steps) {
-      const notice = step.detail?.["notice"];
-      if (step.state !== "failed" || !NOTICE_STEPS.has(step.step) || typeof notice !== "string" || !notice) continue;
-      const row: SendNoticeRow = { kind: "sendNotice", key: rowKey("notice", threadId, submission.id, step.step), turnId, step: step.step, notice };
-      byTurn.set(turnId, [...(byTurn.get(turnId) ?? []), row]);
+/** The rows of one turn: its message, its line, its send's notices, its items as its fold shows them, its end and its live tool line. */
+function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord[], place: TurnPlace): ConversationRow[] {
+  const tKey = turnKey(threadId, turn.id);
+  const ended = turn.status !== "inProgress";
+  const work: ConversationRow[] = [];
+  const facts: StepFacts = new Map();
+  // What stays in view under a folded line besides the messages and notices (CONV-FOLD-02): the answer and the failed steps.
+  const stays = new Set<string>();
+  let message: MessageRow | null = null;
+  let clientId: string | null = null;
+  let steps = 0;
+  let failed = 0;
+  for (const item of items) {
+    const key = itemKey(threadId, turn.id, item.id);
+    const own = rowKey("item", threadId, turn.id, item.id);
+    if (item.type === "userMessage") {
+      // The turn's own message is its first; any later one the person steered into the turn while it ran, where it went in.
+      if (message !== null) {
+        work.push({ kind: "message", key: own, itemKey: key, sendId: null, turnId: turn.id, steered: true });
+        stays.add(own);
+        continue;
+      }
+      // A message sent from a window keeps its client id's key from the press on.
+      clientId = typeof item["clientId"] === "string" && item["clientId"] ? item["clientId"] : null;
+      message = { kind: "message", key: clientId === null ? own : rowKey("message", threadId, clientId), itemKey: key, sendId: null, turnId: turn.id, steered: false };
+      continue;
     }
+    if (item.type === "textSegment" || item.type === "agentMessage") {
+      work.push({ kind: "text", key: own, itemKey: key, turnId: turn.id, restartCut: isRestartCut(item) });
+      if (isAnswer(item)) stays.add(own);
+      continue;
+    }
+    if (item.type === "context" || item.type === "sessionHandoff") {
+      work.push({ kind: "notice", key: own, itemKey: key, turnId: turn.id });
+      stays.add(own);
+      continue;
+    }
+    // A thought with no words has no row; one whose words come later shows from its first word (CONV-REASON-01).
+    if (item.type === "reasoning") {
+      if (reasoningItemText(item)) work.push({ kind: "reasoning", key: own, itemKey: key, turnKey: tKey, turnId: turn.id });
+      continue;
+    }
+    if (TOOL_KINDS.has(item.type)) {
+      const tool = item as unknown as ToolItem;
+      const isFailed = stepStatus(tool, ended) === "failed";
+      work.push({ kind: "step", key: own, itemKey: key, itemId: item.id, turnKey: tKey, turnId: turn.id });
+      facts.set(own, { action: stepAction(tool), failed: isFailed });
+      steps += 1;
+      if (isFailed) {
+        failed += 1;
+        stays.add(own);
+      }
+      continue;
+    }
+    if (!isKnownKind(item.type)) work.push({ kind: "unknown", key: own, itemKey: key, turnId: turn.id, itemKind: item.type });
+  }
+  const lineKey = turnLineKey(threadId, turn.id, clientId);
+  const choice = place.choices[lineKey];
+  const byRule = openByRule(turn, place);
+  const open = choice ?? byRule;
+  // Steps group only in a finished turn's opened fold; a stopped turn that stays open as the thread's newest keeps them on their own lines.
+  const grouped = ended && open && !(turn.status === "cancelled" && byRule);
+  const shown = !open ? work.filter(row => stays.has(row.key)) : grouped ? groupedRows(threadId, turn.id, work, facts, place.choices) : work;
+  const rows: ConversationRow[] = [];
+  if (message) rows.push(message);
+  rows.push({ kind: "turnLine", key: lineKey, turnKey: tKey, turnId: turn.id, sendId: null, open, steps, failed });
+  // The send's notices show first among the turn's own items, under its line, and stay in view when it folds.
+  rows.push(...place.notices, ...shown);
+  const end = turnEnd(turn, items);
+  if (end) rows.push({ kind: "end", key: rowKey("end", threadId, turn.id), turnKey: tKey, turnId: turn.id, state: end });
+  // The live tool line shows from the turn's first phase to its end, as its last row, folded or not (CONV-LIVE-02).
+  if (!ended && (turn.phase !== null || place.liveShown)) rows.push({ kind: "live", key: rowKey("live", threadId, turn.id), turnKey: tKey, turnId: turn.id });
+  return rows;
+}
+
+/** A send's steps that failed with a notice and let its turn go on (WIRE-SUBMIT-02), in the order they came; turnId: the turn it started. */
+function noticeRows(threadId: string, submission: SubmissionRecord, turnId: string | null): SendNoticeRow[] {
+  const rows: SendNoticeRow[] = [];
+  for (const step of submission.steps) {
+    const notice = step.detail?.["notice"];
+    if (step.state !== "failed" || !NOTICE_STEPS.has(step.step) || typeof notice !== "string" || !notice) continue;
+    rows.push({ kind: "sendNotice", key: rowKey("notice", threadId, submission.id, step.step), turnId, step: step.step, notice });
+  }
+  return rows;
+}
+
+/**
+ * The notices of the sends that started the thread's turns, by turn. A send's turn is the one its submission names, or, before the
+ * submission names it, the turn whose message carries the client id of this window's send of that submission.
+ */
+function sendNotices(threadId: string, state: TrebellState, turnOfClientId: ReadonlyMap<string, string>): Map<string, SendNoticeRow[]> {
+  const turnOfSubmission = new Map<string, string>();
+  for (const send of Object.values(state.sends.byClientId)) {
+    const turnId = turnOfClientId.get(send.clientMessageId);
+    if (send.submissionId !== null && turnId !== undefined) turnOfSubmission.set(send.submissionId, turnId);
+  }
+  const byTurn = new Map<string, SendNoticeRow[]>();
+  for (const submission of Object.values(state.submissions.byId)) {
+    const turnId = submission.turnId ?? turnOfSubmission.get(submission.id) ?? null;
+    if (turnId === null || submission.threadId !== threadId) continue;
+    const rows = noticeRows(threadId, submission, turnId);
+    if (rows.length > 0) byTurn.set(turnId, [...(byTurn.get(turnId) ?? []), ...rows]);
   }
   return byTurn;
+}
+
+/**
+ * The sends of this window to the thread whose turn has not started, in the order they were sent: a send that is not a follow-up (a
+ * follow-up is queued, or steered into the running turn, CONV-MSG-01), that the server did not refuse, whose submission did not fail or
+ * get lost (WIRE-SUBMIT-04, WIRE-SUBMIT-05), and whose turn the store does not hold: no turn's message carries its client id, and its
+ * submission names no turn the store holds.
+ */
+function waitingSends(threadId: string, state: TrebellState, turnOfClientId: ReadonlyMap<string, string>): SendRecord[] {
+  return Object.values(state.sends.byClientId).filter(send => {
+    if (send.followUp !== null || send.refused || turnOfClientId.has(send.clientMessageId)) return false;
+    const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
+    if ((send.threadId ?? submission?.threadId ?? null) !== threadId) return false;
+    if (submission?.state === "failed" || submission?.state === "unknown") return false;
+    return !submission?.turnId || state.turns.byKey[turnKey(threadId, submission.turnId)] === undefined;
+  });
+}
+
+/**
+ * The rows of a send whose turn has not started: the message as the person sent it and its working line, under the keys its turn's
+ * message and line take once the turn starts, then the notices of its steps so far. Its work shows unless the person folded the line.
+ */
+function sendRows(threadId: string, send: SendRecord, state: TrebellState): ConversationRow[] {
+  const clientId = send.clientMessageId;
+  const line = turnLineKey(threadId, "", clientId);
+  const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
+  return [
+    { kind: "message", key: rowKey("message", threadId, clientId), itemKey: null, sendId: clientId, turnId: null, steered: false },
+    { kind: "turnLine", key: line, turnKey: null, turnId: null, sendId: clientId, open: state.view.choices[line] ?? true, steps: 0, failed: 0 },
+    ...(submission ? noticeRows(threadId, submission, null) : []),
+  ];
+}
+
+/**
+ * Whether a send of this window waits for its turn in the thread: a send whose turn has not started, or a submission on its way whose
+ * turn the store does not hold yet. A message steered into the running turn starts no turn of its own, so it is not one.
+ */
+function sendWaits(threadId: string, state: TrebellState, sends: readonly SendRecord[]): boolean {
+  if (sends.length > 0) return true;
+  return Object.values(state.submissions.byId).some(
+    submission =>
+      submission.threadId === threadId &&
+      submission.state === "running" &&
+      !submission.steps.some(step => step.step === "steer" || step.step === "queue") &&
+      (submission.turnId === null || state.turns.byKey[turnKey(threadId, submission.turnId)] === undefined),
+  );
 }
 
 const compactionRow = (threadId: string, record: CompactionRecord): CompactionRow => ({
@@ -204,7 +456,7 @@ const compactionRow = (threadId: string, record: CompactionRecord): CompactionRo
   reason: record.reason,
 });
 
-// Whether two rows say the same: the same fields with the same values (every field of a row is a string, a boolean or null).
+// Whether two rows say the same: the same fields with the same values (every field of a row is a string, a number, a boolean or null).
 function sameRow(a: ConversationRow, b: ConversationRow): boolean {
   const fields = Object.keys(a) as (keyof ConversationRow)[];
   return fields.length === Object.keys(b).length && fields.every(field => a[field] === b[field]);
@@ -221,7 +473,7 @@ function kept<T extends ConversationRow>(held: readonly T[] | undefined, rows: r
   return next.length === held.length && next.every((row, index) => row === held[index]) ? held : next;
 }
 
-interface TurnInputs {
+interface TurnInputs extends Omit<TurnPlace, "notices"> {
   readonly turn: TurnRecord;
   readonly keys: readonly string[];
   readonly items: readonly ItemRecord[];
@@ -230,43 +482,74 @@ interface TurnInputs {
 }
 
 const NO_NOTICES: readonly SendNoticeRow[] = Object.freeze([]);
+const NO_CLIENT_IDS: ReadonlyMap<string, string> = new Map();
+
+/** The client ids of the thread's turns' messages, each with its turn's id: a send whose client id is here has its turn. */
+function clientIdsOfTurns(state: TrebellState, order: readonly string[]): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const tKey of order) {
+    const first = state.items.byKey[state.items.byTurn[tKey]?.[0] ?? ""];
+    const clientId = first?.type === "userMessage" ? first["clientId"] : null;
+    if (typeof clientId === "string" && clientId && first) ids.set(clientId, first.turnId);
+  }
+  return ids;
+}
 const NO_COMPACTIONS: readonly CompactionRecord[] = Object.freeze([]);
 const sameList = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
 // Whether the store still holds the same item records under the same keys as held: a delta writes a new record, so it fails this.
 const sameItems = (held: TurnInputs, keys: readonly string[], byKey: TrebellState["items"]["byKey"]): boolean =>
   held.keys === keys && held.items.length === keys.length && keys.every((key, index) => byKey[key] === held.items[index]);
+const samePlace = (held: TurnInputs, place: TurnPlace): boolean =>
+  held.notices === place.notices && held.choices === place.choices && held.newest === place.newest && held.foldedOnce === place.foldedOnce && held.liveShown === place.liveShown;
 
 /**
  * Makes the function that gives a thread's rows from the store, for a selector: it gives the same list, row for row the same objects,
  * while the thread's rows have not changed, so a delta that grows one item's text changes nothing here. A turn's rows are worked out
- * again only when its record, its list of items, one of its items or its send's notices changed; a drop and the reads after it change
- * none of them for a turn they bring back as it was, so its rows keep their objects and do not draw again (CONV-SYNC-02).
+ * again only when its record, its list of items, one of its items, its send's notices, its place among the thread's turns or the
+ * person's choices changed; a drop and the reads after it change none of them for a turn they bring back as it was, so its rows keep
+ * their objects and do not draw again (CONV-SYNC-02). The sends of this window whose turn has not started follow the thread's turns. It
+ * keeps what the rules need to remember: the stopped turns that have folded, and the running turns whose live tool line has shown.
  */
 export function threadRowsSelector(threadId: string): (state: TrebellState) => readonly ConversationRow[] {
   const turns = new Map<string, TurnInputs>();
+  const foldedOnce = new Set<string>();
+  const liveShown = new Set<string>();
   let dividers = new Map<string, CompactionRow>();
+  let held: ReadonlyMap<string, readonly ConversationRow[]> = new Map();
   let last: readonly ConversationRow[] = [];
   return state => {
-    const noticesByTurn = sendNotices(threadId, state.submissions.byId);
     const order = state.turns.byThread[threadId] ?? [];
+    const turnOfClientId = Object.keys(state.sends.byClientId).length > 0 ? clientIdsOfTurns(state, order) : NO_CLIENT_IDS;
+    const sends = waitingSends(threadId, state, turnOfClientId);
+    const noticesByTurn = sendNotices(threadId, state, turnOfClientId);
+    const waiting = sendWaits(threadId, state, sends);
     const byTurn = new Map<string, readonly ConversationRow[]>();
     const seen = new Set<string>();
-    for (const tKey of order) {
+    order.forEach((tKey, index) => {
       const turn = state.turns.byKey[tKey];
-      if (!turn) continue;
+      if (!turn) return;
       seen.add(tKey);
+      const newest = index === order.length - 1 && !waiting;
+      if (turn.status === "cancelled" && !newest) foldedOnce.add(tKey);
+      if (turn.status === "inProgress" && turn.phase !== null) liveShown.add(tKey);
       const keys = state.items.byTurn[tKey] ?? [];
       const held = turns.get(tKey);
-      const notices = kept(held?.notices, noticesByTurn.get(turn.id) ?? NO_NOTICES);
-      if (held && held.turn === turn && held.notices === notices && sameItems(held, keys, state.items.byKey)) {
+      const place: TurnPlace = {
+        notices: kept(held?.notices, noticesByTurn.get(turn.id) ?? NO_NOTICES),
+        choices: state.view.choices,
+        newest,
+        foldedOnce: foldedOnce.has(tKey),
+        liveShown: liveShown.has(tKey),
+      };
+      if (held && held.turn === turn && samePlace(held, place) && sameItems(held, keys, state.items.byKey)) {
         byTurn.set(turn.id, held.rows);
-        continue;
+        return;
       }
       const items = keys.map(key => state.items.byKey[key]).filter((item): item is ItemRecord => item !== undefined);
-      const rows = kept(held?.rows, turnRows(threadId, turn, items, notices));
-      turns.set(tKey, { turn, keys, items, notices, rows });
+      const rows = kept(held?.rows, turnRows(threadId, turn, items, place));
+      turns.set(tKey, { ...place, turn, keys, items, rows });
       byTurn.set(turn.id, rows);
-    }
+    });
     for (const tKey of turns.keys()) if (!seen.has(tKey)) turns.delete(tKey);
     // The dividers, each after the turn it happened after: the compactions the window saw happen and those its reads of the thread gave,
     // which the store keeps, so a divider once drawn stays. One after a turn the window does not hold sits before the turns it holds,
@@ -286,6 +569,14 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     dividers = nextDividers;
     const rows: ConversationRow[] = [...(after.get(null) ?? [])];
     for (const [turnId, list] of byTurn) rows.push(...list, ...(after.get(turnId) ?? []));
+    // The sends waiting for their turns come last, each keeping its rows' objects while they say the same.
+    const nextSends = new Map<string, readonly ConversationRow[]>();
+    for (const send of sends) {
+      const list = kept(held.get(send.clientMessageId), sendRows(threadId, send, state));
+      nextSends.set(send.clientMessageId, list);
+      rows.push(...list);
+    }
+    held = nextSends;
     if (!sameList(rows, last)) last = rows;
     return last;
   };

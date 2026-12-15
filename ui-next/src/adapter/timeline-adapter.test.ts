@@ -23,6 +23,7 @@ import {
   TU_7,
 } from "../player/sequences";
 import { createTrebellStore, itemKey, selectItem, selectItemKeys, selectThreadOrder, selectTurn, selectTurnKeys, turnKey, type TrebellState, type TrebellStore } from "../store/store";
+import type { SubmitParams } from "../protocol/wire";
 import { placeDelta } from "./offset-rule";
 import { TimelineAdapter } from "./timeline-adapter";
 
@@ -791,4 +792,63 @@ test("an item's start that comes after a read of the item keeps the text the rea
   );
   assert.deepEqual(seen, [read, read, `${read}, and more`]);
   assert.deepEqual(reads(played.player), ["segment-tu-8-3"]);
+});
+
+/** The person's send of "Fix the offsets" to th-41 as the composer makes it (WIRE-SUBMIT-01). */
+const submitted = (clientMessageId: string): SubmitParams => ({
+  clientMessageId,
+  target: { threadId: THREAD },
+  draft: { text: "Fix the offsets", attachments: [], contextChips: [] },
+  harness: "native",
+  model: "gpt-5.6",
+  provider: "openai",
+  thinking: null,
+  speed: null,
+  modelOptions: {},
+  permissionMode: "supervised",
+  workspaceMode: "current",
+  collaborationMode: null,
+  providerAgent: null,
+  goal: null,
+  desktopTools: { browser: true, computer: false },
+  followUp: null,
+});
+
+test("WIRE-SUBMIT-01: the person's send is kept under its client id from the press, before the server answers; the answer names its submission, an answer with an error starts nothing, and the same send pressed again sends nothing", async () => {
+  const seen: string[] = [];
+  const sendOf = (store: TrebellStore, clientId: string): string => {
+    const send = store.getState().sends.byClientId[clientId];
+    return send ? `${send.clientMessageId} ${String(send.threadId)} ${String(send.submissionId)}${send.refused ? " refused" : ""} ${send.draft.text} ${String(send.modelLabel)}` : "none";
+  };
+  const { store, player } = await play(
+    [
+      { at: 0, connection: "ready", features: [...TIMELINE_FEATURES, "submit"] },
+      { at: 1, send: submitted("c-20"), modelLabel: "GPT-5.6" },
+      { at: 2, send: submitted("c-20") },
+      { at: 3, answer: { method: "trebell/turn/submit", params: { clientMessageId: "c-20" }, result: { submissionId: "sub-2b07" } } },
+      { at: 4, send: submitted("c-21") },
+      { at: 5, answer: { method: "trebell/turn/submit", params: { clientMessageId: "c-21" }, error: { code: -32602, message: "The send's params could not be read." } } },
+    ],
+    (step, played) => {
+      if (step.at >= 1 && step.at <= 3) seen.push(sendOf(played.store, "c-20"));
+    },
+  );
+  assert.deepEqual(seen, [
+    "c-20 th-41 null Fix the offsets GPT-5.6",
+    "c-20 th-41 null Fix the offsets GPT-5.6",
+    "c-20 th-41 sub-2b07 Fix the offsets GPT-5.6",
+  ]);
+  assert.equal(sendOf(store, "c-21"), "c-21 th-41 null refused Fix the offsets null");
+  assert.deepEqual(
+    player.sent.filter(sent => sent.method === "trebell/turn/submit").map(sent => (sent.params as { clientMessageId: string }).clientMessageId),
+    ["c-20", "c-21"],
+    "one submit for each send, the same send pressed twice sent once",
+  );
+  // A window whose hello did not switch the submit on sends nothing and keeps no send.
+  const classic = await play([
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 1, send: submitted("c-30") },
+  ]);
+  assert.deepEqual(classic.player.sent.filter(sent => sent.method === "trebell/turn/submit"), []);
+  assert.deepEqual(classic.store.getState().sends.byClientId, {});
 });

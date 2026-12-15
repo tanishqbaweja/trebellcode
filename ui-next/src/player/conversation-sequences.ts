@@ -1,5 +1,6 @@
+import type { SubmitDraft } from "../protocol/wire";
 import type { FrameSequence, FrameStep } from "./frame-player";
-import { answer, completed, frame, modelCall, ms, newestTurns, npmTest, phase, readSource, segment, started, status, textDeltas, thread, THREAD, TIMELINE_FEATURES, TU_7, turn, turnStarted } from "./sequences";
+import { answer, completed, frame, modelCall, ms, newestTurns, npmTest, outputDeltas, phase, progress, readSource, reasoningDeltas, segment, started, status, textDeltas, thread, THREAD, TIMELINE_FEATURES, TU_7, turn, turnStarted } from "./sequences";
 
 // The conversation's sequences (03-conversation), written by hand in the shapes of 15-wire for thread th-41: what the gallery's
 // conversation page plays into a store of its own and draws in the virtual list, and what its e2e (ui-next/e2e/conversation.spec.js)
@@ -45,12 +46,49 @@ const ended = (at: number, id: string, startedAt: number, items: readonly unknow
 const resumed = (at: number, fields: Readonly<Record<string, unknown>> = {}): FrameStep =>
   answer(at, { method: "thread/resume", params: { threadId: THREAD }, result: { thread: { ...thread("idle"), ...fields }, turnsBackwardsCursor: null, itemsBackwardsCursor: null } });
 
-/** The socket ready, the thread shown, and its resume and newest turns (newest first) answered: a thread opened. */
-const opened = (turns: readonly unknown[], threadFields: Readonly<Record<string, unknown>> = {}): FrameStep[] => [
-  { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+/**
+ * The socket ready, the thread shown, and its resume and newest turns (newest first) answered: a thread opened. The server's clock reads
+ * the sequence's start as the socket is ready, as the hello's answer gives it, so a clock counts from the sequence's times. features: the
+ * hello's, the timeline's by default; a window that sends takes the submit too.
+ */
+const opened = (turns: readonly unknown[], threadFields: Readonly<Record<string, unknown>> = {}, features: readonly string[] = TIMELINE_FEATURES): FrameStep[] => [
+  { at: 0, connection: "ready", features, serverNowMs: ms(0) },
   { at: 1, show: THREAD },
   resumed(2, threadFields),
   newestTurns(3, turns),
+];
+
+/** The hello's features of a window that sends: the timeline's and the submit (WIRE-SUBMIT-01). */
+const SEND_FEATURES: readonly string[] = Object.freeze([...TIMELINE_FEATURES, "submit"]);
+
+/**
+ * The person's send of a message to the thread (WIRE-SUBMIT-01), as the composer makes it with Trebell Native's GPT-5.6 at Supervised,
+ * and the server's answer naming its submission.
+ */
+const sendPressed = (at: number, clientMessageId: string, submissionId: string, draft: { text: string; attachments?: SubmitDraft["attachments"] }, modelLabel?: string): FrameStep[] => [
+  {
+    at,
+    send: {
+      clientMessageId,
+      target: { threadId: THREAD },
+      draft: { text: draft.text, attachments: draft.attachments ?? [], contextChips: [] },
+      harness: "native",
+      model: "gpt-5.6",
+      provider: "openai",
+      thinking: "medium",
+      speed: null,
+      modelOptions: {},
+      permissionMode: "supervised",
+      workspaceMode: "current",
+      collaborationMode: null,
+      providerAgent: null,
+      goal: null,
+      desktopTools: { browser: true, computer: false },
+      followUp: null,
+    },
+    ...(modelLabel ? { modelLabel } : {}),
+  },
+  answer(at + 10, { method: "trebell/turn/submit", params: { clientMessageId }, result: { submissionId } }),
 ];
 
 /** The steps of one send (WIRE-SUBMIT-02), to the window that sent it. */
@@ -59,9 +97,10 @@ const sendStep =
   (at: number, step: string, state: "running" | "done" | "failed" | "skipped", fields: Readonly<Record<string, unknown>> = {}): FrameStep =>
     frame(at, "trebell/submission/phase", { submissionId, step, state, atMs: ms(at), threadId: THREAD, ...fields });
 
-// A Native turn sent from this window (CONV-MSG-01, CONV-TEXT-01, CONV-NOTICE-01): the thread holds tu-7; the send's checkpoint fails
-// with its notice and its context reads 14 files; the turn's message names a file sent with it and a picture; the model writes two
-// commentary segments around a read, runs the tests, while which the person steers a message in, and ends with its final reply.
+// A Native turn sent from this window (CONV-MSG-01, CONV-TEXT-01, CONV-NOTICE-01, CONV-LIVE-01): the thread holds tu-7; the person sends
+// with a file and a picture attached, and the message and its working line show from the press; the send's checkpoint fails with its
+// notice and its context reads 14 files; the turn's message names the file sent with it and the picture; the model writes two commentary
+// segments around a read, runs the tests, while which the person steers a message in, and ends with its final reply.
 export const LIVE_TEXTS = {
   message: "Fix the offsets",
   first: "I'll read the parser first.",
@@ -74,6 +113,10 @@ export const LOG_FILE = { type: "mention", name: "log.txt", path: "H:/trebell-ho
 export const PICTURE = { type: "localImage", path: "H:/trebell-home/attachments/1765350400456-9b8c7d6e-screenshot.png" } as const;
 const CONTEXT_ITEM = { type: "context", id: "context-pk-8", status: "completed", title: "Trebell context · 14 files · ~3200 tokens", files: 14, tokens: 3200 };
 const LIVE_MESSAGE = message("tu-8", "c-20", LIVE_TEXTS.message, [LOG_FILE, PICTURE]);
+const LIVE_ATTACHMENTS: SubmitDraft["attachments"] = [
+  { path: LOG_FILE.path, name: "log.txt", mime: "text/plain", size: 40_960 },
+  { path: PICTURE.path, name: "screenshot.png", mime: "image/png", size: 182_400 },
+];
 const STEERED = steered("steer-4e1a", LIVE_TEXTS.steered);
 const LIVE_TURN_ITEMS: readonly unknown[] = [
   LIVE_MESSAGE,
@@ -88,7 +131,8 @@ const LIVE_TURN_ITEMS: readonly unknown[] = [
 const send = sendStep("sub-2b07");
 const LIVE_TURN: ConversationSequence = {
   live: [
-    ...opened([TU_7]),
+    ...opened([TU_7], {}, SEND_FEATURES),
+    ...sendPressed(50, "c-20", "sub-2b07", { text: LIVE_TEXTS.message, attachments: LIVE_ATTACHMENTS }),
     send(100, "checkpoint", "running"),
     send(101, "context", "running"),
     send(400, "checkpoint", "failed", { detail: { notice: LIVE_TEXTS.checkpoint } }),
@@ -340,6 +384,394 @@ const LONG_TURNS = LONG_REPLIES.map((said, index) => {
 }).reverse();
 const LONG: ConversationSequence = { live: opened(LONG_TURNS), reopen: opened(LONG_TURNS) };
 
+// The conversation's second part (U1-7): the working line and the fold line, tool steps and their groups, the reasoning line and the live
+// tool line. Their turns carry the model's label as the classic sends it, so a line names "GPT-5.6".
+
+/** A Native tool call as the relay stores it (dynamicToolCall), by its namespace and tool. */
+const tool = (id: string, namespace: string, name: string, args: Readonly<Record<string, unknown>>, toolStatus: string, fields: Readonly<Record<string, unknown>> = {}) => ({
+  type: "dynamicToolCall",
+  id,
+  namespace,
+  tool: name,
+  arguments: args,
+  status: toolStatus,
+  ...(toolStatus === "completed" ? { success: true } : {}),
+  ...fields,
+});
+const reading = (id: string, path: string, toolStatus = "completed") => tool(id, "trebell_repo", "read_source", { path }, toolStatus);
+const searching = (id: string, query: string, path: string | null, toolStatus = "completed", fields: Readonly<Record<string, unknown>> = {}) =>
+  tool(id, "trebell_repo", "search_code", path === null ? { query } : { query, path }, toolStatus, fields);
+const listing = (id: string, args: Readonly<Record<string, unknown>>, toolStatus = "completed") => tool(id, "trebell_workspace", "list", args, toolStatus);
+/** Native's run of a command; once completed, its output gives its exit code. */
+const running = (id: string, command: string, toolStatus = "inProgress", end: { exitCode: number; stdout: string; durationMs: number } | null = null, fields: Readonly<Record<string, unknown>> = {}) =>
+  tool(id, "trebell_terminal", "run", { command, cwd: "H:/work/parser" }, toolStatus, end === null ? fields : { rawOutput: { success: true, ...end }, ...fields });
+const writing = (id: string, path: string, toolStatus = "completed", fields: Readonly<Record<string, unknown>> = {}) => tool(id, "trebell_workspace", "write_file", { path, content: "The slug tests.\n" }, toolStatus, fields);
+/** A Native write whose approval the person declined, as the relay stores it: failed, with its refusal (agentToolRefusal). */
+const declined = (id: string, path: string) => writing(id, path, "failed", { success: false, rawOutput: { success: false, confirmationRequired: true }, refusal: { status: "declined", text: "Not run: it was not approved." } });
+const editing = (id: string, path: string, diff: string) =>
+  tool(id, "trebell_workspace", "replace_text", { path, old_text: "column", new_text: "col" }, "completed", { rawOutput: { path: `H:/work/parser/${path}`, replacements: 1, diff } });
+const labelled = (id: string, at: number, items: readonly unknown[], fields: Readonly<Record<string, unknown>> = {}) => turn(id, at, items, { modelLabel: "GPT-5.6", ...fields });
+const labelledStart = (at: number, id: string, items: readonly unknown[], fields: Readonly<Record<string, unknown>> = {}): FrameStep => frame(at, "turn/started", { threadId: THREAD, turn: labelled(id, at, items, fields) });
+/** A turn's end as its turn/completed gives it, with its stored items and the model's label. */
+const labelledEnd = (at: number, id: string, startedAt: number, items: readonly unknown[], turnStatus: "completed" | "failed" | "cancelled", fields: Readonly<Record<string, unknown>> = {}): FrameStep =>
+  frame(at, "turn/completed", { threadId: THREAD, turn: labelled(id, startedAt, items, { status: turnStatus, completedAt: SECONDS(at), durationMs: at - startedAt, ...fields }) });
+const storedLabelled = (id: string, at: number, items: readonly unknown[], fields: Readonly<Record<string, unknown>> = {}) => ({ ...storedTurn(id, at, items, { modelLabel: "GPT-5.6", ...fields }) });
+
+// A Native turn of tools (CONV-STEP-01, CONV-STEP-03, CONV-LIVE-01, CONV-LIVE-02, CONV-LIVE-03): a call that answers after 2 s with
+// commentary, a search, a read and a listing given only a depth; a second call with commentary and npm test, which prints a line every
+// 500 ms for 2 s, then a write and a lint that exits 1; a third call's final reply.
+export const TOOL_TEXTS = {
+  message: "Fix the slugs in the parser",
+  first: "I'll look for the slug code first.",
+  second: "Now the tests.",
+  reply: "The slugs now keep their case, and the tests cover it.",
+  output: ["ok 1 slugs\n", "ok 2 offsets\n", "ok 3 columns\n", "ok 4 tabs\n"],
+} as const;
+const TOOL_MESSAGE = message("tu-1", "c-41", TOOL_TEXTS.message);
+const SEARCH_HITS = "src/parser.mjs\n  12: export function slugify(text) {\n  40:   return slugify(name);";
+const toolStep = {
+  search: (s: string) => searching("call_s1", "slugify", "src", s, s === "completed" ? { rawOutput: SEARCH_HITS } : {}),
+  read: (s: string) => reading("call_r1", "src/parser.mjs", s),
+  list: (s: string) => listing("call_l1", { depth: 2 }, s),
+  test: (s: string) => running("call_t1", "npm test", s, s === "completed" ? { exitCode: 0, stdout: TOOL_TEXTS.output.join(""), durationMs: 2030 } : null),
+  write: (s: string) => writing("call_w1", "w3.txt", s),
+  lint: (s: string) => running("call_t2", "npm run lint", s, s === "completed" ? { exitCode: 1, stdout: "src/parser.mjs: 2 problems", durationMs: 640 } : null),
+};
+const TOOL_ITEMS: readonly unknown[] = [
+  TOOL_MESSAGE,
+  commentary("segment-tu-1-1", TOOL_TEXTS.first),
+  toolStep.search("completed"),
+  toolStep.read("completed"),
+  toolStep.list("completed"),
+  commentary("segment-tu-1-2", TOOL_TEXTS.second),
+  toolStep.test("completed"),
+  toolStep.write("completed"),
+  toolStep.lint("completed"),
+  reply("tu-1", "segment-tu-1-3", TOOL_TEXTS.reply),
+];
+const TOOL_TURN: ConversationSequence = {
+  live: [
+    ...opened([]),
+    labelledStart(100, "tu-1", [TOOL_MESSAGE]),
+    status(102, "active"),
+    modelCall(110, "tu-1", 1),
+    started(2110, "tu-1", segment("segment-tu-1-1")),
+    ...textDeltas(2120, "tu-1", "segment-tu-1-1", ["I'll look for", " the slug code first."]),
+    completed(2200, "tu-1", commentary("segment-tu-1-1", TOOL_TEXTS.first)),
+    phase(2210, "tu-1", { kind: "working" }),
+    started(2220, "tu-1", toolStep.search("inProgress")),
+    completed(2300, "tu-1", toolStep.search("completed")),
+    started(2310, "tu-1", toolStep.read("inProgress")),
+    completed(2400, "tu-1", toolStep.read("completed")),
+    started(2410, "tu-1", toolStep.list("inProgress")),
+    completed(2450, "tu-1", toolStep.list("completed")),
+    modelCall(2460, "tu-1", 2),
+    started(3000, "tu-1", segment("segment-tu-1-2")),
+    ...textDeltas(3010, "tu-1", "segment-tu-1-2", [TOOL_TEXTS.second]),
+    completed(3050, "tu-1", commentary("segment-tu-1-2", TOOL_TEXTS.second)),
+    phase(3060, "tu-1", { kind: "working" }),
+    started(3070, "tu-1", toolStep.test("inProgress")),
+    ...outputDeltas(3570, "tu-1", "call_t1", TOOL_TEXTS.output, { everyMs: 500 }),
+    completed(5100, "tu-1", toolStep.test("completed")),
+    started(5110, "tu-1", toolStep.write("inProgress")),
+    completed(5200, "tu-1", toolStep.write("completed")),
+    started(5210, "tu-1", toolStep.lint("inProgress")),
+    completed(5300, "tu-1", toolStep.lint("completed")),
+    modelCall(5310, "tu-1", 3),
+    started(5800, "tu-1", segment("segment-tu-1-3")),
+    ...textDeltas(5810, "tu-1", "segment-tu-1-3", ["The slugs now keep their case,", " and the tests cover it."]),
+    completed(5900, "tu-1", reply("tu-1", "segment-tu-1-3", TOOL_TEXTS.reply)),
+    labelledEnd(6000, "tu-1", 100, TOOL_ITEMS, "completed"),
+    status(6010, "idle"),
+  ],
+  reopen: opened([storedLabelled("tu-1", 100, TOOL_ITEMS, { durationMs: 5900 })]),
+};
+
+// Three reads Native runs side by side (CONV-LIVE-02 d), the last to start reading src/parser.mjs, and a write that waits on its approval,
+// is allowed and goes through, then a second write the person declines (CONV-STEP-01 b, CONV-STEP-03 b, CONV-LIVE-01 e, CONV-LIVE-02 e).
+const PARALLEL_MESSAGE = message("tu-1", "c-51", "Read the parser's parts, then write the tests");
+const APPROVAL_31 = { id: "agent-31", method: "item/tool/requestApproval", params: { threadId: THREAD, reason: "Write w3.txt", toolCall: { toolCallId: "call_w3", title: "Write w3.txt" } } } as const;
+const APPROVAL_32 = { id: "agent-32", method: "item/tool/requestApproval", params: { threadId: THREAD, reason: "Write w4.txt", toolCall: { toolCallId: "call_w4", title: "Write w4.txt" } } } as const;
+const PARALLEL_ITEMS: readonly unknown[] = [
+  PARALLEL_MESSAGE,
+  reading("call_p1", "src/lexer.mjs"),
+  reading("call_p2", "src/tokens.mjs"),
+  reading("call_p3", "src/parser.mjs"),
+  writing("call_w3", "w3.txt"),
+  declined("call_w4", "w4.txt"),
+  reply("tu-1", "segment-tu-1-1", "The tests are written to w3.txt; w4.txt was not written."),
+];
+const PARALLEL: ConversationSequence = {
+  live: [
+    ...opened([]),
+    labelledStart(100, "tu-1", [PARALLEL_MESSAGE]),
+    modelCall(110, "tu-1", 1),
+    phase(500, "tu-1", { kind: "working" }),
+    started(510, "tu-1", reading("call_p1", "src/lexer.mjs", "inProgress")),
+    started(511, "tu-1", reading("call_p2", "src/tokens.mjs", "inProgress")),
+    started(512, "tu-1", reading("call_p3", "src/parser.mjs", "inProgress")),
+    completed(600, "tu-1", reading("call_p1", "src/lexer.mjs")),
+    completed(700, "tu-1", reading("call_p2", "src/tokens.mjs")),
+    completed(800, "tu-1", reading("call_p3", "src/parser.mjs")),
+    modelCall(810, "tu-1", 2),
+    phase(1000, "tu-1", { kind: "working" }),
+    started(1010, "tu-1", writing("call_w3", "w3.txt", "inProgress")),
+    progress(1020, "tu-1", writing("call_w3", "w3.txt", "inProgress", { awaitingApproval: true })),
+    { at: 1030, frame: APPROVAL_31 },
+    frame(3000, "serverRequest/resolved", { requestId: "agent-31", threadId: THREAD }),
+    progress(3005, "tu-1", writing("call_w3", "w3.txt", "inProgress", { awaitingApproval: false })),
+    completed(3100, "tu-1", writing("call_w3", "w3.txt")),
+    started(3110, "tu-1", writing("call_w4", "w4.txt", "inProgress")),
+    progress(3120, "tu-1", writing("call_w4", "w4.txt", "inProgress", { awaitingApproval: true })),
+    { at: 3130, frame: APPROVAL_32 },
+    frame(4000, "serverRequest/resolved", { requestId: "agent-32", threadId: THREAD }),
+    completed(4010, "tu-1", declined("call_w4", "w4.txt")),
+    modelCall(4020, "tu-1", 3),
+    started(4500, "tu-1", segment("segment-tu-1-1")),
+    ...textDeltas(4510, "tu-1", "segment-tu-1-1", ["The tests are written to w3.txt; w4.txt was not written."]),
+    completed(4600, "tu-1", reply("tu-1", "segment-tu-1-1", "The tests are written to w3.txt; w4.txt was not written.")),
+    labelledEnd(5000, "tu-1", 100, PARALLEL_ITEMS, "completed"),
+  ],
+  reopen: opened([storedLabelled("tu-1", 100, PARALLEL_ITEMS, { durationMs: 4900 })]),
+};
+
+// A Native turn on Anthropic, which thinks before it writes (CONV-REASON-01 a, b and d): its thought streams line by line, then completes;
+// a second thought with no words has no row; then the final reply.
+export const REASONING_TEXTS = { thought: "First, the offsets.\nThen the **tests**.", reply: "The offsets count from the start of the line, and the tests cover it." } as const;
+const REASONING_MESSAGE = message("tu-1", "c-61", "Check the offsets");
+const CLAUDE = { model: "claude-opus-4-8", modelLabel: "Claude Opus 4.8" } as const;
+const thought = (id: string, text: string) => ({ type: "reasoning", id, summary: [], content: text ? [text] : [] });
+const REASONING_ITEMS: readonly unknown[] = [REASONING_MESSAGE, thought("reasoning-tu-1-a", REASONING_TEXTS.thought), thought("reasoning-tu-1-b", ""), reply("tu-1", "segment-tu-1-1", REASONING_TEXTS.reply)];
+const REASONING: ConversationSequence = {
+  live: [
+    ...opened([]),
+    frame(100, "turn/started", { threadId: THREAD, turn: turn("tu-1", 100, [REASONING_MESSAGE], CLAUDE) }),
+    phase(110, "tu-1", { kind: "model-call", model: CLAUDE.model, provider: "anthropic", call: 1 }),
+    started(500, "tu-1", thought("reasoning-tu-1-a", "")),
+    ...reasoningDeltas(510, "tu-1", "reasoning-tu-1-a", ["First, the offsets.", "\nThen the **tests**."], { everyMs: 1000 }),
+    completed(2000, "tu-1", thought("reasoning-tu-1-a", REASONING_TEXTS.thought)),
+    started(2010, "tu-1", thought("reasoning-tu-1-b", "")),
+    completed(2020, "tu-1", thought("reasoning-tu-1-b", "")),
+    started(2100, "tu-1", segment("segment-tu-1-1")),
+    ...textDeltas(2110, "tu-1", "segment-tu-1-1", [REASONING_TEXTS.reply]),
+    completed(2200, "tu-1", reply("tu-1", "segment-tu-1-1", REASONING_TEXTS.reply)),
+    frame(2500, "turn/completed", { threadId: THREAD, turn: turn("tu-1", 100, REASONING_ITEMS, { ...CLAUDE, status: "completed", completedAt: SECONDS(2500), durationMs: 2400 }) }),
+  ],
+  reopen: opened([storedTurn("tu-1", 100, REASONING_ITEMS, { ...CLAUDE, durationMs: 2400 })]),
+};
+
+// Stored turns that fold (CONV-FOLD-01, CONV-FOLD-02, CONV-GROUP-01, CONV-STEP-02): a turn of 184,310 ms and 9 steps, one of them a failed
+// command and one a declined write; a turn with its context, commentary, three steps, a thought and its reply; a turn of two reads, a
+// search and a command in a row; one of four steps whose third, a command, failed; a failed turn of two steps and no reply; an imported
+// turn of two steps and no measured time; and a turn whose steps, each between two texts, open to a long diff, a search's hits and a
+// failed command's facts.
+export const FOLD_TEXTS = {
+  reply1: "The parser is clean and its tests pass.",
+  reply2: "The context covers the parser.",
+  reply3: "The steps are grouped.",
+  reply4: "The lint fails on one file.",
+  failed5: "OpenAI cannot be reached right now (HTTP 503): Service Unavailable. Try again in a few minutes.",
+  hits: "src/parser.mjs\n  12: export function slugify(text) {\nsrc/lexer.mjs\n  3: import { slugify } from \"./parser.mjs\";",
+  output: "> parser@1.0.0 test\n> node --test\nnot ok 3 columns\n# fail 1",
+} as const;
+const smallDiff = "@@ -2,3 +2,3 @@ export function columnOf(line) {\n   const at = line.indexOf(mark);\n-  return column;\n+  return col;\n }";
+const longDiff = ["@@ -1,2000 +1,2000 @@", ...Array.from({ length: 1999 }, (_, index) => `+  const offset${String(index)} = columnOf(line, ${String(index)});`)].join("\n");
+const failedTest = { type: "commandExecution", id: "call_x7", command: "npm test", cwd: "H:/work/parser", status: "completed", aggregatedOutput: FOLD_TEXTS.output, exitCode: 1, durationMs: 4200 };
+const FOLD_TURNS: readonly unknown[] = [
+  storedLabelled("tu-7", 7000, [
+    message("tu-7", "c-77", "Show me what changed"),
+    commentary("segment-tu-7-1", "First the long edit."),
+    editing("call_e7", "src/offsets.mjs", longDiff),
+    commentary("segment-tu-7-2", "Then where slugify is used."),
+    searching("call_s7", "slugify", null, "completed", { rawOutput: FOLD_TEXTS.hits }),
+    commentary("segment-tu-7-3", "Then the small edit."),
+    editing("call_e8", "src/parser.mjs", smallDiff),
+    commentary("segment-tu-7-4", "And the tests."),
+    failedTest,
+    reply("tu-7", "segment-tu-7-5", "The tests fail on the columns."),
+  ]),
+  storedTurn("import-f1", 6000, [message("import-f1", null, "Read both files"), reading("call_i1", "a.md"), reading("call_i2", "b.md"), agentMessage("assistant-import-f1", "Both are read.")], {
+    durationMs: 0,
+    model: null,
+    permissionProfile: null,
+  }),
+  // Its reads have the ids of tu-1's first two, call_r1 and call_r2: an item's id is unique only inside its turn (CONV-ROWS-01 c).
+  storedLabelled("tu-5", 5000, [message("tu-5", "c-75", "Read the docs"), reading("call_r1", "docs/a.md"), reading("call_r2", "docs/b.md")], {
+    status: "failed",
+    durationMs: 3000,
+    error: { message: FOLD_TEXTS.failed5 },
+  }),
+  storedLabelled("tu-4", 4000, [
+    message("tu-4", "c-74", "Lint the parser"),
+    reading("call_a4", "src/parser.mjs"),
+    searching("call_b4", "TODO", "src"),
+    running("call_c4", "npm run lint", "completed", { exitCode: 1, stdout: "src/parser.mjs: 2 problems", durationMs: 900 }),
+    reading("call_d4", "src/lexer.mjs"),
+    reply("tu-4", "segment-tu-4-1", FOLD_TEXTS.reply4),
+  ]),
+  storedLabelled("tu-3", 3000, [
+    message("tu-3", "c-73", "Group the steps"),
+    reading("call_a3", "src/parser.mjs"),
+    reading("call_b3", "src/lexer.mjs"),
+    searching("call_c3", "slugify", "src"),
+    running("call_d3", "npm test", "completed", { exitCode: 0, stdout: "ok 4 tests", durationMs: 1200 }),
+    reply("tu-3", "segment-tu-3-1", FOLD_TEXTS.reply3),
+  ]),
+  storedLabelled("tu-2", 2000, [
+    message("tu-2", "c-72", "What does the context hold?"),
+    { type: "context", id: "context-pk-2", status: "completed", title: "Trebell context", files: 6, tokens: 1800 },
+    commentary("segment-tu-2-1", "I'll read the parser."),
+    reading("call_a2", "src/parser.mjs"),
+    reading("call_b2", "src/lexer.mjs"),
+    searching("call_c2", "column", "src"),
+    thought("reasoning-tu-2", "The context names the parser."),
+    reply("tu-2", "segment-tu-2-2", FOLD_TEXTS.reply2),
+  ]),
+  storedLabelled(
+    "tu-1",
+    0,
+    [
+      message("tu-1", "c-71", "Clean up the parser"),
+      commentary("segment-tu-1-1", "I'll look around first."),
+      reading("call_r1", "src/parser.mjs"),
+      reading("call_r2", "src/lexer.mjs"),
+      searching("call_s1", "TODO", "src"),
+      running("call_t1", "npm test", "completed", { exitCode: 1, stdout: "not ok 3 columns", durationMs: 4200 }),
+      commentary("segment-tu-1-2", "The tests fail on the columns; fixing them."),
+      editing("call_e1", "src/parser.mjs", smallDiff),
+      declined("call_w1", "w3.txt"),
+      running("call_t2", "npm test", "completed", { exitCode: 0, stdout: "ok 4 tests", durationMs: 1300 }),
+      reading("call_r3", "src/parser.mjs"),
+      listing("call_l1", { path: "src" }),
+      reply("tu-1", "segment-tu-1-3", FOLD_TEXTS.reply1),
+    ],
+    { durationMs: 184_310 },
+  ),
+];
+const FOLDS: ConversationSequence = { live: opened(FOLD_TURNS), reopen: opened(FOLD_TURNS) };
+
+// A turn whose command is still running as the server ends it (CONV-STEP-03 d), then a turn stopped after 52 s with four steps, its
+// command cut off (CONV-STEP-03 c, CONV-FOLD-01 b); the person then sends the thread's next message, and the stopped turn's command ends
+// after that message's turn started (CONV-ROWS-01 f).
+const STOP_MESSAGES = { first: message("tu-1", "c-81", "Tidy the tests"), second: message("tu-2", "c-82", "Now the docs"), third: message("tu-3", "c-83", "Go on") };
+const STOPPED_ITEMS: readonly unknown[] = [
+  STOP_MESSAGES.second,
+  reading("call_d1", "docs/a.md"),
+  reading("call_d2", "docs/b.md"),
+  searching("call_d3", "slugify", "docs"),
+  running("call_d4", "npm run docs", "stopped"),
+];
+const sendNext = sendStep("sub-5e1");
+const STOPPED: ConversationSequence = {
+  live: [
+    ...opened([]),
+    labelledStart(100, "tu-1", [STOP_MESSAGES.first]),
+    modelCall(110, "tu-1", 1),
+    phase(300, "tu-1", { kind: "working" }),
+    started(310, "tu-1", running("call_t1", "npm test")),
+    labelledEnd(1300, "tu-1", 100, [STOP_MESSAGES.first, running("call_t1", "npm test")], "completed"),
+    labelledStart(2000, "tu-2", [STOP_MESSAGES.second]),
+    modelCall(2010, "tu-2", 1),
+    phase(2100, "tu-2", { kind: "working" }),
+    started(2110, "tu-2", reading("call_d1", "docs/a.md", "inProgress")),
+    completed(2150, "tu-2", reading("call_d1", "docs/a.md")),
+    started(2160, "tu-2", reading("call_d2", "docs/b.md", "inProgress")),
+    completed(2200, "tu-2", reading("call_d2", "docs/b.md")),
+    started(2210, "tu-2", searching("call_d3", "slugify", "docs", "inProgress")),
+    completed(2250, "tu-2", searching("call_d3", "slugify", "docs")),
+    started(2260, "tu-2", running("call_d4", "npm run docs")),
+    phase(2300, "tu-2", { kind: "stopping" }),
+    labelledEnd(54_000, "tu-2", 2000, STOPPED_ITEMS, "cancelled"),
+    sendNext(60_000, "turn", "running"),
+    labelledStart(60_100, "tu-3", [STOP_MESSAGES.third]),
+    sendNext(60_105, "turn", "done", { turnId: "tu-3" }),
+    completed(60_200, "tu-2", running("call_d4", "npm run docs", "stopped")),
+    modelCall(60_210, "tu-3", 1),
+  ],
+  reopen: opened([
+    storedLabelled("tu-2", 2000, STOPPED_ITEMS, { status: "cancelled", durationMs: 52_000 }),
+    storedLabelled("tu-1", 100, [STOP_MESSAGES.first, running("call_t1", "npm test")], { durationMs: 1200 }),
+  ]),
+};
+
+// A Stop the turn does not answer (CONV-LIVE-01, CONV-LIVE-02): after the Stop the working line reads Stopping with a clock from the Stop,
+// and the live tool line names what it named before; 15 s later the live tool line says the Stop went unanswered, with Force stop.
+const STOPPING_MESSAGE = message("tu-1", "c-91", "Run the long tests");
+const STOPPING: ConversationSequence = {
+  live: [
+    ...opened([]),
+    labelledStart(100, "tu-1", [STOPPING_MESSAGE]),
+    modelCall(110, "tu-1", 1),
+    phase(300, "tu-1", { kind: "working" }),
+    started(310, "tu-1", running("call_l9", "npm run test:long")),
+    phase(1310, "tu-1", { kind: "stopping" }),
+    phase(16_310, "tu-1", { kind: "stop-unanswered" }),
+    labelledEnd(17_000, "tu-1", 100, [STOPPING_MESSAGE, running("call_l9", "npm run test:long", "stopped")], "cancelled"),
+  ],
+  reopen: opened([storedLabelled("tu-1", 100, [STOPPING_MESSAGE, running("call_l9", "npm run test:long", "stopped")], { status: "cancelled", durationMs: 16_900 })]),
+};
+
+// A thread opened while its turn runs a command (CONV-STEP-01 e, CONV-LIVE-02 f): the resume gives the command running with its output so
+// far and the working phase, but no start the window was given; the command then ends.
+const RESUMED_MESSAGE = message("tu-1", "c-95", "Run the tests");
+const resumedTest = (testStatus: string, fields: Readonly<Record<string, unknown>> = {}) => ({ ...running("call_r9", "npm test", testStatus), ...fields });
+const RESUMED_LIVE = { ...labelled("tu-1", -4000, [RESUMED_MESSAGE, commentary("segment-tu-1-1", "Running the tests."), resumedTest("inProgress", { aggregatedOutput: "ok 1 slugs\n" })]), phase: { kind: "working", startedAtMs: ms(-1000) } };
+const RESUMED_ITEMS: readonly unknown[] = [RESUMED_MESSAGE, commentary("segment-tu-1-1", "Running the tests."), resumedTest("completed", { rawOutput: { success: true, exitCode: 0, stdout: "ok 1 slugs\nok 2 offsets\n", durationMs: 4500 } })];
+const RESUMED_RUNNING: ConversationSequence = {
+  live: [
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES, serverNowMs: ms(0) },
+    { at: 1, show: THREAD },
+    answer(2, { method: "thread/resume", params: { threadId: THREAD }, result: { thread: thread("active"), turnsBackwardsCursor: null, itemsBackwardsCursor: null, liveTurn: RESUMED_LIVE } }),
+    newestTurns(3, [{ ...RESUMED_LIVE, itemsView: "full" }]),
+    frame(100, "item/commandExecution/outputDelta", { threadId: THREAD, turnId: "tu-1", itemId: "call_r9", offset: "ok 1 slugs\n".length, delta: "ok 2 offsets\n" }),
+    completed(500, "tu-1", RESUMED_ITEMS[2]),
+    modelCall(510, "tu-1", 2),
+    labelledEnd(1000, "tu-1", -4000, RESUMED_ITEMS, "completed"),
+  ],
+  reopen: opened([storedLabelled("tu-1", -4000, RESUMED_ITEMS, { durationMs: 5000 })]),
+};
+
+// The working line's clock from the server's start time (CONV-LIVE-01 c, WIRE-HELLO-01 e): the hello gives the server's clock 10 s into the
+// sequence, and the turn started 3 s before that; then the next turn, sent after a switch of model and access level (CONV-LIVE-01 d).
+const CLOCK_MESSAGES = { first: message("tu-1", "c-97", "Fix the offsets"), second: message("tu-2", "c-98", "Now the columns") };
+const CLOCK: ConversationSequence = {
+  live: [
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES, serverNowMs: ms(10_000) },
+    { at: 1, show: THREAD },
+    resumed(2),
+    newestTurns(3, []),
+    frame(10, "turn/started", { threadId: THREAD, turn: labelled("tu-1", 7000, [CLOCK_MESSAGES.first]) }),
+    phase(20, "tu-1", { kind: "model-call", model: "gpt-5.6", provider: "openai", call: 1 }),
+    labelledEnd(30, "tu-1", 7000, [CLOCK_MESSAGES.first, reply("tu-1", "segment-tu-1-1", "Done.")], "completed", { completedAt: SECONDS(10_030), durationMs: 3030 }),
+    frame(40, "turn/started", { threadId: THREAD, turn: turn("tu-2", 9000, [CLOCK_MESSAGES.second], { model: "gpt-5.6-mini", modelLabel: "GPT-5.6 mini", permissionProfile: "edits" }) }),
+    phase(50, "tu-2", { kind: "model-call", model: "gpt-5.6-mini", provider: "openai", call: 1 }),
+  ],
+  reopen: opened([]),
+};
+
+// A wait to send a call again (CONV-RETRY-01): the provider limits requests and asks for 4 s, then the call is sent again.
+const WAIT_MESSAGE = message("tu-1", "c-99", "Fix the offsets");
+const WAITS: ConversationSequence = {
+  live: [
+    ...opened([]),
+    labelledStart(100, "tu-1", [WAIT_MESSAGE]),
+    modelCall(110, "tu-1", 1),
+    phase(300, "tu-1", { kind: "retry-wait", reason: "rate-limit", attempt: 1, maxAttempts: 4, retryAtMs: ms(4300) }),
+    modelCall(4300, "tu-1", 1),
+  ],
+  reopen: opened([]),
+};
+
+// A command step that breaks while it draws (CONV-ROWS-01 e): a stored turn's failed command, which stays in view in its folded turn.
+const BROKEN_STEP_TURNS = [
+  storedLabelled("tu-41", 1000, [
+    message("tu-41", "c-141", "Run the tests"),
+    failedTest,
+    reply("tu-41", "segment-tu-41-1", "The tests fail on the columns."),
+  ]),
+];
+const BROKEN_STEP: ConversationSequence = { live: opened(BROKEN_STEP_TURNS), reopen: opened(BROKEN_STEP_TURNS), breaks: ["call_x7"] };
+
 /** The conversation's sequences, by name, which the gallery's conversation page offers. */
 export const CONVERSATION_SEQUENCES = {
   liveTurn: LIVE_TURN,
@@ -350,20 +782,58 @@ export const CONVERSATION_SEQUENCES = {
   outOfDate: OUT_OF_DATE,
   brokenRow: BROKEN_ROW,
   longReplies: LONG,
+  toolTurn: TOOL_TURN,
+  parallel: PARALLEL,
+  reasoning: REASONING,
+  folds: FOLDS,
+  stopped: STOPPED,
+  stopping: STOPPING,
+  resumedRunning: RESUMED_RUNNING,
+  clock: CLOCK,
+  waits: WAITS,
+  brokenStep: BROKEN_STEP,
 } as const satisfies Record<string, ConversationSequence>;
 export type ConversationSequenceName = keyof typeof CONVERSATION_SEQUENCES;
 
 // One of every row the conversation draws, for the gallery's page of rows, which draws them without the virtual list (and so on the
-// server too, where the strings check draws it): its frames apply as they come, with no request to answer. The thread's turns: a sent
-// message with its files and the send's warning, its context and a commentary, a steered message, the final reply; a reply a restart cut
-// off; a handoff; an item of a kind the window does not know; a failed turn; a turn that finished without a reply; and between them a
-// compaction of each state.
+// server too, where the strings check draws it): its frames apply as they come, and its one request, a send's, is answered after it. The
+// thread's turns: a sent message with its files and the send's warning, its context and a commentary, a steered message, the final reply;
+// a reply a restart cut off; a handoff; an item of a kind the window does not know; a failed turn; a turn that finished without a reply;
+// between them a compaction of each state; a finished turn whose steps group; a running turn whose steps read every status, with a
+// thought and the live tool line; and last a send of this window whose turn has not started, its message and its working line.
 const rowsSend = sendStep("sub-9a1");
 const failedSend = sendStep("sub-9a2");
 const stoppedSend = sendStep("sub-9a3");
 const ROWS_TU_1 = [LIVE_MESSAGE, CONTEXT_ITEM, commentary("segment-tu-1-1", LIVE_TEXTS.first), STEERED, reply("tu-1", "segment-tu-1-2", LIVE_TEXTS.reply)];
+const SAMPLE_TU_5 = message("tu-5", "c-5", "Run every kind of step");
+const SAMPLE_TU_6 = message("tu-6", "c-6", "Group the steps");
+const SAMPLE_TU_6_ITEMS: readonly unknown[] = [
+  SAMPLE_TU_6,
+  reading("call_g1", "src/parser.mjs"),
+  searching("call_g2", "slugify", "src"),
+  running("call_g3", "npm test", "completed", { exitCode: 1, stdout: "not ok 3 columns", durationMs: 4200 }),
+  reply("tu-6", "segment-tu-6-1", "The steps are grouped."),
+];
+// One step of every status and of every kind a step's words name.
+const SAMPLE_STEPS: readonly unknown[] = [
+  thought("reasoning-tu-5", "Weighing the steps."),
+  reading("call_s2", "src/parser.mjs"),
+  running("call_s3", "npm run lint", "completed", { exitCode: 1, stdout: "src/parser.mjs: 2 problems", durationMs: 640 }),
+  declined("call_s4", "w4.txt"),
+  writing("call_s5", "w5.txt", "failed", { success: false, refusal: { status: "notAllowed", text: "Not run: Read only does not allow writing files." } }),
+  writing("call_s6", "w6.txt", "notRun", { refusal: { status: "notRun", text: "Not run: the turn ended before it started." } }),
+  running("call_s8", "npm run docs", "stopped"),
+  tool("call_s9", "agent", "Plan the work", {}, "pending"),
+  { type: "mcpToolCall", id: "call_s10", server: "github", tool: "create_issue", status: "completed" },
+  { type: "webSearch", id: "call_s11", query: "slugify unicode" },
+  { type: "imageView", id: "call_s12", path: "docs/diagram.png" },
+  { type: "imageGeneration", id: "call_s13" },
+  { type: "fileChange", id: "call_s14", status: "completed", changes: [{ path: "src/a.mjs", kind: "update", diff: "@@ -1 +1 @@\n-a\n+b" }, { path: "src/b.mjs", kind: "add", diff: "b" }] },
+  writing("call_s7", "w7.txt", "inProgress", { awaitingApproval: true }),
+  running("call_s1", "npm test", "inProgress", null, { aggregatedOutput: "ok 1 slugs\nok 2 offsets\n" }),
+];
 export const ROW_SAMPLE: FrameSequence = [
-  { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+  { at: 0, connection: "ready", features: SEND_FEATURES },
   compacted(1, "native-compact-1f0"),
   rowsSend(2, "checkpoint", "failed", { detail: { notice: LIVE_TEXTS.checkpoint } }),
   turnStarted(3, "tu-1", [LIVE_MESSAGE]),
@@ -385,4 +855,11 @@ export const ROW_SAMPLE: FrameSequence = [
   turnStarted(13, "tu-4", [message("tu-4", "c-4", "Do the tests cover it?")]),
   ended(14, "tu-4", 13, [message("tu-4", "c-4", "Do the tests cover it?"), commentary("segment-tu-4-1", "The parser's tests already cover the offsets.")], "completed"),
   sendStep("sub-9a4")(15, "compaction", "running"),
+  // A finished turn whose steps group, and a running turn whose steps read every status, with a thought and the live tool line.
+  turnStarted(16, "tu-6", [SAMPLE_TU_6]),
+  ended(17, "tu-6", 16, SAMPLE_TU_6_ITEMS, "completed"),
+  labelledStart(18, "tu-5", [SAMPLE_TU_5]),
+  phase(19, "tu-5", { kind: "working" }),
+  ...SAMPLE_STEPS.map((item, index) => started(20 + index, "tu-5", item)),
+  ...sendPressed(50, "c-7", "sub-9a5", { text: "Then the docs" }),
 ];
