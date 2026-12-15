@@ -214,6 +214,11 @@ for(const [name,task] of [["a plain coding task",PLAIN_TASK],["a task naming a c
     assert.match(JSON.stringify(appCapture.userMessage),/trebell\.repo_evidence/);
     // Container-only: the app shows drafts and the runner does not, and the wire is the same (above).
     assert.equal(app.prompted[0].session.streamDrafts,true);assert.equal(runner.prompted[0].session.streamDrafts,false);
+    // So are the new UI's segments and reasoning, which ride on the same observer, each named in that container-only entry.
+    for(const observer of ["streamSegments","streamReasoning"]){
+      assert.equal(app.prompted[0].session[observer],true,observer);assert.equal(runner.prompted[0].session[observer],false,observer);
+      assert.match(NATIVE_CONTAINER_ONLY.find(item=>item.what==="Reply drafts").app,new RegExp("\\b"+observer+"\\b"),observer+" is on record as the app's alone");
+    }
     assert.equal(typeof app.record.turns[0].options.onStream,"function","the app's first request streamed into a draft");
     assert.equal(runner.record.turns.some(turn=>typeof turn.options.onStream==="function"),false);
     assert.equal(runner.metrics.configurationHash.length,64);assert.deepEqual(runner.metrics.experimentSwitches,{});
