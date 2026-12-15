@@ -96,9 +96,11 @@ async function runLane(name){
     const wholeTool=await call("tool call as one reply",signal=>manager.turn(provider,toolRequest,{signal,...plain}));
     const shape=calls=>(calls||[]).map(item=>{let args=item.arguments;try{args=JSON.parse(item.arguments)}catch{}return {namespace:item.namespace||null,name:item.name,arguments:args}});
     const toolAt=toolEvents.findIndex(event=>event.type==="tool_call");
+    // Text after the tool call is passed on only marked past it (pastToolCall), for the call's text segment: a draft takes none of it.
+    const draftTextAfterToolCall=event=>event.type==="text"&&event.pastToolCall!==true;
     report.checks.tool={
-      pass:toolAt>=0&&toolEvents.slice(toolAt+1).every(event=>event.type!=="text")&&liveTool.toolCalls?.length>0&&liveTool.toolCalls.every(item=>String(item.id||"").trim())&&JSON.stringify(shape(liveTool.toolCalls))===JSON.stringify(shape(wholeTool.toolCalls)),
-      toolCallEvent:toolAt>=0,textAfterToolCall:toolAt>=0?toolEvents.slice(toolAt+1).filter(event=>event.type==="text").length:null,ids:(liveTool.toolCalls||[]).map(item=>Boolean(String(item.id||"").trim())),streamed:shape(liveTool.toolCalls),plain:shape(wholeTool.toolCalls),
+      pass:toolAt>=0&&!toolEvents.slice(toolAt+1).some(draftTextAfterToolCall)&&liveTool.toolCalls?.length>0&&liveTool.toolCalls.every(item=>String(item.id||"").trim())&&JSON.stringify(shape(liveTool.toolCalls))===JSON.stringify(shape(wholeTool.toolCalls)),
+      toolCallEvent:toolAt>=0,textAfterToolCall:toolAt>=0?toolEvents.slice(toolAt+1).filter(draftTextAfterToolCall).length:null,ids:(liveTool.toolCalls||[]).map(item=>Boolean(String(item.id||"").trim())),streamed:shape(liveTool.toolCalls),plain:shape(wholeTool.toolCalls),
     };
 
     // 5. A Native session with drafts on, wired as the app wires it, on a read-only prompt that uses one tool.

@@ -599,7 +599,9 @@ export class NativeAgentSession{
   #openDraftCall(){
     let draft=this.#newDraft(),live=true;
     const onStream=event=>{
-      if(!live)return;
+      // Text past the call's tool call, and a restart only such text came before, belong to the call's segment: a draft was withdrawn
+      // at the tool call and never shows them.
+      if(!live||event?.pastToolCall===true)return;
       // The same call is sent again: what it streamed so far belongs to an attempt that will not be used, a tool-call event
       // included, so the attempt sent now streams into a fresh draft (unless a draft of another call has opened since).
       if(event?.type==="restart"){if(this.draft===draft||this.draft===null){this.#withdrawDraft("restart");draft=this.#newDraft()}return}

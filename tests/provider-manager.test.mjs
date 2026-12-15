@@ -1848,7 +1848,7 @@ test("OpenAI WebSocket reply text reaches onStream in order, commentary is held,
   assert.deepEqual(hooked.sent,plain.sent);assert.deepEqual(withoutTiming(hooked.result),withoutTiming(plain.result));
 });
 
-test("each OpenAI function_call event starts a tool once and no text is passed on after it",async()=>{
+test("each OpenAI function_call event starts a tool once, and text after it is passed on marked past the tool call",async()=>{
   const call={type:"function_call",id:"fc_1",call_id:"call_1",name:"trebell_repo__search_files",arguments:'{"query":"x"}'};
   const completed={type:"response.completed",response:{id:"resp-tool",model:"gpt-6-luna",status:"completed",usage:{input_tokens:3,output_tokens:2,total_tokens:5}}};
   const variants={
@@ -1864,7 +1864,7 @@ test("each OpenAI function_call event starts a tool once and no text is passed o
       {type:"response.output_item.done",output_index:0,item:outputMessage("msg_p",null,"Let me search.")},...closing,completed,
     ]];
     const {result}=await websocketTurn(script,{onStream:event=>streamed.push(event),tools:hookTools});
-    assert.deepEqual(streamed,[{type:"text",delta:"Let me search."},{type:"tool_call"}],name);assert.equal(result.toolCalls.length,1,name);
+    assert.deepEqual(streamed,[{type:"text",delta:"Let me search."},{type:"tool_call"},{type:"text",delta:"after the call",pastToolCall:true}],name);assert.equal(result.toolCalls.length,1,name);
   }
 });
 
@@ -1905,7 +1905,29 @@ test("a WebSocket failure the HTTPS fallback replays signals restart before the 
   }finally{rmSync(root,{recursive:true,force:true})}
 });
 
-test("HCNSec chat stream text reaches onStream, a listed tool call starts a tool, and tool_calls:[] does not",async()=>{
+// A segment holds the call's whole text, so text past the tool call, and a restart that only such text came before, are passed on
+// marked; a draft leaves them, so it sees the events the sink sent before it passed on any text past the tool call (the tool call here).
+test("a restart after an attempt whose text all came past its tool call is passed on marked, and the events a draft takes are as before",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"trebell-provider-stream-past-restart-")),streamed=[];
+  try{
+    const {Socket}=scriptedResponsesSocket([[
+      {type:"response.output_item.added",output_index:0,item:{type:"function_call",id:"fc_1",call_id:"call_1",name:"trebell_repo__search_files",arguments:""}},
+      {type:"response.output_text.delta",output_index:1,delta:"after the call"},
+      {type:"error",status:400,error:{type:"invalid_request_error",message:"No tool output found for function call call_0."}},
+    ]]);
+    const manager=new ProviderManager({env:{TREBELL_HOME:root},openAiResponsesWebSocketFactory:options=>new OpenAiResponsesWebSocket({...options,WebSocketClass:Socket}),fetchFn:async()=>chunkedResponse([
+      sseEvent({type:"response.output_text.delta",output_index:0,delta:"final"}),
+      sseEvent({type:"response.completed",response:{id:"resp-past-fallback",model:"gpt-6-luna",status:"completed",output:[outputMessage("msg_1",null,"final")],usage:{}}}),
+    ])});manager.setKey("openai","oa-past-restart-key");
+    const result=await manager.turn("openai",{model:"gpt-6-luna",messages:[{role:"user",content:"hello"}],tools:hookTools,metadata:{sessionId:"past-restart-lane"}},{streamResponses:true,onStream:event=>streamed.push(event)});
+    assert.equal(result.text,"final");
+    assert.deepEqual(streamed,[{type:"tool_call"},{type:"text",delta:"after the call",pastToolCall:true},{type:"restart",pastToolCall:true},{type:"text",delta:"final",pastToolCall:true}]);
+    assert.deepEqual(streamed.filter(event=>event.pastToolCall!==true),[{type:"tool_call"}],"a draft takes the tool call alone, as before");
+    manager.close();
+  }finally{rmSync(root,{recursive:true,force:true})}
+});
+
+test("HCNSec chat stream text reaches onStream, a listed tool call starts a tool, tool_calls:[] does not, and later text is marked past the tool call",async()=>{
   const root=mkdtempSync(join(tmpdir(),"trebell-provider-hcnsec-stream-"));
   try{
     const bodies=[],chunks=[
@@ -1918,12 +1940,13 @@ test("HCNSec chat stream text reaches onStream, a listed tool call starts a tool
     ];
     const manager=new ProviderManager({env:{TREBELL_HOME:root},fetchFn:async(_url,init={})=>{const body=JSON.parse(init.body);bodies.push({body,accept:init.headers.Accept});return body.stream?chunkedResponse(chunks):Response.json({id:"chat-json",model:"glm-5.3",choices:[{finish_reason:"stop",message:{role:"assistant",content:"json"}}],usage:{}})}});manager.setKey("hcnsec","hc-key");
     const streamed=[],result=await manager.turn("hcnsec",{model:"glm-5.3",messages:[{role:"user",content:"Find x"}],tools:hookTools},{streamChat:true,onStream:event=>streamed.push(event)});
-    assert.deepEqual(streamed,[{type:"text",delta:"Hel"},{type:"text",delta:"lo"},{type:"tool_call"}]);
+    assert.deepEqual(streamed,[{type:"text",delta:"Hel"},{type:"text",delta:"lo"},{type:"tool_call"},{type:"text",delta:"late",pastToolCall:true}]);
     assert.deepEqual(result.toolCalls,[{id:"call-h",namespace:"trebell_repo",name:"search_files",arguments:'{"query":"x"}'}]);assert.equal(result.text,"Hellolate");
+    assert.equal(streamed.map(event=>event.delta||"").join(""),result.text,"the passed text joined is the call's whole text");
     assert.equal(result.usage.inputTokens,11);assert.equal(result.usage.outputTokens,5);assert.equal(result.usage.cachedInputTokens,3);
     assert.equal(bodies[0].body.stream,true);assert.deepEqual(bodies[0].body.stream_options,{include_usage:true});assert.equal(Object.keys(bodies[0].body).at(-1),"stream_options");assert.match(bodies[0].accept,/text\/event-stream/);
     await manager.turn("hcnsec",{model:"glm-5.3",messages:[{role:"user",content:"Find x"}],tools:hookTools},{onStream:event=>streamed.push(event)});
-    assert.equal(bodies[1].body.stream,false);assert.equal("stream_options" in bodies[1].body,false);assert.equal(bodies[1].accept,"application/json");assert.equal(streamed.length,3,"a JSON reply passes nothing on");
+    assert.equal(bodies[1].body.stream,false);assert.equal("stream_options" in bodies[1].body,false);assert.equal(bodies[1].accept,"application/json");assert.equal(streamed.length,4,"a JSON reply passes nothing on");
   }finally{rmSync(root,{recursive:true,force:true})}
 });
 

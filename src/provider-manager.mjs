@@ -442,20 +442,33 @@ function statelessIncludeRefused(status,providerError){
   return /\binclude\b|encrypted[\s_-]?content/i.test(String(providerError?.message||""));
 }
 
-// A turn's reply text as it arrives, for Native drafts. The sink only observes the stream: the turn's request and result are
-// the same with or without it, every call into onStream is caught, and the first throw turns the sink off. Text after the first
-// tool-call event is not passed on (a draft is withdrawn there), and text of an OpenAI commentary item is passed on as held.
+// A turn's reply text as it arrives, for Native's drafts and the call's text segment (native-agent-session.mjs). The sink only
+// observes the stream: the turn's request and result are the same with or without it, every call into onStream is caught, and the
+// first throw turns the sink off. Every text delta of the call is passed on, as a segment holds the call's whole text; text of an
+// OpenAI commentary item is passed on as held. A draft is withdrawn at the first tool-call event and shows nothing after it, so text
+// past that event (pastToolCall) is marked for the draft to leave, and so is a restart that only such text came before: a draft sees
+// the events it saw when the sink passed on nothing after the tool call.
 function createStreamSink(onStream){
-  let forwarded=false,toolStarted=false,disabled=false;const commentary=new Set();
+  // forwarded: text a draft saw in this attempt; passed: any text passed on in it.
+  let forwarded=false,passed=false,toolStarted=false,disabled=false;const commentary=new Set();
   const send=event=>{if(disabled)return;try{onStream(event)}catch{disabled=true}};
   const guarded=fn=>value=>{if(disabled)return;try{fn(value)}catch{disabled=true}};
-  const text=(delta,hold=false)=>{if(toolStarted||typeof delta!=="string"||!delta)return;forwarded=true;send(hold?{type:"text",delta,hold:true}:{type:"text",delta})};
+  const text=(delta,hold=false)=>{
+    if(typeof delta!=="string"||!delta)return;
+    passed=true;if(!toolStarted)forwarded=true;
+    send({type:"text",delta,...(hold?{hold:true}:{}),...(toolStarted?{pastToolCall:true}:{})});
+  };
   const toolCall=()=>{if(toolStarted)return;toolStarted=true;send({type:"tool_call"})};
   return {
     text:guarded(delta=>text(delta)),
     toolCall:guarded(toolCall),
     // The same call is about to be sent again after nothing it returned was used; whatever was passed on belongs to the attempt before.
-    restart:guarded(()=>{if(!forwarded)return;forwarded=false;toolStarted=false;commentary.clear();send({type:"restart"})}),
+    // An attempt whose text all came past its tool call ends with a restart only a segment reads, and the tool call stays started for
+    // the draft, as the sink left it when it passed on no such text.
+    restart:guarded(()=>{
+      if(forwarded){forwarded=false;passed=false;toolStarted=false;commentary.clear();send({type:"restart"});return}
+      if(passed){passed=false;send({type:"restart",pastToolCall:true})}
+    }),
     responsesEvent:guarded(event=>{
       const type=String(event?.type||"");
       if(((type==="response.output_item.added"||type==="response.output_item.done")&&event.item?.type==="function_call")||type==="response.function_call_arguments.delta")return toolCall();
