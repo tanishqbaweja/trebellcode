@@ -15,8 +15,9 @@ test("PRIN-VOICE-02 a: running times of 42,000 ms, 725,000 ms and 3,729,000 ms r
   assert.equal(clockText(Number.NaN), "0:00");
 });
 
-test("PRIN-VOICE-02 b: finished durations of 400 ms, 42,000 ms, 184,000 ms and 3,725,000 ms read under 1s, 42s, 3m 4s and 1h 2m", () => {
+test("PRIN-VOICE-02 b: finished durations of 400 ms, 42,000 ms, 184,000 ms and 3,725,000 ms read Under 1s where it stands alone, 42s, 3m 4s and 1h 2m", () => {
   // strings.md writes "under 1s"; the string module writes it with a capital, as the strings check takes every string as a sentence starts.
+  // Inside a sentence it reads "under 1s": a fold line of under a second is a sentence of its own (lines.test.ts, CONV-FOLD-01).
   assert.equal(durationText(400), "Under 1s");
   assert.equal(durationText(42_000), "42s");
   assert.equal(durationText(184_000), "3m 4s");

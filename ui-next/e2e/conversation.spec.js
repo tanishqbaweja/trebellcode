@@ -1204,6 +1204,17 @@ test("CONV-FOLD-02 a, b and e: folded, a finished turn keeps in view its message
   await expect(page.locator('[data-tb="turn.error"][data-tb-turn-id="tu-5"]')).toHaveText("OpenAI cannot be reached right now (HTTP 503): Service Unavailable. Try again in a few minutes.");
 });
 
+test("CONV-FOLD-02 f (the step's part; the request's answered line is CONV-REQ-01's, drawn with the requests' cards): folded, a turn hides the write whose approval the person allowed, as it hides its other steps that went through",async({page})=>{
+  await open(page);
+  await load(page,"parallel");
+  await playTo(page,3100);
+  await expect(item(page,"call_w3"),"the write was allowed and went through").toHaveAttribute("data-tb-state","done");
+  await playTo(page);
+  await expect(lineOf(page,"tu-1")).toHaveAttribute("aria-expanded","false");
+  await expect(item(page,"call_w3"),"the allowed write folds with the turn").toHaveCount(0);
+  expect(await modelKeys(page)).toEqual([rowKey("message",THREAD,"c-51"),lineKey("c-51"),rowKey("item",THREAD,"tu-1","segment-tu-1-1")]);
+});
+
 test("CONV-FOLD-02 c and d: folded, a turn keeps in view the message steered into it, under the fold line and before the final reply, and its send's checkpoint warning",async({page})=>{
   await open(page);
   await playTo(page);
