@@ -15,9 +15,14 @@ export function clockText(ms: number): string {
   return hours > 0 ? `${String(hours)}:${two(minutes)}:${two(seconds)}` : `${String(minutes)}:${two(seconds)}`;
 }
 
+/** Whether a finished duration of this many milliseconds reads "under 1s". */
+export function underSecond(ms: number): boolean {
+  return !(ms >= 1000);
+}
+
 /** A finished duration of this many milliseconds, as a fold line or a step's tooltip says it. */
 export function durationText(ms: number): string {
-  if (!(ms >= 1000)) return t("format.duration.underSecond");
+  if (underSecond(ms)) return t("format.duration.underSecond");
   const total = Math.round(ms / 1000);
   if (total < 60) return t("format.duration.seconds", { seconds: total });
   const allMinutes = Math.floor(total / 60);

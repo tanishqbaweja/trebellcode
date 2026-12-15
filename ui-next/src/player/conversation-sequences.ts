@@ -749,8 +749,10 @@ const CLOCK: ConversationSequence = {
   reopen: opened([]),
 };
 
-// A wait to send a call again (CONV-RETRY-01): the provider limits requests and asks for 4 s, then the call is sent again.
+// Waits to send a call again (CONV-RETRY-01): the provider limits requests and asks for 4 s, then the call is sent again; the network
+// then fails, and the call gets through once it is back, and the turn goes on to its reply.
 const WAIT_MESSAGE = message("tu-1", "c-99", "Fix the offsets");
+const WAIT_ITEMS: readonly unknown[] = [WAIT_MESSAGE, reply("tu-1", "segment-tu-1-1", "The offsets now count from the start of the line.")];
 const WAITS: ConversationSequence = {
   live: [
     ...opened([]),
@@ -758,8 +760,14 @@ const WAITS: ConversationSequence = {
     modelCall(110, "tu-1", 1),
     phase(300, "tu-1", { kind: "retry-wait", reason: "rate-limit", attempt: 1, maxAttempts: 4, retryAtMs: ms(4300) }),
     modelCall(4300, "tu-1", 1),
+    phase(4400, "tu-1", { kind: "retry-wait", reason: "network", attempt: 2, maxAttempts: 4, retryAtMs: ms(6400) }),
+    modelCall(6400, "tu-1", 1),
+    started(6900, "tu-1", segment("segment-tu-1-1")),
+    ...textDeltas(6910, "tu-1", "segment-tu-1-1", ["The offsets now count from the start of the line."]),
+    completed(7000, "tu-1", WAIT_ITEMS[1]),
+    labelledEnd(7100, "tu-1", 100, WAIT_ITEMS, "completed"),
   ],
-  reopen: opened([]),
+  reopen: opened([storedLabelled("tu-1", 100, WAIT_ITEMS, { durationMs: 7000 })]),
 };
 
 // A command step that breaks while it draws (CONV-ROWS-01 e): a stored turn's failed command, which stays in view in its folded turn.

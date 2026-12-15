@@ -6,7 +6,7 @@ import { FramePlayer } from "../player/frame-player";
 import { ms, THREAD } from "../player/sequences";
 import type { ItemRecord } from "../store/records";
 import { createTrebellStore, turnKey, type TrebellStore } from "../store/store";
-import { liveLine, sendLine, workingLine, type LiveLine, type WorkingLine } from "./lines";
+import { foldWords, liveLine, sendLine, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { threadRowsSelector } from "./rows";
 
 // What a turn's working line and live tool line say (lines.ts), at each step of the conversation's sequences, played into a store as the
@@ -156,6 +156,18 @@ test("CONV-FOLD-01 b, CONV-STEP-03 c: a turn stopped after 52 s with four steps 
   assert.equal(first(1300).working.words, "Finished in 1s, 1 step");
 });
 
+test("CONV-FOLD-01, PRIN-VOICE-02 b: a turn that ended in under a second reads under 1s inside its fold line, in lower case as the sentence goes on, and one of a second reads 1s", async () => {
+  // The turn ends' sequence: a refused turn failed after 300 ms, a turn with commentary alone completed after 200 ms, and the person
+  // stopped one after 250 ms, none of them with a step.
+  assert.equal((await linesThrough("turnEnds", "tu-20"))(400).working.words, "Failed in under 1s");
+  assert.equal((await linesThrough("turnEnds", "tu-22"))(900).working.words, "Finished in under 1s");
+  assert.equal((await linesThrough("turnEnds", "tu-24"))(1850).working.words, "Stopped in under 1s");
+  assert.equal(foldWords("finished", 400, 2, durationText), "Finished in under 1s, 2 steps");
+  assert.equal(foldWords("failed", 999, 1, durationText), "Failed in under 1s, 1 step");
+  assert.equal(foldWords("stopped", 1, 3, durationText), "Stopped in under 1s, 3 steps");
+  assert.equal(foldWords("finished", 1000, 1, durationText), "Finished in 1s, 1 step");
+});
+
 test("CONV-LIVE-01, CONV-LIVE-02: after a Stop the working line reads Stopping with a clock from the Stop and the live tool line names what it named before, until the Stop goes unanswered", async () => {
   const at = await linesThrough("stopping", "tu-1");
   assert.deepEqual([at(1310).working.state, at(1310).working.words, at(1310).working.clockFrom], ["stopping", "Stopping", ms(1310)]);
@@ -177,6 +189,16 @@ test("CONV-RETRY-01 (the live tool line's part): a wait names its reason, its tr
   const wait = at(300).live;
   assert.deepEqual([wait?.state, wait?.reason, wait?.attempt, wait?.maxAttempts, wait?.retryAtMs], ["retry", "rate-limit", 1, 4, ms(4300)]);
   assert.deepEqual([at(4300).live?.state, at(4300).live?.words], ["call", "Calling GPT-5.6"]);
+});
+
+test("CONV-RETRY-01 b (the live tool line's part): a network failure's wait names its reason, its try and when it tries again, and the turn goes on once the call gets through", async () => {
+  const at = await linesThrough("waits", "tu-1");
+  const wait = at(4400).live;
+  assert.deepEqual([wait?.state, wait?.reason, wait?.attempt, wait?.maxAttempts, wait?.retryAtMs], ["retry", "network", 2, 4, ms(6400)]);
+  assert.deepEqual([at(6400).live?.state, at(6400).live?.words], ["call", "Calling GPT-5.6"]);
+  assert.deepEqual([at(6910).live?.state, at(6910).live?.words], ["answering", "GPT-5.6 is answering"]);
+  assert.equal(at(7100).live, null, "the live tool line goes at the turn's end");
+  assert.deepEqual([at(7100).working.state, at(7100).working.outcome], ["ended", "finished"]);
 });
 
 test("CONV-LIVE-02 a (the model it names): a call to the turn's model reads as the turn names it", async () => {

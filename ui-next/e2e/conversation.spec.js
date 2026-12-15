@@ -706,6 +706,30 @@ test("CONV-LIVE-01 e, CONV-LIVE-02 e, CONV-STEP-01 b: while a write waits on its
   await expect(step.locator('[data-tb="step.label"]')).toHaveText("Wrote w3.txt");
 });
 
+test("CONV-LIVE-01 g: the person's press on the working line while the send's checkpoint runs folds the turn's work: once the turn starts its steps and commentary come folded, the line keeps its words and its clock, the live tool line still shows, and the turn stays folded at its end",async({page})=>{
+  await open(page);
+  await playTo(page,100);
+  const line=row(page,LIVE.line);
+  await expect(line).toHaveAttribute("data-tb-step","checkpoint");
+  await line.click();
+  await settle(page);
+  await expect(line).toHaveAttribute("aria-expanded","false");
+  await playTo(page,2300);
+  await expect(line).toHaveAttribute("data-tb-state","working");
+  await expect(line).toContainText("Working");
+  await expect(line.locator("[data-tb-clock]")).toHaveAttribute("data-tb-clock",String(ms(710)));
+  await expect(line).toHaveAttribute("aria-expanded","false");
+  for(const key of [LIVE.first,LIVE.read,LIVE.second,LIVE.command])await expect(row(page,key),`${key} comes folded`).toHaveCount(0);
+  await expect(row(page,LIVE.live),"the live tool line still shows").toHaveCount(1);
+  await expect(row(page,LIVE.steered),"a steered message stays in view").toHaveCount(1);
+  // What stays in view of the folded running turn is CONV-FOLD-02's, in its order, with the live tool line last.
+  const keys=await keysOf(page);
+  expect(keys.slice(keys.indexOf(LIVE.message))).toEqual([LIVE.message,LIVE.line,LIVE.warning,LIVE.context,LIVE.steered,LIVE.live]);
+  await playTo(page);
+  await expect(line).toHaveAttribute("data-tb-state","ended");
+  await expect(line).toHaveAttribute("aria-expanded","false");
+});
+
 test("CONV-LIVE-02 a: a call's live tool line reads Calling GPT-5.6 with a clock from the phase's start, then GPT-5.6 is answering once the call's text grows in its own row, the clock going on",async({page})=>{
   await open(page);
   await load(page,"toolTurn");
@@ -1153,6 +1177,18 @@ test("CONV-FOLD-01 h: a finished turn the person opened is still open after the 
   await expect(item(page,"call_t1")).toHaveCount(1);
 });
 
+test("CONV-FOLD-01, PRIN-VOICE-02 b: turns that ended in under a second read Failed in under 1s, Finished in under 1s and Stopped in under 1s on their fold lines, live and after a reload",async({page})=>{
+  await open(page);
+  for(const reopened of [false,true]){
+    await load(page,"turnEnds",{reopened});
+    await playTo(page);
+    for(const [turnId,clientId,words] of [["tu-20","c-30","Failed in under 1s"],["tu-22","c-32","Finished in under 1s"],["tu-24","c-34","Stopped in under 1s"]]){
+      await show(page,lineKey(clientId));
+      await expect(lineOf(page,turnId),`${turnId}'s fold line`).toContainText(words);
+    }
+  }
+});
+
 test("CONV-FOLD-02 a, b and e: folded, a finished turn keeps in view its message, its line, its context and its reply; a failed turn of 2 steps and no reply its message, line and error line; a turn whose third step failed that step between the rows around it",async({page})=>{
   await open(page);
   await load(page,"folds");
@@ -1196,6 +1232,30 @@ test("CONV-RETRY-01 a and c (the live tool line's part): a wait reads that the p
   await playTo(page,4300);
   await expect(live).toHaveAttribute("data-tb-state","call");
   await expect(live).toContainText("Calling GPT-5.6");
+});
+
+test("CONV-RETRY-01 b and c (the live tool line's part): a network failure reads Waiting for the network with its countdown, with no failed step and no tick, and the turn goes on once the call gets through",async({page})=>{
+  await open(page);
+  await load(page,"waits");
+  await playTo(page,4400);
+  const live=liveOf(page);
+  await expect(live).toHaveAttribute("data-tb-state","retry");
+  await expect(live).toHaveAttribute("data-tb-reason","network");
+  const words=live.locator("[data-tb-clock]");
+  await expect(words,"it counts down to the next try").toHaveAttribute("data-tb-clock",String(ms(6400)));
+  await expect(words).toHaveText(/^Waiting for the network\. Trying again in 0:0\d\.$/);
+  await expect(live).toContainText("Try 2 of 4");
+  await expect(page.locator('[data-tb="turn.item"][data-tb-state="failed"]')).toHaveCount(0);
+  await expect(page.locator('[data-tb="rail.tick"]')).toHaveCount(0);
+  await playTo(page,6400);
+  await expect(live).toHaveAttribute("data-tb-state","call");
+  await playTo(page,6910);
+  await expect(live).toHaveAttribute("data-tb-state","answering");
+  await expect(item(page,"segment-tu-1-1")).toHaveText("The offsets now count from the start of the line.");
+  await playTo(page);
+  await expect(liveOf(page)).toHaveCount(0);
+  await expect(lineOf(page,"tu-1")).toHaveAttribute("data-tb-outcome","finished");
+  await expect(page.locator('[data-tb="turn.item"][data-tb-state="failed"]')).toHaveCount(0);
 });
 
 test("CONV-STOP-01 (the conversation's part): after a Stop the working line reads Stopping with a clock from the Stop and the live tool line names what it named before; once unanswered the live tool line gives the note with Force stop, whose press reaches the window once",async({page})=>{

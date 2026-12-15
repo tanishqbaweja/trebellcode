@@ -1,3 +1,4 @@
+import { underSecond } from "../format/durations";
 import type { TurnPhaseValue } from "../protocol/wire";
 import type { ItemRecord, SendRecord, TurnRecord } from "../store/records";
 import type { TrebellState } from "../store/store";
@@ -100,10 +101,10 @@ function waitedOn(state: Pick<TrebellState, "requests" | "feed">, threadId: stri
   return items.some(item => TOOL_KINDS.has(item.type) && stepStatus(item as unknown as ToolItem, false) === "awaitingApproval");
 }
 
-const FOLD_WORDS: Readonly<Record<"finished" | "stopped" | "failed", readonly [StringId, StringId, StringId, StringId]>> = {
-  finished: ["conv.fold.finished", "conv.fold.finishedNoSteps", "conv.fold.finishedUntimed", "conv.fold.finishedBare"],
-  stopped: ["conv.fold.stopped", "conv.fold.stoppedNoSteps", "conv.fold.stoppedUntimed", "conv.fold.stoppedBare"],
-  failed: ["conv.fold.failed", "conv.fold.failedNoSteps", "conv.fold.failedUntimed", "conv.fold.failedBare"],
+const FOLD_WORDS: Readonly<Record<"finished" | "stopped" | "failed", readonly [StringId, StringId, StringId, StringId, StringId, StringId]>> = {
+  finished: ["conv.fold.finished", "conv.fold.finishedNoSteps", "conv.fold.finishedUntimed", "conv.fold.finishedBare", "conv.fold.finishedUnderSecond", "conv.fold.finishedUnderSecondNoSteps"],
+  stopped: ["conv.fold.stopped", "conv.fold.stoppedNoSteps", "conv.fold.stoppedUntimed", "conv.fold.stoppedBare", "conv.fold.stoppedUnderSecond", "conv.fold.stoppedUnderSecondNoSteps"],
+  failed: ["conv.fold.failed", "conv.fold.failedNoSteps", "conv.fold.failedUntimed", "conv.fold.failedBare", "conv.fold.failedUnderSecond", "conv.fold.failedUnderSecondNoSteps"],
 };
 
 /**
@@ -111,8 +112,11 @@ const FOLD_WORDS: Readonly<Record<"finished" | "stopped" | "failed", readonly [S
  * duration (durationMs missing or 0, as an imported turn has) reads without a time, and a turn of no steps has no count.
  */
 export function foldWords(outcome: "finished" | "stopped" | "failed", durationMs: number | null, steps: number, duration: (ms: number) => string): string {
-  const [withSteps, noSteps, untimed, bare] = FOLD_WORDS[outcome];
+  const [withSteps, noSteps, untimed, bare, underWithSteps, underNoSteps] = FOLD_WORDS[outcome];
   const timed = typeof durationMs === "number" && durationMs > 0;
+  // A turn of under a second has whole sentences of its own: the string module's "Under 1s" starts with a capital, as it does where it
+  // stands alone in a step's tooltip, and would read "Finished in Under 1s" put inside the line (PRIN-VOICE-02).
+  if (timed && underSecond(durationMs)) return steps > 0 ? t(underWithSteps, { count: steps }) : t(underNoSteps);
   if (timed && steps > 0) return t(withSteps, { duration: duration(durationMs), count: steps });
   if (timed) return t(noSteps, { duration: duration(durationMs) });
   if (steps > 0) return t(untimed, { count: steps });

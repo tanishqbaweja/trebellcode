@@ -9,7 +9,8 @@
 //
 // strings.md writes a step's status words, a file change's kinds and "under 1s" in lower case; the strings check takes every string as
 // a sentence starts, so they are written here with a capital, the rest of their words as strings.md has them. For the same reason the
-// one form of a count that starts with its number is written with {count} ("{count} step"), which reads "1 step".
+// one form of a count that starts with its number is written with {count} ("{count} step"), which reads "1 step", and a fold line whose
+// turn took under a second is a whole sentence of its own (conv.fold.*UnderSecond), so "under 1s" reads in lower case inside it.
 
 export interface Plural {
   readonly one: string;
@@ -151,6 +152,12 @@ const STRINGS = {
   "conv.fold.failedNoSteps": "Failed in {duration}",
   "conv.fold.failedUntimed": { one: "Failed, 1 step", other: "Failed, {count} steps" },
   "conv.fold.failedBare": "Failed",
+  "conv.fold.finishedUnderSecond": { one: "Finished in under 1s, 1 step", other: "Finished in under 1s, {count} steps" },
+  "conv.fold.finishedUnderSecondNoSteps": "Finished in under 1s",
+  "conv.fold.stoppedUnderSecond": { one: "Stopped in under 1s, 1 step", other: "Stopped in under 1s, {count} steps" },
+  "conv.fold.stoppedUnderSecondNoSteps": "Stopped in under 1s",
+  "conv.fold.failedUnderSecond": { one: "Failed in under 1s, 1 step", other: "Failed in under 1s, {count} steps" },
+  "conv.fold.failedUnderSecondNoSteps": "Failed in under 1s",
   "conv.fold.show": "Show the turn's work",
   "conv.fold.hide": "Hide the turn's work",
 
@@ -247,7 +254,7 @@ const STRINGS = {
   "gallery.conversation.sequence.stopping": "A Stop the turn does not answer",
   "gallery.conversation.sequence.resumedRunning": "A thread opened while its command runs",
   "gallery.conversation.sequence.clock": "The working line's clock, and each turn's model",
-  "gallery.conversation.sequence.waits": "A wait to send a call again",
+  "gallery.conversation.sequence.waits": "Waits to send a call again",
   "gallery.conversation.sequence.brokenStep": "A command step that breaks while drawing",
 } as const satisfies Record<string, StringEntry>;
 
