@@ -570,13 +570,22 @@ function streamedChatErrorRetry(providerError={}){
   return {};
 }
 
+// A chunk that carries Anthropic's thinking and nothing else: the Anthropic adapter puts one out for each thinking delta only when a
+// stream observer reads the call (forwardChat's thinkingDeltas).
+function anthropicThinkingOnly(event){
+  const choices=Array.isArray(event?.choices)?event.choices:[];
+  if(!choices.length||event.usage||event.anthropic_content)return false;
+  return choices.every(choice=>!choice?.finish_reason&&choice?.delta&&typeof choice.delta==="object"&&Object.keys(choice.delta).length===1&&typeof choice.delta.anthropic_thinking==="string");
+}
+
 async function readOpenAiChatStream(source,{requestStartedAt=performance.now(),signal=null,idleTimeoutMs=DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS,onDelta=null}={}){
   if(!source||typeof source.getReader!=="function")throw new Error("OpenAI Chat stream body is unavailable.");
   const reader=source.getReader(),decoder=new TextDecoder();let buffer="",responseBytes=0,timeToFirstTokenMs=null,id="",model="",finishReason=null,usage=null,text="",role="assistant",anthropicContent=null;
   const toolCalls=new Map();
+  // Each block is read whole; the answer says whether it brought anything but Anthropic's thinking, which the idle bound counts.
   const consume=block=>{
     const data=String(block||"").split(/\r?\n/).filter(line=>line.startsWith("data:")).map(line=>line.slice(5).trimStart()).join("\n");
-    if(!data||data==="[DONE]")return;
+    if(!data||data==="[DONE]")return true;
     let event;try{event=JSON.parse(data)}catch{throw new Error("OpenAI Chat stream returned an invalid JSON event.")}
     if(event.error){
       const error=new Error(event.error?.message||"OpenAI Chat stream failed.");error.code=event.error?.code||event.error?.type||"openai_chat_stream_error";Object.assign(error,streamedChatErrorRetry(event.error));throw error;
@@ -600,12 +609,21 @@ async function readOpenAiChatStream(source,{requestStartedAt=performance.now(),s
       }
       if(onDelta)try{onDelta(delta)}catch{}
     }
+    return !anthropicThinkingOnly(event);
   };
   try{
+    // The idle bound counts from the last read that brought anything but Anthropic's thinking. Only a call a stream observer reads (the
+    // app's) gets thinking as chunks of their own; a reader without one (the benchmark runner's, a completion gate's) gets none, so a long
+    // thought with nothing else times out at the same moment in both, and the loop sends the call again in both (DECISIONS S1-7b question
+    // 2). Every other read counts, as each did before.
+    const bound=Math.max(1,Math.trunc(Number(idleTimeoutMs)||DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS));let heardAt=performance.now();
     for(;;){
-      const {done,value}=await readProviderStreamChunk(reader,{signal,idleTimeoutMs,label:"OpenAI Chat stream"});if(done)break;
+      const {done,value}=await readProviderStreamChunk(reader,{signal,idleTimeoutMs:Math.max(1,Math.ceil(heardAt+bound-performance.now())),label:"OpenAI Chat stream"});if(done)break;
       responseBytes+=Number(value?.byteLength||0);buffer+=decoder.decode(value,{stream:true});
-      const blocks=buffer.split(/\r?\n\r?\n/);buffer=blocks.pop()||"";for(const block of blocks)consume(block);
+      const blocks=buffer.split(/\r?\n\r?\n/);buffer=blocks.pop()||"";
+      // A read is passed by only when every block it completed was thinking alone and it left no part of another.
+      let heard=!blocks.length||Boolean(buffer);for(const block of blocks)if(consume(block))heard=true;
+      if(heard)heardAt=performance.now();
     }
     buffer+=decoder.decode();if(buffer.trim())consume(buffer);
   }catch(error){error.streamTelemetry={responseBytes,timeToFirstTokenMs};throw error}
@@ -1048,7 +1066,8 @@ export class ProviderManager {
   }
 
   // thinkingDeltas: a stream observer reads the call, so Anthropic's own API passes its thinking on as it streams (the adapter's
-  // thinking), which changes nothing the request sends or the reply holds.
+  // thinking), which changes nothing the request sends or the reply holds, nor when the chat reader gives the stream up (its idle
+  // bound passes thinking-only chunks by).
   async forwardChat(providerId, chatBody, { signal, userAgent, onWire, promptCaching=false, anthropicBody=null, thinkingDeltas=false } = {}) {
     const provider = this.get(providerId);
     const key = this.key(provider.id);
