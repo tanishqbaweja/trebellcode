@@ -18,6 +18,11 @@ const isViteModule=id=>id.startsWith("\0vite/")||id==="\0commonjsHelpers.js";
 // A module's id or a file the build read, as the file's absolute path: Vite names an emitted file's sources relative to the build's root,
 // and Rollup reports them under those names among the files the build read.
 const filePath=(id,root)=>resolve(root,id.replace(/^\0/,"").replace(/\?.*$/s,"")).replace(/\\/g,"/");
+// The modules of a chunk whose code or styles the output holds. Rollup lists in a chunk every module it put there, also one of which it
+// rendered no code (renderedLength 0), such as a module that only re-exports another's code in a build that does not tree-shake, and
+// the output holds nothing of such a module. A stylesheet's module is rendered as no code too, but Vite writes its styles into the
+// stylesheet of the chunk that lists it, so it is kept whatever its length.
+const heldModules=modules=>Object.entries(modules).filter(([id,module])=>module.renderedLength>0||isCSSRequest(id)).map(([id])=>id);
 
 /**
  * The package folder a module of the bundle comes from: a path under node_modules, Vite's own folder for its helpers, null for the
@@ -41,11 +46,11 @@ function packageFolder(id,{viteFolder}){
  *   the build read that is no script module is placed too: Vite's CSS step writes the stylesheets a stylesheet @imports and the files
  *   its url()s name into the build's stylesheets, and reports them only as files the build read. A script module is not placed from
  *   there: it is a module of a chunk, placed as such, or one the bundle left out, whose code the output does not hold.
- * - rendered are the ids of the modules of every chunk the build rendered, as the plugin's renderChunk saw them. Vite folds a chunk of
- *   styles alone into the chunks that load it, which then list its stylesheet, and drops the chunk from the bundle in its own
- *   generateBundle (vite:css-post), which runs before a post plugin's, so the bundle no longer holds the modules whose styles that
- *   stylesheet holds. They are placed from here, as the modules of a chunk the bundle holds are, so one that names no package fails the
- *   build all the same.
+ * - rendered are the ids of the modules of every chunk the build rendered whose code or styles the chunk holds, as the plugin's
+ *   renderChunk saw them. Vite folds a chunk of styles alone into the chunks that load it, which then list its stylesheet, and drops the
+ *   chunk from the bundle in its own generateBundle (vite:css-post), which runs before a post plugin's, so the bundle no longer holds the
+ *   modules whose styles that stylesheet holds. They are placed from here, as the modules of a chunk the bundle holds are, so one that
+ *   names no package fails the build all the same.
  * - workers are what the builds of the app's web workers hold, as workerNotices keeps them.
  */
 export function bundledPackageFolders(bundle,{root,watchFiles=[],moduleIds=[],rendered=[],workers=[]}){
@@ -58,9 +63,10 @@ export function bundledPackageFolders(bundle,{root,watchFiles=[],moduleIds=[],re
   // modules, and each stylesheet a chunk lists, which holds the styles of modules the build rendered, name no source of their own.
   const followed=new Set(workers.flatMap(worker=>worker.files));
   for(const output of Object.values(bundle)){
-    // A chunk's modules are its code; an emitted file (a stylesheet, a font, an image) names the files it was made from.
+    // A chunk's modules are its code, those of which it holds code or styles; an emitted file (a stylesheet, a font, an image) names the
+    // files it was made from.
     if(output.type==="chunk"){
-      for(const id of Object.keys(output.modules))place(id);
+      for(const id of heldModules(output.modules))place(id);
       if(output.sourcemapFileName)followed.add(output.sourcemapFileName);
       // Vite writes the styles of a chunk's modules into a stylesheet that names the chunk's facade module as its source, and a chunk
       // that is no one entry's own has no facade: a chunk that several entries share, or a dynamic entry's chunk that also exports to
@@ -108,7 +114,7 @@ function workerNotices(workerBuilds){
     configResolved(config){root=config.root},
     // The modules of each chunk the worker's build renders, kept as the app's part keeps them.
     renderStart(){rendered=new Set()},
-    renderChunk(_code,chunk){for(const id of Object.keys(chunk.modules))rendered.add(id);return null},
+    renderChunk(_code,chunk){for(const id of heldModules(chunk.modules))rendered.add(id);return null},
     generateBundle(_options,bundle){
       const {folders,scripts,entries,workers}=readBuild(this,bundle,{root,workerBuilds,rendered:[...rendered]});
       const record={folders,scripts,files:[...Object.keys(bundle),...workers.flatMap(worker=>worker.files)]};
@@ -129,10 +135,11 @@ export function bundledNotices({fileName=NEW_UI_NOTICES}={}){
     // not see.
     config:()=>({worker:{plugins:()=>[workerNotices(workerBuilds)]}}),
     configResolved(config){root=config.root},
-    // The modules of each chunk as the build renders it, which generateBundle places: Vite drops a chunk of styles alone from the bundle
-    // before then. They are kept for one output at a time, as Vite writes a build's outputs one after another.
+    // The modules of each chunk as the build renders it, those of which it holds code or styles, which generateBundle places: Vite drops
+    // a chunk of styles alone from the bundle before then. They are kept for one output at a time, as Vite writes a build's outputs one
+    // after another.
     renderStart(){rendered=new Set()},
-    renderChunk(_code,chunk){for(const id of Object.keys(chunk.modules))rendered.add(id);return null},
+    renderChunk(_code,chunk){for(const id of heldModules(chunk.modules))rendered.add(id);return null},
     async generateBundle(_options,bundle){
       const {folders}=readBuild(this,bundle,{root,workerBuilds,rendered:[...rendered]});
       const packages=new Map(),silent=[];

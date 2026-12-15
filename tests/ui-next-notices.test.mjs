@@ -218,6 +218,67 @@ test("the notices plugin lists the packages a stylesheet's @import or url() or a
   for(const entry of packages.filter(entry=>entry.name!=="vite"))assert.deepEqual(entry,{name:entry.name,version:"1.0.0",license:"MIT",homepage:null,text:`LICENSE\n=======\nMIT License\n\nCopyright (c) ${entry.name} contributors`});
 });
 
+// Rollup lists in a chunk every module it put there, also one of which it rendered no code. In a build that does not tree-shake, a
+// package that only re-exports another's code is listed in the chunk that holds that code, in a chunk of its own when the app loads it
+// lazily, and in a web worker's chunk alike, though the output holds nothing of it. The notices name the packages whose code the output
+// holds, not the ones that only passed it on.
+test("the notices plugin names no package of which the output holds no code, though Rollup lists its module in a chunk of the app or of a web worker",async t=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-notices-no-code-"));
+  t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
+  const app=join(home,"app"),out=join(home,"out");
+  const put=async(path,text)=>{await mkdir(dirname(join(app,path)),{recursive:true});await writeFile(join(app,path),text)};
+  // The libraries with code carry a mark of their own, so the output shows where their code went.
+  const libraries={
+    "code-lib":"export const code='app-code-mark';\n",
+    "reexport-lib":'export { code } from "code-lib";\n',
+    "lazy-reexport-lib":'export { code } from "code-lib";\n',
+    "worker-code-lib":"export const work=value=>'worker-code-mark '+value;\n",
+    "worker-reexport-lib":'export { work } from "worker-code-lib";\n',
+  };
+  for(const [name,source] of Object.entries(libraries)){
+    await put(`node_modules/${name}/package.json`,JSON.stringify({name,version:"1.0.0",license:"MIT",type:"module",main:"index.js"}));
+    await put(`node_modules/${name}/index.js`,source);
+    await put(`node_modules/${name}/LICENSE`,`MIT License\n\nCopyright (c) ${name} contributors\n`);
+  }
+  await put("worker.js",'import { work } from "worker-reexport-lib";\nself.onmessage=event=>self.postMessage(work(event.data));\n');
+  await put("main.js",['import { code } from "reexport-lib";','console.log(code);','export const later=()=>import("lazy-reexport-lib").then(module=>module.code);',
+    'const worker=new Worker(new URL("./worker.js",import.meta.url),{type:"module"});','worker.postMessage(code);',''].join("\n"));
+  await put("index.html",'<!doctype html><html><head><script type="module" src="/main.js"></script></head><body></body></html>\n');
+  // Each module Rollup lists in a chunk of the app or of the worker, with the length of the code it rendered of it.
+  const listed=[];
+  const recorder={name:"record-modules",enforce:"post",renderChunk(_code,chunk){
+    for(const [id,module] of Object.entries(chunk.modules))listed.push({id:id.replace(/\\/g,"/"),chunk:chunk.fileName,length:module.renderedLength});
+    return null;
+  }};
+  await build({root:app,logLevel:"silent",configFile:false,plugins:[recorder,bundledNotices()],worker:{plugins:()=>[recorder],rollupOptions:{treeshake:false}},
+    build:{outDir:out,emptyOutDir:true,sourcemap:true,rollupOptions:{treeshake:false}}});
+
+  // The build has the shape this test is about: Rollup lists each re-exporting package's module with no code rendered, in three
+  // different chunks, and the output holds the code of the packages they re-export.
+  const lengths=name=>listed.filter(entry=>entry.id.endsWith(`/node_modules/${name}/index.js`));
+  const chunks=new Set();
+  for(const name of ["reexport-lib","lazy-reexport-lib","worker-reexport-lib"]){
+    assert.deepEqual(lengths(name).map(entry=>entry.length),[0],`Rollup lists ${name} in one chunk, with no code rendered`);
+    chunks.add(lengths(name)[0].chunk);
+  }
+  assert.equal(chunks.size,3,"the three are listed in three chunks");
+  for(const name of ["code-lib","worker-code-lib"])assert.ok(lengths(name).length>0&&lengths(name).every(entry=>entry.length>0),`Rollup renders ${name}'s code`);
+  const assets=join(out,"assets"),files={};
+  for(const name of await readdir(assets))files[name]=await readFile(join(assets,name),"utf8");
+  const holding=mark=>Object.keys(files).filter(name=>!name.endsWith(".map")&&files[name].includes(mark));
+  assert.deepEqual(holding("app-code-mark").map(name=>/^index-.*\.js$/.test(name)),[true],"the app's chunk holds code-lib's code");
+  assert.deepEqual(holding("worker-code-mark").map(name=>/^worker-.*\.js$/.test(name)),[true],"the worker's file holds worker-code-lib's code");
+  // The source maps name the files whose code each script holds: none of a re-exporting package. A worker's map names its sources
+  // relative to another folder than the app's maps do, so each package is told by the folder under the last node_modules of the path.
+  const sources=new Set();
+  for(const name of Object.keys(files).filter(name=>name.endsWith(".map")))for(const source of JSON.parse(files[name]).sources)sources.add(/\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(source.replace(/\\/g,"/"))?.[1]);
+  for(const name of ["code-lib","worker-code-lib"])assert.ok(sources.has(name),`a source map names ${name}`);
+  for(const name of ["reexport-lib","lazy-reexport-lib","worker-reexport-lib"])assert.ok(!sources.has(name),`no source map names ${name}`);
+
+  const {packages}=JSON.parse(await readFile(join(out,NOTICES),"utf8"));
+  assert.deepEqual(packages.map(entry=>entry.name),["code-lib","vite","worker-code-lib"]);
+});
+
 // Vite writes the styles of each chunk's modules into a stylesheet of the chunk's own and names the chunk's facade module as the
 // stylesheet's source. A chunk that is no one entry's own has no facade: a chunk that several pages share, and a page's chunk that must
 // also export to the chunks the page loads, which the page's module alone cannot speak for. A chunk of styles alone that several pages
