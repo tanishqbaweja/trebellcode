@@ -1,7 +1,7 @@
 // The unit tests load this file through tsx, which compiles JSX by the repository's own settings, and the repository has no tsconfig at its
 // root: this gives it React's automatic runtime, which the app's build uses.
 /** @jsxRuntime automatic */
-import { Children, createContext, isValidElement, memo, use, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Children, createContext, createElement, isValidElement, memo, use, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy";
 import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
@@ -17,15 +17,18 @@ import { externalHref } from "./links";
 // draws it as markup only with rehype-raw, which is not used), unsafe link protocols dropped by the renderer, a single line break kept
 // (breaks.ts), and a link only when it is an absolute web or mail link (links.ts). A streaming text is drawn block by block
 // (StreamingMarkdown): each block the stream has finished is parsed once and kept, and only the open tail after them is parsed again as
-// text arrives (blocks.ts, the classic window's splitter). A code block offers Copy once it is closed.
+// text arrives (blocks.ts, the classic window's splitter). A code block offers Copy once it is closed. Each block of the text (a
+// paragraph, a heading, a list, a quote, a table, a rule, a code block) that comes while the text streams fades in once, as its words
+// first show, and never again.
 //
 // This module draws with no style of its own, so the unit tests draw it in Node: Markdown.tsx gives it the class names of its style sheet
 // through LookContext.
 
 /** The class names the drawing takes from its style sheet. */
 export interface MarkdownLook {
-  /** Each block's element (md.block), and a block that came while the text streamed, which fades in once. */
+  /** The element each drawing of a part of the text is in (md.block). */
   readonly block?: string | undefined;
+  /** A block of the text that came while the text streamed, which fades in once. */
   readonly fresh?: string | undefined;
   /** A code block (code.block): its head with its language and Copy, and its code. */
   readonly code?: string | undefined;
@@ -42,9 +45,9 @@ export const LookContext = createContext<MarkdownLook>({});
 const COPIED_MS = 1500;
 
 /**
- * What a code block keeps across its drawings, by where it starts in the whole text: a streamed text's open tail is drawn again in a new
- * element when the text before it is cut off as a finished block, and the code block it holds takes the outcome of its last copy and
- * the keyboard on its Copy along (CONV-TEXT-02, LEDGER-CONV-3).
+ * What a code block keeps across its drawings, by where it starts in the whole text: a child of a streamed text's open tail that is
+ * still open when the text before it is cut off is drawn again in the new tail's element, and the code block it holds takes the outcome
+ * of its last copy and the keyboard on its Copy along (CONV-TEXT-02, LEDGER-CONV-3).
  */
 interface KeptCode {
   readonly refused: boolean;
@@ -52,17 +55,57 @@ interface KeptCode {
   readonly focused: boolean;
 }
 
-/** The text a block parses, as its code blocks read it. */
-interface BlockSource {
-  /** Where the block starts in the whole text. */
-  readonly from: number;
-  readonly text: string;
-  /** Whether the block can no longer change: a finished block, or the last one of a text that has ended. */
-  readonly final: boolean;
+/** What a streamed text keeps from one drawing to the next. */
+export interface LiveText {
+  /** The text the last drawing was given: a text that does not go on from it was read again or started over. */
+  text: string;
+  /**
+   * How much of the text is on screen: what the last drawing painted. A block of the text first drawn while it starts at or past this
+   * point is new, and fades in once; a block that starts before it holds words already shown, and does not.
+   */
+  shown: number;
+  /** Each code block's copy outcome and keyboard focus, by where the block starts in the whole text. */
   readonly kept: Map<number, KeptCode>;
 }
 
-const SourceContext = createContext<BlockSource | null>(null);
+/** The text a part of a streamed text parses, as its blocks read it. */
+export interface BlockSource {
+  /** Where the part starts in the whole text. */
+  readonly from: number;
+  readonly text: string;
+  /** Whether the part can no longer change: a finished block, or the last part of a text that has ended. */
+  readonly final: boolean;
+  readonly live: LiveText;
+}
+
+/** The source of the text a drawing parses: set by StreamingMarkdown for each part of a streamed text, and by the unit tests. */
+export const SourceContext = createContext<BlockSource | null>(null);
+
+/** An element's class names, leaving out the ones that are not set. */
+const classNames = (...names: readonly (string | false | undefined)[]): string | undefined => names.filter(Boolean).join(" ") || undefined;
+
+// The elements a parse draws at the top level of its text, its blocks, noted by a step that runs once the Markdown has become elements:
+// an element drawn for one of them finds itself here, as a block that may fade in.
+const TOP_LEVEL = new WeakSet<object>();
+const noteTopLevel = () => (tree: { readonly children: readonly { readonly type: string }[] }) => {
+  for (const child of tree.children) if (child.type === "element") TOP_LEVEL.add(child);
+};
+
+/**
+ * Whether an element of the text fades in as it is first drawn (CONV-STREAM-01): a block at the top level of a streamed text that starts
+ * at or past what is on screen, so its words show for the first time. It is settled as the element is first drawn. A block whose words
+ * were already on screen does not fade, also when it is drawn in a new element: the open tail's children move into a new tail as the text
+ * before them is cut off, and a text drawn for the first time with its words (a thread opened, a row scrolled back into view) counts them
+ * all as shown.
+ */
+function useFades(node: ExtraProps["node"]): boolean {
+  const source = use(SourceContext);
+  const [fades] = useState(() => {
+    const start = node?.position?.start.offset;
+    return source !== null && node !== undefined && TOP_LEVEL.has(node) && start !== undefined && source.from + start >= source.live.shown;
+  });
+  return fades;
+}
 
 const OPENING_FENCE = /^[ \t]*(`{3,}|~{3,})/;
 // A fence's closing line, inside any quote or list it stands in.
@@ -142,6 +185,7 @@ function CopyCode({ code, at, kept }: { readonly code: string; readonly at: numb
 function CodeBlock({ children, node }: ComponentProps<"pre"> & ExtraProps) {
   const look = use(LookContext);
   const source = use(SourceContext);
+  const fades = useFades(node);
   const first = Children.toArray(children)[0];
   const code = isValidElement<{ className?: string; children?: ReactNode }>(first) ? first : null;
   const language = /language-([\w+#.-]+)/.exec(code?.props.className ?? "")?.[1] ?? "";
@@ -149,14 +193,21 @@ function CodeBlock({ children, node }: ComponentProps<"pre"> & ExtraProps) {
   const end = node?.position?.end.offset;
   const closed = source === null || source.final || (start !== undefined && end !== undefined && codeClosed(source.text, start, end));
   return (
-    <div className={look.code} data-tb="code.block" data-tb-state={closed ? "closed" : "open"}>
+    <div className={classNames(look.code, fades && look.fresh)} data-tb="code.block" data-tb-state={closed ? "closed" : "open"}>
       <div className={look.codeHead}>
         <span className={look.language}>{language || t("conv.code.language")}</span>
-        {closed && <CopyCode code={codeText(code?.props.children).replace(/\n$/, "")} at={source !== null && start !== undefined ? source.from + start : null} kept={source?.kept ?? null} />}
+        {closed && <CopyCode code={codeText(code?.props.children).replace(/\n$/, "")} at={source !== null && start !== undefined ? source.from + start : null} kept={source?.live.kept ?? null} />}
       </div>
       <pre className={look.pre}>{children}</pre>
     </div>
   );
+}
+
+/** A paragraph, a heading, a list, a quote, a table or a rule, drawn as its own element; at the top level of a streamed text it may fade in. */
+function BlockElement({ node, className, ...props }: ExtraProps & { readonly className?: string | undefined; readonly children?: ReactNode }) {
+  const look = use(LookContext);
+  const fades = useFades(node);
+  return createElement(node?.tagName ?? "div", { ...props, className: classNames(className, fades && look.fresh) });
 }
 
 /** A link: one that opens, in a new tab that cannot reach back to the app, only when it is an absolute web or mail link (CONV-TEXT-01). */
@@ -176,7 +227,24 @@ function MarkdownLink({ href, children }: ComponentProps<"a"> & ExtraProps) {
   );
 }
 
-const COMPONENTS: Components = { a: MarkdownLink, pre: CodeBlock };
+// Every kind of block the text can hold at its top level is drawn by a component of the renderer's own, which may fade it in.
+const COMPONENTS: Components = {
+  a: MarkdownLink,
+  pre: CodeBlock,
+  p: BlockElement,
+  h1: BlockElement,
+  h2: BlockElement,
+  h3: BlockElement,
+  h4: BlockElement,
+  h5: BlockElement,
+  h6: BlockElement,
+  ul: BlockElement,
+  ol: BlockElement,
+  blockquote: BlockElement,
+  table: BlockElement,
+  hr: BlockElement,
+};
+const REHYPE_PLUGINS = [noteTopLevel];
 
 /** A remark step that tells the length of each text parsed: a test build's parse count (PERF-P2). */
 const counted = (onParse: (length: number) => void) => () => (_tree: unknown, file: { readonly value: unknown }) => {
@@ -198,36 +266,46 @@ export interface MarkdownTextProps {
 export const MarkdownText = memo(function MarkdownText({ text, record = null, onParse = null }: MarkdownTextProps) {
   const plugins = [remarkGfm, ...(onParse ? [counted(onParse)] : []), ...(record ? [record] : []), remarkSoftBreaks];
   return (
-    <Markdown remarkPlugins={plugins} components={COMPONENTS}>
+    <Markdown remarkPlugins={plugins} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS}>
       {text}
     </Markdown>
   );
 });
 
-interface BlockProps {
+/** A part of a streamed text, each drawn in its own element: a finished block, the open tail, or the whole text. */
+interface Part {
+  /** Where the part starts in the whole text: its element's key. */
   readonly from: number;
   readonly text: string;
   readonly final: boolean;
-  readonly fresh: boolean;
-  readonly kept: Map<number, KeptCode>;
+  /** For the open tail: the remark step that records its blocks as it is parsed (blocks.ts). */
   readonly record: (() => RecordStep) | null;
+}
+
+interface BlockProps extends Part {
+  readonly live: LiveText;
   readonly onParse: ((length: number) => void) | null;
 }
 
-/** One block of a text in its own element (md.block): finished, or the open tail. */
-const Block = memo(function Block({ from, text, final, fresh, kept, record, onParse }: BlockProps) {
+/** One part of a text in its own element (md.block): a finished block, or the open tail. */
+const Block = memo(function Block({ from, text, final, live, record, onParse }: BlockProps) {
   const look = use(LookContext);
-  const source = useMemo<BlockSource>(() => ({ from, text, final, kept }), [from, text, final, kept]);
-  // Whether the block fades in is settled as it is first drawn: a tail that becomes a finished block keeps its element, and fades no more.
-  const [fades] = useState(fresh);
+  const source = useMemo<BlockSource>(() => ({ from, text, final, live }), [from, text, final, live]);
   return (
-    <div className={[look.block, fades ? look.fresh : undefined].filter(Boolean).join(" ") || undefined} data-tb="md.block" data-tb-state={final ? "finished" : "open"}>
+    <div className={look.block} data-tb="md.block" data-tb-state={final ? "finished" : "open"}>
       <SourceContext value={source}>
         <MarkdownText text={text} record={record} onParse={onParse} />
       </SourceContext>
     </div>
   );
 });
+
+/** How many characters two texts share from their start. */
+function sharedLength(one: string, other: string): number {
+  let length = 0;
+  while (length < one.length && length < other.length && one.charCodeAt(length) === other.charCodeAt(length)) length += 1;
+  return length;
+}
 
 export interface StreamingMarkdownProps {
   readonly text: string;
@@ -239,36 +317,39 @@ export interface StreamingMarkdownProps {
 
 /**
  * A text as it streams, block by block (CONV-STREAM-01). Each block the stream has finished is its own memoized drawing, parsed once, and
- * only the open tail is parsed again as text arrives. The tail keeps its key as it becomes a finished block, so what is on screen stays
- * in place. A tail that turns out to define a link or a footnote has the whole text drawn as one block before that frame is painted. A
- * child of the tail that is still open when the text before it is cut off moves into the new tail and is drawn again there, and each
- * code block's copy outcome and keyboard focus go with it, until the text starts again.
+ * only the open tail is parsed again as text arrives. The finished blocks and the tail are one list keyed by where each starts, so the
+ * tail's element, keyed by where the tail starts, becomes the finished block that starts there as the text after it is cut off, and what
+ * is on screen stays in place. A tail that turns out to define a link or a footnote has the whole text drawn as one part, in the element
+ * of the part that starts the text, before that frame is painted. A child of the tail that is still open when the text before it is cut
+ * off moves into the new tail and is drawn again there, and each code block's copy outcome and keyboard focus go with it, until the text
+ * starts again.
  *
- * A block that starts past the text the drawing held when it was first drawn came while it streamed, and fades in once. A text drawn
- * for the first time with its words (a thread opened, the page loaded again) or drawn again (a scroll, a thread opened again) draws as it
- * stands, so a text already shown never fades again.
+ * Each block of the text fades in once, as its words first show (useFades). A text drawn for the first time with its words (a thread
+ * opened, the page loaded again) or drawn again (a scroll, a thread opened again) draws as it stands, so a text already shown never fades
+ * again; a tail with no text yet (a segment that just opened) has no element, and its first blocks are new.
  */
 export const StreamingMarkdown = memo(function StreamingMarkdown({ text, done, onParse = null }: StreamingMarkdownProps) {
-  // The stream's cut changes as it draws, which the React Compiler cannot follow, so it leaves this component as written.
+  // The stream's cut and what is on screen change as it draws, which the React Compiler cannot follow, so it leaves this component as
+  // written.
   "use no memo";
   const [stream] = useState(markdownStream);
-  const [live] = useState(() => ({ text: "", kept: new Map<number, KeptCode>() }));
+  const [live] = useState<LiveText>(() => ({ text, shown: text.length, kept: new Map<number, KeptCode>() }));
   const [, again] = useReducer((count: number) => count + 1, 0);
-  const [drawnBefore] = useState(text.length);
+  // Once a drawing is on screen, its text is what the next drawing's new blocks are told from. A drawing whose tail turns out to define a
+  // link or a footnote is drawn again whole before it is painted, so what is on screen is still what the drawing before it showed.
   useLayoutEffect(() => {
     if (stream.wantsWhole()) again();
+    else live.shown = text.length;
   });
   const { whole, blocks, from } = stream.step(text);
-  if (!text.startsWith(live.text)) live.kept.clear();
+  // A text that does not go on from the one drawn last was read again or started over: its code blocks start again, and only what it
+  // shares with the text on screen counts as shown.
+  if (!text.startsWith(live.text)) {
+    live.kept.clear();
+    live.shown = Math.min(live.shown, sharedLength(live.text, text));
+  }
   live.text = text;
-  if (whole) return <Block from={0} text={text} final={done} fresh={false} kept={live.kept} record={null} onParse={onParse} />;
-  // A tail with no text yet (a segment that just opened) has no element: its block is first drawn with its first words, and so is new.
-  return (
-    <>
-      {blocks.map(block => (
-        <Block key={block.from} from={block.from} text={block.text} final fresh={block.from >= drawnBefore} kept={live.kept} record={null} onParse={onParse} />
-      ))}
-      {from < text.length && <Block key={from} from={from} text={text.slice(from)} final={done} fresh={from >= drawnBefore} kept={live.kept} record={stream.record} onParse={onParse} />}
-    </>
-  );
+  const parts: Part[] = whole ? [{ from: 0, text, final: done, record: null }] : blocks.map(block => ({ from: block.from, text: block.text, final: true, record: null }));
+  if (!whole && from < text.length) parts.push({ from, text: text.slice(from), final: done, record: stream.record });
+  return parts.map(part => <Block key={part.from} from={part.from} text={part.text} final={part.final} live={live} record={part.record} onParse={onParse} />);
 });

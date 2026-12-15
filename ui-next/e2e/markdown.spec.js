@@ -11,9 +11,13 @@ const PAGE="/next/gallery/conversation";
 const SETTLE_MS=8_000;
 const REPLY="segment-tu-8-1";
 
-// Runs in the page: waits for the conversation to settle, and marks elements so a later check knows they were never drawn anew.
+// Runs in the page: waits for the conversation to settle, marks elements so a later check knows they were never drawn anew, and watches
+// one reply's blocks as they are drawn.
 function installReader(settleMs){
   const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()));
+  // The reply watched (watch(itemId)): each fade started on its blocks, the lowest opacity each block showed in a frame once it had shown
+  // at full opacity, and the md.block elements added to it.
+  const watched={itemId:null,fades:{},lowest:{},added:0};
   window.__tbReader={
     frame,
     async settle(){
@@ -29,11 +33,48 @@ function installReader(settleMs){
       }
       return null;
     },
+    watch(itemId){
+      Object.assign(watched,{itemId,fades:{},lowest:{},added:0});
+    },
+    watched:()=>JSON.parse(JSON.stringify(watched)),
   };
-  // Each fade a block of the model's text starts, counted on its element (CONV-STREAM-01).
+  // Each fade the model's text starts, counted on the element that fades (CONV-STREAM-01).
   document.addEventListener("animationstart",event=>{
-    if(event.target instanceof Element&&event.target.matches('[data-tb="md.block"]'))event.target.__tbFades=(event.target.__tbFades??0)+1;
+    if(event.target instanceof Element&&event.target.closest('[data-tb="md.block"]'))event.target.__tbFades=(event.target.__tbFades??0)+1;
   },true);
+  const textOf=()=>watched.itemId===null?null:document.querySelector(`[data-tb="turn.item"][data-tb-item-id="${watched.itemId}"] [data-tb-data]`);
+  // A block of the text (a paragraph, a code block: an element an md.block holds) by its first eight characters, a code block's by its
+  // code's; the blocks of the replies watched each start their own way.
+  const blockKey=block=>((block.matches('[data-tb="code.block"]')?block.querySelector("pre"):block)?.textContent??"").slice(0,8);
+  // A fade on an md.block element fades each block it holds.
+  document.addEventListener("animationstart",event=>{
+    const text=textOf(),target=event.target;
+    if(!text||!(target instanceof Element)||!text.contains(target))return;
+    const blocks=target.matches('[data-tb="md.block"]')?[...target.children]:target.parentElement?.matches('[data-tb="md.block"]')?[target]:[];
+    for(const block of blocks){const key=blockKey(block);watched.fades[key]=(watched.fades[key]??0)+1}
+  },true);
+  new MutationObserver(records=>{
+    if(watched.itemId===null)return;
+    for(const record of records)for(const node of record.addedNodes){
+      if(!(node instanceof Element))continue;
+      for(const block of [...(node.matches('[data-tb="md.block"]')?[node]:[]),...node.querySelectorAll('[data-tb="md.block"]')]){
+        if(block.closest(`[data-tb="turn.item"][data-tb-item-id="${watched.itemId}"]`))watched.added+=1;
+      }
+    }
+  }).observe(document,{subtree:true,childList:true});
+  // In every frame, each block's opacity as the page draws it: its own and that of every element between it and the reply's text.
+  const sample=()=>{
+    const text=textOf();
+    if(text)for(const block of text.querySelectorAll('[data-tb="md.block"] > *')){
+      let opacity=1;
+      for(let element=block;element&&element!==text;element=element.parentElement)opacity*=Number(getComputedStyle(element).opacity);
+      const key=blockKey(block),lowest=watched.lowest[key];
+      if(lowest!==undefined)watched.lowest[key]=Math.min(lowest,opacity);
+      else if(opacity===1)watched.lowest[key]=1;
+    }
+    requestAnimationFrame(sample);
+  };
+  requestAnimationFrame(sample);
 }
 
 async function settle(page){
@@ -257,14 +298,28 @@ test("CONV-TEXT-02 c: when the clipboard refuses, Copy reads Copy failed until t
   expect(await focused(copy)).toBe(true);
 });
 
-test("CONV-STREAM-01 b and d: as the reply streams each block, once finished, keeps its element until the turn ends, each block fades in once, and the reply's HTML at the end is the HTML it streamed last",async({page})=>{
+test("CONV-STREAM-01 b and d: as the reply streams each block, once finished, keeps its element until the turn ends, and the open tail's element goes on as the finished block it held; each paragraph and the code block fade in once, as their words first show, and words on screen never show fainter again; the reply's HTML at the end is the HTML it streamed last",async({page})=>{
   await open(page);
   await load(page,"markdownReply");
+  await page.evaluate(itemId=>window.__tbReader.watch(itemId),REPLY);
   const pieces=25;
   const kept=new Map();
   let lastHtml="";
   for(let index=0;index<pieces;index+=1){
+    // The open tail is marked before each piece: after it, the same element is in the reply, open still or as the finished block the
+    // text before the new tail was cut into.
+    // Before the first piece the reply has no text, and no tail.
+    const tail=await page.evaluate(itemId=>{
+      const open=document.querySelector(`[data-tb="turn.item"][data-tb-item-id="${itemId}"] [data-tb-data] [data-tb="md.block"][data-tb-state="open"]`);
+      if(!open)return null;
+      open.__tbTail=open.__tbTail??Math.random();
+      return {mark:open.__tbTail,text:open.textContent};
+    },REPLY);
     await playTo(page,pieceAt(index,200));
+    if(tail){
+      const still=await text(page).evaluate((element,mark)=>[...element.querySelectorAll('[data-tb="md.block"]')].some(block=>block.__tbTail===mark),tail.mark);
+      expect(still,`after piece ${index} the open tail that held ${JSON.stringify(tail.text.slice(0,40))} keeps its element`).toBe(true);
+    }
     // Each finished block is marked as it first shows; a later look finds the same element.
     const finished=await text(page).evaluate(element=>[...element.querySelectorAll('[data-tb="md.block"][data-tb-state="finished"]')].map(block=>{block.__tbMark=block.__tbMark??Math.random();return {mark:block.__tbMark,text:block.textContent}}));
     for(const block of finished){
@@ -276,9 +331,15 @@ test("CONV-STREAM-01 b and d: as the reply streams each block, once finished, ke
   expect(kept.size,"blocks finished while the reply streamed").toBeGreaterThanOrEqual(3);
   await playTo(page);
   await expect(item(page,REPLY)).toHaveAttribute("data-tb-phase","final");
-  const ended=await text(page).evaluate(element=>[...element.querySelectorAll('[data-tb="md.block"]')].map(block=>({mark:block.__tbMark??null,text:block.textContent,fades:block.__tbFades??0})));
+  const ended=await text(page).evaluate(element=>[...element.querySelectorAll('[data-tb="md.block"]')].map(block=>({mark:block.__tbMark??null,text:block.textContent})));
   for(const block of ended)if(kept.has(block.text))expect(block.mark,`${JSON.stringify(block.text.slice(0,40))} at the turn's end`).toBe(kept.get(block.text));
-  expect(ended.map(block=>block.fades),"each block faded in once").toEqual(ended.map(()=>1));
+  // The reply's blocks, each by its first eight characters (a code block's by its code's), and what was seen of them while it streamed.
+  const blocks=await text(page).evaluate(element=>[...element.querySelectorAll('[data-tb="md.block"] > *')].map(block=>((block.matches('[data-tb="code.block"]')?block.querySelector("pre"):block)?.textContent??"").slice(0,8)));
+  expect(blocks).toEqual(["The offs","Here is ","const of","The test","Each err"]);
+  const watched=await page.evaluate(()=>window.__tbReader.watched());
+  expect(blocks.map(block=>watched.fades[block]??0),`the fades each block ran: ${JSON.stringify(watched.fades)}`).toEqual(blocks.map(()=>1));
+  expect(blocks.map(block=>watched.lowest[block]??null),`the lowest opacity each block showed once it was at full opacity: ${JSON.stringify(watched.lowest)}`).toEqual(blocks.map(()=>1));
+  expect(watched.added,"the md.block elements added as the reply streamed: one for each it ends with, none drawn anew").toBe(ended.length);
   expect(withoutStates(await text(page).innerHTML())).toBe(withoutStates(lastHtml));
 });
 
@@ -293,7 +354,8 @@ test("CONV-STREAM-01 c (the gallery's part: the thread opened again as after a r
   await playTo(page);
   await expect(text(page).locator("p").first()).toHaveText("The offsets were counted from the start of the file, so every error pointed at the wrong column.");
   await expect(text(page).locator('[data-tb="md.block"]').first()).toBeVisible();
-  const fades=await text(page).evaluate(element=>[...element.querySelectorAll('[data-tb="md.block"]')].map(block=>block.__tbFades??0));
+  // The fades run on each md.block element and on every element inside it.
+  const fades=await text(page).evaluate(element=>[...element.querySelectorAll('[data-tb="md.block"]')].map(block=>[block,...block.querySelectorAll("*")].reduce((sum,node)=>sum+(node.__tbFades??0),0)));
   expect(fades.length).toBeGreaterThan(0);
   expect(fades).toEqual(fades.map(()=>0));
   expect(await page.evaluate(()=>document.getAnimations().length)).toBe(0);
