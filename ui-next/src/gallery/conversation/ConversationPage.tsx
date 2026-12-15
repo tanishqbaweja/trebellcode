@@ -42,6 +42,7 @@ const TITLES: Readonly<Record<ConversationSequenceName, StringId>> = {
   markdownStream: "gallery.conversation.sequence.markdownStream",
   markdownFirst: "gallery.conversation.sequence.markdownFirst",
   markdownResync: "gallery.conversation.sequence.markdownResync",
+  markdownKinds: "gallery.conversation.sequence.markdownKinds",
 };
 const NAMES = Object.keys(CONVERSATION_SEQUENCES) as ConversationSequenceName[];
 // "Play faster": this many times the sequence's own pace.

@@ -274,6 +274,7 @@ const STRINGS = {
   "gallery.conversation.sequence.markdownStream": "A 20 KB reply in Markdown at the server's pace",
   "gallery.conversation.sequence.markdownFirst": "The first reply after a load, in Markdown",
   "gallery.conversation.sequence.markdownResync": "A missing piece of a Markdown reply, read again",
+  "gallery.conversation.sequence.markdownKinds": "A reply in Markdown with a heading, a list, a table, links and a code block",
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

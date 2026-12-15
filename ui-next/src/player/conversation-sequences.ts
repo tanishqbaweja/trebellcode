@@ -882,6 +882,18 @@ const MARKDOWN_RESYNC: ConversationSequence = {
   reopen: opened([storedTurn("tu-8", 100, RESYNC_ITEMS(RESYNC_TEXTS.whole))]),
 };
 
+// The kinds of Markdown a reply shows as such (CONV-TEXT-01 a): a heading, bold text, a list, a table, a link to a web page, a link to a
+// file's path, which reads as text, and a code block, a block a piece.
+export const KINDS_PIECES: readonly string[] = [
+  "## Where the offsets come from\n\n",
+  "The parser counts **each column** from the start of its line.\n\n",
+  "- It finds the line.\n- It counts the column.\n\n",
+  "| Field | Counted from |\n| --- | --- |\n| line | 1 |\n| column | 1 |\n\n",
+  "See [the guide](https://example.com) and [the parser](src/parser.mjs).\n\n",
+  "```js\nconst column = offset + 1;\n```\n",
+];
+const MARKDOWN_KINDS = markdownTurn("Show where the offsets come from", KINDS_PIECES, 200);
+
 /** The conversation's sequences, by name, which the gallery's conversation page offers. */
 export const CONVERSATION_SEQUENCES = {
   liveTurn: LIVE_TURN,
@@ -906,6 +918,7 @@ export const CONVERSATION_SEQUENCES = {
   markdownStream: MARKDOWN_STREAM,
   markdownFirst: MARKDOWN_FIRST,
   markdownResync: MARKDOWN_RESYNC,
+  markdownKinds: MARKDOWN_KINDS,
 } as const satisfies Record<string, ConversationSequence>;
 export type ConversationSequenceName = keyof typeof CONVERSATION_SEQUENCES;
 

@@ -360,6 +360,72 @@ test("CONV-STREAM-01 c (the gallery's part: the thread opened again as after a r
   expect(await page.evaluate(()=>document.getAnimations().length)).toBe(0);
 });
 
+test("CONV-TEXT-01 a (on drawn rows): a reply holding a heading, bold text, a list, a table, a link to https://example.com, a link to src/parser.mjs and a code block shows each as such, the web link opening in a new tab with no opener and the path as text with its target in the tooltip",async({page})=>{
+  await open(page);
+  await load(page,"markdownKinds");
+  await playTo(page);
+  await expect(item(page,REPLY)).toHaveAttribute("data-tb-phase","final");
+  const reply=text(page);
+  await expect(reply.locator("h2")).toHaveText("Where the offsets come from");
+  await expect(reply.locator("p strong")).toHaveText("each column");
+  await expect(reply.locator("ul > li")).toHaveText(["It finds the line.","It counts the column."]);
+  await expect(reply.locator("table thead th")).toHaveText(["Field","Counted from"]);
+  await expect(reply.locator("table tbody tr")).toHaveCount(2);
+  await expect(reply.locator("table tbody td")).toHaveText(["line","1","column","1"]);
+  const link=reply.locator('[data-tb="md.link"]');
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveText("the guide");
+  expect(await link.evaluate(element=>element.tagName)).toBe("A");
+  await expect(link).toHaveAttribute("href","https://example.com/");
+  await expect(link).toHaveAttribute("target","_blank");
+  await expect(link).toHaveAttribute("rel","noopener noreferrer");
+  const path=reply.locator('[data-tb="md.linkText"]');
+  await expect(path).toHaveCount(1);
+  await expect(path).toHaveText("the parser");
+  await expect(path).toHaveAttribute("title","src/parser.mjs");
+  expect(await path.evaluate(element=>({tag:element.tagName,href:element.getAttribute("href"),inLink:element.closest("a")!==null}))).toEqual({tag:"SPAN",href:null,inLink:false});
+  await expect(reply.locator("a"),"the web link is the reply's one link").toHaveCount(1);
+  const code=reply.locator('[data-tb="code.block"]');
+  await expect(code).toHaveAttribute("data-tb-state","closed");
+  expect(await code.locator("pre").evaluate(pre=>pre.textContent)).toBe("const column = offset + 1;\n");
+  expect(await reply.evaluate(element=>element.textContent),"no Markdown source shows").not.toMatch(/##|\*\*|\||```|\]\(/);
+});
+
+test("CONV-TEXT-02 d: a code line wider than the lane scrolls sideways inside its block, and neither the lane nor the conversation does",async({page})=>{
+  await open(page);
+  await load(page,"longReplies");
+  await playTo(page);
+  // The sixth reply holds ten code lines of more than 200 characters.
+  const key=JSON.stringify(["item","th-41","tu-6","segment-tu-6-1"]);
+  const index=await page.evaluate(key=>window.__tbConversation.rows().findIndex(row=>row.key===key),key);
+  expect(index,"the conversation has the reply with the long lines").toBeGreaterThanOrEqual(0);
+  await page.evaluate(index=>window.__tbConversation.scrollToIndex(index),index);
+  await settle(page);
+  const reply=item(page,"segment-tu-6-1");
+  const pre=reply.locator('[data-tb="code.block"] pre');
+  await expect(pre).toHaveCount(1);
+  const sizes=await reply.evaluate(element=>{
+    const code=element.querySelector('[data-tb="code.block"] pre'),block=code.closest('[data-tb="code.block"]').getBoundingClientRect(),lane=element.querySelector("[data-tb-data]");
+    const scroller=document.querySelector('[data-tb="conv.scroller"]');
+    return {
+      longest:Math.max(...code.textContent.split("\n").map(line=>line.length)),
+      codeScroll:code.scrollWidth,codeClient:code.clientWidth,overflowX:getComputedStyle(code).overflowX,
+      blockLeft:block.left,blockRight:block.right,laneLeft:lane.getBoundingClientRect().left,laneRight:lane.getBoundingClientRect().right,
+      laneScroll:lane.scrollWidth,laneClient:lane.clientWidth,scrollerScroll:scroller.scrollWidth,scrollerClient:scroller.clientWidth,
+    };
+  });
+  expect(sizes.longest).toBeGreaterThan(200);
+  expect(sizes.codeScroll,`the code is wider than its block: ${JSON.stringify(sizes)}`).toBeGreaterThan(sizes.codeClient);
+  expect(sizes.overflowX).toBe("auto");
+  expect(sizes.blockLeft,"the block stands inside the lane").toBeGreaterThanOrEqual(sizes.laneLeft-0.5);
+  expect(sizes.blockRight,"the block stands inside the lane").toBeLessThanOrEqual(sizes.laneRight+0.5);
+  expect(sizes.laneScroll,"the lane does not scroll sideways").toBeLessThanOrEqual(sizes.laneClient);
+  expect(sizes.scrollerScroll,"the conversation does not scroll sideways").toBeLessThanOrEqual(sizes.scrollerClient);
+  // The block's code scrolls sideways inside it.
+  await pre.evaluate(element=>{element.scrollLeft=200});
+  expect(await pre.evaluate(element=>element.scrollLeft)).toBeGreaterThan(0);
+});
+
 // The list's drawn rows in index order: each row's box and its place as written in its style.
 const drawnRows=page=>page.evaluate(()=>{
   const holder=document.querySelector('[data-tb="conv.scroller"] > div');
