@@ -6,6 +6,7 @@ import { redactSecretText, redactSecretValue } from "./secret-redactor.mjs";
 import { isToolCallItem } from "./goal-state.mjs";
 import { SqliteAgentThreadStore, threadFromRow } from "./sqlite-agent-thread-store.mjs";
 import { RESTART_LOOP_MESSAGE, recentContinuations, restartLoop } from "./restart-continuation.mjs";
+import { turnWithinBound } from "./text-segments.mjs";
 
 function clone(value){return JSON.parse(JSON.stringify(value))}
 // How long a turn ran up to nowMs: to the millisecond from startedAtMs, which a turn started since keeps beside its start in seconds, so
@@ -17,6 +18,8 @@ function turnDurationMs(turn,nowMs){
 }
 const TERMINAL_TOOL_STATUSES=new Set(["completed","failed","cancelled","canceled","rejected","declined","skipped","notRun"]);
 const REASONING_PART_LIMIT=64*1024;
+// The most entries any array the store writes keeps (a turn's items among them); #safe cuts the rest from its end.
+const STORED_ARRAY_BOUND=10_000;
 // The longest reply so far a running turn's live record keeps (keepLiveTurn): its start and its end, as a long reasoning part keeps them.
 const LIVE_REPLY_CHARS=256*1024;
 // A turn a restart cut off keeps the reply its harness had written (its live record's reply) as a reply item of its own: a turn cut off
@@ -129,17 +132,21 @@ export class AgentThreadStore{
       thread.preview=preview;this.storage.putThread(this.#safe(thread));
     }
   }
-  #safe(value){return redactSecretValue(value,{environment:this.env,maxDepth:20,maxArray:10000,maxFields:5000})}
+  #safe(value){return redactSecretValue(value,{environment:this.env,maxDepth:20,maxArray:STORED_ARRAY_BOUND,maxFields:5000})}
+  // A turn as it is written: one whose items pass the array bound loses its text segments before #safe cuts the items' end
+  // (turnWithinBound), so a turn that fits without its segments keeps every item of its own, its reply among them.
+  #safeTurn(turn){return this.#safe(turnWithinBound(turn,STORED_ARRAY_BOUND))}
   // A write that replaces every turn drops the thread's entry (sqlite then holds the turns in the order they were written, with any
   // repeated or id-less turn as sqlite resolves it); the next read takes them from sqlite.
   #persistThread(thread,{replaceTurns=false}={}){
     // A meta write leaves the turns as they are, so they are neither redacted again nor sent.
     if(replaceTurns)this.#forget(thread.id);
-    let row;try{row=this.storage.putThread(this.#safe(replaceTurns?thread:{...thread,turns:undefined}),{replaceTurns})}catch(error){this.#forget(thread.id);throw error}
+    const written=replaceTurns?{...thread,turns:Array.isArray(thread.turns)?thread.turns.map(turn=>turnWithinBound(turn,STORED_ARRAY_BOUND)):thread.turns}:{...thread,turns:undefined};
+    let row;try{row=this.storage.putThread(this.#safe(written),{replaceTurns})}catch(error){this.#forget(thread.id);throw error}
     if(!replaceTurns)this.#written(thread.id,row);
   }
   #persistTurn(thread,turn,options={}){
-    let written;try{written=this.storage.putThreadAndTurn(this.#safe({...thread,turns:undefined}),this.#safe(turn),options)}catch(error){this.#forget(thread.id);throw error}
+    let written;try{written=this.storage.putThreadAndTurn(this.#safe({...thread,turns:undefined}),this.#safeTurn(turn),options)}catch(error){this.#forget(thread.id);throw error}
     this.#written(thread.id,written.thread,written.turn);
   }
   // The stored thread, shared and read-only: no sqlite read and no parse once it is held. Callers must not change it.

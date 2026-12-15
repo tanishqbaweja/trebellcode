@@ -5,9 +5,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  SEGMENT_PHASES, SUPERSEDED_REASONS, TEXT_SEGMENT, classicAnswer, classicFrame, isTextSegment, lastTextSegmentNumber, replyHeldBySegment,
-  segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments, turnWithSegments,
-  turnWithoutTextSegments, withoutTextSegments,
+  SEGMENT_PHASES, SUPERSEDED_REASONS, TEXT_SEGMENT, classicAnswer, classicFrame, isTextSegment, itemsWithinBound, lastTextSegmentNumber,
+  replyHeldBySegment, segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments,
+  turnWithSegments, turnWithinBound, turnWithoutTextSegments, withoutTextSegments,
 } from "../src/text-segments.mjs";
 import { SEGMENT_PHASES as WIRE_PHASES, SUPERSEDED_REASONS as WIRE_REASONS, textSegmentItem } from "../src/ui-protocol/items.mjs";
 
@@ -110,4 +110,17 @@ test("a turn's next segment number follows the highest one it stores",()=>{
   assert.equal(lastTextSegmentNumber({id:"tu-1",items:[user,call]}),0);assert.equal(lastTextSegmentNumber(null),0);
   // A segment copied from another turn (a fork's) is numbered in that turn, not this one.
   assert.equal(lastTextSegmentNumber({id:"tu-2",items:[segment]}),0);
+});
+
+test("a turn over the store's array bound loses its segments first, replaced ones, then commentary, then its final one, each oldest first",()=>{
+  const commentary=number=>storedTextSegment({turnId:"tu-1",number,phase:"commentary",text:"Step "+number});
+  const items=[user,commentary(1),call,replaced,commentary(4),final,reply];
+  assert.equal(itemsWithinBound(items,7),items,"a turn within the bound is left as it is");
+  assert.deepEqual(itemsWithinBound(items,6),[user,commentary(1),call,commentary(4),final,reply]);
+  assert.deepEqual(itemsWithinBound(items,5),[user,call,commentary(4),final,reply]);
+  assert.deepEqual(itemsWithinBound(items,3),[user,call,reply],"the final segment goes last, so the turn's own items stay");
+  // A turn whose own items pass the bound keeps them all here; the store cuts the end as it did before segments.
+  assert.deepEqual(itemsWithinBound(items,2),[user,call,reply]);
+  const plain=[user,call,reply];assert.equal(itemsWithinBound(plain,1),plain);
+  const turn={id:"tu-1",items};assert.equal(turnWithinBound(turn,10),turn);assert.deepEqual(turnWithinBound(turn,3),{id:"tu-1",items:[user,call,reply]});
 });

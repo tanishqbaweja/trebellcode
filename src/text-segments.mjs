@@ -3,7 +3,8 @@
 // new UI can show the model's work in the order it happened. The turn's reply stays the one agentMessage item it always was
 // (assistant-<turnId>), and every reader of a stored thread that came before segments reads the turn as if it had none: Native's history
 // for the model, the handoff text, search, the summary view and every read a classic window makes. This module is the kind's stored
-// shape, the classic view of what the relay sends, and the view a window whose hello switched segments on reads.
+// shape, the classic view of what the relay sends, the view a window whose hello switched segments on reads, and the bound that keeps
+// a turn's own items when the store cuts its items short.
 
 export const TEXT_SEGMENT="textSegment";
 // phase: commentary for text the model wrote on its way, final for the text that answers. A segment is stored once it closes, so a
@@ -109,6 +110,21 @@ export function segmentsAnswer(method,result){
 }
 /** A frame's params as a window that reads segments gets them: the thread or turn it carries in the segments view. */
 export function segmentsFrame(_method,params){return withSegmentsIn(params)}
+
+// The thread store bounds every array it writes (AgentThreadStore's redaction bound, 10,000 entries) by cutting its end. A turn whose
+// items pass the bound loses its segments first, so the cut never takes one of the turn's own items, its reply among them: the
+// replaced ones, then commentary, each oldest first, then its final segment. A turn whose own items alone pass the bound is cut as it
+// was before segments. The same items when nothing goes.
+export function itemsWithinBound(items,bound){
+  if(!Array.isArray(items)||items.length<=bound||!items.some(isTextSegment))return items;
+  let excess=items.length-bound;const dropped=new Set();
+  const drop=test=>{for(const item of items){if(excess<=0)return;if(!dropped.has(item)&&test(item)){dropped.add(item);excess--}}};
+  drop(item=>isTextSegment(item)&&Boolean(item.superseded));drop(item=>isTextSegment(item)&&!isFinalTextSegment(item));drop(isTextSegment);
+  return items.filter(item=>!dropped.has(item));
+}
+export function turnWithinBound(turn,bound){
+  const items=itemsWithinBound(turn?.items,bound);return items===turn?.items?turn:{...turn,items};
+}
 
 // The thread or turn an answer or a frame carries, as a classic window reads it: without segments. The same object when it has none.
 function withoutSegmentsIn(value){
