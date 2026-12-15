@@ -19,10 +19,10 @@ import { listLicenses, licenseDetail, resetLicenseCache } from "../src/license-s
 const repoRoot=fileURLToPath(new URL("..",import.meta.url));
 const NOTICES="third-party-notices.json",COMPONENT="Bundled in the new UI";
 const installed=name=>JSON.parse(readFileSync(join(repoRoot,"node_modules",name,"package.json"),"utf8"));
-// The name of the package a file belongs to: the one in the folder under the last node_modules of its path.
+// The package.json of the package a file belongs to: the one in the folder under the last node_modules of its path.
 function packageOf(path){
   const folder=/^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(path.replace(/\\/g,"/"))?.[1];
-  return folder?JSON.parse(readFileSync(join(folder,"package.json"),"utf8")).name:null;
+  return folder?JSON.parse(readFileSync(join(folder,"package.json"),"utf8")):null;
 }
 
 // The packages whose code or files the build's output holds, read from the output rather than by the plugin's rules: the sources its
@@ -31,22 +31,26 @@ function packageOf(path){
 // beside these the notices may name only a package of a file the build read that is none of its modules; the plugin's own tests below
 // show it names such a package only when its files reach the output.
 async function buildNewUi(outDir){
-  let root="";const emitted=new Set(),readBeside=new Set(),imported=new Set();
-  const add=(names,path)=>{const name=packageOf(path);if(name)names.add(name)};
+  let root="";const emitted=[],readBeside=new Set(),imported=new Set();
+  const add=(names,path)=>{const name=packageOf(path)?.name;if(name)names.add(name)};
   await build({configFile:join(repoRoot,"ui-next","vite.config.ts"),logLevel:"warn",build:{outDir,emptyOutDir:true,sourcemap:true},
     plugins:[{name:"read-build",enforce:"post",configResolved(config){root=config.root},generateBundle(_options,bundle){
-      for(const output of Object.values(bundle))if(output.type==="asset")for(const name of output.originalFileNames||[])add(emitted,resolve(root,name));
+      for(const output of Object.values(bundle))if(output.type==="asset")for(const name of output.originalFileNames||[])emitted.push(resolve(root,name));
       const modules=new Set([...this.getModuleIds()].map(id=>resolve(root,id.replace(/^\0/,"").replace(/\?.*$/s,""))));
       for(const path of modules)add(imported,path);
       for(const file of this.getWatchFiles()){const path=resolve(root,file.replace(/\?.*$/s,""));if(!modules.has(path))add(readBeside,path)}
     }}]});
-  const holds=new Set(emitted),assets=join(outDir,"assets"),names=await readdir(assets);
+  // Each package the output holds, and the package.json of each copy of it the output holds, by version: a package nested in another's
+  // node_modules may be another version than the one installed at the top.
+  const holds=new Set(),copies=new Map(),assets=join(outDir,"assets"),names=await readdir(assets);
+  const hold=path=>{const pkg=packageOf(path);if(pkg){holds.add(pkg.name);copies.set(pkg.name,(copies.get(pkg.name)??new Map()).set(pkg.version,pkg))}};
+  for(const path of emitted)hold(path);
   for(const name of names.filter(name=>name.endsWith(".map"))){
     const map=JSON.parse(await readFile(join(assets,name),"utf8"));
-    for(const source of map.sources)add(holds,resolve(assets,map.sourceRoot||"",source));
+    for(const source of map.sources)hold(resolve(assets,map.sourceRoot||"",source));
   }
   for(const name of names.filter(name=>name.endsWith(".js")))if((await readFile(join(assets,name),"utf8")).includes('supports("modulepreload")'))holds.add("vite");
-  return {holds:[...holds].sort(),readBeside,imported};
+  return {holds:[...holds].sort(),copies,readBeside,imported};
 }
 
 async function freePort(){const server=createServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port}
@@ -61,7 +65,7 @@ function getJson(port,path){
 test("the new UI's build writes the notices of every package it bundles, and /api/licenses lists them beside the installed packages, marked as the new UI's",{timeout:180_000},async t=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-next-notices-")),outDir=join(home,"ui-next-dist");
   t.after(()=>rm(home,{recursive:true,force:true,maxRetries:30,retryDelay:100}));
-  const {holds,readBeside,imported}=await buildNewUi(outDir);
+  const {holds,copies,readBeside,imported}=await buildNewUi(outDir);
 
   await t.test("the notices name every package the build's output holds, once, with its installed version, license and license text, and none whose files the build did not read",async()=>{
     // The scaffold's libraries: React (and the scheduler under it), the store, the icons and the three font packages, and Vite's helpers.
@@ -75,7 +79,11 @@ test("the new UI's build writes the notices of every package it bundles, and /ap
     assert.deepEqual(holds.filter(name=>!names.includes(name)),[],"every package the build's output holds is listed");
     assert.deepEqual(names.filter(name=>!holds.includes(name)&&!readBeside.has(name)),[],"no package is listed whose files the build did not read");
     for(const entry of packages){
-      const pkg=installed(entry.name);
+      // The entry's facts are those of the copy the output holds: the Markdown renderer bundles escape-string-regexp from
+      // mdast-util-find-and-replace's own node_modules, another version than the one installed at the top. A package the output holds no
+      // file of (Vite, whose helpers the build writes into the page's script) is the one installed at the top.
+      const pkg=copies.has(entry.name)?copies.get(entry.name).get(entry.version):installed(entry.name);
+      assert.ok(pkg,`${entry.name}@${entry.version} is a copy the build's output holds`);
       assert.equal(entry.version,pkg.version,entry.name);
       assert.equal(entry.license,typeof pkg.license==="string"?pkg.license:(pkg.license?.type||"Unknown"),entry.name);
       assert.equal(entry.homepage,pkg.homepage||pkg.repository?.url||null,entry.name);
