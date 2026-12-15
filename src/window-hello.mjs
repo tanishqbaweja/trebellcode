@@ -7,9 +7,10 @@ import { PROTOCOL_VERSION, helloParams } from "./ui-protocol/hello.mjs";
 
 // The versions of the new UI's protocol this server speaks.
 export const SERVER_PROTOCOLS=Object.freeze([PROTOCOL_VERSION]);
-// The features each socket has. The agent socket reads threads in the timeline shape (WIRE-SHAPE-01); the other features come with the
+// The features each socket has. The agent socket reads threads in the timeline shape (WIRE-SHAPE-01) and gives Trebell Native's text
+// as textSegment items with their superseded marks (segments, WIRE-SEGMENT-01 to WIRE-SEGMENT-03); the other features come with the
 // items that build them. The Codex socket has none in M1 (WIRE-HELLO-02), and never the thread feed, which is the agent socket's alone.
-export const AGENT_SOCKET_FEATURES=Object.freeze(["timeline"]);
+export const AGENT_SOCKET_FEATURES=Object.freeze(["timeline","segments"]);
 export const CODEX_SOCKET_FEATURES=Object.freeze([]);
 
 const SPOKEN=`This server speaks version ${SERVER_PROTOCOLS.join(" and ")} of the new UI's protocol.`;

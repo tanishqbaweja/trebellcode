@@ -3,7 +3,7 @@
 // new UI can show the model's work in the order it happened. The turn's reply stays the one agentMessage item it always was
 // (assistant-<turnId>), and every reader of a stored thread that came before segments reads the turn as if it had none: Native's history
 // for the model, the handoff text, search, the summary view and every read a classic window makes. This module is the kind's stored
-// shape and the classic view of what the relay sends.
+// shape, the classic view of what the relay sends, and the view a window whose hello switched segments on reads.
 
 export const TEXT_SEGMENT="textSegment";
 // phase: commentary for text the model wrote on its way, final for the text that answers. A segment is stored once it closes, so a
@@ -16,6 +16,28 @@ export const SUPERSEDED_REASONS=Object.freeze(["restart","steer","rejected","rep
 export const isTextSegment=item=>item?.type===TEXT_SEGMENT;
 // A segment's id: its turn's id and its number in that turn, counted from 1.
 export function textSegmentId(turnId,number){return `segment-${turnId}-${number}`}
+// The highest number a segment of the turn stored under its id: a turn a restart continued numbers its next segment after it.
+export function lastTextSegmentNumber(turn){
+  const prefix=`segment-${turn?.id}-`;let last=0;
+  for(const item of Array.isArray(turn?.items)?turn.items:[]){
+    if(!isTextSegment(item)||!String(item.id||"").startsWith(prefix))continue;
+    const number=Number(String(item.id).slice(prefix.length));if(Number.isInteger(number)&&number>last)last=number;
+  }
+  return last;
+}
+// The turn's answer as a segment: its final segment that was not replaced (WIRE-SEGMENT-03 allows one).
+export const isFinalTextSegment=item=>isTextSegment(item)&&item.phase==="final"&&!item.superseded;
+// The reply items the turn's final segments hold: a window that reads segments gets the reply's text from its final segment.
+function heldReplyIds(items){
+  const held=new Set();
+  for(const item of items)if(isFinalTextSegment(item)&&typeof item.reply?.itemId==="string")held.add(item.reply.itemId);
+  return held;
+}
+/** Whether the turn holds its reply item (replyId) in a final segment, so a window that reads segments is not sent the reply item. */
+export function replyHeldBySegment(turn,replyId){
+  const items=Array.isArray(turn?.items)?turn.items:[];
+  return items.some(item=>isFinalTextSegment(item)&&item.reply?.itemId===replyId);
+}
 
 function refuse(message){throw new TypeError("A stored text segment "+message)}
 /**
@@ -50,6 +72,43 @@ export function threadWithoutTextSegments(thread){
   if(!thread||typeof thread!=="object")return thread;
   const turns=turnsWithoutTextSegments(thread.turns);return turns===thread.turns?thread:{...thread,turns};
 }
+
+// A turn as a window whose hello switched segments on reads it (WIRE-SEGMENT-01 to WIRE-SEGMENT-03): its segments in their places, and
+// not the reply item its final segment holds, whose text that segment gives. A turn with no final segment keeps its reply item (a turn
+// stored before segments, an imported one, a relay harness's), and so does a reply a restart cut off (assistant-<turnId>-restart<n>),
+// which no segment names. The same turn when nothing changes.
+export function turnWithSegments(turn){
+  const items=turn?.items;if(!Array.isArray(items)||!items.some(isFinalTextSegment))return turn;
+  const held=heldReplyIds(items);if(!held.size)return turn;
+  const kept=items.filter(item=>!(item?.type==="agentMessage"&&held.has(item.id)));
+  return kept.length===items.length?turn:{...turn,items:kept};
+}
+export function turnsWithSegments(turns){
+  if(!Array.isArray(turns))return turns;
+  const read=turns.map(turnWithSegments);return read.some((turn,index)=>turn!==turns[index])?read:turns;
+}
+export function threadWithSegments(thread){
+  if(!thread||typeof thread!=="object")return thread;
+  const turns=turnsWithSegments(thread.turns);return turns===thread.turns?thread:{...thread,turns};
+}
+function withSegmentsIn(value){
+  if(!value||typeof value!=="object")return value;
+  let next=value;
+  const thread=threadWithSegments(value.thread);if(thread!==value.thread)next={...next,thread};
+  const turn=value.turn&&typeof value.turn==="object"?turnWithSegments(value.turn):value.turn;if(turn!==value.turn)next={...next,turn};
+  return next;
+}
+/**
+ * An answer of the relay as a window that reads segments gets it: every thread and turn it carries in the segments view (turnWithSegments),
+ * and a page of turns too. A page of items is paged over that view already (the relay pages threadWithSegments of the thread), so its
+ * entries, its count and its cursors agree with it. The answer itself when nothing in it changes.
+ */
+export function segmentsAnswer(method,result){
+  const next=withSegmentsIn(result);if(!next||typeof next!=="object"||method!=="thread/turns/list"||!Array.isArray(next.data))return next;
+  const data=turnsWithSegments(next.data);return data===next.data?next:{...next,data};
+}
+/** A frame's params as a window that reads segments gets them: the thread or turn it carries in the segments view. */
+export function segmentsFrame(_method,params){return withSegmentsIn(params)}
 
 // The thread or turn an answer or a frame carries, as a classic window reads it: without segments. The same object when it has none.
 function withoutSegmentsIn(value){

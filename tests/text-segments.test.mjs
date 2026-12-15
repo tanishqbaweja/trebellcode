@@ -1,11 +1,13 @@
-// The textSegment kind as the thread store keeps it (src/text-segments.mjs) and the classic view of what the relay sends: a stored
-// segment has the shape a timeline read gives (docs/ui-spec/15-wire.md WIRE-SEGMENT-01), and a classic window's answers and frames hold
-// none (WIRE-COEXIST-05). The readers of stored threads are checked against their goldens in tests/stored-thread-readers.test.mjs.
+// The textSegment kind as the thread store keeps it (src/text-segments.mjs) and the views of what the relay sends: a stored segment has
+// the shape a timeline read gives (docs/ui-spec/15-wire.md WIRE-SEGMENT-01), a classic window's answers and frames hold none
+// (WIRE-COEXIST-05), and a window that reads segments gets them without the reply item a final segment holds (WIRE-SEGMENT-03). The
+// readers of stored threads are checked against their goldens in tests/stored-thread-readers.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  SEGMENT_PHASES, SUPERSEDED_REASONS, TEXT_SEGMENT, classicAnswer, classicFrame, isTextSegment, storedTextSegment, textSegmentId,
-  threadWithoutTextSegments, turnWithoutTextSegments, withoutTextSegments,
+  SEGMENT_PHASES, SUPERSEDED_REASONS, TEXT_SEGMENT, classicAnswer, classicFrame, isTextSegment, lastTextSegmentNumber, replyHeldBySegment,
+  segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments, turnWithSegments,
+  turnWithoutTextSegments, withoutTextSegments,
 } from "../src/text-segments.mjs";
 import { SEGMENT_PHASES as WIRE_PHASES, SUPERSEDED_REASONS as WIRE_REASONS, textSegmentItem } from "../src/ui-protocol/items.mjs";
 
@@ -75,4 +77,37 @@ test("a classic window's frames carry no segment: a segment's own start and end 
   assert.deepEqual(classicFrame("turn/completed",{threadId:"th-1",turn}),{threadId:"th-1",turn:{...turn,items:[user,call,reply]}});
   assert.deepEqual(classicFrame("thread/started",{thread:{id:"th-2",turns:[turn]}}),{thread:{id:"th-2",turns:[{...turn,items:[user,call,reply]}]}});
   const status={threadId:"th-1",status:{type:"idle"}};assert.equal(classicFrame("thread/status/changed",status),status);
+});
+
+// WIRE-SEGMENT-01 to WIRE-SEGMENT-03: a window whose hello switched segments on reads a turn's segments in their places and not the reply
+// item its final segment holds, whose text that segment gives (S1-7a).
+const final=storedTextSegment({turnId:"tu-1",number:2,phase:"final",text:"Fixed.",reply:{itemId:"assistant-tu-1",offset:0}});
+const replaced=storedTextSegment({turnId:"tu-1",number:3,phase:"final",text:"Fixed it.",superseded:{reason:"replaced"}});
+const cutReply={type:"agentMessage",id:"assistant-tu-1-restart1",text:"Fixing",phase:null};
+
+test("a window that reads segments gets each turn's segments and not the reply item a final segment holds; a turn without one keeps its reply",()=>{
+  const turn={id:"tu-1",status:"completed",items:[user,cutReply,segment,call,final,reply]},view={...turn,items:[user,cutReply,segment,call,final]};
+  assert.deepEqual(turnWithSegments(turn),view);
+  assert.equal(replyHeldBySegment(turn,"assistant-tu-1"),true);assert.equal(replyHeldBySegment(turn,"assistant-tu-1-restart1"),false);
+  // A replaced final segment holds nothing, nor does commentary: the reply item stays.
+  for(const items of [[user,segment,call,reply],[user,replaced,reply],[user,call,reply]]){const same={id:"tu-1",items};assert.equal(turnWithSegments(same),same)}
+  const thread={id:"th-1",turns:[turn,{id:"tu-2",items:[user]}]};
+  assert.deepEqual(threadWithSegments(thread),{id:"th-1",turns:[view,{id:"tu-2",items:[user]}]});
+  const plain={id:"th-1",turns:[{id:"tu-2",items:[user]}]};assert.equal(threadWithSegments(plain),plain);
+  assert.equal(turn.items.length,6,"the stored turn is left as it is");
+  assert.deepEqual(segmentsAnswer("thread/read",{thread}),{thread:threadWithSegments(thread)});
+  assert.deepEqual(segmentsAnswer("turn/start",{turn}),{turn:view});
+  assert.deepEqual(segmentsAnswer("thread/turns/list",{data:[turn],nextCursor:null}),{data:[view],nextCursor:null});
+  // A page of items is paged over the view already, so it is passed on as it is.
+  const page={data:[{turnId:"tu-1",item:segment}],nextCursor:null};assert.equal(segmentsAnswer("thread/items/list",page),page);
+  assert.deepEqual(segmentsFrame("turn/completed",{threadId:"th-1",turn}),{threadId:"th-1",turn:view});
+  const status={threadId:"th-1",status:{type:"idle"}};assert.equal(segmentsFrame("thread/status/changed",status),status);
+});
+
+test("a turn's next segment number follows the highest one it stores",()=>{
+  assert.equal(lastTextSegmentNumber({id:"tu-1",items:[user,segment,call,final,reply]}),2);
+  assert.equal(lastTextSegmentNumber({id:"tu-1",items:[user,replaced]}),3);
+  assert.equal(lastTextSegmentNumber({id:"tu-1",items:[user,call]}),0);assert.equal(lastTextSegmentNumber(null),0);
+  // A segment copied from another turn (a fork's) is numbered in that turn, not this one.
+  assert.equal(lastTextSegmentNumber({id:"tu-2",items:[segment]}),0);
 });

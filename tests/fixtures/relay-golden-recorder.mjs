@@ -98,10 +98,10 @@ async function openWindow(url){
 // the window, waits for the frames that end it and gives the thread's id. tick(ms) moves the mock timers and the clock on; a script
 // ticks only where what the relay does next waits on it (a frame it waited for, a call of its fake), so each tick falls between the
 // same two events in every run. searchTerm is a word the turn wrote, for thread/searchOccurrences.
-// nextWindow: a window of the new UI opens too, after the classic window and before the turn, and says hello (NEXT_HELLO). The recording
-// then holds what it got, apart (next): its hello's answer, the frames the relay sent it, and its own answers to the classic window's
-// reads, made once the classic window's recording is done, so the classic window's recording is the same with it as without it.
-export async function recordRelayTurn(t,{open,play,searchTerm},{nextWindow=false}={}){
+// nextWindow: a window of the new UI opens too, after the classic window and before the turn, and says hello (NEXT_HELLO, or nextHello).
+// The recording then holds what it got, apart (next): its hello's answer, the frames the relay sent it, and its own answers to the classic
+// window's reads, made once the classic window's recording is done, so the classic window's recording is the same with it as without it.
+export async function recordRelayTurn(t,{open,play,searchTerm},{nextWindow=false,nextHello=NEXT_HELLO}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-relay-golden-"));
   t.mock.timers.enable({apis:["setTimeout","setInterval","Date"],now:GOLDEN_START_MS});
   const tick=ms=>t.mock.timers.tick(ms);
@@ -116,7 +116,7 @@ export async function recordRelayTurn(t,{open,play,searchTerm},{nextWindow=false
     window=await openWindow(url);
     await window.request("initialize",CLASSIC_INITIALIZE);window.notify("initialized",{});
     let hello=null;
-    if(nextWindow){next=await openWindow(url);await next.read("initialize",NEXT_INITIALIZE);hello=await next.read("trebell/hello",NEXT_HELLO);next.notify("initialized",{})}
+    if(nextWindow){next=await openWindow(url);await next.read("initialize",NEXT_INITIALIZE);hello=await next.read("trebell/hello",nextHello);next.notify("initialized",{})}
     const threadId=await play({...scenario,window,tick});
     await window.quiet();
     const frames=window.frames.splice(0),reads=[];

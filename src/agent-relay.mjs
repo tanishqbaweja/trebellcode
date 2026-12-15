@@ -9,7 +9,7 @@ import { fileUri } from "./file-uri.mjs";
 import { isHarnessSessionLost } from "./harness-session-lost.mjs";
 import { isSessionRefusal } from "./session-refusal.mjs";
 import { threadHistoryHandoff } from "./thread-history-handoff.mjs";
-import { classicAnswer, classicFrame, threadWithoutTextSegments } from "./text-segments.mjs";
+import { TEXT_SEGMENT, classicAnswer, classicFrame, isFinalTextSegment, lastTextSegmentNumber, replyHeldBySegment, segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments } from "./text-segments.mjs";
 import { runtimeHarnessLabel } from "./runtime-instructions.mjs";
 import { OpenCodeAgentSession, remapOpenCodeTurns } from "./opencode-agent-session.mjs";
 import { OpenCode2AgentSession } from "./opencode2-agent-session.mjs";
@@ -98,6 +98,11 @@ function textOfInput(input=[]){return input.filter(item=>item?.type==="text").ma
 const FILE_INPUTS=new Set(["localImage","localAudio","mention"]);
 // The updates of a harness at work on a turn (its reply, its thinking, its tool calls, its plan), unlike those about its session.
 const TURN_WORK_UPDATES=new Set(["agent_message_chunk","agent_thought_chunk","tool_call","tool_call_update","plan"]);
+// A Native session's text segments (NativeAgentSession streamSegments): only windows whose hello switched segments on get them.
+const NATIVE_SEGMENT_UPDATES=new Set(["agent_message_segment_delta","agent_message_segment_end","agent_message_segment_superseded"]);
+// What a window whose hello switched segments on is not sent: the draft and reset frames and the reply item a Native turn's segments
+// stand in for (windowFrame's shape).
+const notToSegmentWindows=hello=>hello.features.has("segments")?null:undefined;
 // The requests that wait on the person (an approval card, a question, a form), unlike an app tool call the window runs for the harness.
 const PERSON_REQUESTS=new Set(["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request"]);
 function fileInputs(input=[]){return (Array.isArray(input)?input:[]).filter(item=>FILE_INPUTS.has(item?.type)&&item.path).map(item=>({type:item.type,...(item.name?{name:String(item.name)}:{}),path:String(item.path)}))}
@@ -483,7 +488,8 @@ function turnWithItemsView(turn,itemsView="summary"){
   const view=String(itemsView||"summary");
   if(view==="full")return {...turn,items:[...(turn.items||[])],itemsView:"full"};
   if(view==="notLoaded")return {...turn,items:[],itemsView:"notLoaded"};
-  const items=turn.items||[];const users=items.filter(item=>item?.type==="userMessage");const agents=items.filter(item=>item?.type==="agentMessage");
+  // The turn's last answer: its reply item, or, for a window that reads segments, the final segment that holds the reply in its place.
+  const items=turn.items||[];const users=items.filter(item=>item?.type==="userMessage");const agents=items.filter(item=>item?.type==="agentMessage"||isFinalTextSegment(item));
   return {...turn,items:[...users,...(agents.length?[agents.at(-1)]:[])],itemsView:"summary"};
 }
 
@@ -1567,9 +1573,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const storedCompaction=thread.providerMeta?.nativeCompaction||null;
       const compactionBoundary=storedCompaction?.throughTurnId&&thread.turns?.some(turn=>String(turn.id)===String(storedCompaction.throughTurnId))?storedCompaction:null;
       const compactedMessage=compactionBoundary?nativeCompactionMessage(compactionBoundary.summary):null;
-      // Native updates name the session that sent them, so a draft's frames belong to the turn that session is running.
+      // Native updates name the session that sent them, so a draft's frames and a text segment belong to the turn that session is running.
+      // A segment's text says nothing a window did not see before segments (the provider's answer was already coming), so it does not end
+      // the wait for the provider, which classic windows read as before.
       const runtime=new NativeAgentSession({
-        ...common,streamDrafts:true,onUpdate:params=>{endProviderWait(thread.id);handleUpdate(thread.id,params,runtime)},provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model:model||thread.model||null,reasoningEffort:configuredReasoningEffort(state?.settings?.()||{},"native",thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model||thread.model||null),serviceTier:configuredModelServiceTier(state?.settings?.()||{},"native",thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model||thread.model||null),
+        ...common,streamDrafts:true,streamSegments:true,onUpdate:params=>{if(!NATIVE_SEGMENT_UPDATES.has(params?.update?.sessionUpdate))endProviderWait(thread.id);handleUpdate(thread.id,params,runtime)},provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model:model||thread.model||null,reasoningEffort:configuredReasoningEffort(state?.settings?.()||{},"native",thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model||thread.model||null),serviceTier:configuredModelServiceTier(state?.settings?.()||{},"native",thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model||thread.model||null),
         // The shared configuration's gate, window and server compaction threshold (native-configuration.mjs); turn/start applies the
         // window and threshold again for the model each message runs.
         ...nativeSessionSettings({provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model:model||thread.model||null}),
@@ -1758,27 +1766,38 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
 
   // Every open window gets the frame, each in its own shape (windowFrame): a classic window as it is, and a window that said hello what
-  // shape gives for its features, so a frame meant for the new UI's windows reaches no classic one (WIRE-COEXIST-05). The frame as it is
-  // is written out once for every window that gets it.
+  // shape gives for its features, so a frame meant for the new UI's windows reaches no classic one (WIRE-COEXIST-05). Each form of the
+  // frame is written out once for every window that gets it.
   function emit(method,params,shape=null){
     const thread=params?.threadId?threadMetadata(params.threadId):null;
-    // No window takes the model's text as segments until its hello can switch them on (WIRE-HELLO-01's segments, S1-7a and S1-9), so
-    // every window, one that said hello too, gets a frame as a classic window does (WIRE-COEXIST-05): a turn or a thread without
-    // segments, and no frame at all for a segment's own start and end (classicFrame).
-    if(params){params=classicFrame(method,params);if(!params)return}
-    journal?.recordProtocol?.({
+    // A window reads the model's text as segments only once its hello switched them on (WIRE-HELLO-01's segments): every other window,
+    // classic or not, gets a frame as a classic window does (WIRE-COEXIST-05), a turn or a thread without segments and no frame at all
+    // for a segment's own start and end (classicFrame). The journal keeps that form, as it did before segments were stored.
+    const classic=params?classicFrame(method,params):params;
+    if(classic!==null)journal?.recordProtocol?.({
       runtime:thread?.runtime||runtimeManager.activeRuntime(),
       provider:agentProviderIdentity(thread),
       environmentId:thread?.providerMeta?.environmentId??null,
       direction:"runtime",
-      method,params,
+      method,params:classic,
     });
-    const frame={method,params};let text=null;
+    // A window that reads segments gets a turn or a thread with them in their places, without the reply item a final segment holds
+    // (segmentsFrame, WIRE-SEGMENT-03).
+    const plain=classic===null?null:{method,params:classic};let segmented,plainText=null,segmentedText=null;
     for(const context of socketContexts){
       if(context.ws.readyState!==context.ws.OPEN)continue;
-      const sent=windowFrame(context.hello,frame,shape);
-      if(sent)context.ws.send(sent===frame?(text??=JSON.stringify(frame)):JSON.stringify(sent));
+      let frame=plain;
+      if(context.hello?.features.has("segments")){if(segmented===undefined)segmented={method,params:params?segmentsFrame(method,params):params};frame=segmented}
+      if(!frame)continue;
+      const sent=windowFrame(context.hello,frame,shape);if(!sent)continue;
+      context.ws.send(sent===plain?(plainText??=JSON.stringify(plain)):sent===segmented?(segmentedText??=JSON.stringify(segmented)):JSON.stringify(sent));
     }
+  }
+  // A frame of the model's text as segments (an item/started, a delta or an item/completed of a textSegment): only the windows whose
+  // hello switched segments on get it. The journal keeps no segment frame: what it kept of a turn stays what classic windows get.
+  function emitSegment(method,params){
+    let text=null;
+    for(const context of socketContexts)if(context.ws.readyState===context.ws.OPEN&&context.hello?.features.has("segments"))context.ws.send(text??=JSON.stringify({method,params}));
   }
 
   async function autoStartNextNativeQueue(threadId,context){
@@ -1807,11 +1826,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("item/notSent",{threadId:thread.id,turnId:turn.id,itemId,notSent});
     }
   }
-  // A turn's reply, stored with it and sent to the open window as the turn ends.
+  // A turn's reply, stored with it and sent to the open window as the turn ends. A window that reads segments gets its text as the turn's
+  // final segment, which Trebell Native stores before its reply, so it is not sent the reply item that segment holds (WIRE-SEGMENT-03).
   function keepTurnReply(threadId,turnId,text){
     const assistant=String(text||"").trim();if(!assistant)return;
     const item={type:"agentMessage",id:`assistant-${turnId}`,text:assistant,phase:null,memoryCitation:null,delivery:null,questions:null};
-    threadStore.addItem(threadId,turnId,item);emit("item/completed",{threadId,turnId,item,completedAtMs:now()});
+    threadStore.addItem(threadId,turnId,item);
+    const held=replyHeldBySegment(peekThread(threadId)?.turns?.find(turn=>turn.id===turnId),item.id);
+    emit("item/completed",{threadId,turnId,item,completedAtMs:now()},held?notToSegmentWindows:null);
   }
   // The turns Force stop ended (turn/forceStop), by id: what their prompts settle with later is not theirs to say.
   const forceEnded=new Set();
@@ -2093,15 +2115,69 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   function flushNativeDraft(source,threadId){
     const state=source?.__nativeDraft;if(!state)return;if(state.timer){clearTimeout(state.timer);state.timer=null}if(!state.pending)return;
-    emit("item/agentMessage/delta",{threadId,turnId:state.turnId,itemId:state.itemId,delta:state.pending,offset:state.emitted.length});state.emitted+=state.pending;state.pending="";
+    emit("item/agentMessage/delta",{threadId,turnId:state.turnId,itemId:state.itemId,delta:state.pending,offset:state.emitted.length},textShape(source));state.emitted+=state.pending;state.pending="";
   }
   function dropNativeDraft(source,threadId,reason){
     const state=source?.__nativeDraft;if(!state)return;if(state.timer)clearTimeout(state.timer);delete source.__nativeDraft;
-    if(state.emitted)emit("item/agentMessage/reset",{threadId,turnId:state.turnId,itemId:state.itemId,reason,chars:state.emitted.length});
+    if(state.emitted)emit("item/agentMessage/reset",{threadId,turnId:state.turnId,itemId:state.itemId,reason,chars:state.emitted.length},textShape(source));
   }
-  // The turn's last draft ends with it; a session that already runs a later turn keeps that turn's draft.
+  // A session that streams its text as segments gives windows that read segments its text that way: they are not sent its drafts, its
+  // resets or its reply's deltas, which every other window gets as before (WIRE-SEGMENT-02, WIRE-SEGMENT-03).
+  function textShape(source){return source?.streamSegments===true?notToSegmentWindows:null}
+  // The turn's last draft ends with it, and so does any segment its session left open (a Force stop, a stalled retry); a session that
+  // already runs a later turn keeps that turn's draft and segments.
   function endNativeDraft(session,threadId,turnId){
-    if(!session||session.__liveTurnId!==turnId)return;dropNativeDraft(session,threadId,"turn_end");delete session.__liveTurnId;
+    if(!session||session.__liveTurnId!==turnId)return;dropNativeDraft(session,threadId,"turn_end");endNativeSegments(session,threadId);delete session.__liveTurnId;
+  }
+
+  // Trebell Native's model-call text as textSegment items (docs/ui-spec/15-wire.md WIRE-SEGMENT-01 to WIRE-SEGMENT-03), for the windows
+  // whose hello switched segments on. The session names each segment by an id of its own; here it gets its item id, segment-<turnId>-<n>,
+  // numbered from 1 in its turn after the segments the turn stores already (a turn a restart continued). A segment starts with its
+  // first text and streams as deltas of its own id with the offset each starts at, the first piece at once and later ones at most every
+  // 50 ms, as a draft's do. It is stored as it closes, with its phase, a final one naming the turn's reply (assistant-<turnId> at offset
+  // 0) and a replaced one its mark; one closed already that is then replaced is stored again with its mark and sent again, the stored
+  // copy, in a second item/completed (WIRE-SEGMENT-02). No other window gets any of it (emitSegment).
+  function handleNativeSegment(threadId,update,source){
+    const turnId=source?.__liveTurnId,key=String(update?.segmentId||"");if(!turnId||!key)return;
+    let turn=source.__nativeSegments;
+    if(turn?.turnId!==turnId){endNativeSegments(source,threadId);turn=source.__nativeSegments={turnId,threadId,count:lastTextSegmentNumber(peekThread(threadId)?.turns?.find(entry=>entry.id===turnId)),open:null,closed:new Map()}}
+    if(update.sessionUpdate==="agent_message_segment_delta"){
+      const text=update.content?.type==="text"?String(update.content.text||""):"";if(!text||turn.closed.has(key))return;
+      let segment=turn.open?.key===key?turn.open:null;
+      if(!segment){
+        // One segment is open at a time: one the session left open closes as commentary before the next starts.
+        if(turn.open)closeNativeSegment(turn,turn.open,{phase:"commentary"});
+        turn.count++;segment=turn.open={key,number:turn.count,id:textSegmentId(turnId,turn.count),text:"",emitted:0,pending:"",timer:null};
+        emitSegment("item/started",{threadId,turnId,item:{type:TEXT_SEGMENT,id:segment.id,phase:null,text:"",reply:null,superseded:null},startedAtMs:now()});
+      }
+      segment.text+=text;segment.pending+=text;
+      if(!segment.emitted){flushNativeSegment(turn,segment);return}
+      if(!segment.timer){segment.timer=setTimeout(()=>{segment.timer=null;if(turn.open===segment)flushNativeSegment(turn,segment)},50);segment.timer.unref?.()}
+    }else if(update.sessionUpdate==="agent_message_segment_end"){
+      if(turn.open?.key===key)closeNativeSegment(turn,turn.open,{phase:update.phase==="final"?"final":"commentary",reason:update.superseded?.reason||null});
+    }else if(update.sessionUpdate==="agent_message_segment_superseded"){
+      const closed=turn.closed.get(key);if(!closed||closed.superseded)return;
+      const stored=peekThread(threadId)?.turns?.find(entry=>entry.id===turnId)?.items?.find(item=>item?.id===closed.id);if(!stored)return;
+      const item=storedTextSegment({turnId,number:closed.number,phase:stored.phase,text:String(stored.text??""),superseded:{reason:update.reason}});
+      closed.superseded=true;threadStore.addItem(threadId,turnId,item);emitSegment("item/completed",{threadId,turnId,item,completedAtMs:now()});
+    }
+  }
+  function flushNativeSegment(turn,segment){
+    if(segment.timer){clearTimeout(segment.timer);segment.timer=null}if(!segment.pending)return;
+    emitSegment("item/agentMessage/delta",{threadId:turn.threadId,turnId:turn.turnId,itemId:segment.id,offset:segment.emitted,delta:segment.pending});
+    segment.emitted+=segment.pending.length;segment.pending="";
+  }
+  function closeNativeSegment(turn,segment,{phase,reason=null}){
+    flushNativeSegment(turn,segment);if(turn.open===segment)turn.open=null;
+    const item=storedTextSegment({turnId:turn.turnId,number:segment.number,phase,text:segment.text,reply:phase==="final"&&!reason?{itemId:`assistant-${turn.turnId}`,offset:0}:null,superseded:reason?{reason}:null});
+    threadStore.addItem(turn.threadId,turn.turnId,item);
+    turn.closed.set(segment.key,{id:segment.id,number:segment.number,superseded:Boolean(reason)});
+    emitSegment("item/completed",{threadId:turn.threadId,turnId:turn.turnId,item,completedAtMs:now()});
+  }
+  // A turn's end closes the segment its session left open as commentary: text a Force stop or a stalled retry cut off stays where it was.
+  function endNativeSegments(source,threadId){
+    const turn=source?.__nativeSegments;if(!turn)return;delete source.__nativeSegments;
+    if(turn.open&&turn.threadId===threadId)closeNativeSegment(turn,turn.open,{phase:"commentary"});
   }
 
   // The Trebell turn a harness's own turn came with, from the first update that named it (params.turnKey): a Muse Code workflow or
@@ -2124,6 +2200,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function handleUpdate(threadId,params,source=null){
     const draftType=params?.update?.sessionUpdate;
     if(draftType==="agent_message_draft_delta"||draftType==="agent_message_draft_reset")return handleNativeDraft(threadId,params.update,source);
+    // A segment is no sign of the turn's work a classic window sees (TURN_WORK_UPDATES): its text came as a draft or comes as the reply.
+    if(NATIVE_SEGMENT_UPDATES.has(draftType))return handleNativeSegment(threadId,params.update,source);
     // Also before the thread's first turn, as during a session's start.
     if(draftType==="protocol_warning")return droppedAcpMessage(threadId,params.update);
     // A chunk needs only the last turn's id and status; reading the stored thread for each one read and parsed all of its history.
@@ -2139,12 +2217,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const session=sessions.get(threadId),text=agentTextAfterToolCall(session,update.content?.type==="text"?update.content.text||"":"");
       if(text)endReasoning(threadId);
       // The final reply after a shown draft sends only what the draft did not show, or clears the draft and sends it whole.
-      const holder=source||session,draft=holder?.__nativeDraft?holder.__nativeDraft:null;
+      const holder=source||session,draft=holder?.__nativeDraft?holder.__nativeDraft:null,shape=textShape(holder);
       if(draft){flushNativeDraft(holder,threadId);delete holder.__nativeDraft}
-      if(draft?.emitted&&text.startsWith(draft.emitted)){const rest=text.slice(draft.emitted.length);if(rest)emit("item/agentMessage/delta",{threadId,turnId:draft.turnId,itemId:draft.itemId,delta:rest,offset:draft.emitted.length})}
+      if(draft?.emitted&&text.startsWith(draft.emitted)){const rest=text.slice(draft.emitted.length);if(rest)emit("item/agentMessage/delta",{threadId,turnId:draft.turnId,itemId:draft.itemId,delta:rest,offset:draft.emitted.length},shape)}
       else{
-        if(draft?.emitted)emit("item/agentMessage/reset",{threadId,turnId:draft.turnId,itemId:draft.itemId,reason:"replaced",chars:draft.emitted.length});
-        if(text&&turnId)emit("item/agentMessage/delta",{threadId,turnId,delta:text});
+        if(draft?.emitted)emit("item/agentMessage/reset",{threadId,turnId:draft.turnId,itemId:draft.itemId,reason:"replaced",chars:draft.emitted.length},shape);
+        if(text&&turnId)emit("item/agentMessage/delta",{threadId,turnId,delta:text},shape);
       }
       if(session)session.__assistant=(session.__assistant||"")+text;
       if(session&&text&&turnId&&lastTurn.status==="inProgress")saveLiveReply(threadId,turnId,session);
@@ -2305,14 +2383,20 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A request about a thread holds its session from the idle sweep until it is answered, and its answer counts as use: a fork, a
   // compaction or a rewind waits on the live session with no prompt running, and the sweep closed the session under it ("ACP runtime
   // stopped").
-  // No window reads the model's text as segments until its hello can switch them on (WIRE-HELLO-01's segments, S1-7a and S1-9): no turn
-  // an answer carries holds one (classicAnswer), so a classic window reads a thread that stores segments as it read it before them
-  // (WIRE-COEXIST-05), and a window that said hello reads it without them too, in its own shape (windowAnswer).
+  // A window reads the model's text as segments only once its hello switched them on (WIRE-HELLO-01's segments): every turn its answers
+  // carry then holds its segments in their places, without the reply item a final segment holds (segmentsAnswer, WIRE-SEGMENT-03). Every
+  // other window reads no segment (classicAnswer), so a classic window reads a thread that stores segments as it read it before them
+  // (WIRE-COEXIST-05), and so does a window that said hello without switching segments on, in its own shape (windowAnswer).
+  const readsSegments=context=>Boolean(context?.hello?.features.has("segments"));
+  const windowRead=(context,method,result)=>readsSegments(context)?segmentsAnswer(method,result):classicAnswer(method,result);
+  // The stored thread as the window reads it, for a read that pages it: a page counts its items, and its cursors name them, among the
+  // items the window reads.
+  const windowThread=(context,thread)=>readsSegments(context)?threadWithSegments(thread):threadWithoutTextSegments(thread);
   async function request(context,method,params={}){
-    const threadId=params?.threadId?String(params.threadId):"";if(!threadId)return classicAnswer(method,await serveRequest(context,method,params));
+    const threadId=params?.threadId?String(params.threadId):"";if(!threadId)return windowRead(context,method,await serveRequest(context,method,params));
     threadRequests.set(threadId,(threadRequests.get(threadId)||0)+1);
     const send=method==="turn/start"?waitingSend(threadId):null;
-    try{return classicAnswer(method,await serveRequest(context,method,params,send))}
+    try{return windowRead(context,method,await serveRequest(context,method,params,send))}
     finally{
       send?.done();
       const left=threadRequests.get(threadId)-1;if(left>0)threadRequests.set(threadId,left);else threadRequests.delete(threadId);
@@ -2410,8 +2494,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // that no longer has the thread's conversation does not fail the open either: the saved transcript shows, and the next
       // turn continues the thread in a fresh session, as it does for the lazy harnesses.
       if(!LAZY_SESSION_RUNTIMES.has(thread.runtime))await ensureSession(thread,context,{model:params.model||thread.model}).catch(error=>{if(!isHarnessSessionLost(error))throw error});
-      // The thread as a classic window reads it, without segments: a resume without its turns names the last of its items in its cursor.
-      const resumed=agentThreadResumePayload(threadWithoutTextSegments(peekThread(thread.id)),params),collaborationMode=thread.runtime==="claude"||thread.runtime==="cursor"?resumed?.thread?.settings?.collaborationMode:null;
+      // The thread as the window reads it, a classic window without segments: a resume without its turns names the last of its items in
+      // its cursor.
+      const resumed=agentThreadResumePayload(windowThread(context,peekThread(thread.id)),params),collaborationMode=thread.runtime==="claude"||thread.runtime==="cursor"?resumed?.thread?.settings?.collaborationMode:null;
       // A turn still running gives its reply so far, which the thread stores only once the turn ends: the thread opened again shows
       // it from its start, and the deltas sent after this answer go on from it. A Native draft on show is that reply meanwhile.
       const turn=lastTurnOf(thread.id),session=sessions.get(thread.id),draft=session?.__nativeDraft?.turnId===turn?.id?session.__nativeDraft:null;
@@ -2421,12 +2506,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       return {...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{})};
     }
     if(method==="thread/items/list"){
-      // A page counts its items, and its cursors name them, among the items a classic window reads: the thread's without segments.
-      const thread=threadWithoutTextSegments(peekThread(params.threadId));if(!thread)throw new Error("Thread not found");
+      // A page counts its items, and its cursors name them, among the items the window reads: a classic window's are the thread's
+      // without segments.
+      const thread=windowThread(context,peekThread(params.threadId));if(!thread)throw new Error("Thread not found");
       return withLiveWorkEntries(thread.id,withCutOffCallEntries(thread,paginateAgentThreadItems(thread,params)));
     }
     if(method==="thread/turns/list"){
-      const thread=peekThread(params.threadId);if(!thread)throw new Error("Thread not found");
+      const thread=windowThread(context,peekThread(params.threadId));if(!thread)throw new Error("Thread not found");
       const page=paginateAgentThreadTurns(thread,params),turns=withLiveWork(thread.id,withCutOffCalls(page.data));
       return turns===page.data?page:{...page,data:turns};
     }
