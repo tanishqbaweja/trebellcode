@@ -1,8 +1,12 @@
 // The window's commands that the M1 surfaces built so far run, with the classic's default keys (KEYS-TABLE-01, ui/src/keybindings.js:2-6):
 // New thread (newChat, Ctrl+N) and the sidebar's Hide and show (sidebarToggle, Ctrl+B). A key press runs a command when its modifiers are
 // the key's exactly, no more and no fewer (KEYS-MATCH-01); a held key runs it once, and no key runs one while an input method composes.
-// Both keys have Ctrl, so they run with the keyboard in a text field too, as in the classic. The person's own rules (keybindingRules,
-// read as the classic reads them) and the rest of the table come with the keyboard's own item; until then each command has its default.
+// Both keys have Ctrl, so they run with the keyboard in a text field too, as in the classic, and a key typed with no Ctrl, Cmd or Alt is
+// never compared with the table (PRIN-KEYS-01, PERF-P3). A key is the character typed, as the classic matches it (shortcutMatches,
+// ui/src/keybindings.js:160-186), so a layout that puts its letters elsewhere (Dvorak, Colemak, AZERTY) runs the command of the letter it
+// types; only a layout that types no Latin letter (Cyrillic, Greek) is matched by the key's place on the keyboard. The person's own rules
+// (keybindingRules, read as the classic reads them) and the rest of the table come with the keyboard's own item; until then each command
+// has its default.
 
 export type CommandId = "newChat" | "sidebarToggle";
 
@@ -46,20 +50,51 @@ export interface KeyPress {
   readonly altKey: boolean;
 }
 
-/**
- * Whether a key press is the key: the same key (by the character, or by its place on the keyboard for a letter, so a layout that
- * types another letter there still runs it) and the same modifiers exactly. Mod is Ctrl or Cmd, one of the two and never both.
- */
-export function keyMatches(value: string, press: KeyPress): boolean {
-  const parsed = parseKey(value);
-  if (!parsed) return false;
+// Whether a press's modifiers are the key's exactly: no more and no fewer, and Mod is Ctrl or Cmd, one of the two and never both.
+function modifiersMatch(parsed: ParsedKey, press: KeyPress): boolean {
   if (parsed.mod) {
     if (press.ctrlKey === press.metaKey) return false;
   } else if (press.ctrlKey !== parsed.ctrl || press.metaKey !== parsed.meta) return false;
-  if (press.shiftKey !== parsed.shift || press.altKey !== parsed.alt) return false;
-  const key = parsed.key.toLowerCase();
-  if (press.key.toLowerCase() === key) return true;
-  return /^[a-z]$/.test(key) && press.code === `Key${key.toUpperCase()}`;
+  return press.shiftKey === parsed.shift && press.altKey === parsed.alt;
+}
+
+const LATIN_LETTER = /^[a-z]$/i;
+
+// Whether a press is the key by the character it types, with the key's modifiers exactly.
+function keyTyped(parsed: ParsedKey, press: KeyPress): boolean {
+  return modifiersMatch(parsed, press) && press.key.toLowerCase() === parsed.key.toLowerCase();
+}
+
+// Whether a press is the key by its place on the keyboard: a letter's key pressed on a layout that types no Latin letter there (Cyrillic,
+// Greek), at the place a US keyboard has that letter, with the key's modifiers exactly.
+function keyPlaced(parsed: ParsedKey, press: KeyPress): boolean {
+  if (LATIN_LETTER.test(press.key) || !LATIN_LETTER.test(parsed.key)) return false;
+  return modifiersMatch(parsed, press) && press.code === `Key${parsed.key.toUpperCase()}`;
+}
+
+/**
+ * Whether a key press is the key: the same modifiers exactly and the same character, or, on a layout that types no Latin letter there,
+ * the letter's place on the keyboard. A Latin letter typed is matched by itself alone, so Dvorak's Ctrl+X, on a US B's place, stays cut.
+ */
+export function keyMatches(value: string, press: KeyPress): boolean {
+  const parsed = parseKey(value);
+  return parsed !== null && (keyTyped(parsed, press) || keyPlaced(parsed, press));
+}
+
+// The table's keys, read once.
+const PARSED_KEYS: readonly (readonly [CommandId, ParsedKey])[] = (Object.keys(COMMAND_KEYS) as CommandId[]).flatMap(command => {
+  const parsed = parseKey(COMMAND_KEYS[command]);
+  return parsed ? [[command, parsed] as const] : [];
+});
+
+/**
+ * The command a key press runs, or null: the first whose key is the character typed, and only when none is, the first whose letter has
+ * the pressed key's place on a layout that types no Latin letter there.
+ */
+export function commandOf(press: KeyPress): CommandId | null {
+  for (const [command, parsed] of PARSED_KEYS) if (keyTyped(parsed, press)) return command;
+  for (const [command, parsed] of PARSED_KEYS) if (keyPlaced(parsed, press)) return command;
+  return null;
 }
 
 /** A key as the platform names it (KEYS-TABLE-01): Ctrl, Shift, Alt, and ⌘ for Mod and Cmd on macOS. */
@@ -87,17 +122,17 @@ export const commandKey = (command: CommandId): string | null => {
 
 /**
  * Runs the window's commands from the keyboard: a press of a command's key runs it, once however long the key is held, and the browser's
- * own use of the key is stopped (KEYS-MATCH-01). A press while an input method composes runs nothing. Returns the way to stop.
+ * own use of the key is stopped (KEYS-MATCH-01). A press while an input method composes runs nothing, and a key typed with no Ctrl, Cmd
+ * or Alt goes on to the page without a look at the table, every key of which holds one of them. Returns the way to stop.
  */
 export function startCommands(run: Readonly<Record<CommandId, () => void>>, target: Pick<Window, "addEventListener" | "removeEventListener"> = window): () => void {
   const pressed = (event: KeyboardEvent): void => {
     if (event.isComposing || event.defaultPrevented) return;
-    for (const command of Object.keys(COMMAND_KEYS) as CommandId[]) {
-      if (!keyMatches(COMMAND_KEYS[command], event)) continue;
-      event.preventDefault();
-      if (!event.repeat) run[command]();
-      return;
-    }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) return;
+    const command = commandOf(event);
+    if (command === null) return;
+    event.preventDefault();
+    if (!event.repeat) run[command]();
   };
   target.addEventListener("keydown", pressed);
   return () => target.removeEventListener("keydown", pressed);

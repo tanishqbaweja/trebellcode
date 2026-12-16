@@ -49,3 +49,48 @@ test("KEYS-TABLE-01 d: Ctrl+N and Ctrl+B run their commands once however long th
   stop();
   assert.equal(listeners.length, 0);
 });
+
+/** Starts the window's commands on a stand-in for the window and gives the way to press a key on it, with what ran and what was stopped. */
+function commandWindow() {
+  const listeners: ((event: KeyboardEvent) => void)[] = [];
+  const target = { addEventListener: (_type: string, listener: (event: KeyboardEvent) => void) => listeners.push(listener), removeEventListener: () => {} } as unknown as Window;
+  const ran: string[] = [];
+  startCommands({ newChat: () => ran.push("newChat"), sidebarToggle: () => ran.push("sidebarToggle") }, target);
+  const pressKey = (patch: Partial<KeyboardEvent>): { ran: string[]; prevented: boolean } => {
+    ran.length = 0;
+    let prevented = false;
+    listeners[0]?.({ ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault: () => (prevented = true), ...patch } as unknown as KeyboardEvent);
+    return { ran: [...ran], prevented };
+  };
+  return { pressKey, listener: () => listeners[0] };
+}
+
+test("KEYS-MATCH-01: a Latin layout that puts its letters elsewhere runs the command of the letter typed, and the key's place counts only where no Latin letter is typed", () => {
+  const { pressKey } = commandWindow();
+  // Dvorak types b where a US keyboard has N, and x where it has B.
+  assert.deepEqual(pressKey({ key: "b", code: "KeyN" }), { ran: ["sidebarToggle"], prevented: true }, "Dvorak Ctrl+B hides the sidebar");
+  assert.deepEqual(pressKey({ key: "x", code: "KeyB" }), { ran: [], prevented: false }, "Dvorak Ctrl+X is the page's cut, untouched");
+  // Colemak types k where a US keyboard has N.
+  assert.deepEqual(pressKey({ key: "k", code: "KeyN" }), { ran: [], prevented: false }, "Colemak Ctrl+K runs no command");
+  // A Cyrillic layout types no Latin letter: the key's place says which letter it is.
+  assert.deepEqual(pressKey({ key: "т", code: "KeyN" }), { ran: ["newChat"], prevented: true }, "Cyrillic Ctrl+N starts a new thread");
+  assert.deepEqual(pressKey({ key: "и", code: "KeyB" }), { ran: ["sidebarToggle"], prevented: true });
+  assert.equal(keyMatches("Ctrl+N", press("b", { ctrlKey: true, code: "KeyN" })), false, "a Latin letter is matched by itself, never by its place");
+});
+
+test("PERF-P3, PRIN-KEYS-01: a key typed with no Ctrl, Cmd or Alt runs nothing and is never compared with the table", () => {
+  const { pressKey, listener } = commandWindow();
+  assert.deepEqual(pressKey({ key: "n", code: "KeyN", ctrlKey: false }), { ran: [], prevented: false });
+  assert.deepEqual(pressKey({ key: "B", code: "KeyB", ctrlKey: false, shiftKey: true }), { ran: [], prevented: false });
+  // The press says what it holds once, and its key and its place are not read: the table is not walked for it.
+  const reads: string[] = [];
+  const typed = new Proxy({ key: "n", code: "KeyN", ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault: () => {} }, {
+    get: (held, name) => {
+      reads.push(String(name));
+      return held[name as keyof typeof held];
+    },
+  });
+  listener()?.(typed as unknown as KeyboardEvent);
+  assert.equal(reads.includes("key") || reads.includes("code"), false, `the key typed was compared: ${reads.join(", ")}`);
+  assert.deepEqual(reads.filter((name, index) => reads.indexOf(name) !== index), [], `a modifier was read again for each command: ${reads.join(", ")}`);
+});
