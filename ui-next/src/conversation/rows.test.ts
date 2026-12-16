@@ -254,7 +254,7 @@ test("CONV-ROWS-01 f: a stopped turn's command that ends after the next turn's t
   assert.ok(stopped >= 0 && next > stopped, "both turns show");
   assert.ok(step > stopped && step < next, "the command shows in its own turn");
   assert.equal(rows.filter(row => row === "step call_d4").length, 1);
-  assert.equal(store.getState().items.byTurn[JSON.stringify([THREAD, "tu-3"])]?.includes(itemKey(THREAD, "tu-3", "call_d4")) ?? false, false);
+  assert.equal(store.getState().items.byThread[THREAD]?.[JSON.stringify([THREAD, "tu-3"])]?.keys.includes(itemKey(THREAD, "tu-3", "call_d4")) ?? false, false);
 });
 
 test("CONV-TEXT-01 f: a reply a restart cut off is a text row marked cut, and the turn's answer is the final segment after it; folded, only the answer of the two stays", async () => {

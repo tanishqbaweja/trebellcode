@@ -1,6 +1,6 @@
 import type { ItemKind } from "../protocol/wire";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
-import { itemKey, turnKey, type TrebellState } from "../store/store";
+import { itemKey, turnItems, turnKey, type TrebellState } from "../store/store";
 import { reasoningItemText } from "./reasoning-text";
 import { stepAction, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } from "./steps";
 
@@ -29,8 +29,9 @@ import { stepAction, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } fr
 export interface MessageRow {
   readonly kind: "message";
   readonly key: string;
-  /** The message's item, or null while the row shows a send (sendId). */
+  /** The message's item and its turn, or null while the row shows a send (sendId). */
   readonly itemKey: string | null;
+  readonly turnKey: string | null;
   /** The client id of the send the row shows until its turn starts, or null. */
   readonly sendId: string | null;
   readonly turnId: string | null;
@@ -60,6 +61,7 @@ export interface TextRow {
   readonly kind: "text";
   readonly key: string;
   readonly itemKey: string;
+  readonly turnKey: string;
   readonly turnId: string;
   /** A reply a restart of Trebell cut off: it reads as commentary under a note, and is never the turn's answer. */
   readonly restartCut: boolean;
@@ -105,6 +107,7 @@ export interface NoticeRow {
   readonly kind: "notice";
   readonly key: string;
   readonly itemKey: string;
+  readonly turnKey: string;
   readonly turnId: string;
 }
 
@@ -148,6 +151,7 @@ export interface UnknownRow {
   readonly kind: "unknown";
   readonly key: string;
   readonly itemKey: string;
+  readonly turnKey: string;
   readonly turnId: string;
   readonly itemKind: string;
 }
@@ -315,22 +319,22 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     if (item.type === "userMessage") {
       // The turn's own message is its first; any later one the person steered into the turn while it ran, where it went in.
       if (message !== null) {
-        work.push({ kind: "message", key: own, itemKey: key, sendId: null, turnId: turn.id, steered: true });
+        work.push({ kind: "message", key: own, itemKey: key, turnKey: tKey, sendId: null, turnId: turn.id, steered: true });
         stays.add(own);
         continue;
       }
       // A message sent from a window keeps its client id's key from the press on.
       clientId = typeof item["clientId"] === "string" && item["clientId"] ? item["clientId"] : null;
-      message = { kind: "message", key: clientId === null ? own : rowKey("message", threadId, clientId), itemKey: key, sendId: null, turnId: turn.id, steered: false };
+      message = { kind: "message", key: clientId === null ? own : rowKey("message", threadId, clientId), itemKey: key, turnKey: tKey, sendId: null, turnId: turn.id, steered: false };
       continue;
     }
     if (item.type === "textSegment" || item.type === "agentMessage") {
-      work.push({ kind: "text", key: own, itemKey: key, turnId: turn.id, restartCut: isRestartCut(item) });
+      work.push({ kind: "text", key: own, itemKey: key, turnKey: tKey, turnId: turn.id, restartCut: isRestartCut(item) });
       if (isAnswer(item)) stays.add(own);
       continue;
     }
     if (item.type === "context" || item.type === "sessionHandoff") {
-      work.push({ kind: "notice", key: own, itemKey: key, turnId: turn.id });
+      work.push({ kind: "notice", key: own, itemKey: key, turnKey: tKey, turnId: turn.id });
       stays.add(own);
       continue;
     }
@@ -351,7 +355,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
       }
       continue;
     }
-    if (!isKnownKind(item.type)) work.push({ kind: "unknown", key: own, itemKey: key, turnId: turn.id, itemKind: item.type });
+    if (!isKnownKind(item.type)) work.push({ kind: "unknown", key: own, itemKey: key, turnKey: tKey, turnId: turn.id, itemKind: item.type });
   }
   const lineKey = turnLineKey(threadId, turn.id, clientId);
   const choice = place.choices[lineKey];
@@ -428,7 +432,7 @@ function sendRows(threadId: string, send: SendRecord, state: TrebellState): Conv
   const line = turnLineKey(threadId, "", clientId);
   const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
   return [
-    { kind: "message", key: rowKey("message", threadId, clientId), itemKey: null, sendId: clientId, turnId: null, steered: false },
+    { kind: "message", key: rowKey("message", threadId, clientId), itemKey: null, turnKey: null, sendId: clientId, turnId: null, steered: false },
     { kind: "turnLine", key: line, turnKey: null, turnId: null, sendId: clientId, open: state.view.choices[line] ?? true, steps: 0, failed: 0 },
     ...(submission ? noticeRows(threadId, submission, null) : []),
   ];
@@ -488,7 +492,8 @@ const NO_CLIENT_IDS: ReadonlyMap<string, string> = new Map();
 function clientIdsOfTurns(state: TrebellState, order: readonly string[]): Map<string, string> {
   const ids = new Map<string, string>();
   for (const tKey of order) {
-    const first = state.items.byKey[state.items.byTurn[tKey]?.[0] ?? ""];
+    const items = turnItems(state, tKey);
+    const first = items.byKey[items.keys[0] ?? ""];
     const clientId = first?.type === "userMessage" ? first["clientId"] : null;
     if (typeof clientId === "string" && clientId && first) ids.set(clientId, first.turnId);
   }
@@ -497,7 +502,7 @@ function clientIdsOfTurns(state: TrebellState, order: readonly string[]): Map<st
 const NO_COMPACTIONS: readonly CompactionRecord[] = Object.freeze([]);
 const sameList = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
 // Whether the store still holds the same item records under the same keys as held: a delta writes a new record, so it fails this.
-const sameItems = (held: TurnInputs, keys: readonly string[], byKey: TrebellState["items"]["byKey"]): boolean =>
+const sameItems = (held: TurnInputs, keys: readonly string[], byKey: Readonly<Record<string, ItemRecord>>): boolean =>
   held.keys === keys && held.items.length === keys.length && keys.every((key, index) => byKey[key] === held.items[index]);
 const samePlace = (held: TurnInputs, place: TurnPlace): boolean =>
   held.notices === place.notices && held.choices === place.choices && held.newest === place.newest && held.foldedOnce === place.foldedOnce && held.liveShown === place.liveShown;
@@ -532,7 +537,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
       const newest = index === order.length - 1 && !waiting;
       if (turn.status === "cancelled" && !newest) foldedOnce.add(tKey);
       if (turn.status === "inProgress" && turn.phase !== null) liveShown.add(tKey);
-      const keys = state.items.byTurn[tKey] ?? [];
+      const { keys, byKey } = turnItems(state, tKey);
       const held = turns.get(tKey);
       const place: TurnPlace = {
         notices: kept(held?.notices, noticesByTurn.get(turn.id) ?? NO_NOTICES),
@@ -541,11 +546,11 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
         foldedOnce: foldedOnce.has(tKey),
         liveShown: liveShown.has(tKey),
       };
-      if (held && held.turn === turn && samePlace(held, place) && sameItems(held, keys, state.items.byKey)) {
+      if (held && held.turn === turn && samePlace(held, place) && sameItems(held, keys, byKey)) {
         byTurn.set(turn.id, held.rows);
         return;
       }
-      const items = keys.map(key => state.items.byKey[key]).filter((item): item is ItemRecord => item !== undefined);
+      const items = keys.map(key => byKey[key]).filter((item): item is ItemRecord => item !== undefined);
       const rows = kept(held?.rows, turnRows(threadId, turn, items, place));
       turns.set(tKey, { ...place, turn, keys, items, rows });
       byTurn.set(turn.id, rows);

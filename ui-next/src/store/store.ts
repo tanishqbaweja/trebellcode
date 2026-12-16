@@ -48,13 +48,22 @@ export interface TurnsState {
   readonly byThread: Readonly<Record<string, readonly string[]>>;
 }
 
-export interface ItemsState {
-  /** Items by itemKey(thread id, turn id, item id): an item's id is unique only within its turn (WIRE-SHAPE-01). */
+/** One turn's items. */
+export interface TurnItems {
+  /** The turn's item keys, in the order the items started. */
+  readonly keys: readonly string[];
+  /** Its items by itemKey(thread id, turn id, item id): an item's id is unique only within its turn (WIRE-SHAPE-01). */
   readonly byKey: Readonly<Record<string, ItemRecord>>;
-  /** Each turn's item keys by turnKey, in the order the items started. */
-  readonly byTurn: Readonly<Record<string, readonly string[]>>;
   /** When each item started and completed, by item key, as its own frames said; an item no such frame named has none. */
   readonly times: Readonly<Record<string, ItemTimes>>;
+}
+
+export interface ItemsState {
+  /**
+   * The items by thread id and then by turnKey: a change of one item copies its own turn's map, its thread's map of turns and this one,
+   * never every item the store holds (U1-5's review, finding 6).
+   */
+  readonly byThread: Readonly<Record<string, Readonly<Record<string, TurnItems>>>>;
 }
 
 /** The thread feed (WIRE-FEED-01, WIRE-FEED-02): each thread's record with the highest seq; their order is threads.order. */
@@ -159,7 +168,7 @@ export function emptyTimeline(): TimelineSlices {
   return {
     threads: { byId: {}, order: [] },
     turns: { byKey: {}, byThread: {} },
-    items: { byKey: {}, byTurn: {}, times: {} },
+    items: { byThread: {} },
     feed: { records: {}, seq: null },
     sync: { byThread: {} },
     usage: { byThread: {} },
@@ -197,6 +206,25 @@ export function useTrebell<T>(selector: (state: TrebellState) => T): T {
 }
 
 const NONE: readonly string[] = Object.freeze([]);
+const NO_TURN_ITEMS: TurnItems = Object.freeze({ keys: NONE, byKey: Object.freeze({}), times: Object.freeze({}) });
+
+/** A turn's items, by the turn's key: the turn's record names its thread. A turn the store does not hold has none, as one object. */
+export function turnItems(state: Pick<TrebellState, "turns" | "items">, tKey: string): TurnItems {
+  const threadId = state.turns.byKey[tKey]?.threadId;
+  return (threadId === undefined ? undefined : state.items.byThread[threadId]?.[tKey]) ?? NO_TURN_ITEMS;
+}
+
+/** An item of a turn, by the turn's key and the item's. */
+export const itemAt = (state: Pick<TrebellState, "turns" | "items">, tKey: string, key: string): ItemRecord | undefined => turnItems(state, tKey).byKey[key];
+
+/** When an item started and completed, as its frames said, by the turn's key and the item's. */
+export const itemTimesAt = (state: Pick<TrebellState, "turns" | "items">, tKey: string, key: string): ItemTimes | undefined => turnItems(state, tKey).times[key];
+
+/** A turn's items in the order they started. */
+export function turnItemList(state: Pick<TrebellState, "turns" | "items">, tKey: string): readonly ItemRecord[] {
+  const { keys, byKey } = turnItems(state, tKey);
+  return keys.map(key => byKey[key]).filter((item): item is ItemRecord => item !== undefined);
+}
 
 export const selectConnection = (state: TrebellState): ConnectionState => state.connection;
 export const selectConnectionStatus = (state: TrebellState): ConnectionStatus => state.connection.status;
@@ -218,11 +246,11 @@ export const selectTurn =
 export const selectItemKeys =
   (threadId: string, turnId: string) =>
   (state: TrebellState): readonly string[] =>
-    state.items.byTurn[turnKey(threadId, turnId)] ?? NONE;
+    state.items.byThread[threadId]?.[turnKey(threadId, turnId)]?.keys ?? NONE;
 export const selectItem =
-  (key: string) =>
+  (threadId: string, turnId: string, itemId: string) =>
   (state: TrebellState): ItemRecord | null =>
-    state.items.byKey[key] ?? null;
+    state.items.byThread[threadId]?.[turnKey(threadId, turnId)]?.byKey[itemKey(threadId, turnId, itemId)] ?? null;
 export const selectFeedRecord =
   (threadId: string) =>
   (state: TrebellState): ThreadFeedRecord | null =>

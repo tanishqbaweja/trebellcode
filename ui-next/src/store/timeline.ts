@@ -1,13 +1,22 @@
 import { isSegmentItem, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
 import type { CompactionRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
-import { itemKey, turnKey, type TimelineSlices } from "./store";
+import { itemKey, turnKey, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
 
 // The changes the timeline adapter makes to the store, as functions of the store's timeline slices that return the slices they change.
 // A record that does not change keeps its object, and so does a list whose keys do not change, so a selector of one item sees a change
-// only when that item's record is replaced.
+// only when that item's record is replaced. Items are kept by thread and by turn, so a change of one item copies its turn's map and the
+// two small maps above it, never every item of every thread.
 
 type Slices = TimelineSlices;
 type Change = Partial<Slices>;
+
+const NO_KEYS: readonly string[] = Object.freeze([]);
+const EMPTY_TURN_ITEMS: TurnItems = Object.freeze({ keys: NO_KEYS, byKey: Object.freeze({}), times: Object.freeze({}) });
+
+/** The items with one turn's replaced: the thread's map of turns and the map of threads are copied, every other turn's map kept. */
+function withTurnItems(items: ItemsState, threadId: string, tKey: string, next: TurnItems): ItemsState {
+  return { byThread: { ...items.byThread, [threadId]: { ...items.byThread[threadId], [tKey]: next } } };
+}
 
 /** A stored thread, its turns left out: the store keeps them apart. */
 export function withThread(state: Slices, thread: TimelineThread): Change {
@@ -166,53 +175,62 @@ export function withItems(
 ): Change {
   const known = withTurnKnown(state, threadId, turnId);
   const tKey = turnKey(threadId, turnId);
-  // The store's items are copied only once an item changes: a frame that repeats what the store holds copies nothing.
+  const turn = state.items.byThread[threadId]?.[tKey] ?? EMPTY_TURN_ITEMS;
+  // The turn's items are copied only once an item changes: a frame that repeats what the store holds copies nothing.
   let byKey: Record<string, ItemRecord> | null = null;
   const keys: string[] = [];
   for (const item of items) {
     const key = itemKey(threadId, turnId, item.id);
     keys.push(key);
-    const held = (byKey ?? state.items.byKey)[key];
+    const held = (byKey ?? turn.byKey)[key];
     if (held && mode === "insert" && !replaceHeld?.(key)) continue;
     const next = held && mode === "merge" ? ({ ...held, ...item, threadId, turnId } as ItemRecord) : record(threadId, turnId, item);
-    byKey ??= { ...state.items.byKey };
+    byKey ??= { ...turn.byKey };
     byKey[key] = keepMark(held, next);
   }
-  const heldOrder = state.items.byTurn[tKey] ?? [];
+  const heldOrder = turn.keys;
   const nextOrder = order === "server" ? mergedOrder(keys, heldOrder) : mergedOrder(heldOrder, keys);
   const sameOrder = nextOrder.length === heldOrder.length && nextOrder.every((key, index) => key === heldOrder[index]);
   if (!byKey && sameOrder) return known;
-  return {
-    ...known,
-    items: {
-      ...state.items,
-      byKey: byKey ?? state.items.byKey,
-      byTurn: sameOrder ? state.items.byTurn : { ...state.items.byTurn, [tKey]: nextOrder },
-    },
-  };
+  return { ...known, items: withTurnItems(state.items, threadId, tKey, { keys: sameOrder ? heldOrder : nextOrder, byKey: byKey ?? turn.byKey, times: turn.times }) };
 }
 
 /**
  * When an item started or completed, as its item/started or item/completed frame says: the first such frame of the item gives it, and a
  * repeat (a superseded mark's second completion) changes nothing. No read changes or takes away a time the window was given.
  */
-export function withItemTime(state: Slices, key: string, field: keyof ItemTimes, atMs: number): Change {
-  const held = state.items.times[key];
+export function withItemTime(state: Slices, threadId: string, turnId: string, key: string, field: keyof ItemTimes, atMs: number): Change {
+  const tKey = turnKey(threadId, turnId);
+  const turn = state.items.byThread[threadId]?.[tKey] ?? EMPTY_TURN_ITEMS;
+  const held = turn.times[key];
   if (!Number.isFinite(atMs) || (held?.[field] ?? null) !== null) return {};
   const times: ItemTimes = { startedAtMs: held?.startedAtMs ?? null, completedAtMs: held?.completedAtMs ?? null, [field]: atMs };
-  return { items: { ...state.items, times: { ...state.items.times, [key]: times } } };
+  return { items: withTurnItems(state.items, threadId, tKey, { ...turn, times: { ...turn.times, [key]: times } }) };
 }
 
-/** Fields of items the store holds, written at once: the streamed text of every item that grew since the last frame. */
-export function withItemFields(state: Slices, patches: Iterable<readonly [string, Readonly<Record<string, unknown>>]>): Change {
-  let byKey: Record<string, ItemRecord> | null = null;
-  for (const [key, fields] of patches) {
-    const held = (byKey ?? state.items.byKey)[key];
+/**
+ * Fields of items the store holds, each by its turn's key and its own, written at once: the streamed text of every item that grew since
+ * the last frame. Each turn whose items changed has its map copied once, and the maps of the other turns keep their objects.
+ */
+export function withItemFields(state: Slices, patches: Iterable<readonly [string, string, Readonly<Record<string, unknown>>]>): Change {
+  const changed = new Map<string, { readonly threadId: string; readonly turn: TurnItems; readonly byKey: Record<string, ItemRecord> }>();
+  for (const [tKey, key, fields] of patches) {
+    const threadId = state.turns.byKey[tKey]?.threadId;
+    const turn = threadId === undefined ? undefined : state.items.byThread[threadId]?.[tKey];
+    if (threadId === undefined || !turn) continue;
+    let copy = changed.get(tKey);
+    const held = (copy?.byKey ?? turn.byKey)[key];
     if (!held) continue;
-    byKey ??= { ...state.items.byKey };
-    byKey[key] = { ...held, ...fields } as ItemRecord;
+    if (!copy) {
+      copy = { threadId, turn, byKey: { ...turn.byKey } };
+      changed.set(tKey, copy);
+    }
+    copy.byKey[key] = { ...held, ...fields } as ItemRecord;
   }
-  return byKey ? { items: { ...state.items, byKey } } : {};
+  if (changed.size === 0) return {};
+  const byThread: Record<string, Readonly<Record<string, TurnItems>>> = { ...state.items.byThread };
+  for (const [tKey, { threadId, turn, byKey }] of changed) byThread[threadId] = { ...byThread[threadId], [tKey]: { ...turn, byKey } };
+  return { items: { byThread } };
 }
 
 export function withSync(state: Slices, threadId: string, sync: ThreadSync): Change {

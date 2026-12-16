@@ -1,7 +1,7 @@
 import { underSecond } from "../format/durations";
 import type { TurnPhaseValue } from "../protocol/wire";
-import type { ItemRecord, SendRecord, TurnRecord } from "../store/records";
-import type { TrebellState } from "../store/store";
+import type { ItemRecord, ItemTimes, SendRecord, TurnRecord } from "../store/records";
+import { itemAt, itemTimesAt, turnItems, turnKey, type TrebellState } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { stepOpen, stepStatus, stepWords, TOOL_KINDS, wordsText, type StepStatus, type ToolItem } from "./steps";
 
@@ -199,31 +199,34 @@ export function sendLine(state: Pick<TrebellState, "threads" | "submissions">, t
 // The model a call names: as the turn names it when the call is to the turn's model, else as the phase names it.
 const callModel = (turn: TurnRecord, call: ModelCall): string => (call.model === turn.model ? turnModel(turn) || lastPart(call.model) : lastPart(call.model));
 
-const startOf = (state: Pick<TrebellState, "items">, key: string): number | null => state.items.times[key]?.startedAtMs ?? null;
+/** When each item of a turn started and completed, by item key, as its frames said. */
+type Times = Readonly<Record<string, ItemTimes>>;
+
+const startOf = (times: Times, key: string): number | null => times[key]?.startedAtMs ?? null;
 
 /** Whether an item is the model's text or reasoning still being written: an open segment, or a thought that has not completed. */
-function writing(state: Pick<TrebellState, "items">, key: string, item: ItemRecord, last: boolean): boolean {
+function writing(times: Times, key: string, item: ItemRecord, last: boolean): boolean {
   if (item.type === "textSegment") return item.phase === null && item.superseded === null;
   // A thought is done once its item/completed came, or once something started after it; with neither, it is still being written.
-  if (item.type === "reasoning") return state.items.times[key]?.completedAtMs == null && last;
+  if (item.type === "reasoning") return times[key]?.completedAtMs == null && last;
   return false;
 }
 
 /** Whether a thought is done (CONV-REASON-01): its turn ended, its item/completed came, or something started after it in its turn. */
-export function reasoningDone(state: Pick<TrebellState, "items" | "turns">, turnKey: string, key: string): boolean {
-  if (state.turns.byKey[turnKey]?.status !== "inProgress") return true;
-  if (state.items.times[key]?.completedAtMs != null) return true;
-  return state.items.byTurn[turnKey]?.at(-1) !== key;
+export function reasoningDone(state: Pick<TrebellState, "items" | "turns">, tKey: string, key: string): boolean {
+  if (state.turns.byKey[tKey]?.status !== "inProgress") return true;
+  if (itemTimesAt(state, tKey, key)?.completedAtMs != null) return true;
+  return turnItems(state, tKey).keys.at(-1) !== key;
 }
 
 /**
  * Whether the model's text has ended, so its last block is finished and its code blocks closed (CONV-TEXT-02, CONV-STREAM-01): its turn
  * ended, its item/completed came, or it is a segment whose phase is known, which only its completion gives (WIRE-SEGMENT-01).
  */
-export function textDone(state: Pick<TrebellState, "items" | "turns">, turnKey: string, key: string): boolean {
-  if (state.turns.byKey[turnKey]?.status !== "inProgress") return true;
-  if (state.items.times[key]?.completedAtMs != null) return true;
-  const item = state.items.byKey[key];
+export function textDone(state: Pick<TrebellState, "items" | "turns">, tKey: string, key: string): boolean {
+  if (state.turns.byKey[tKey]?.status !== "inProgress") return true;
+  if (itemTimesAt(state, tKey, key)?.completedAtMs != null) return true;
+  const item = itemAt(state, tKey, key);
   return item?.type === "textSegment" && item.phase !== null;
 }
 
@@ -246,12 +249,12 @@ const EMPTY_LIVE: Omit<LiveLine, "pulsing" | "state" | "words"> = {
  * has belongs to the call when it started at or after the call's phase; a resume gives no start, and then only an item still open can be
  * the running call's own.
  */
-function callLine(state: Pick<TrebellState, "items">, turn: TurnRecord, keys: readonly string[], items: readonly ItemRecord[], call: ModelCall): Omit<LiveLine, "pulsing"> {
+function callLine(times: Times, turn: TurnRecord, keys: readonly string[], items: readonly ItemRecord[], call: ModelCall): Omit<LiveLine, "pulsing"> {
   const model = callModel(turn, call);
   const answering = items.some((item, index) => {
     const key = keys[index] ?? "";
-    const started = startOf(state, key);
-    if (started === null) return writing(state, key, item, index === items.length - 1);
+    const started = startOf(times, key);
+    if (started === null) return writing(times, key, item, index === items.length - 1);
     return started >= call.startedAtMs && (item.type === "textSegment" || item.type === "agentMessage" || item.type === "reasoning");
   });
   return { ...EMPTY_LIVE, state: answering ? "answering" : "call", words: t(answering ? "conv.live.answering" : "conv.live.call", { model }), clockFrom: call.startedAtMs };
@@ -263,7 +266,7 @@ function callLine(state: Pick<TrebellState, "items">, turn: TurnRecord, keys: re
  * to the phase when it started at or after the phase's start, or, its start not known (a resume), when it comes after the turn's last
  * text or thought. Null while no step of the phase has started: the line keeps the call's words until one does.
  */
-function stepLine(state: Pick<TrebellState, "items">, keys: readonly string[], items: readonly ItemRecord[], from: number): Omit<LiveLine, "pulsing"> | null {
+function stepLine(times: Times, keys: readonly string[], items: readonly ItemRecord[], from: number): Omit<LiveLine, "pulsing"> | null {
   let lastWords = -1;
   items.forEach((item, index) => {
     if (item.type === "textSegment" || item.type === "agentMessage" || item.type === "reasoning") lastWords = index;
@@ -272,7 +275,7 @@ function stepLine(state: Pick<TrebellState, "items">, keys: readonly string[], i
   items.forEach((item, index) => {
     if (!TOOL_KINDS.has(item.type)) return;
     const key = keys[index] ?? "";
-    const started = startOf(state, key);
+    const started = startOf(times, key);
     if (started === null ? index < lastWords : started < from) return;
     const tool = item as unknown as ToolItem;
     steps.push({ item: tool, key, index, status: stepStatus(tool, false) });
@@ -281,7 +284,7 @@ function stepLine(state: Pick<TrebellState, "items">, keys: readonly string[], i
   const open = steps.filter(step => stepOpen(step.status));
   // The latest by a time the window has, else by its place in the turn, the order the steps started in.
   const latest = (list: typeof steps, at: (step: (typeof steps)[number]) => number) => list.reduce((best, step) => (at(step) >= at(best) ? step : best));
-  const named = open.length > 0 ? latest(open, step => startOf(state, step.key) ?? step.index) : latest(steps, step => state.items.times[step.key]?.completedAtMs ?? step.index);
+  const named = open.length > 0 ? latest(open, step => startOf(times, step.key) ?? step.index) : latest(steps, step => times[step.key]?.completedAtMs ?? step.index);
   const words = stepWords(named.item);
   return {
     ...EMPTY_LIVE,
@@ -319,12 +322,13 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
     const provider = providerName(turn.callPhase?.kind === "model-call" ? turn.callPhase.provider : null);
     return { ...EMPTY_LIVE, state: "retry", words: "", provider, reason: work.reason, attempt: work.attempt, maxAttempts: work.maxAttempts, retryAtMs: work.retryAtMs, pulsing };
   }
+  const { times } = turnItems(state, turnKey(threadId, turn.id));
   if (work?.kind === "working") {
-    const step = stepLine(state, keys, items, work.startedAtMs);
+    const step = stepLine(times, keys, items, work.startedAtMs);
     if (step) return { ...step, pulsing };
   }
   const call = work?.kind === "model-call" ? work : turn.callPhase?.kind === "model-call" ? turn.callPhase : null;
-  if (call) return { ...callLine(state, turn, keys, items, call), pulsing };
+  if (call) return { ...callLine(times, turn, keys, items, call), pulsing };
   // A turn whose call the window never saw (opened during its tools, before any of them started) names its model at work.
   const model = turnModel(turn);
   return { ...EMPTY_LIVE, state: "answering", words: model ? t("conv.live.answering", { model }) : t("conv.working"), pulsing };

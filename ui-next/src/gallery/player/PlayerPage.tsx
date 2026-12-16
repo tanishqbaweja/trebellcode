@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FramePlayer, type FrameStep } from "../../player/frame-player";
 import { SEQUENCES, type SequenceName } from "../../player/sequences";
-import { createTrebellStore, itemKey, selectItem, useTrebellStore, type TrebellState, type TrebellStore } from "../../store/store";
+import { createTrebellStore, itemAt, itemKey, turnItems, turnKey as keyOfTurn, useTrebellStore, type TrebellState, type TrebellStore } from "../../store/store";
 import { t, type StringId } from "../../strings/strings";
 import styles from "./Player.module.css";
 
@@ -76,7 +76,7 @@ export function PlayerGalleryPage() {
       pause: () => session.player.pause(),
       done: () => session.player.done,
       renders: () => Object.fromEntries(session.renders),
-      item: (threadId, turnId, itemId) => session.store.getState().items.byKey[itemKey(threadId, turnId, itemId)] ?? null,
+      item: (threadId, turnId, itemId) => itemAt(session.store.getState(), keyOfTurn(threadId, turnId), itemKey(threadId, turnId, itemId)) ?? null,
       itemKey,
     };
     window.__tbPlayer = driver;
@@ -173,15 +173,13 @@ function ItemRows({ session }: { readonly session: Session }) {
   );
 }
 
-const NO_ITEMS: readonly string[] = Object.freeze([]);
-
 function TurnRows({ session, turnKey }: { readonly session: Session; readonly turnKey: string }) {
-  const keys = useTrebellStore(session.store, state => state.items.byTurn[turnKey] ?? NO_ITEMS);
-  return keys.map(key => <ItemRow key={key} session={session} itemKey={key} />);
+  const keys = useTrebellStore(session.store, state => turnItems(state, turnKey).keys);
+  return keys.map(key => <ItemRow key={key} session={session} turnKey={turnKey} itemKey={key} />);
 }
 
-function ItemRow({ session, itemKey: key }: { readonly session: Session; readonly itemKey: string }) {
-  const item = useTrebellStore(session.store, selectItem(key));
+function ItemRow({ session, turnKey, itemKey: key }: { readonly session: Session; readonly turnKey: string; readonly itemKey: string }) {
+  const item = useTrebellStore(session.store, state => itemAt(state, turnKey, key) ?? null);
   const row = useRef<HTMLLIElement>(null);
   // Counted once for each drawing the row commits, after it commits; the count shows on the row as data-tb-draws.
   useLayoutEffect(() => {

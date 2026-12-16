@@ -5,7 +5,7 @@ import { CONVERSATION_SEQUENCES, type ConversationSequenceName } from "../player
 import { FramePlayer, type FrameSequence } from "../player/frame-player";
 import { answer, modelCall, ms, newestTurns, phase, thread, THREAD, TIMELINE_FEATURES, turn } from "../player/sequences";
 import type { ItemRecord } from "../store/records";
-import { createTrebellStore, turnKey, type TrebellStore } from "../store/store";
+import { createTrebellStore, turnItemList, turnItems, turnKey, type TrebellStore } from "../store/store";
 import { foldWords, liveLine, providerName, sendLine, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { threadRowsSelector } from "./rows";
 
@@ -24,8 +24,8 @@ function linesOf(store: TrebellStore, turnId: string): Lines {
   const tKey = turnKey(THREAD, turnId);
   const turn = state.turns.byKey[tKey];
   assert.ok(turn, `the store holds ${turnId}`);
-  const keys = state.items.byTurn[tKey] ?? [];
-  const items = keys.map(key => state.items.byKey[key]).filter((item): item is ItemRecord => item !== undefined);
+  const { keys } = turnItems(state, tKey);
+  const items = turnItemList(state, tKey);
   const line = threadRowsSelector(THREAD)(state).find(row => row.kind === "turnLine" && row.turnId === turnId);
   const steps = line?.kind === "turnLine" ? line.steps : 0;
   return { working: workingLine(state, THREAD, turn, items, steps, durationText), live: turn.status === "inProgress" ? liveLine(state, THREAD, turn, keys, items) : null };

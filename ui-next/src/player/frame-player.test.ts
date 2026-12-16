@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RpcAnswerError, RpcUnansweredError } from "../socket/agent-socket";
-import { createTrebellStore, itemKey, turnKey } from "../store/store";
+import { createTrebellStore, itemAt, itemKey, turnKey } from "../store/store";
 import { CONVERSATION_SEQUENCES, ROW_SAMPLE } from "./conversation-sequences";
 import { FramePlayer, type FrameSequence } from "./frame-player";
 import { NATIVE_TEXTS, NATIVE_TURN, SEQUENCES, THREAD, TIMELINE_FEATURES } from "./sequences";
@@ -220,6 +220,6 @@ test("every sequence of the gallery plays to its end with no step left unanswere
   const store = createTrebellStore();
   const player = new FramePlayer({ store, sequence: NATIVE_TURN, schedule: now, cancel: () => {} });
   while (player.step()) await settle();
-  const reply = store.getState().items.byKey[itemKey(THREAD, "tu-8", "segment-tu-8-3")] as unknown as { text: string } | undefined;
+  const reply = itemAt(store.getState(), turnKey(THREAD, "tu-8"), itemKey(THREAD, "tu-8", "segment-tu-8-3")) as unknown as { text: string } | undefined;
   assert.equal(reply?.text, NATIVE_TEXTS.reply);
 });

@@ -22,7 +22,7 @@ import {
   TIMELINE_FEATURES,
   TU_7,
 } from "../player/sequences";
-import { createTrebellStore, itemKey, selectItem, selectItemKeys, selectThreadOrder, selectTurn, selectTurnKeys, turnKey, type TrebellState, type TrebellStore } from "../store/store";
+import { createTrebellStore, itemAt, itemKey, selectItem, selectItemKeys, selectThreadOrder, selectTurn, selectTurnKeys, turnKey, type TrebellState, type TrebellStore } from "../store/store";
 import type { SubmitParams } from "../protocol/wire";
 import { placeDelta } from "./offset-rule";
 import { TimelineAdapter } from "./timeline-adapter";
@@ -80,9 +80,9 @@ async function play(sequence: FrameSequence, after?: (step: FrameStep, played: P
 }
 
 const field = (state: TrebellState, turnId: string, itemId: string, name: string): unknown =>
-  (state.items.byKey[itemKey(THREAD, turnId, itemId)] as unknown as Record<string, unknown> | undefined)?.[name];
+  (itemAt(state, turnKey(THREAD, turnId), itemKey(THREAD, turnId, itemId)) as unknown as Record<string, unknown> | undefined)?.[name];
 const text = (state: TrebellState, turnId: string, itemId: string): unknown => field(state, turnId, itemId, "text");
-const itemIds = (state: TrebellState, turnId: string): string[] => (state.items.byTurn[turnKey(THREAD, turnId)] ?? []).map(key => (JSON.parse(key) as string[])[2] ?? "");
+const itemIds = (state: TrebellState, turnId: string): string[] => (state.items.byThread[THREAD]?.[turnKey(THREAD, turnId)]?.keys ?? []).map(key => (JSON.parse(key) as string[])[2] ?? "");
 const reads = (player: FramePlayer): string[] => player.sent.filter(sent => sent.method === "trebell/item/read").map(sent => (sent.params as { itemId: string }).itemId);
 const isDelta = (step: FrameStep): step is FrameStep & { frame: { method: string; params: { turnId: string; itemId: string } } } => "frame" in step && /Delta$|\/delta$/.test(step.frame.method);
 
@@ -154,7 +154,7 @@ test("streamed text waits outside the store and is written at most once a frame,
   assert.equal(changes, 1, "the frame writes both deltas in one change");
   assert.equal(frames.run(), 0, "and nothing waits after it");
   stop();
-  assert.ok(store.getState().items.byKey[key]);
+  assert.ok(itemAt(store.getState(), turnKey(THREAD, "tu-8"), key));
 });
 
 // What useTrebell does for a component (zustand's useStore, through React's useSyncExternalStore): after every change of the store it
@@ -187,7 +187,7 @@ test("each delta wakes the subscriber of its own item once and no other: no othe
     player.step();
     await settle();
     // A row subscribes to its item as soon as the item is listed.
-    for (const key of store.getState().items.byTurn[turnKey(THREAD, "tu-8")] ?? []) if (!items.has(key)) items.set(key, watch(store, selectItem(key)));
+    for (const key of store.getState().items.byThread[THREAD]?.[turnKey(THREAD, "tu-8")]?.keys ?? []) if (!items.has(key)) items.set(key, watch(store, selectItem(THREAD, "tu-8", (JSON.parse(key) as string[])[2] ?? "")));
     const before = new Map([...items].map(([key, watcher]) => [key, watcher.draws]));
     const listsBefore = lists.map(watcher => watcher.draws);
     frames.run();
@@ -311,7 +311,7 @@ test("out-of-order and repeated deltas: a repeat is dropped, a delta past the en
   assert.deepEqual(reads(player), ["segment-tu-8-1", "segment-tu-8-1", "segment-tu-8-2"]);
   // The thread not shown: its delta is dropped and its copy marked out of date, to be read when it shows.
   assert.equal(state.sync.byThread["th-77"], "outOfDate");
-  assert.deepEqual(state.items.byTurn[turnKey("th-77", "tu-2")], undefined);
+  assert.deepEqual(state.items.byThread["th-77"]?.[turnKey("th-77", "tu-2")]?.keys, undefined);
   assert.equal(state.sync.byThread[THREAD], "current");
 });
 
@@ -495,7 +495,7 @@ test("a thread not shown whose turn ends while the socket is down has that turn 
   ]);
   const state = store.getState();
   assert.equal(selectTurn(turnKey(OTHER, "tu-2"))(state)?.status, "completed");
-  assert.equal((state.items.byKey[itemKey(OTHER, "tu-2", "segment-tu-2-1")] as unknown as { text: string }).text, whole);
+  assert.equal((itemAt(state, turnKey(OTHER, "tu-2"), itemKey(OTHER, "tu-2", "segment-tu-2-1")) as unknown as { text: string }).text, whole);
   assert.equal(state.sync.byThread[OTHER], "current");
   assert.deepEqual(sentMethods(player), ["thread/resume", "thread/turns/list"]);
 });
@@ -517,7 +517,7 @@ test("a thread that missed a whole turn while the socket was down gets it from i
   ]);
   const state = store.getState();
   assert.deepEqual(state.turns.byThread[OTHER], [turnKey(OTHER, "tu-1"), turnKey(OTHER, "tu-2")]);
-  assert.deepEqual(state.items.byTurn[turnKey(OTHER, "tu-2")], [itemKey(OTHER, "tu-2", "user-tu-2"), itemKey(OTHER, "tu-2", "segment-tu-2-1")]);
+  assert.deepEqual(state.items.byThread[OTHER]?.[turnKey(OTHER, "tu-2")]?.keys, [itemKey(OTHER, "tu-2", "user-tu-2"), itemKey(OTHER, "tu-2", "segment-tu-2-1")]);
   assert.equal(state.sync.byThread[OTHER], "current");
 });
 
@@ -590,7 +590,7 @@ const feedOf = (id: string, seq: number, run: string) => ({
   pullRequests: [],
   seq,
 });
-const otherText = (state: TrebellState): unknown => (state.items.byKey[itemKey(OTHER, "tu-2", "segment-tu-2-1")] as unknown as { text?: unknown } | undefined)?.text;
+const otherText = (state: TrebellState): unknown => (itemAt(state, turnKey(OTHER, "tu-2"), itemKey(OTHER, "tu-2", "segment-tu-2-1")) as unknown as { text?: unknown } | undefined)?.text;
 
 test("a thread read as it shows holds its own frames alone: another thread's stream, the feed and a submission's steps go on while its resume waits", async () => {
   const seen: Record<string, unknown>[] = [];

@@ -23,7 +23,7 @@ import type {
   TurnPhaseParams,
   TurnStartedParams,
 } from "../protocol/wire";
-import type { TurnRecord } from "../store/records";
+import type { ItemRecord, TurnRecord } from "../store/records";
 import { itemKey, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
 import {
   storedCompactionId,
@@ -364,11 +364,10 @@ export class TimelineAdapter {
       this.#flushHandle = null;
     }
     if (this.#dirty.size === 0) return;
-    const items = this.#store.getState().items.byKey;
-    const patches: [string, Record<string, unknown>][] = [];
+    const patches: [string, string, Record<string, unknown>][] = [];
     for (const key of this.#dirty) {
       const stream = this.#streams.get(key);
-      const item = items[key] as unknown as Record<string, unknown> | undefined;
+      const item = stream ? (this.#item(stream.threadId, stream.turnId, key) as unknown as Record<string, unknown> | undefined) : undefined;
       if (!stream || !item) continue;
       const fields: Record<string, unknown> = {};
       for (const [name, channel] of stream.channels) {
@@ -384,7 +383,7 @@ export class TimelineAdapter {
         }
         channel.pending = "";
       }
-      if (Object.keys(fields).length > 0) patches.push([key, fields]);
+      if (Object.keys(fields).length > 0) patches.push([turnKey(stream.threadId, stream.turnId), key, fields]);
     }
     this.#dirty.clear();
     if (patches.length > 0) this.#write(state => withItemFields(state, patches));
@@ -405,6 +404,11 @@ export class TimelineAdapter {
 
   #can(feature: string): boolean {
     return this.#connected && this.#features.has(feature);
+  }
+
+  /** The store's copy of an item, by its thread, its turn and its key. */
+  #item(threadId: string, turnId: string, key: string): ItemRecord | undefined {
+    return this.#store.getState().items.byThread[threadId]?.[turnKey(threadId, turnId)]?.byKey[key];
   }
 
   // Each change is worked out from the store as it is and written in one setState; a change of nothing is not written, so no
@@ -515,8 +519,8 @@ export class TimelineAdapter {
     const key = itemKey(threadId, turnId, item.id);
     // The start is the frame's alone (no read gives it), so it is kept even for an item the window holds already, which came in a read,
     // a resume or a frame before: this start repeats it, and the item stays as it is.
-    const started = (state: TimelineSlices): Partial<TimelineSlices> => (typeof params.startedAtMs === "number" ? withItemTime(state, key, "startedAtMs", params.startedAtMs) : {});
-    if (this.#store.getState().items.byKey[key]) {
+    const started = (state: TimelineSlices): Partial<TimelineSlices> => (typeof params.startedAtMs === "number" ? withItemTime(state, threadId, turnId, key, "startedAtMs", params.startedAtMs) : {});
+    if (this.#item(threadId, turnId, key)) {
       this.#write(started);
       return;
     }
@@ -536,7 +540,7 @@ export class TimelineAdapter {
     this.#dirty.delete(key);
     this.#write(
       state => withItems(state, threadId, turnId, [item], "replace"),
-      state => (typeof params.completedAtMs === "number" ? withItemTime(state, key, "completedAtMs", params.completedAtMs) : {}),
+      state => (typeof params.completedAtMs === "number" ? withItemTime(state, threadId, turnId, key, "completedAtMs", params.completedAtMs) : {}),
     );
   }
 
@@ -551,7 +555,7 @@ export class TimelineAdapter {
       // A command's whole output so far replaces the streamed one, and the next delta's offset counts from it (WIRE-STREAM-02). A
       // progress without output (null: the update had none) leaves the output the window holds, and what waits for the next frame.
       if (typeof item.aggregatedOutput === "string") stream?.channels.delete("output");
-      else if (this.#store.getState().items.byKey[key]) {
+      else if (this.#item(threadId, turnId, key)) {
         const { aggregatedOutput: _none, ...rest } = item;
         item = rest as TimelineItem;
       }
@@ -592,7 +596,7 @@ export class TimelineAdapter {
   // Once a turn's end is written its items are whole: their streams are complete, so a later delta of theirs is dropped, and what
   // waited in them goes.
   #closeStreams(threadId: string, turnId: string): void {
-    for (const key of this.#store.getState().items.byTurn[turnKey(threadId, turnId)] ?? []) {
+    for (const key of this.#store.getState().items.byThread[threadId]?.[turnKey(threadId, turnId)]?.keys ?? []) {
       const stream = this.#streams.get(key);
       if (!stream) continue;
       stream.completed = true;
@@ -608,7 +612,7 @@ export class TimelineAdapter {
     const kept = this.#streams.get(key);
     if (kept) return kept;
     const state = this.#store.getState();
-    if (!state.items.byKey[key]) return null;
+    if (!this.#item(threadId, turnId, key)) return null;
     const stream = this.#newStream(key, threadId, turnId, itemId);
     stream.completed = ended(state.turns.byKey[turnKey(threadId, turnId)]);
     return stream;
@@ -627,7 +631,7 @@ export class TimelineAdapter {
   #channel(key: string, stream: ItemStream, name: string): Channel {
     const held = stream.channels.get(name);
     if (held) return held;
-    const item = this.#store.getState().items.byKey[key] as unknown as Record<string, unknown> | undefined;
+    const item = this.#item(stream.threadId, stream.turnId, key) as unknown as Record<string, unknown> | undefined;
     let text: unknown;
     if (name === "text") text = item?.["text"];
     else if (name === "output") text = item?.["aggregatedOutput"];
@@ -714,7 +718,7 @@ export class TimelineAdapter {
         // An item the server does not have, of which the window holds no copy either, was never there: its deltas go and the thread's
         // copy is as good as before. Any other failure leaves the copy short of text it should have.
         const reason = asRecord(asRecord(error)?.["data"])?.["reason"];
-        if (reason === "no-item" && !this.#store.getState().items.byKey[key]) {
+        if (reason === "no-item" && !this.#item(threadId, turnId, key)) {
           this.#streams.delete(key);
           return;
         }
@@ -847,7 +851,7 @@ export class TimelineAdapter {
         const live = resumed.liveTurn;
         const liveKey = live ? turnKey(threadId, live.id) : null;
         if (live && liveKey) {
-          const keys = new Set([...(state.items.byTurn[liveKey] ?? []), ...live.items.map(item => itemKey(threadId, live.id, item.id))]);
+          const keys = new Set([...(state.items.byThread[threadId]?.[liveKey]?.keys ?? []), ...live.items.map(item => itemKey(threadId, live.id, item.id))]);
           for (const key of keys) {
             this.#streams.delete(key);
             this.#dirty.delete(key);

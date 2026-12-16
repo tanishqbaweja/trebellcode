@@ -3,7 +3,7 @@ import test from "node:test";
 import { CONVERSATION_SEQUENCES, OUT_OF_DATE_TEXTS } from "../player/conversation-sequences";
 import { FramePlayer, type FrameSequence } from "../player/frame-player";
 import { NEWEST_TURNS, THREAD, TIMELINE_FEATURES, TU_7 } from "../player/sequences";
-import { createTrebellStore, itemKey, type TrebellStore } from "../store/store";
+import { createTrebellStore, itemAt, itemKey, turnKey, type TrebellStore } from "../store/store";
 import { followShownThread } from "./follow-shown-thread";
 import { threadRowsSelector } from "./rows";
 
@@ -38,7 +38,7 @@ test("CONV-SYNC-03 c: the shown thread marked out of date while its turn runs is
   assert.equal(resumes(player), 2, "the shown thread is read again");
   while (player.step()) await settle();
   assert.equal(sync(store), "current");
-  const segment = store.getState().items.byKey[itemKey(THREAD, "tu-8", "segment-tu-8-1")] as { text?: string } | undefined;
+  const segment = itemAt(store.getState(), turnKey(THREAD, "tu-8"), itemKey(THREAD, "tu-8", "segment-tu-8-1")) as { text?: string } | undefined;
   assert.equal(segment?.text, OUT_OF_DATE_TEXTS.whole, "the row's text is the server's");
   assert.deepEqual(
     threadRowsSelector(THREAD)(store.getState()).map(row => row.kind),

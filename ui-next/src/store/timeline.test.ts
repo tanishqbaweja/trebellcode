@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ThreadFeedRecord, TimelineItem } from "../protocol/wire";
-import { createTrebellStore, emptyTimeline, itemKey, turnKey, type TimelineSlices } from "./store";
+import { createTrebellStore, emptyTimeline, itemAt, itemKey, turnKey, type TimelineSlices } from "./store";
 import { mergedOrder, withFeed, withItemFields, withItems, withSubmissionFailed, withSubmissionPhase, withTurnOrder, withTurnRecord } from "./timeline";
 
 // The store's changes the timeline adapter makes (src/store/timeline.ts): each returns only the slices it changes, and a record or list
@@ -30,14 +30,31 @@ test("an item's change replaces its own record only: the other items, the turn's
   let state = emptyTimeline();
   state = apply(state, withItems(state, "th-41", "tu-8", [segment("s1", { text: "One" }), segment("s2", { text: "Two" })], "insert"));
   const before = state;
-  const after = apply(state, withItemFields(state, [[itemKey("th-41", "tu-8", "s2"), { text: "Two and more" }]]));
-  assert.equal(after.items.byKey[itemKey("th-41", "tu-8", "s1")], before.items.byKey[itemKey("th-41", "tu-8", "s1")]);
-  assert.notEqual(after.items.byKey[itemKey("th-41", "tu-8", "s2")], before.items.byKey[itemKey("th-41", "tu-8", "s2")]);
-  assert.equal(after.items.byTurn, before.items.byTurn);
+  const tu8 = turnKey("th-41", "tu-8");
+  const after = apply(state, withItemFields(state, [[tu8, itemKey("th-41", "tu-8", "s2"), { text: "Two and more" }]]));
+  assert.equal(itemAt(after, tu8, itemKey("th-41", "tu-8", "s1")), itemAt(before, tu8, itemKey("th-41", "tu-8", "s1")));
+  assert.notEqual(itemAt(after, tu8, itemKey("th-41", "tu-8", "s2")), itemAt(before, tu8, itemKey("th-41", "tu-8", "s2")));
+  assert.equal(after.items.byThread["th-41"]?.[tu8]?.keys, before.items.byThread["th-41"]?.[tu8]?.keys);
   assert.equal(after.turns, before.turns);
-  assert.deepEqual(withItemFields(state, [[itemKey("th-41", "tu-8", "nothing"), { text: "x" }]]), {}, "an item the store does not hold changes nothing");
+  assert.deepEqual(withItemFields(state, [[tu8, itemKey("th-41", "tu-8", "nothing"), { text: "x" }]]), {}, "an item the store does not hold changes nothing");
   // An item inserted again as it is held changes nothing either.
   assert.deepEqual(withItems(after, "th-41", "tu-8", [segment("s1")], "insert"), {});
+});
+
+test("a flush of streamed text copies only the changed turn's map of items: the thread's other turns, the other threads and the turn's own list and times keep their objects (U1-5's review, finding 6)", () => {
+  let state = emptyTimeline();
+  for (const [threadId, turnId] of [["th-41", "tu-7"], ["th-41", "tu-8"], ["th-52", "tu-1"]] as const) {
+    state = apply(state, withItems(state, threadId, turnId, [segment("s1", { text: "One" }), segment("s2", { text: "Two" })], "insert"));
+  }
+  const before = state;
+  const tu8 = turnKey("th-41", "tu-8");
+  const after = apply(state, withItemFields(state, [[tu8, itemKey("th-41", "tu-8", "s2"), { text: "Two and more" }]]));
+  assert.notEqual(after.items.byThread["th-41"]?.[tu8]?.byKey, before.items.byThread["th-41"]?.[tu8]?.byKey, "the changed turn's map is new");
+  assert.equal(after.items.byThread["th-41"]?.[turnKey("th-41", "tu-7")], before.items.byThread["th-41"]?.[turnKey("th-41", "tu-7")], "the thread's other turn keeps its object");
+  assert.equal(after.items.byThread["th-52"], before.items.byThread["th-52"], "another thread keeps its object");
+  assert.equal(after.items.byThread["th-41"]?.[tu8]?.keys, before.items.byThread["th-41"]?.[tu8]?.keys);
+  assert.equal(after.items.byThread["th-41"]?.[tu8]?.times, before.items.byThread["th-41"]?.[tu8]?.times);
+  assert.equal(Object.keys(after.items.byThread["th-41"]?.[tu8]?.byKey ?? {}).length, 2, "the copy holds the turn's two items, not the store's six");
 });
 
 test("an item's first frame makes its turn known, after the thread's other turns", () => {
@@ -78,7 +95,7 @@ test("a superseded segment keeps its mark when a later copy without it comes, an
   state = apply(state, withItems(state, "th-41", "tu-9", [segment("s2", { phase: "final", text: "The offsets count from the line's start.", superseded: { reason: "replaced" } })], "replace"));
   for (const mode of ["replace", "merge"] as const) {
     const next = apply(state, withItems(state, "th-41", "tu-9", [segment("s2", { phase: "final", text: "The offsets count from the line's start.", reply: { itemId: "assistant-tu-9", offset: 0 } })], mode));
-    const item = next.items.byKey[itemKey("th-41", "tu-9", "s2")] as unknown as Record<string, unknown>;
+    const item = itemAt(next, turnKey("th-41", "tu-9"), itemKey("th-41", "tu-9", "s2")) as unknown as Record<string, unknown>;
     assert.deepEqual(item["superseded"], { reason: "replaced" }, mode);
     assert.equal(item["reply"], null, mode);
   }

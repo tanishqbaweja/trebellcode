@@ -25,7 +25,7 @@ import { useMarkdown } from "../markdown/load";
 import { isContextItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { SubmitDraft, UserMessageItem } from "../protocol/wire";
 import type { ItemRecord, SendRecord } from "../store/records";
-import { turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
+import { itemAt, itemTimesAt, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
 import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
@@ -67,9 +67,9 @@ function useScope(): ConversationScope {
   return scope;
 }
 
-function useItem(key: string | null): ItemRecord | null {
+function useItem(tKey: string | null, key: string | null): ItemRecord | null {
   const { store } = useScope();
-  return useTrebellStore(store, state => (key === null ? null : (state.items.byKey[key] ?? null)));
+  return useTrebellStore(store, state => (tKey === null || key === null ? null : (itemAt(state, tKey, key) ?? null)));
 }
 
 /** A row that breaks while drawing in a test build (CONV-ROWS-01 e): its item is one of the scope's breaks. */
@@ -324,7 +324,7 @@ function useSend(clientId: string | null): SendRecord | null {
  * it comes; before it, from the press of Send, the send as the person sent it, under the key the server's copy keeps.
  */
 function MessageRowView({ row }: { readonly row: MessageRow }) {
-  const item = useItem(row.itemKey);
+  const item = useItem(row.turnKey, row.itemKey);
   const send = useSend(row.sendId);
   useBreaks(item);
   useDraw(row.key);
@@ -374,8 +374,7 @@ function workingLineText(state: TrebellState, threadId: string, row: TurnLineRow
     return send ? JSON.stringify(sendLine(state, threadId, send)) : "";
   }
   // An ended turn's line needs none of its items; a running turn's reads whether a step waits for its approval.
-  const keys = turn.status === "inProgress" ? (state.items.byTurn[row.turnKey] ?? []) : [];
-  const items = keys.map(key => state.items.byKey[key]).filter((item): item is ItemRecord => item !== undefined);
+  const items = turn.status === "inProgress" ? turnItemList(state, row.turnKey) : [];
   return JSON.stringify(workingLine(state, threadId, turn, items, row.steps, durationText));
 }
 
@@ -435,12 +434,12 @@ function textPhase(item: ItemRecord | null, row: TextRow): "open" | "commentary"
  * draws none of it, so a reply never shows as its Markdown source (PERF-P7).
  */
 function TextRowView({ row }: { readonly row: TextRow }) {
-  const item = useItem(row.itemKey);
+  const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store, threadId, onParse } = useScope();
+  const { store, onParse } = useScope();
   const running = useTurnRunning(row.turnId);
-  const done = useTrebellStore(store, state => textDone(state, turnKey(threadId, row.turnId), row.itemKey));
+  const done = useTrebellStore(store, state => textDone(state, row.turnKey, row.itemKey));
   const markdown = useMarkdown();
   const text = item && isTextItem(item) ? item.text : "";
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
@@ -467,7 +466,7 @@ function TextRowView({ row }: { readonly row: TextRow }) {
  * person opened stays open.
  */
 function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
-  const item = useItem(row.itemKey);
+  const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
   const { store, onParse } = useScope();
@@ -563,12 +562,12 @@ const durationOf = (item: ToolItem): number | null => (isCommand(item) ? command
  * did (CONV-STEP-02), and stays open while it updates.
  */
 function StepRowView({ row }: { readonly row: StepRow }) {
-  const item = useItem(row.itemKey);
+  const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
   const { store } = useScope();
   const running = useTurnRunning(row.turnId);
-  const startedAtMs = useTrebellStore(store, state => state.items.times[row.itemKey]?.startedAtMs ?? null);
+  const startedAtMs = useTrebellStore(store, state => itemTimesAt(state, row.turnKey, row.itemKey)?.startedAtMs ?? null);
   const open = useTrebellStore(store, state => state.view.choices[row.key] === true);
   const tool = (item ?? { type: "dynamicToolCall" }) as unknown as ToolItem;
   const status = stepStatus(tool, !running);
@@ -761,8 +760,8 @@ function GroupRowView({ row }: { readonly row: GroupRow }) {
 function liveLineText(state: TrebellState, threadId: string, row: LiveRow): string {
   const turn = state.turns.byKey[row.turnKey];
   if (!turn) return "";
-  const keys = state.items.byTurn[row.turnKey] ?? [];
-  const items = keys.map(key => state.items.byKey[key]).filter((item): item is ItemRecord => item !== undefined);
+  const { keys, byKey } = turnItems(state, row.turnKey);
+  const items = keys.map(key => byKey[key]).filter((item): item is ItemRecord => item !== undefined);
   return JSON.stringify(liveLine(state, threadId, turn, keys, items));
 }
 
@@ -827,7 +826,7 @@ function LiveLineView({ row }: { readonly row: LiveRow }) {
 }
 
 function NoticeRowView({ row }: { readonly row: NoticeRow }) {
-  const item = useItem(row.itemKey);
+  const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
   if (item && isContextItem(item)) {
@@ -918,7 +917,7 @@ function CompactionRowView({ row }: { readonly row: CompactionRow }) {
 }
 
 function UnknownRowView({ row }: { readonly row: UnknownRow }) {
-  const item = useItem(row.itemKey);
+  const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
   return (

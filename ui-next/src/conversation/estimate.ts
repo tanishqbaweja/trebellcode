@@ -1,6 +1,6 @@
 import { isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { ItemRecord } from "../store/records";
-import type { TrebellState } from "../store/store";
+import { itemAt, type TrebellState } from "../store/store";
 import type { ConversationRow } from "./rows";
 import { commandOutput, isCommand, lastLines } from "./step-details";
 import { stepStatus, type ToolItem } from "./steps";
@@ -245,7 +245,7 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
   switch (row.kind) {
     case "message": {
       // The server's copy of the message, or before it the send as the person sent it.
-      const item = row.itemKey === null ? undefined : state.items.byKey[row.itemKey];
+      const item = row.itemKey === null || row.turnKey === null ? undefined : itemAt(state, row.turnKey, row.itemKey);
       const draft = row.sendId === null ? undefined : state.sends.byClientId[row.sendId]?.draft;
       const files = item && isUserMessageItem(item) ? item.content.filter(part => part.type !== "text").length : draft ? draft.attachments.length + draft.contextChips.length : 0;
       const said = item ? textOf(item) : (draft?.text ?? "");
@@ -253,7 +253,7 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       return ROW_PAD_PX + BUBBLE_PAD_PX + text + (files > 0 ? 4 + files * SMALL_LINE_PX : 0) + (row.steered ? 4 + SMALL_LINE_PX : 0);
     }
     case "text": {
-      const text = Math.max(TEXT_LINE_PX, textHeight(textOf(state.items.byKey[row.itemKey]), lanePx));
+      const text = Math.max(TEXT_LINE_PX, textHeight(textOf(itemAt(state, row.turnKey, row.itemKey)), lanePx));
       return ROW_PAD_PX + TEXT_PAD_PX + text + (row.restartCut ? 4 + SMALL_LINE_PX : 0);
     }
     case "end": {
@@ -264,7 +264,7 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       return ROW_PAD_PX + 16 + UI_LINE_PX + (row.reason ? wrappedLines(row.reason, lanePx, UI_TEXT_PX) * UI_LINE_PX : 0);
     case "step": {
       // One line, and under a running command its last lines of output, one line of code each (CONV-LIVE-03).
-      const item = state.items.byKey[row.itemKey] as unknown as ToolItem | undefined;
+      const item = itemAt(state, row.turnKey, row.itemKey) as unknown as ToolItem | undefined;
       const running = item !== undefined && state.turns.byKey[row.turnKey]?.status === "inProgress" && stepStatus(item, false) === "running" && isCommand(item);
       const tail = running ? lastLines(commandOutput(item), TAIL_LINES) : "";
       return ROW_PAD_PX + 8 + UI_LINE_PX + (tail ? 4 + tail.split("\n").length * CODE_LINE_PX : 0);

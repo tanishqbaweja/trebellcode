@@ -44,7 +44,7 @@ test("a window that draws the conversation reads a thread's newest turns as it f
   const state = store.getState();
   assert.deepEqual(state.turns.byThread[THREAD], [turnKey(THREAD, "tu-7")]);
   assert.equal(state.turns.byKey[turnKey(THREAD, "tu-7")]?.status, "completed");
-  assert.equal(state.items.byTurn[turnKey(THREAD, "tu-7")]?.length, TU_7.items.length);
+  assert.equal(state.items.byThread[THREAD]?.[turnKey(THREAD, "tu-7")]?.keys.length, TU_7.items.length);
   assert.equal(state.sync.byThread[THREAD], "current");
 });
 
