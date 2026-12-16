@@ -9,9 +9,11 @@ import type { MenuAction } from "./source";
 // A thread row's menu (SIDEBAR-MENU-01, COMPONENT-MENU-01): opened from the row's menu button, a right click on the row, or the menu key
 // or Shift+F10 with the keyboard on it. It is drawn over the page, so it lies whole over the sidebar, also on the last rows above the
 // footer: under where it opened, or over it where the window has no room below. The keyboard starts on its first item; ArrowUp and
-// ArrowDown move, Home and End go to the first and the last. Picking an item runs it once and closes the menu; Escape or a press outside
-// closes it with nothing done; closing gives the keyboard back to the row it opened from. One row's menu is open at a time: the list
-// holds which one.
+// ArrowDown move, Home and End go to the first and the last. Picking an item runs it once and closes the menu; Escape, Tab or a press
+// outside closes it with nothing done; closing gives the keyboard back to the row it opened from, except after a press outside, which
+// put it where it went. A press on the row's menu button is the button's own: it closes the menu (SidebarList), so the press is not one
+// outside that would close it first and let the button open it again. The browser's own context menu never opens over the menu, as the
+// desktop app pops none. One row's menu is open at a time: the list holds which one.
 
 const LABELS: Readonly<Record<MenuAction, StringId | null>> = {
   pin: "sidebar.menu.pin",
@@ -34,6 +36,8 @@ export interface MenuAnchor {
 }
 
 export interface RowMenuProps {
+  /** The menu's element id, which the row's menu button names in aria-controls while the menu is open. */
+  readonly id: string;
   readonly record: ThreadFeedRecord;
   readonly actions: readonly MenuAction[];
   readonly anchor: MenuAnchor;
@@ -42,7 +46,7 @@ export interface RowMenuProps {
   readonly onClose: (back: boolean) => void;
 }
 
-export function RowMenu({ record, actions, anchor, onPick, onClose }: RowMenuProps) {
+export function RowMenu({ id, record, actions, anchor, onPick, onClose }: RowMenuProps) {
   const menu = useRef<HTMLDivElement | null>(null);
   const latestClose = useRef(onClose);
   latestClose.current = onClose;
@@ -61,14 +65,17 @@ export function RowMenu({ record, actions, anchor, onPick, onClose }: RowMenuPro
     element.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
   }, [anchor]);
 
-  // A press outside closes it, and the keyboard stays where that press put it.
+  // A press outside closes it, and the keyboard stays where that press put it. A press on the button that controls it is that button's.
   useEffect(() => {
     const pressed = (event: PointerEvent): void => {
-      if (!menu.current?.contains(event.target as Node)) latestClose.current(false);
+      const target = event.target;
+      if (target instanceof Node && menu.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(`[aria-controls="${CSS.escape(id)}"]`)) return;
+      latestClose.current(false);
     };
     document.addEventListener("pointerdown", pressed, true);
     return () => document.removeEventListener("pointerdown", pressed, true);
-  }, []);
+  }, [id]);
 
   const move = (event: KeyboardEvent<HTMLDivElement>): void => {
     const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
@@ -84,7 +91,9 @@ export function RowMenu({ record, actions, anchor, onPick, onClose }: RowMenuPro
       onClose(true);
       return;
     } else if (event.key === "Tab") {
-      onClose(false);
+      // Tab closes it with nothing picked, and the keyboard goes back to the row rather than on from the menu (COMPONENT-MENU-01).
+      event.preventDefault();
+      onClose(true);
       return;
     }
     if (next === null) return;
@@ -94,7 +103,19 @@ export function RowMenu({ record, actions, anchor, onPick, onClose }: RowMenuPro
 
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div ref={menu} className={styles.menu} role="menu" aria-label={t("sidebar.row.menu")} data-tb="sidebar.menu" data-tb-thread-id={record.id} data-tb-layer="menu" onKeyDown={move}>
+    <div
+      ref={menu}
+      id={id}
+      className={styles.menu}
+      role="menu"
+      aria-label={t("sidebar.row.menu")}
+      data-tb="sidebar.menu"
+      data-tb-thread-id={record.id}
+      data-tb-layer="menu"
+      onKeyDown={move}
+      // The menu key and Shift+F10 that opened it also send the browser's context menu event, which lands on the menu's first item.
+      onContextMenu={event => event.preventDefault()}
+    >
       {actions.map(action => {
         const label = LABELS[action];
         if (label === null) return null;

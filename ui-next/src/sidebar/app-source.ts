@@ -57,9 +57,14 @@ async function copyId(threadId: string): Promise<void> {
   if (!(await writeClipboardText(threadId))) throw new Error(`The clipboard refused the ID of ${threadId}`);
 }
 
-/** Clears a snoozed thread's wake time, as Wake does after its move (ui/src/thread-actions.js, reversibleThreadAction). */
-async function clearWakeTime(threadId: string): Promise<void> {
-  const response = await fetch("/api/thread-meta", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ threadId, patch: { snoozedUntil: null } }) });
+/**
+ * Keeps a thread's meta in step with a move the server took, as the classic's moveThread does (ui/src/thread-actions.js): the name of the
+ * section it is in now, which the server's pull request sweep reads (it leaves a settled thread alone, src/branch-pull-request-sweep.mjs),
+ * "Active" for a thread taken back to General or Active; and a thread taken back (Unpin, Wake, Un-settle) has no wake time any more.
+ */
+async function writeMovedMeta(threadId: string, sectionId: string | null): Promise<void> {
+  const patch = sectionId === null ? { sectionName: "Active", snoozedUntil: null } : { sectionName: sectionId };
+  const response = await fetch("/api/thread-meta", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ threadId, patch }) });
   if (!response.ok) throw new Error(`POST /api/thread-meta answered ${String(response.status)}`);
 }
 
@@ -72,7 +77,7 @@ function createAppSource(store: TrebellStore): SidebarSource {
     const move = MOVES[action];
     if (!adapter || move === undefined) return;
     await adapter.moveSection(record.id, move);
-    if (action === "wake") await clearWakeTime(record.id);
+    await writeMovedMeta(record.id, move);
   };
   return {
     store,

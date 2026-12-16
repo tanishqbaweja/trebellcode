@@ -615,3 +615,124 @@ test("SIDEBAR-EMPTY-01 a to c: the still placeholder shows until the list answer
   expect(socket.sent("trebell/threads/list"),"a double click on Retry reads the list once").toHaveLength(1);
   await expect(hook(page,"sidebar.listFailed")).toHaveCount(0);
 });
+
+test("SIDEBAR-MENU-01, COMPONENT-MENU-01: a second press on the row's menu button closes its menu and gives the keyboard to the row; a press on another row's button moves the menu there",async({page})=>{
+  const now=Date.now();
+  const feed=standInFeed([feedRecord("th-a",{activityAtMs:now-1_000}),feedRecord("th-b",{activityAtMs:now-2_000})]);
+  await agentStandIn(page,{answer:feedAnswers(feed)});
+  await page.goto("/next/");
+  await row(page,"th-a").hover();
+  await menuButton(page,"th-a").click();
+  await expect(hook(page,"sidebar.menu")).toHaveAttribute("data-tb-thread-id","th-a");
+  await expect(menuButton(page,"th-a")).toHaveAttribute("aria-expanded","true");
+  await menuButton(page,"th-a").click();
+  await expect(hook(page,"sidebar.menu")).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(hook(page,"sidebar.menu"),"the press that closed the menu did not open it again").toHaveCount(0);
+  await expect(row(page,"th-a")).toBeFocused();
+  await expect(menuButton(page,"th-a")).toHaveAttribute("aria-expanded","false");
+  // Open for the second row, whose menu lies below it, a press on the first row's menu button moves the menu to the first row.
+  await row(page,"th-b").hover();
+  await menuButton(page,"th-b").click();
+  await expect(hook(page,"sidebar.menu")).toHaveAttribute("data-tb-thread-id","th-b");
+  await row(page,"th-a").hover();
+  await menuButton(page,"th-a").click();
+  await expect(hook(page,"sidebar.menu")).toHaveCount(1);
+  await expect(hook(page,"sidebar.menu")).toHaveAttribute("data-tb-thread-id","th-a");
+});
+
+test("COMPONENT-MENU-01: Tab and Shift+Tab in the open menu close it with nothing picked and give the keyboard back to its row",async({page})=>{
+  const now=Date.now();
+  const feed=standInFeed([feedRecord("th-a",{activityAtMs:now-1_000}),feedRecord("th-b",{activityAtMs:now-2_000})]);
+  const socket=await agentStandIn(page,{answer:feedAnswers(feed)});
+  await page.goto("/next/");
+  for(const key of ["Tab","Shift+Tab"]){
+    await row(page,"th-a").focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(menuItem(page,"pin")).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(hook(page,"sidebar.menu")).toHaveCount(0);
+    await expect(row(page,"th-a"),`after ${key}`).toBeFocused();
+  }
+  expect(socket.sent("thread/section/move")).toEqual([]);
+});
+
+test("SIDEBAR-MENU-01: the menu key on a row opens its menu once, and the context menu event it sends is the app's, never left to the browser",async({page})=>{
+  const now=Date.now();
+  const feed=standInFeed([feedRecord("th-a",{activityAtMs:now-1_000}),feedRecord("th-b",{activityAtMs:now-2_000})]);
+  await agentStandIn(page,{answer:feedAnswers(feed)});
+  await page.goto("/next/");
+  await page.evaluate(()=>{
+    window.__menus=[];
+    document.addEventListener("contextmenu",event=>{setTimeout(()=>window.__menus.push({on:event.target?.getAttribute?.("data-tb")||event.target?.tagName,prevented:event.defaultPrevented}),0)},true);
+  });
+  for(const key of ["ContextMenu","Shift+F10"]){
+    await row(page,"th-a").focus();
+    await page.keyboard.press(key);
+    await expect(hook(page,"sidebar.menu")).toHaveCount(1);
+    await expect(menuItem(page,"pin")).toBeFocused();
+    await page.waitForTimeout(300);
+    await expect(hook(page,"sidebar.menu")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(hook(page,"sidebar.menu")).toHaveCount(0);
+  }
+  const events=await page.evaluate(()=>window.__menus);
+  expect(events.filter(event=>!event.prevented),`the context menu events: ${JSON.stringify(events)}`).toEqual([]);
+});
+
+test("SIDEBAR-MOVE-01: a move the server took writes the thread's section to its meta as the classic's does, which the server's pull request sweep reads, and a move back clears the wake time",async({page})=>{
+  const now=Date.now();
+  const feed=standInFeed([feedRecord("th-a",{activityAtMs:now-1_000}),feedRecord("th-s",{activityAtMs:now-2_000,section:{kind:"snoozed",name:null},snoozedUntil:now+86_400_000})]);
+  let socket=null;
+  socket=await agentStandIn(page,{answer:feedAnswers(feed,{"thread/section/move":params=>{
+    const kind=params.sectionId==="Pinned"?"pinned":params.sectionId==="Settled"?"settled":"active";
+    socket.frame("trebell/threads/changed",feed.change(params.threadId,{section:{kind,name:null},snoozedUntil:null}));
+    return {thread:storedThread(params.threadId)};
+  }})});
+  const meta=id=>page.evaluate(async id=>(await (await fetch(`/api/thread-meta?threadId=${encodeURIComponent(id)}`)).json())??{},id);
+  await page.goto("/next/");
+  // The snoozed thread's meta as the classic's Snooze wrote it.
+  await page.evaluate(async until=>{await fetch("/api/thread-meta",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"th-s",patch:{sectionName:"Snoozed",snoozedUntil:until}})})},now+86_400_000);
+  const pick=async(id,action)=>{
+    await row(page,id).click({button:"right"});
+    await menuItem(page,action).click();
+  };
+  await pick("th-a","settle");
+  await expect.poll(async()=>(await meta("th-a")).sectionName).toBe("Settled");
+  await section(page,"settled").click();
+  await pick("th-a","unsettle");
+  await expect.poll(async()=>(await meta("th-a")).sectionName).toBe("Active");
+  await pick("th-a","pin");
+  await expect.poll(async()=>(await meta("th-a")).sectionName).toBe("Pinned");
+  await section(page,"snoozed").click();
+  await pick("th-s","wake");
+  await expect.poll(async()=>{const held=await meta("th-s");return [held.sectionName,held.snoozedUntil]}).toEqual(["Active",null]);
+});
+
+test("SIDEBAR-EMPTY-01 d: with 30 threads listed, a read after a reconnect that fails keeps the 30 threads and reads Could not refresh threads. with the reason and Retry",async({page})=>{
+  const now=Date.now();
+  const feed=standInFeed(Array.from({length:30},(_,index)=>feedRecord(`th-${String(index).padStart(2,"0")}`,{activityAtMs:now-index*1_000})));
+  let fail=false;
+  const socket=await agentStandIn(page,{answer:(method,params)=>{
+    if(method!=="trebell/threads/list")return undefined;
+    if(fail)throw rpcError("database is locked");
+    return feed.list(params);
+  }});
+  await page.goto("/next/");
+  await expect(hook(page,"sidebar.count")).toHaveText("30");
+  fail=true;
+  await socket.sockets[0].close();
+  await expect.poll(()=>socket.sockets.length,{timeout:10_000}).toBe(2);
+  await expect(hook(page,"sidebar.listFailed")).toHaveAttribute("data-tb-kind","refresh");
+  await expect(hook(page,"sidebar.listFailed")).toContainText("Could not refresh threads.");
+  await expect(hook(page,"sidebar.listFailed")).toContainText("database is locked");
+  await expect(hook(page,"sidebar.retry")).toBeVisible();
+  await expect(hook(page,"sidebar.count")).toHaveText("30");
+  expect(await sectionsOf(page)).toEqual([{kind:"active",name:null,count:"30",open:true}]);
+  await expect(row(page,"th-00")).toBeVisible();
+  // Retry reads the list again, and the line goes once it answers.
+  fail=false;
+  await hook(page,"sidebar.retry").click();
+  await expect(hook(page,"sidebar.listFailed")).toHaveCount(0);
+  await expect(hook(page,"sidebar.count")).toHaveText("30");
+});

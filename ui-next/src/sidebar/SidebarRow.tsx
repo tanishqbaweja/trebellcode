@@ -63,7 +63,10 @@ export interface SidebarRowProps {
   /** Whether a working mark may pulse: the window is visible and the person has not asked for reduced motion. */
   readonly canPulse: boolean;
   readonly menuOpen: boolean;
-  readonly onMenu: (threadId: string, anchor: MenuAnchor) => void;
+  /** The row menu's element id, which the menu button names while the menu is open for this row. */
+  readonly menuId: string;
+  /** Opens the row's menu where it was asked for; toggle: the menu button's press, which closes the menu open for this row. */
+  readonly onMenu: (threadId: string, anchor: MenuAnchor, toggle: boolean) => void;
 }
 
 /**
@@ -72,7 +75,7 @@ export interface SidebarRowProps {
  * (SIDEBAR-OPEN-01), and the pointer resting on the row reads it ahead (CONV-HISTORY-02). The menu button shows at its end while the
  * pointer is on the row or the keyboard is in it.
  */
-export const SidebarRow = memo(function SidebarRow({ source, threadId, top, index, current, canPulse, menuOpen, onMenu }: SidebarRowProps) {
+export const SidebarRow = memo(function SidebarRow({ source, threadId, top, index, current, canPulse, menuOpen, menuId, onMenu }: SidebarRowProps) {
   const select = useMemo(() => selectFeedRecord(threadId), [threadId]);
   const record = useTrebellStore(source.store, select);
   const descriptionId = useId();
@@ -97,7 +100,7 @@ export const SidebarRow = memo(function SidebarRow({ source, threadId, top, inde
   const menuKey = (event: KeyboardEvent<HTMLButtonElement>): void => {
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
       event.preventDefault();
-      onMenu(record.id, anchorOf(event.currentTarget));
+      onMenu(record.id, anchorOf(event.currentTarget), false);
       return;
     }
     handlers.onKeyDown(event);
@@ -117,7 +120,7 @@ export const SidebarRow = memo(function SidebarRow({ source, threadId, top, inde
         onClick={() => source.openThread(record.id)}
         onContextMenu={(event: MouseEvent<HTMLButtonElement>) => {
           event.preventDefault();
-          onMenu(record.id, { left: event.clientX, top: event.clientY, bottom: event.clientY });
+          onMenu(record.id, { left: event.clientX, top: event.clientY, bottom: event.clientY }, false);
         }}
         onKeyDown={menuKey}
         onFocus={handlers.onFocus}
@@ -162,8 +165,9 @@ export const SidebarRow = memo(function SidebarRow({ source, threadId, top, inde
         aria-label={t("sidebar.row.menu")}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menuId : undefined}
         tabIndex={-1}
-        onClick={event => onMenu(record.id, anchorOf(event.currentTarget))}
+        onClick={event => onMenu(record.id, anchorOf(event.currentTarget), true)}
       >
         <DotsThreeIcon className={styles.menuIcon} weight="bold" aria-hidden="true" focusable="false" />
       </button>

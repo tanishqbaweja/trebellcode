@@ -1,6 +1,6 @@
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { selectFeedRecords, selectThreadList, selectThreadOrder, useTrebellStore } from "../store/store";
 import { pressOnce } from "../press/press-once";
 import { t, type StringId } from "../strings/strings";
@@ -91,6 +91,9 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
   const scroller = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const menuId = useId();
+  // The open menu as the last draw left it, for the presses that read it between draws.
+  const menuNow = useRef<OpenMenu | null>(null);
   // The entry the keyboard goes to once it is drawn.
   const focusNext = useRef<number | null>(null);
   // Where the list was scrolled, kept while the sidebar hides, so it shows the same rows when it shows again (LAYOUT-SHELL-01).
@@ -127,10 +130,26 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
     if (menu && !menuRecord) setMenu(null);
   }, [menu, menuRecord]);
 
-  const onMenu = useCallback((threadId: string, anchor: MenuAnchor) => setMenu(held => (held?.threadId === threadId ? null : { threadId, anchor })), []);
-  const backToRow = (threadId: string): void => {
+  useLayoutEffect(() => {
+    menuNow.current = menu;
+  }, [menu]);
+  const backToRow = useCallback((threadId: string): void => {
     scroller.current?.querySelector<HTMLElement>(`[data-tb="sidebar.row"][data-tb-thread-id="${CSS.escape(threadId)}"]`)?.focus({ preventScroll: true });
-  };
+  }, []);
+  // A right click or the menu key opens the row's menu where it was asked for; the menu button opens it, or closes it when it is open for
+  // its row, giving the keyboard back to the row (SIDEBAR-MENU-01).
+  const onMenu = useCallback(
+    (threadId: string, anchor: MenuAnchor, toggle: boolean) => {
+      if (toggle && menuNow.current?.threadId === threadId) {
+        menuNow.current = null;
+        setMenu(null);
+        backToRow(threadId);
+        return;
+      }
+      setMenu({ threadId, anchor });
+    },
+    [backToRow],
+  );
 
   const goTo = (index: number): void => {
     const element = scroller.current;
@@ -243,6 +262,7 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
                 current={entry.threadId === current}
                 canPulse={canPulse}
                 menuOpen={menu?.threadId === entry.threadId}
+                menuId={menuId}
                 onMenu={onMenu}
               />
             );
@@ -252,6 +272,7 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
       {menu && menuRecord ? (
         <RowMenu
           key={menu.threadId}
+          id={menuId}
           record={menuRecord}
           actions={actionsFor(menu.threadId)}
           anchor={menu.anchor}
