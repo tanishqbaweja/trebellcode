@@ -2648,8 +2648,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // The person's sends as one request each (docs/ui-spec/15-wire.md WIRE-SUBMIT-01 to WIRE-SUBMIT-05), for the windows whose hello
   // switched submit on. They start threads and turns through the relay's own requests, as the submitting window's.
+  // A thread whose turn/start is on its way (waitingSends) has a turn under way that does not exist yet, which a submit with no
+  // follow-up may not start beside.
   const submissions=createTurnSubmissions({
-    request,notify:notifyWindow,activeRuntime:()=>runtimeManager.activeRuntime(),threadOf:id=>threadMetadata(id),lastTurnOf:id=>lastTurnOf(String(id||"")),
+    request,notify:notifyWindow,activeRuntime:()=>runtimeManager.activeRuntime(),threadOf:id=>threadMetadata(id),lastTurnOf:id=>lastTurnOf(String(id||"")),starting:id=>waitingSends.has(String(id||"")),
     settings:()=>state?.settings?.()||{},threadMeta:id=>state?.threadMeta?.(id)||{},updateThreadMeta:(id,patch)=>state?.updateThreadMeta?.(id,patch),
     services:submitServices||{},log,now,newId,keepMs:submissionKeepMs,
   });
@@ -3177,8 +3179,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       session.__usage=null;
       emit("turn/started",{threadId:thread.id,turn});
       // A follow-up the queue starts tells its message as Codex does, under the client id it was queued with, so the window shows it
-      // above its answer as it shows one it sent itself.
-      const asked=params.clientUserMessageId?turn.items?.find(item=>item?.type==="userMessage"):null;if(asked)emit("item/completed",{threadId:thread.id,turnId:turn.id,item:{...asked,clientId:String(params.clientUserMessageId)},completedAtMs:now()});
+      // above its answer as it shows one it sent itself. One the submit queued keeps the window's own id for its message (its stored
+      // clientId, WIRE-SUBMIT-01), the id the new UI knows the send by: a window that said hello is told the message as stored, so the
+      // message does not change its id there, and a classic window under the queue's id, the kind of id it shows such a message under.
+      const asked=params.clientUserMessageId?turn.items?.find(item=>item?.type==="userMessage"):null;
+      if(asked){const told={threadId:thread.id,turnId:turn.id,item:{...asked,clientId:String(params.clientUserMessageId)},completedAtMs:now()};emit("item/completed",told,asked.clientId?()=>({method:"item/completed",params:{...told,item:asked}}):null)}
       // The repository context the message went with is a step of its turn (trebellContextItem), stored with it: its card shows it live,
       // after the next turn starts and after a reload. The window put the packet on the thread before it sent the message.
       const contextItem=trebellContextItem(params.additionalContext,state?.threadMeta?.(thread.id)?.trebellContext);

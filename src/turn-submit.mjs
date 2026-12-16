@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import * as contextProvenance from "./context-provenance.mjs";
 import { contextTaskAnchor, contextTaskText } from "./context-task.mjs";
 import { modelOptionKey } from "./model-options.mjs";
@@ -29,6 +30,38 @@ export const SUBMISSION_NOTICES=Object.freeze({
 });
 const SUBMIT_METHODS=Object.freeze(["trebell/turn/submit","trebell/submission/cancel","trebell/submission/read"]);
 export const isSubmitMethod=method=>SUBMIT_METHODS.includes(method);
+// How old a kept model catalog may be before it is read again behind the send that was given it (keptModelCatalog).
+export const CATALOG_REREAD_MS=5*60_000;
+
+/**
+ * The model catalog a send's model is checked against (the GUI server's models service), kept for the harness and provider picked
+ * (scope()). The classic window checks a send's model against the list it loaded and never waits for the provider as it sends, while a
+ * provider's model list is a request to the provider that can take seconds, so a send waits for the list only when none is kept for the
+ * harness and provider picked now, or when it asks for a fresh one (its model is not in the kept one). A kept catalog CATALOG_REREAD_MS
+ * old is still given at once, and read again behind the send, one read at a time; a read that fails leaves it as it was until it is
+ * tried again CATALOG_REREAD_MS later. A read lands only for the harness and provider it was read for while they are still the ones
+ * picked, and never over a catalog read after it.
+ * - models({fresh}): the catalog, read now when fresh.
+ * - keep(scope, catalog): a catalog a window's own model list read (/api/models), kept for the next send.
+ */
+export function keptModelCatalog({read,scope,now=()=>Date.now(),log=()=>{}}){
+  let kept=null,reads=0,rereading=false;
+  function take(at,catalog,order){if(at===scope()&&order>(kept?.order??0))kept={scope:at,catalog,order,triedAtMs:now()}}
+  async function readNow(){const at=scope(),order=++reads,catalog=await read();take(at,catalog,order);return catalog}
+  async function readAgain(at,order){
+    try{take(at,await read(),order)}
+    catch(error){log("Could not read the model list again, so sends are checked against the one read before: "+plain(error))}
+    finally{rereading=false}
+  }
+  return {
+    async models({fresh=false}={}){
+      if(fresh||kept?.scope!==scope())return readNow();
+      if(!rereading&&now()-kept.triedAtMs>=CATALOG_REREAD_MS){rereading=true;kept.triedAtMs=now();readAgain(kept.scope,++reads)}
+      return kept.catalog;
+    },
+    keep(at,catalog){take(at,catalog,++reads)},
+  };
+}
 
 // An error's words for the person: its first line, without a stack, and never empty (PRIN-VOICE-01).
 function plain(error,fallback="The server could not do it."){
@@ -47,19 +80,22 @@ class Ended extends Error{}
  *   submitted for a turn whose requests go to that window, onSend for the turn/start's place among the thread's waiting sends, a queued
  *   follow-up's clientMessageId).
  * - notify(context, method, params): a trebell/ frame to that window, when it is open and its hello switched submit on.
- * - activeRuntime(), threadOf(id) (the stored thread's record), lastTurnOf(id) ({id, status} of its last turn), settings(),
- *   threadMeta(id) and updateThreadMeta(id, patch): the relay's harness, threads and Trebell's state.
+ * - activeRuntime(), threadOf(id) (the stored thread's record), lastTurnOf(id) ({id, status} of its last turn), starting(id) (whether
+ *   a turn/start of the thread is on its way, whichever window sent it), settings(), threadMeta(id) and updateThreadMeta(id, patch):
+ *   the relay's harness, threads and Trebell's state.
  * - services: what the classic window asks the GUI server's routes for as it sends, asked of the same code (src/gui-server.mjs gives its
  *   own): models({fresh}) (/api/models; fresh: read again, not a list kept from before), generalWorkspace(environmentId)
  *   (/api/general-workspace), gitInfo({path, environmentId}) (/api/git/info), contextPacket(body) (/api/context/packet),
  *   checkpoint(body) (POST /api/checkpoints) and linkCheckpoint(id, patch) (/api/checkpoints/link). A service left out is a step that
  *   does not run, as in the classic window's mock mode.
  */
-export function createTurnSubmissions({request,notify,activeRuntime,threadOf,lastTurnOf,settings=()=>({}),threadMeta=()=>({}),updateThreadMeta=()=>{},services={},log=()=>{},now=()=>Date.now(),newId=randomUUID,keepMs=SUBMISSION_KEEP_MS,schedule=setImmediate}){
+export function createTurnSubmissions({request,notify,activeRuntime,threadOf,lastTurnOf,starting=()=>false,settings=()=>({}),threadMeta=()=>({}),updateThreadMeta=()=>{},services={},log=()=>{},now=()=>Date.now(),newId=randomUUID,keepMs=SUBMISSION_KEEP_MS,schedule=setImmediate}){
   const submissions=new Map(),byClientId=new Map(),expiries=new Set();let closed=false;
 
   // ---- The submission's record, its events and its end
+  // A submission that ended sends nothing more: its end is its last event.
   function stepEvent(record,step,state,{turnId=null,detail=null}={}){
+    if(record.state!=="running")return;
     record.step=step;
     const kept={step,state,...(detail?{detail}:{})},at=record.steps.findIndex(entry=>entry.step===step);
     if(at<0)record.steps.push(kept);else record.steps[at]=kept;
@@ -87,6 +123,9 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
     return Promise.race([promise,new Promise((_resolve,reject)=>record.abort.signal.addEventListener("abort",()=>reject(new Ended()),{once:true}))]);
   }
   const checkCancel=record=>{if(record.cancelRequested)throw new Ended()};
+  // A submission that ended, or that a cancel (or the server's stop) is ending: a step it had under way does nothing more, keeps
+  // nothing in the thread's record, and what it answers to the abort is no failure of its own (WIRE-SUBMIT-03).
+  const stopped=record=>record.state!=="running"||record.cancelRequested||record.abort.signal.aborted;
 
   // ---- What the send is made of
   const harnessName=runtime=>runtimeHarnessLabel(runtime);
@@ -105,9 +144,11 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
   const draftPaths=draft=>draft.attachments.map(file=>file.path);
   // The files the repository context is asked to start from: the attached ones, then the mentions picked (repositoryFocusPaths).
   const focusPaths=draft=>[...new Set([...draftPaths(draft),...draft.contextChips.map(chip=>chip.path)])];
-  // A turn runs in the thread, or a submission of the thread is under way and has not started its turn yet.
+  // A turn runs in the thread, or one is under way and does not exist yet: a turn/start on its way (a window's own send while its
+  // harness starts or its files are read, a queued follow-up's), or a submission of the thread that has not started its turn yet.
   function busy(threadId,record){
     const last=lastTurnOf(threadId);if(last?.status==="inProgress")return {turnId:String(last.id)};
+    if(starting(threadId))return {turnId:null};
     for(const other of submissions.values())if(other!==record&&other.state==="running"&&other.threadId===threadId&&!other.followUp)return {turnId:null};
     return null;
   }
@@ -145,12 +186,12 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
     stepEvent(record,"checkpoint","running");
     try{
       const made=await services.checkpoint({cwd,threadId:thread.id,label:record.asked.draft.text.slice(0,80)});
-      if(record.state!=="running")return null;
+      if(stopped(record))return null;
       // Outside a Git repository there is nothing to put back: the step is skipped and says nothing more.
       if(!made?.id||made.supported===false){stepEvent(record,"checkpoint","skipped");return null}
       stepEvent(record,"checkpoint","done");return made;
     }catch(error){
-      if(record.state==="running")stepEvent(record,"checkpoint","failed",{detail:{notice:SUBMISSION_NOTICES.checkpoint}});
+      if(!stopped(record))stepEvent(record,"checkpoint","failed",{detail:{notice:SUBMISSION_NOTICES.checkpoint}});
       log("A submission's checkpoint failed: "+plain(error));return null;
     }
   }
@@ -167,18 +208,23 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
     let packet;
     try{packet=await services.contextPacket({path:cwd,task,focusPaths:focusPaths(record.asked.draft),environmentId:environmentId||null,tokensUsed:usage?.last?.inputTokens??null,contextWindow:usage?.modelContextWindow??null,deliveryProjection:"seed",userTask:text,signal:record.abort.signal})}
     catch(error){
-      if(record.state!=="running")return null;
+      // The context's answer to a cancel's abort is not its failure, and a send a cancel stopped leaves no context error on its thread,
+      // as the classic keeps nothing of the context of a send that ended before it used it (turn-support.js prepareTurnContext).
+      if(stopped(record))return null;
       await keep({trebellContextError:{message:plain(error),at:now(),runtime:"native"}});
-      stepEvent(record,"context","failed",{detail:{notice:SUBMISSION_NOTICES.context}});return null;
+      if(!stopped(record))stepEvent(record,"context","failed",{detail:{notice:SUBMISSION_NOTICES.context}});
+      return null;
     }
-    if(record.state!=="running")return null;
+    if(stopped(record))return null;
     if(packet?.skipped){
       await keep({trebellContextPressure:{...(packet.budget||{}),at:now(),skipped:true},trebellContextError:null});
-      stepEvent(record,"context","skipped");return packet;
+      if(!stopped(record))stepEvent(record,"context","skipped");
+      return packet;
     }
     const delivered=contextProvenance.repositoryContextDeliveryPacket(packet,{seedOnly:true});
     await keep({trebellContext:{...delivered,userTask:text,queryTask:task,continuityTask,runtime:"native",delivery:"promptPreamble"},trebellContextError:null,trebellContextPressure:null});
-    stepEvent(record,"context","done",{detail:{files:Array.isArray(delivered.items)?delivered.items.length:0}});return delivered;
+    if(!stopped(record))stepEvent(record,"context","done",{detail:{files:Array.isArray(delivered.items)?delivered.items.length:0}});
+    return delivered;
   }
   async function turnStep(record,{thread,model,provider,metadata,cwd,projectless,capabilities,checkpoint,packet}){
     const {asked}=record;
@@ -208,13 +254,15 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
     stepEvent(record,"turn","done",{turnId:record.turnId});done(record);
   }
   // A follow-up that waits in the thread's queue, to start as a turn of its own once the running turn completes (COMPOSER-QUEUE-01).
-  // Its queued entry keeps the message's client id, which its turn's message stores when it starts. It is added in the same moment the
-  // running turn was found: a turn that ends after that starts it from the queue.
+  // Its queued entry keeps the message's client id, which its turn's message stores when it starts, and an id of the kind the classic's
+  // own queue gives a follow-up (clientUserMessageId), under which a classic window is told the message as the server starts it: the
+  // classic shows a message the server started only under such an id (App.jsx saveNativeQueuedFollowup). It is added in the same moment
+  // the running turn was found: a turn that ends after that starts it from the queue.
   async function queueStep(record,thread,{projectless,capabilities}){
     const {asked}=record,text=asked.draft.text;
     stepEvent(record,"queue","running");
     let queued;
-    try{queued=(await request(record.window,"thread/queue/add",{threadId:thread.id,input:turnInput("native",text,draftPaths(asked.draft)),clientUserMessageId:record.clientMessageId,dynamicToolNamespaces:turnToolNamespaces(text,availability(asked,projectless,capabilities),capabilities)},{clientMessageId:record.clientMessageId}))?.queuedSubmission}
+    try{queued=(await request(record.window,"thread/queue/add",{threadId:thread.id,input:turnInput("native",text,draftPaths(asked.draft)),clientUserMessageId:"trebell-queue-"+newId(),dynamicToolNamespaces:turnToolNamespaces(text,availability(asked,projectless,capabilities),capabilities)},{clientMessageId:record.clientMessageId}))?.queuedSubmission}
     catch(error){stepEvent(record,"queue","failed");fail(record,{code:"not-queued",message:plain(error)});return}
     if(!queued?.id){stepEvent(record,"queue","failed");fail(record,{code:"not-queued",message:"The thread's queue did not take the message."});return}
     stepEvent(record,"queue","done",{detail:{queuedSubmissionId:String(queued.id)}});done(record);
@@ -237,6 +285,23 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
   }
 
   // ---- The send, from the submit to its end
+  // The catalog row of the model a send starts its turn with. The model must be one the harness lists, as the classic window's send
+  // checks (assertTurnModel); its catalog row names it. A catalog kept from before that does not list it is read again (fresh), as a
+  // model added since may be the one picked. A model that is not listed, or a list that cannot be read, refuses the submission.
+  async function turnModel(record){
+    const {asked}=record;
+    if(!services.models)return null;
+    const listed=catalog=>Array.isArray(catalog?.models)&&catalog.models.includes(asked.model);
+    let catalog;
+    try{catalog=await services.models();if(!listed(catalog))catalog=await services.models({fresh:true})}
+    catch(error){refuse(record,"model-not-offered",`Trebell could not list Trebell Native's models: ${plain(error)} Send the message again once they load.`);return null}
+    checkCancel(record);
+    if(!listed(catalog)){
+      const reason=Array.isArray(catalog?.models)&&catalog.models.length||!catalog?.error?`Trebell Native does not list the model ${asked.model||"(none selected)"}. Choose one of its models and send it again.`:`Trebell Native has no usable model: ${plain(catalog.error)} Send the message again once a model is offered.`;
+      refuse(record,"model-not-offered",reason);return null;
+    }
+    return (Array.isArray(catalog?.metadata?.models)?catalog.metadata.models:[]).find(item=>item?.id===asked.model)||null;
+  }
   async function run(record){
     const {asked}=record;
     if(asked.harness!=="native")return refuse(record,"harness-not-supported",`Only Trebell Native takes messages from this window for now, so this message to ${harnessName(asked.harness)} was not sent. Send it from the classic window.`);
@@ -245,21 +310,6 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
     const active=activeRuntime();
     if(active!=="native")return refuse(record,"harness-switching",`Trebell runs ${harnessName(active)} now, not Trebell Native. Send the message again once Trebell Native is the harness.`);
     const capabilities=sharedRuntimeCapabilities("native"),provider=asked.provider||settings()?.modelProvider||null;
-    // The model must be one the harness lists, as the classic window's send checks (assertTurnModel); its catalog row names it. A
-    // catalog kept from before that does not list it is read again (fresh), as a model added since may be the one picked.
-    let metadata=null;
-    if(services.models){
-      const listed=catalog=>Array.isArray(catalog?.models)&&catalog.models.includes(asked.model);
-      let catalog;
-      try{catalog=await services.models();if(!listed(catalog))catalog=await services.models({fresh:true})}
-      catch(error){return refuse(record,"model-not-offered",`Trebell could not list Trebell Native's models: ${plain(error)} Send the message again once they load.`)}
-      checkCancel(record);
-      if(!listed(catalog)){
-        const reason=Array.isArray(catalog?.models)&&catalog.models.length||!catalog?.error?`Trebell Native does not list the model ${asked.model||"(none selected)"}. Choose one of its models and send it again.`:`Trebell Native has no usable model: ${plain(catalog.error)} Send the message again once a model is offered.`;
-        return refuse(record,"model-not-offered",reason);
-      }
-      metadata=(Array.isArray(catalog?.metadata?.models)?catalog.metadata.models:[]).find(item=>item?.id===asked.model)||null;
-    }
     const target=asked.target;let thread=null,cwd,projectless,environmentId;
     if("threadId" in target){
       thread=threadOf(target.threadId);
@@ -267,7 +317,9 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
       if(thread.runtime!=="native")return refuse(record,"harness-not-supported",`This thread belongs to ${harnessName(thread.runtime)}, and only Trebell Native takes messages from this window for now. Continue it from the classic window.`);
       record.threadId=String(thread.id);cwd=thread.cwd;projectless=Boolean(thread.providerMeta?.projectless);environmentId=thread.providerMeta?.environmentId??null;
       // followUp matters only while the thread's turn runs: a queued follow-up whose turn has ended starts at once, as a send to an idle
-      // thread does, and a steer whose turn has ended comes back to the composer.
+      // thread does, and a steer whose turn has ended comes back to the composer. A follow-up is decided before the model is checked:
+      // a steer goes into the running turn at once (COMPOSER-FOLLOW-01) and a queued one starts with the thread's own settings, so
+      // neither takes the submit's model or waits for the harness's model list, as the classic window's steer and queue check none.
       const running=busy(record.threadId,record);
       if(running){
         if(asked.followUp==="queue"){record.followUp=true;return queueStep(record,thread,{projectless,capabilities})}
@@ -276,9 +328,13 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
         return refuse(record,"turn-running","A turn is running in this thread. Queue the message or steer it into the turn, or send it once the turn ends.");
       }
       if(asked.followUp==="steer")return refuse(record,"steer-refused","The turn ended before the message went in, so it was not sent. Send it again as a new message.");
-    }else if(target.project){
+    }
+    // Only a send that starts a turn checks its model, before it makes anything (a thread, a General chat's folder).
+    const metadata=await turnModel(record);
+    if(record.state!=="running")return;
+    if(!thread&&target.project){
       cwd=target.project.path;projectless=false;environmentId=target.project.environmentId;
-    }else{
+    }else if(!thread){
       projectless=true;
       if(!services.generalWorkspace)return fail(record,{code:"no-general-folder",message:"This server has no folder for General chats, so the message was not sent."});
       try{const general=await services.generalWorkspace(settings()?.activeEnvironmentId??null);cwd=general.path;environmentId=general.environmentId??null}
@@ -312,9 +368,15 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
     const asked=parsed.data;
     if(!asked.draft.text.trim()&&!asked.draft.attachments.length)throw unreadable("The draft is empty: it holds no text and no file.");
     // The same submit again (after a reconnect, or an answer that never came) is answered with the submission it started, which goes
-    // on: its events from here reach the window that asked again.
+    // on: its events from here reach the window that asked again. It is the same message only when it goes to the same place with the
+    // same draft, whatever the composer's picks are by then: the client id is the window's own (a count of its sends since the page
+    // loaded), so another window's message can come under an id already taken. That one is refused at once and starts nothing, and the
+    // submission that took the id goes on for its own window.
     const known=submissions.get(byClientId.get(asked.clientMessageId));
-    if(known){known.window=context;return {submissionId:known.id}}
+    if(known){
+      if(!isDeepStrictEqual(known.asked.target,asked.target)||!isDeepStrictEqual(known.asked.draft,asked.draft))throw unreadable("Another message was already sent under this message's id, so this one was not sent. Send it again.");
+      known.window=context;return {submissionId:known.id};
+    }
     let settle;const record={
       id:"sub-"+newId(),clientMessageId:asked.clientMessageId,asked,window:context,state:"running",phase:"preparing",step:null,steps:[],threadId:null,turnId:null,
       followUp:false,cancelRequested:false,interrupted:false,send:null,abort:new AbortController(),reason:null,error:null,endedAtMs:null,
