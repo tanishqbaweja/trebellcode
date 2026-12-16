@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState, type ComponentType, type RefObject } from "react";
+import { AT_END } from "../../list/place";
 import type { VirtualListHandle } from "../../list/VirtualList";
 import { t } from "../../strings/strings";
 import { startTimeline, timelineReducer, type TimelineRow } from "./timeline-data";
@@ -78,6 +79,8 @@ export function TimelineGalleryPage() {
       // Before the list has loaded there is nothing to draw at once, and the change is made as any other.
       drawNow: change => (handle.current ? handle.current.drawNow(change) : change()),
       estimates: () => handle.current?.estimates() ?? {},
+      place: () => handle.current?.place() ?? AT_END,
+      mode: () => handle.current?.mode() ?? "follow",
     };
     window.__tbTimeline = driver;
     return () => {

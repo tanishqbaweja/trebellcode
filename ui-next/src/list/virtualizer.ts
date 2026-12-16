@@ -16,8 +16,11 @@ import { elementScroll, observeElementOffset, observeElementRect, Virtualizer, t
 /** The virtualizer's options, less those this hook gives: the scrolling element's observers, its scroll, and the change handler. */
 export type ListVirtualizerOptions = Omit<VirtualizerOptions<HTMLDivElement, HTMLDivElement>, "observeElementRect" | "observeElementOffset" | "scrollToFn" | "onChange">;
 
-/** The virtualizer, with the ref of the element that holds the rows, whose height the list sets. */
-export type ListVirtualizer = Virtualizer<HTMLDivElement, HTMLDivElement> & { readonly containerRef: (node: HTMLDivElement | null) => void };
+/**
+ * The virtualizer, with the ref of the element that holds the rows, whose height the list sets, and the setting of that height again
+ * once the room the list keeps below its rows changes.
+ */
+export type ListVirtualizer = Virtualizer<HTMLDivElement, HTMLDivElement> & { readonly containerRef: (node: HTMLDivElement | null) => void; readonly placeHeight: () => void };
 
 /** The rows a drawing draws, by their indexes: those in view and the overscan around them. */
 type Shown = readonly number[];
@@ -34,9 +37,21 @@ interface ListPlacement {
   readonly placeRows: () => void;
   /** Notes the rows a drawing draws. */
   readonly drew: () => void;
+  /** Marks the hook's own drawing, while it works out the rows it draws. */
+  readonly rendering: (on: boolean) => void;
 }
 
-function listPlacement(draw: () => void, first: ListVirtualizerOptions): ListPlacement {
+/**
+ * What the list adds to the virtualizer's placement. minHeight: the least height of the element that holds the rows, the room the list
+ * keeps below its last row so a change below the view never moves it (follow.ts). placed: told after each change the virtualizer places,
+ * outside a drawing, so the list can keep its view at the end or on the row it holds.
+ */
+export interface PlacementHooks {
+  readonly minHeight: () => number;
+  readonly placed: () => void;
+}
+
+function listPlacement(draw: () => void, first: ListVirtualizerOptions, hooks: { current: PlacementHooks }): ListPlacement {
   let container: HTMLDivElement | null = null;
   // The height last set on the container, the offset last written for each row's element, and the rows the last drawing draws.
   let height: number | null = null;
@@ -44,10 +59,13 @@ function listPlacement(draw: () => void, first: ListVirtualizerOptions): ListPla
   let drawn: Shown = [];
   // Whether a row is being measured as React attaches it: a drawing asked for then cannot be made at once.
   let measuring = false;
+  // Whether the hook is drawing: the virtualizer can tell of a change while it works out its rows for a drawing, when the list must not
+  // move its view.
+  let rendering = false;
 
   const placeHeight = (): void => {
     if (container === null) return;
-    const total = virtualizer.getTotalSize();
+    const total = Math.max(virtualizer.getTotalSize(), hooks.current.minHeight());
     if (total === height) return;
     height = total;
     container.style.height = `${String(total)}px`;
@@ -72,6 +90,7 @@ function listPlacement(draw: () => void, first: ListVirtualizerOptions): ListPla
   const changed = (_: unknown, sync: boolean): void => {
     virtualizer.getVirtualItems();
     placeRows();
+    if (!rendering) hooks.current.placed();
     const shown = shownOf(virtualizer);
     if (sameRows(shown, drawn)) return;
     drawn = shown;
@@ -91,6 +110,7 @@ function listPlacement(draw: () => void, first: ListVirtualizerOptions): ListPla
       height = null;
       placeRows();
     },
+    placeHeight: (): void => placeHeight(),
   });
   // A row is measured as React attaches its element, and placed at once, before the frame is painted.
   const measure = virtualizer.measureElement;
@@ -113,6 +133,9 @@ function listPlacement(draw: () => void, first: ListVirtualizerOptions): ListPla
     drew: () => {
       drawn = shownOf(virtualizer);
     },
+    rendering: (on: boolean) => {
+      rendering = on;
+    },
   };
 }
 
@@ -121,15 +144,20 @@ function listPlacement(draw: () => void, first: ListVirtualizerOptions): ListPla
  * both written in the page, and the list draws again only when the rows it draws change. The rows' elements take
  * virtualizer.measureElement as their ref and the element that holds them containerRef; neither sets its place or its height in its style.
  */
-export function useListVirtualizer(given: ListVirtualizerOptions): ListVirtualizer {
+export function useListVirtualizer(given: ListVirtualizerOptions, hooks: { current: PlacementHooks }): ListVirtualizer {
   // The virtualizer is one object that changes inside itself as the list draws, which the React Compiler cannot follow.
   "use no memo";
   const [, draw] = useReducer((count: number) => count + 1, 0);
-  const [list] = useState(() => listPlacement(draw, given));
+  const [list] = useState(() => listPlacement(draw, given, hooks));
   const { virtualizer } = list;
-  virtualizer.setOptions(list.options(given));
-  // The rows this drawing draws: a change that keeps them draws nothing.
-  virtualizer.getVirtualItems();
+  list.rendering(true);
+  try {
+    virtualizer.setOptions(list.options(given));
+    // The rows this drawing draws: a change that keeps them draws nothing.
+    virtualizer.getVirtualItems();
+  } finally {
+    list.rendering(false);
+  }
   list.drew();
   useLayoutEffect(() => virtualizer._didMount(), [virtualizer]);
   // The list's height is set before the virtualizer reads how far its element can scroll, as it shows the end or keeps a row in place.
@@ -141,4 +169,9 @@ export function useListVirtualizer(given: ListVirtualizerOptions): ListVirtualiz
     list.placeRows();
   });
   return virtualizer;
+}
+
+/** Sets how near the end the virtualizer counts its view as at the end, between drawings too: -1 keeps it from following the end. */
+export function setEndThreshold(virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>, threshold: number): void {
+  virtualizer.options.scrollEndThreshold = threshold;
 }

@@ -297,6 +297,7 @@ export function ConversationGalleryPage() {
           onDraw={session.drew}
           onParse={session.parsed}
           onForceStop={session.forceStop}
+          onReadEarlier={() => session.player.adapter.readEarlier(THREAD)}
         />
       )}
     </main>

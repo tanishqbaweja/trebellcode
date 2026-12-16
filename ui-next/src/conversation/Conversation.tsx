@@ -1,6 +1,11 @@
-import { useCallback, useMemo, useState, type RefObject } from "react";
-import { VirtualList, type VirtualListHandle } from "../list/VirtualList";
-import { useTrebellStore, type TrebellStore } from "../store/store";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown";
+import type { FollowMode } from "../list/follow";
+import { AT_END, type ViewPlace } from "../list/place";
+import { VirtualList, type AnchorRequest, type VirtualListHandle } from "../list/VirtualList";
+import type { HistoryRecord } from "../store/records";
+import { selectHistory, turnItems, useTrebellStore, type TrebellStore } from "../store/store";
+import { t, type StringId } from "../strings/strings";
 import { ConversationRowView, ConversationScopeContext, type ConversationScope } from "./ConversationRow";
 import { estimateRow, laneWidth } from "./estimate";
 import { threadRowsSelector, type ConversationRow } from "./rows";
@@ -10,6 +15,14 @@ import styles from "./Conversation.module.css";
 // (src/list/VirtualList.tsx), which draws only the rows near the view and keeps each row's measured height by its key. A row it has not
 // drawn is estimated by its kind and its length (PERF-P8), from the store as it holds the row's item when the row comes in, with its
 // words wrapped at the lane's width, which follows the list's width (LAYOUT-LANE-01).
+//
+// The view follows the thread's end until the person scrolls up (CONV-SCROLL-01); while it does not, a button at the lane's bottom right
+// goes to the end and says how many rows came below the view since (CONV-SCROLL-02). A message the person sends while the view follows
+// the end sits near the top of the lane with room for the answer below it (CONV-SCROLL-03). The thread opens where the person left it,
+// and its place goes back to the store as the conversation goes (CONV-SCROLL-04). While the thread has earlier turns than those loaded,
+// the line above them loads the next page, pressed or as the view comes near the top (CONV-HISTORY-01). A thread the store holds nothing
+// of shows nothing for its first 200 ms, then a still line, until its first page comes (LAYOUT-LOADING-01). One conversation is one
+// thread's: another thread is a conversation of its own, with its own view.
 
 export interface ConversationProps {
   readonly store: TrebellStore;
@@ -23,12 +36,35 @@ export interface ConversationProps {
   readonly onParse?: ((length: number) => void) | null;
   /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
   readonly onForceStop?: ((turnId: string) => void) | null;
+  /** Loads the next page of the thread's earlier turns (CONV-HISTORY-01), where whoever shows the conversation reads them. */
+  readonly onReadEarlier?: (() => void) | null;
 }
+
+/** The line above the loaded turns is this tall in each of its states, so the rows under it never move as it changes. */
+export const HISTORY_LINE_PX = 44;
+/** A message the person sends while the view follows the end sits this far below the lane's top (CONV-SCROLL-03). */
+export const SENT_GAP_PX = 16;
+// A thread the store holds nothing of shows nothing for this long as it opens, then the opening line (LAYOUT-LOADING-01).
+const OPENING_MS = 200;
+// The rows the new-content button counts (CONV-SCROLL-02): messages, text, reasoning, steps, notices, errors and end lines, and an item
+// of a kind the window does not know. A turn's line, the live tool line, a group line and a divider are not items that start.
+const COUNTED: ReadonlySet<string> = new Set(["message", "text", "reasoning", "step", "notice", "sendNotice", "end", "unknown"]);
 
 const keyOf = (row: ConversationRow): string => row.key;
 const kindOf = (row: ConversationRow): string => row.kind;
 
-export function Conversation({ store, threadId, handle, breaks = null, onDraw = null, onParse = null, onForceStop = null }: ConversationProps) {
+export function Conversation(props: ConversationProps) {
+  return <ThreadConversation key={props.threadId} {...props} />;
+}
+
+/** What the new-content button counts against: the thread's items and rows when the view stopped following, and the rows it counted. */
+interface Counting {
+  readonly items: ReadonlySet<string>;
+  readonly rows: ReadonlySet<string>;
+  readonly counted: Set<string>;
+}
+
+function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = null, onParse = null, onForceStop = null, onReadEarlier = null }: ConversationProps) {
   // The selector keeps what it worked out last, so each conversation has its own, made once for its thread.
   const select = useMemo(() => threadRowsSelector(threadId), [threadId]);
   const rows = useTrebellStore(store, select);
@@ -38,21 +74,175 @@ export function Conversation({ store, threadId, handle, breaks = null, onDraw = 
   const [lane, setLane] = useState(() => laneWidth(0));
   const onWidth = useCallback((width: number) => setLane(laneWidth(width)), []);
   const estimate = useMemo(() => (row: ConversationRow) => estimateRow(row, store.getState(), lane), [store, lane]);
+  const own = useRef<VirtualListHandle | null>(null);
+  const list = handle ?? own;
+  // The rows of this drawing, for the list's reports about it, which come before this component's own effects run.
+  const drawn = useRef(rows);
+  drawn.current = rows;
+
+  // Where the thread opens: where the person left it, else at its end. Shown, it is the thread read last.
+  const [opening] = useState<ViewPlace>(() => store.getState().view.byThread[threadId]?.place ?? AT_END);
+  const onLeave = useCallback((place: ViewPlace) => store.getState().rememberPlace(threadId, place), [store, threadId]);
+  useEffect(() => store.getState().readView(threadId), [store, threadId]);
+
+  // Whether the view follows the end, and how many rows came below it since it stopped.
+  const [mode, setMode] = useState<FollowMode>(opening.end ? "follow" : "free");
+  const [fresh, setFresh] = useState(0);
+  const counting = useRef<Counting | null>(null);
+  const startCounting = useCallback(() => {
+    const state = store.getState();
+    const items = new Set<string>();
+    for (const tKey of state.turns.byThread[threadId] ?? []) for (const key of turnItems(state, tKey).keys) items.add(key);
+    counting.current = { items, rows: new Set(drawn.current.map(keyOf)), counted: new Set() };
+  }, [store, threadId]);
+  if (counting.current === null && mode === "free") startCounting();
+  const onFollow = useCallback(
+    (next: FollowMode) => {
+      setMode(next);
+      setFresh(0);
+      if (next === "free") startCounting();
+      else counting.current = null;
+    },
+    [startCounting],
+  );
+  // A row counts once, when it comes below the view, if it is an item that started since the view stopped following: rows that show as a
+  // fold opens, or a page of earlier turns, are of items the thread already held.
+  const onAddedBelow = useCallback((keys: readonly string[]) => {
+    const held = counting.current;
+    if (!held) return;
+    const byKey = new Map(drawn.current.map(row => [row.key, row]));
+    let added = 0;
+    for (const key of keys) {
+      const row = byKey.get(key);
+      if (!row || !COUNTED.has(row.kind) || held.rows.has(key) || held.counted.has(key)) continue;
+      const item = "itemKey" in row ? row.itemKey : null;
+      if (item !== null && held.items.has(item)) continue;
+      held.counted.add(key);
+      added += 1;
+    }
+    if (added > 0) setFresh(count => count + added);
+  }, []);
+
+  // A message the person sent from this window comes in at the end: while the view follows the end, it is anchored near the lane's top.
+  const sends = useRef<{ rows: readonly ConversationRow[]; request: AnchorRequest | null; count: number }>({ rows, request: null, count: 0 });
+  if (sends.current.rows !== rows) {
+    const before = new Set(sends.current.rows.map(keyOf));
+    const sent = rows.find(row => row.kind === "message" && row.sendId !== null && !before.has(row.key));
+    sends.current.rows = rows;
+    if (sent && list.current?.mode() !== "free") {
+      sends.current.count += 1;
+      sends.current.request = { id: sends.current.count, key: sent.key, gap: SENT_GAP_PX };
+    }
+  }
+
+  // The line above the loaded turns, and the next page read as the view comes within one view's height of the loaded turns' top.
+  const history = useTrebellStore(store, selectHistory(threadId));
+  const historyShown = history !== null && (history.cursor !== null || history.state !== "idle");
+  const readIfNear = useCallback(() => {
+    const element = list.current?.scroller();
+    const held = store.getState().history.byThread[threadId];
+    if (!element || !held || held.cursor === null || held.state !== "idle") return;
+    if (element.scrollTop - HISTORY_LINE_PX <= element.clientHeight) onReadEarlier?.();
+  }, [list, store, threadId, onReadEarlier]);
+  const onView = useCallback(() => readIfNear(), [readIfNear]);
+  // A page that lands leaves the view where it was: if that is still near the top, the next page is read.
+  useEffect(() => readIfNear(), [history, readIfNear]);
+
+  // A thread the store holds nothing of: nothing for 200 ms, then the opening line until its first page comes.
+  const sync = useTrebellStore(store, state => state.sync.byThread[threadId] ?? null);
+  const empty = rows.length === 0 && sync !== "current";
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!empty) return;
+    const timer = setTimeout(() => setLate(true), OPENING_MS);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [empty]);
+
   return (
     <ConversationScopeContext value={scope}>
       <section className={styles.conversation} data-tb="conv" data-tb-thread-id={threadId}>
+        {empty && late && (
+          <p className={styles.opening} data-tb="lane.opening">
+            {t("lane.opening")}
+          </p>
+        )}
+        {/* The list opens again as the thread's first rows come, so the place kept for a thread the cache no longer holds is found then;
+            only a list that held rows tells where its view was. */}
         <VirtualList
+          key={rows.length > 0 ? "rows" : "empty"}
           rows={rows}
           rowKey={keyOf}
           rowKind={kindOf}
           estimate={estimate}
           onWidth={onWidth}
-          handle={handle}
+          handle={list}
           Row={ConversationRowView}
           className={styles.scroller}
           hook="conv.scroller"
+          initialPlace={opening}
+          header={historyShown ? <HistoryLine history={history} onReadEarlier={onReadEarlier} /> : null}
+          headerPx={historyShown ? HISTORY_LINE_PX : 0}
+          anchor={sends.current.request}
+          onFollow={onFollow}
+          onAddedBelow={onAddedBelow}
+          onView={onView}
+          onLeave={rows.length > 0 ? onLeave : undefined}
         />
+        {mode === "free" && rows.length > 0 && (
+          <div className={styles.corner}>
+            <button
+              type="button"
+              className={styles.toEnd}
+              data-tb="conv.toEnd"
+              data-tb-count={fresh}
+              aria-label={fresh > 0 ? t("conv.toEnd.withNew", { count: fresh }) : t("conv.toEnd")}
+              onClick={() => list.current?.scrollToEnd()}
+            >
+              <ArrowDownIcon className={styles.mark} aria-hidden="true" focusable="false" />
+              {fresh > 0 && <span>{t("conv.toEnd.new", { count: fresh })}</span>}
+            </button>
+          </div>
+        )}
       </section>
     </ConversationScopeContext>
+  );
+}
+
+/**
+ * The line above the loaded turns (CONV-HISTORY-01): "Load earlier messages", which loads the next page; "Loading earlier messages" while
+ * a page comes; and, when a page failed, that it failed with the server's reason and Retry. Its button is one element in every state,
+ * so the keyboard stays on it as a page loads, lands under it or fails, and as Retry asks again; a press while a page loads does nothing.
+ */
+function HistoryLine({ history, onReadEarlier }: { readonly history: HistoryRecord | null; readonly onReadEarlier: (() => void) | null }) {
+  const state = history?.state ?? "idle";
+  const failed = state === "failed";
+  const words: StringId = failed ? "action.retry" : state === "loading" ? "conv.history.loading" : "conv.history.loadEarlier";
+  return (
+    <div className={styles.history} data-tb="history.more" data-tb-state={state}>
+      {failed && (
+        <p className={styles.historyFailed}>
+          <span>{t("conv.history.failed")}</span>
+          {history?.reason && (
+            <span className={styles.historyReason} title={history.reason} data-tb-data="">
+              {history.reason}
+            </span>
+          )}
+        </p>
+      )}
+      <button
+        type="button"
+        className={styles.reload}
+        data-tb={failed ? "history.retry" : "history.loadEarlier"}
+        aria-disabled={state === "loading" ? true : undefined}
+        onClick={() => {
+          if (state !== "loading") onReadEarlier?.();
+        }}
+      >
+        {t(words)}
+      </button>
+    </div>
   );
 }

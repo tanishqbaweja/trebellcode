@@ -23,6 +23,7 @@ export type StringValues = Readonly<Record<string, string | number>>;
 const STRINGS = {
   "app.name": "Trebell Code",
   "action.backToClassic": "Back to classic",
+  "action.retry": "Retry",
 
   "sidebar.label": "Sidebar",
   "lane.label": "Conversation",
@@ -32,6 +33,15 @@ const STRINGS = {
   "home.title": "No threads here yet",
   "thread.title": "This thread opens in the classic UI",
   "classic.threadsThere": "In this version, threads open in the classic UI.",
+
+  "lane.opening": "Opening thread",
+
+  "conv.toEnd": "Go to the end of the thread",
+  "conv.toEnd.new": { one: "{count} new", other: "{count} new" },
+  "conv.toEnd.withNew": { one: "Go to the end of the thread, 1 new", other: "Go to the end of the thread, {count} new" },
+  "conv.history.loadEarlier": "Load earlier messages",
+  "conv.history.loading": "Loading earlier messages",
+  "conv.history.failed": "Could not load earlier messages.",
 
   "conv.row.failed": "This part of the conversation could not be shown.",
   "conv.row.reload": "Reload",
@@ -251,6 +261,10 @@ const STRINGS = {
   "gallery.player.sent": "Requests the window sent",
   "gallery.entry.conversation": "A conversation drawn from the server's frames",
   "gallery.entry.conversationRows": "The conversation's rows, one of each kind",
+  "gallery.entry.threads": "Threads opened in turn, with their earlier turns, their places and the cache",
+  "gallery.threads.list": "Threads",
+  "gallery.threads.notice": "A notice above the conversation",
+  "gallery.threads.draft": "A draft under the conversation",
   "gallery.conversation.reload": "Open it again after a reload",
   "gallery.conversation.sequence.liveTurn": "A Native turn with its context, a warning, a steered message and its reply",
   "gallery.conversation.sequence.storedTurns": "A thread opened again: imported replies, a reply a restart cut off and an unknown step",

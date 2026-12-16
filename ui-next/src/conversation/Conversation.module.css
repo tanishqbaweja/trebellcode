@@ -3,6 +3,7 @@
    own box; the row height estimates (estimate.ts) follow the sizes written here. */
 
 .conversation {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -474,4 +475,74 @@
 .noteWords {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* The line above the loaded turns (CONV-HISTORY-01): one line in every state, as tall as the list's header that holds it (44 px,
+   HISTORY_LINE_PX in Conversation.tsx), so the rows under it never move as it changes; a failed page's reason ends with an ellipsis and
+   shows whole in its tooltip. */
+.history {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 100%;
+  max-width: var(--lane-w);
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+  color: var(--text-2);
+  line-height: var(--lh-ui);
+  white-space: nowrap;
+}
+
+.historyFailed {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.historyReason {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+}
+
+/* Over the conversation's bottom, the new-content button, in a box as wide as the lane and centred in it, which lets the pointer through
+   to the list everywhere but on the button (CONV-SCROLL-02). */
+.corner {
+  position: absolute;
+  right: 0;
+  bottom: var(--space-3);
+  left: 0;
+  display: flex;
+  justify-content: flex-end;
+  max-width: var(--lane-w);
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+  pointer-events: none;
+}
+
+/* The new-content button: round, with a down arrow, and how many rows are new beside it when any are. */
+.toEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 32px;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--raised);
+  color: var(--text);
+  pointer-events: auto;
+}
+
+/* A thread the store holds nothing of, from 200 ms after it opens until its first page comes (LAYOUT-LOADING-01): a still line. */
+.opening {
+  max-width: var(--lane-w);
+  margin: 0 auto;
+  padding: var(--space-4);
+  color: var(--text-3);
+  line-height: var(--lh-ui);
 }

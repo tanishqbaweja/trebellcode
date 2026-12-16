@@ -7,6 +7,7 @@ import { t, type StringId } from "../strings/strings";
 import { ConversationGalleryPage } from "./conversation/ConversationPage";
 import { RowsGalleryPage } from "./conversation/RowsPage";
 import { PlayerGalleryPage } from "./player/PlayerPage";
+import { ThreadsGalleryPage } from "./threads/ThreadsPage";
 import { TimelineGalleryPage } from "./timeline/TimelinePage";
 
 // The gallery's entries: each draws a part of the new UI in one state, on the whole window, at /next/gallery/<id>. Tests open them by
@@ -67,4 +68,5 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
   { id: "player", title: "gallery.entry.player", Component: PlayerGalleryPage },
   { id: "conversation", title: "gallery.entry.conversation", Component: ConversationGalleryPage },
   { id: "conversation-rows", title: "gallery.entry.conversationRows", Component: RowsGalleryPage },
+  { id: "threads", title: "gallery.entry.threads", Component: ThreadsGalleryPage },
 ];
