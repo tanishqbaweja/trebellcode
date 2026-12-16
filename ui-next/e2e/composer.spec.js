@@ -620,7 +620,7 @@ test("CONV-STOP-01 e (the composer's part): Stop pressed while the connection is
   expect(await driver(page,"stops")).toEqual(["th-forty"]);
 });
 
-test("CONV-STOP-01 (the composer's part): a Stop pressed before its send's turn exists is that send's alone, and the turn, then the thread's next send, each have a Stop of their own",async({page})=>{
+test("CONV-STOP-01 (the composer's part): a Stop pressed before its send's turn exists reads Stopping on into that turn, where a press stops nothing more, and the thread's next send has a Stop of its own",async({page})=>{
   await openPage(page);
   await driver(page,"holdSends",true);
   await input(page).click();
@@ -630,9 +630,16 @@ test("CONV-STOP-01 (the composer's part): a Stop pressed before its send's turn 
   await stopButton(page).click();
   await expect(stopButton(page)).toHaveAttribute("data-tb-state","stopping");
   expect(await driver(page,"stops")).toEqual(["th-forty"]);
-  // The gallery's Stop stops nothing, so the send's turn starts: its Stop is the turn's own.
+  // The gallery's Stop stops nothing, so the send's turn starts, as a turn the server could not cancel in time does (WIRE-SUBMIT-03):
+  // the Stop pressed for the send is the turn's, which reads Stopping, and a press then sends no second Stop.
   await driver(page,"releaseSends");
-  await expect(stopButton(page)).toHaveAttribute("data-tb-state","stop");
+  await expect(page.locator('[data-tb="turn.working"][data-tb-state="working"]')).toHaveCount(1);
+  await frames(page);
+  expect(await stopButton(page).getAttribute("data-tb-state")).toBe("stopping");
+  await stopButton(page).click({force:true});
+  await page.waitForTimeout(300);
+  expect(await driver(page,"stops")).toEqual(["th-forty"]);
+  await expect(stopButton(page)).toHaveAttribute("data-tb-state","stopping");
   await driver(page,"finishTurn","th-forty");
   await expect(sendButton(page)).toHaveAttribute("data-tb-reason","empty");
   await input(page).click();

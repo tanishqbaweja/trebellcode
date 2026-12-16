@@ -1,15 +1,22 @@
 import { turnItems, turnKey, type TrebellState } from "../store/store";
 
-// What the composer reads of its thread from the store (CONV-STOP-01, COMPOSER-SEND-01, COMPOSER-CONTEXT-01): whether the thread's turn
-// runs or stops, whether a send of this window to it is on its way before its turn starts, and whether its context is being compacted.
-// Each gives a plain value, so a composer that selects it draws again only when it changes, never for a streamed delta.
+// What the composer reads of its thread from the store (CONV-STOP-01, COMPOSER-SEND-01, COMPOSER-FOLLOW-01, COMPOSER-CONTEXT-01): whether
+// the thread's turn runs or stops and which send started it, whether a send of this window to it is on its way before its turn starts
+// and how it went, and whether its context is being compacted; and the keys of the Stop its button stands for. Each gives a plain value,
+// so a composer that selects it draws again only when it changes, never for a streamed delta.
+
+/** The key of the thread's newest turn, when that turn is still running. */
+function runningTurnKey(state: TrebellState, threadId: string | null): string | null {
+  if (threadId === null) return null;
+  const keys = state.turns.byThread[threadId];
+  const key = keys?.[keys.length - 1];
+  return key !== undefined && state.turns.byKey[key]?.status === "inProgress" ? key : null;
+}
 
 /** The thread's newest turn, when it is still running. */
 function runningTurn(state: TrebellState, threadId: string | null) {
-  if (threadId === null) return null;
-  const keys = state.turns.byThread[threadId];
-  const turn = keys === undefined ? undefined : state.turns.byKey[keys[keys.length - 1] ?? ""];
-  return turn?.status === "inProgress" ? turn : null;
+  const key = runningTurnKey(state, threadId);
+  return key === null ? null : (state.turns.byKey[key] ?? null);
 }
 
 /**
@@ -28,14 +35,20 @@ export function composerTurnId(state: TrebellState, threadId: string | null): st
   return runningTurn(state, threadId)?.id ?? null;
 }
 
+// The client id the message that opens a turn carries, the id of the send of a window that started it, or null.
+function openingClientId(state: TrebellState, tKey: string): string | null {
+  const items = turnItems(state, tKey);
+  const first = items.byKey[items.keys[0] ?? ""];
+  const clientId = first?.type === "userMessage" ? first["clientId"] : null;
+  return typeof clientId === "string" && clientId ? clientId : null;
+}
+
 // The turns of a thread whose message carries a client id, by that id: a send's turn is in the store once its message is.
 function turnsByClientId(state: TrebellState, threadId: string): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const tKey of state.turns.byThread[threadId] ?? []) {
-    const items = turnItems(state, tKey);
-    const first = items.byKey[items.keys[0] ?? ""];
-    const clientId = first?.type === "userMessage" ? first["clientId"] : null;
-    if (typeof clientId === "string" && clientId) ids.add(clientId);
+    const clientId = openingClientId(state, tKey);
+    if (clientId !== null) ids.add(clientId);
   }
   return ids;
 }
@@ -43,24 +56,68 @@ function turnsByClientId(state: TrebellState, threadId: string): ReadonlySet<str
 /**
  * The client id of a send of this window to the thread (or, for null, to a new thread) that is on its way, or null for none: a send is
  * on its way from the press until its submission's turn is in the store, or, for a follow-up, until the server queued or steered it. A
- * send the server refused, or whose submission failed or was lost, is not.
+ * send the server refused, or whose submission failed or was lost, is not. A send to a new thread is the new draft's until its
+ * submission names the thread it made, and from then on that thread's, as the conversation reads it (WIRE-SUBMIT-02).
  */
 export function composerSendId(state: TrebellState, threadId: string | null): string | null {
   let started: ReadonlySet<string> | null = null;
   for (const send of Object.values(state.sends.byClientId)) {
-    if (send.threadId !== threadId || send.refused) continue;
+    if (send.refused) continue;
     const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
+    if ((send.threadId ?? submission?.threadId ?? null) !== threadId) continue;
     if (submission?.state === "failed" || submission?.state === "unknown") continue;
     if (submission?.state === "done" && submission.turnId === null) continue;
     if (threadId !== null) {
       const turnId = submission?.turnId ?? null;
-      if (turnId !== null && state.turns.byKey[turnKey(submission?.threadId ?? threadId, turnId)] !== undefined) continue;
+      if (turnId !== null && state.turns.byKey[turnKey(threadId, turnId)] !== undefined) continue;
       started ??= turnsByClientId(state, threadId);
       if (started.has(send.clientMessageId)) continue;
     }
     return send.clientMessageId;
   }
   return null;
+}
+
+/** How the send of this window on its way to the thread went (COMPOSER-FOLLOW-01): sent, queued or steered; null while none is on its way. */
+export function composerSendMode(state: TrebellState, threadId: string | null): "send" | "queue" | "steer" | null {
+  const clientId = composerSendId(state, threadId);
+  return clientId === null ? null : (state.sends.byClientId[clientId]?.followUp ?? "send");
+}
+
+/**
+ * The client id of the send that started the thread's running turn, or null: the one its opening message carries, else that of the
+ * send of this window whose submission names the turn. A Stop pressed for that send before the turn existed is the turn's Stop.
+ */
+export function composerTurnSendId(state: TrebellState, threadId: string | null): string | null {
+  const tKey = runningTurnKey(state, threadId);
+  if (tKey === null || threadId === null) return null;
+  const opening = openingClientId(state, tKey);
+  if (opening !== null) return opening;
+  const turnId = state.turns.byKey[tKey]?.id ?? null;
+  if (turnId === null) return null;
+  for (const send of Object.values(state.sends.byClientId)) {
+    // A steered follow-up's submission names the running turn too, but it did not start it.
+    if (send.followUp !== null || send.submissionId === null) continue;
+    const submission = state.submissions.byId[send.submissionId];
+    if (submission?.turnId === turnId && (send.threadId ?? submission.threadId) === threadId) return send.clientMessageId;
+  }
+  return null;
+}
+
+/** The key a Stop pressed for a running turn is kept under in the composers' session: the turn's, by its thread. */
+export const turnStopKey = (threadId: string, turnId: string): string => `turn\n${turnKey(threadId, turnId)}`;
+/** The key a Stop pressed for a send on its way is kept under: its client id, the window's own in every composer. */
+export const sendStopKey = (clientMessageId: string): string => `send\n${clientMessageId}`;
+
+/**
+ * The keys of the Stop the composer's button stands for (CONV-STOP-01), the one a press keeps first: the running turn's, followed by
+ * that of the send that started it, or before the turn exists the send's on its way. A Stop kept under any of them reads Stopping, so
+ * a Stop pressed for a send stays Stopping in the composer of the thread its submission made and on into the turn it starts, while the
+ * thread's next send and its turn have keys, and a Stop, of their own.
+ */
+export function composerStopKeys(threadId: string | null, turnId: string | null, turnSendId: string | null, sendId: string | null): readonly string[] {
+  if (threadId !== null && turnId !== null) return turnSendId === null ? [turnStopKey(threadId, turnId)] : [turnStopKey(threadId, turnId), sendStopKey(turnSendId)];
+  return sendId === null ? [] : [sendStopKey(sendId)];
 }
 
 /** Whether a send of this window to the thread (or, for null, to a new thread) is on its way. */

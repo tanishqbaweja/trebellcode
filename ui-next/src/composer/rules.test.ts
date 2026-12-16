@@ -57,7 +57,7 @@ test("COMPOSER-PASTE-01: a copy from an office suite, its text, its HTML and a p
   assert.equal(pasteRoute({ files: 1, plain: "z".repeat(40_000), html }, 0, 0), "attach");
 });
 
-const READY: ComposerStatus = { connected: true, sending: false, turn: "none", followUpMode: "queue", switching: false, models: { state: "ready", reason: null } };
+const READY: ComposerStatus = { connected: true, sending: false, sendingMode: null, turn: "none", followUpMode: "queue", switching: false, models: { state: "ready", reason: null } };
 const draft = (text: string, files = 0, uploading = 0): DraftMeasure => ({ length: text.length, blank: text.trim() === "", files, uploading });
 
 test("COMPOSER-SEND-01: Send is ready for a draft with text or a file, and off, with its reason, while the draft is empty, over the limit or its files upload", () => {
@@ -93,7 +93,18 @@ test("COMPOSER-FOLLOW-01's button: with a draft while the turn runs the button i
   assert.deepEqual(composerButton({ ...READY, turn: "running" }, text), { kind: "send", mode: "queue", state: "ready", reason: null });
   assert.deepEqual(composerButton({ ...READY, turn: "running", followUpMode: "steer" }, text), { kind: "send", mode: "steer", state: "ready", reason: null });
   assert.equal(composerButton({ ...READY, turn: "running", models: { state: "loading", reason: null } }, text).reason, null);
-  assert.deepEqual(composerButton({ ...READY, turn: "running", sending: true }, text), { kind: "send", mode: "send", state: "sending", reason: "sending" }, "a draft waits while this composer's send is on its way");
+  assert.deepEqual(composerButton({ ...READY, turn: "running", sending: true }, text), { kind: "send", mode: "queue", state: "sending", reason: "sending" }, "a draft waits while this composer's send is on its way");
+});
+
+test("COMPOSER-FOLLOW-01: while a press is on its way the button keeps its word, Queue or Steer for a follow-up and Send for a message, off with its reason, whatever the turn or the setting does meanwhile", () => {
+  const text = draft("And the docs");
+  const queued = { ...READY, turn: "running" as const, sending: true, sendingMode: "queue" as const };
+  assert.deepEqual(composerButton(queued, text), { kind: "send", mode: "queue", state: "sending", reason: "sending" });
+  assert.deepEqual(composerButton({ ...queued, followUpMode: "steer" }, text), { kind: "send", mode: "queue", state: "sending", reason: "sending" }, "the setting changed meanwhile");
+  assert.deepEqual(composerButton({ ...queued, turn: "none" }, text), { kind: "send", mode: "queue", state: "sending", reason: "sending" }, "the turn ended meanwhile");
+  assert.deepEqual(composerButton({ ...READY, sending: true, sendingMode: "steer", turn: "running", followUpMode: "steer" }, text), { kind: "send", mode: "steer", state: "sending", reason: "sending" });
+  assert.deepEqual(composerButton({ ...READY, sending: true, sendingMode: "send", turn: "running" }, text), { kind: "send", mode: "send", state: "sending", reason: "sending" }, "a turn started meanwhile");
+  assert.deepEqual(composerButton({ ...READY, turn: "running", followUpMode: "steer" }, text), { kind: "send", mode: "steer", state: "ready", reason: null }, "once it has gone the word is the turn's and the setting's");
 });
 
 test("COMPOSER-SEND-01: each reason reads as strings.md words it", () => {

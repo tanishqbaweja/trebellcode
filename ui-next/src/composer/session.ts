@@ -18,7 +18,10 @@ export class ComposerSession {
     this.attacher = new Attacher(drafts, uploader);
   }
 
-  /** The person pressed Stop for a turn (its composer's key with the turn's id), which reads Stopping until the turn ends. */
+  /**
+   * The person pressed Stop for a turn or a send on its way, kept under its key (turn-state's turnStopKey or sendStopKey), which reads
+   * Stopping until the turn ends.
+   */
   pressStop(key: string): void {
     if (this.#stops.has(key)) return;
     this.#stops.add(key);

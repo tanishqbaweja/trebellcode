@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { TimelineItem } from "../protocol/wire";
 import type { TrebellState } from "../store/store";
 import { emptyTimeline } from "../store/store";
-import { withCompactionEnd, withCompactionStarted, withPhase, withSendAnswered, withSendStarted, withSubmissionFailed, withSubmissionPhase, withTurnRecord } from "../store/timeline";
-import { composerCompacting, composerSendId, composerSending, composerTurn, composerTurnId } from "./turn-state";
+import { withCompactionEnd, withCompactionStarted, withItems, withPhase, withSendAnswered, withSendStarted, withSubmissionFailed, withSubmissionPhase, withTurnRecord } from "../store/timeline";
+import { DraftStore } from "./drafts";
+import { ComposerSession } from "./session";
+import { composerCompacting, composerSendId, composerSending, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, sendStopKey, turnStopKey } from "./turn-state";
 
 // What the composer reads of a thread from the store (CONV-STOP-01, COMPOSER-SEND-01, COMPOSER-CONTEXT-01): whether its turn runs or
 // stops, whether a send of this window to it is on its way before its turn starts, and whether its context is being compacted.
@@ -24,6 +27,8 @@ const send = (clientMessageId: string, threadId: string | null, followUp: "queue
   submissionId: null,
   refused: false,
 });
+/** A turn's first item, the person's message, under the client id of the send that started the turn. */
+const message = (turnId: string, clientId: string): TimelineItem => ({ type: "userMessage", id: `user-${turnId}`, clientId, content: [{ type: "text", text: "Fix" }] });
 
 test("CONV-STOP-01: a thread's turn runs while its last turn is in progress, and stops once the server's stopping phase comes, until it ends", () => {
   let state = emptyTimeline();
@@ -66,6 +71,45 @@ test("COMPOSER-SEND-01: a send of this window is on its way from the press until
   assert.equal(composerSending(asState(failed), "th-a"), false, "a send whose submission failed is not on its way");
 });
 
+test("COMPOSER-SEND-01: a send from the new draft is on its way in the new draft's composer until its submission names the thread it made, then in that thread's composer until its turn is in the store", () => {
+  let state = emptyTimeline();
+  state = apply(state, withSendStarted(state, send("c-new", null)));
+  assert.equal(composerSendId(asState(state), null), "c-new", "from the press");
+  state = apply(state, withSendAnswered(state, "c-new", "sub-new"));
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-new", step: "thread", state: "running", atMs: 1 }));
+  assert.equal(composerSendId(asState(state), null), "c-new", "while its thread is being made");
+  assert.equal(composerSendId(asState(state), "th-new"), null);
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-new", step: "thread", state: "done", atMs: 2, threadId: "th-new" }));
+  assert.equal(composerSendId(asState(state), null), null, "the new draft has no send on its way once the thread exists");
+  assert.equal(composerSendId(asState(state), "th-new"), "c-new", "the new thread's composer has it on its way");
+  assert.equal(composerSendId(asState(state), "th-a"), null, "another thread's composer does not");
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-new", step: "turn", state: "done", atMs: 3, threadId: "th-new", turnId: "tu-1" }));
+  assert.equal(composerSendId(asState(state), "th-new"), "c-new", "the submission names its turn before the store holds it");
+  state = apply(state, withTurnRecord(state, "th-new", turn("tu-1")));
+  assert.equal(composerSendId(asState(state), "th-new"), null, "its turn has started");
+  state = apply(state, withTurnRecord(state, "th-new", turn("tu-1", "completed"), { ended: true }));
+  assert.equal(composerSendId(asState(state), null), null, "nor is it the new draft's once its turn has ended");
+  assert.equal(composerSendId(asState(state), "th-new"), null);
+});
+
+test("COMPOSER-SEND-01: in the new thread's composer, a send ends its way once its turn starts with its message, before its submission names the turn; one that failed before its thread existed is on its way nowhere", () => {
+  let state = emptyTimeline();
+  state = apply(state, withSendStarted(state, send("c-new", null)));
+  state = apply(state, withSendAnswered(state, "c-new", "sub-new"));
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-new", step: "thread", state: "done", atMs: 1, threadId: "th-new" }));
+  state = apply(state, withTurnRecord(state, "th-new", turn("tu-1")));
+  assert.equal(composerSendId(asState(state), "th-new"), "c-new", "a turn without the send's message may be another's");
+  state = apply(state, withItems(state, "th-new", "tu-1", [message("tu-1", "c-new")], "insert"));
+  assert.equal(composerSendId(asState(state), "th-new"), null);
+  assert.equal(composerSendId(asState(state), null), null);
+
+  let failed = emptyTimeline();
+  failed = apply(failed, withSendStarted(failed, send("c-gone", null)));
+  failed = apply(failed, withSendAnswered(failed, "c-gone", "sub-gone"));
+  failed = apply(failed, withSubmissionFailed(failed, { submissionId: "sub-gone", threadId: null, reason: "error", error: { code: "clone-failed", message: "The clone failed" }, draft: { text: "Fix", attachments: [], contextChips: [] } }));
+  assert.equal(composerSendId(asState(failed), null), null);
+});
+
 test("COMPOSER-FOLLOW-01: a follow-up on its way counts until the server queued or steered it", () => {
   let state = emptyTimeline();
   state = apply(state, withSendStarted(state, send("c-4", "th-a", "queue")));
@@ -99,4 +143,69 @@ test("CONV-STOP-01: a Stop is the Stop of the send on its way until its turn is 
   assert.equal(composerTurnId(asState(state), "th-a"), null);
   state = apply(state, withSendStarted(state, send("c-6", "th-a")));
   assert.equal(composerSendId(asState(state), "th-a"), "c-6", "the next send is a send of its own");
+});
+
+test("CONV-STOP-01: a Stop pressed for a send before its turn exists reads Stopping in the composer of the thread its submission made and on into the turn the send starts, until it ends; the thread's next send and its turn have a Stop of their own", () => {
+  const never = new Promise<never>(() => {});
+  const session = new ComposerSession(new DraftStore(null, { schedule: () => null, cancel: () => {} }), { blob: () => never, text: () => never });
+  const keys = (state: Slices, threadId: string | null) =>
+    composerStopKeys(threadId, composerTurnId(asState(state), threadId), composerTurnSendId(asState(state), threadId), composerSendId(asState(state), threadId));
+  const stopping = (state: Slices, threadId: string | null) => keys(state, threadId).some(key => session.stopPressed(key));
+  let state = emptyTimeline();
+  state = apply(state, withSendStarted(state, send("c-new", null)));
+  const pressed = keys(state, null)[0];
+  assert.ok(pressed !== undefined, "the new draft's Stop is the send's");
+  session.pressStop(pressed);
+  assert.equal(stopping(state, null), true);
+  state = apply(state, withSendAnswered(state, "c-new", "sub-new"));
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-new", step: "thread", state: "done", atMs: 1, threadId: "th-new" }));
+  assert.equal(stopping(state, "th-new"), true, "the composer of the thread the submission made");
+  state = apply(state, withTurnRecord(state, "th-new", turn("tu-1")));
+  state = apply(state, withItems(state, "th-new", "tu-1", [message("tu-1", "c-new")], "insert"));
+  assert.equal(composerSendId(asState(state), "th-new"), null);
+  assert.equal(stopping(state, "th-new"), true, "the turn the send started, which runs for a moment before it stops");
+  state = apply(state, withTurnRecord(state, "th-new", turn("tu-1", "cancelled"), { ended: true }));
+  assert.deepEqual(keys(state, "th-new"), [], "nothing to stop once the turn ended");
+  state = apply(state, withSendStarted(state, send("c-next", "th-new")));
+  assert.equal(stopping(state, "th-new"), false, "the thread's next send");
+  state = apply(state, withSendAnswered(state, "c-next", "sub-next"));
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-next", step: "turn", state: "done", atMs: 2, threadId: "th-new", turnId: "tu-2" }));
+  state = apply(state, withTurnRecord(state, "th-new", turn("tu-2")));
+  assert.equal(stopping(state, "th-new"), false, "and its turn");
+});
+
+test("CONV-STOP-01: a running turn's send is the one its opening message names, else the send whose submission names the turn, never a follow-up steered into it; while a turn runs a Stop is the turn's", () => {
+  let state = emptyTimeline();
+  state = apply(state, withSendStarted(state, send("c-1", "th-a")));
+  state = apply(state, withSendAnswered(state, "c-1", "sub-1"));
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-1", step: "turn", state: "done", atMs: 1, threadId: "th-a", turnId: "tu-1" }));
+  state = apply(state, withTurnRecord(state, "th-a", turn("tu-1")));
+  assert.equal(composerTurnSendId(asState(state), "th-a"), "c-1", "named by its submission");
+  assert.equal(composerTurnSendId(asState(state), "th-b"), null);
+
+  let steered = emptyTimeline();
+  steered = apply(steered, withTurnRecord(steered, "th-a", turn("tu-5")));
+  steered = apply(steered, withSendStarted(steered, send("c-2", "th-a", "steer")));
+  steered = apply(steered, withSendAnswered(steered, "c-2", "sub-2"));
+  steered = apply(steered, withSubmissionPhase(steered, { submissionId: "sub-2", step: "steer", state: "done", atMs: 1, threadId: "th-a", turnId: "tu-5" }));
+  assert.equal(composerTurnSendId(asState(steered), "th-a"), null, "a steered follow-up did not start the turn");
+  steered = apply(steered, withItems(steered, "th-a", "tu-5", [message("tu-5", "c-other")], "insert"));
+  assert.equal(composerTurnSendId(asState(steered), "th-a"), "c-other", "the send of the window that started it");
+  assert.deepEqual(composerStopKeys("th-a", "tu-5", null, "c-3"), [turnStopKey("th-a", "tu-5")], "a follow-up on its way leaves the Stop to the turn");
+  assert.deepEqual(composerStopKeys("th-a", null, null, "c-3"), [sendStopKey("c-3")]);
+  assert.notEqual(turnStopKey("th-a", "c-3"), sendStopKey("c-3"), "a turn's key is never a send's");
+});
+
+test("COMPOSER-FOLLOW-01: the send on its way went as sent, queued or steered, which the button's word keeps", () => {
+  let state = emptyTimeline();
+  assert.equal(composerSendMode(asState(state), "th-a"), null);
+  state = apply(state, withSendStarted(state, send("c-7", "th-a", "queue")));
+  assert.equal(composerSendMode(asState(state), "th-a"), "queue");
+  state = apply(state, withSendAnswered(state, "c-7", "sub-7"));
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-7", step: "queue", state: "done", atMs: 1, threadId: "th-a" }));
+  assert.equal(composerSendMode(asState(state), "th-a"), null, "queued, it is on its way no more");
+  state = apply(state, withSendStarted(state, send("c-8", "th-a", "steer")));
+  assert.equal(composerSendMode(asState(state), "th-a"), "steer");
+  state = apply(state, withSendStarted(state, send("c-9", null)));
+  assert.equal(composerSendMode(asState(state), null), "send");
 });

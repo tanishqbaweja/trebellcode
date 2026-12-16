@@ -21,7 +21,7 @@ import { MAX_DRAFT_CHARS } from "./limits";
 import { pasteRoute } from "./paste";
 import { composerButton, sendReasonText, type ComposerButton, type ModelsState } from "./send-state";
 import type { ComposerSession } from "./session";
-import { composerCompacting, composerSendId, composerTurn, composerTurnId } from "./turn-state";
+import { composerCompacting, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId } from "./turn-state";
 import styles from "./Composer.module.css";
 
 // The composer (04-composer), part 1: the text box and its keys (COMPOSER-TEXT-01, COMPOSER-KEYS-01), the thread's own draft
@@ -99,17 +99,19 @@ export function Composer(props: ComposerProps) {
   const connected = useTrebellStore(store, state => state.connection.status === "ready");
   const turn = useTrebellStore(store, state => composerTurn(state, threadId));
   const turnId = useTrebellStore(store, state => composerTurnId(state, threadId));
+  const turnSendId = useTrebellStore(store, state => composerTurnSendId(state, threadId));
   const sendId = useTrebellStore(store, state => composerSendId(state, threadId));
+  const sendMode = useTrebellStore(store, state => composerSendMode(state, threadId));
   const sending = sendId !== null;
   const compacting = useTrebellStore(store, state => composerCompacting(state, threadId));
   const usage = useTrebellStore(store, state => (threadId === null ? null : (state.usage.byThread[threadId]?.usage ?? null)));
-  // A Stop pressed is the Stop of the turn that runs, or before the turn exists of the send on its way: it reads Stopping until that
-  // turn ends or that send has gone, and the next turn or send has a Stop of its own.
-  const stopKey = `${draftKey}\n${turnId ?? sendId ?? ""}`;
+  // A Stop pressed is the Stop of the turn that runs, or before the turn exists of the send on its way, which carries on to the turn
+  // that send starts: it reads Stopping until that turn ends or that send has gone, and the next turn or send has a Stop of its own.
+  const stopKeys = composerStopKeys(threadId, turnId, turnSendId, sendId);
   const subscribeStops = useCallback((listener: () => void) => session.subscribeStops(listener), [session]);
   const stopPressed = useSyncExternalStore(
     subscribeStops,
-    () => session.stopPressed(stopKey),
+    () => stopKeys.some(key => session.stopPressed(key)),
     () => false,
   );
   const [stopNote, setStopNote] = useState(false);
@@ -138,7 +140,7 @@ export function Composer(props: ComposerProps) {
 
   const uploading = draft.files.reduce((count, file) => (file.state === "attached" ? count : count + 1), 0);
   const button = composerButton(
-    { connected, sending, turn, followUpMode, switching, models },
+    { connected, sending, sendingMode: sendMode, turn, followUpMode, switching, models },
     { length: draft.text.length, blank: !/\S/.test(draft.text), files: draft.files.length, uploading },
     stopPressed,
   );
@@ -161,7 +163,8 @@ export function Composer(props: ComposerProps) {
       setStopNote(true);
       return;
     }
-    session.pressStop(stopKey);
+    const key = stopKeys[0];
+    if (key !== undefined) session.pressStop(key);
     onStop({ draftKey, threadId });
   };
 

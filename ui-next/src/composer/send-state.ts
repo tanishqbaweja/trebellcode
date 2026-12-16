@@ -23,6 +23,8 @@ export interface ComposerStatus {
   readonly connected: boolean;
   /** A send from this composer is on its way, and its turn has not started (or its follow-up has not been queued or steered). */
   readonly sending: boolean;
+  /** The word of that send's press, Send, or Queue or Steer for a follow-up, which the button keeps while it is on its way; null for none. */
+  readonly sendingMode: SendMode | null;
   /** The thread's turn: none, running, or stopping (the server took its Stop). */
   readonly turn: "none" | "running" | "stopping";
   readonly followUpMode: "queue" | "steer";
@@ -50,7 +52,10 @@ export type ComposerButton =
 export function composerButton(status: ComposerStatus, draft: DraftMeasure, stopPressed = false): ComposerButton {
   const empty = draft.blank && draft.files === 0;
   if (empty && (status.turn !== "none" || status.sending)) return { kind: "stop", stopping: stopPressed || status.turn === "stopping" };
-  const mode: SendMode = status.turn === "none" || status.sending ? "send" : status.followUpMode;
+  // The word says what a press does: Send, or while the turn runs Queue or Steer by the setting. While a press is on its way it keeps
+  // that press's word, whatever the turn or the setting does meanwhile (COMPOSER-FOLLOW-01); without it, the turn's state gives it.
+  const turnMode: SendMode = status.turn === "none" ? "send" : status.followUpMode;
+  const mode: SendMode = status.sending ? (status.sendingMode ?? turnMode) : turnMode;
   const off = (reason: SendReason) => ({ kind: "send" as const, mode, state: "off" as const, reason });
   if (!status.connected) return off("connecting");
   if (status.sending) return { kind: "send", mode, state: "sending", reason: "sending" };
