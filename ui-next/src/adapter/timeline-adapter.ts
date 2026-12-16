@@ -60,6 +60,7 @@ import {
   withUsage,
 } from "../store/timeline";
 import { placeDelta } from "./offset-rule";
+import { LISTED_THREAD_EVENTS, listedAfter, listedRecord, listedThreadOf, type ListedThread } from "./thread-list";
 
 // The timeline adapter: the layer between the agent socket and the store. It turns the frames a timeline window gets (15-wire) into
 // changes of the store, keeps every streamed item's text by the offset rule (WIRE-RESYNC-01), reads an item again when a piece of it
@@ -70,6 +71,11 @@ import { placeDelta } from "./offset-rule";
 // conversation reads them as it opens any thread (newestTurnsOnOpen). It also keeps the compactions it sees happen (CONV-COMPACT-01):
 // the person's Compact, a send's compaction step and the server's thread/compacted, one record each; and the person's sends, each kept
 // from the press under its client id (WIRE-SUBMIT-01).
+//
+// Until the server gives the feed (S1-11), a window made with threadList lists the threads itself from thread/list and the status events
+// (adapter/thread-list.ts), into the feed's slice in the feed's own shape, so the sidebar draws one kind of record either way; the read is
+// one of the reconnect's reads, so the events that come while it is on its way apply after its answer. Once a hello switches the feed
+// on, the feed is read instead and nothing is listed here.
 //
 // The store keeps the timelines of the threads the window opened last (CONV-HISTORY-02, PERF-P4): a thread shown, opened by the person
 // or read ahead is opened, and the one opened longest ago goes, with its streams here, once more than the cache's threads are kept. The
@@ -108,6 +114,11 @@ export interface TimelineAdapterOptions {
    * read only to catch up a thread whose turns the window holds.
    */
   readonly newestTurnsOnOpen?: boolean;
+  /**
+   * Whether the window lists the threads from thread/list and the status events while the server gives no feed (S1-11): the app's window,
+   * whose sidebar draws them. Off, a window without the feed lists nothing, as the gallery's pages, which draw no sidebar.
+   */
+  readonly threadList?: boolean;
 }
 
 // Each streamed field of an item is a channel: its text (text items), its output (commands) or one content part (reasoning). length is
@@ -136,7 +147,7 @@ interface ItemStream {
 interface Read {
   send(): Promise<unknown>;
   apply(result: unknown): void;
-  failed(): void;
+  failed(error?: unknown): void;
 }
 
 /** One step of a change of the store: the slices it changes, worked out from the store as the steps before it left it. */
@@ -177,6 +188,8 @@ const PERSON_REQUESTS: ReadonlySet<string> = new Set([
   "mcpServer/elicitation/request",
 ]);
 const FEED_PAGE = 200;
+// thread/list answers at most 200 threads a page (src/agent-relay.mjs paginateAgentThreads).
+const LIST_PAGE = 200;
 // A feed of 10,000 threads is 50 pages; the reads stop there rather than follow a server that names cursors without end.
 const FEED_PAGES_AT_MOST = 50;
 // The newest turns read with a resume: one page of the thread's history (WIRE-HISTORY-01).
@@ -214,6 +227,8 @@ const errorCode = (error: unknown): number | null => {
 };
 // A cursor the server no longer knows (WIRE-HISTORY-01).
 const UNKNOWN_CURSOR = -32602;
+// A failed read's reason as the server or the socket said it, or null when it said none (an answer that holds no list).
+const failureText = (error: unknown): string | null => (error instanceof Error && error.message ? error.message : null);
 
 function frameScheduler(): { schedule: (run: () => void) => unknown; cancel: (handle: unknown) => void } {
   if (typeof requestAnimationFrame === "function") return { schedule: run => requestAnimationFrame(run), cancel: handle => cancelAnimationFrame(handle as number) };
@@ -227,6 +242,12 @@ export class TimelineAdapter {
   readonly #cancel: (handle: unknown) => void;
   readonly #check: ((message: unknown, method: string | null) => void) | null;
   readonly #newestTurnsOnOpen: boolean;
+  readonly #threadList: boolean;
+  // The threads listed from thread/list while the server gives no feed, by id, and the position of the records made from them.
+  readonly #listed = new Map<string, ListedThread>();
+  #listSeq = 0;
+  // A read of the thread list (the feed's or thread/list's) is on its way: a Retry while it is reads nothing more.
+  #listReading = false;
   readonly #streams = new Map<string, ItemStream>();
   // The person's Compacts made in this window, counted for their keys.
   #compacts = 0;
@@ -253,6 +274,7 @@ export class TimelineAdapter {
     this.#cancel = options.cancel ?? frames.cancel;
     this.#check = options.check ?? null;
     this.#newestTurnsOnOpen = options.newestTurnsOnOpen === true;
+    this.#threadList = options.threadList === true;
   }
 
   /** The thread the window shows, whose missing items are read again; null for none. */
@@ -292,7 +314,8 @@ export class TimelineAdapter {
     this.#connected = true;
     const reads: Read[] = [];
     if (this.#shown !== null && this.#can("timeline")) reads.push(this.#resumeRead(this.#shown));
-    if (this.#can("threadFeed")) reads.push(this.#feedRead());
+    const list = this.#threadsRead();
+    if (list) reads.push(list);
     if (this.#can("submit")) {
       for (const submission of Object.values(this.#store.getState().submissions.byId)) if (submission.state === "running") reads.push(this.#submissionRead(submission.id));
     }
@@ -315,6 +338,11 @@ export class TimelineAdapter {
     this.#holding.clear();
     this.#release();
     this.flush();
+    // A read of the list that the drop cut off is no read under way any more: the reconnect reads the list again.
+    if (this.#listReading) {
+      this.#listReading = false;
+      this.#write(state => ({ threadList: { ...state.threadList, reading: false } }));
+    }
     // A thread read when the socket dropped is out of date too: its read went with the socket, and the next show reads it again.
     this.#write(state => {
       const threads = new Set([...Object.keys(state.turns.byThread), ...Object.keys(state.sync.byThread)]);
@@ -472,6 +500,29 @@ export class TimelineAdapter {
     return true;
   }
 
+  /**
+   * Reads the thread list again from its first page (SIDEBAR-EMPTY-01's Retry): the feed, or thread/list while the server gives no feed.
+   * Returns false, sending nothing, while the socket is not ready, the window lists no threads, or a read of the list is on its way.
+   */
+  readThreads(): boolean {
+    const read = this.#threadsRead();
+    if (!read) return false;
+    void this.#readAgain([read], null);
+    return true;
+  }
+
+  /**
+   * Moves a thread to a section of the relay's (WIRE-FEED-03's sections by their ids: "Pinned", "Settled", "Snoozed"), or back to General
+   * or Active with null (SIDEBAR-MOVE-01): one thread/section/move, which keeps the thread's place by activity. The row moves when the
+   * feed's changed record says so; while the window lists the threads itself, the answer's thread moves it. Resolves once the server
+   * answers, and fails with the server's error.
+   */
+  async moveSection(threadId: string, sectionId: string | null): Promise<void> {
+    const result = await this.#request("thread/section/move", { threadId, sectionId, beforeThreadId: null });
+    const listed = listedThreadOf(asRecord(result)?.["thread"]);
+    if (listed && this.#listing()) this.#putListed(listed);
+  }
+
   /** Writes every item's text that waits for the next frame into the store now, in one change. */
   flush(): void {
     if (this.#flushHandle !== null) {
@@ -519,6 +570,70 @@ export class TimelineAdapter {
 
   #can(feature: string): boolean {
     return this.#connected && this.#features.has(feature);
+  }
+
+  /** Whether the window lists the threads itself: it was made to, the server gives no feed, and its frames are the timeline's. */
+  #listing(): boolean {
+    return this.#threadList && this.#can("timeline") && !this.#features.has("threadFeed");
+  }
+
+  /** The read of the thread list the window makes, the feed's or thread/list's; null when it makes none or one is on its way. */
+  #threadsRead(): Read | null {
+    if (this.#listReading) return null;
+    if (this.#can("threadFeed")) return this.#feedRead();
+    if (this.#listing()) return this.#listRead();
+    return null;
+  }
+
+  // The list's read starts: the sidebar keeps what it shows, and says so only if the read fails.
+  #listStarted(): void {
+    this.#listReading = true;
+    this.#write(state => (state.threadList.reading ? {} : { threadList: { ...state.threadList, reading: true } }));
+  }
+
+  // The list's read ends: listed, or failed with the server's reason when it gave one.
+  #listEnded(failed: boolean, reason: string | null = null): void {
+    this.#listReading = false;
+    this.#write(state => ({ threadList: { listed: state.threadList.listed || !failed, reading: false, failed, reason: failed ? reason : null } }));
+  }
+
+  // A listed thread's record, written into the feed at the list's next position.
+  #putListed(thread: ListedThread): void {
+    this.#listed.set(thread.id, thread);
+    this.#listSeq += 1;
+    const record = listedRecord(thread, this.#listSeq);
+    this.#write(state => withFeed(state, [record], [], this.#listSeq));
+  }
+
+  #dropListed(threadId: string): void {
+    if (!this.#listed.delete(threadId)) return;
+    this.#listSeq += 1;
+    this.#write(state => withFeed(state, [], [threadId], this.#listSeq));
+  }
+
+  // A status event of a thread the window lists: thread/started lists a new thread once, by its id, whichever comes first, its notice or
+  // the answer that names it (ui/src/thread-list-state.js); an archived or deleted thread leaves the list, and one brought back from the
+  // archive is listed again with the list's next read. The time an event names no time of its own is the server's now, through the
+  // clock's offset.
+  #listEvent(message: ServerMessage): void {
+    const params = asRecord(message.params) ?? {};
+    if (message.method === "thread/started") {
+      const listed = listedThreadOf(params["thread"]);
+      if (listed && !listed.archived) this.#putListed(listed);
+      return;
+    }
+    const threadId = threadOf(message);
+    if (threadId === null) return;
+    if (message.method === "thread/archived" || message.method === "thread/deleted") return this.#dropListed(threadId);
+    if (message.method === "thread/unarchived") {
+      void this.readThreads();
+      return;
+    }
+    const held = this.#listed.get(threadId);
+    if (!held || !LISTED_THREAD_EVENTS.has(message.method)) return;
+    const now = Date.now() + (this.#store.getState().connection.clockOffsetMs ?? 0);
+    const next = listedAfter(held, message.method, params, now);
+    if (next !== held) this.#putListed(next);
   }
 
   /** The store's copy of an item, by its thread, its turn and its key. */
@@ -578,6 +693,8 @@ export class TimelineAdapter {
 
   #apply(message: ServerMessage): void {
     const params = asRecord(message.params);
+    // The list the window keeps itself follows every thread's events, also those of a thread whose timeline the cache does not hold.
+    if (this.#listing()) this.#listEvent(message);
     // A frame of a thread the cache does not hold, and has no room for, is not kept: that thread is read whole when it opens.
     if (TIMELINE_FRAMES.has(message.method)) {
       const threadId = threadOf(message);
@@ -916,8 +1033,8 @@ export class TimelineAdapter {
     try {
       const outcomes = await Promise.all(
         reads.map(read => read.send().then(
-          result => ({ ok: true as const, result }),
-          () => ({ ok: false as const, result: null }),
+          result => ({ ok: true as const, result, error: null }),
+          (error: unknown) => ({ ok: false as const, result: null, error }),
         )),
       );
       if (generation !== this.#generation) return;
@@ -926,9 +1043,9 @@ export class TimelineAdapter {
         if (!read) return;
         try {
           if (outcome.ok) read.apply(outcome.result);
-          else read.failed();
-        } catch {
-          if (outcome.ok) read.failed();
+          else read.failed(outcome.error);
+        } catch (error) {
+          if (outcome.ok) read.failed(error);
         }
       });
     } finally {
@@ -1111,6 +1228,7 @@ export class TimelineAdapter {
   #feedRead(): Read {
     return {
       send: async () => {
+        this.#listStarted();
         const pages: ThreadsListResult[] = [];
         let cursor: string | null = null;
         do {
@@ -1122,11 +1240,50 @@ export class TimelineAdapter {
       },
       apply: result => {
         const pages = (result as ThreadsListResult[]).filter(page => page && Array.isArray(page.threads));
-        if (pages.length === 0) return;
+        if (pages.length === 0) return this.#listEnded(true);
         const seq = Math.max(...pages.map(page => page.seq));
         this.#write(state => withFeed(state, pages.flatMap(page => page.threads), [], seq, { replace: true }));
+        this.#listEnded(false);
       },
-      failed: () => {},
+      failed: error => this.#listEnded(true, failureText(error)),
+    };
+  }
+
+  // Every page of thread/list while the server gives no feed, newest activity first, each thread once; a cursor already read ends the
+  // read (ui/src/thread-list-query.js). It stands for the list as the server had it, so a thread it leaves out goes.
+  #listRead(): Read {
+    return {
+      send: async () => {
+        this.#listStarted();
+        const threads: unknown[] = [];
+        const cursors = new Set<string>();
+        let cursor: string | null = null;
+        for (let page = 0; page < FEED_PAGES_AT_MOST; page += 1) {
+          const answer = asRecord(await this.#request("thread/list", { limit: LIST_PAGE, sortKey: "updated_at", sortDirection: "desc", ...(cursor === null ? {} : { cursor }) }));
+          const data = answer?.["data"];
+          if (!Array.isArray(data)) throw new Error();
+          threads.push(...(data as unknown[]));
+          const next = answer?.["nextCursor"];
+          if (!isId(next) || cursors.has(next)) break;
+          cursors.add(next);
+          cursor = next;
+        }
+        return threads;
+      },
+      apply: result => {
+        const listed = new Map<string, ListedThread>();
+        for (const thread of result as unknown[]) {
+          const held = listedThreadOf(thread);
+          if (held && !held.archived && !listed.has(held.id)) listed.set(held.id, held);
+        }
+        this.#listed.clear();
+        for (const [id, thread] of listed) this.#listed.set(id, thread);
+        this.#listSeq += 1;
+        const seq = this.#listSeq;
+        this.#write(state => withFeed(state, [...listed.values()].map(thread => listedRecord(thread, seq)), [], seq, { replace: true }));
+        this.#listEnded(false);
+      },
+      failed: error => this.#listEnded(true, failureText(error)),
     };
   }
 

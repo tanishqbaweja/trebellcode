@@ -1,0 +1,284 @@
+/* The thread list, its sections and its rows (SIDEBAR-LIST-01, SIDEBAR-ROW-01, SIDEBAR-STATUS-01). Rows are the row token's height and
+   headings the heading token's, which SidebarList.tsx reads to place them: the list knows its height before it draws. */
+
+.threadsHeading {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-1);
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  font-weight: var(--fw-strong);
+}
+
+.count {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: normal;
+}
+
+.placeholder,
+.empty {
+  padding: var(--space-2) var(--space-4);
+  color: var(--text-3);
+}
+
+.failed {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+}
+
+.failedTitle {
+  color: var(--fail);
+}
+
+.failedReason {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.retry {
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  cursor: pointer;
+}
+
+.retry:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.scroller {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.scroller[hidden] {
+  display: none;
+}
+
+.space {
+  position: relative;
+}
+
+/* A section's heading: its name and its count, a press folding or opening it. */
+.section {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--sidebar-heading-h);
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-strong);
+  text-align: start;
+  cursor: pointer;
+}
+
+.section:hover {
+  color: var(--text-2);
+}
+
+.section:focus-visible,
+.rowMain:focus-visible {
+  outline-offset: calc(-1 * var(--focus-w));
+}
+
+.caret {
+  flex: none;
+  width: var(--fs-small);
+  height: var(--fs-small);
+}
+
+.sectionName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A thread on one line: only the title gives way, the chips and the age keep their room. */
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--row-h);
+}
+
+.rowMain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.rowMain:hover {
+  background: var(--hl);
+}
+
+.row[data-current] .rowMain {
+  background: var(--raised);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip {
+  flex: none;
+  padding: 0 var(--space-1);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.age {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+/* The menu button shows at the row's end while the pointer is on the row or the keyboard is in it, over the age. */
+.menuButton {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  display: inline-grid;
+  place-items: center;
+  width: calc(var(--row-h) - var(--space-2));
+  height: calc(var(--row-h) - var(--space-2));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text-2);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.row:hover .menuButton,
+.row:focus-within .menuButton,
+.menuButton[aria-expanded="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.row:hover .age,
+.row:focus-within .age {
+  visibility: hidden;
+}
+
+.menuIcon {
+  width: var(--ic);
+  height: var(--ic);
+}
+
+/* The status mark: a shape for each state, its word for a screen reader and in the tooltip (PRIN-LOOK-01: never colour alone). */
+.mark {
+  position: relative;
+  flex: none;
+  width: var(--sidebar-mark);
+  height: var(--sidebar-mark);
+}
+
+.mark::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  content: "";
+}
+
+.mark[data-mark="approval"]::before,
+.mark[data-mark="question"]::before,
+.mark[data-mark="form"]::before {
+  background: var(--needs);
+  box-shadow: 0 0 0 var(--focus-w) var(--needs-soft);
+}
+
+.mark[data-mark="working"]::before,
+.mark[data-mark="sending"]::before {
+  inset: var(--border-w);
+  background: var(--accent);
+}
+
+.mark[data-mark="stopping"]::before {
+  inset: var(--border-w);
+  border: var(--focus-w) solid var(--accent);
+}
+
+.mark[data-mark="failed"]::before {
+  inset: var(--border-w);
+  border-radius: var(--border-w);
+  background: var(--fail);
+  transform: rotate(45deg) scale(0.8);
+}
+
+/* The ink check of a turn that finished while the person was elsewhere: no colour of its own. */
+.mark[data-mark="finished"]::before {
+  inset: 0 25% 15% 25%;
+  border-right: var(--focus-w) solid var(--text-2);
+  border-bottom: var(--focus-w) solid var(--text-2);
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
+/* The working mark pulses, stepped, at most two changes a second, only while it is drawn and the window shows it (PRIN-MOTION-01). */
+.mark[data-tb-loop]::before {
+  animation: tb-mark-pulse 1s steps(2, jump-none) infinite;
+}
+
+@keyframes tb-mark-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
+.hiddenWord {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

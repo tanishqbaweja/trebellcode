@@ -1,5 +1,6 @@
 /* The three columns: the sidebar at its width, the main column taking the rest, and the right panel at its own width when it shows. */
 .shell {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   height: 100%;

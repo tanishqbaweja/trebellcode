@@ -1,4 +1,6 @@
+/* The sidebar: its column at the width the layout gives it (an inline width, LAYOUT-SIZE-01), its top, the list's heading and the list. */
 .sidebar {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: var(--sidebar-w);
@@ -8,21 +10,76 @@
   background: var(--sidebar);
 }
 
-.brand {
+.sidebar[hidden] {
+  display: none;
+}
+
+/* Opened over the page in a window too narrow to show it beside the page (LAYOUT-NARROW-01). */
+.sidebar[data-tb-state="over"] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+}
+
+.top {
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   height: var(--top-h);
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-2) 0 var(--space-4);
+}
+
+.brand {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   color: var(--text);
   font-family: var(--font-title);
   font-size: var(--fs-brand);
   font-weight: var(--fw-title);
+  white-space: nowrap;
 }
 
 .mark {
   flex: none;
   width: var(--ic);
   height: var(--ic);
+}
+
+.topButton {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--row-h);
+  height: var(--row-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.topButton:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.icon {
+  width: var(--ic);
+  height: var(--ic);
+}
+
+/* No text is selected while a handle is pulled (LAYOUT-RESIZE-01). */
+:global(:root[data-tb-resizing]) {
+  cursor: col-resize;
+  user-select: none;
 }

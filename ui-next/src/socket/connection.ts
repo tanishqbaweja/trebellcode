@@ -25,6 +25,12 @@ async function readServerVersion(): Promise<void> {
   }
 }
 
+// The app's timeline adapter while the connection runs: the sidebar opens threads, reads them ahead and moves them through it.
+let appAdapter: TimelineAdapter | null = null;
+
+/** The app's timeline adapter, once the connection has started; null before and after. */
+export const appTimeline = (): TimelineAdapter | null => appAdapter;
+
 /** Starts the connection and returns the way to stop it. */
 export function startConnection(): () => void {
   void readServerVersion();
@@ -32,11 +38,14 @@ export function startConnection(): () => void {
   // import.meta.env.DEV as false and drops the check, so it carries neither the contract's schemas nor zod.
   const check = import.meta.env.DEV ? (message: unknown, method: string | null) => void import("../protocol/dev-check").then(module => module.checkFrame(message, method)) : undefined;
   let socket: AgentSocket | null = null;
+  // Until the server gives the feed (S1-11), the app lists the threads from thread/list and the status events, for its sidebar.
   const adapter = new TimelineAdapter({
     store: trebellStore,
     transport: { request: (method, params) => socket?.request(method, params) ?? Promise.reject(new RpcUnansweredError(method, "closed")) },
     check,
+    threadList: true,
   });
+  appAdapter = adapter;
   socket = new AgentSocket({
     url: agentSocketUrl(window.location),
     clientVersion: VERSION,
@@ -60,5 +69,6 @@ export function startConnection(): () => void {
   return () => {
     socket?.stop();
     adapter.dispose();
+    if (appAdapter === adapter) appAdapter = null;
   };
 }

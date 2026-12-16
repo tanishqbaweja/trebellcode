@@ -4,7 +4,7 @@
 
 const PREFIX = "trebell-next:";
 
-export type NextKey = "appearance" | "panel" | "drafts";
+export type NextKey = "appearance" | "panel" | "drafts" | "layout" | "sidebar";
 
 /** The storage key of one of the new UI's own values. */
 export const nextKey = (name: NextKey): string => PREFIX + name;

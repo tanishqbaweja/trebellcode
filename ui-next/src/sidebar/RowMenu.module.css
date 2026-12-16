@@ -1,0 +1,38 @@
+/* A row's menu, over the page and placed by RowMenu.tsx; hidden until it is placed. */
+.menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 11rem;
+  padding: var(--space-1);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--card);
+  visibility: hidden;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.item:hover,
+.item:focus-visible {
+  background: var(--raised);
+}
+
+.item:focus-visible {
+  outline-offset: calc(-1 * var(--focus-w));
+}

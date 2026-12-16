@@ -60,6 +60,12 @@ export function navigate(route: Route, { replace = false }: { replace?: boolean 
 
 const shownRoute = (): Route => current;
 
+/** The route shown now, for code outside React; components read it with useRoute(). */
+export const currentRoute = (): Route => current;
+
+/** Tells listener each time the route shown changes; returns the way to stop. */
+export const watchRoute = (listener: () => void): (() => void) => subscribe(listener);
+
 /** The route shown: Home until the address or navigate() names another, in the browser and outside it alike. */
 export function useRoute(): Route {
   return useSyncExternalStore(subscribe, shownRoute, shownRoute);

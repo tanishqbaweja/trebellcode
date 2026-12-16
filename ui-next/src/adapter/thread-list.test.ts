@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createTrebellStore } from "../store/store";
+import { listedAfter, listedRecord, listedThreadOf } from "./thread-list";
+import { TimelineAdapter } from "./timeline-adapter";
+
+// The thread list until the server gives the feed (S1-11): the stored threads of thread/list and the status events, kept as records in the
+// feed's own shape (WIRE-FEED-03), so the sidebar draws one kind of record either way.
+
+const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+
+const stored = (id: string, patch: Record<string, unknown> = {}) => ({
+  id,
+  runtime: "native",
+  cwd: "H:/work/parser",
+  name: null,
+  preview: `First message of ${id}`,
+  providerMeta: null,
+  createdAt: 1_765_000_000,
+  updatedAt: 1_765_350_000,
+  status: { type: "idle" },
+  archived: false,
+  section: null,
+  turns: [],
+  ...patch,
+});
+
+test("a stored thread becomes a record of the feed's shape: its title, project, section by the classic's rule, run and activity", () => {
+  const record = listedRecord(listedThreadOf(stored("th-1", { name: "Fix the parser" }))!, 7);
+  assert.deepEqual(record, {
+    id: "th-1",
+    harness: "native",
+    runtimeInstanceId: null,
+    title: "Fix the parser",
+    project: { path: "H:/work/parser", environmentId: null },
+    section: { kind: "active", name: null },
+    snoozedUntil: null,
+    archived: false,
+    parentThreadId: null,
+    run: "idle",
+    pending: null,
+    lastError: null,
+    unseen: null,
+    attention: null,
+    activityAtMs: 1_765_350_000_000,
+    pullRequests: [],
+    seq: 7,
+  });
+  const of = (patch: Record<string, unknown>) => listedRecord(listedThreadOf(stored("th-2", patch))!, 1);
+  assert.equal(of({}).title, "First message of th-2", "no name: the first message");
+  assert.equal(of({ preview: null }).title, null, "neither: no title, which the row reads Untitled thread");
+  assert.deepEqual(of({ providerMeta: { projectless: true } }).section, { kind: "general", name: null });
+  assert.equal(of({ providerMeta: { projectless: true } }).project, null);
+  assert.deepEqual(of({ section: { id: "Pinned", name: "Pinned" } }).section, { kind: "pinned", name: null });
+  assert.deepEqual(of({ section: { id: "Snoozed", name: "Snoozed" } }).section, { kind: "snoozed", name: null });
+  assert.deepEqual(of({ section: { id: "Settled", name: "Settled" } }).section, { kind: "settled", name: null });
+  assert.deepEqual(of({ section: { id: "rel", name: "Release" } }).section, { kind: "named", name: "Release" });
+  assert.equal(of({ status: { type: "active", activeFlags: [] } }).run, "working");
+  assert.equal(of({ runtime: "claude" }).harness, "claude");
+  assert.equal(listedThreadOf(stored("th-3", { providerMeta: { threadSource: "trebell-git-text" } })), null, "a one-shot Git text thread is never listed");
+  assert.equal(listedThreadOf({ name: "no id" }), null);
+});
+
+test("the status events move a listed thread: a turn's start and end and a rename move its activity, a status its run, a failure its error", () => {
+  const held = listedThreadOf(stored("th-1"))!;
+  const started = listedAfter(held, "turn/started", { threadId: "th-1", turn: { id: "tu-1", startedAtMs: 1_765_350_100_000 } }, 0);
+  assert.equal(started.run, "working");
+  assert.equal(started.activityAtMs, 1_765_350_100_000);
+  const failed = listedAfter(started, "turn/completed", { threadId: "th-1", turn: { id: "tu-1", status: "failed", startedAtMs: 1_765_350_100_000, durationMs: 5000, error: { message: "The provider refused the key." } } }, 0);
+  assert.equal(failed.run, "idle");
+  assert.deepEqual(failed.lastError, { message: "The provider refused the key.", atMs: 1_765_350_105_000 });
+  assert.equal(failed.activityAtMs, 1_765_350_105_000);
+  const again = listedAfter(failed, "turn/started", { threadId: "th-1", turn: { id: "tu-2", startedAt: 1_765_350_200 } }, 0);
+  assert.equal(again.lastError, null, "a new turn is not the last one's error");
+  const renamed = listedAfter(again, "thread/name/updated", { threadId: "th-1", name: "Fix offsets" }, 1_765_350_300_000);
+  assert.equal(listedRecord(renamed, 1).title, "Fix offsets");
+  assert.equal(renamed.activityAtMs, 1_765_350_300_000, "a rename moves the thread's activity, as the store's rename does");
+  assert.equal(listedRecord(listedAfter(renamed, "thread/name/updated", { threadId: "th-1", name: null }, 0), 1).title, "First message of th-1");
+  const status = listedAfter(held, "thread/status/changed", { threadId: "th-1", status: { type: "idle" } }, 0);
+  assert.equal(status, held, "a status that changes nothing keeps the thread as it was");
+});
+
+function listing(answer: (method: string, params: Record<string, unknown>) => unknown) {
+  const store = createTrebellStore();
+  const sent: { method: string; params: Record<string, unknown> }[] = [];
+  const adapter = new TimelineAdapter({
+    store,
+    transport: {
+      request: async (method, params) => {
+        sent.push({ method, params: params as Record<string, unknown> });
+        return answer(method, params as Record<string, unknown>);
+      },
+    },
+    schedule: run => (run(), null),
+    cancel: () => {},
+    threadList: true,
+  });
+  return { store, adapter, sent };
+}
+
+const TIMELINE = ["timeline", "streamIdentity", "segments", "phases", "itemRead"];
+
+test("SIDEBAR-LIST-01 e: without the feed the app's window reads every page of thread/list once, each thread once, and stops at a cursor it read", async () => {
+  const pages: Record<string, { data: unknown[]; nextCursor: string | null }> = {
+    first: { data: Array.from({ length: 200 }, (_, index) => stored(`th-${String(index)}`, { updatedAt: 1_765_350_000 - index })), nextCursor: "c-2" },
+    "c-2": { data: Array.from({ length: 200 }, (_, index) => stored(`th-${String(200 + index)}`, { updatedAt: 1_765_340_000 - index })), nextCursor: "c-3" },
+    "c-3": { data: [...Array.from({ length: 50 }, (_, index) => stored(`th-${String(400 + index)}`, { updatedAt: 1_765_330_000 - index })), stored("th-0")], nextCursor: "c-2" },
+  };
+  const { store, adapter, sent } = listing((method, params) => (method === "thread/list" ? pages[typeof params["cursor"] === "string" ? params["cursor"] : "first"] : null));
+  assert.equal(store.getState().threadList.listed, false);
+  adapter.connected(TIMELINE);
+  assert.equal(store.getState().threadList.reading, true);
+  await settle();
+  await settle();
+  assert.deepEqual(sent.map(request => request.params["cursor"] ?? null), [null, "c-2", "c-3"]);
+  assert.deepEqual(sent[0]?.params, { limit: 200, sortKey: "updated_at", sortDirection: "desc" });
+  const state = store.getState();
+  assert.equal(state.threads.order.length, 450);
+  assert.equal(new Set(state.threads.order).size, 450);
+  assert.equal(state.threads.order[0], "th-0");
+  assert.deepEqual(state.threadList, { listed: true, reading: false, failed: false, reason: null });
+});
+
+test("without the feed the events keep the list: a new thread once, a turn's start and end, a rename, archive and delete; the feed reads no thread/list", async () => {
+  const { store, adapter } = listing(method => (method === "thread/list" ? { data: [stored("th-a", { updatedAt: 1_765_350_000 }), stored("th-b", { updatedAt: 1_765_340_000 })], nextCursor: null } : null));
+  adapter.connected(TIMELINE);
+  await settle();
+  assert.deepEqual(store.getState().threads.order, ["th-a", "th-b"]);
+  adapter.receive({ method: "thread/started", params: { thread: stored("th-new", { updatedAt: 1_765_360_000 }) } });
+  adapter.receive({ method: "thread/started", params: { thread: stored("th-new", { updatedAt: 1_765_360_000 }) } });
+  assert.deepEqual(store.getState().threads.order, ["th-new", "th-a", "th-b"], "a new thread is listed once, at the top");
+  adapter.receive({ method: "turn/started", params: { threadId: "th-b", turn: { id: "tu-9", status: "inProgress", startedAtMs: 1_765_370_000_000, items: [] } } });
+  assert.deepEqual(store.getState().threads.order, ["th-b", "th-new", "th-a"], "a turn's start takes its thread to the top");
+  assert.equal(store.getState().feed.records["th-b"]?.run, "working");
+  adapter.receive({ method: "turn/completed", params: { threadId: "th-b", turn: { id: "tu-9", status: "completed", startedAtMs: 1_765_370_000_000, durationMs: 4000, items: [] } } });
+  assert.equal(store.getState().feed.records["th-b"]?.run, "idle");
+  adapter.receive({ method: "thread/archived", params: { threadId: "th-a" } });
+  adapter.receive({ method: "thread/deleted", params: { threadId: "th-new" } });
+  assert.deepEqual(store.getState().threads.order, ["th-b"]);
+
+  const fed = listing(method => (method === "trebell/threads/list" ? { threads: [], nextCursor: null, seq: 3 } : null));
+  fed.adapter.connected([...TIMELINE, "threadFeed"]);
+  await settle();
+  assert.deepEqual(fed.sent.map(request => request.method), ["trebell/threads/list"]);
+  fed.adapter.receive({ method: "thread/started", params: { thread: stored("th-new") } });
+  assert.deepEqual(fed.store.getState().threads.order, [], "with the feed, the window lists nothing itself");
+  assert.equal(fed.store.getState().threadList.listed, true);
+
+  const gallery = createTrebellStore();
+  const quiet: string[] = [];
+  new TimelineAdapter({ store: gallery, transport: { request: async method => (quiet.push(method), null) } }).connected(TIMELINE);
+  await settle();
+  assert.deepEqual(quiet, [], "a window made without threadList lists nothing");
+});
+
+test("SIDEBAR-EMPTY-01: a first read that fails says so with the server's reason, Retry reads once, and a refresh that fails keeps the list", async () => {
+  let fail: string | null = "database is locked";
+  const { store, adapter, sent } = listing(method => {
+    if (method !== "thread/list") return null;
+    if (fail !== null) throw new Error(fail);
+    return { data: [stored("th-a")], nextCursor: null };
+  });
+  adapter.connected(TIMELINE);
+  await settle();
+  assert.deepEqual(store.getState().threadList, { listed: false, reading: false, failed: true, reason: "database is locked" });
+  fail = null;
+  assert.equal(adapter.readThreads(), true);
+  assert.equal(adapter.readThreads(), false, "a second Retry while the first reads sends nothing");
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(store.getState().threadList, { listed: true, reading: false, failed: false, reason: null });
+  fail = "the socket closed";
+  adapter.readThreads();
+  await settle();
+  assert.deepEqual(store.getState().threadList, { listed: true, reading: false, failed: true, reason: "the socket closed" });
+  assert.deepEqual(store.getState().threads.order, ["th-a"], "the list stays as it was");
+});
+
+test("SIDEBAR-MOVE-01: a section move sends one thread/section/move, and the answer's thread moves the row while the window lists the threads itself", async () => {
+  const { store, adapter, sent } = listing(method => {
+    if (method === "thread/list") return { data: [stored("th-a"), stored("th-b", { updatedAt: 1_765_340_000 })], nextCursor: null };
+    if (method === "thread/section/move") return { thread: stored("th-b", { updatedAt: 1_765_340_000, section: { id: "Pinned", name: "Pinned" } }) };
+    return null;
+  });
+  adapter.connected(TIMELINE);
+  await settle();
+  await adapter.moveSection("th-b", "Pinned");
+  assert.deepEqual(sent.at(-1), { method: "thread/section/move", params: { threadId: "th-b", sectionId: "Pinned", beforeThreadId: null } });
+  assert.deepEqual(store.getState().feed.records["th-b"]?.section, { kind: "pinned", name: null });
+  assert.deepEqual(store.getState().threads.order, ["th-a", "th-b"], "a move keeps the thread's place by activity");
+});

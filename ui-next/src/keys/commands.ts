@@ -1,0 +1,104 @@
+// The window's commands that the M1 surfaces built so far run, with the classic's default keys (KEYS-TABLE-01, ui/src/keybindings.js:2-6):
+// New thread (newChat, Ctrl+N) and the sidebar's Hide and show (sidebarToggle, Ctrl+B). A key press runs a command when its modifiers are
+// the key's exactly, no more and no fewer (KEYS-MATCH-01); a held key runs it once, and no key runs one while an input method composes.
+// Both keys have Ctrl, so they run with the keyboard in a text field too, as in the classic. The person's own rules (keybindingRules,
+// read as the classic reads them) and the rest of the table come with the keyboard's own item; until then each command has its default.
+
+export type CommandId = "newChat" | "sidebarToggle";
+
+/** Each command's key, in the classic's form ("Ctrl+N"; "Mod" is Ctrl, and Cmd on macOS). */
+export const COMMAND_KEYS: Readonly<Record<CommandId, string>> = Object.freeze({ newChat: "Ctrl+N", sidebarToggle: "Ctrl+B" });
+
+interface ParsedKey {
+  readonly ctrl: boolean;
+  readonly meta: boolean;
+  readonly mod: boolean;
+  readonly shift: boolean;
+  readonly alt: boolean;
+  readonly key: string;
+}
+
+/** A key in the classic's form, read: its modifiers and its key, or null for one that cannot be read. */
+export function parseKey(value: string): ParsedKey | null {
+  const parts = value.split("+").map(part => part.trim()).filter(Boolean);
+  const key = parts.pop();
+  if (!key) return null;
+  const held = { ctrl: false, meta: false, mod: false, shift: false, alt: false };
+  for (const part of parts) {
+    const name = part.toLowerCase();
+    if (name === "ctrl" || name === "control") held.ctrl = true;
+    else if (name === "cmd" || name === "command" || name === "meta") held.meta = true;
+    else if (name === "mod") held.mod = true;
+    else if (name === "shift") held.shift = true;
+    else if (name === "alt" || name === "option") held.alt = true;
+    else return null;
+  }
+  return { ...held, key };
+}
+
+/** The part of a key event the match reads. */
+export interface KeyPress {
+  readonly key: string;
+  readonly code?: string;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+}
+
+/**
+ * Whether a key press is the key: the same key (by the character, or by its place on the keyboard for a letter, so a layout that
+ * types another letter there still runs it) and the same modifiers exactly. Mod is Ctrl or Cmd, one of the two and never both.
+ */
+export function keyMatches(value: string, press: KeyPress): boolean {
+  const parsed = parseKey(value);
+  if (!parsed) return false;
+  if (parsed.mod) {
+    if (press.ctrlKey === press.metaKey) return false;
+  } else if (press.ctrlKey !== parsed.ctrl || press.metaKey !== parsed.meta) return false;
+  if (press.shiftKey !== parsed.shift || press.altKey !== parsed.alt) return false;
+  const key = parsed.key.toLowerCase();
+  if (press.key.toLowerCase() === key) return true;
+  return /^[a-z]$/.test(key) && press.code === `Key${key.toUpperCase()}`;
+}
+
+/** A key as the platform names it (KEYS-TABLE-01): Ctrl, Shift, Alt, and ⌘ for Mod and Cmd on macOS. */
+export function keyLabel(value: string, mac: boolean): string {
+  const parsed = parseKey(value);
+  if (!parsed) return value;
+  const names: string[] = [];
+  if (parsed.ctrl) names.push("Ctrl");
+  if (parsed.mod) names.push(mac ? "⌘" : "Ctrl");
+  if (parsed.meta) names.push(mac ? "⌘" : "Meta");
+  if (parsed.alt) names.push("Alt");
+  if (parsed.shift) names.push("Shift");
+  names.push(parsed.key.length === 1 ? parsed.key.toUpperCase() : parsed.key);
+  return names.join("+");
+}
+
+/** Whether the page runs on macOS, where Mod reads ⌘. */
+export const onMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
+
+/** The key that runs a command now, as the platform names it; null for a command with no key. */
+export const commandKey = (command: CommandId): string | null => {
+  const key = COMMAND_KEYS[command];
+  return key ? keyLabel(key, onMac()) : null;
+};
+
+/**
+ * Runs the window's commands from the keyboard: a press of a command's key runs it, once however long the key is held, and the browser's
+ * own use of the key is stopped (KEYS-MATCH-01). A press while an input method composes runs nothing. Returns the way to stop.
+ */
+export function startCommands(run: Readonly<Record<CommandId, () => void>>, target: Pick<Window, "addEventListener" | "removeEventListener"> = window): () => void {
+  const pressed = (event: KeyboardEvent): void => {
+    if (event.isComposing || event.defaultPrevented) return;
+    for (const command of Object.keys(COMMAND_KEYS) as CommandId[]) {
+      if (!keyMatches(COMMAND_KEYS[command], event)) continue;
+      event.preventDefault();
+      if (!event.repeat) run[command]();
+      return;
+    }
+  };
+  target.addEventListener("keydown", pressed);
+  return () => target.removeEventListener("keydown", pressed);
+}

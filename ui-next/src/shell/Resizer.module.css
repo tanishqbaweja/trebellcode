@@ -1,0 +1,33 @@
+/* The sidebar's handle, over its right edge: a thin strip the pointer and the keyboard can take, which shows the edge while it is pulled
+   or has the keyboard. */
+.handle {
+  position: absolute;
+  top: 0;
+  right: calc(-1 * var(--space-1));
+  bottom: 0;
+  z-index: 2;
+  width: var(--space-2);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.handle::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--space-1) - var(--border-w));
+  width: var(--focus-w);
+  background: transparent;
+  content: "";
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.handle:hover::after,
+.handle:focus-visible::after,
+:root[data-tb-resizing] .handle::after {
+  background: var(--border-strong);
+}
+
+.handle:focus-visible {
+  outline: none;
+}

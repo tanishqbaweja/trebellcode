@@ -1,6 +1,7 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
+import { localStore, readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
+import { clampSize, normalizeSizes, type LayoutSizes } from "../shell/sizes";
 import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
 
 // The new UI's one store: the connection to Trebell's server, what the server reports of threads, turns and items, and the window's
@@ -96,6 +97,18 @@ export interface FeedState {
   readonly seq: number | null;
 }
 
+/**
+ * How the window's read of the thread list went (SIDEBAR-EMPTY-01): listed once a read has answered, reading while one is on its way, and
+ * whether the last read failed, with the server's reason when it gave one, until a read answers. A failure before the list was ever read
+ * is a list that could not load; one after is a refresh that failed over the list shown.
+ */
+export interface ThreadListState {
+  readonly listed: boolean;
+  readonly reading: boolean;
+  readonly failed: boolean;
+  readonly reason: string | null;
+}
+
 export interface SyncState {
   /** How current each thread's copy is; a thread not named here has not been read. */
   readonly byThread: Readonly<Record<string, ThreadSync>>;
@@ -127,8 +140,22 @@ export interface CompactionsState {
 /** The right panel: closed or docked beside the main column (maximized and overlay come with the panel's own item). */
 export type PanelState = "closed" | "docked";
 
+/**
+ * The sidebar as the person left it in this window: its width as stored (LAYOUT-SIZE-01), hidden by the person (Ctrl+B, Hide the sidebar,
+ * or a pull past half its smallest width), opened over the page in a window too narrow to show it beside the page (LAYOUT-NARROW-01),
+ * and the sections the person folded or opened, by their keys: a section the person never pressed starts as its rule says.
+ */
+export interface SidebarLayout {
+  readonly width: number;
+  readonly hidden: boolean;
+  readonly over: boolean;
+  readonly folded: Readonly<Record<string, boolean>>;
+}
+
 export interface LayoutState {
   readonly panel: PanelState;
+  readonly sizes: LayoutSizes;
+  readonly sidebar: SidebarLayout;
 }
 
 /**
@@ -173,10 +200,22 @@ export interface TrebellState {
   readonly compactions: CompactionsState;
   readonly cache: CacheState;
   readonly history: HistoryState;
+  readonly threadList: ThreadListState;
   readonly layout: LayoutState;
   readonly view: ViewState;
   patchConnection(patch: Partial<ConnectionState>): void;
   setPanel(panel: PanelState): void;
+  /**
+   * The sidebar's width as the person gives it: stored in the new UI's own key when store is true (a key, or the end of a pull), shown
+   * only while a pull moves it (LAYOUT-RESIZE-01: the size is stored when the pull ends, not on every move).
+   */
+  setSidebarWidth(width: number, store: boolean): void;
+  /** Hides or shows the sidebar as the person asks; showing it closes it over the page too. */
+  setSidebarHidden(hidden: boolean): void;
+  /** Opens or closes the sidebar over the page, in a window too narrow to show it beside the page (LAYOUT-NARROW-01). */
+  setSidebarOver(over: boolean): void;
+  /** The person folds or opens a section of the list (SIDEBAR-LIST-01). */
+  setSectionFolded(key: string, folded: boolean): void;
   /** The person's press on a row of a thread's conversation that opens or folds: the row's choice, open or not. */
   choose(threadId: string, key: string, open: boolean): void;
   /** Where the view of a thread was as the person left it (CONV-SCROLL-04). */
@@ -186,7 +225,7 @@ export interface TrebellState {
 }
 
 /** The slices that hold what the server reports, with the sends the window made, which the timeline adapter writes and replaces. */
-export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "sends" | "requests" | "compactions" | "cache" | "history">;
+export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "sends" | "requests" | "compactions" | "cache" | "history" | "threadList">;
 
 /** The key of a turn in the store: its thread's id with its own. */
 export const turnKey = (threadId: string, turnId: string): string => JSON.stringify([threadId, turnId]);
@@ -211,6 +250,20 @@ function storedPanel(): PanelState {
   return stored !== null && typeof stored === "object" && (stored as { state?: unknown }).state === "docked" ? "docked" : "closed";
 }
 
+// The regions' sizes are the browser's, shared by the windows of the new UI (LAYOUT-SIZE-01); whether the sidebar is hidden and which
+// sections are folded are each window's own (SIDEBAR-LIST-01), in its session storage. Neither is ever written to a key of the classic's.
+function storedSidebar(sizes: LayoutSizes): SidebarLayout {
+  const stored = readJson(sessionStore(), nextKey("sidebar"));
+  const held = stored !== null && typeof stored === "object" ? (stored as { hidden?: unknown; folded?: unknown }) : {};
+  const folded: Record<string, boolean> = {};
+  if (held.folded !== null && typeof held.folded === "object") {
+    for (const [key, value] of Object.entries(held.folded as Record<string, unknown>)) if (typeof value === "boolean") folded[key] = value;
+  }
+  return { width: sizes.sidebarWidth, hidden: held.hidden === true, over: false, folded };
+}
+
+const keepSidebar = (sidebar: SidebarLayout): void => writeNextJson(sessionStore(), "sidebar", { hidden: sidebar.hidden, folded: sidebar.folded });
+
 /** The timeline slices of a store that holds nothing yet. */
 export function emptyTimeline(): TimelineSlices {
   return {
@@ -226,6 +279,7 @@ export function emptyTimeline(): TimelineSlices {
     compactions: { byThread: {} },
     cache: { opened: [], touched: [] },
     history: { byThread: {} },
+    threadList: { listed: false, reading: false, failed: false, reason: null },
   };
 }
 
@@ -250,16 +304,43 @@ export function withThreadView(view: ViewState, threadId: string, change: (held:
 }
 
 export function createTrebellStore() {
+  const sizes = normalizeSizes(readJson(localStore(), nextKey("layout")));
   return createStore<TrebellState>()(set => ({
     connection: INITIAL_CONNECTION,
     ...emptyTimeline(),
-    layout: { panel: storedPanel() },
+    layout: { panel: storedPanel(), sizes, sidebar: storedSidebar(sizes) },
     view: { byThread: {}, order: [] },
     patchConnection: patch => set(state => ({ connection: { ...state.connection, ...patch } })),
     setPanel: panel => {
       writeNextJson(sessionStore(), "panel", { state: panel });
       set(state => ({ layout: { ...state.layout, panel } }));
     },
+    setSidebarWidth: (width, store) =>
+      set(state => {
+        const next = clampSize("sidebarWidth", width);
+        const sizes = store ? { ...state.layout.sizes, sidebarWidth: next } : state.layout.sizes;
+        if (store) writeNextJson(localStore(), "layout", sizes);
+        if (next === state.layout.sidebar.width && sizes === state.layout.sizes) return state;
+        return { layout: { ...state.layout, sizes, sidebar: { ...state.layout.sidebar, width: next } } };
+      }),
+    setSidebarHidden: hidden =>
+      set(state => {
+        const held = state.layout.sidebar;
+        if (held.hidden === hidden && !held.over) return state;
+        const sidebar = { ...held, hidden, over: false };
+        keepSidebar(sidebar);
+        return { layout: { ...state.layout, sidebar } };
+      }),
+    setSidebarOver: over =>
+      set(state => (state.layout.sidebar.over === over ? state : { layout: { ...state.layout, sidebar: { ...state.layout.sidebar, over } } })),
+    setSectionFolded: (key, folded) =>
+      set(state => {
+        const held = state.layout.sidebar;
+        if (held.folded[key] === folded) return state;
+        const sidebar = { ...held, folded: { ...held.folded, [key]: folded } };
+        keepSidebar(sidebar);
+        return { layout: { ...state.layout, sidebar } };
+      }),
     // A choice the store holds already changes nothing, so no selector is woken for it.
     choose: (threadId, key, open) =>
       set(state => {
@@ -310,6 +391,9 @@ export const selectConnection = (state: TrebellState): ConnectionState => state.
 export const selectConnectionStatus = (state: TrebellState): ConnectionStatus => state.connection.status;
 export const selectServerVersion = (state: TrebellState): string | null => state.connection.serverVersion;
 export const selectPanel = (state: TrebellState): PanelState => state.layout.panel;
+export const selectSidebarLayout = (state: TrebellState): SidebarLayout => state.layout.sidebar;
+export const selectThreadList = (state: TrebellState): ThreadListState => state.threadList;
+export const selectFeedRecords = (state: TrebellState): FeedState["records"] => state.feed.records;
 export const selectThreadOrder = (state: TrebellState): readonly string[] => state.threads.order;
 export const selectThread =
   (threadId: string) =>
