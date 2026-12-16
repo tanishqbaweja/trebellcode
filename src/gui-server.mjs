@@ -1040,6 +1040,56 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const profile=environmentId?environments.get(environmentId):null;
     return profile&&profile.type!=="local"?profile:null;
   }
+  // What a send asks for before its turn starts, for the classic window's routes and for the agent relay's submit (src/turn-submit.mjs),
+  // which asks the same code: a folder's Git branch (/api/git/info), the repository context (/api/context/packet), the file checkpoint
+  // (POST /api/checkpoints) and its link to the turn (/api/checkpoints/link). environmentId: the environment, as the route resolved it.
+  async function gitInfoAt(path,environmentId){
+    const profile=remoteEnvironmentProfile(environmentId);
+    const cwd=environmentPath(path||profile?.cwd||process.cwd(),environmentId);
+    const info=profile
+      ?await inSourceControlEnvironment(environmentId,()=>sourceControlGitInfo(cwd))
+      :await gitInfo(cwd);
+    return {...info,environmentId:environmentId||null,environmentType:profile?.type||"local"};
+  }
+  // body: the route's own, an environmentId in it naming the environment (none named: the active one).
+  async function contextPacketFor(body,{signal=null}={}){
+    const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")
+      ?requestedEnvironmentId(body.environmentId,{fallback:false})
+      :requestedEnvironmentId(null);
+    const root=environmentPath(body.path||process.cwd(),environmentId);
+    const remote=remoteEnvironmentProfile(environmentId);
+    const packet=await contextEngine.buildPacket({
+      root,
+      task:body.task||"",
+      focusPaths:Array.isArray(body.focusPaths)?body.focusPaths:[],
+      maxTokens:body.maxTokens,
+      maxFiles:body.maxFiles,
+      tokensUsed:body.tokensUsed,
+      contextWindow:body.contextWindow,
+      io:remote?createRemoteContextIo({environments,environmentId,root}):null,
+      signal,
+    });
+    return repositoryContextDeliveryPacket(packet,{seedOnly:body.deliveryProjection==="seed",currentTask:body.userTask||""});
+  }
+  // body: {cwd, threadId, label}, with the thread's environment unless it names one. A capture that failed or was stopped at its time
+  // limit (CheckpointService.create) is recorded with its thread, whose turn then runs without a checkpoint: the thread's trace keeps why
+  // after the window's own notice is gone.
+  async function createCheckpointFor(body){
+    try{
+      const meta=body.threadId?state.threadMeta(String(body.threadId)):null;
+      const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?(body.environmentId||null):(meta?.environmentId??null);
+      const checkpoint=await checkpoints.create({...body,environmentId});
+      recordCheckpointTrace(checkpoint?.supported===false?"checkpoint.skipped":"checkpoint.created",checkpoint?.supported===false?"unsupported":"completed",checkpoint,{threadId:body.threadId||null,reason:checkpoint?.reason||null});
+      return checkpoint;
+    }catch(error){
+      recordCheckpointTrace("checkpoint.create_failed","error",null,{threadId:body?.threadId?String(body.threadId):null,message:error.message});
+      throw error;
+    }
+  }
+  function linkCheckpointFor(id,patch={}){
+    const checkpoint=checkpoints.link(id,patch);recordCheckpointTrace("checkpoint.linked","completed",checkpoint,{checkpointId:id,turnId:patch?.turnId||null});
+    return checkpoint;
+  }
   async function ensureGeneralWorkspace(environmentId=null){
     const profile=remoteEnvironmentProfile(environmentId);
     if(!profile){
@@ -2208,6 +2258,15 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     // no model runs the configuration the benchmarks measured; else the catalog's own.
     return finish({models:result.models||[],defaultModel:nativeDefaultModel(provider,result.models||[],result.defaultModel||null),metadata:{provider:provider,source:result.source,models:result.metadata||[]},error:result.error||null});
   }
+  // The catalog the agent relay's submit checks a send's model against (src/turn-submit.mjs), kept for five minutes for the harness and
+  // provider it was read for: the classic window checks against the list it loaded, while a provider's model list is a request to the
+  // provider each time. fresh: read it again, which the submit asks for when the model is not in the kept list.
+  let submitCatalog=null;
+  async function submitModels({fresh=false}={}){
+    const scope=selectedAgentRuntime+"\0"+selectedProvider;
+    if(!fresh&&submitCatalog?.scope===scope&&Date.now()-submitCatalog.at<5*60_000)return submitCatalog.payload;
+    const payload=await selectedModelsPayload();submitCatalog={scope,at:Date.now(),payload};return payload;
+  }
   async function selectedModelsPayload(){
     const catalog=await selectedModels(),runtime=catalog.scope.agentRuntime;
     return {
@@ -2962,12 +3021,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const environmentId=url.searchParams.has("environmentId")
           ?requestedEnvironmentId(url.searchParams.get("environmentId"),{fallback:false})
           :requestedEnvironmentId(null);
-        const profile=remoteEnvironmentProfile(environmentId);
-        const cwd=environmentPath(url.searchParams.get("path")||profile?.cwd||process.cwd(),environmentId);
-        const info=profile
-          ?await inSourceControlEnvironment(environmentId,()=>sourceControlGitInfo(cwd))
-          :await gitInfo(cwd);
-        return json(res,200,{...info,environmentId:environmentId||null,environmentType:profile?.type||"local"});
+        return json(res,200,await gitInfoAt(url.searchParams.get("path"),environmentId));
       }
       catch(error){return json(res,400,{error:error.message});}
     }
@@ -3254,26 +3308,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(req.method==="GET") return json(res,200,{checkpoints:checkpoints.list(url.searchParams.get("threadId")||null)});
       if(req.method==="POST"){
         let body=null;
-        try{
-          body=await readJsonBody(req);
-          const meta=body.threadId?state.threadMeta(String(body.threadId)):null;
-          const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?(body.environmentId||null):(meta?.environmentId??null);
-          const checkpoint=await checkpoints.create({...body,environmentId});
-          recordCheckpointTrace(checkpoint?.supported===false?"checkpoint.skipped":"checkpoint.created",checkpoint?.supported===false?"unsupported":"completed",checkpoint,{threadId:body.threadId||null,reason:checkpoint?.reason||null});
-          return json(res,200,checkpoint);
-        }catch(error){
-          // A capture that failed or was stopped at its time limit (CheckpointService.create) is recorded with its thread, whose turn
-          // then runs without a checkpoint: the thread's trace keeps why after the window's own notice is gone.
-          recordCheckpointTrace("checkpoint.create_failed","error",null,{threadId:body?.threadId?String(body.threadId):null,message:error.message});
-          return json(res,400,{error:error.message});
-        }
+        try{body=await readJsonBody(req)}
+        catch(error){recordCheckpointTrace("checkpoint.create_failed","error",null,{threadId:null,message:error.message});return json(res,400,{error:error.message});}
+        try{return json(res,200,await createCheckpointFor(body))}
+        catch(error){return json(res,400,{error:error.message});}
       }
     }
     if(url.pathname==="/api/checkpoints/link" && req.method==="POST"){
       try{
         const body=await readJsonBody(req);
-        const checkpoint=checkpoints.link(body.id,body.patch||{});recordCheckpointTrace("checkpoint.linked","completed",checkpoint,{checkpointId:body.id,turnId:body.patch?.turnId||null});
-        return json(res,200,{checkpoint});
+        return json(res,200,{checkpoint:linkCheckpointFor(body.id,body.patch||{})});
       }catch(error){return json(res,400,{error:error.message});}
     }
     if(url.pathname==="/api/checkpoints/restore" && req.method==="POST"){
@@ -3687,24 +3731,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/context/packet"&&req.method==="POST"){
       const cancellation=requestAbortController(req,res);
       try{
-        const body=await readJsonBody(req);
-        const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")
-          ?requestedEnvironmentId(body.environmentId,{fallback:false})
-          :requestedEnvironmentId(null);
-        const root=environmentPath(body.path||process.cwd(),environmentId);
-        const remote=remoteEnvironmentProfile(environmentId);
-        const packet=await contextEngine.buildPacket({
-          root,
-          task:body.task||"",
-          focusPaths:Array.isArray(body.focusPaths)?body.focusPaths:[],
-          maxTokens:body.maxTokens,
-          maxFiles:body.maxFiles,
-          tokensUsed:body.tokensUsed,
-          contextWindow:body.contextWindow,
-          io:remote?createRemoteContextIo({environments,environmentId,root}):null,
-          signal:cancellation.signal,
-        });
-        return json(res,200,repositoryContextDeliveryPacket(packet,{seedOnly:body.deliveryProjection==="seed",currentTask:body.userTask||""}));
+        return json(res,200,await contextPacketFor(await readJsonBody(req),{signal:cancellation.signal}));
       }catch(error){
         if(cancellation.signal.aborted||error?.name==="AbortError")return;
         return json(res,400,{error:error.message});
@@ -4151,6 +4178,15 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     checkpoints,
     prepareDelegationWorkspace:({parentThreadId,parentThread,spec})=>prepareCodexDelegationWorkspace(parentThreadId,spec,parentThread),
     cleanupDelegationWorkspace:({workspace,parentThread})=>cleanupPreparedDelegationWorkspace(workspace,parentThread),
+    // The submit's services (src/turn-submit.mjs): what the classic window asks these routes for as it sends, asked of the same code.
+    submitServices:{
+      models:submitModels,
+      generalWorkspace:environmentId=>ensureGeneralWorkspace(environmentId),
+      gitInfo:({path,environmentId})=>gitInfoAt(path,requestedEnvironmentId(environmentId,{fallback:false})),
+      contextPacket:({signal,...body})=>contextPacketFor(body,{signal}),
+      checkpoint:body=>createCheckpointFor(body),
+      linkCheckpoint:(id,patch)=>linkCheckpointFor(id,patch),
+    },
   });
 
   // The page, Playwright's request context and Node's keep-alive agent send their next request on a connection they keep open. Node

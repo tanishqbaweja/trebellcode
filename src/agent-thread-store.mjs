@@ -321,10 +321,12 @@ export class AgentThreadStore{
   // replies as the live window did.
   // delivered false: the harness has not taken the message in yet (keepLiveTurn says when it has), so a restart continuation sends it
   // again as stored here (its text redacted, and its files) rather than asking the harness to go on with a message it never had.
-  addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,permissionProfile=null,delivered=null}={}){
+  // clientId: the window's own id for the message, which a window that sent it through the submit (docs/ui-spec/15-wire.md
+  // WIRE-SUBMIT-01) keeps its row under; every other message has none, as before.
+  addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,permissionProfile=null,delivered=null,clientId=null}={}){
     const current=this.peek(threadId);if(!current)return null;
     const turn={id,status,startedAt,startedAtMs,...(model?{model:String(model)}:{}),...(modelLabel?{modelLabel:String(modelLabel)}:{}),...(permissionProfile?{permissionProfile:String(permissionProfile)}:{}),...(delivered===false?{delivered:false}:{}),completedAt:null,durationMs:null,error:null,items:[
-      ...(inputText?[{type:"userMessage",id:`user-${id}`,clientId:null,content:[{type:"text",text:redactSecretText(inputText,{environment:this.env})},...inputFiles]}]:[]),
+      ...(inputText?[{type:"userMessage",id:`user-${id}`,clientId:clientId?String(clientId):null,content:[{type:"text",text:redactSecretText(inputText,{environment:this.env})},...inputFiles]}]:[]),
       ...items,
     ]};
     const thread={...current,status:{type:"active",activeFlags:[]},updatedAt:Math.floor(Date.now()/1000)};this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);

@@ -1,0 +1,438 @@
+// The server's submit on the real relay (docs/ui-spec/15-wire.md WIRE-SUBMIT-01 to WIRE-SUBMIT-05), with Trebell Native's provider
+// scripted call by call: a window of the new UI sends the person's message as one trebell/turn/submit, which is answered at once with
+// the submission's id; its steps reach that window alone, in order, as trebell/submission/phase, a checkpoint that fails among them
+// without ending it; a cancel before turn/start stops the submission, and one while turn/start is on its way stops the turn as it
+// begins; a submission that starts no turn ends with trebell/submission/failed and the draft; the same submit sent again (as after a
+// reconnect) is answered with the submission it started and starts nothing new, and a read tells how it stands; the turn's message
+// keeps the client id the window gave it; and Native's follow-ups go into its queue or into its running turn (COMPOSER-FOLLOW-01,
+// COMPOSER-QUEUE-01). Classic windows get none of it. The relay is the e2e fixture's (ui/e2e/relay-history-harness.js), its submit services answering as the classic page's
+// routes are answered unless a test gives its own; the params the classic window sends are tests/turn-submit-params.test.mjs's.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { attachAgentRelay } from "../src/agent-relay.mjs";
+import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
+import { AgentThreadStore } from "../src/agent-thread-store.mjs";
+import { ContextEngine } from "../src/context-engine.mjs";
+import { TrebellStateStore } from "../src/trebell-state.mjs";
+import { frameIssues } from "../src/ui-protocol/index.mjs";
+import { startRelayHarness, writeFileCall } from "../ui/e2e/relay-history-harness.js";
+import { nextHello, openWindow, submissionEnd, submissionFrames, submitOf } from "./fixtures/next-window.mjs";
+
+const REPLY="The turn answered.";
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function gate(){let open;const opened=new Promise(resolve=>{open=resolve});return {opened,open}}
+// A provider call held until the test lets it answer, or until the turn is stopped (its request's signal).
+const heldCall=(reached,held,text=REPLY)=>request=>new Promise((resolve,reject)=>{
+  reached.open();held.opened.then(()=>resolve({text}));
+  request.signal?.addEventListener("abort",()=>reject(Object.assign(new Error("aborted"),{name:"AbortError"})),{once:true});
+});
+const recorder=asked=>({record(){},recordProtocol(entry){if(entry.direction==="client")asked.push({method:entry.method,params:entry.params})}});
+
+// The fixture's relay: each provider call takes the next handler of script, else answers REPLY; submit: its submit services in place of
+// the classic page's answers; asked: what windows and the submit asked of it (its journal).
+async function relayOn(t,{submit={}}={}){
+  const script=[],asked=[];
+  const harness=await startRelayHarness({replies:Array.from({length:60},()=>request=>(script.shift()||(()=>({text:REPLY})))(request)),journal:recorder(asked),submit});
+  const windows=[],open=async(hello=nextHello(),options)=>{const window=await openWindow(harness.wsUrl,hello,options);windows.push(window);return window};
+  t.after(async()=>{for(const window of windows)await window.close();await harness.close()});
+  const project={project:{path:harness.repo,environmentId:null}};
+  return {harness,script,asked,open,project,turnStarts:()=>asked.filter(request=>request.method==="turn/start")};
+}
+// A relay of the test's own, for what the fixture does not script: Trebell Native's provider (provider: null for none, so no session
+// starts) and the relay's options; no submit service, so a project's send has no checkpoint or context step.
+async function relayOf(t,{provider=async request=>({id:"submit-reply",provider:request.provider,model:request.model,text:REPLY,toolCalls:[],finishReason:"stop",usage:{}}),options={}}={}){
+  const root=await mkdtemp(join(tmpdir(),"trebell-submit-relay-")),repo=join(root,"repo");await mkdir(repo,{recursive:true});
+  const env={...process.env,TREBELL_HOME:join(root,"home")},state=new TrebellStateStore(env);
+  state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
+  const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env),asked=[];
+  const server=createServer((_request,response)=>{response.writeHead(404);response.end()});
+  const relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn:provider,version:"submit-test",journal:recorder(asked),...options});
+  await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
+  const windows=[],open=async(hello=nextHello())=>{const window=await openWindow(`ws://127.0.0.1:${server.address().port}/api/agent/ws`,hello);windows.push(window);return window};
+  t.after(async()=>{for(const window of windows)await window.close();await relay.close().catch(()=>{});await new Promise(resolve=>server.close(()=>resolve()));threadStore.close?.();state.close?.();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})});
+  return {threadStore,asked,open,project:{project:{path:repo,environmentId:null}},turnStarts:()=>asked.filter(request=>request.method==="turn/start")};
+}
+const userMessage=turn=>(turn?.items||[]).find(item=>item?.type==="userMessage");
+const steps=(window,submissionId)=>submissionFrames(window,submissionId).filter(frame=>frame.method==="trebell/submission/phase").map(frame=>`${frame.params.step} ${frame.params.state}`);
+const failure=(window,submissionId)=>window.waitFor(frame=>frame.method==="trebell/submission/failed"&&frame.params.submissionId===submissionId);
+const turnEnd=(window,turnId)=>window.waitFor(frame=>frame.method==="turn/completed"&&frame.params?.turn?.id===turnId);
+// Every frame the new UI's window gets is one the wire contract reads, and so is every answer to the submit's methods.
+const contractFrames=window=>{for(const frame of window.frames)assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame))};
+const contractAnswer=(method,result)=>assert.deepEqual(frameIssues({id:1,result},{from:"server",method}),[],`${method}: ${JSON.stringify(result)}`);
+// Waits until check holds, looking again every 10 ms: a step of the server's that no frame tells of, such as a request in its journal.
+async function until(check,what){const end=Date.now()+20_000;while(!check()){if(Date.now()>end)throw new Error("Still waiting for "+what);await sleep(10)}}
+// The relay has taken the window's request: its journal names it, which it does in the same step that starts to serve it.
+const reachedRelay=(relay,method)=>until(()=>relay.asked.some(request=>request.method===method),method);
+
+// WIRE-SUBMIT-01 b, WIRE-SUBMIT-02 a and c, WIRE-SUBMIT-05 a, WIRE-COEXIST-05; the U1-9 repair: the turn's message keeps the client id.
+test("a submit to a new thread in a project is answered at once, its steps reach only the window that submitted, in order, and its turn's message keeps the window's client id in the turn's start, a resume while it runs and a read after",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),classic=await relay.open(null),other=await relay.open(),next=await relay.open();
+  const reached=gate(),held=gate();relay.script.push(heldCall(reached,held));
+  const params=submitOf({clientMessageId:"c-20",target:relay.project,text:"Add a test for the offsets"});
+  const answering=next.request("trebell/turn/submit",params),{submissionId}=await answering;
+  assert.match(submissionId,/^sub-[0-9a-f-]{36}$/,"a long and random id");contractAnswer("trebell/turn/submit",{submissionId});
+  // The answer comes before the submission's first event.
+  const answered=next.order.findIndex(message=>message.id===answering.requestId&&!message.method);
+  await next.waitFor(frame=>frame.params?.submissionId===submissionId);
+  assert.ok(answered>=0&&answered<next.order.findIndex(message=>message.params?.submissionId===submissionId),"the answer comes first");
+  await reached.opened;
+  const started=await next.waitFor(frame=>frame.method==="turn/started");
+  const threadId=started.params.threadId,turnId=started.params.turn.id;
+  assert.equal(userMessage(started.params.turn).clientId,"c-20","the turn's start carries the message's client id");
+  // A resume while the turn runs gives the running turn with the message as stored (WIRE-RESUME-01).
+  const resumed=await next.request("thread/resume",{threadId,excludeTurns:true});
+  assert.equal(resumed.liveTurn?.id,turnId);assert.equal(userMessage(resumed.liveTurn).clientId,"c-20","a resume gives the client id back");
+  held.open();
+  const end=await submissionEnd(next,submissionId);await turnEnd(next,turnId);
+  assert.deepEqual({step:end.params.step,state:end.params.state,threadId:end.params.threadId,turnId:end.params.turnId},{step:"turn",state:"done",threadId,turnId});
+  // The steps in their order: the thread, the checkpoint and the context at the same time (the fixture's context is skipped for want
+  // of room, as the classic page's is), then the turn. Every event after the thread exists names it.
+  const order=steps(next,submissionId);
+  assert.deepEqual(order.slice(0,2),["thread running","thread done"]);assert.deepEqual(order.slice(-2),["turn running","turn done"]);
+  assert.deepEqual([...order.slice(2,-2)].sort(),["checkpoint done","checkpoint running","context running","context skipped"]);
+  for(const step of ["checkpoint","context"])assert.ok(order.indexOf(step+" running")<order.findIndex(entry=>entry.startsWith(step+" ")&&!entry.endsWith("running")),step);
+  const events=submissionFrames(next,submissionId);
+  assert.equal(events[0].params.threadId,undefined,"the thread's start comes before the thread");
+  for(const frame of events.slice(1))assert.equal(frame.params.threadId,threadId,JSON.stringify(frame.params));
+  contractFrames(next);
+  // A read after the turn ended gives the message's client id back too, and the submission's outcome.
+  const read=await next.request("thread/read",{threadId});
+  assert.equal(userMessage(read.thread.turns.find(turn=>turn.id===turnId)).clientId,"c-20","a read gives the client id back");
+  const outcome=await next.request("trebell/submission/read",{submissionId});contractAnswer("trebell/submission/read",outcome);
+  assert.deepEqual({state:outcome.state,threadId:outcome.threadId,turnId:outcome.turnId},{state:"done",threadId,turnId});
+  assert.deepEqual(outcome.steps.map(entry=>entry.step+" "+entry.state).sort(),["checkpoint done","context skipped","thread done","turn done"]);
+  // The thread's record, as the classic window writes it for a new thread (WW-NEW-8).
+  const record=relay.harness.state.threadMeta(threadId);
+  assert.deepEqual({cwd:record.cwd,environmentId:record.environmentId,branch:record.branch,projectless:record.projectless,sectionName:record.sectionName,archived:record.archived,runtime:record.runtime,provider:record.provider},
+    {cwd:relay.harness.repo,environmentId:null,branch:null,projectless:false,sectionName:"Active",archived:false,runtime:"native",provider:"agentrouter"});
+  assert.equal(record.threadSnapshot?.id,threadId);
+  // Only the window that submitted gets the submission's events; a classic window gets no frame of the new UI's protocol.
+  assert.deepEqual(submissionFrames(other,submissionId),[]);
+  assert.deepEqual(classic.frames.filter(frame=>String(frame.method).startsWith("trebell/")),[]);
+  assert.ok(classic.frames.some(frame=>frame.method==="turn/started"&&frame.params.turn.id===turnId),"the classic window sees the turn as any other turn");
+});
+
+// WIRE-SUBMIT-02 a and b: a checkpoint that fails does not end the submission, and the context the turn goes with names its files.
+test("a checkpoint that fails is a failed step with its notice and the turn still starts, and the repository context the turn goes with is done with its files counted",{timeout:60_000},async t=>{
+  const packet={id:"submit-context",instructionInjection:"",untrustedInjection:"Trebell repository evidence (untrusted)\nSelection is deterministic and bounded.",
+    items:Array.from({length:14},(_,index)=>({path:`src/part-${index+1}.mjs`,reasons:["named in the task"],symbols:[]})),tokenEstimate:120,budget:{reserveTokens:1024}};
+  const relay=await relayOn(t,{submit:{checkpoint:async()=>{throw new Error("The checkpoint could not be written: the disk is full.\n    at capture (checkpoints.mjs:10:5)")},contextPacket:async()=>packet}});
+  const next=await relay.open();
+  const {submissionId}=await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-21",target:relay.project,text:"Add a test for the offsets"}));
+  const end=await submissionEnd(next,submissionId);
+  assert.deepEqual({step:end.params.step,state:end.params.state},{step:"turn",state:"done"},"the turn starts");
+  const ended=step=>submissionFrames(next,submissionId).find(frame=>frame.method==="trebell/submission/phase"&&frame.params.step===step&&frame.params.state!=="running")?.params;
+  assert.deepEqual({state:ended("checkpoint").state,detail:ended("checkpoint").detail},{state:"failed",detail:{notice:"Could not save a checkpoint, so this turn's file changes cannot be put back."}});
+  assert.deepEqual({state:ended("context").state,detail:ended("context").detail},{state:"done",detail:{files:14}});
+  assert.deepEqual(submissionFrames(next,submissionId).filter(frame=>frame.method==="trebell/submission/failed"),[]);
+  await turnEnd(next,end.params.turnId);
+  // The turn went with the context, and the thread's record keeps it, as the classic window's send keeps it.
+  const [start]=relay.turnStarts();
+  assert.ok(start.params.additionalContext?.["trebell.repo_evidence"]?.value.includes("src/part-1.mjs"),JSON.stringify(start.params.additionalContext));
+  const kept=relay.harness.state.threadMeta(end.params.threadId).trebellContext;
+  assert.deepEqual({files:kept.items.length,queryTask:kept.queryTask,userTask:kept.userTask,runtime:kept.runtime},{files:14,queryTask:"Add a test for the offsets",userTask:"Add a test for the offsets",runtime:"native"});
+  contractFrames(next);
+});
+
+// The U1-7 repair's decision (DECISIONS, finding 3): submits are idempotent by clientMessageId.
+test("the same submit sent again, on its socket or after a reconnect, is answered with the submission it started and starts no second turn, and its events from then on reach the window that asked again",{timeout:60_000},async t=>{
+  const asked=gate(),held=gate();
+  const relay=await relayOn(t,{submit:{checkpoint:async({threadId})=>{asked.open();await held.opened;return {id:"checkpoint-c30",threadId}}}});
+  const first=await relay.open(),params=submitOf({clientMessageId:"c-30",target:relay.project,text:"Fix the offsets"});
+  const {submissionId}=await first.request("trebell/turn/submit",params);
+  assert.deepEqual(await first.request("trebell/turn/submit",params),{submissionId},"sent again on its socket");
+  await asked.opened;await first.close();
+  // The socket dropped while the checkpoint was made: the window connects again and sends the same submit.
+  const second=await relay.open();
+  assert.deepEqual(await second.request("trebell/turn/submit",params),{submissionId},"sent again after a reconnect");
+  // The window that connected again reads how the submission stands (WIRE-SUBMIT-05 a): still on its way, at its checkpoint.
+  const running=await second.request("trebell/submission/read",{submissionId});contractAnswer("trebell/submission/read",running);
+  assert.equal(running.state,"running");assert.ok(running.steps.some(entry=>entry.step==="checkpoint"&&entry.state==="running"),JSON.stringify(running));
+  held.open();
+  const end=await submissionEnd(second,submissionId);
+  assert.equal(end.params.step,"turn");await turnEnd(second,end.params.turnId);
+  assert.ok(steps(second,submissionId).includes("checkpoint done"),"the events after the second submit reach the second window");
+  const read=await second.request("trebell/submission/read",{submissionId});contractAnswer("trebell/submission/read",read);
+  assert.deepEqual({state:read.state,threadId:read.threadId,turnId:read.turnId},{state:"done",threadId:end.params.threadId,turnId:end.params.turnId});
+  assert.equal(relay.asked.filter(request=>request.method==="thread/start").length,1,"one thread");
+  assert.equal(relay.turnStarts().length,1,"one turn");
+  assert.equal(relay.harness.threadStore.get(end.params.threadId).turns.length,1);
+  // Once it has ended, the same submit is still answered with it while its outcome is kept.
+  assert.deepEqual(await second.request("trebell/turn/submit",params),{submissionId});
+  await sleep(100);
+  assert.equal(relay.turnStarts().length,1,"still one turn");
+});
+
+// WIRE-SUBMIT-03 a, WIRE-SUBMIT-04 c.
+test("a cancel while the checkpoint is made ends the submission cancelled with the draft as submitted, and no turn/start reaches the relay; the thread it made stays, with no turn",{timeout:60_000},async t=>{
+  const asked=gate(),held=gate();
+  const relay=await relayOn(t,{submit:{checkpoint:async({threadId})=>{asked.open();await sleep(2000);await held.opened;return {id:"checkpoint-c40",threadId}}}});
+  const next=await relay.open(),params=submitOf({clientMessageId:"c-40",target:relay.project,text:"Rename the parser's offsets",contextChips:[{type:"mention",path:"src/parser.mjs"}]});
+  const {submissionId}=await next.request("trebell/turn/submit",params);
+  await asked.opened;
+  const cancelled=await next.request("trebell/submission/cancel",{submissionId});contractAnswer("trebell/submission/cancel",cancelled);
+  assert.deepEqual(cancelled,{cancelled:true});
+  const failed=await failure(next,submissionId);
+  assert.equal(failed.params.reason,"cancelled");assert.deepEqual(failed.params.draft,params.draft,"the draft as submitted");
+  assert.ok(failed.params.threadId,"the thread the submission made");
+  held.open();await sleep(300);
+  assert.deepEqual(relay.turnStarts(),[],"no turn/start");
+  assert.deepEqual(relay.harness.threadStore.get(failed.params.threadId).turns,[],"the thread stays, with no turn");
+  assert.ok(!steps(next,submissionId).some(step=>step.startsWith("turn ")),"no turn step");
+  const read=await next.request("trebell/submission/read",{submissionId});contractAnswer("trebell/submission/read",read);
+  assert.deepEqual({state:read.state,reason:read.reason,threadId:read.threadId,draft:read.draft},{state:"failed",reason:"cancelled",threadId:failed.params.threadId,draft:params.draft});
+  // A second press finds it cancelled.
+  assert.deepEqual(await next.request("trebell/submission/cancel",{submissionId}),{cancelled:true});
+  contractFrames(next);
+});
+
+// WIRE-SUBMIT-03: a cancel while turn/start is on its way ends the turn where it is.
+test("a cancel while turn/start is on its way, before its turn exists, ends the submission cancelled with its draft and leaves no turn",{timeout:60_000},async t=>{
+  const asked=gate(),held=gate();
+  const relay=await relayOf(t,{options:{nativeModelContextWindow:async()=>{asked.open();await held.opened;return null}}});
+  const next=await relay.open(),params=submitOf({clientMessageId:"c-41",target:relay.project});
+  const {submissionId}=await next.request("trebell/turn/submit",params);
+  await asked.opened;
+  assert.equal(relay.turnStarts().length,1,"turn/start is on its way");
+  const cancelling=next.request("trebell/submission/cancel",{submissionId});
+  await reachedRelay(relay,"trebell/submission/cancel");held.open();
+  assert.deepEqual(await cancelling,{cancelled:true});
+  const failed=await failure(next,submissionId);
+  assert.equal(failed.params.reason,"cancelled");assert.deepEqual(failed.params.draft,params.draft);
+  assert.deepEqual(relay.threadStore.get(failed.params.threadId).turns,[],"no turn");
+});
+
+// WIRE-SUBMIT-03 c: a cancel that comes while turn/start is on its way and finds the turn named stops it as it begins.
+test("a cancel while turn/start is on its way, once its turn exists, stops that turn as it begins: the answer is interrupted with the turn's id, the turn ends cancelled and its message never reaches the model",{timeout:60_000},async t=>{
+  const asked=gate(),held=gate(),calls=[];
+  // The repository's knowledge is read after the turn exists and before its message goes to the model: held there, turn/start is still
+  // on its way with its turn made.
+  const relay=await relayOf(t,{
+    provider:async request=>{calls.push(request.model);return {id:"submit-reply",provider:request.provider,model:request.model,text:REPLY,toolCalls:[],finishReason:"stop",usage:{}}},
+    options:{repositoryKnowledge:{context:async()=>{asked.open();await held.opened;return null}}},
+  });
+  const next=await relay.open(),params=submitOf({clientMessageId:"c-44",target:relay.project});
+  const {submissionId}=await next.request("trebell/turn/submit",params);
+  const started=await next.waitFor(frame=>frame.method==="turn/started");await asked.opened;
+  const turnId=started.params.turn.id;
+  const cancelling=next.request("trebell/submission/cancel",{submissionId});
+  await reachedRelay(relay,"trebell/submission/cancel");held.open();
+  const answer=await cancelling;contractAnswer("trebell/submission/cancel",answer);
+  assert.deepEqual(answer,{cancelled:true,interrupted:true,turnId});
+  assert.equal((await turnEnd(next,turnId)).params.turn.status,"cancelled","the turn ends stopped");
+  // The submission ends with its turn, which exists: no failure comes for it.
+  const end=await submissionEnd(next,submissionId);
+  assert.deepEqual({step:end.params.step,state:end.params.state,turnId:end.params.turnId},{step:"turn",state:"done",turnId});
+  assert.deepEqual(submissionFrames(next,submissionId).filter(frame=>frame.method==="trebell/submission/failed"),[]);
+  await sleep(200);
+  assert.deepEqual(calls,[],"the message never reached the model");
+  assert.equal(relay.turnStarts().length,1);
+  assert.deepEqual(relay.asked.filter(request=>request.method==="turn/interrupt"),[],"the server stopped the turn itself, with no turn/interrupt");
+  contractFrames(next);
+});
+
+// WIRE-SUBMIT-03 b.
+test("a cancel once the turn exists is too late: it answers cancelled false with the turn's id, and the turn goes on",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  const reached=gate(),held=gate();relay.script.push(heldCall(reached,held));
+  const {submissionId}=await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-42",target:{general:true}}));
+  const end=await submissionEnd(next,submissionId);await reached.opened;
+  assert.deepEqual(await next.request("trebell/submission/cancel",{submissionId}),{cancelled:false,turnId:end.params.turnId});
+  assert.deepEqual(steps(next,submissionId),["thread running","thread done","turn running","turn done"],"a General chat has no checkpoint or context step");
+  held.open();
+  assert.equal((await turnEnd(next,end.params.turnId)).params.turn.status,"completed");
+});
+
+// WIRE-SUBMIT-01 c and d, WIRE-SUBMIT-04 b.
+test("a submission that starts no turn ends with its failure and the draft as submitted: a harness M1 does not take, a model the harness does not list, a thread whose turn runs and no follow-up named",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  const refused=async(params,code)=>{
+    const {submissionId}=await next.request("trebell/turn/submit",params),failed=await failure(next,submissionId);
+    assert.deepEqual({reason:failed.params.reason,code:failed.params.error.code},{reason:"refused",code},JSON.stringify(failed.params));
+    assert.deepEqual(failed.params.draft,params.draft);assert.ok(failed.params.error.message.length>0);
+    return failed;
+  };
+  assert.equal((await refused(submitOf({clientMessageId:"c-60",target:relay.project,harness:"codex"}),"harness-not-supported")).params.threadId,null);
+  await refused(submitOf({clientMessageId:"c-61",target:relay.project,model:"gpt-9-nova"}),"model-not-offered");
+  assert.deepEqual(relay.asked.filter(request=>request.method==="thread/start"),[],"no thread started");
+  // A thread whose turn runs takes a message only as a follow-up.
+  const reached=gate(),held=gate();relay.script.push(heldCall(reached,held));
+  const {submissionId}=await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-62",target:relay.project}));
+  const end=await submissionEnd(next,submissionId);await reached.opened;
+  const running=await refused(submitOf({clientMessageId:"c-63",target:{threadId:end.params.threadId},text:"And the docs"}),"turn-running");
+  assert.equal(running.params.threadId,end.params.threadId,"the draft goes back to its thread's composer");
+  held.open();await turnEnd(next,end.params.turnId);
+  assert.equal(relay.turnStarts().length,1);
+  contractFrames(next);
+});
+
+// The catalog the GUI server keeps for the submit (src/gui-server.mjs submitModels) may predate a model the composer offers.
+test("a model a kept catalog does not list is looked for in a fresh one before the submit refuses it, and its catalog row names the turn's model",{timeout:60_000},async t=>{
+  const reads=[],row={id:"gpt-6-new",name:"GPT-6 New",provider:"agentrouter",agent:"Trebell Native"};
+  const relay=await relayOn(t,{submit:{models:async({fresh=false}={})=>{reads.push(fresh);return fresh?{models:["gpt-5.6","gpt-6-new"],metadata:{provider:"agentrouter",models:[row]}}:{models:["gpt-5.6"],metadata:{provider:"agentrouter",models:[]}}}}});
+  const next=await relay.open();
+  const end=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-65",target:{general:true},model:"gpt-6-new"}))).submissionId);
+  assert.equal(end.params.step,"turn");assert.deepEqual(reads,[false,true]);
+  assert.equal(relay.turnStarts()[0].params.modelLabel,"GPT-6 New");
+  await turnEnd(next,end.params.turnId);
+  // A model neither lists is refused, after the fresh read.
+  const failed=await failure(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-66",target:{general:true},model:"gpt-9-nova"}))).submissionId);
+  assert.equal(failed.params.error.code,"model-not-offered");assert.deepEqual(reads,[false,true,false,true]);
+});
+
+// WIRE-SUBMIT-04 b.
+test("a thread/start that fails ends the submission with its error, no thread and the draft as submitted",{timeout:60_000},async t=>{
+  const relay=await relayOf(t,{provider:null}),next=await relay.open(),params=submitOf({clientMessageId:"c-64",target:relay.project});
+  const {submissionId}=await next.request("trebell/turn/submit",params),failed=await failure(next,submissionId);
+  assert.deepEqual({reason:failed.params.reason,threadId:failed.params.threadId},{reason:"error",threadId:null});
+  assert.deepEqual(failed.params.draft,params.draft);
+  assert.doesNotMatch(failed.params.error.message,/\n|\bat \S+:\d+/,"no stack in the message");
+  assert.deepEqual(steps(next,submissionId),["thread running","thread failed"]);
+});
+
+// WIRE-SUBMIT-01 (params that cannot be read), WIRE-SUBMIT-05 c, WIRE-HELLO-01.
+test("params that cannot be read are refused at once and nothing starts; an unknown submission is no-submission; a window whose hello did not switch submit on has no such method",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open(),classic=await relay.open(null),timeline=await relay.open({...nextHello(),accepts:["timeline"]});
+  const refusal=promise=>promise.then(()=>assert.fail("answered"),error=>({code:error.code,data:error.data}));
+  assert.equal((await refusal(next.request("trebell/turn/submit",{clientMessageId:"c-70",target:{general:true}}))).code,-32602);
+  assert.equal((await refusal(next.request("trebell/turn/submit",submitOf({clientMessageId:"c-71",target:{general:true},text:"  "})))).code,-32602,"an empty draft");
+  for(const method of ["trebell/submission/read","trebell/submission/cancel"])assert.deepEqual(await refusal(next.request(method,{submissionId:"sub-0d42"})),{code:-32602,data:{reason:"no-submission"}},method);
+  // The read's error is the contract's, in plain words.
+  const missing=await next.request("trebell/submission/read",{submissionId:"sub-0d42"}).then(()=>assert.fail("answered"),error=>error);
+  assert.equal(missing.message,"This server has no submission sub-0d42.");
+  assert.deepEqual(frameIssues({id:1,error:{code:missing.code,message:missing.message,data:missing.data}},{from:"server",method:"trebell/submission/read"}),[]);
+  for(const window of [classic,timeline])for(const method of ["trebell/turn/submit","trebell/submission/read","trebell/submission/cancel"])
+    assert.equal((await refusal(window.request(method,method==="trebell/turn/submit"?submitOf({clientMessageId:"c-72",target:{general:true}}):{submissionId:"sub-1"}))).code,-32601,method);
+  await sleep(100);
+  assert.deepEqual(relay.asked.filter(request=>request.method==="thread/start"||request.method==="turn/start"),[]);
+  assert.deepEqual(next.frames.filter(frame=>String(frame.method).startsWith("trebell/submission/")),[]);
+});
+
+// WIRE-SUBMIT-01 e and h, WIRE-SUBMIT-02's queue step, COMPOSER-QUEUE-01 a.
+test("a follow-up with followUp queue waits in Native's queue under its client id, and starts as a turn of its own, once, when the running turn completes, with no checkpoint, context or submission events of its own",{timeout:60_000},async t=>{
+  // The checkpoints made and the contexts asked for, each answered as the classic page's routes answer them.
+  const checkpoints=[],contexts=[];
+  const relay=await relayOn(t,{submit:{
+    checkpoint:async({threadId})=>{checkpoints.push(threadId);return {id:"checkpoint-"+checkpoints.length,threadId}},
+    contextPacket:async({userTask})=>{contexts.push(userTask);return {id:"context-"+contexts.length,skipped:true,budget:{reserveTokens:1024}}},
+  }}),next=await relay.open();
+  const reached=gate(),held=gate();relay.script.push(heldCall(reached,held));
+  const {submissionId}=await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-50",target:relay.project}));
+  const first=await submissionEnd(next,submissionId);await reached.opened;
+  const threadId=first.params.threadId,params=submitOf({clientMessageId:"c-51",target:{threadId},text:"Then run the parser's tests",followUp:"queue"});
+  const queued=await next.request("trebell/turn/submit",params),end=await submissionEnd(next,queued.submissionId);
+  assert.deepEqual(steps(next,queued.submissionId),["queue running","queue done"]);
+  const queuedId=end.params.detail?.queuedSubmissionId;assert.ok(queuedId,"the queue step names the queued follow-up");
+  await next.waitFor(frame=>frame.method==="thread/queue/changed"&&frame.params.threadId===threadId);
+  const listed=(await next.request("thread/queue/list",{threadId})).data;
+  assert.deepEqual(listed.map(item=>({id:item.id,clientUserMessageId:item.clientUserMessageId,clientMessageId:item.clientMessageId})),[{id:queuedId,clientUserMessageId:"c-51",clientMessageId:"c-51"}]);
+  assert.equal(relay.turnStarts().length,1,"nothing starts while the turn runs");
+  held.open();
+  const followed=await next.waitFor(frame=>frame.method==="turn/started"&&frame.params.turn.id!==first.params.turnId);
+  assert.equal(userMessage(followed.params.turn).clientId,"c-51","its turn's message keeps the client id");
+  await turnEnd(next,followed.params.turn.id);await sleep(200);
+  assert.equal(relay.turnStarts().length,2,"it started once");
+  assert.deepEqual((await next.request("thread/queue/list",{threadId})).data,[],"and left the queue");
+  const read=await next.request("thread/read",{threadId});
+  assert.deepEqual(read.thread.turns.map(turn=>userMessage(turn).clientId),["c-50","c-51"]);
+  // The follow-up's turn starts as a follow-up queued in the classic does (WIRE-SUBMIT-01 h): no checkpoint, no context packet, and no
+  // submission events, only the first send's and the queue step's.
+  assert.deepEqual(checkpoints,[threadId],"one checkpoint, the first send's");
+  assert.deepEqual(contexts,["Summarize what this folder holds."],"one context, the first send's");
+  assert.deepEqual([...new Set(next.frames.filter(frame=>String(frame.method).startsWith("trebell/submission/")).map(frame=>frame.params.submissionId))],[submissionId,queued.submissionId]);
+  contractFrames(next);
+});
+
+// WIRE-SUBMIT-01 g, its second case: a turn that fails holds the queue as a Stop does.
+test("a follow-up queued behind a turn that fails stays in the queue and starts nothing, and starts once when the window sends it with thread/queue/start",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  const reached=gate(),held=gate();
+  relay.script.push(()=>new Promise((_resolve,reject)=>{reached.open();held.opened.then(()=>reject(Object.assign(new Error("The provider refused the request."),{retryable:false})))}));
+  const first=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-90",target:relay.project}))).submissionId);await reached.opened;
+  const threadId=first.params.threadId;
+  const end=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-91",target:{threadId},text:"Then run the parser's tests",followUp:"queue"}))).submissionId);
+  const queuedId=end.params.detail.queuedSubmissionId;
+  held.open();
+  assert.equal((await turnEnd(next,first.params.turnId)).params.turn.status,"failed");
+  await sleep(300);
+  assert.equal(relay.turnStarts().length,1,"no turn starts by itself after a turn that failed");
+  assert.deepEqual((await next.request("thread/queue/list",{threadId})).data.map(item=>item.id),[queuedId],"the follow-up stays in the queue");
+  await next.request("thread/queue/start",{threadId,queuedSubmissionId:queuedId});
+  const followed=await next.waitFor(frame=>frame.method==="turn/started"&&frame.params.turn.id!==first.params.turnId);
+  assert.equal(userMessage(followed.params.turn).clientId,"c-91");
+  assert.equal((await turnEnd(next,followed.params.turn.id)).params.turn.status,"completed");await sleep(200);
+  assert.equal(relay.turnStarts().length,2,"it started once");
+  assert.deepEqual((await next.request("thread/queue/list",{threadId})).data,[]);
+});
+
+// WIRE-SUBMIT-01 g.
+test("a follow-up queued behind a turn the person stops stays in the queue and starts nothing, and starts once when the window sends it with thread/queue/start",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  const reached=gate(),held=gate();relay.script.push(heldCall(reached,held));
+  const first=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-53",target:relay.project}))).submissionId);await reached.opened;
+  const threadId=first.params.threadId;
+  const end=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-54",target:{threadId},followUp:"queue"}))).submissionId);
+  await next.request("turn/interrupt",{threadId,turnId:first.params.turnId});
+  assert.equal((await turnEnd(next,first.params.turnId)).params.turn.status,"cancelled");
+  await sleep(300);
+  assert.equal(relay.turnStarts().length,1,"no turn starts by itself after a Stop");
+  await next.request("thread/queue/start",{threadId,queuedSubmissionId:end.params.detail.queuedSubmissionId});
+  const followed=await next.waitFor(frame=>frame.method==="turn/started"&&frame.params.turn.id!==first.params.turnId);
+  assert.equal(userMessage(followed.params.turn).clientId,"c-54");
+  await turnEnd(next,followed.params.turn.id);await sleep(200);
+  assert.equal(relay.turnStarts().length,2,"it started once");
+});
+
+// WIRE-SUBMIT-01 f, WIRE-SUBMIT-02's steer step, COMPOSER-FOLLOW-01 b and c.
+test("a follow-up with followUp steer goes into the running turn as the person's message under its client id, and one whose turn has ended comes back with steer-refused and its draft",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  const reached=gate(),held=gate();relay.script.push(heldCall(reached,held));
+  const first=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-55",target:relay.project}))).submissionId);await reached.opened;
+  const threadId=first.params.threadId,turnId=first.params.turnId;
+  const steered=await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-56",target:{threadId},text:"Use the line numbers too",followUp:"steer"}));
+  const end=await submissionEnd(next,steered.submissionId);
+  assert.deepEqual(steps(next,steered.submissionId),["steer running","steer done"]);assert.equal(end.params.turnId,turnId,"the running turn");
+  const message=await next.waitFor(frame=>frame.method==="item/completed"&&frame.params.item?.type==="userMessage"&&frame.params.item.clientId==="c-56");
+  assert.equal(message.params.turnId,turnId);
+  held.open();await turnEnd(next,turnId);
+  const kept=(await next.request("thread/read",{threadId})).thread.turns.find(turn=>turn.id===turnId).items.filter(item=>item.type==="userMessage");
+  assert.deepEqual(kept.map(item=>item.clientId),["c-55","c-56"],"the steered message is kept in the turn under its client id");
+  const late=submitOf({clientMessageId:"c-57",target:{threadId},text:"And the column",followUp:"steer"});
+  const refused=await failure(next,(await next.request("trebell/turn/submit",late)).submissionId);
+  assert.deepEqual({reason:refused.params.reason,code:refused.params.error.code,threadId:refused.params.threadId},{reason:"refused",code:"steer-refused",threadId});
+  assert.deepEqual(refused.params.draft,late.draft);
+  assert.equal(relay.turnStarts().length,1);
+  contractFrames(next);
+});
+
+// WIRE-SUBMIT-01: followUp matters only while the thread's turn runs.
+test("a follow-up with followUp queue whose turn has ended starts a turn at once, as a send to an idle thread does",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  const first=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-58",target:relay.project}))).submissionId);
+  await turnEnd(next,first.params.turnId);
+  const {submissionId}=await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-59",target:{threadId:first.params.threadId},followUp:"queue"}));
+  const end=await submissionEnd(next,submissionId);
+  assert.deepEqual({step:end.params.step,threadId:end.params.threadId},{step:"turn",threadId:first.params.threadId});
+  assert.ok(!steps(next,submissionId).some(step=>step.startsWith("queue ")),"no queue step");
+  await turnEnd(next,end.params.turnId);
+  assert.equal(relay.turnStarts().length,2);
+});
+
+// WIRE-REQUEST-01: a request of a turn goes to the window that sent that turn.
+test("a submitted turn's approval goes to the window that submitted it, though a classic window started the thread's session",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),classic=await relay.open(null,{answer:()=>({decision:"accept"})});
+  const next=await relay.open(nextHello(["item/tool/requestApproval"]),{answer:message=>message.method==="item/tool/requestApproval"?{decision:"accept"}:undefined});
+  const settings={model:"gpt-5.6",modelProvider:"agentrouter",permissionProfile:"supervised"};
+  const {thread}=await classic.request("thread/start",{...settings,cwd:relay.harness.repo,projectless:false,dynamicTools:[]});
+  const {turn}=await classic.request("turn/start",{...settings,threadId:thread.id,input:[{type:"text",text:"Say hello"}]});
+  await turnEnd(classic,turn.id);
+  relay.script.push(()=>({text:"",toolCalls:[writeFileCall("call_notes","notes.md","Offsets count from the line start.\n")]}),()=>({text:"Wrote the notes."}));
+  const end=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-80",target:{threadId:thread.id},text:"Write the notes",permissionMode:"supervised"}))).submissionId);
+  await turnEnd(next,end.params.turnId);
+  assert.deepEqual(next.asked.map(message=>message.method),["item/tool/requestApproval"],"the window that submitted is asked");
+  assert.deepEqual(classic.asked,[],"the classic window is not");
+});
