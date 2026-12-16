@@ -18,8 +18,9 @@ import { setEndThreshold, useListVirtualizer, type PlacementHooks } from "./virt
 // starts it again; the scroller carries the state as data-tb-follow. While the view does not follow the end, the list keeps room below
 // its rows so nothing that shrinks below the view moves it, which the person's scrolling up gives back (as the classic's hold), and its
 // view stays where it was on screen when its top edge moves (a notice above it). A row can be anchored near the view's top with room
-// below it (CONV-SCROLL-03). A header drawn above the rows, never virtualized, is the line above the loaded turns (CONV-HISTORY-01): the
-// virtualizer counts it as its scroll margin, so a page landing under it keeps the row being read in place.
+// below it (CONV-SCROLL-03), until the rows after it reach the view's bottom or the row leaves the rows (a send the server refused). A
+// header drawn above the rows, never virtualized, is the line above the loaded turns (CONV-HISTORY-01): the virtualizer counts it as its
+// scroll margin, so a page landing under it keeps the row being read in place.
 
 /** What the list does for its page: its scrolling element, the scrolls tests and buttons ask for, a change drawn at once, and its estimates. */
 export interface VirtualListHandle {
@@ -69,14 +70,17 @@ export interface VirtualListProps<Row> {
   readonly className?: string | undefined;
   /** The scrolling element's data-tb hook. */
   readonly hook: string;
-  /** Where the view opens: at the end, the default, or a place kept for it (CONV-SCROLL-04). Read when the list mounts. */
+  /**
+   * Where the view opens: at the end, the default, or a place kept for it (CONV-SCROLL-04). Read when the list mounts: a place whose row
+   * is not among the rows then opens at the end.
+   */
   readonly initialPlace?: ViewPlace | undefined;
   /** Drawn above the rows inside the scrolling element, never virtualized, headerPx tall: none while it is 0. */
   readonly header?: ReactNode;
   readonly headerPx?: number | undefined;
   /** A row to anchor near the view's top (CONV-SCROLL-03). */
   readonly anchor?: AnchorRequest | null | undefined;
-  /** Told when the view starts or stops following the end, or anchors a row. */
+  /** Told how the view opens, following the end or not, and each time it starts or stops following the end or anchors a row. */
   readonly onFollow?: ((mode: FollowMode) => void) | undefined;
   /** Told after a drawing of the rows it added below the view, by their keys, while the view did not follow the end (CONV-SCROLL-02). */
   readonly onAddedBelow?: ((keys: readonly string[]) => void) | undefined;
@@ -159,6 +163,9 @@ function keyTarget(target: EventTarget | null): { readonly editable: boolean; re
   return { editable, control };
 }
 
+/** Where a list opens: at the place given while its row is among the rows, else at the end, never at the top of rows that lack it. */
+const openingOf = (place: ViewPlace | undefined, shape: RowShape): ViewPlace => (place && !place.end && shape.keys.includes(place.key) ? place : AT_END);
+
 /** The scroll positions of the rows' starts, from the shape's estimates: what the virtualizer places rows at before it measures any. */
 function estimatedStart(shape: RowShape, index: number, headerPx: number): number {
   let start = headerPx;
@@ -186,11 +193,12 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
   const before = checkedShape.current?.shape ?? null;
   const shape = shapeOf(checkedShape, rows, props);
   // The place the list opens at, read once.
-  const opening = useRef(props.initialPlace ?? AT_END);
+  const opening = useRef<ViewPlace | null>(null);
+  const opened = (opening.current ??= openingOf(props.initialPlace, shape));
   // Whether the view follows the end, holds a row near its top, or is the person's; the list carries out each change of it.
   const modeChanged = useRef<(mode: FollowMode) => void>(() => {});
   const follow = useRef<FollowController | null>(null);
-  follow.current ??= new FollowController(opening.current.end ? "follow" : "free", mode => modeChanged.current(mode));
+  follow.current ??= new FollowController(opened.end ? "follow" : "free", mode => modeChanged.current(mode));
   const controller = follow.current;
   // The room kept below the rows while the view does not follow the end: the least scroll height of the rows' element, from the view's
   // bottom, which a change below the view never takes away and the person's scrolling up gives back.
@@ -254,7 +262,7 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
   // frame, where a drawing of the list for each measurement, each scroll to the end and each start and stop of scrolling nearly doubled
   // the commits (PERF-P2). The virtualizer counts its view as at the end, and so follows growth and rows added at the end, only while the
   // view follows the end.
-  const place = opening.current;
+  const place = opened;
   const virtualizer = useListVirtualizer(
     {
       count: rows.length,
@@ -285,11 +293,17 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
     if (element.scrollTop < end - 1) element.scrollTop = end;
   };
   // The anchored row near the view's top, with the room below it that it needs: once the rows after it reach the view's bottom, the
-  // view follows the end. It reads the rows as the virtualizer last took them, as the list's listeners call it between drawings.
+  // view follows the end. It reads the rows as the virtualizer last took them, as the list's listeners call it between drawings. A row
+  // that left the rows (a send the server refused, or whose submission failed or was lost before its turn) leaves nothing to hold: the
+  // view follows the end again, and the room goes with the anchoring.
   const holdAnchor = (anchor: Anchor): void => {
     const element = scroller.current;
+    if (!element) return;
     const index = checkedShape.current?.shape.keys.indexOf(anchor.key) ?? -1;
-    if (!element || index < 0) return;
+    if (index < 0) {
+      controller.follow();
+      return;
+    }
     const item = virtualizer.measurementsCache[index];
     if (!item) return;
     const target = Math.max(0, item.start - anchor.gap);
@@ -326,6 +340,8 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
       toEnd();
     } else if (mode === "free" && element) floor.current = Math.max(0, element.scrollTop + element.clientHeight - virtualizer.options.scrollMargin);
     else if (mode === "anchored" && controller.anchor) holdAnchor(controller.anchor);
+    // Holding the row can end the anchoring at once, its row gone; that change was carried out and told on its own.
+    if (controller.mode !== mode) return;
     latest.current.onFollow?.(mode);
   };
 
@@ -350,10 +366,9 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
   }));
 
   // The list opens at its end, as a conversation does, or at the place kept for it, the virtualizer having started there; the place is
-  // put right once the rows around it are measured. Where the view was is told as the list goes.
+  // put right once the rows around it are measured. The page is told how the view opened, and where the view was as the list goes.
   useLayoutEffect(() => {
     const element = scroller.current;
-    const opened = opening.current;
     element?.setAttribute("data-tb-follow", controller.mode === "follow" ? "true" : controller.mode === "anchored" ? "anchored" : "false");
     if (opened.end) virtualizer.scrollToEnd();
     else if (element) {
@@ -362,6 +377,7 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
       if (start !== undefined && Math.abs(element.scrollTop - (start + opened.into)) >= 1) element.scrollTop = start + opened.into;
       floor.current = Math.max(0, element.scrollTop + element.clientHeight - virtualizer.options.scrollMargin);
     }
+    latest.current.onFollow?.(controller.mode);
     return () => latest.current.onLeave?.(placeNow());
     // Once, as the list mounts and goes: the view's later places are the person's.
     // eslint-disable-next-line react-hooks/exhaustive-deps

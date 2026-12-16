@@ -4,10 +4,11 @@ import type { FollowMode } from "../list/follow";
 import { AT_END, type ViewPlace } from "../list/place";
 import { VirtualList, type AnchorRequest, type VirtualListHandle } from "../list/VirtualList";
 import type { HistoryRecord } from "../store/records";
-import { selectHistory, turnItems, useTrebellStore, type TrebellStore } from "../store/store";
+import { selectHistory, turnItems, useTrebellStore, type KeptPlace, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { ConversationRowView, ConversationScopeContext, type ConversationScope } from "./ConversationRow";
 import { estimateRow, laneWidth } from "./estimate";
+import { keptPlace, openingPlace } from "./opening";
 import { threadRowsSelector, type ConversationRow } from "./rows";
 import styles from "./Conversation.module.css";
 
@@ -19,10 +20,10 @@ import styles from "./Conversation.module.css";
 // The view follows the thread's end until the person scrolls up (CONV-SCROLL-01); while it does not, a button at the lane's bottom right
 // goes to the end and says how many rows came below the view since (CONV-SCROLL-02). A message the person sends while the view follows
 // the end sits near the top of the lane with room for the answer below it (CONV-SCROLL-03). The thread opens where the person left it,
-// and its place goes back to the store as the conversation goes (CONV-SCROLL-04). While the thread has earlier turns than those loaded,
-// the line above them loads the next page, pressed or as the view comes near the top (CONV-HISTORY-01). A thread the store holds nothing
-// of shows nothing for its first 200 ms, then a still line, until its first page comes (LAYOUT-LOADING-01). One conversation is one
-// thread's: another thread is a conversation of its own, with its own view.
+// found again as opening.ts says, and its place goes back to the store as the conversation goes (CONV-SCROLL-04). While the thread has
+// earlier turns than those loaded, the line above them loads the next page, pressed or as the view comes near the top (CONV-HISTORY-01).
+// A thread the store holds nothing of shows nothing for its first 200 ms, then a still line, until its first page comes
+// (LAYOUT-LOADING-01). One conversation is one thread's: another thread is a conversation of its own, with its own view.
 
 export interface ConversationProps {
   readonly store: TrebellStore;
@@ -64,6 +65,16 @@ interface Counting {
   readonly counted: Set<string>;
 }
 
+/**
+ * Where the list opens, worked out once the thread has rows: at place, or, while seek, at the end until the kept row's turn comes in an
+ * earlier page. lists counts the lists opened for the thread, which the list's key names: the list opens again at the place found.
+ */
+interface Opening {
+  readonly seek: boolean;
+  readonly place: ViewPlace;
+  readonly lists: number;
+}
+
 function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = null, onParse = null, onForceStop = null, onReadEarlier = null }: ConversationProps) {
   // The selector keeps what it worked out last, so each conversation has its own, made once for its thread.
   const select = useMemo(() => threadRowsSelector(threadId), [threadId]);
@@ -80,13 +91,34 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = n
   const drawn = useRef(rows);
   drawn.current = rows;
 
-  // Where the thread opens: where the person left it, else at its end. Shown, it is the thread read last.
-  const [opening] = useState<ViewPlace>(() => store.getState().view.byThread[threadId]?.place ?? AT_END);
-  const onLeave = useCallback((place: ViewPlace) => store.getState().rememberPlace(threadId, place), [store, threadId]);
-  useEffect(() => store.getState().readView(threadId), [store, threadId]);
+  // The thread's earlier turns: the line above the loaded turns says how their pages go, and their cursor tells whether one is left.
+  const history = useTrebellStore(store, selectHistory(threadId));
 
-  // Whether the view follows the end, and how many rows came below it since it stopped.
-  const [mode, setMode] = useState<FollowMode>(opening.end ? "follow" : "free");
+  // Where the thread opens: where the person left it, else at its end, worked out as the thread's rows come (opening.ts). While the turn
+  // of the row kept is in an earlier page than those loaded, the view waits at the end as the pages are read, one at a time; once the turn
+  // is in, the list opens again at the place, unless the person moved the view or sent meanwhile. Shown, it is the thread read last.
+  const [kept] = useState<KeptPlace>(() => store.getState().view.byThread[threadId]?.place ?? AT_END);
+  const opening = useRef<Opening | null>(null);
+  if (rows.length > 0 && (opening.current === null || opening.current.seek)) {
+    const found = openingPlace(kept, rows, history, onReadEarlier !== null);
+    const held = opening.current;
+    if (found === "seek") opening.current = held ?? { seek: true, place: AT_END, lists: 1 };
+    else if (held === null) opening.current = { seek: false, place: found, lists: 1 };
+    else opening.current = { seek: false, place: found, lists: found.end ? held.lists : held.lists + 1 };
+  }
+  const seeking = opening.current?.seek === true;
+  // A list that goes while the view waits for the kept row's turn leaves the place as it was kept.
+  const onLeave = useCallback(
+    (place: ViewPlace) => store.getState().rememberPlace(threadId, opening.current?.seek ? kept : keptPlace(place, drawn.current)),
+    [store, threadId, kept],
+  );
+  useEffect(() => store.getState().readView(threadId), [store, threadId]);
+  useEffect(() => {
+    if (seeking && history?.state === "idle" && history.cursor !== null) onReadEarlier?.();
+  }, [seeking, history, onReadEarlier]);
+
+  // Whether the view follows the end, and how many rows came below it since it stopped. The list tells how it opens, and each change.
+  const [mode, setMode] = useState<FollowMode>(() => (opening.current && !opening.current.seek && !opening.current.place.end ? "free" : "follow"));
   const [fresh, setFresh] = useState(0);
   const counting = useRef<Counting | null>(null);
   const startCounting = useCallback(() => {
@@ -98,6 +130,8 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = n
   if (counting.current === null && mode === "free") startCounting();
   const onFollow = useCallback(
     (next: FollowMode) => {
+      // A move of the person's own or a send while the view waits for the kept row's turn: the view is theirs, and stays where it is.
+      if (next !== "follow" && opening.current?.seek) opening.current = { ...opening.current, seek: false };
       setMode(next);
       setFresh(0);
       if (next === "free") startCounting();
@@ -136,7 +170,6 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = n
   }
 
   // The line above the loaded turns, and the next page read as the view comes within one view's height of the loaded turns' top.
-  const history = useTrebellStore(store, selectHistory(threadId));
   const historyShown = history !== null && (history.cursor !== null || history.state !== "idle");
   const readIfNear = useCallback(() => {
     const element = list.current?.scroller();
@@ -169,10 +202,11 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = n
             {t("lane.opening")}
           </p>
         )}
-        {/* The list opens again as the thread's first rows come, so the place kept for a thread the cache no longer holds is found then;
-            only a list that held rows tells where its view was. */}
+        {/* The list opens again as the thread's first rows come, so the place kept for a thread the cache no longer holds is found then,
+            and once more at the place once the kept row's turn comes in an earlier page; only a list that held rows tells where its view
+            was. */}
         <VirtualList
-          key={rows.length > 0 ? "rows" : "empty"}
+          key={rows.length > 0 ? `rows-${String(opening.current?.lists ?? 1)}` : "empty"}
           rows={rows}
           rowKey={keyOf}
           rowKind={kindOf}
@@ -182,7 +216,7 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = n
           Row={ConversationRowView}
           className={styles.scroller}
           hook="conv.scroller"
-          initialPlace={opening}
+          initialPlace={opening.current && !opening.current.seek ? opening.current.place : AT_END}
           header={historyShown ? <HistoryLine history={history} onReadEarlier={onReadEarlier} /> : null}
           headerPx={historyShown ? HISTORY_LINE_PX : 0}
           anchor={sends.current.request}

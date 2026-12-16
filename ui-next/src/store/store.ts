@@ -1,6 +1,5 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import type { ViewPlace } from "../list/place";
 import { readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
 import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
 
@@ -133,13 +132,22 @@ export interface LayoutState {
 }
 
 /**
+ * Where a thread's view was as the person left it (CONV-SCROLL-04): at its end, or on the row at its top, this far into it. With the
+ * row go the turn it is in and that turn's line: the line stands for the row when a fold hides it meanwhile, and a thread whose
+ * timeline the cache dropped reads its earlier pages until that turn is in again (conversation/opening.ts).
+ */
+export type KeptPlace =
+  | { readonly end: true }
+  | { readonly end: false; readonly key: string; readonly into: number; readonly turnId?: string | null; readonly line?: string | null };
+
+/**
  * A thread as the person left it (CONV-SCROLL-04). choices: what the person opened or folded in its conversation, by the row's key: a
  * turn's work open (true) or folded (false) on its line, and a step, a group of steps or a thought opened (true) or closed. A row the
  * person never pressed follows its rules (CONV-FOLD-01). place: where its view was when the person left it, or null before they did.
  */
 export interface ThreadView {
   readonly choices: Readonly<Record<string, boolean>>;
-  readonly place: ViewPlace | null;
+  readonly place: KeptPlace | null;
 }
 
 /**
@@ -172,7 +180,7 @@ export interface TrebellState {
   /** The person's press on a row of a thread's conversation that opens or folds: the row's choice, open or not. */
   choose(threadId: string, key: string, open: boolean): void;
   /** Where the view of a thread was as the person left it (CONV-SCROLL-04). */
-  rememberPlace(threadId: string, place: ViewPlace): void;
+  rememberPlace(threadId: string, place: KeptPlace): void;
   /** A thread the window shows is the one read last: the window keeps its view among the VIEW_THREADS threads read last. */
   readView(threadId: string): void;
 }
