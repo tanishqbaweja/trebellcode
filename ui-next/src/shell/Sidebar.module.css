@@ -1,11 +1,12 @@
 /* The sidebar: its column at the width the layout gives it (an inline width, LAYOUT-SIZE-01), its top, the list's heading and the list. */
+/* It does not clip: its handle lies over its right border, half outside it, as the pointer finds an edge. Its parts clip themselves. */
 .sidebar {
   position: relative;
   display: flex;
   flex-direction: column;
   width: var(--sidebar-w);
+  min-width: 0;
   min-height: 0;
-  overflow: hidden;
   border-right: var(--border-w) solid var(--border);
   background: var(--sidebar);
 }
@@ -38,6 +39,7 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  overflow: hidden;
   color: var(--text);
   font-family: var(--font-title);
   font-size: var(--fs-brand);

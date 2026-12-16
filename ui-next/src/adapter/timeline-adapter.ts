@@ -523,6 +523,18 @@ export class TimelineAdapter {
     if (listed && this.#listing()) this.#putListed(listed);
   }
 
+  /**
+   * The person has seen a thread whose record says it is unseen (WIRE-FEED-04): one trebell/thread/seen, which the server answers by
+   * sending the record again with no unseen mark. Only with the feed on: the method is the feed's. Returns whether it sent it.
+   */
+  seen(threadId: string): boolean {
+    if (!this.#can("threadFeed") || !isId(threadId)) return false;
+    this.#request("trebell/thread/seen", { threadId }).catch(() => {
+      // A seen mark the server did not take leaves the record's mark as it is; the thread's next show sends it again.
+    });
+    return true;
+  }
+
   /** Writes every item's text that waits for the next frame into the store now, in one change. */
   flush(): void {
     if (this.#flushHandle !== null) {

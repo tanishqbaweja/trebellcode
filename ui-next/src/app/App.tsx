@@ -5,7 +5,7 @@ import type { Route } from "../router/routes";
 import { Home } from "../screens/Home";
 import { ThreadPlaceholder } from "../screens/ThreadPlaceholder";
 import { Shell } from "../shell/Shell";
-import { appSidebarSource } from "../sidebar/app-source";
+import { appSidebarSource, startSeenMarks } from "../sidebar/app-source";
 import { toggleSidebar } from "../sidebar/layout";
 import { selectConnectionStatus, selectPanel, trebellStore, useTrebell } from "../store/store";
 
@@ -34,10 +34,16 @@ function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "
   const panel = useTrebell(selectPanel);
   const connection = useTrebell(selectConnectionStatus);
   const togglePanel = (): void => trebellStore.getState().setPanel(panel === "closed" ? "docked" : "closed");
-  // The window's commands of the surfaces built so far: New thread (Ctrl+N) and the sidebar's Hide and show (Ctrl+B).
+  // The window's commands of the surfaces built so far: New thread (Ctrl+N) and the sidebar's Hide and show (Ctrl+B); and the seen marks
+  // of the threads it shows (WIRE-FEED-04).
   useEffect(() => {
     const source = appSidebarSource();
-    return startCommands({ newChat: () => source.newThread(), sidebarToggle: () => toggleSidebar(source.store, window.innerWidth) });
+    const stopCommands = startCommands({ newChat: () => source.newThread(), sidebarToggle: () => toggleSidebar(source.store, window.innerWidth) });
+    const stopSeen = startSeenMarks(source.store);
+    return () => {
+      stopCommands();
+      stopSeen();
+    };
   }, []);
   return (
     <Shell panel={panel} connection={connection} onTogglePanel={togglePanel}>

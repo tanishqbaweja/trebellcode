@@ -5,6 +5,7 @@ import { HOME } from "../router/routes";
 import { appTimeline } from "../socket/connection";
 import { trebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { AgeClock } from "./age-clock";
+import { followSeen } from "./seen";
 import type { MenuAction, SidebarSource } from "./source";
 
 // The app's sidebar source: the app's store and clock, the route for the current row, and the app's timeline adapter for the presses.
@@ -108,6 +109,28 @@ function createAppSource(store: TrebellStore): SidebarSource {
         .finally(() => acting.delete(record.id));
     },
   };
+}
+
+/**
+ * Sends the app's seen marks (WIRE-FEED-04): the shown thread's unseen mark, once, while the window is visible and focused. Returns the
+ * way to stop.
+ */
+export function startSeenMarks(store: TrebellStore = trebellStore): () => void {
+  return followSeen(store, {
+    shown: shownThread,
+    attending: () => document.visibilityState === "visible" && document.hasFocus(),
+    watch: changed => {
+      const stopRoute = watchRoute(changed);
+      window.addEventListener("focus", changed);
+      document.addEventListener("visibilitychange", changed);
+      return () => {
+        stopRoute();
+        window.removeEventListener("focus", changed);
+        document.removeEventListener("visibilitychange", changed);
+      };
+    },
+    send: threadId => appTimeline()?.seen(threadId) ?? false,
+  });
 }
 
 let appSource: SidebarSource | null = null;

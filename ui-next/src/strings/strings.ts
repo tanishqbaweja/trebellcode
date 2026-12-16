@@ -353,6 +353,7 @@ const STRINGS = {
   "gallery.entry.composer": "The composer under a thread's conversation, with a draft for each thread",
   "gallery.composer.places": "Drafts",
   "gallery.composer.new": "A new draft",
+  "gallery.entry.sidebar": "The sidebar with threads in every section and state",
   "gallery.conversation.reload": "Open it again after a reload",
   "gallery.conversation.sequence.liveTurn": "A Native turn with its context, a warning, a steered message and its reply",
   "gallery.conversation.sequence.storedTurns": "A thread opened again: imported replies, a reply a restart cut off and an unknown step",
