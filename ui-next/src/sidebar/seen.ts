@@ -2,8 +2,10 @@ import type { TrebellStore } from "../store/store";
 
 // The seen mark (WIRE-FEED-04, SIDEBAR-STATUS-01): a finished or failed mark goes once the person has seen the thread in the new UI. The
 // window says so when the thread shows in a visible, focused window while its record says it is unseen, and again when a turn ends while
-// it shows; a thread whose record has no unseen mark is not reported again, and nothing is sent while the window is hidden or not focused.
-// Each unseen mark is reported once, by the thread's activity, which the turn's end that made it moved.
+// it shows; a thread whose record has no unseen mark is not reported, and nothing is sent while the window is hidden or not focused.
+// Each unseen mark, told apart by the thread's activity, which the turn's end that made it moved, is reported once while the thread
+// shows. A thread that shows again while its record still says unseen (a mark the server did not take) reports it again, and a mark the
+// window could not send (no socket ready) goes at the next change.
 
 export interface SeenWatch {
   /** The thread the window shows now, or null. */
@@ -16,11 +18,17 @@ export interface SeenWatch {
   readonly send: (threadId: string) => boolean;
 }
 
-/** Follows the store and the window, and sends each unseen mark of the shown thread once; returns the way to stop. */
+/** Follows the store and the window, and sends each unseen mark of the shown thread once each time it shows; returns the way to stop. */
 export function followSeen(store: TrebellStore, watch: SeenWatch): () => void {
+  // The marks sent while the thread shown now shows; a new show starts with none.
   const sent = new Set<string>();
+  let showing: string | null = null;
   const check = (): void => {
     const threadId = watch.shown();
+    if (threadId !== showing) {
+      showing = threadId;
+      sent.clear();
+    }
     if (threadId === null || !watch.attending()) return;
     const record = store.getState().feed.records[threadId];
     if (!record?.unseen) return;
