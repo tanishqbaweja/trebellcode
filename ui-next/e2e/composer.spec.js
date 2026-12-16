@@ -275,10 +275,10 @@ test("COMPOSER-DRAFT-01: the stored drafts name each attached file by its path o
   await expect.poll(async()=>(await storedDrafts(page))["thread:th-forty"]?.files?.length??0).toBe(1);
   const stored=await page.evaluate(key=>localStorage.getItem(key),DRAFTS_KEY);
   const draft=JSON.parse(stored).drafts["thread:th-forty"];
-  expect(draft.text).toBe("See the log");
-  expect(draft.files[0]).toMatchObject({name:"server.log",kind:"file",mime:"text/plain",size:4096});
-  expect(draft.files[0].path).toMatch(/server\.log$/);
+  // The stored draft holds these fields and no others, so no field can carry the file's contents, raw or as the base64 it is read as.
+  expect(draft).toEqual({text:"See the log",files:[{name:"server.log",kind:"file",path:expect.stringMatching(/server\.log$/),mime:"text/plain",size:4096}],chips:[]});
   expect(stored).not.toContain("CCCC");
+  expect(stored).not.toContain(Buffer.alloc(3,67).toString("base64"));
   // Emptied, the draft leaves the browser.
   await hook(page,"composer.chipRemove").click();
   await input(page).fill("");
