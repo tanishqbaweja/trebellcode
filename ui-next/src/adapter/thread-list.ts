@@ -150,3 +150,6 @@ export function listedAfter(thread: ListedThread, method: string, params: Record
 
 /** The events that change a listed thread in place. */
 export const LISTED_THREAD_EVENTS: ReadonlySet<string> = new Set(["thread/status/changed", "thread/name/updated", "thread/preview/updated", "turn/started", "turn/completed"]);
+
+/** The events the list follows: a thread's start, archive, return from the archive and delete, and those that change it in place. */
+export const LIST_EVENTS: ReadonlySet<string> = new Set(["thread/started", "thread/archived", "thread/unarchived", "thread/deleted", ...LISTED_THREAD_EVENTS]);

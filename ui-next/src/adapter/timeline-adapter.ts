@@ -60,7 +60,7 @@ import {
   withUsage,
 } from "../store/timeline";
 import { placeDelta } from "./offset-rule";
-import { LISTED_THREAD_EVENTS, listedAfter, listedRecord, listedThreadOf, type ListedThread } from "./thread-list";
+import { LIST_EVENTS, LISTED_THREAD_EVENTS, listedAfter, listedRecord, listedThreadOf, type ListedThread } from "./thread-list";
 
 // The timeline adapter: the layer between the agent socket and the store. It turns the frames a timeline window gets (15-wire) into
 // changes of the store, keeps every streamed item's text by the offset rule (WIRE-RESYNC-01), reads an item again when a piece of it
@@ -73,9 +73,10 @@ import { LISTED_THREAD_EVENTS, listedAfter, listedRecord, listedThreadOf, type L
 // from the press under its client id (WIRE-SUBMIT-01).
 //
 // Until the server gives the feed (S1-11), a window made with threadList lists the threads itself from thread/list and the status events
-// (adapter/thread-list.ts), into the feed's slice in the feed's own shape, so the sidebar draws one kind of record either way; the read is
-// one of the reconnect's reads, so the events that come while it is on its way apply after its answer. Once a hello switches the feed
-// on, the feed is read instead and nothing is listed here.
+// (adapter/thread-list.ts), into the feed's slice in the feed's own shape, so the sidebar draws one kind of record either way. The read is
+// one of the reconnect's reads, so the events that come while it is on its way apply after its answer. A read of the list at any other
+// time (a Retry, a thread brought back from the archive, which is read alone) holds only the list's own events, so the shown thread's turn
+// streams on meanwhile. Once a hello switches the feed on, the feed is read instead and nothing is listed here.
 //
 // The store keeps the timelines of the threads the window opened last (CONV-HISTORY-02, PERF-P4): a thread shown, opened by the person
 // or read ahead is opened, and the one opened longest ago goes, with its streams here, once more than the cache's threads are kept. The
@@ -149,6 +150,13 @@ interface Read {
   apply(result: unknown): void;
   failed(error?: unknown): void;
 }
+
+/**
+ * What of the list waits for a read of it on its way: one of the list's own events, with the time it came (whole: a frame that is the
+ * list's alone, the feed's changes, applied whole; else only the list's part, as the timeline applied the rest), or a thread a move's
+ * answer gave.
+ */
+type ListWaiting = { readonly message: ServerMessage; readonly at: number; readonly whole: boolean } | { readonly listed: ListedThread };
 
 /** One step of a change of the store: the slices it changes, worked out from the store as the steps before it left it. */
 type Step = (state: TimelineSlices) => Partial<TimelineSlices>;
@@ -248,6 +256,11 @@ export class TimelineAdapter {
   #listSeq = 0;
   // A read of the thread list (the feed's or thread/list's) is on its way: a Retry while it is reads nothing more.
   #listReading = false;
+  // The reads of the list on their way that are no reconnect's (a Retry, a thread brought back from the archive). While one is, the
+  // list's own events wait in listWaiting and apply in their order once none is; every other frame applies as it comes, so a turn
+  // streams on while the list is read. A reconnect's reads hold every frame instead (WIRE-RESYNC-02).
+  #listReads = 0;
+  #listWaiting: ListWaiting[] = [];
   readonly #streams = new Map<string, ItemStream>();
   // The person's Compacts made in this window, counted for their keys.
   #compacts = 0;
@@ -336,6 +349,9 @@ export class TimelineAdapter {
     }
     this.#holdingAll = 0;
     this.#holding.clear();
+    // The list's own events that waited for a read the drop cut off go with it: the reconnect reads the whole list again.
+    this.#listReads = 0;
+    this.#listWaiting = [];
     this.#release();
     this.flush();
     // A read of the list that the drop cut off is no read under way any more: the reconnect reads the list again.
@@ -507,20 +523,22 @@ export class TimelineAdapter {
   readThreads(): boolean {
     const read = this.#threadsRead();
     if (!read) return false;
-    void this.#readAgain([read], null);
+    void this.#readList(read);
     return true;
   }
 
   /**
    * Moves a thread to a section of the relay's (WIRE-FEED-03's sections by their ids: "Pinned", "Settled", "Snoozed"), or back to General
    * or Active with null (SIDEBAR-MOVE-01): one thread/section/move, which keeps the thread's place by activity. The row moves when the
-   * feed's changed record says so; while the window lists the threads itself, the answer's thread moves it. Resolves once the server
-   * answers, and fails with the server's error.
+   * feed's changed record says so; while the window lists the threads itself, the answer's thread moves it, after any read of the list on
+   * its way. Resolves once the server answers, and fails with the server's error.
    */
   async moveSection(threadId: string, sectionId: string | null): Promise<void> {
     const result = await this.#request("thread/section/move", { threadId, sectionId, beforeThreadId: null });
     const listed = listedThreadOf(asRecord(result)?.["thread"]);
-    if (listed && this.#listing()) this.#putListed(listed);
+    if (!listed || !this.#listing()) return;
+    if (this.#listReads > 0) this.#listWaiting.push({ listed });
+    else this.#putListed(listed);
   }
 
   /**
@@ -578,6 +596,8 @@ export class TimelineAdapter {
     this.#held = [];
     this.#holdingAll = 0;
     this.#holding.clear();
+    this.#listReads = 0;
+    this.#listWaiting = [];
   }
 
   #can(feature: string): boolean {
@@ -623,11 +643,47 @@ export class TimelineAdapter {
     this.#write(state => withFeed(state, [], [threadId], this.#listSeq));
   }
 
+  // The server's now, through the clock's offset.
+  #serverNow(): number {
+    return Date.now() + (this.#store.getState().connection.clockOffsetMs ?? 0);
+  }
+
+  // The list's part of a frame: applied now, or kept in listWaiting while a read of the list that is no reconnect's is on its way. Returns
+  // true for a frame that is the list's alone (the feed's changes), which then waits whole and goes no further now.
+  #listFrame(message: ServerMessage): boolean {
+    if (this.#listing()) {
+      if (!LIST_EVENTS.has(message.method)) return false;
+      const at = this.#serverNow();
+      if (this.#listReads > 0) this.#listWaiting.push({ message, at, whole: false });
+      else this.#listEvent(message, at);
+      return false;
+    }
+    if (message.method !== "trebell/threads/changed" || this.#listReads === 0) return false;
+    this.#listWaiting.push({ message, at: 0, whole: true });
+    return true;
+  }
+
+  // A read of the list that is no reconnect's answered: once none is on its way, what waited for them applies in its order. A thread
+  // brought back from the archive among it starts a read of its own, and what comes after it waits on for that one.
+  #listAnswered(): void {
+    this.#listReads = Math.max(0, this.#listReads - 1);
+    while (this.#listReads === 0) {
+      const waiting = this.#listWaiting.shift();
+      if (!waiting) return;
+      try {
+        if ("listed" in waiting) this.#putListed(waiting.listed);
+        else if (waiting.whole) this.#apply(waiting.message);
+        else this.#listEvent(waiting.message, waiting.at);
+      } catch {
+        // An event the list cannot apply does not stop the events after it; the list's next read brings the list up to date.
+      }
+    }
+  }
+
   // A status event of a thread the window lists: thread/started lists a new thread once, by its id, whichever comes first, its notice or
   // the answer that names it (ui/src/thread-list-state.js); an archived or deleted thread leaves the list, and one brought back from the
-  // archive is listed again with the list's next read. The time an event names no time of its own is the server's now, through the
-  // clock's offset.
-  #listEvent(message: ServerMessage): void {
+  // archive is read alone and listed again. at: when the event came, in the server's clock, for an event that names no time of its own.
+  #listEvent(message: ServerMessage, at: number): void {
     const params = asRecord(message.params) ?? {};
     if (message.method === "thread/started") {
       const listed = listedThreadOf(params["thread"]);
@@ -638,14 +694,30 @@ export class TimelineAdapter {
     if (threadId === null) return;
     if (message.method === "thread/archived" || message.method === "thread/deleted") return this.#dropListed(threadId);
     if (message.method === "thread/unarchived") {
-      void this.readThreads();
+      void this.#listUnarchived(threadId);
       return;
     }
     const held = this.#listed.get(threadId);
     if (!held || !LISTED_THREAD_EVENTS.has(message.method)) return;
-    const now = Date.now() + (this.#store.getState().connection.clockOffsetMs ?? 0);
-    const next = listedAfter(held, message.method, params, now);
+    const next = listedAfter(held, message.method, params, at);
     if (next !== held) this.#putListed(next);
+  }
+
+  // A thread brought back from the archive, in any window, is read alone, without its turns, and listed. Its read holds the list's own
+  // events as a Retry's does, so an archive or a status that comes meanwhile applies after its answer; every other frame goes on.
+  async #listUnarchived(threadId: string): Promise<void> {
+    const generation = this.#generation;
+    this.#listReads += 1;
+    try {
+      const result = await this.#request("thread/read", { threadId, includeTurns: false });
+      if (generation !== this.#generation) return;
+      const listed = listedThreadOf(asRecord(result)?.["thread"]);
+      if (listed && !listed.archived) this.#putListed(listed);
+    } catch {
+      // A thread the server could not read now is listed with the list's next read.
+    } finally {
+      if (generation === this.#generation) this.#listAnswered();
+    }
   }
 
   /** The store's copy of an item, by its thread, its turn and its key. */
@@ -705,8 +777,9 @@ export class TimelineAdapter {
 
   #apply(message: ServerMessage): void {
     const params = asRecord(message.params);
-    // The list the window keeps itself follows every thread's events, also those of a thread whose timeline the cache does not hold.
-    if (this.#listing()) this.#listEvent(message);
+    // The list follows every thread's events, also those of a thread whose timeline the cache does not hold; a frame that is the list's
+    // alone goes no further while a read of the list holds it.
+    if (this.#listFrame(message)) return;
     // A frame of a thread the cache does not hold, and has no room for, is not kept: that thread is read whole when it opens.
     if (TIMELINE_FRAMES.has(message.method)) {
       const threadId = threadOf(message);
@@ -1043,29 +1116,46 @@ export class TimelineAdapter {
     const generation = this.#generation;
     this.#hold(holdFor, 1);
     try {
-      const outcomes = await Promise.all(
-        reads.map(read => read.send().then(
-          result => ({ ok: true as const, result, error: null }),
-          (error: unknown) => ({ ok: false as const, result: null, error }),
-        )),
-      );
-      if (generation !== this.#generation) return;
-      outcomes.forEach((outcome, index) => {
-        const read = reads[index];
-        if (!read) return;
-        try {
-          if (outcome.ok) read.apply(outcome.result);
-          else read.failed(outcome.error);
-        } catch (error) {
-          if (outcome.ok) read.failed(error);
-        }
-      });
+      await this.#sendReads(reads, generation);
     } finally {
       if (generation === this.#generation) {
         this.#hold(holdFor, -1);
         this.#release();
       }
     }
+  }
+
+  // A read of the list that is no reconnect's (a Retry): it holds no frame of the window, only the list's own events, which wait for its
+  // answer in listWaiting, so the shown thread's turn streams on however long the list takes.
+  async #readList(read: Read): Promise<void> {
+    const generation = this.#generation;
+    this.#listReads += 1;
+    try {
+      await this.#sendReads([read], generation);
+    } finally {
+      if (generation === this.#generation) this.#listAnswered();
+    }
+  }
+
+  // Sends reads at once and applies their answers in their order once all have come, unless a drop started another generation meanwhile.
+  async #sendReads(reads: readonly Read[], generation: number): Promise<void> {
+    const outcomes = await Promise.all(
+      reads.map(read => read.send().then(
+        result => ({ ok: true as const, result, error: null }),
+        (error: unknown) => ({ ok: false as const, result: null, error }),
+      )),
+    );
+    if (generation !== this.#generation) return;
+    outcomes.forEach((outcome, index) => {
+      const read = reads[index];
+      if (!read) return;
+      try {
+        if (outcome.ok) read.apply(outcome.result);
+        else read.failed(outcome.error);
+      } catch (error) {
+        if (outcome.ok) read.failed(error);
+      }
+    });
   }
 
   #hold(threadId: string | null, by: 1 | -1): void {
@@ -1236,17 +1326,21 @@ export class TimelineAdapter {
     return (state.turns.byThread[threadId] ?? []).some(key => key !== liveKey && state.turns.byKey[key]?.status === "inProgress");
   }
 
-  // The whole feed, page by page (WIRE-FEED-01), which stands for the feed as the server had it.
+  // The whole feed, page by page (WIRE-FEED-01), which stands for the feed as the server had it; a cursor already read ends the read
+  // (SIDEBAR-LIST-01), as it does thread/list's.
   #feedRead(): Read {
     return {
       send: async () => {
         this.#listStarted();
         const pages: ThreadsListResult[] = [];
+        const cursors = new Set<string>();
         let cursor: string | null = null;
         do {
           const page = (await this.#request("trebell/threads/list", cursor === null ? { limit: FEED_PAGE } : { limit: FEED_PAGE, cursor })) as ThreadsListResult;
           pages.push(page);
-          cursor = isId(page?.nextCursor) ? page.nextCursor : null;
+          const next = isId(page?.nextCursor) ? page.nextCursor : null;
+          cursor = next === null || cursors.has(next) ? null : next;
+          if (cursor !== null) cursors.add(cursor);
         } while (cursor !== null && pages.length < FEED_PAGES_AT_MOST);
         return pages;
       },

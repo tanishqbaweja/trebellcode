@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTrebellStore } from "../store/store";
+import { createTrebellStore, turnKey } from "../store/store";
 import { listedAfter, listedRecord, listedThreadOf } from "./thread-list";
 import { TimelineAdapter } from "./timeline-adapter";
 
@@ -188,4 +188,138 @@ test("SIDEBAR-MOVE-01: a section move sends one thread/section/move, and the ans
   assert.deepEqual(sent.at(-1), { method: "thread/section/move", params: { threadId: "th-b", sectionId: "Pinned", beforeThreadId: null } });
   assert.deepEqual(store.getState().feed.records["th-b"]?.section, { kind: "pinned", name: null });
   assert.deepEqual(store.getState().threads.order, ["th-a", "th-b"], "a move keeps the thread's place by activity");
+});
+
+/** A transport whose answers to the methods named wait until the test lets them go, each in the order it was asked. */
+function heldAnswers(answer: (method: string, params: Record<string, unknown>) => unknown, held: ReadonlySet<string>) {
+  const waiting: { method: string; release: () => void }[] = [];
+  const sent: { method: string; params: Record<string, unknown> }[] = [];
+  const request = async (method: string, params: unknown): Promise<unknown> => {
+    sent.push({ method, params: params as Record<string, unknown> });
+    if (held.has(method)) await new Promise<void>(release => waiting.push({ method, release }));
+    return answer(method, params as Record<string, unknown>);
+  };
+  /** Lets the oldest waiting answer of a method go. */
+  const release = (method: string): void => {
+    const at = waiting.findIndex(item => item.method === method);
+    assert.ok(at >= 0, `an answer of ${method} waits`);
+    waiting.splice(at, 1)[0]?.release();
+  };
+  return { request, release, sent, waiting };
+}
+
+/** A turn that runs in a thread, its reply streamed so far; text() reads the reply as the store has it. */
+function runningTurn(adapter: TimelineAdapter, store: ReturnType<typeof createTrebellStore>, threadId: string) {
+  adapter.receive({ method: "turn/started", params: { threadId, turn: { id: "tu-1", status: "inProgress", items: [], startedAtMs: 1_765_350_100_000 } } });
+  adapter.receive({ method: "item/started", params: { threadId, turnId: "tu-1", item: { type: "agentMessage", id: "msg-1", text: "" } } });
+  let offset = 0;
+  return {
+    stream: (delta: string): void => {
+      adapter.receive({ method: "item/agentMessage/delta", params: { threadId, turnId: "tu-1", itemId: "msg-1", offset, delta } });
+      offset += delta.length;
+      adapter.flush();
+    },
+    text: (): unknown => {
+      const items = store.getState().items.byThread[threadId]?.[turnKey(threadId, "tu-1")];
+      const key = items?.keys[0];
+      return key ? (items.byKey[key] as unknown as { text?: unknown }).text : undefined;
+    },
+  };
+}
+
+test("a thread brought back from the archive in any window is read alone and listed, while the live turn streams on; the list's own events that come meanwhile apply after the read", async () => {
+  const listed = [stored("th-a", { updatedAt: 1_765_350_000 }), stored("th-b", { updatedAt: 1_765_340_000 })];
+  const transport = heldAnswers((method, params) => {
+    if (method === "thread/list") return { data: listed, nextCursor: null };
+    if (method === "thread/read") return { thread: stored(String(params["threadId"]), { updatedAt: 1_765_330_000 }) };
+    return null;
+  }, new Set(["thread/read"]));
+  const store = createTrebellStore();
+  const adapter = new TimelineAdapter({ store, transport, schedule: run => (run(), null), cancel: () => {}, threadList: true });
+  adapter.connected(TIMELINE);
+  await settle();
+  const turn = runningTurn(adapter, store, "th-a");
+  turn.stream("One. ");
+  assert.equal(turn.text(), "One. ");
+
+  adapter.receive({ method: "thread/unarchived", params: { threadId: "th-x" } });
+  await settle();
+  assert.deepEqual(transport.sent.slice(1).map(request => [request.method, request.params]), [["thread/read", { threadId: "th-x", includeTurns: false }]], "the one thread is read, not the whole list");
+  turn.stream("Two. ");
+  assert.equal(turn.text(), "One. Two. ", "the live turn's delta applies while the read is on its way");
+  // A status of a listed thread that comes meanwhile is the list's own event: it waits for the read's answer.
+  adapter.receive({ method: "thread/status/changed", params: { threadId: "th-b", status: { type: "active", activeFlags: [] } } });
+  assert.equal(store.getState().feed.records["th-b"]?.run, "idle");
+  transport.release("thread/read");
+  await settle();
+  assert.deepEqual(store.getState().threads.order, ["th-a", "th-b", "th-x"], "the thread is listed again, in its place by activity");
+  assert.equal(store.getState().feed.records["th-b"]?.run, "working", "the event that waited applies after the answer");
+
+  // Archived again before its read answers: the archive applies after the answer, and the thread is not listed.
+  adapter.receive({ method: "thread/unarchived", params: { threadId: "th-y" } });
+  await settle();
+  adapter.receive({ method: "thread/archived", params: { threadId: "th-y" } });
+  transport.release("thread/read");
+  await settle();
+  assert.equal(store.getState().feed.records["th-y"], undefined);
+  turn.stream("Three. ");
+  assert.equal(turn.text(), "One. Two. Three. ");
+  assert.equal(transport.sent.filter(request => request.method === "thread/list").length, 1, "no read of the whole list");
+});
+
+test("SIDEBAR-EMPTY-01: Retry's read of the list holds no frame of the window: the live turn streams on, and the list's own events apply after the list's answer", async () => {
+  let page: unknown[] = [stored("th-a", { updatedAt: 1_765_350_000 })];
+  const transport = heldAnswers(method => (method === "thread/list" ? { data: page, nextCursor: null } : null), new Set(["thread/list"]));
+  const store = createTrebellStore();
+  const adapter = new TimelineAdapter({ store, transport, schedule: run => (run(), null), cancel: () => {}, threadList: true });
+  adapter.connected(TIMELINE);
+  transport.release("thread/list");
+  await settle();
+  const turn = runningTurn(adapter, store, "th-a");
+  turn.stream("One. ");
+
+  page = [stored("th-a", { updatedAt: 1_765_350_000 }), stored("th-b", { updatedAt: 1_765_340_000 })];
+  assert.equal(adapter.readThreads(), true);
+  await settle();
+  turn.stream("Two. ");
+  assert.equal(turn.text(), "One. Two. ", "the live turn's delta applies while thread/list is on its way");
+  // A thread that starts meanwhile, which the list's answer does not hold, is listed once the answer has applied.
+  adapter.receive({ method: "thread/started", params: { thread: stored("th-new", { updatedAt: 1_765_360_000 }) } });
+  transport.release("thread/list");
+  await settle();
+  assert.deepEqual(store.getState().threads.order, ["th-new", "th-a", "th-b"]);
+  assert.deepEqual(store.getState().threadList, { listed: true, reading: false, failed: false, reason: null });
+});
+
+test("SIDEBAR-LIST-01: the feed's read stops at a cursor it has already read, and Retry's read of the feed holds only the feed's own frames", async () => {
+  let reads = 0;
+  const looping = listing(method => {
+    if (method !== "trebell/threads/list") return null;
+    reads += 1;
+    return { threads: [], nextCursor: "same-cursor", seq: 1 };
+  });
+  looping.adapter.connected([...TIMELINE, "threadFeed"]);
+  for (let wait = 0; wait < 10; wait += 1) await settle();
+  assert.equal(reads, 2, "the second page names the cursor the first did, so the read stops there");
+
+  const feedRecord = (id: string, seq: number, run: "idle" | "working" = "idle") => ({ ...listedRecord(listedThreadOf(stored(id))!, seq), run });
+  let threads = [feedRecord("th-a", 1)];
+  const transport = heldAnswers(method => (method === "trebell/threads/list" ? { threads, nextCursor: null, seq: 5 } : null), new Set(["trebell/threads/list"]));
+  const store = createTrebellStore();
+  const adapter = new TimelineAdapter({ store, transport, schedule: run => (run(), null), cancel: () => {}, threadList: true });
+  adapter.connected([...TIMELINE, "threadFeed"]);
+  transport.release("trebell/threads/list");
+  await settle();
+  const turn = runningTurn(adapter, store, "th-a");
+  turn.stream("One. ");
+  threads = [feedRecord("th-a", 5)];
+  assert.equal(adapter.readThreads(), true);
+  await settle();
+  turn.stream("Two. ");
+  assert.equal(turn.text(), "One. Two. ", "the live turn's delta applies while the feed is read again");
+  adapter.receive({ method: "trebell/threads/changed", params: { seq: 6, threads: [feedRecord("th-a", 6, "working")], removed: [] } });
+  assert.equal(store.getState().feed.records["th-a"]?.run, "idle", "the feed's changed frame waits for the read's answer");
+  transport.release("trebell/threads/list");
+  await settle();
+  assert.equal(store.getState().feed.records["th-a"]?.run, "working", "and applies after it");
 });
