@@ -62,6 +62,9 @@
   --lane-margin: 24px;
   --composer-gap: 12px;
   --composer-max: 40%;
+  /* The composer's chips take at most a quarter of its tallest: a tenth of the main column, in the units of the main column, which is a
+     size container (container-type: size) so they can be measured against it from inside the composer. */
+  --composer-chips-max: 10cqh;
   /* The narrow window's widths (LAYOUT-NARROW-01): at or below the first the sidebar's column is the medium width; at or below the
      second it is the narrow width and the right panel opens as an overlay, at most the overlay's share of the window and width; below
      the third the sidebar starts hidden. */

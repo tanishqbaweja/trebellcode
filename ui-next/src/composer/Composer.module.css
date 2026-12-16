@@ -1,0 +1,266 @@
+/* The composer (04-composer) in its place (LAYOUT-COMPOSER-01): in a thread it docks at the foot of the main column, 12 px above its
+   foot, as wide as the conversation's lane and centred with it (LAYOUT-LANE-01), so the conversation ends above it and never runs under
+   it. It grows with the draft up to 40% of the main column's height, then its text scrolls inside it; its chips take at most a quarter
+   of that and scroll inside themselves. In a new draft it sits in the middle of the main column (LAYOUT-START-01). */
+
+.dock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: var(--composer-max);
+  margin: 0 0 var(--composer-gap);
+  padding: 0 var(--space-4);
+}
+
+.dock[data-tb-state="centred"] {
+  margin: auto 0;
+}
+
+/* The card shrinks into the dock's height, and its text box shrinks inside it, down to one line. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  max-width: var(--lane-w);
+  margin: 0 auto;
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.card:focus-within {
+  border-color: var(--border-strong);
+}
+
+.chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  max-height: var(--composer-chips-max);
+  margin: 0;
+  padding: var(--space-2) var(--space-2) 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 16rem;
+  height: 26px;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.chip[data-tb-state="uploading"] {
+  color: var(--text-3);
+}
+
+.chipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.size {
+  flex: none;
+  color: var(--text-3);
+}
+
+.chipRemove {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.chipRemove:hover {
+  background: var(--hl);
+  color: var(--text);
+}
+
+/* The text box: plain text, as typed, growing with its lines (field-sizing) until the dock's height stops it, then scrolling. */
+.input {
+  flex: 0 1 auto;
+  min-height: calc(1lh + var(--space-3) + var(--space-2));
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  overflow-y: auto;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-conv);
+  line-height: var(--lh-ui);
+  resize: none;
+  field-sizing: content;
+}
+
+.input::placeholder {
+  color: var(--text-3);
+}
+
+/* The card's border shows where the keyboard is; the text box draws no ring of its own inside it. */
+.input:focus-visible {
+  outline: none;
+}
+
+.notes {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.stopNote {
+  align-self: flex-end;
+  color: var(--text-2);
+}
+
+.configure {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.gap {
+  flex: 1;
+}
+
+.icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.icon:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.mark {
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+}
+
+.chip .mark {
+  width: 14px;
+  height: 14px;
+}
+
+.workspace {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+/* The context meter: how full the model's window is, a bar beside its share (COMPOSER-CONTEXT-01). */
+.meter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+button.meter {
+  cursor: pointer;
+}
+
+button.meter:hover {
+  background: var(--raised);
+  color: var(--text-2);
+}
+
+.bar {
+  position: relative;
+  width: 24px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--text-3);
+}
+
+/* Send, and Stop in its place: the card's one strong button. Off, it stays in its place, dimmed, with its reason in its tooltip. */
+.send {
+  flex: none;
+  min-width: 64px;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-send);
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+}
+
+.send[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Files over the composer: what a drop will do, over the whole card, letting the drag through to it. */
+.drop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--border-strong);
+  border-radius: inherit;
+  background: var(--card);
+  color: var(--text-2);
+  pointer-events: none;
+}

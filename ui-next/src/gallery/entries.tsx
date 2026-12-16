@@ -4,6 +4,7 @@ import { Home } from "../screens/Home";
 import { ThreadPlaceholder } from "../screens/ThreadPlaceholder";
 import { Shell } from "../shell/Shell";
 import { t, type StringId } from "../strings/strings";
+import { ComposerGalleryPage } from "./composer/ComposerPage";
 import { ConversationGalleryPage } from "./conversation/ConversationPage";
 import { RowsGalleryPage } from "./conversation/RowsPage";
 import { PlayerGalleryPage } from "./player/PlayerPage";
@@ -69,4 +70,5 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
   { id: "conversation", title: "gallery.entry.conversation", Component: ConversationGalleryPage },
   { id: "conversation-rows", title: "gallery.entry.conversationRows", Component: RowsGalleryPage },
   { id: "threads", title: "gallery.entry.threads", Component: ThreadsGalleryPage },
+  { id: "composer", title: "gallery.entry.composer", Component: ComposerGalleryPage },
 ];

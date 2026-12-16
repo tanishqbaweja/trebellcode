@@ -1,0 +1,86 @@
+import { t } from "../strings/strings";
+import { MAX_DRAFT_CHARS } from "./limits";
+
+// The composer's button (COMPOSER-SEND-01, COMPOSER-FOLLOW-01, CONV-STOP-01). With a draft it is Send, or, while the thread's turn runs,
+// Queue or Steer by the setting for messages sent during a turn. It is off, with its reason in its tooltip and its name, while:
+//   - the connection to Trebell's server is not ready (it reads Connecting), which comes before every other reason;
+//   - a send from this composer is on its way and its turn has not started;
+//   - the draft is empty and holds no file, or is over the limit;
+//   - files are still uploading;
+//   - the harness is being switched;
+//   - the models are loading, or there is none to use (a follow-up goes to the running turn's model, so it needs no model list).
+// With the draft empty, while the turn runs or a send is on its way, the button is Stop, and Stopping once it was pressed or the server
+// says the turn is stopping.
+
+/** The models the composer sends with (COMPOSER-MODEL-01): ready, loading, or none to use, with the server's reason. */
+export interface ModelsState {
+  readonly state: "ready" | "loading" | "empty" | "failed";
+  readonly reason: string | null;
+}
+
+/** What the composer's button depends on besides its draft. */
+export interface ComposerStatus {
+  readonly connected: boolean;
+  /** A send from this composer is on its way, and its turn has not started (or its follow-up has not been queued or steered). */
+  readonly sending: boolean;
+  /** The thread's turn: none, running, or stopping (the server took its Stop). */
+  readonly turn: "none" | "running" | "stopping";
+  readonly followUpMode: "queue" | "steer";
+  readonly switching: boolean;
+  readonly models: ModelsState;
+}
+
+/** What the button needs of the draft: its length, whether its text is blank, its files and how many still upload. */
+export interface DraftMeasure {
+  readonly length: number;
+  readonly blank: boolean;
+  readonly files: number;
+  readonly uploading: number;
+}
+
+export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "switching" | "models-loading" | "no-models";
+export type SendMode = "send" | "queue" | "steer";
+
+/** The button: Stop, which has no reason to be off, or Send (Queue, Steer) in its state with the reason it is off. */
+export type ComposerButton =
+  | { readonly kind: "stop"; readonly stopping: boolean; readonly reason?: undefined }
+  | { readonly kind: "send"; readonly mode: SendMode; readonly state: "ready" | "off" | "sending" | "waiting"; readonly reason: SendReason | null };
+
+/** The button, from the composer's status, its draft and whether the person pressed Stop for the turn that runs. */
+export function composerButton(status: ComposerStatus, draft: DraftMeasure, stopPressed = false): ComposerButton {
+  const empty = draft.blank && draft.files === 0;
+  if (empty && (status.turn !== "none" || status.sending)) return { kind: "stop", stopping: stopPressed || status.turn === "stopping" };
+  const mode: SendMode = status.turn === "none" || status.sending ? "send" : status.followUpMode;
+  const off = (reason: SendReason) => ({ kind: "send" as const, mode, state: "off" as const, reason });
+  if (!status.connected) return off("connecting");
+  if (status.sending) return { kind: "send", mode, state: "sending", reason: "sending" };
+  if (empty) return off("empty");
+  if (draft.length > MAX_DRAFT_CHARS) return off("too-long");
+  if (draft.uploading > 0) return off("uploading");
+  if (status.switching) return off("switching");
+  if (mode === "send" && status.models.state === "loading") return off("models-loading");
+  if (mode === "send" && (status.models.state === "empty" || status.models.state === "failed")) return off("no-models");
+  return { kind: "send", mode, state: "ready", reason: null };
+}
+
+/** Why Send is off, as its tooltip says it: over, how many characters the draft is over its limit; harness, the harness's name. */
+export function sendReasonText(reason: SendReason, over: number, harness: string, models: ModelsState): string {
+  switch (reason) {
+    case "connecting":
+      return t("composer.off.connecting");
+    case "sending":
+      return t("composer.off.sending");
+    case "empty":
+      return t("composer.off.empty");
+    case "too-long":
+      return t("composer.off.tooLong", { count: over });
+    case "uploading":
+      return t("composer.off.uploading");
+    case "switching":
+      return t("composer.off.switching");
+    case "models-loading":
+      return t("composer.off.modelsLoading");
+    case "no-models":
+      return models.state === "failed" ? t("composer.off.modelsFailed", { harness }) : t("composer.off.noModels", { harness });
+  }
+}
