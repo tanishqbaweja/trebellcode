@@ -7,12 +7,14 @@ import { PROTOCOL_VERSION, helloParams } from "./ui-protocol/hello.mjs";
 
 // The versions of the new UI's protocol this server speaks.
 export const SERVER_PROTOCOLS=Object.freeze([PROTOCOL_VERSION]);
-// The features each socket has. The agent socket reads threads in the timeline shape (WIRE-SHAPE-01), gives Trebell Native's text as
-// textSegment items with their superseded marks and its reasoning as reasoning items (segments, WIRE-SEGMENT-01 to WIRE-SEGMENT-03,
-// WIRE-STREAM-02), and its turn's phases, its waits among them, with its usage after each model call (phases, WIRE-PHASE-01,
-// WIRE-PHASE-02, WIRE-USAGE-01); the other features come with the items that build them. The Codex socket has none in M1
-// (WIRE-HELLO-02), and never the thread feed, which is the agent socket's alone.
-export const AGENT_SOCKET_FEATURES=Object.freeze(["timeline","segments","phases"]);
+// The features each socket has. The agent socket reads threads in the timeline shape, a running turn's resume with its items so far
+// (timeline, WIRE-SHAPE-01, WIRE-RESUME-01), gives each text, reasoning and output delta its item's id and the offset it starts at
+// (streamIdentity, WIRE-STREAM-01, WIRE-STREAM-02), gives Trebell Native's text as textSegment items with their superseded marks and
+// its reasoning as reasoning items (segments, WIRE-SEGMENT-01 to WIRE-SEGMENT-03, WIRE-STREAM-02), its turn's phases, its waits among
+// them, with its usage after each model call (phases, WIRE-PHASE-01, WIRE-PHASE-02, WIRE-USAGE-01), and one item as it stands
+// (itemRead, WIRE-READ-01); the other features come with the items that build them. The Codex socket has none in M1 (WIRE-HELLO-02),
+// and never the thread feed, which is the agent socket's alone.
+export const AGENT_SOCKET_FEATURES=Object.freeze(["timeline","streamIdentity","segments","phases","itemRead"]);
 export const CODEX_SOCKET_FEATURES=Object.freeze([]);
 // The feature each notification of the new UI's protocol needs (WIRE-HELLO-01's table): a window gets one only once its hello switched
 // that feature on. A method no feature names (a progress note, which version 1 does not send) reaches no window.
@@ -74,7 +76,9 @@ export function windowFrame(hello,frame,shape=null){
 // A turn a Trebell restart cut off is stored interrupted (AgentThreadStore.reconcileRestart), which Trebell's readers of stored turns
 // read as stopped (the classic's turn outcome, the thread's handoff), so a timeline read gives it cancelled, with its error.
 const TIMELINE_TURN_STATUSES=Object.freeze({interrupted:"cancelled"});
-const timelineTurn=turn=>Object.hasOwn(TIMELINE_TURN_STATUSES,String(turn?.status))?{...turn,status:TIMELINE_TURN_STATUSES[turn.status]}:turn;
+/** A stored turn's status as a timeline read gives it (a turn a restart cut off reads cancelled), for an answer that names it alone. */
+export const timelineTurnStatus=status=>Object.hasOwn(TIMELINE_TURN_STATUSES,String(status))?TIMELINE_TURN_STATUSES[status]:status;
+const timelineTurn=turn=>Object.hasOwn(TIMELINE_TURN_STATUSES,String(turn?.status))?{...turn,status:timelineTurnStatus(turn.status)}:turn;
 // The same list when no turn changed, so an answer that needs no change is passed on as it is.
 function timelineTurns(turns){
   if(!Array.isArray(turns))return turns;

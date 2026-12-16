@@ -12,7 +12,7 @@ const options={features:AGENT_SOCKET_FEATURES,version:"2.1.6",now:()=>1_765_350_
 test("the server speaks the contract's version and has only features of it, and the Codex socket never the thread feed",()=>{
   assert.deepEqual(SERVER_PROTOCOLS,[PROTOCOL_VERSION]);
   for(const feature of [...AGENT_SOCKET_FEATURES,...CODEX_SOCKET_FEATURES])assert.ok(HELLO_FEATURES.includes(feature),feature);
-  assert.deepEqual(AGENT_SOCKET_FEATURES,["timeline","segments","phases"]);
+  assert.deepEqual(AGENT_SOCKET_FEATURES,["timeline","streamIdentity","segments","phases","itemRead"]);
   assert.deepEqual(CODEX_SOCKET_FEATURES,[]);
 });
 

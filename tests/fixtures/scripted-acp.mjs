@@ -60,12 +60,14 @@ function memoryState(){
   return {settings:()=>({activeEnvironmentId:null}),threadMeta:id=>meta.get(id)||{},updateThreadMeta:(id,patch)=>{const next={...(meta.get(id)||{}),...patch};meta.set(id,next);return next}};
 }
 // rpc asks the relay as the app does; next waits for the first message from the relay that matches. relayOptions go to the relay as
-// they are (its log, its journal, its state). relay is the relay itself, for a test that closes it as Trebell's quit does.
+// they are (its log, its journal, its state). relay is the relay itself, for a test that closes it as Trebell's quit does; url is its
+// agent socket, for a test that opens more windows on it.
 export async function acpRelay(t,kind,fx,relayOptions={}){
   const threadStore=new AgentThreadStore({...process.env,TREBELL_HOME:join(fx.root,"home")});
   const server=createServer((_req,res)=>{res.writeHead(404);res.end()}),relay=attachAgentRelay(server,{runtimeManager:scenarioRuntimeManager(kind,fx),threadStore,terminals:{},state:memoryState(),version:"test",...relayOptions});
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
-  const ws=new WebSocket("ws://127.0.0.1:"+server.address().port+"/api/agent/ws");await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
+  const url="ws://127.0.0.1:"+server.address().port+"/api/agent/ws";
+  const ws=new WebSocket(url);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
   onCleanup(t,async()=>{try{ws.close()}catch{}await relay.close();await new Promise(resolve=>server.close(()=>resolve()))});
   let id=0;
   const rpc=(method,params={})=>new Promise((resolve,reject)=>{
@@ -77,5 +79,5 @@ export async function acpRelay(t,kind,fx,relayOptions={}){
     const onMessage=raw=>{const message=JSON.parse(String(raw));if(!predicate(message))return;clearTimeout(timer);ws.off("message",onMessage);resolve(message)};
     ws.on("message",onMessage);
   });
-  return {ws,rpc,next,threadStore,relay};
+  return {ws,rpc,next,threadStore,relay,url};
 }

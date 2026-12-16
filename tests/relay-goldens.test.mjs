@@ -23,24 +23,40 @@ test("an OpenCode turn with a tool call sends a classic window what its golden h
   await assertMatchesGolden("opencode-tool-call",await recordRelayTurn(t,openCodeTurn));
 });
 
-// WIRE-COEXIST-05 a and WIRE-HELLO-01 b, c: with a window of the new UI connected too, whose hello switches the timeline, Native's
-// text as segments and its turn's phases on (every feature the relay has), the classic window still receives exactly its golden. The
-// new UI's window gets the same frames for a relay harness's turn, whose text no harness gives as segments yet (S2-2) and whose work
-// gives no phase (only Native's loop reports them, WIRE-PHASE-01), and its reads of the finished thread are those of the classic
-// window, which match the wire contract. A window that accepts the timeline alone gets no trebell/ frame and no offset it did not get
-// before.
+// WIRE-COEXIST-05 a and WIRE-HELLO-01 b, c: with a window of the new UI connected too, whose hello switches the timeline, stream
+// identity, Native's text as segments, its turn's phases and item reads on (every feature the relay has), the classic window still
+// receives exactly its golden. The new UI's window gets the same frames for a relay harness's turn, whose text no harness gives as
+// segments yet (S2-2) and whose work gives no phase (only Native's loop reports them, WIRE-PHASE-01), but for the offset each command
+// output and reasoning delta carries for it (WIRE-STREAM-02), and its reads of the finished thread are those of the classic window,
+// which match the wire contract. A window that accepts the timeline alone gets no trebell/ frame and no offset it did not get before.
 async function assertGoldenWithNextWindow(t,name,scenario){
   const record=await recordRelayTurn(t,scenario,{nextWindow:true});
   await assertMatchesGolden(name,record);
   const {hello,reads}=record.next;
-  assert.deepEqual(hello.result?.features,["timeline","segments","phases"],"the new UI's window says hello: "+JSON.stringify(hello));
+  assert.deepEqual(hello.result?.features,["timeline","streamIdentity","segments","phases","itemRead"],"the new UI's window says hello: "+JSON.stringify(hello));
   for(const {method,params:_params,...answer} of reads)assert.deepEqual(frameIssues({id:1,...answer},{from:"server",method}),[],method);
   return record;
+}
+// The deltas of a relay harness's reasoning and command output, which a window whose hello switched streamIdentity on gets with offsets.
+const isOffsetDelta=frame=>frame.method==="item/reasoning/textDelta"||frame.method==="item/commandExecution/outputDelta";
+// The classic window's frames as such a window gets them: each of those deltas with the offset it starts at, the length of its item's
+// text the deltas before it carried (the recorded turns' outputs only grow).
+function withOffsets(frames){
+  const lengths=new Map();
+  return frames.map(frame=>{
+    if(!isOffsetDelta(frame))return frame;
+    const offset=lengths.get(frame.params.itemId)??0;lengths.set(frame.params.itemId,offset+frame.params.delta.length);
+    return {...frame,params:{...frame.params,offset}};
+  });
 }
 async function assertSameFramesWithNextWindow(t,name,scenario){
   const {frames:classicFrames,reads:classicReads,next:{frames,reads}}=await assertGoldenWithNextWindow(t,name,scenario);
   assert.deepEqual(frames.filter(frame=>String(frame.method).startsWith("trebell/")),[]);
-  assert.deepEqual(frames,classicFrames.filter(frame=>frame.method!==undefined),"the new UI's window gets every frame but the classic window's own answers");
+  const notifications=classicFrames.filter(frame=>frame.method!==undefined);
+  assert.ok(notifications.some(frame=>frame.method==="item/commandExecution/outputDelta"),"the turn streams a command's output");
+  assert.deepEqual(notifications.filter(frame=>isOffsetDelta(frame)&&"offset" in frame.params),[],"the classic window's deltas carry no offset");
+  assert.deepEqual(frames,withOffsets(notifications),"the new UI's window gets every frame but the classic window's own answers, its output and reasoning deltas with their offsets");
+  for(const frame of frames.filter(isOffsetDelta))assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
   assert.deepEqual(reads,classicReads);
 }
 
@@ -136,11 +152,11 @@ test("a window of the new UI that takes the timeline but not segments gets the c
   assert.doesNotMatch(JSON.stringify(record.next),/textSegment|segment-/);
 });
 
-test("a Claude Code turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames and reads",{timeout:60_000},async t=>{
+test("a Claude Code turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames, its command output deltas with their offsets, and the same reads",{timeout:60_000},async t=>{
   await assertSameFramesWithNextWindow(t,"claude-tool-call",claudeTurn);
 });
 
-test("an OpenCode turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames and reads",{timeout:60_000},async t=>{
+test("an OpenCode turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames, its command output deltas with their offsets, and the same reads",{timeout:60_000},async t=>{
   await assertSameFramesWithNextWindow(t,"opencode-tool-call",openCodeTurn);
 });
 
