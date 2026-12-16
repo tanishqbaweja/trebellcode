@@ -130,3 +130,14 @@ test("stopped, the follower sends nothing more", () => {
   window.change("th-a", { title: "Renamed" });
   assert.deepEqual(window.sent, []);
 });
+
+test("WIRE-FEED-04, PRIN-NATIVE-01: a thread of another harness, which shows only the lane's note in M1, keeps its unseen mark: nothing is sent for it", () => {
+  const window = seenWindow([feedRecord("th-claude", { harness: "claude", unseen: "finished" }), feedRecord("th-codex", { harness: "codex", unseen: "failed" }), feedRecord("th-native", { unseen: "finished" })]);
+  window.show("th-claude");
+  window.show("th-codex");
+  window.change("th-codex", { title: "Renamed" });
+  assert.deepEqual(window.sent, [], "the person has seen nothing of these threads");
+  window.show("th-native");
+  assert.deepEqual(window.sent, ["th-native"]);
+  window.stop();
+});

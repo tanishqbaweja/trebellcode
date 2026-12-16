@@ -5,7 +5,9 @@ import type { TrebellStore } from "../store/store";
 // it shows; a thread whose record has no unseen mark is not reported, and nothing is sent while the window is hidden or not focused.
 // Each unseen mark, told apart by the thread's activity, which the turn's end that made it moved, is reported once while the thread
 // shows. A thread that shows again while its record still says unseen (a mark the server did not take) reports it again, and a mark the
-// window could not send (no socket ready) goes at the next change.
+// window could not send (no socket ready) goes at the next change. In M1 the lane shows Trebell Native's threads alone: a thread of
+// another harness opens to the lane's note that it runs in the classic UI (PRIN-NATIVE-01), so the person has seen nothing of it, and its
+// mark stays for the window that shows it.
 
 export interface SeenWatch {
   /** The thread the window shows now, or null. */
@@ -31,7 +33,7 @@ export function followSeen(store: TrebellStore, watch: SeenWatch): () => void {
     }
     if (threadId === null || !watch.attending()) return;
     const record = store.getState().feed.records[threadId];
-    if (!record?.unseen) return;
+    if (!record?.unseen || record.harness !== "native") return;
     const mark = `${threadId}\u0000${String(record.activityAtMs)}\u0000${record.unseen}`;
     if (sent.has(mark)) return;
     if (watch.send(threadId)) sent.add(mark);
