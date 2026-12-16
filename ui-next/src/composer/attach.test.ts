@@ -173,6 +173,76 @@ test("COMPOSER-ATTACH-01: removing a chip while its file uploads stops the uploa
   await second;
 });
 
+/** A file as the browser gives it, whose reads are counted in reads: the attacher holds a file's contents from its read on. */
+const counted = (reads: string[], file: FileSource): FileSource => ({
+  ...file,
+  read: () => {
+    reads.push(file.name);
+    return file.read();
+  },
+});
+const settle = (ms = 20): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+test("COMPOSER-ATTACH-01: a drop of 40 files of 45 MB shows 40 chips as uploading at once and uploads one file at a time, each read only as its upload starts, in the order given", async () => {
+  const store = drafts();
+  const server = uploader();
+  const reads: string[] = [];
+  const files = Array.from({ length: 40 }, (_, index) => counted(reads, source(`capture-${String(index)}.mov`, 45 * MB, "video/quicktime")));
+  const done = new Attacher(store, server.upload).attach(KEY, files);
+  assert.deepEqual(new Set(chips(store).map(file => file.state)), new Set(["uploading"]));
+  assert.equal(chips(store).length, 40);
+  await settle();
+  assert.deepEqual({ reads: reads.length, uploads: server.waiting.length }, { reads: 1, uploads: 1 }, "files read and uploads on their way at once");
+  server.waiting.shift()?.answer();
+  await settle();
+  assert.deepEqual({ reads: reads.length, uploads: server.waiting.length }, { reads: 2, uploads: 1 }, "the next file is read once the first is in");
+  assert.equal(chips(store)[0]?.state, "attached");
+  await server.answerAll();
+  await done;
+  assert.deepEqual(reads, files.map(file => file.name));
+  assert.deepEqual(server.sent.map(item => item.name), reads);
+  assert.deepEqual(new Set(chips(store).map(file => file.state)), new Set(["attached"]));
+});
+
+test("COMPOSER-ATTACH-01: a chip removed while its file waits for the uploads before it goes at once, and its file is never read or sent", async () => {
+  const store = drafts();
+  const server = uploader();
+  const reads: string[] = [];
+  const attacher = new Attacher(store, server.upload);
+  const done = attacher.attach(KEY, ["first.txt", "second.txt", "third.txt"].map(name => counted(reads, source(name, 20))));
+  await settle();
+  attacher.remove(KEY, chips(store)[1]?.id ?? "");
+  assert.deepEqual(chips(store).map(file => file.name), ["first.txt", "third.txt"]);
+  await server.answerAll();
+  await done;
+  assert.deepEqual(reads, ["first.txt", "third.txt"]);
+  assert.deepEqual(server.sent.map(item => item.name), ["first.txt", "third.txt"]);
+  assert.deepEqual(chips(store).map(file => [file.name, file.state]), [["first.txt", "attached"], ["third.txt", "attached"]]);
+  assert.equal(store.get(KEY).note, null, "a chip the person removed is not named");
+});
+
+test("COMPOSER-ATTACH-01: files the desktop's picker gives by path are taken in one at a time, and a long paste waits for the uploads before it", async () => {
+  const store = drafts();
+  const server = uploader();
+  const imports: { readonly path: string; readonly answer: () => void }[] = [];
+  const importPath = (path: string): Promise<StoredFile> => new Promise(resolve => imports.push({ path, answer: () => resolve({ path, name: path, size: 1, mime: "" }) }));
+  const attacher = new Attacher(store, { ...server.upload, importPath });
+  const picked = attacher.attachPaths(KEY, ["C:\\work\\a.txt", "C:\\work\\b.txt"]);
+  const pasted = attacher.paste(KEY, "x".repeat(40_000), { start: 0, end: 0, draft: "" });
+  await settle();
+  assert.deepEqual(imports.map(item => item.path), ["C:\\work\\a.txt"]);
+  assert.deepEqual(server.sent, []);
+  imports[0]?.answer();
+  await settle();
+  assert.deepEqual(imports.map(item => item.path), ["C:\\work\\a.txt", "C:\\work\\b.txt"]);
+  assert.deepEqual(server.sent, [], "the paste waits for the second file");
+  imports[1]?.answer();
+  await picked;
+  await server.answerAll();
+  await pasted;
+  assert.deepEqual(chips(store).map(file => [file.name, file.state]), [["a.txt", "attached"], ["b.txt", "attached"], [PASTE_NAME, "attached"]]);
+});
+
 test("COMPOSER-PASTE-01 a: a long paste attaches as a text file of its own, the pasted kind, while the draft keeps what it had", async () => {
   const store = drafts();
   const server = uploader();

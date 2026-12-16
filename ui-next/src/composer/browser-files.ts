@@ -1,9 +1,9 @@
 import type { FileSource, StoredFile, Uploader } from "./attach";
 
-// The browser's side of attaching (COMPOSER-ATTACH-01): the files a person picks, drops or pastes, each read as base64 only once it is
-// taken, and the server's attachment routes they go to (POST /api/attachments/blob, /text and /import, src/gui-server.mjs). A dropped
-// folder comes as an entry the browser marks as a directory. In the desktop app the picker is the desktop's, which gives paths that the
-// server takes in itself; in a browser tab it is the browser's own.
+// The browser's side of attaching (COMPOSER-ATTACH-01): the files a person picks, drops or pastes, each read as base64 only as its upload
+// starts (the attacher uploads one at a time), and the server's attachment routes they go to (POST /api/attachments/blob, /text and
+// /import, src/gui-server.mjs). A dropped folder comes as an entry the browser marks as a directory. In the desktop app the picker is the
+// desktop's, which gives paths that the server takes in itself; in a browser tab it is the browser's own.
 
 /** A file the browser gave, for the attacher: read gives its contents as base64, or fails with the browser's reason. */
 export function fileSource(file: File): FileSource {

@@ -5,9 +5,12 @@ import { MAX_FILES } from "./limits";
 // Attaching files to a draft (COMPOSER-ATTACH-01) and the long paste (COMPOSER-PASTE-01). Each file is checked at once, before anything
 // is read: a folder, and a file over its limit (10 MB for an image, 50 MB for any other), is refused by its name and leaves no chip; a
 // draft holds up to 100 files, and the note line says how many past that were left out. The files taken show as uploading at once, and
-// as attached once the server keeps them. A file the browser cannot read, or the server cannot keep, is named with why and leaves no
-// chip; the files taken with it stay. A chip removed while its file uploads stops the upload. A paste too long for the draft attaches as
-// a text file of its own, and when that file cannot be made, its text goes into the draft after all: a paste never loses text.
+// as attached once the server keeps them. They upload one at a time, in the order given, and each is read only as its upload starts:
+// a file goes to the server as its whole contents in base64, so the page holds one file's at once, never a whole drop's (100 files of up
+// to 50 MB), as the classic uploads a drop's files one after another. A file the browser cannot read, or the server cannot keep, is
+// named with why and leaves no chip; the files taken with it stay. A chip removed while its file uploads stops the upload, and one
+// removed while its file waits its turn goes without its file being read. A paste too long for the draft attaches as a text file of its
+// own, and when that file cannot be made, its text goes into the draft after all: a paste never loses text.
 
 /** The name a long paste's text file is kept under on the server, as the classic keeps it (ui/src/App.jsx onPaste). */
 export const PASTE_NAME = "pasted-context.txt";
@@ -74,8 +77,10 @@ const typeOfPath = (name: string): string => IMAGE_TYPES[name.slice(name.lastInd
 export class Attacher {
   readonly #drafts: DraftStore;
   readonly #upload: Uploader;
-  // Each upload on its way, by its file's id, so removing the chip stops it.
+  // Each upload on its way or waiting its turn, by its file's id, so removing the chip stops it.
   readonly #uploads = new Map<string, AbortController>();
+  // The end of the last upload given, which the next one waits for: the uploads go one at a time.
+  #line: Promise<void> = Promise.resolve();
 
   constructor(drafts: DraftStore, upload: Uploader) {
     this.#drafts = drafts;
@@ -175,13 +180,21 @@ export class Attacher {
   }
 
   /**
-   * One file's upload: the chip turns attached once the server keeps it, or goes, its file named in the note line with why (or handed to
-   * failed, for a paste). A chip removed meanwhile stops it, and nothing more is said of it.
+   * One file's upload, once the uploads given before it have ended: the chip turns attached once the server keeps it, or goes, its file
+   * named in the note line with why (or handed to failed, for a paste). A chip removed meanwhile stops it, before its file is read when
+   * it still waits its turn, and nothing more is said of it.
    */
   async #send(key: string, file: DraftFile, upload: (signal: AbortSignal) => Promise<StoredFile>, failed?: (error: unknown) => void): Promise<void> {
     const controller = new AbortController();
     this.#uploads.set(file.id, controller);
+    const before = this.#line;
+    let ended = (): void => undefined;
+    this.#line = new Promise<void>(resolve => {
+      ended = () => resolve();
+    });
     try {
+      await before;
+      if (controller.signal.aborted) return;
       const stored = await upload(controller.signal);
       if (controller.signal.aborted) return;
       this.#drafts.update(key, draft =>
@@ -196,6 +209,7 @@ export class Attacher {
       else this.#say(key, error instanceof Unreadable ? line("composer.attach.unreadable", file.name, error.reason) : line("composer.attach.failed", file.name, reasonOf(error)));
     } finally {
       if (this.#uploads.get(file.id) === controller) this.#uploads.delete(file.id);
+      ended();
     }
   }
 
