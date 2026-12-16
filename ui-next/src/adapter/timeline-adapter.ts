@@ -367,16 +367,23 @@ export class TimelineAdapter {
   /**
    * The next page of a thread's earlier turns (CONV-HISTORY-01): 20 whole turns from the cursor its history holds, one page at a time. A
    * page that fails keeps its reason for the line that offers Retry; a cursor the server no longer knows reads the thread again from its
-   * resume (WIRE-HISTORY-01); a page that got no answer (the socket dropped) can be asked for again. Returns whether it sent the read.
+   * resume (WIRE-HISTORY-01); a page that got no answer (the socket dropped) can be asked for again. An answer is applied only while the
+   * thread's history still waits for that page: a thread the cache dropped and opened again meanwhile goes on from its newest page, and a
+   * page from the cursor it had would leave the turns between them never to load. Returns whether it sent the read.
    */
   readEarlier(threadId: string): boolean {
     const history = this.#store.getState().history.byThread[threadId];
     if (!this.#can("timeline") || !history || history.cursor === null || history.state === "loading") return false;
     const { cursor } = history;
     this.#write(state => withHistory(state, threadId, { cursor, state: "loading", reason: null }));
+    const waits = (): boolean => {
+      const state = this.#store.getState();
+      const held = state.history.byThread[threadId];
+      return cacheHolds(state.cache, threadId) && held?.state === "loading" && held.cursor === cursor;
+    };
     this.#request("thread/turns/list", { threadId, limit: TURN_PAGE, sortDirection: "desc", itemsView: "full", cursor }).then(
       answer => {
-        if (!cacheHolds(this.#store.getState().cache, threadId)) return;
+        if (!waits()) return;
         const turns = pageTurns(answer);
         if (turns === false) {
           this.#write(state => withHistory(state, threadId, { cursor, state: "failed", reason: null }));
@@ -385,7 +392,7 @@ export class TimelineAdapter {
         this.#writeOlder(threadId, turns, nextCursorOf(answer));
       },
       (error: unknown) => {
-        if (!cacheHolds(this.#store.getState().cache, threadId)) return;
+        if (!waits()) return;
         const code = errorCode(error);
         if (code === UNKNOWN_CURSOR) {
           // The thread is read again, and its newest page gives the cursor again.

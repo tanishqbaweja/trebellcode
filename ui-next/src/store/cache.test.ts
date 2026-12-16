@@ -120,6 +120,9 @@ interface Scripted {
   request(method: string, params: unknown): Promise<unknown>;
   failNext: string | null;
   forget: boolean;
+  /** While set, a page of earlier turns waits in held until the test answers it. */
+  holdPages: boolean;
+  readonly held: (() => void)[];
 }
 
 const storedTurn = (threadId: string, index: number) => ({
@@ -137,6 +140,8 @@ function scripted(): Scripted {
     sent: [],
     failNext: null,
     forget: false,
+    holdPages: false,
+    held: [],
     request(method, params) {
       const given = (params ?? {}) as Record<string, unknown>;
       server.sent.push({ method, params: given });
@@ -157,7 +162,9 @@ function scripted(): Scripted {
         const start = cursor === null ? count : Number(cursor.slice("turn:tu-".length));
         const data = Array.from({ length: Math.min(20, start) }, (_, index) => storedTurn(threadId, start - index));
         const next = start - 20;
-        return Promise.resolve({ data, nextCursor: next >= 1 ? `turn:tu-${String(next)}` : null, backwardsCursor: null });
+        const answer = { data, nextCursor: next >= 1 ? `turn:tu-${String(next)}` : null, backwardsCursor: null };
+        if (cursor !== null && server.holdPages) return new Promise(resolve => server.held.push(() => resolve(answer)));
+        return Promise.resolve(answer);
       }
       return Promise.reject(Object.assign(new Error(`no ${method}`), { code: -32601 }));
     },
@@ -305,4 +312,46 @@ test("CONV-HISTORY-01: a page that fails keeps the reason and the cursor for Ret
   assert.deepEqual(methods(server), ["thread/turns/list", "thread/resume", "thread/turns/list"]);
   assert.deepEqual(store.getState().history.byThread["th-long"], { cursor: "turn:tu-25", state: "idle", reason: null }, "the newest page gives the cursor again");
   assert.equal(store.getState().turns.byThread["th-long"]?.length, 40, "the turns already loaded stay");
+});
+
+test("CONV-HISTORY-01: a page of earlier turns that answers after its thread left the cache and opened again is dropped, and the turns it would have skipped still load", async () => {
+  const { store, server, adapter } = adapterOf();
+  const turnIds = (): string[] => (store.getState().turns.byThread["th-long"] ?? []).map(key => (JSON.parse(key) as string[])[1] ?? "");
+  const turnsFrom = (first: number): string[] => Array.from({ length: 46 - first }, (_, index) => `tu-${String(first + index)}`);
+  adapter.openThread("th-long");
+  await settle();
+  adapter.readEarlier("th-long");
+  await settle();
+  assert.deepEqual(turnIds(), turnsFrom(6));
+  // The page of the thread's first turns is asked for, and its answer is slow.
+  server.holdPages = true;
+  assert.equal(adapter.readEarlier("th-long"), true);
+  await settle();
+  // Ten other threads open meanwhile, so th-long leaves the cache; then the person opens it again, which reads its newest page.
+  for (const threadId of ids(10)) {
+    adapter.openThread(threadId);
+    await settle();
+  }
+  assert.equal(store.getState().turns.byThread["th-long"], undefined, "th-long left the cache");
+  server.holdPages = false;
+  adapter.openThread("th-long");
+  await settle();
+  await settle();
+  assert.deepEqual(turnIds(), turnsFrom(26));
+  assert.deepEqual(store.getState().history.byThread["th-long"], { cursor: "turn:tu-25", state: "idle", reason: null });
+  // The slow page answers now, for a history that no longer waits for it.
+  assert.equal(server.held.length, 1);
+  for (const answer of server.held.splice(0)) answer();
+  await settle();
+  await settle();
+  assert.deepEqual(turnIds(), turnsFrom(26), "the late page adds nothing");
+  assert.deepEqual(store.getState().history.byThread["th-long"], { cursor: "turn:tu-25", state: "idle", reason: null }, "the history goes on from the newest page");
+  // So the turns between the newest page and the thread's start load as before, each once and in order.
+  assert.equal(adapter.readEarlier("th-long"), true);
+  await settle();
+  assert.deepEqual(turnIds(), turnsFrom(6));
+  assert.equal(adapter.readEarlier("th-long"), true);
+  await settle();
+  assert.deepEqual(turnIds(), turnsFrom(1));
+  assert.deepEqual(store.getState().history.byThread["th-long"], { cursor: null, state: "idle", reason: null });
 });
