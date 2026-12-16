@@ -69,7 +69,7 @@ function press(store: TrebellStore, ...turnIds: string[]): void {
   for (const turnId of turnIds) {
     const line = rowsOf(store).find(row => row.kind === "turnLine" && row.turnId === turnId);
     assert.ok(line?.kind === "turnLine", `the turn ${turnId} has its line`);
-    store.getState().choose(line.key, !line.open);
+    store.getState().choose(THREAD, line.key, !line.open);
   }
 }
 
@@ -172,7 +172,7 @@ test("CONV-LIVE-01 g, CONV-FOLD-01 g: the person's press on the working line whi
     if (sequence[index]?.at === 100) {
       const line = rowsOf(store).find(row => row.kind === "turnLine" && row.sendId === "c-20");
       assert.ok(line);
-      store.getState().choose(line.key, false);
+      store.getState().choose(THREAD, line.key, false);
     }
     seen.push(briefs(store));
   });
@@ -246,7 +246,7 @@ test("CONV-ROWS-01 f: a stopped turn's command that ends after the next turn's t
   // Opened once it has folded, the stopped turn's steps are grouped: the group opened shows each.
   const group = rowsOf(store).find(row => row.kind === "group" && row.turnId === "tu-2");
   assert.ok(group);
-  store.getState().choose(group.key, true);
+  store.getState().choose(THREAD, group.key, true);
   const rows = briefs(store);
   const stopped = rows.indexOf("line tu-2");
   const next = rows.indexOf("message user-tu-3");
@@ -498,7 +498,7 @@ test("CONV-FOLD-01 a, CONV-GROUP-01 a and b: pressing a fold line opens the turn
   assert.ok(group?.kind === "group");
   assert.deepEqual([group.steps, group.command, group.edit, group.write, group.search, group.read, group.other, group.failed], [4, 1, 0, 0, 1, 2, 0, 1], "4 steps: 1 command, 1 search, 2 reads, 1 failed");
   // A group opened shows its steps, one line each.
-  store.getState().choose(group.key, true);
+  store.getState().choose(THREAD, group.key, true);
   const steps = briefs(store);
   assert.deepEqual(steps.slice(steps.indexOf("group 4 (1 failed) open") + 1, steps.indexOf("text segment-tu-1-2")), ["step call_r1", "step call_r2", "step call_s1", "step call_t1"]);
   press(store, "tu-1");
@@ -579,7 +579,7 @@ test("CONV-REASON-01 d: a thought with no words has no row, and one whose words 
 test("the gallery's page of rows holds one row of every kind, each state of a compaction among them", async () => {
   const store = await play(ROW_SAMPLE);
   // The page draws every turn opened, as a person who opened each fold sees it.
-  for (const row of rowsOf(store)) if (row.kind === "turnLine" && !row.open) store.getState().choose(row.key, true);
+  for (const row of rowsOf(store)) if (row.kind === "turnLine" && !row.open) store.getState().choose(THREAD, row.key, true);
   const rows = rowsOf(store);
   const kinds = new Set(rows.map(row => (row.kind === "compaction" ? `compaction ${row.state}` : row.kind === "end" ? `end ${row.state}` : row.kind)));
   assert.deepEqual(

@@ -26,16 +26,23 @@ import type {
 import type { ItemRecord, TurnRecord } from "../store/records";
 import { itemKey, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
 import {
+  cacheAfterOpen,
+  cacheAfterTouch,
+  cacheHolds,
   storedCompactionId,
   withCompacted,
   withCompactionEnd,
   withCompactionReadBack,
   withCompactionStarted,
   withFeed,
+  withHistory,
+  withHistoryStart,
   withItemFields,
   withItems,
   withItemTime,
+  withOlderTurns,
   withoutRequest,
+  withoutThreads,
   withPhase,
   withRequest,
   withSendAnswered,
@@ -63,6 +70,12 @@ import { placeDelta } from "./offset-rule";
 // conversation reads them as it opens any thread (newestTurnsOnOpen). It also keeps the compactions it sees happen (CONV-COMPACT-01):
 // the person's Compact, a send's compaction step and the server's thread/compacted, one record each; and the person's sends, each kept
 // from the press under its client id (WIRE-SUBMIT-01).
+//
+// The store keeps the timelines of the threads the window opened last (CONV-HISTORY-02, PERF-P4): a thread shown, opened by the person
+// or read ahead is opened, and the one opened longest ago goes, with its streams here, once more than the cache's threads are kept. The
+// server sends every thread's frames to every window, so the frames of a thread the cache does not hold are kept only while the cache
+// has room for it; any other is read whole when it opens. A thread's earlier turns come a page at a time from the cursor its newest page
+// gave (readEarlier, WIRE-HISTORY-01), and the pointer resting on a thread's row reads its newest page ahead (readAhead).
 //
 // Streamed text is kept outside React's state: each delta goes into its item's buffer, and the buffers are written into the store at most
 // once per animation frame, all in one change, so a delta redraws its own item's row and nothing else, once a frame at most
@@ -130,13 +143,30 @@ interface Read {
 type Step = (state: TimelineSlices) => Partial<TimelineSlices>;
 
 /**
- * What a thread's resume read gets: the resume's answer, and the thread's newest turns, oldest first (WIRE-HISTORY-01). turns is
- * null when the window held no turn of the thread, so read none, and false when that read failed or did not answer with a page.
+ * What a thread's resume read gets: the resume's answer, the thread's newest turns, oldest first, and the cursor of the page before them
+ * (WIRE-HISTORY-01). turns is null when the window held no turn of the thread, so read none, and false when that read failed or did not
+ * answer with a page.
  */
 interface Resumed {
   readonly resumed: unknown;
   readonly turns: readonly TimelineTurn[] | null | false;
+  readonly cursor: string | null;
 }
+
+// The frames that give a thread's timeline: kept only for a thread the cache holds, or takes in while it has room.
+const TIMELINE_FRAMES: ReadonlySet<string> = new Set([
+  "item/started",
+  "item/completed",
+  "item/agentMessage/delta",
+  "item/reasoning/textDelta",
+  "item/commandExecution/outputDelta",
+  "item/tool/progress",
+  "turn/started",
+  "turn/completed",
+  "trebell/turn/phase",
+  "thread/tokenUsage/updated",
+  "thread/compacted",
+]);
 
 /** The requests of the server's that wait on the person (WIRE-REQUEST-01), which the store keeps until they are answered. */
 const PERSON_REQUESTS: ReadonlySet<string> = new Set([
@@ -172,6 +202,18 @@ function pageTurns(answer: unknown): readonly TimelineTurn[] | false {
   if (!Array.isArray(data)) return false;
   return (data as unknown[]).filter((turn): turn is TimelineTurn => isId(asRecord(turn)?.["id"]) && isId(asRecord(turn)?.["status"])).reverse();
 }
+// The cursor of the page before a page of turns (its older turns), null when the page holds the thread's first turn.
+const nextCursorOf = (answer: unknown): string | null => {
+  const cursor = asRecord(answer)?.["nextCursor"];
+  return isId(cursor) ? cursor : null;
+};
+// The code of a request's error that the server answered, or null for a request that got no answer.
+const errorCode = (error: unknown): number | null => {
+  const code = asRecord(error)?.["code"];
+  return typeof code === "number" ? code : null;
+};
+// A cursor the server no longer knows (WIRE-HISTORY-01).
+const UNKNOWN_CURSOR = -32602;
 
 function frameScheduler(): { schedule: (run: () => void) => unknown; cancel: (handle: unknown) => void } {
   if (typeof requestAnimationFrame === "function") return { schedule: run => requestAnimationFrame(run), cancel: handle => cancelAnimationFrame(handle as number) };
@@ -198,6 +240,8 @@ export class TimelineAdapter {
   readonly #holding = new Map<string, number>();
   #held: ServerMessage[] = [];
   #shown: string | null = null;
+  // The threads whose resume read is on its way: an open while only a read ahead is on its way still reads the thread's resume.
+  readonly #resuming = new Set<string>();
   // Each drop starts a new generation: an answer to a read of an earlier one is not applied.
   #generation = 0;
 
@@ -281,15 +325,79 @@ export class TimelineAdapter {
   }
 
   /**
-   * The thread the window shows. A thread it has not read, or whose copy is out of date, is read now; its own frames wait for the read,
-   * and every other frame applies as it comes.
+   * The thread the window shows, which is opened in the cache and stays there while it shows. A thread it has not read, or whose copy is
+   * out of date, is read now; its own frames wait for the read, and every other frame applies as it comes.
    */
   showThread(threadId: string | null): void {
     this.#shown = threadId;
-    if (threadId === null || !this.#can("timeline")) return;
+    if (threadId === null) return;
+    this.#open(threadId);
+    if (!this.#can("timeline")) return;
     const sync = this.#store.getState().sync.byThread[threadId];
     if (sync === "current" || sync === "reading") return;
     void this.#readAgain([this.#resumeRead(threadId)], threadId);
+  }
+
+  /**
+   * The person opens a thread (CONV-HISTORY-02, SIDEBAR-OPEN-01): it shows, from the cache at once when the cache holds it, and it reads
+   * its resume all the same, with its newest turns, whose answers show in place. The thread already shown reads nothing again.
+   */
+  openThread(threadId: string): void {
+    if (threadId === this.#shown) return;
+    this.showThread(threadId);
+    const sync = this.#store.getState().sync.byThread[threadId];
+    if ((sync === "current" || sync === "reading") && !this.#resuming.has(threadId) && this.#can("timeline")) void this.#readAgain([this.#resumeRead(threadId)], threadId);
+  }
+
+  /**
+   * Reads a thread ahead of its open, as the pointer rests on its row (CONV-HISTORY-02): one page of its newest turns, which starts nothing
+   * on the server, never its resume. The thread is opened in the cache. Nothing is sent for a thread the cache holds in step or reads
+   * already. Returns whether it sent the read.
+   */
+  readAhead(threadId: string): boolean {
+    if (!this.#can("timeline") || !isId(threadId)) return false;
+    const state = this.#store.getState();
+    const sync = state.sync.byThread[threadId];
+    if (sync === "reading" || (sync === "current" && cacheHolds(state.cache, threadId))) return false;
+    this.#open(threadId);
+    void this.#readAgain([this.#pageRead(threadId)], threadId);
+    return true;
+  }
+
+  /**
+   * The next page of a thread's earlier turns (CONV-HISTORY-01): 20 whole turns from the cursor its history holds, one page at a time. A
+   * page that fails keeps its reason for the line that offers Retry; a cursor the server no longer knows reads the thread again from its
+   * resume (WIRE-HISTORY-01); a page that got no answer (the socket dropped) can be asked for again. Returns whether it sent the read.
+   */
+  readEarlier(threadId: string): boolean {
+    const history = this.#store.getState().history.byThread[threadId];
+    if (!this.#can("timeline") || !history || history.cursor === null || history.state === "loading") return false;
+    const { cursor } = history;
+    this.#write(state => withHistory(state, threadId, { cursor, state: "loading", reason: null }));
+    this.#request("thread/turns/list", { threadId, limit: TURN_PAGE, sortDirection: "desc", itemsView: "full", cursor }).then(
+      answer => {
+        if (!cacheHolds(this.#store.getState().cache, threadId)) return;
+        const turns = pageTurns(answer);
+        if (turns === false) {
+          this.#write(state => withHistory(state, threadId, { cursor, state: "failed", reason: null }));
+          return;
+        }
+        this.#writeOlder(threadId, turns, nextCursorOf(answer));
+      },
+      (error: unknown) => {
+        if (!cacheHolds(this.#store.getState().cache, threadId)) return;
+        const code = errorCode(error);
+        if (code === UNKNOWN_CURSOR) {
+          // The thread is read again, and its newest page gives the cursor again.
+          this.#write(state => ({ history: { byThread: Object.fromEntries(Object.entries(state.history.byThread).filter(([id]) => id !== threadId)) } }));
+          if (this.#can("timeline")) void this.#readAgain([this.#resumeRead(threadId)], threadId);
+          return;
+        }
+        const reason = code !== null && error instanceof Error && error.message ? error.message : null;
+        this.#write(state => withHistory(state, threadId, { cursor, state: code === null ? "idle" : "failed", reason }));
+      },
+    );
+    return true;
   }
 
   /**
@@ -411,6 +519,36 @@ export class TimelineAdapter {
     return this.#store.getState().items.byThread[threadId]?.[turnKey(threadId, turnId)]?.byKey[key];
   }
 
+  /**
+   * Opens a thread in the cache: it is the one opened last, and the threads the cache drops to keep its bound go, their timelines from
+   * the store and their streams and held frames from here. The thread shown is never dropped.
+   */
+  #open(threadId: string): void {
+    const { cache, evicted } = cacheAfterOpen(this.#store.getState().cache, threadId, this.#shown);
+    if (evicted.length > 0) {
+      const gone = new Set(evicted);
+      for (const [key, stream] of this.#streams) {
+        if (!gone.has(stream.threadId)) continue;
+        this.#streams.delete(key);
+        this.#dirty.delete(key);
+      }
+      this.#held = this.#held.filter(message => !gone.has(threadOf(message) ?? ""));
+    }
+    this.#write(
+      state => (state.cache === cache ? {} : { cache }),
+      state => withoutThreads(state, evicted),
+    );
+  }
+
+  /** Whether a frame of a thread's timeline is kept: the cache holds the thread, or takes it in while it has room. */
+  #admit(threadId: string): boolean {
+    const held = this.#store.getState().cache;
+    const cache = cacheAfterTouch(held, threadId);
+    if (cache === null) return false;
+    if (cache !== held) this.#write(() => ({ cache }));
+    return true;
+  }
+
   // Each change is worked out from the store as it is and written in one setState; a change of nothing is not written, so no
   // subscriber is woken for it.
   #write(...steps: Step[]): void {
@@ -433,6 +571,11 @@ export class TimelineAdapter {
 
   #apply(message: ServerMessage): void {
     const params = asRecord(message.params);
+    // A frame of a thread the cache does not hold, and has no room for, is not kept: that thread is read whole when it opens.
+    if (TIMELINE_FRAMES.has(message.method)) {
+      const threadId = threadOf(message);
+      if (threadId !== null && !this.#admit(threadId)) return;
+    }
     switch (message.method) {
       case "item/started":
         return this.#itemStarted(params as ItemStartedParams | null);
@@ -480,9 +623,12 @@ export class TimelineAdapter {
       case "trebell/submission/phase": {
         const phase = params as SubmissionPhaseParams | null;
         if (!isId(phase?.submissionId)) return;
+        // A send's compaction is its thread's, kept as the thread's own frames are.
+        const threadId = (isId(phase.threadId) ? phase.threadId : null) ?? this.#store.getState().submissions.byId[phase.submissionId]?.threadId ?? null;
+        const compaction = phase.step === "compaction" && threadId !== null && this.#admit(threadId);
         this.#write(
           state => withSubmissionPhase(state, phase),
-          state => (phase.step === "compaction" ? withSendCompaction(state, phase.submissionId, state.submissions.byId[phase.submissionId]?.threadId ?? null, phase) : {}),
+          state => (compaction ? withSendCompaction(state, phase.submissionId, state.submissions.byId[phase.submissionId]?.threadId ?? null, phase) : {}),
         );
         return;
       }
@@ -838,13 +984,17 @@ export class TimelineAdapter {
     return {
       send: async (): Promise<Resumed> => {
         this.#write(state => withSync(state, threadId, "reading"));
-        const resumed = await this.#request("thread/resume", { threadId, excludeTurns: true });
-        if (!this.#newestTurnsOnOpen && !this.#store.getState().turns.byThread[threadId]?.length) return { resumed, turns: null };
-        const turns = await this.#request("thread/turns/list", { threadId, limit: TURN_PAGE, sortDirection: "desc", itemsView: "full" }).then(pageTurns, () => false as const);
-        return { resumed, turns };
+        this.#resuming.add(threadId);
+        try {
+          return await this.#resume(threadId);
+        } finally {
+          this.#resuming.delete(threadId);
+        }
       },
       apply: result => {
-        const { resumed: answer, turns } = result as Resumed;
+        // A thread the cache dropped while it was read stays dropped: its answer would bring part of a timeline back.
+        if (!cacheHolds(this.#store.getState().cache, threadId)) return;
+        const { resumed: answer, turns, cursor } = result as Resumed;
         const resumed = answer as ResumeResult | null;
         if (!resumed?.thread) return this.#outOfDate(threadId);
         const state = this.#store.getState();
@@ -871,12 +1021,77 @@ export class TimelineAdapter {
           ...ending.flatMap(turn => this.#endSteps(threadId, turn)),
           // Once the turns are written, so a compaction without a place yet takes it among them.
           next => withCompactionReadBack(next, threadId, compactedBefore, resumed.thread),
+          next => (turns === false || turns === null ? {} : withHistoryStart(next, threadId, cursor)),
           next => withSync(next, threadId, turns !== false && !this.#runsBesides(next, threadId, liveKey) ? "current" : "outOfDate"),
         );
         for (const turn of ending) this.#closeStreams(threadId, turn.id);
       },
       failed: () => this.#outOfDate(threadId),
     };
+  }
+
+  // The resume of a thread and, when the window holds turns of it or opens it as the conversation does, its newest page.
+  async #resume(threadId: string): Promise<Resumed> {
+    const resumed = await this.#request("thread/resume", { threadId, excludeTurns: true });
+    if (!this.#newestTurnsOnOpen && !this.#store.getState().turns.byThread[threadId]?.length) return { resumed, turns: null, cursor: null };
+    let cursor: string | null = null;
+    const turns = await this.#request("thread/turns/list", { threadId, limit: TURN_PAGE, sortDirection: "desc", itemsView: "full" }).then(
+      answer => {
+        cursor = nextCursorOf(answer);
+        return pageTurns(answer);
+      },
+      () => false as const,
+    );
+    return { resumed, turns, cursor };
+  }
+
+  // A thread's newest turns read ahead of its open (readAhead): one page, no resume. The page gives a running turn as the resume does,
+  // with its work so far, which replaces the window's copy of it; each turn that ended is written as its turn/completed would have
+  // written it. The thread's copy is current once the page is in, and its history starts from the page's cursor.
+  #pageRead(threadId: string): Read {
+    return {
+      send: () => {
+        this.#write(state => withSync(state, threadId, "reading"));
+        return this.#request("thread/turns/list", { threadId, limit: TURN_PAGE, sortDirection: "desc", itemsView: "full" });
+      },
+      apply: answer => {
+        if (!cacheHolds(this.#store.getState().cache, threadId)) return;
+        const turns = pageTurns(answer);
+        if (turns === false) return this.#outOfDate(threadId);
+        const state = this.#store.getState();
+        const running = turns.filter(turn => turn.status === "inProgress");
+        for (const turn of running) {
+          const tKey = turnKey(threadId, turn.id);
+          for (const key of [...(state.items.byThread[threadId]?.[tKey]?.keys ?? []), ...(Array.isArray(turn.items) ? turn.items : []).map(item => itemKey(threadId, turn.id, item.id))]) {
+            this.#streams.delete(key);
+            this.#dirty.delete(key);
+          }
+        }
+        const ending = turns.filter(turn => turn.status !== "inProgress" && !endedWhole(state.turns.byKey[turnKey(threadId, turn.id)]));
+        this.#write(
+          next => withTurnOrder(next, threadId, turns.map(turn => turn.id)),
+          ...running.flatMap((turn): Step[] => [next => withTurnRecord(next, threadId, turn), next => withItems(next, threadId, turn.id, Array.isArray(turn.items) ? turn.items : [], "replace", { order: "server" })]),
+          ...ending.flatMap(turn => this.#endSteps(threadId, turn)),
+          next => withHistoryStart(next, threadId, nextCursorOf(answer)),
+          next => withSync(next, threadId, "current"),
+        );
+        for (const turn of ending) this.#closeStreams(threadId, turn.id);
+      },
+      failed: () => this.#outOfDate(threadId),
+    };
+  }
+
+  // A page of a thread's earlier turns (readEarlier): its turns go before those held, each written as its turn/completed would have
+  // written it, and the history goes on from the page's cursor.
+  #writeOlder(threadId: string, turns: readonly TimelineTurn[], cursor: string | null): void {
+    const state = this.#store.getState();
+    const ending = turns.filter(turn => turn.status !== "inProgress" && !endedWhole(state.turns.byKey[turnKey(threadId, turn.id)]));
+    this.#write(
+      next => withOlderTurns(next, threadId, turns.map(turn => turn.id)),
+      ...ending.flatMap(turn => this.#endSteps(threadId, turn)),
+      next => withHistory(next, threadId, { cursor, state: "idle", reason: null }),
+    );
+    for (const turn of ending) this.#closeStreams(threadId, turn.id);
   }
 
   // Whether the store holds a turn of the thread as running other than the one the server runs (liveKey): one whose end the window

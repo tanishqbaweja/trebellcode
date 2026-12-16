@@ -25,7 +25,7 @@ import { useMarkdown } from "../markdown/load";
 import { isContextItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { SubmitDraft, UserMessageItem } from "../protocol/wire";
 import type { ItemRecord, SendRecord } from "../store/records";
-import { itemAt, itemTimesAt, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
+import { itemAt, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
 import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
@@ -70,6 +70,12 @@ function useScope(): ConversationScope {
 function useItem(tKey: string | null, key: string | null): ItemRecord | null {
   const { store } = useScope();
   return useTrebellStore(store, state => (tKey === null || key === null ? null : (itemAt(state, tKey, key) ?? null)));
+}
+
+/** Whether the person opened a row of the thread's conversation: a step or a thought. */
+function useOpened(key: string): boolean {
+  const { store, threadId } = useScope();
+  return useTrebellStore(store, state => selectChoices(threadId)(state)[key] === true);
 }
 
 /** A row that breaks while drawing in a test build (CONV-ROWS-01 e): its item is one of the scope's breaks. */
@@ -406,7 +412,7 @@ function TurnLineView({ row }: { readonly row: TurnLineRow }) {
       data-tb-failed={row.failed}
       aria-expanded={row.open}
       aria-label={t(row.open ? "conv.fold.hide" : "conv.fold.show")}
-      onClick={() => store.getState().choose(row.key, !row.open)}
+      onClick={() => store.getState().choose(threadId, row.key, !row.open)}
     >
       <span className={`${styles.lane} ${styles.line}`}>
         {ended ? <Caret className={styles.mark} aria-hidden="true" focusable="false" /> : <WorkMark pulsing={line.pulsing} />}
@@ -469,11 +475,11 @@ function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store, onParse } = useScope();
+  const { store, threadId, onParse } = useScope();
   const markdown = useMarkdown();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => reasoningDone(state, row.turnKey, row.itemKey));
-  const open = useTrebellStore(store, state => state.view.choices[row.key] === true);
+  const open = useOpened(row.key);
   const text = item ? reasoningItemText(item) : "";
   return (
     <div className={styles.row} {...itemHooks(row, item, "reasoning")} data-tb-state={done ? "done" : "streaming"}>
@@ -484,7 +490,7 @@ function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
           data-tb="reasoning.toggle"
           aria-expanded={open}
           aria-label={t(open ? "conv.reasoning.hide" : "conv.reasoning.show")}
-          onClick={() => store.getState().choose(row.key, !open)}
+          onClick={() => store.getState().choose(threadId, row.key, !open)}
         >
           <BrainIcon className={styles.mark} aria-hidden="true" focusable="false" />
           <span className={styles.reasoningLabel}>{t("conv.reasoning")}</span>
@@ -565,10 +571,10 @@ function StepRowView({ row }: { readonly row: StepRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store } = useScope();
+  const { store, threadId } = useScope();
   const running = useTurnRunning(row.turnId);
   const startedAtMs = useTrebellStore(store, state => itemTimesAt(state, row.turnKey, row.itemKey)?.startedAtMs ?? null);
-  const open = useTrebellStore(store, state => state.view.choices[row.key] === true);
+  const open = useOpened(row.key);
   const tool = (item ?? { type: "dynamicToolCall" }) as unknown as ToolItem;
   const status = stepStatus(tool, !running);
   const words = stepWords(tool);
@@ -584,7 +590,7 @@ function StepRowView({ row }: { readonly row: StepRow }) {
           data-tb="step.toggle"
           aria-expanded={open}
           aria-label={t(open ? "conv.step.hide" : "conv.step.show")}
-          onClick={() => store.getState().choose(row.key, !open)}
+          onClick={() => store.getState().choose(threadId, row.key, !open)}
         >
           <KindMark action={stepAction(tool)} mcp={tool.type === "mcpToolCall"} />
           <OneLine text={said} data={words.kind === "data"} hook="step.label" />
@@ -727,7 +733,7 @@ const GROUP_LINES: readonly StringId[] = ["conv.group.line.1", "conv.group.line.
 /** A group line (CONV-GROUP-01): how many steps and of what kinds, how many failed; pressed, it opens its steps. */
 function GroupRowView({ row }: { readonly row: GroupRow }) {
   useDraw(row.key);
-  const { store } = useScope();
+  const { store, threadId } = useScope();
   const kinds = STEP_ACTIONS.filter(action => row[action] > 0).map(action => t(KIND_WORDS[action], { count: row[action] }));
   const values: Record<string, string> = { steps: t("conv.group.steps", { count: row.steps }) };
   kinds.forEach((kind, index) => {
@@ -745,7 +751,7 @@ function GroupRowView({ row }: { readonly row: GroupRow }) {
           data-tb-count={row.steps}
           data-tb-failed={row.failed}
           aria-expanded={row.open}
-          onClick={() => store.getState().choose(row.key, !row.open)}
+          onClick={() => store.getState().choose(threadId, row.key, !row.open)}
         >
           <Caret className={styles.mark} aria-hidden="true" focusable="false" />
           <OneLine text={t(GROUP_LINES[Math.max(0, kinds.length - 1)] ?? "conv.group.line.1", values)} />

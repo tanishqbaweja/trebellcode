@@ -132,6 +132,16 @@ export interface CompactionRecord {
   readonly submissionId: string | null;
 }
 
+/**
+ * A thread's earlier turns (CONV-HISTORY-01, WIRE-HISTORY-01): the cursor of the next older page, null once the thread's start is loaded;
+ * the state of the last read of a page, idle when none is on its way; and why the last page failed, in the server's words.
+ */
+export interface HistoryRecord {
+  readonly cursor: string | null;
+  readonly state: "idle" | "loading" | "failed";
+  readonly reason: string | null;
+}
+
 /** A request of the server's that waits on the person (WIRE-REQUEST-01): an approval, a question or a form. */
 export interface PendingRequest {
   readonly id: string | number;

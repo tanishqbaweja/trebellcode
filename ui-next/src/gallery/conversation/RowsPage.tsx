@@ -23,7 +23,7 @@ function sampleStore(): TrebellStore {
   }
   player.dispose();
   // Every turn's work open, as a person who opened each fold sees it, so the finished turns draw their rows and a group of steps.
-  for (const row of threadRowsSelector(THREAD)(played.getState())) if (row.kind === "turnLine" && !row.open) played.getState().choose(row.key, true);
+  for (const row of threadRowsSelector(THREAD)(played.getState())) if (row.kind === "turnLine" && !row.open) played.getState().choose(THREAD, row.key, true);
   const state = played.getState();
   return createStore<TrebellState>()(() => state);
 }

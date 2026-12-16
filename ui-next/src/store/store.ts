@@ -1,13 +1,22 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+import type { ViewPlace } from "../list/place";
 import { readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
-import type { CompactionRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
+import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
 
 // The new UI's one store: the connection to Trebell's server, what the server reports of threads, turns and items, and the window's
 // own layout. The server decides (PRIN-THIN-01): the store keeps what it reported and the view, never anything the server needs.
 // Components read it only through selectors (useTrebell(selectX)), so each draws again only when the part it selected changes.
 // The timeline adapter (src/adapter/timeline-adapter.ts) is what writes the server's reports into it, a whole slice at a time, so a
 // part of a slice that did not change keeps its object and no selector of it sees a change: a delta replaces one item's record alone.
+// It keeps the timelines of the threads the window opened last, at most CACHE_THREADS of them (CONV-HISTORY-02, PERF-P4), and drops a
+// thread's timeline whole when it leaves that cache; the place and the folds of the threads read last are the window's own view, kept
+// apart for VIEW_THREADS threads (CONV-SCROLL-04).
+
+/** How many threads' timelines the store keeps: the threads opened last (CONV-HISTORY-02). */
+export const CACHE_THREADS = 10;
+/** How many threads the window remembers its place and its folds for: those read last (CONV-SCROLL-04). */
+export const VIEW_THREADS = 100;
 
 /** The agent socket's states (WIRE-SOCKET-01): stopped is a socket closed on purpose, which does not connect again. */
 export type ConnectionStatus = "connecting" | "initializing" | "hello" | "ready" | "dropped" | "stopped";
@@ -61,9 +70,24 @@ export interface TurnItems {
 export interface ItemsState {
   /**
    * The items by thread id and then by turnKey: a change of one item copies its own turn's map, its thread's map of turns and this one,
-   * never every item the store holds (U1-5's review, finding 6).
+   * which holds at most the cached threads, never every item the store holds (U1-5's review, finding 6).
    */
   readonly byThread: Readonly<Record<string, Readonly<Record<string, TurnItems>>>>;
+}
+
+/**
+ * The threads whose timelines the store keeps (CONV-HISTORY-02, PERF-P4), the one used longest ago first. opened: those the window
+ * opened (showed, or read ahead), at most CACHE_THREADS. touched: those whose frames came while the cache had room, which the window
+ * never opened; an open drops them before any opened thread. Together they hold at most CACHE_THREADS threads.
+ */
+export interface CacheState {
+  readonly opened: readonly string[];
+  readonly touched: readonly string[];
+}
+
+/** Each thread's earlier turns (CONV-HISTORY-01): where the next older page starts, and how its last read went. */
+export interface HistoryState {
+  readonly byThread: Readonly<Record<string, HistoryRecord>>;
 }
 
 /** The thread feed (WIRE-FEED-01, WIRE-FEED-02): each thread's record with the highest seq; their order is threads.order. */
@@ -109,12 +133,22 @@ export interface LayoutState {
 }
 
 /**
- * What the person opened or folded in the conversation, by the row's key: a turn's work open (true) or folded (false) on its line, and a
- * step, a group of steps or a thought opened (true) or closed. A row the person never pressed follows its rules (CONV-FOLD-01). The
- * window keeps the choices while the page is open; after a reload every row starts from its rules again.
+ * A thread as the person left it (CONV-SCROLL-04). choices: what the person opened or folded in its conversation, by the row's key: a
+ * turn's work open (true) or folded (false) on its line, and a step, a group of steps or a thought opened (true) or closed. A row the
+ * person never pressed follows its rules (CONV-FOLD-01). place: where its view was when the person left it, or null before they did.
+ */
+export interface ThreadView {
+  readonly choices: Readonly<Record<string, boolean>>;
+  readonly place: ViewPlace | null;
+}
+
+/**
+ * The window's own view of the threads it showed, for the VIEW_THREADS threads read last (order, the one read longest ago first). The
+ * window keeps them while the page is open; after a reload every thread opens at its end and every row starts from its rules again.
  */
 export interface ViewState {
-  readonly choices: Readonly<Record<string, boolean>>;
+  readonly byThread: Readonly<Record<string, ThreadView>>;
+  readonly order: readonly string[];
 }
 
 export interface TrebellState {
@@ -129,16 +163,22 @@ export interface TrebellState {
   readonly sends: SendsState;
   readonly requests: RequestsState;
   readonly compactions: CompactionsState;
+  readonly cache: CacheState;
+  readonly history: HistoryState;
   readonly layout: LayoutState;
   readonly view: ViewState;
   patchConnection(patch: Partial<ConnectionState>): void;
   setPanel(panel: PanelState): void;
-  /** The person's press on a row that opens or folds: the row's choice, open or not. */
-  choose(key: string, open: boolean): void;
+  /** The person's press on a row of a thread's conversation that opens or folds: the row's choice, open or not. */
+  choose(threadId: string, key: string, open: boolean): void;
+  /** Where the view of a thread was as the person left it (CONV-SCROLL-04). */
+  rememberPlace(threadId: string, place: ViewPlace): void;
+  /** A thread the window shows is the one read last: the window keeps its view among the VIEW_THREADS threads read last. */
+  readView(threadId: string): void;
 }
 
 /** The slices that hold what the server reports, with the sends the window made, which the timeline adapter writes and replaces. */
-export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "sends" | "requests" | "compactions">;
+export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "sends" | "requests" | "compactions" | "cache" | "history">;
 
 /** The key of a turn in the store: its thread's id with its own. */
 export const turnKey = (threadId: string, turnId: string): string => JSON.stringify([threadId, turnId]);
@@ -176,7 +216,29 @@ export function emptyTimeline(): TimelineSlices {
     sends: { byClientId: {} },
     requests: { byId: {} },
     compactions: { byThread: {} },
+    cache: { opened: [], touched: [] },
+    history: { byThread: {} },
   };
+}
+
+const NO_VIEW: ThreadView = Object.freeze({ choices: Object.freeze({}), place: null });
+
+/**
+ * The view with one thread's changed and that thread read last: the thread read longest ago goes once more than VIEW_THREADS threads
+ * are kept, with its place and its folds (CONV-SCROLL-04).
+ */
+export function withThreadView(view: ViewState, threadId: string, change: (held: ThreadView) => ThreadView): ViewState {
+  const held = view.byThread[threadId] ?? NO_VIEW;
+  const next = change(held);
+  const last = view.order[view.order.length - 1] === threadId;
+  if (next === held && last) return view;
+  const byThread: Record<string, ThreadView> = { ...view.byThread, [threadId]: next };
+  const order = last ? [...view.order] : [...view.order.filter(id => id !== threadId), threadId];
+  while (order.length > VIEW_THREADS) {
+    const oldest = order.shift();
+    if (oldest !== undefined) delete byThread[oldest];
+  }
+  return { byThread, order };
 }
 
 export function createTrebellStore() {
@@ -184,14 +246,24 @@ export function createTrebellStore() {
     connection: INITIAL_CONNECTION,
     ...emptyTimeline(),
     layout: { panel: storedPanel() },
-    view: { choices: {} },
+    view: { byThread: {}, order: [] },
     patchConnection: patch => set(state => ({ connection: { ...state.connection, ...patch } })),
     setPanel: panel => {
       writeNextJson(sessionStore(), "panel", { state: panel });
       set(state => ({ layout: { ...state.layout, panel } }));
     },
     // A choice the store holds already changes nothing, so no selector is woken for it.
-    choose: (key, open) => set(state => (state.view.choices[key] === open ? state : { view: { choices: { ...state.view.choices, [key]: open } } })),
+    choose: (threadId, key, open) =>
+      set(state => {
+        if (state.view.byThread[threadId]?.choices[key] === open) return state;
+        return { view: withThreadView(state.view, threadId, held => ({ ...held, choices: { ...held.choices, [key]: open } })) };
+      }),
+    rememberPlace: (threadId, place) => set(state => ({ view: withThreadView(state.view, threadId, held => ({ ...held, place })) })),
+    readView: threadId =>
+      set(state => {
+        const view = withThreadView(state.view, threadId, held => held);
+        return view === state.view ? state : { view };
+      }),
   }));
 }
 
@@ -268,6 +340,15 @@ export const selectSubmission =
   (state: TrebellState): SubmissionRecord | null =>
     state.submissions.byId[submissionId] ?? null;
 export const selectRequests = (state: TrebellState): RequestsState["byId"] => state.requests.byId;
+export const selectHistory =
+  (threadId: string) =>
+  (state: TrebellState): HistoryRecord | null =>
+    state.history.byThread[threadId] ?? null;
+/** The person's choices in a thread's conversation, one object while none of them changes. */
+export const selectChoices =
+  (threadId: string) =>
+  (state: TrebellState): ThreadView["choices"] =>
+    (state.view.byThread[threadId] ?? NO_VIEW).choices;
 
 /** The part of a given store a component draws from: the gallery's pages draw from stores of their own, apart from the app's. */
 export function useTrebellStore<T>(store: TrebellStore, selector: (state: TrebellState) => T): T {

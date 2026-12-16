@@ -1,6 +1,6 @@
 import { isSegmentItem, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
-import type { CompactionRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
-import { itemKey, turnKey, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
+import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
+import { CACHE_THREADS, itemKey, turnKey, type CacheState, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
 
 // The changes the timeline adapter makes to the store, as functions of the store's timeline slices that return the slices they change.
 // A record that does not change keeps its object, and so does a list whose keys do not change, so a selector of one item sees a change
@@ -92,6 +92,124 @@ export function withTurnOrder(state: Slices, threadId: string, turnIds: readonly
   const held = state.turns.byThread[threadId];
   const order = mergedOrder(held ?? [], turnIds.map(turnId => turnKey(threadId, turnId)));
   return order === held || order.length === 0 ? {} : { turns: { ...state.turns, byThread: { ...state.turns.byThread, [threadId]: order } } };
+}
+
+/**
+ * A page of a thread's earlier turns (CONV-HISTORY-01), given oldest first. Its turns all started before those the store holds (the
+ * page's cursor names the turn before the oldest one held), so each turn the store lacks goes before them, in the page's order, and a turn
+ * the store holds already stays in its place: a turn in two pages is one (WIRE-HISTORY-01). Written before the page's turns are, so each
+ * turn takes its place here and not after the thread's others.
+ */
+export function withOlderTurns(state: Slices, threadId: string, turnIds: readonly string[]): Change {
+  const held = state.turns.byThread[threadId] ?? NO_KEYS;
+  const known = new Set(held);
+  const older: string[] = [];
+  for (const turnId of turnIds) {
+    const key = turnKey(threadId, turnId);
+    if (known.has(key)) continue;
+    known.add(key);
+    older.push(key);
+  }
+  return older.length === 0 ? {} : { turns: { ...state.turns, byThread: { ...state.turns.byThread, [threadId]: [...older, ...held] } } };
+}
+
+/** Whether the store keeps a thread's timeline: the window opened it, or its frames came while the cache had room. */
+export const cacheHolds = (cache: CacheState, threadId: string): boolean => cache.opened.includes(threadId) || cache.touched.includes(threadId);
+
+/**
+ * The cache once the window opens a thread, by showing it or reading it ahead (CONV-HISTORY-02): it is the thread opened last, and while
+ * more than CACHE_THREADS threads are kept the one used longest ago goes, a thread only touched before any the window opened, and never
+ * the pinned one, the thread the window shows. evicted: the threads that went, whose timelines go with them (withoutThreads).
+ */
+export function cacheAfterOpen(cache: CacheState, threadId: string, pinned: string | null): { readonly cache: CacheState; readonly evicted: readonly string[] } {
+  const opened = [...cache.opened.filter(id => id !== threadId), threadId];
+  const touched = cache.touched.filter(id => id !== threadId);
+  const evicted: string[] = [];
+  while (opened.length + touched.length > CACHE_THREADS) {
+    const fromTouched = touched.findIndex(id => id !== pinned);
+    if (fromTouched >= 0) {
+      evicted.push(...touched.splice(fromTouched, 1));
+      continue;
+    }
+    const fromOpened = opened.findIndex(id => id !== pinned && id !== threadId);
+    if (fromOpened < 0) break;
+    evicted.push(...opened.splice(fromOpened, 1));
+  }
+  const same = opened.length === cache.opened.length && opened.every((id, index) => id === cache.opened[index]) && touched.length === cache.touched.length;
+  return { cache: same ? cache : { opened, touched }, evicted };
+}
+
+/**
+ * The cache once a frame of a thread comes: one it holds stays as it is, and one it does not is taken in as touched while the cache has
+ * room. Null when the cache is full of other threads: the frame is not kept, and the thread is read whole when it opens.
+ */
+export function cacheAfterTouch(cache: CacheState, threadId: string): CacheState | null {
+  if (cacheHolds(cache, threadId)) return cache;
+  if (cache.opened.length + cache.touched.length >= CACHE_THREADS) return null;
+  return { opened: cache.opened, touched: [...cache.touched, threadId] };
+}
+
+// A record without the entries of the threads given, or the record itself when it holds none of them.
+function without<T>(record: Readonly<Record<string, T>>, ids: readonly string[]): Readonly<Record<string, T>> {
+  if (!ids.some(id => Object.hasOwn(record, id))) return record;
+  const next = { ...record };
+  for (const id of ids) delete next[id];
+  return next;
+}
+
+/**
+ * The store without the timelines of threads that left the cache (PERF-P4): their records, turns, items, the state of their copies,
+ * usage, compactions and history, and the window's sends to them with their submissions once those have ended; a send still on its way
+ * stays. Only the slices that held something of them change.
+ */
+export function withoutThreads(state: Slices, threadIds: readonly string[]): Change {
+  if (threadIds.length === 0) return {};
+  const gone = new Set(threadIds);
+  const change: { -readonly [Slice in keyof Slices]?: Slices[Slice] } = {};
+  const byId = without(state.threads.byId, threadIds);
+  if (byId !== state.threads.byId) change.threads = { ...state.threads, byId };
+  const turnKeys = threadIds.flatMap(id => state.turns.byThread[id] ?? NO_KEYS);
+  const turnsByThread = without(state.turns.byThread, threadIds);
+  if (turnsByThread !== state.turns.byThread || turnKeys.length > 0) change.turns = { byKey: without(state.turns.byKey, turnKeys), byThread: turnsByThread };
+  const items = without(state.items.byThread, threadIds);
+  if (items !== state.items.byThread) change.items = { byThread: items };
+  const sync = without(state.sync.byThread, threadIds);
+  if (sync !== state.sync.byThread) change.sync = { byThread: sync };
+  const usage = without(state.usage.byThread, threadIds);
+  if (usage !== state.usage.byThread) change.usage = { byThread: usage };
+  const compactions = without(state.compactions.byThread, threadIds);
+  if (compactions !== state.compactions.byThread) change.compactions = { byThread: compactions };
+  const history = without(state.history.byThread, threadIds);
+  if (history !== state.history.byThread) change.history = { byThread: history };
+  const ended = (submission: SubmissionRecord | undefined): boolean => submission !== undefined && submission.state !== "running";
+  const endedSubmissions = Object.values(state.submissions.byId)
+    .filter(submission => submission.threadId !== null && gone.has(submission.threadId) && ended(submission))
+    .map(submission => submission.id);
+  const endedSends = Object.values(state.sends.byClientId)
+    .filter(send => {
+      const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
+      const threadId = send.threadId ?? submission?.threadId ?? null;
+      return threadId !== null && gone.has(threadId) && (send.refused || ended(submission));
+    })
+    .map(send => send.clientMessageId);
+  if (endedSubmissions.length > 0) change.submissions = { byId: without(state.submissions.byId, endedSubmissions) };
+  if (endedSends.length > 0) change.sends = { byClientId: without(state.sends.byClientId, endedSends) };
+  return change;
+}
+
+/** A thread's earlier turns as a read of a page leaves them (CONV-HISTORY-01); the same record held changes nothing. */
+export function withHistory(state: Slices, threadId: string, record: HistoryRecord): Change {
+  const held = state.history.byThread[threadId];
+  if (held && held.cursor === record.cursor && held.state === record.state && held.reason === record.reason) return {};
+  return { history: { byThread: { ...state.history.byThread, [threadId]: record } } };
+}
+
+/**
+ * Where a thread's earlier turns start, from the page of its newest turns read as it opens (WIRE-HISTORY-01): only for a thread whose
+ * history the store does not hold yet. A thread read again keeps the cursor its earlier pages left, past the turns they gave.
+ */
+export function withHistoryStart(state: Slices, threadId: string, cursor: string | null): Change {
+  return state.history.byThread[threadId] ? {} : withHistory(state, threadId, { cursor, state: "idle", reason: null });
 }
 
 /**

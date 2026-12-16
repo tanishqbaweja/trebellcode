@@ -1,6 +1,6 @@
 import type { ItemKind } from "../protocol/wire";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
-import { itemKey, turnItems, turnKey, type TrebellState } from "../store/store";
+import { itemKey, selectChoices, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
 import { reasoningItemText } from "./reasoning-text";
 import { stepAction, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } from "./steps";
 
@@ -244,7 +244,7 @@ export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow[
 /** What a turn's rows are worked out from besides its record and items: where it stands among the thread's turns and sends. */
 interface TurnPlace {
   readonly notices: readonly SendNoticeRow[];
-  readonly choices: TrebellState["view"]["choices"];
+  readonly choices: ThreadView["choices"];
   /** The thread's newest turn, with no send of this window waiting for a turn after it. */
   readonly newest: boolean;
   /** A stopped turn that has folded by the rules once: no turn opens by itself again (CONV-FOLD-01). */
@@ -427,13 +427,13 @@ function waitingSends(threadId: string, state: TrebellState, turnOfClientId: Rea
  * The rows of a send whose turn has not started: the message as the person sent it and its working line, under the keys its turn's
  * message and line take once the turn starts, then the notices of its steps so far. Its work shows unless the person folded the line.
  */
-function sendRows(threadId: string, send: SendRecord, state: TrebellState): ConversationRow[] {
+function sendRows(threadId: string, send: SendRecord, state: TrebellState, choices: TurnPlace["choices"]): ConversationRow[] {
   const clientId = send.clientMessageId;
   const line = turnLineKey(threadId, "", clientId);
   const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
   return [
     { kind: "message", key: rowKey("message", threadId, clientId), itemKey: null, turnKey: null, sendId: clientId, turnId: null, steered: false },
-    { kind: "turnLine", key: line, turnKey: null, turnId: null, sendId: clientId, open: state.view.choices[line] ?? true, steps: 0, failed: 0 },
+    { kind: "turnLine", key: line, turnKey: null, turnId: null, sendId: clientId, open: choices[line] ?? true, steps: 0, failed: 0 },
     ...(submission ? noticeRows(threadId, submission, null) : []),
   ];
 }
@@ -528,6 +528,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     const sends = waitingSends(threadId, state, turnOfClientId);
     const noticesByTurn = sendNotices(threadId, state, turnOfClientId);
     const waiting = sendWaits(threadId, state, sends);
+    const choices = selectChoices(threadId)(state);
     const byTurn = new Map<string, readonly ConversationRow[]>();
     const seen = new Set<string>();
     order.forEach((tKey, index) => {
@@ -541,7 +542,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
       const held = turns.get(tKey);
       const place: TurnPlace = {
         notices: kept(held?.notices, noticesByTurn.get(turn.id) ?? NO_NOTICES),
-        choices: state.view.choices,
+        choices,
         newest,
         foldedOnce: foldedOnce.has(tKey),
         liveShown: liveShown.has(tKey),
@@ -577,7 +578,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     // The sends waiting for their turns come last, each keeping its rows' objects while they say the same.
     const nextSends = new Map<string, readonly ConversationRow[]>();
     for (const send of sends) {
-      const list = kept(held.get(send.clientMessageId), sendRows(threadId, send, state));
+      const list = kept(held.get(send.clientMessageId), sendRows(threadId, send, state, choices));
       nextSends.set(send.clientMessageId, list);
       rows.push(...list);
     }
