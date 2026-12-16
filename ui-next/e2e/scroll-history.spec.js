@@ -106,6 +106,8 @@ const scrollerOf=page=>hook(page,"conv.scroller");
 const sent=page=>page.evaluate(()=>window.__tbThreads.sent());
 /** The key of a stored turn's line (its message has no client id, so the line takes the turn's id, CONV-ROWS-01). */
 const lineKey=(threadId,turnId)=>rowKey("turn",threadId,"turn",turnId);
+/** The turns of the shown thread, by their lines, oldest first. */
+const turnLines=async page=>(await page.evaluate(()=>window.__tbThreads.rows())).filter(row=>row.kind==="turnLine").map(row=>row.turnId);
 
 async function openPage(page){
   await page.addInitScript(installReader,SETTLE_MS);
@@ -323,6 +325,42 @@ test("CONV-SCROLL-03 c: a send while the person reads earlier rows does not move
   expect(after.follow).toBe("false");
 });
 
+test("CONV-SCROLL-03: a message held near the top whose send the server refuses, or whose submission fails before its turn, leaves the rows, and the view follows the end again with no room below them",async({page})=>{
+  await openPage(page);
+  await openThread(page,"th-forty");
+  // Where the conversation's last drawn row ends against the view's bottom (blank: the room below it), and how far the view is from the end.
+  const view=()=>page.evaluate(()=>{
+    const el=document.querySelector('[data-tb="conv.scroller"]');
+    const bottoms=[...el.querySelectorAll("[data-tb-row-id]")].map(row=>row.getBoundingClientRect().bottom);
+    return {follow:el.dataset.tbFollow,blank:el.getBoundingClientRect().bottom-Math.max(...bottoms),fromEnd:el.scrollHeight-el.clientHeight-el.scrollTop};
+  });
+  // A send's message whose turn has not started has no turn of its own.
+  const waiting=async()=>(await page.evaluate(()=>window.__tbThreads.rows())).filter(row=>row.kind==="message"&&row.turnId===null).length;
+  for(const way of ["refuseNextSend","failNextSend"]){
+    await page.evaluate(way=>window.__tbThreads[way]("th-forty","The model is not offered.",1000),way);
+    const held=await page.evaluate(async()=>{
+      window.__tbThreads.send("th-forty","Explain the columns");
+      await window.__tbReader.frame();
+      return window.__tbReader.reading(null).follow;
+    });
+    expect(held,`${way}: the message is held near the top`).toBe("anchored");
+    await expect.poll(waiting,{message:`${way}: the send's rows go`}).toBe(0);
+    await settle(page);
+    const after=await view();
+    expect(after.follow,`${way}: the view follows the end again`).toBe("true");
+    expect(after.blank,`${way}: with no room below the rows`).toBeLessThanOrEqual(1);
+    expect(after.fromEnd,`${way}: at the end`).toBeLessThanOrEqual(1);
+  }
+  // A reply another window's turn streams after that is followed to its end.
+  await page.evaluate(()=>window.__tbThreads.stream("th-forty",2));
+  await expect.poll(()=>page.evaluate(()=>window.__tbThreads.streaming("th-forty")),{timeout:20_000}).toBe(false);
+  await settle(page);
+  const streamed=await view();
+  expect(streamed.follow).toBe("true");
+  expect(streamed.blank,"the reply's end is in view").toBeLessThanOrEqual(1);
+  expect(streamed.fromEnd).toBeLessThanOrEqual(1);
+});
+
 test("CONV-SCROLL-04 a: a thread read at its tenth turn with that turn's fold opened shows its tenth turn at the same place, the fold open, in its first frame when it opens again after another thread",async({page})=>{
   await openPage(page);
   await openThread(page,"th-twenty");
@@ -375,6 +413,54 @@ test("CONV-SCROLL-04 c: a thread read mid-thread opens there while it is among t
   expect(reopened.follow).toBe("true");
 });
 
+test("CONV-SCROLL-04: a thread read at a turn of an earlier page, then dropped from the cache by ten other opens, opens again at the row being read, its earlier pages read until that turn is in",async({page})=>{
+  await openPage(page);
+  await openThread(page,"th-long");
+  await hook(page,"history.loadEarlier").click();
+  await expect.poll(async()=>(await turnLines(page))[0]).toBe("tu-6");
+  await settle(page);
+  const key=lineKey("th-long","tu-15");
+  await show(page,key);
+  const before=await reading(page,key);
+  await page.evaluate(ids=>window.__tbReader.openEach(ids),range(1,10));
+  expect((await page.evaluate(()=>window.__tbThreads.cache())).opened,"th-long left the cache").not.toContain("th-long");
+  await page.evaluate(()=>window.__tbThreads.clearSent());
+  await openThread(page,"th-long");
+  await expect.poll(async()=>(await reading(page,key)).top,{message:"the row being read is drawn"}).not.toBeNull();
+  await settle(page);
+  const after=await reading(page,key);
+  expect(after.top,"at the same place").toBeCloseTo(before.top,0);
+  expect(after.follow).toBe("false");
+  const pages=(await sent(page)).filter(request=>request.method==="thread/turns/list").map(request=>request.params.cursor??null);
+  expect(pages,"its newest page, then the earlier page that holds the turn, and no more").toEqual([null,"turn:tu-25"]);
+});
+
+test("CONV-SCROLL-04: a thread read at a step of its running turn, whose turn ends and folds that step away while another thread shows, opens again with that turn's line at the view's top",async({page})=>{
+  await openPage(page);
+  await openThread(page,"th-forty");
+  await page.evaluate(()=>window.__tbThreads.turn("th-forty"));
+  // Enough steps that the third can sit at the view's top.
+  await page.evaluate(()=>window.__tbThreads.steps("th-forty",40,20));
+  await expect.poll(async()=>(await page.evaluate(()=>window.__tbThreads.rows())).filter(row=>row.kind==="step").length).toBe(40);
+  await settle(page);
+  const step=rowKey("item","th-forty","tu-101","call-tu-101-3");
+  await show(page,step);
+  expect((await reading(page,step)).follow).toBe("false");
+  await openThread(page,"th-001");
+  // While th-001 shows, th-forty's turn ends, which folds its steps away, and another turn's long reply comes after it, so the turn's
+  // line can sit at the view's top.
+  await page.evaluate(()=>window.__tbThreads.finishTurn("th-forty"));
+  await page.evaluate(()=>window.__tbThreads.stream("th-forty",8));
+  await expect.poll(()=>page.evaluate(()=>window.__tbThreads.streaming("th-forty")),{timeout:30_000}).toBe(false);
+  await page.evaluate(()=>window.__tbThreads.finishTurn("th-forty"));
+  await openThread(page,"th-forty");
+  expect((await reading(page,step)).top,"the step is folded away").toBeNull();
+  const line=await reading(page,lineKey("th-forty","tu-101"));
+  expect(line.top,"the turn's line is drawn").not.toBeNull();
+  expect(line.top,"the turn's line stands for the step, at the view's top").toBeCloseTo(0,0);
+  expect(line.follow).toBe("false");
+});
+
 test("CONV-HISTORY-01 b: reading the top turn of the loaded turns, the turn stays at the same place on screen in every frame as the next page lands above it",async({page})=>{
   await openPage(page);
   await openThread(page,"th-long");
@@ -423,12 +509,17 @@ test("CONV-HISTORY-01 d: with the keyboard on Load earlier messages, Enter loads
   expect(await load.evaluate(element=>element===document.activeElement),"the keyboard is still on the line").toBe(true);
   const pages=(await sent(page)).filter(request=>request.method==="thread/turns/list");
   expect(pages.map(request=>request.params.cursor??null)).toEqual([null,"turn:tu-25"]);
+  // The page that landed is shown from its first row, the thread's next page held back so the line stays: the line ends above that row.
+  await page.evaluate(()=>window.__tbThreads.delay("th-long",60_000));
+  const first=rowKey("item","th-long","tu-6","user-tu-6");
+  await show(page,first);
   const order=await page.evaluate(key=>{
-    const line=document.querySelector('[data-tb="history.loadEarlier"]').getBoundingClientRect().top;
+    const line=document.querySelector('[data-tb="history.loadEarlier"]').getBoundingClientRect().bottom;
     const row=[...document.querySelectorAll("[data-tb-row-id]")].find(element=>element.dataset.tbRowId===key);
     return {line,row:row?row.getBoundingClientRect().top:null};
-  },lineKey("th-long","tu-26"));
-  if(order.row!==null)expect(order.line,"the line is above the page").toBeLessThan(order.row);
+  },first);
+  expect(order.row,"the page's first row is drawn").not.toBeNull();
+  expect(order.line,"the line is above the page").toBeLessThanOrEqual(order.row+1);
 });
 
 test("CONV-HISTORY-02 b: after 11 threads opened in turn, the first opens as a thread not cached: nothing at 100 ms, Opening thread at 300 ms, then its rows",async({page})=>{

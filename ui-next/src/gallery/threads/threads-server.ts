@@ -6,8 +6,9 @@ import { RpcAnswerError } from "../../socket/agent-socket";
 // many Trebell Native threads, in the shapes of 15-wire, and plays the frames of their turns as the relay would send them to a timeline
 // window. Its threads are made from their ids, so every load holds the same ones. It answers thread/resume with a thread's record and its
 // running turn (WIRE-RESUME-01), thread/turns/list with pages of 20 whole turns newest first from a cursor (WIRE-HISTORY-01), and a send
-// (WIRE-SUBMIT-01) by starting the turn it asks for. A test makes a thread's reads slow, a page fail or a cursor unknown, and starts a
-// turn that streams its reply, runs steps or ends while another thread shows. Every request the window sends is kept, in order.
+// (WIRE-SUBMIT-01) by starting the turn it asks for. A test makes a thread's reads slow, a page fail or a cursor unknown, a send refused
+// or its submission failed before its turn, and starts a turn that streams its reply, runs steps or ends while another thread shows.
+// Every request the window sends is kept, in order.
 
 /** A request of the window's, as the stand-in got it. */
 export interface Sent {
@@ -101,6 +102,9 @@ export class ThreadsServer {
   readonly #delays = new Map<string, number>();
   readonly #failures = new Map<string, string>();
   readonly #forgotten = new Set<string>();
+  // The thread's next send, refused or failed before its turn: the server's words, and how many ms after the send it says so.
+  readonly #refusals = new Map<string, { readonly reason: string; readonly ms: number }>();
+  readonly #sendFailures = new Map<string, { readonly reason: string; readonly ms: number }>();
   // How many replies stream in each thread now.
   readonly #streams = new Map<string, number>();
   readonly #timers = new Set<ReturnType<typeof setTimeout>>();
@@ -130,6 +134,16 @@ export class ThreadsServer {
   /** The thread's next page of earlier turns names a cursor the server no longer knows (-32602). */
   forgetCursor(threadId: string): void {
     this.#forgotten.add(threadId);
+  }
+
+  /** The thread's next send is refused ms after it is sent, as a server that cannot read the send's params answers (WIRE-SUBMIT-01). */
+  refuseNextSend(threadId: string, reason: string, ms: number): void {
+    this.#refusals.set(threadId, { reason, ms });
+  }
+
+  /** The thread's next send is taken, and its submission fails ms later, before its turn starts (WIRE-SUBMIT-04). */
+  failNextSend(threadId: string, reason: string, ms: number): void {
+    this.#sendFailures.set(threadId, { reason, ms });
   }
 
   /** Whether a reply streams in the thread. */
@@ -162,8 +176,14 @@ export class ThreadsServer {
         });
       case "thread/turns/list":
         return this.#later(threadId, () => this.#page(method, thread, typeof given["cursor"] === "string" ? given["cursor"] : null));
-      case "trebell/turn/submit":
-        return Promise.resolve(this.#submit(given as unknown as SubmitParams));
+      case "trebell/turn/submit": {
+        const params = given as unknown as SubmitParams;
+        const target = "threadId" in params.target ? params.target.threadId : "";
+        const refusal = this.#refusals.get(target);
+        if (refusal === undefined) return Promise.resolve(this.#submit(params));
+        this.#refusals.delete(target);
+        return new Promise((_, reject) => this.#after(refusal.ms, () => reject(new RpcAnswerError(method, { code: -32602, message: refusal.reason }))));
+      }
       default:
         return Promise.reject(new RpcAnswerError(method, { code: -32601, message: `The stand-in does not answer ${method}.` }));
     }
@@ -328,11 +348,19 @@ export class ThreadsServer {
   }
 
   // The person's send (WIRE-SUBMIT-01): answered with its submission, whose turn starts with the message under the send's client id and
-  // streams a reply long enough to fill the view.
+  // streams a reply long enough to fill the view, or which fails before its turn when a test asked for that.
   #submit(params: SubmitParams): unknown {
     this.#submissions += 1;
     const submissionId = `sub-${String(this.#submissions)}`;
     const threadId = "threadId" in params.target ? params.target.threadId : "";
+    const failure = this.#sendFailures.get(threadId);
+    if (failure !== undefined) {
+      this.#sendFailures.delete(threadId);
+      this.#after(failure.ms, () =>
+        this.#frame("trebell/submission/failed", { submissionId, threadId, reason: "error", error: { code: "provider", message: failure.reason }, draft: params.draft }),
+      );
+      return { submissionId };
+    }
     this.#after(20, () => {
       this.#frame("trebell/submission/phase", { submissionId, step: "turn", state: "running", atMs: Date.now(), threadId });
       const turnId = this.startTurn(threadId, params.draft.text, params.clientMessageId);

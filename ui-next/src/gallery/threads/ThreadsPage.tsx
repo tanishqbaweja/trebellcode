@@ -47,12 +47,16 @@ export interface ThreadsDriver {
   delay(threadId: string, ms: number): void;
   failNextPage(threadId: string, reason: string): void;
   forgetCursor(threadId: string): void;
+  /** The thread's next send is refused, ms after it is sent. */
+  refuseNextSend(threadId: string, reason: string, ms: number): void;
+  /** The thread's next send is taken and its submission fails before its turn, ms after it is sent. */
+  failNextSend(threadId: string, reason: string, ms: number): void;
   /** A running turn starts in the thread, as another window sent it. */
   turn(threadId: string): void;
   /** The running turn's reply streams for this many seconds, in a turn that starts first when none runs. */
   stream(threadId: string, seconds: number): void;
-  /** This many steps start in the running turn, one every 200 ms. */
-  steps(threadId: string, count: number): void;
+  /** This many steps start in the running turn, one every everyMs ms (200 when not given). */
+  steps(threadId: string, count: number, everyMs?: number): void;
   /** Whether a reply streams in the thread now. */
   streaming(threadId: string): boolean;
   finishTurn(threadId: string): void;
@@ -146,6 +150,8 @@ export function ThreadsGalleryPage() {
       delay: (threadId, ms) => server.delay(threadId, ms),
       failNextPage: (threadId, reason) => server.failNextPage(threadId, reason),
       forgetCursor: threadId => server.forgetCursor(threadId),
+      refuseNextSend: (threadId, reason, ms) => server.refuseNextSend(threadId, reason, ms),
+      failNextSend: (threadId, reason, ms) => server.failNextSend(threadId, reason, ms),
       turn: threadId => {
         server.startTurn(threadId, "Read every part of the parser");
       },
@@ -153,7 +159,7 @@ export function ThreadsGalleryPage() {
         if (!server.runs(threadId)) server.startTurn(threadId, "Explain the whole parser");
         server.streamReply(threadId, { seconds });
       },
-      steps: (threadId, count) => server.runSteps(threadId, count),
+      steps: (threadId, count, everyMs) => server.runSteps(threadId, count, everyMs),
       streaming: threadId => server.streaming(threadId),
       finishTurn: threadId => server.finishTurn(threadId),
       shortTurn: threadId => server.runShortTurn(threadId, "One more check", "The columns are right."),
