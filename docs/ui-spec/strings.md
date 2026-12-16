@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-17 (R1-5): seven strings the string module does not hold yet are written by the strings check's rules too, so the items that add them need not write them otherwise: the one forms of `notice.more`, `queue.label`, `queue.files`, `request.more` and `request.question.files` start with `{count}` ("{count} more", which reads "1 more"), `format.money.underCent` reads "Under $0.01", as PRIN-VOICE-02 now gives it, and `composer.option.default` reads "Default". How to read it names the two strings that start with a sign, `app.titleNeedsYou` and `keys.mod.mac`, which the check does not take as it stands. Reason: R1-5's review, finding 2.
 - 2026-12-16 (R1-5): strings written as the string module has them, by the strings check's rules, which "How to read it" now gives: a step's status words and a file change's kinds start with a capital ("Waiting for approval", "Added", "Moved to {path}"), `format.duration.underSecond` reads "Under 1s" and `format.age.now` "Now", and the one form of a count that starts with its number is written with `{count}` ("{count} step", which reads "1 step"), `conv.toEnd.new` and `conv.context.tokens` among them. Reason: U1-7, U1-9 and U1-12a, whose strings the check holds to these rules.
 - 2026-12-16 (R1-5): added: the six fold lines of a turn that took under a second (`conv.fold.*UnderSecond*`), whole sentences that read "under 1s" inside them; Trebell's short names for the model providers (`provider.*`), which a wait names (CONV-RETRY-01), with `provider.xai` the one string the strings check lets start in lower case; and the gallery's ids of U1-7, U1-8, U1-9, U1-10 and U1-12a: the conversation's sequences and its Markdown sequences, and the threads, composer and sidebar pages. Reason: U1-7, U1-8, U1-9, U1-10 and U1-12a.
 - 2026-12-16 (R1-5): removed: `conv.turn.metaHarness`, as a turn with neither a model nor an access level shows the harness's own name (`harness.*`) and the module holds no string that is only a placeholder, which the strings check would match with any text; `sidebar.row.pr` and `sidebar.row.prMore`, as the pull request chip is drawn as data. The numbers section says that a share (the context meter's `18%`) and the chip's numbers have no string, as a clock has none. Reason: U1-7's repair, U1-10 and U1-12a.
@@ -17,7 +18,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 - Every text follows the voice of PRIN-VOICE-01: sentence case, plain words, the app's own steps in the present tense with no ellipsis, digits for numbers, no exclamation marks, no dashes as punctuation, no three dots, no filler.
 - `{name}` is a placeholder the UI fills: a number reads by PRIN-VOICE-02 (with thousands separators), a name or a path as it comes. A string that counts gives its forms as "one:" and "other:", picked by `{count}`.
-- Every string starts as a sentence does, with a capital letter or a placeholder, as the strings check asks (`tests/ui-next-strings.test.mjs`). So a step's status or a file change's kind, which stands alone, starts with a capital ("Waiting for approval", "Added"), and the one form of a count that starts with its number is written with `{count}` ("{count} step"), which reads "1 step". A duration below a second is "Under 1s" where it stands alone, and a fold line has whole sentences of its own for it, which read "under 1s" inside them. The one string that starts in lower case is a brand its maker writes so, `provider.xai` ("xAI"), which the strings check lists by its id (`LOWER_CASE_BRANDS`).
+- Every string starts as a sentence does, with a capital letter or a placeholder, as the strings check asks (`tests/ui-next-strings.test.mjs`). So a step's status, a file change's kind or an option's tag, which stands alone, starts with a capital ("Waiting for approval", "Added", "Default"), and the one form of a count that starts with its number is written with `{count}` ("{count} step"), which reads "1 step". A duration below a second is "Under 1s" where it stands alone, and a fold line has whole sentences of its own for it, which read "under 1s" inside them; money below a cent is "Under $0.01". The one string that starts in lower case is a brand its maker writes so, `provider.xai` ("xAI"), which the strings check lists by its id (`LOWER_CASE_BRANDS`). Two strings start with a sign, which the strings check does not take as it stands: the window title's count in brackets (`app.titleNeedsYou`) and macOS's Command key (`keys.mod.mac`). The string module holds neither yet; the item that adds them to it settles how the check takes them.
 - A clock or a duration shown beside a string (`Working` and `0:42`) is a number in its own element, not part of the string (PRIN-VOICE-02).
 - Words the server sends (a harness's error, a provider's reason, a file name, a command line, the model's text) show as they come and are not here; they sit in elements marked `data-tb-data`.
 - "M2", "M3", "M4" mark a string first shown in that milestone; a row with no mark is shown in M1. "The same" means the same place as the row above, and a row that needs a milestone mark has its own.
@@ -79,7 +80,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `notice.mcpSignIn.action` | Sign in | Its action (M3) |
 | `notice.update` | An update of Trebell Code is ready. | The update notice (M3) |
 | `notice.update.action` | Restart to update | Its action (M3) |
-| `notice.more` | one: 1 more; other: {count} more | The folded line of notices past the second |
+| `notice.more` | one: {count} more; other: {count} more | The folded line of notices past the second |
 
 ## Empty and loading (LAYOUT-EMPTY-01, LAYOUT-LOADING-01, PRIN-NATIVE-01)
 
@@ -207,7 +208,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `format.tokens.millions` | {value}M | Tokens from 1,000,000 |
 | `format.size.kilobytes` | {value} KB | A size under a megabyte |
 | `format.size.megabytes` | {value} MB | A size from a megabyte |
-| `format.money.underCent` | under $0.01 | Money below a cent |
+| `format.money.underCent` | Under $0.01 | Money below a cent, where it stands alone |
 | `format.age.now` | Now | An age under a minute, in lists |
 | `format.age.minutes` | {minutes}m | An age under an hour |
 | `format.age.hours` | {hours}h | An age under a day |
@@ -563,7 +564,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.thinking` | Thinking | The Thinking picker (COMPOSER-EFFORT-01) |
 | `composer.thinking.default` | Default | Its first option, which sends no level, on every model that has no measured level |
 | `composer.thinking.defaultNote` | The provider's own level | Under Default |
-| `composer.option.default` | default | Beside the level a model was measured at, in the Thinking picker (GPT-6 Luna's Max) |
+| `composer.option.default` | Default | Beside the level a model was measured at, in the Thinking picker (GPT-6 Luna's Max) |
 | `composer.thinking.level.none` | None | A Thinking level's name, for the level id `none` |
 | `composer.thinking.level.minimal` | Minimal | The same, `minimal` |
 | `composer.thinking.level.low` | Low | The same, `low` |
@@ -583,7 +584,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.context.compact` | Compact the thread's context | Its tooltip's last line, and the meter's press |
 | `composer.editing` | Editing a queued message | The composer while a follow-up is edited (COMPOSER-QUEUE-01) |
 | `composer.editing.save` | Save | Its button; Cancel is `action.cancel` |
-| `queue.label` | one: 1 queued message; other: {count} queued messages | The queue's heading (COMPOSER-QUEUE-01) |
+| `queue.label` | one: {count} queued message; other: {count} queued messages | The queue's heading (COMPOSER-QUEUE-01) |
 | `queue.waiting` | These wait until you send one now or a later turn completes. | The queue after a turn was stopped or failed |
 | `queue.sendNow` | Send now | A queued follow-up's button |
 | `queue.edit` | Edit | The same |
@@ -591,7 +592,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `queue.moveUp` | Move up | Its menu |
 | `queue.moveDown` | Move down | The same |
 | `queue.sending` | Sending | A follow-up on its way |
-| `queue.files` | one: 1 file; other: {count} files | A follow-up's files |
+| `queue.files` | one: {count} file; other: {count} files | A follow-up's files |
 | `queue.fileGone` | {file} is gone, so it was taken off this message. | The note line, after Send now found a file gone |
 | `queue.failed` | Could not send the queued message. | The note line, followed by the reason |
 
@@ -612,7 +613,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.allowEdits` | Allow edits this session | The same, where the session covers edits |
 | `request.allowOnce` | Allow once | The same, the main button |
 | `request.waitingIn` | Waiting in {thread} | A card shown outside its thread (REQUEST-PLACE-01) |
-| `request.more` | one: 1 more question waiting; other: {count} more questions waiting | A question card with more waiting |
+| `request.more` | one: {count} more question waiting; other: {count} more questions waiting | A question card with more waiting |
 | `request.answered.allowOnce` | Allowed once | An answered card's line (REQUEST-ANSWER-01, CONV-REQ-01) |
 | `request.answered.allowSession` | Allowed for this session | The same |
 | `request.answered.deny` | Denied | The same |
@@ -628,7 +629,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.question.attach` | Attach files | Its files' button |
 | `request.question.submit` | Submit | Its main button; Cancel is `action.cancel` |
 | `request.question.needsAnswer` | Answer every question to submit | Submit's tooltip while it is off |
-| `request.question.files` | one: 1 file of 100; other: {count} files of 100 | Its files' count |
+| `request.question.files` | one: {count} file of 100; other: {count} files of 100 | Its files' count |
 | `request.form.refused` | {server} asked for a form, which this version of the new UI cannot show. It was refused, and the turn was told why. | The turn's warning for a refused form (REQUEST-FORM-01) |
 
 ## The palette (08-palette-and-find)

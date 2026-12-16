@@ -4,6 +4,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
+- 2026-12-17 (R1-5): PRIN-VOICE-02: money below a cent reads "Under $0.01" where it stands alone, as `strings.md` writes `format.money.underCent` by the strings check's rules. Reason: R1-5's review, finding 2.
 - 2026-12-16 (R1-5): PRIN-VOICE-02: a duration below a second reads "Under 1s" where it stands alone (a step's tooltip, an opened step's facts) and "under 1s" inside a sentence ("Finished in under 1s"), and check b names both forms; an age under a minute reads "Now". Reason: U1-7's repair and U1-12a: every string starts as a sentence does (`strings.md`, How to read it), so the form that stands alone starts with a capital, and a fold line under a second is a whole sentence of its own.
 - 2026-12-13 (R1-3): PRIN-CALM-01: a turn folds by itself once, when it ends, or, for a stopped turn, when the thread's next message is sent; the person's own press folds or opens a turn at any time, also while it runs. Reason: 03-conversation's fold line (CONV-FOLD-01), where a stopped turn stays itemised while it is the thread's newest and a running turn's work can be folded by the person, as the classic's cards can.
 - 2026-12-13 (R1-3): PRIN-LOOK-01 and PRIN-DENSITY-01: the interface text size is the look's token, `--fs-ui` (13.5 px in direction A), not a fixed 14 px; PRIN-LOOK-01: the focus ring is no longer one of the accent's roles, as it uses the secondary text colour, and the green accent marks live work only. Reason: U1-1's questions on the tokens, as settled for U1-1.
@@ -130,7 +131,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - A finished duration reads `42s`, `3m 4s`, `1h 2m` (seconds dropped from an hour on). Below a second it reads "Under 1s" where it stands alone (a step's tooltip, an opened step's facts) and "under 1s" inside a sentence ("Finished in under 1s").
   - Counts read as digits with thousands separators: `1,224`.
   - Tokens read `950`, `18.2k`, `412k`, `1.2M` (one decimal below 100k, none from 100k to 1M, one from 1M).
-  - Percentages are whole: `42%`. Money has two decimals, `$0.42`, and "under $0.01" below a cent. Sizes read `640 KB`, `2.4 MB`.
+  - Percentages are whole: `42%`. Money has two decimals, `$0.42`, and reads "Under $0.01" below a cent, where it stands alone. Sizes read `640 KB`, `2.4 MB`.
   - Ages in lists read "Now", `5m`, `3h`, `2d`, then the date in the person's locale past 7 days; times of day and dates follow the person's locale.
 - **States:** running (a clock) / finished (a duration).
 - **Data:** turn times from the server (`startedAtMs`, `durationMs`; `src/agent-thread-store.mjs:299-304`, `:341-347`); token readings (`thread/tokenUsage/updated`, `src/agent-relay.mjs:2146-2168`).
