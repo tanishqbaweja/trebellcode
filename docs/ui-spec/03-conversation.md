@@ -8,6 +8,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-16 (R1-5): CONV-HISTORY-02: the relay sends every thread's frames to every window; with the cache full of other threads, a frame of a thread the cache does not hold is dropped and that thread is read whole when it opens, and a thread only touched by frames is dropped before any thread the window opened (checks e and f). Its lines are as of `land-218` at `86814b1f`. Reason: U1-9's question 3.
+- 2026-12-16 (R1-5): CONV-SCROLL-01: where "a fold never stops following" meets "opening or closing a fold keeps the pressed row in its place", following wins at the thread's end: the end stays in view, and the pressed row is held in its place while the person reads earlier rows (check f). Reason: U1-9's question 4.
 - 2026-12-14 (R1-4): CONV-NOTICE-01's notice hook takes the kinds `checkpoint`, `context`, `form` and `sessionHandoff`: the handoff line carries `data-tb="turn.notice"` with `data-tb-kind="sessionHandoff"`, beside its item's hook. Reason: U1-6, which draws the handoff as a notice.
 - First written for `spec-M1-2` (R1-3).
 
@@ -635,13 +637,14 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - Following is the person's: only their own moves stop it, and reaching the end starts it again.
   - When the view shrinks (the composer grows, a notice arrives, the window narrows), a view that followed stays at the end, and any other keeps the row being read in its place (LAYOUT-COMPOSER-01).
-  - Opening or closing a fold, a step or a group keeps the row pressed in its place.
+  - Opening or closing a fold, a step or a group keeps the row pressed in its place. Where this meets a fold never stopping the following, at the thread's end, following wins: a fold pressed while the view follows the end keeps it following, with the end in view; the pressed row is held in its place while the person reads earlier rows.
 - **Checks:**
   - a. Given a thread at its end and a reply streaming for 30 s, then the last row is in view above the composer in every frame but at most 30 single frames, each off by at most 3 lines, and is at the end once the stream stops (the virtual list's note).
   - b. Given the same, when the person turns the wheel up by 200 px, then following stops and the view stays where the person left it as the reply grows.
   - c. Given following stopped, when the person scrolls back to the end, then following starts again.
   - d. Given a view following the end, when the draft grows from 1 line to 6, then the last row stays wholly in view.
   - e. Given a view reading mid-thread, when a notice arrives, then the row being read stays where it was on screen.
+  - f. Given a view following the end, when the person folds or opens the newest turn's work, then the view still follows and the end is in view; given the person reading earlier rows, when they open or close a fold there, then its line stays where it was on screen.
 - **Test hooks:** `data-tb="conv.scroller"` with `data-tb-follow="true|false|anchored"`.
 - **Sources:** `ui/src/thread-scroll.js:1-11`; `docs/ui-spec/notes/virtual-list.md`; LAYOUT-COMPOSER-01; LEDGER-CONV-10.
 
@@ -721,9 +724,10 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Milestone:** M1.
 - **What the person sees:** the 10 threads opened last show at once when opened again, in their first frame after the click, at their place (CONV-SCROLL-04), and then catch up with the server without moving what is in view. A thread the person is about to open shows at once too: when the pointer rests on a thread's row in the sidebar (02-sidebar) for 150 ms, the window reads that thread's newest turns ahead, so a click then draws its whole newest page in the click's first frame.
 - **States:** cached / read ahead / not cached (LAYOUT-LOADING-01's opening).
-- **Data:** the store keeps the timelines of the 10 threads opened last (U1-5; PERF-P4); the read as the thread opens (WIRE-RESUME-01); a read ahead is the open's first page alone, `thread/turns/list` newest first (WIRE-HISTORY-01), which starts nothing on the server, where `thread/resume` starts a Trebell Native thread's session (`ensureSession`, `src/agent-relay.mjs:2380`).
+- **Data:** the store keeps the timelines of the 10 threads opened last (U1-5; PERF-P4), as of `86814b1f` those the window opened and those only touched by frames (`cacheAfterOpen` and `cacheAfterTouch`, `ui-next/src/store/timeline.ts:116-150`); the relay sends every thread's frames to every window (`emit`, `src/agent-relay.mjs:1812-1838`); the read as the thread opens (WIRE-RESUME-01); a read ahead is the open's first page alone, `thread/turns/list` newest first (WIRE-HISTORY-01), which starts nothing on the server, where `thread/resume` starts a Trebell Native thread's session (`ensureSession`, `src/agent-relay.mjs:2380`).
 - **Rules:**
   - The cache holds at most 10 threads, and opening an eleventh drops the one opened longest ago; what it keeps is bounded by those threads, not by how often they open (PERF-P4). A thread read ahead goes into the same cache and counts among the 10.
+  - The relay sends every thread's frames to every window. A frame of a thread the cache does not hold takes a free place while the cache has room, the thread then held as one only touched by frames; with the cache full of other threads, the frame is dropped, and that thread is read whole when it opens. A thread only touched by frames is dropped before any thread the window opened, and the thread the window shows is never dropped.
   - A cached thread still reads its resume as it opens, and what the read brings shows in place (CONV-SYNC-03).
   - A read ahead sends one request, the thread's first page: never `thread/resume` and never `trebell/thread/seen`, so hovering opens no session and marks nothing seen. It is sent once for a thread the cache does not hold in step, after the pointer has rested 150 ms on its row; a pointer that passes over rows sends nothing. In M1 only Trebell Native's threads are read ahead (a thread of another harness opens in the classic UI, PRIN-NATIVE-01).
   - A read ahead comes before the click, so PERF-P5 does not count it, and the open that follows sends no more requests than an open without it.
@@ -732,8 +736,10 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - b. Given 11 threads opened in turn, when the first opens again, then it opens as LAYOUT-LOADING-01 says for a thread not cached.
   - c. Given a short Native thread not in the cache, when the pointer rests on its row for 150 ms, then one `thread/turns/list` for it is sent and no `thread/resume` or `trebell/thread/seen`; when the person then clicks it, its newest turns show in the first frame after the click, and the open sends at most what PERF-P5 allows.
   - d. Given the pointer moved across ten rows without resting 150 ms on any, then no request is sent.
-- **Test hooks:** `data-tb="lane.opening"` (LAYOUT-LOADING-01); PERF-P4's readings; the e2e suite's record of the socket's outgoing frames (PERF-P5).
-- **Sources:** `src/agent-relay.mjs:2373-2398`; LAYOUT-LOADING-01; PRIN-NATIVE-01; PERF-P4; PERF-P5.
+  - e. Given the cache full with 10 threads the window opened, when frames of an eleventh thread come, then none of them is kept, and when that thread opens it is read whole, as a thread not cached.
+  - f. Given a thread only touched by frames among the cached ones, when the window opens one more thread than the cache holds, then that touched thread is the one dropped, and every thread the window opened stays.
+- **Test hooks:** `data-tb="lane.opening"` (LAYOUT-LOADING-01); PERF-P4's readings; the e2e suite's record of the socket's outgoing frames (PERF-P5); the store's unit tests of the cache.
+- **Sources:** `src/agent-relay.mjs:2373-2398`; `ui-next/src/store/timeline.ts:116-150` (as of `86814b1f`); LAYOUT-LOADING-01; PRIN-NATIVE-01; PERF-P4; PERF-P5.
 
 ## Requests
 

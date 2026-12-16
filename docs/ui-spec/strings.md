@@ -6,6 +6,9 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-16 (R1-5): strings written as the string module has them, by the strings check's rules, which "How to read it" now gives: a step's status words and a file change's kinds start with a capital ("Waiting for approval", "Added", "Moved to {path}"), `format.duration.underSecond` reads "Under 1s" and `format.age.now` "Now", and the one form of a count that starts with its number is written with `{count}` ("{count} step", which reads "1 step"), `conv.toEnd.new` and `conv.context.tokens` among them. Reason: U1-7, U1-9 and U1-12a, whose strings the check holds to these rules.
+- 2026-12-16 (R1-5): added: the six fold lines of a turn that took under a second (`conv.fold.*UnderSecond*`), whole sentences that read "under 1s" inside them; Trebell's short names for the model providers (`provider.*`), which a wait names (CONV-RETRY-01), with `provider.xai` the one string the strings check lets start in lower case; and the gallery's ids of U1-7, U1-8, U1-9, U1-10 and U1-12a: the conversation's sequences and its Markdown sequences, and the threads, composer and sidebar pages. Reason: U1-7, U1-8, U1-9, U1-10 and U1-12a.
+- 2026-12-16 (R1-5): removed: `conv.turn.metaHarness`, as a turn with neither a model nor an access level shows the harness's own name (`harness.*`) and the module holds no string that is only a placeholder, which the strings check would match with any text; `sidebar.row.pr` and `sidebar.row.prMore`, as the pull request chip is drawn as data. The numbers section says that a share (the context meter's `18%`) and the chip's numbers have no string, as a clock has none. Reason: U1-7's repair, U1-10 and U1-12a.
 - 2026-12-14 (R1-4): the strings of `02-sidebar.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md` (the desktop notifications PRIN-ATTENTION-01 asks for) and `13-keyboard-and-focus.md`, and the project list's two of LAYOUT-START-01, `projects.loading` and `projects.failed`. Reason: spec part 3.
 - 2026-12-14 (R1-4): the gallery's table gains `gallery.entry.conversation`, `gallery.entry.conversationRows`, `gallery.conversation.reload` and the eight `gallery.conversation.sequence.*` ids; `conv.context.tokens` says how its one form is written in the string module. Reason: U1-6 (7fbdf6fd).
 - First written for `spec-M1-2` (R1-3).
@@ -14,6 +17,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 - Every text follows the voice of PRIN-VOICE-01: sentence case, plain words, the app's own steps in the present tense with no ellipsis, digits for numbers, no exclamation marks, no dashes as punctuation, no three dots, no filler.
 - `{name}` is a placeholder the UI fills: a number reads by PRIN-VOICE-02 (with thousands separators), a name or a path as it comes. A string that counts gives its forms as "one:" and "other:", picked by `{count}`.
+- Every string starts as a sentence does, with a capital letter or a placeholder, as the strings check asks (`tests/ui-next-strings.test.mjs`). So a step's status or a file change's kind, which stands alone, starts with a capital ("Waiting for approval", "Added"), and the one form of a count that starts with its number is written with `{count}` ("{count} step"), which reads "1 step". A duration below a second is "Under 1s" where it stands alone, and a fold line has whole sentences of its own for it, which read "under 1s" inside them. The one string that starts in lower case is a brand its maker writes so, `provider.xai` ("xAI"), which the strings check lists by its id (`LOWER_CASE_BRANDS`).
 - A clock or a duration shown beside a string (`Working` and `0:42`) is a number in its own element, not part of the string (PRIN-VOICE-02).
 - Words the server sends (a harness's error, a provider's reason, a file name, a command line, the model's text) show as they come and are not here; they sit in elements marked `data-tb-data`.
 - "M2", "M3", "M4" mark a string first shown in that milestone; a row with no mark is shown in M1. "The same" means the same place as the row above, and a row that needs a milestone mark has its own.
@@ -177,14 +181,23 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `access.auto` | Auto | The same |
 | `access.full` | Full access | The same |
 | `access.readOnly` | Read only | The same |
+| `provider.openai` | OpenAI | `{provider}` in a wait on the live tool line (CONV-RETRY-01), for the provider id `openai` of the turn's last model call |
+| `provider.anthropic` | Anthropic | The same, `anthropic` |
+| `provider.gemini` | Google Gemini | The same, `gemini` |
+| `provider.xai` | xAI | The same, `xai`: the one string that starts in lower case, as its maker writes it, which the strings check lists by its id (`LOWER_CASE_BRANDS`, `tests/ui-next-strings.test.mjs`) |
+| `provider.meta` | Meta | The same, `meta` |
+| `provider.agentrouter` | AgentRouter | The same, `agentrouter` |
+| `provider.justworker` | JustWorker.icu | The same, `justworker` |
+| `provider.hcnsec` | HCNSec.cn | The same, `hcnsec` |
+| `provider.vyceai` | VyceAi | The same, `vyceai`; a provider id with no name here reads `conv.wait.someProvider` |
 
 ## Numbers, times and units (PRIN-VOICE-02)
 
-The forms every count, clock and duration takes. A running clock (`0:42`, `12:05`, `1:02:09`) and a count with thousands separators are numbers only and have no string.
+The forms every count, clock and duration takes. A running clock (`0:42`, `12:05`, `1:02:09`), a share (the context meter's `18%`, COMPOSER-CONTEXT-01), the pull request chip's numbers (`#42`, `#42 +1`, SIDEBAR-ROW-01) and a count with thousands separators are numbers only and have no string: each is drawn in an element of its own marked `data-tb-data`.
 
 | Id | Text | Where it shows |
 |---|---|---|
-| `format.duration.underSecond` | under 1s | A finished duration below a second, as in a fold line |
+| `format.duration.underSecond` | Under 1s | A finished duration below a second where it stands alone: a step's tooltip, an opened step's facts. A fold line has whole sentences of its own for it (`conv.fold.*UnderSecond*`), which read "under 1s" inside them |
 | `format.duration.seconds` | {seconds}s | A finished duration under a minute |
 | `format.duration.minutes` | {minutes}m {seconds}s | A finished duration under an hour |
 | `format.duration.minutesOnly` | {minutes}m | The same, with no seconds over |
@@ -195,7 +208,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `format.size.kilobytes` | {value} KB | A size under a megabyte |
 | `format.size.megabytes` | {value} MB | A size from a megabyte |
 | `format.money.underCent` | under $0.01 | Money below a cent |
-| `format.age.now` | now | An age under a minute, in lists |
+| `format.age.now` | Now | An age under a minute, in lists |
 | `format.age.minutes` | {minutes}m | An age under an hour |
 | `format.age.hours` | {hours}h | An age under a day |
 | `format.age.days` | {days}d | An age up to 7 days; past that, the date in the person's locale |
@@ -254,26 +267,26 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.step.show` | Show the step's details | A step's name while closed (CONV-STEP-02) |
 | `conv.step.hide` | Hide the step's details | The same while open |
 | `conv.step.exitCode` | Exit code {code} | An opened command's facts |
-| `conv.step.cutAfter` | one: 1 more line not shown; other: {count} more lines not shown | Under the start of a long text or diff, cut |
-| `conv.step.cutBefore` | one: 1 earlier line not shown; other: {count} earlier lines not shown | Above the end of a long command output, cut |
-| `conv.step.change.added` | added | An opened file change, by each file |
-| `conv.step.change.changed` | changed | The same |
-| `conv.step.change.deleted` | deleted | The same |
-| `conv.step.change.moved` | moved to {path} | The same |
+| `conv.step.cutAfter` | one: {count} more line not shown; other: {count} more lines not shown | Under the start of a long text or diff, cut |
+| `conv.step.cutBefore` | one: {count} earlier line not shown; other: {count} earlier lines not shown | Above the end of a long command output, cut |
+| `conv.step.change.added` | Added | An opened file change, by each file |
+| `conv.step.change.changed` | Changed | The same |
+| `conv.step.change.deleted` | Deleted | The same |
+| `conv.step.change.moved` | Moved to {path} | The same |
 
 ### Step statuses (CONV-STEP-03)
 
 | Id | Text | Where it shows |
 |---|---|---|
-| `conv.status.running` | running | The name of a running step's clock |
-| `conv.status.done` | done | The name of a done step's mark |
-| `conv.status.failed` | failed | A failed step |
-| `conv.status.declined` | declined | A step whose approval was declined |
-| `conv.status.notAllowed` | not allowed | A step its access level or a rule refused |
-| `conv.status.notRun` | not run | A step that never ran |
-| `conv.status.awaitingApproval` | waiting for approval | A step waiting on its approval |
-| `conv.status.stopped` | stopped | A step a Stop or a failure cut off |
-| `conv.status.pending` | waiting to start | A relay harness's step not started yet (M2) |
+| `conv.status.running` | Running | The name of a running step's clock |
+| `conv.status.done` | Done | The name of a done step's mark |
+| `conv.status.failed` | Failed | A failed step |
+| `conv.status.declined` | Declined | A step whose approval was declined |
+| `conv.status.notAllowed` | Not allowed | A step its access level or a rule refused |
+| `conv.status.notRun` | Not run | A step that never ran |
+| `conv.status.awaitingApproval` | Waiting for approval | A step waiting on its approval |
+| `conv.status.stopped` | Stopped | A step a Stop or a failure cut off |
+| `conv.status.pending` | Waiting to start | A relay harness's step not started yet (M2) |
 
 ### Groups (CONV-GROUP-01)
 
@@ -285,21 +298,21 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.group.line.4` | {steps}: {kind1}, {kind2}, {kind3}, {kind4} | The same, four kinds |
 | `conv.group.line.5` | {steps}: {kind1}, {kind2}, {kind3}, {kind4}, {kind5} | The same, five kinds |
 | `conv.group.line.6` | {steps}: {kind1}, {kind2}, {kind3}, {kind4}, {kind5}, {kind6} | The same, all six kinds |
-| `conv.group.steps` | one: 1 step; other: {count} steps | The `{steps}` of a group line |
-| `conv.group.kind.command` | one: 1 command; other: {count} commands | A group line's kinds |
-| `conv.group.kind.edit` | one: 1 edit; other: {count} edits | The same |
-| `conv.group.kind.write` | one: 1 write; other: {count} writes | The same |
-| `conv.group.kind.search` | one: 1 search; other: {count} searches | The same |
-| `conv.group.kind.read` | one: 1 read; other: {count} reads | The same |
-| `conv.group.kind.other` | one: 1 other step; other: {count} other steps | The same |
-| `conv.group.failed` | one: 1 failed; other: {count} failed | The mark beside a group line, or a fold line, when steps failed |
+| `conv.group.steps` | one: {count} step; other: {count} steps | The `{steps}` of a group line |
+| `conv.group.kind.command` | one: {count} command; other: {count} commands | A group line's kinds |
+| `conv.group.kind.edit` | one: {count} edit; other: {count} edits | The same |
+| `conv.group.kind.write` | one: {count} write; other: {count} writes | The same |
+| `conv.group.kind.search` | one: {count} search; other: {count} searches | The same |
+| `conv.group.kind.read` | one: {count} read; other: {count} reads | The same |
+| `conv.group.kind.other` | one: {count} other step; other: {count} other steps | The same |
+| `conv.group.failed` | one: {count} failed; other: {count} failed | The mark beside a group line, or a fold line, when steps failed |
 
 ### Notices, errors, waits and limits
 
 | Id | Text | Where it shows |
 |---|---|---|
 | `conv.context` | one: Trebell context, 1 file; other: Trebell context, {count} files | The context line (CONV-NOTICE-01) |
-| `conv.context.tokens` | one: 1 token; other: {count} tokens | Beside it, `{count}` the tokens read by PRIN-VOICE-02 ("3.2k tokens"). The one form is written `{count} token` in `ui-next/src/strings/strings.ts`, as the strings check's rule for a sentence's start asks, and reads "1 token" |
+| `conv.context.tokens` | one: {count} token; other: {count} tokens | Beside it, `{count}` the tokens read by PRIN-VOICE-02 ("3.2k tokens"); its one form reads "1 token" |
 | `conv.notice.warning` | Warning | The name of a warning's mark |
 | `conv.error.noMessage` | The turn failed without saying why. | A failed turn with no message (CONV-ERROR-01) |
 | `conv.end.noReply` | The turn finished without a reply. | A turn that completed with no reply |
@@ -352,8 +365,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
 | `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |
 | `conv.turn.meta` | {harness}, {model}, {access} | The right side of the working and fold lines |
-| `conv.turn.metaNoAccess` | {harness}, {model} | The same, for a turn with no access level |
-| `conv.turn.metaHarness` | {harness} | The same, for a turn with no model or access level |
+| `conv.turn.metaNoAccess` | {harness}, {model} | The same, for a turn with no access level. A turn with neither a model nor an access level shows the harness's own name alone (`harness.*`): the module holds no string that is only a placeholder, which the strings check would match with any text |
 | `conv.stop` | Stop | The composer's button while a turn runs or a send is on its way and the draft is empty (CONV-STOP-01) |
 | `conv.stop.tooltip` | Stop the turn | Its tooltip |
 | `conv.stopping` | Stopping | The same button once Stop is pressed |
@@ -377,6 +389,12 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.fold.failedNoSteps` | Failed in {duration} | The same, for a turn of no steps |
 | `conv.fold.failedUntimed` | one: Failed, 1 step; other: Failed, {count} steps | The same, with no measured duration |
 | `conv.fold.failedBare` | Failed | The same, with no duration and no steps |
+| `conv.fold.finishedUnderSecond` | one: Finished in under 1s, 1 step; other: Finished in under 1s, {count} steps | The fold line of a completed turn that took under a second (PRIN-VOICE-02) |
+| `conv.fold.finishedUnderSecondNoSteps` | Finished in under 1s | The same, for a turn of no steps |
+| `conv.fold.stoppedUnderSecond` | one: Stopped in under 1s, 1 step; other: Stopped in under 1s, {count} steps | The line of a stopped turn that took under a second |
+| `conv.fold.stoppedUnderSecondNoSteps` | Stopped in under 1s | The same, for a turn of no steps |
+| `conv.fold.failedUnderSecond` | one: Failed in under 1s, 1 step; other: Failed in under 1s, {count} steps | The fold line of a failed turn that took under a second |
+| `conv.fold.failedUnderSecondNoSteps` | Failed in under 1s | The same, for a turn of no steps |
 | `conv.fold.show` | Show the turn's work | The name of the turn's line, working or fold line, while the turn's work is folded (CONV-LIVE-01, CONV-FOLD-01) |
 | `conv.fold.hide` | Hide the turn's work | The same while open |
 | `conv.reply.copy` | Copy | The final reply's Copy |
@@ -395,13 +413,15 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.visibility.hideFinished` | Hide finished steps | Its second value (M3) |
 | `conv.visibility.repliesOnly` | Replies only | Its third value (M3) |
 | `conv.toEnd` | Go to the end of the thread | The new-content button's name with no count (CONV-SCROLL-02) |
-| `conv.toEnd.new` | one: 1 new; other: {count} new | The same button's count |
+| `conv.toEnd.new` | one: {count} new; other: {count} new | The same button's count |
 | `conv.toEnd.withNew` | one: Go to the end of the thread, 1 new; other: Go to the end of the thread, {count} new | Its name with a count |
 | `conv.history.loadEarlier` | Load earlier messages | The line above the loaded turns (CONV-HISTORY-01) |
 | `conv.history.loading` | Loading earlier messages | The same while a page loads |
 | `conv.history.failed` | Could not load earlier messages. | The same when a page failed, followed by the reason and Retry |
 
 ## The sidebar (02-sidebar)
+
+A row's pull request chip (`#42`, `#42 +1`) is numbers drawn as data, with no string of its own (Numbers, times and units).
 
 | Id | Text | Where it shows |
 |---|---|---|
@@ -420,8 +440,6 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `sidebar.row.untitled` | Untitled thread | A row, the header and a notification, for a thread with neither a name nor a message (SIDEBAR-ROW-01) |
 | `sidebar.row.wakes` | Wakes {time} | A snoozed row in place of its age, and its tooltip with the full date |
 | `sidebar.row.wakeDue` | Due to wake | A snoozed row whose wake time has passed |
-| `sidebar.row.pr` | #{number} | A row's pull request chip |
-| `sidebar.row.prMore` | #{number} +{count} | The same, with more pull requests |
 | `sidebar.row.general` | General chat | A row's tooltip, for a thread with no project |
 | `sidebar.row.activity` | Last activity {date} | A row's tooltip |
 | `sidebar.row.menu` | Thread actions | A row's menu button |
@@ -490,6 +508,8 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `sidebar.harness.agent` | Agent harness | Under the name of a harness that is not Trebell Native |
 
 ## The composer (04-composer)
+
+The context meter's share (`18%`) is a number drawn as data, marked `data-tb-data`, with no string of its own, as a clock is (Numbers, times and units).
 
 | Id | Text | Where it shows |
 |---|---|---|
@@ -720,6 +740,14 @@ The gallery (`/next/gallery`, U1-1) draws parts of the new UI for development an
 | `gallery.player.sent` | Requests the window sent |
 | `gallery.entry.conversation` | A conversation drawn from the server's frames |
 | `gallery.entry.conversationRows` | The conversation's rows, one of each kind |
+| `gallery.entry.threads` | Threads opened in turn, with their earlier turns, their places and the cache |
+| `gallery.threads.list` | Threads |
+| `gallery.threads.notice` | A notice above the conversation |
+| `gallery.threads.draft` | A draft under the conversation |
+| `gallery.entry.composer` | The composer under a thread's conversation, with a draft for each thread |
+| `gallery.composer.places` | Drafts |
+| `gallery.composer.new` | A new draft |
+| `gallery.entry.sidebar` | The sidebar with threads in every section and state |
 | `gallery.conversation.reload` | Open it again after a reload |
 | `gallery.conversation.sequence.liveTurn` | A Native turn with its context, a warning, a steered message and its reply |
 | `gallery.conversation.sequence.storedTurns` | A thread opened again: imported replies, a reply a restart cut off and an unknown step |
@@ -729,3 +757,18 @@ The gallery (`/next/gallery`, U1-1) draws parts of the new UI for development an
 | `gallery.conversation.sequence.outOfDate` | The shown thread out of date, read again |
 | `gallery.conversation.sequence.brokenRow` | A row that breaks while drawing |
 | `gallery.conversation.sequence.longReplies` | Long replies and code blocks |
+| `gallery.conversation.sequence.toolTurn` | A Native turn of tools: a search, a read, the tests and a write |
+| `gallery.conversation.sequence.parallel` | Reads side by side, and writes that wait on their approval |
+| `gallery.conversation.sequence.reasoning` | A turn that thinks before it writes |
+| `gallery.conversation.sequence.folds` | Stored turns that fold, their steps grouped and opened |
+| `gallery.conversation.sequence.stopped` | A turn that ended while its step ran, and a stopped turn |
+| `gallery.conversation.sequence.stopping` | A Stop the turn does not answer |
+| `gallery.conversation.sequence.resumedRunning` | A thread opened while its command runs |
+| `gallery.conversation.sequence.clock` | The working line's clock, and each turn's model |
+| `gallery.conversation.sequence.waits` | Waits to send a call again |
+| `gallery.conversation.sequence.brokenStep` | A command step that breaks while drawing |
+| `gallery.conversation.sequence.markdownReply` | A reply in Markdown whose code block closes as it streams |
+| `gallery.conversation.sequence.markdownStream` | A 20 KB reply in Markdown at the server's pace |
+| `gallery.conversation.sequence.markdownFirst` | The first reply after a load, in Markdown |
+| `gallery.conversation.sequence.markdownResync` | A missing piece of a Markdown reply, read again |
+| `gallery.conversation.sequence.markdownKinds` | A reply in Markdown with a heading, a list, a table, links and a code block |

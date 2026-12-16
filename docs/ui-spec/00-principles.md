@@ -4,6 +4,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
+- 2026-12-16 (R1-5): PRIN-VOICE-02: a duration below a second reads "Under 1s" where it stands alone (a step's tooltip, an opened step's facts) and "under 1s" inside a sentence ("Finished in under 1s"), and check b names both forms; an age under a minute reads "Now". Reason: U1-7's repair and U1-12a: every string starts as a sentence does (`strings.md`, How to read it), so the form that stands alone starts with a capital, and a fold line under a second is a whole sentence of its own.
 - 2026-12-13 (R1-3): PRIN-CALM-01: a turn folds by itself once, when it ends, or, for a stopped turn, when the thread's next message is sent; the person's own press folds or opens a turn at any time, also while it runs. Reason: 03-conversation's fold line (CONV-FOLD-01), where a stopped turn stays itemised while it is the thread's newest and a running turn's work can be folded by the person, as the classic's cards can.
 - 2026-12-13 (R1-3): PRIN-LOOK-01 and PRIN-DENSITY-01: the interface text size is the look's token, `--fs-ui` (13.5 px in direction A), not a fixed 14 px; PRIN-LOOK-01: the focus ring is no longer one of the accent's roles, as it uses the secondary text colour, and the green accent marks live work only. Reason: U1-1's questions on the tokens, as settled for U1-1.
 - First written for `spec-M1-1`.
@@ -126,11 +127,11 @@ The rules every screen of the new UI follows: what the product puts first, how i
 - **Milestone:** M1.
 - **What the person sees:**
   - A clock that runs reads `0:42`, `12:05`, `1:02:09` (minutes and seconds, hours once past an hour), in tabular figures so it does not jitter.
-  - A finished duration reads `42s`, `3m 4s`, `1h 2m` (seconds dropped from an hour on), and "under 1s" below a second.
+  - A finished duration reads `42s`, `3m 4s`, `1h 2m` (seconds dropped from an hour on). Below a second it reads "Under 1s" where it stands alone (a step's tooltip, an opened step's facts) and "under 1s" inside a sentence ("Finished in under 1s").
   - Counts read as digits with thousands separators: `1,224`.
   - Tokens read `950`, `18.2k`, `412k`, `1.2M` (one decimal below 100k, none from 100k to 1M, one from 1M).
   - Percentages are whole: `42%`. Money has two decimals, `$0.42`, and "under $0.01" below a cent. Sizes read `640 KB`, `2.4 MB`.
-  - Ages in lists read `now`, `5m`, `3h`, `2d`, then the date in the person's locale past 7 days; times of day and dates follow the person's locale.
+  - Ages in lists read "Now", `5m`, `3h`, `2d`, then the date in the person's locale past 7 days; times of day and dates follow the person's locale.
 - **States:** running (a clock) / finished (a duration).
 - **Data:** turn times from the server (`startedAtMs`, `durationMs`; `src/agent-thread-store.mjs:299-304`, `:341-347`); token readings (`thread/tokenUsage/updated`, `src/agent-relay.mjs:2146-2168`).
 - **Rules:**
@@ -138,7 +139,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - The same quantity reads the same way everywhere it shows.
 - **Checks:**
   - a. Given running times of 42,000 ms, 725,000 ms and 3,729,000 ms, then the clock reads `0:42`, `12:05` and `1:02:09`.
-  - b. Given finished durations of 400 ms, 42,000 ms, 184,000 ms and 3,725,000 ms, then they read "under 1s", `42s`, `3m 4s` and `1h 2m`.
+  - b. Given finished durations of 400 ms, 42,000 ms, 184,000 ms and 3,725,000 ms, then, standing alone, they read "Under 1s", `42s`, `3m 4s` and `1h 2m`; and a turn that ended in 400 ms reads "under 1s" inside its fold line, "Finished in under 1s".
   - c. Given 950, 18,240, 412,000 and 1,234,000 tokens, then they read `950`, `18.2k`, `412k` and `1.2M`.
   - d. Given a turn that ends while its clock shows `3:03`, then the fold line reads the server's `durationMs` in the duration form.
 - **Test hooks:** `data-tb-clock` on every running clock; unit tests of the time and number formats.
