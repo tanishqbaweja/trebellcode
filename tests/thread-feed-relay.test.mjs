@@ -1,9 +1,11 @@
 // The thread feed on the real relay (docs/ui-spec/15-wire.md WIRE-FEED-01 to WIRE-FEED-04), with Trebell Native's provider scripted call by
 // call: a window whose hello switched threadFeed on reads the feed's pages and gets each thread's record again whenever it changes: as a
 // turn starts and ends, as an approval waits on the person and is answered, as a Stop is taken, as the thread is renamed, moved between
-// sections, archived, brought back, rewound and deleted, and as the person sees it; never for streamed text. Threads of a harness that is
-// not the active one are in it with their status, Codex's as the GUI server saw them on the Codex socket. Classic windows, and windows
-// that take the timeline alone, get none of it. The feed's records themselves are tests/thread-feed.test.mjs's.
+// sections, archived, brought back, rewound and deleted, as its settings change, as Native compacts it or gives it more tools, and as the
+// person sees it; never for streamed text. Threads of a harness that is not the active one are in it with their status, Codex's as the GUI
+// server saw them on the Codex socket. A turn Claude Code ran only to answer a Monitor's line is no finish of the thread's, and a thread
+// deleted while no window takes the feed keeps no seen mark. Classic windows, and windows that take the timeline alone, get none of it. The
+// feed's records themselves are tests/thread-feed.test.mjs's.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -16,9 +18,11 @@ import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { createCodexFeedStatus } from "../src/codex-feed-status.mjs";
 import { ContextEngine } from "../src/context-engine.mjs";
 import { NATIVE_REPLY_STREAM } from "../src/native-agent-session.mjs";
+import { ThreadFeedMarks } from "../src/thread-feed-marks.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
 import { nextHello, openWindow } from "./fixtures/next-window.mjs";
+import { claudeResult, scriptedClaudeSdk } from "./fixtures/scripted-claude-sdk.mjs";
 
 // Activity an hour before the test runs, in whole seconds as the store keeps it.
 const BASE_S=Math.floor(Date.now()/1000)-3600;
@@ -37,7 +41,8 @@ const recordAfter=(window,seq,threadId,match)=>window.waitFor(frame=>frame.metho
 const contract=window=>{for(const frame of window.frames)assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame))};
 
 // The relay with Native active and its provider scripted: each call takes the next step of script, (request, stream) => the call's
-// answer, stream giving the reply's text a piece at a time. codexThreads: what the server saw of Codex's threads.
+// answer, stream giving the reply's text a piece at a time (a test that makes a call of its own, as a compaction does, adds its step to
+// script). codexThreads: what the server saw of Codex's threads.
 async function relayOn(t,{codexThreads=null,options={}}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-feed-relay-")),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:join(root,"home")},state=new TrebellStateStore(env);
@@ -58,7 +63,7 @@ async function relayOn(t,{codexThreads=null,options={}}={}){
     const {turn}=await window.request("turn/start",{...SETTINGS,permissionProfile,threadId:thread.id,input:[{type:"text",text:prompt}]});
     return {threadId:thread.id,turnId:turn.id};
   }
-  return {root,repo,state,threadStore,open,start,release};
+  return {root,repo,state,threadStore,open,start,release,script};
 }
 // A Native thread stored as the relay stores one, last active an hour ago.
 function storedThread(threadStore,{runtime="native",cwd,name}){
@@ -216,4 +221,102 @@ test("WIRE-FEED-02, WIRE-FEED-03 b: a rewind that takes away a failed last turn 
   assert.deepEqual({run:rewound.run,unseen:rewound.unseen,lastError:rewound.lastError,attention:rewound.attention},{run:"idle",unseen:null,lastError:null,attention:null});
   assert.deepEqual(relay.threadStore.get(threadId).turns,[]);
   contract(next);
+});
+
+// The thread's activity as the store keeps it, in whole seconds: a write that is to move it comes in a later second than activityAtMs.
+async function laterSecond(activityAtMs){while(Math.floor(Date.now()/1000)*1000<=activityAtMs)await sleep(20)}
+
+test("WIRE-FEED-01 c, WIRE-FEED-02: a settings change, a Native compaction and more tools for Native move the thread's activity, as the classic's list shows it, and its record comes with its new place",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  await next.request("trebell/threads/list",{});
+  const {threadId}=await relay.start(next,"Read the parser",[async()=>reply("The parser reads offsets from the line start.")]);
+  let last=recordIn(await next.waitFor(frame=>recordIn(frame,threadId)?.unseen==="finished"),threadId);
+  for(const [what,write] of [
+    ["the settings",()=>next.request("thread/settings/update",{threadId,settings:{collaborationMode:{mode:"plan"}}})],
+    // Native's compaction asks the provider for the summary.
+    ["the compaction",()=>{relay.script.push(async()=>reply("Goal: read the parser. Its offsets count from the line start."));return next.request("thread/compact/start",{threadId,maxOutputTokens:1024})}],
+    ["the tools",()=>next.request("thread/tools/ensure",{threadId,namespaces:["trebell_browser"]})],
+  ]){
+    await laterSecond(last.activityAtMs);
+    const from=feedFrames(next).at(-1).params.seq;
+    await write();
+    const stored=relay.threadStore.get(threadId).updatedAt*1000;
+    assert.ok(stored>last.activityAtMs,`${what} moved the thread's activity`);
+    last=recordIn(await recordAfter(next,from,threadId,record=>record.activityAtMs===stored),threadId);
+  }
+  assert.deepEqual(relay.threadStore.get(threadId).providerMeta.dynamicToolNamespaces,["trebell_browser"]);
+  contract(next);
+});
+
+test("WIRE-FEED-04: a thread a classic window deletes while no window takes the feed keeps no seen mark",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),thread=storedThread(relay.threadStore,{cwd:relay.repo,name:"Old work"});
+  const next=await relay.open(),classic=await relay.open(null);
+  await next.request("trebell/threads/list",{});
+  assert.deepEqual(await next.request("trebell/thread/seen",{threadId:thread.id}),{ok:true});
+  assert.notEqual(new ThreadFeedMarks(relay.threadStore.path).seenAt(thread.id),null,"the seen mark is stored");
+  // The new UI's window closes, and the classic window deletes the thread.
+  await next.close();
+  await classic.request("thread/delete",{threadId:thread.id});
+  assert.equal(new ThreadFeedMarks(relay.threadStore.path).seenAt(thread.id),null);
+});
+
+// The relay with Claude Code active and its SDK scripted (tests/fixtures/scripted-claude-sdk.mjs), as tests/turn-rows-claude-relay.test.mjs
+// runs it, and a Claude Code thread of its own.
+const CLAUDE={id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true};
+const claudeRuntimes={
+  instances:()=>[{...CLAUDE}],activeInstance:()=>({...CLAUDE}),activeRuntime:()=>"claude",compatibleInstanceIds:()=>[CLAUDE.id],
+  probe:async()=>({id:CLAUDE.id,name:"Claude Code",available:true,authenticated:true,version:"fixture"}),
+  runtimeCwd:cwd=>cwd,processSpawner:()=>null,remoteIo:()=>null,childEnv:()=>({...process.env}),executable:()=>"claude",
+};
+async function claudeRelayOn(t,sdk){
+  const root=await mkdtemp(join(tmpdir(),"trebell-feed-claude-"));
+  const env={...process.env,TREBELL_HOME:join(root,"home")},threadStore=new AgentThreadStore(env);
+  const state={settings:()=>({activeEnvironmentId:null}),threadMeta:()=>({}),updateThreadMeta:(_id,patch)=>patch,recordUsage:()=>{}};
+  const server=createServer((_request,response)=>{response.writeHead(404);response.end()});
+  const relay=attachAgentRelay(server,{runtimeManager:claudeRuntimes,threadStore,state,terminals:{},version:"feed-test",claudeSdk:sdk});
+  await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
+  const url=`ws://127.0.0.1:${server.address().port}/api/agent/ws`,windows=[];
+  t.after(async()=>{for(const window of windows)await window.close();await relay.close().catch(()=>{});await new Promise(resolve=>server.close(()=>resolve()));threadStore.close?.();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})});
+  const thread=threadStore.create({runtime:"claude",cwd:root,providerSessionId:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",model:"haiku",providerMeta:{runtimeInstanceId:CLAUDE.id,permissionProfile:"supervised"}});
+  threadStore.update(thread.id,{runtimeInstanceId:CLAUDE.id});
+  return {threadStore,thread,open:async(hello=nextHello())=>{const window=await openWindow(url,hello);windows.push(window);return window}};
+}
+
+test("WIRE-FEED-03, PRIN-ATTENTION-01: a turn Claude Code ran only for a Monitor's line (progressWake) leaves the thread's unseen mark and event as they were, seen or not, and the turn that reports the work's end is a finish of its own",{timeout:60_000},async t=>{
+  let send=null;
+  // The person's turn starts a Monitor, which runs on after it: each line the Monitor reads later wakes Claude for a turn of its own.
+  const {sdk}=scriptedClaudeSdk({turn:({message,emit})=>{send=emit;emit({type:"system",subtype:"background_tasks_changed",tasks:[{task_id:"monitor-1",task_type:"local_bash",description:"Watch the build log"}],uuid:"b-1",session_id:"s"});emit(claudeResult(message))}});
+  const run=await claudeRelayOn(t,sdk),classic=await run.open(null),next=await run.open(),threadId=run.thread.id;
+  await next.request("trebell/threads/list",{});
+  const completions=()=>classic.frames.filter(frame=>frame.method==="turn/completed");
+  const listed=async()=>{const record=(await next.request("trebell/threads/list",{})).threads.find(item=>item.id===threadId);return {run:record.run,unseen:record.unseen,lastError:record.lastError,attention:record.attention?.id??null}};
+  // A line of the Monitor: Claude answers it in a turn of its own, which the relay ends; before: frames sent first (the work's end).
+  const line=async(text,before=[])=>{
+    const count=completions().length;
+    for(const frame of before)send(frame);
+    send({type:"assistant",uuid:"a-"+count,parent_tool_use_id:null,message:{id:"m-"+count,content:[{type:"text",text}]}});
+    send({type:"result",subtype:"success",is_error:false,result:text,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1}});
+    return (await until(()=>completions()[count],"the end of the turn for: "+text)).params;
+  };
+  await classic.request("turn/start",{threadId,input:[{type:"text",text:"Watch the build log"}]});
+  const own=(await until(()=>completions()[0],"the person's turn's end")).params.turn.id;
+  const finished={run:"idle",unseen:"finished",lastError:null,attention:`${threadId}:${own}:finished:1`};
+  assert.deepEqual(await listed(),finished);
+  // Not seen yet: a progress wake leaves the person's turn's mark and event.
+  const first=await line("The build is at 50%.");
+  assert.equal(first.progressWake,true,"the relay says the turn only answered progress");
+  assert.deepEqual(await listed(),finished);
+  // Seen, then two more lines: still no mark, and the same event.
+  await next.request("trebell/thread/seen",{threadId});
+  const wakes=[first.turn.id];
+  for(const text of ["The build is at 70%.","The build is at 90%."]){const ended=await line(text);assert.equal(ended.progressWake,true);wakes.push(ended.turn.id)}
+  assert.deepEqual(await listed(),{...finished,unseen:null});
+  // The line that reports the build's end is a finish the window announces.
+  const report=await line("The build finished.",[{type:"system",subtype:"background_tasks_changed",tasks:[],uuid:"b-2",session_id:"s"}]);
+  assert.equal(report.progressWake,undefined);
+  assert.deepEqual(await listed(),{run:"idle",unseen:"finished",lastError:null,attention:`${threadId}:${report.turn.id}:finished:1`});
+  // No changed frame ever named a wake's end as an event, and each one the contract reads.
+  const events=new Set(feedFrames(next).map(frame=>recordIn(frame,threadId)?.attention?.id).filter(Boolean));
+  for(const wake of wakes)assert.equal([...events].some(id=>id.includes(wake)),false,"an event of the wake "+wake);
+  for(const frame of feedFrames(next))assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
 });

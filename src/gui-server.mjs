@@ -1460,8 +1460,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   function clearCodexRetryWatch(threadId){const watch=codexRetryWatches.get(threadId);if(watch){clearTimeout(watch.timer);codexRetryWatches.delete(threadId)}}
   // What each Codex thread's turn waits on the person for, for its retry watch and the thread feed: the approvals, questions and forms
-  // Codex asked that it has not resolved yet (by app-server and request id), each with its method. The turn's end lets them go
-  // (noteCodexTurnEnded).
+  // Codex asked that went to a window and that Codex has not resolved yet (by app-server and request id), each with its method. One the
+  // server answered itself (resolveCodexServerRequest: Trebell's policy, an "Allow session" allowance, Full access) was never the person's
+  // to answer, so it is none of them. The turn's end lets them go (noteCodexTurnEnded).
   const codexTurnWaits=new Map();
   // method: the request's, for a wait that starts; turnId: the turn it asks for, when it names one.
   function noteCodexTurnWait(threadId,key,waiting,{method=null,turnId=null}={}){
@@ -1475,14 +1476,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const watch=codexRetryWatches.get(id);if(watch)watch.heardAt=Date.now();
   }
   // Codex's messages as they reach the relay, for codexTurnWaits: a request of Codex's about a thread is Codex at work on its turn and
-  // ends the retry watch, and one of the person's (codexAsksPerson) waits until Codex says it is resolved (serverRequest/resolved, also
-  // when it settles it itself as the turn ends).
+  // ends the retry watch, and one that waited on the person (noteCodexPersonAsked) waits until Codex says it is resolved
+  // (serverRequest/resolved, also when it settles it itself as the turn ends).
   function noteCodexTurnWaits(message,targetKey){
     const params=message?.params||{};
-    if(message?.method&&message.id!=null){
-      const threadId=approvalThreadId(params);if(!threadId)return;
-      clearCodexRetryWatch(threadId);if(codexAsksPerson(message.method))noteCodexTurnWait(threadId,`request\0${targetKey}\0${message.id}`,true,{method:message.method,turnId:params.turnId??null});
-    }else if(message?.method==="serverRequest/resolved")noteCodexTurnWait(params.threadId,`request\0${targetKey}\0${params.requestId}`,false);
+    if(message?.method&&message.id!=null){const threadId=approvalThreadId(params);if(threadId)clearCodexRetryWatch(threadId)}
+    else if(message?.method==="serverRequest/resolved")noteCodexTurnWait(params.threadId,`request\0${targetKey}\0${params.requestId}`,false);
+  }
+  // A request of Codex's that the relay put to a window (onServerRequestAsked), the server's own answer having left it to the person: an
+  // approval, a question or a form (codexAsksPerson) waits on the person from here, and is an event that calls them (the thread feed).
+  function noteCodexPersonAsked(message,targetKey){
+    const params=message?.params||{},threadId=approvalThreadId(params);
+    if(threadId&&codexAsksPerson(message?.method))noteCodexTurnWait(threadId,`request\0${targetKey}\0${message.id}`,true,{method:message.method,turnId:params.turnId??null});
   }
   async function stopStalledCodexRetry(threadId,watch){
     if(!codexRunningTurns.get(threadId)?.has(watch.turnId))return;
@@ -3960,6 +3965,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const workspace=state.threadMeta(approvalThreadId(message.params))?.cwd||null,shown=path=>path&&workspaceFilePath(workspace,path);
       return {...asked,params:{...asked.params,trebellFileChanges:files.slice(0,200).map(file=>({...file,path:shown(file.path),movePath:shown(file.movePath)})),...(files.length>200?{trebellFileChangesMore:files.length-200}:{})}};
     },
+    // A request the window is asked waits on the person until Codex resolves it (codexTurnWaits); one the server answered never got here.
+    onServerRequestAsked:(message,route)=>noteCodexPersonAsked(message,route?.targetKey),
     // The person's "Allow session" allows the request's kind in its thread and mode from here (codex-session-approvals.mjs).
     onServerRequestAnswered:(message,{method,params})=>{
       const pending=params&&typeof params==="object"?codexApprovalAllowances.get(params):null;if(!pending)return;

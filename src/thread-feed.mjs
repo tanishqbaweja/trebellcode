@@ -20,6 +20,8 @@ const RUNTIMES=["native","codex","claude","opencode","cursor","grok","antigravit
 const ENDED=Object.freeze({completed:"finished",failed:"failed"});
 // A flush that changes more threads than this reads every meta record at once instead of each on its own.
 const CATALOG_READ_AT=24;
+// How long the catalog of a paged read the window has not finished is kept for its next page, and how many such reads are kept at most.
+const READ_KEEP_MS=60_000,READS_KEPT=8;
 const NO_META=Object.freeze(threadMetaCatalogProjection({}));
 
 const text=value=>{const line=String(value??"").trim();return line||null};
@@ -115,15 +117,18 @@ const keyOf=record=>JSON.stringify({...record,seq:0});
 
 /**
  * The feed of one agent relay. What it is given:
- * - threads: the relay's thread store (AgentThreadStore): feedThreads(), feedThread(id), lastTurnEnds(ids) and turnEndMs(threadId, turnId).
+ * - threads: the relay's thread store (AgentThreadStore): feedThreads(), feedThread(id), lastTurnEnds(ids), turnEndBefore(threadId, turnId)
+ *   and turnEndMs(threadId, turnId).
  * - state: Trebell's state (TrebellStateStore): threadMetaCatalogMap(), threadMeta(id) and onThreadMetaChange(listener).
- * - marks: the seen times and the baseline (ThreadFeedMarks).
+ * - marks: the seen times, the baseline and the progress wakes (ThreadFeedMarks).
  * - run(thread): a relay thread's run, from its feed fields (AgentThreadStore.feedThreads): idle, starting, working or stopping.
  *   pending(threadId): what of it waits on the person (PENDING_ORDER), or null.
- * - codex: what the GUI server saw of Codex's threads (src/codex-feed-status.mjs): status(id) and subscribe(listener); null for none.
+ * - codex: what the GUI server saw of Codex's threads (src/codex-feed-status.mjs): status(id) and subscribe(listener), whose listener is
+ *   told each changed thread and, for a deleted one, {deleted: true}; null for none.
  * - watched(): whether an open window takes the feed. send(params): one trebell/threads/changed to each window that does.
  * What it gives: list(params) and seen(params), the answers to trebell/threads/list and trebell/thread/seen; touch(threadId), which the
- * relay calls whenever a thread's record may have changed; asked(threadId, kind, turnId), for a request that waits on the person; close().
+ * relay calls whenever a thread's record may have changed; asked(threadId, kind, turnId), for a request that waits on the person;
+ * wake(threadId, turnId), for a turn that only answered the progress of work still running; forget(threadId), for a deleted thread; close().
  */
 export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=>null,codex=null,watched=()=>true,send=()=>{},now=()=>Date.now(),log=()=>{}}){
   // seq: the feed's position, one step per changed frame. sent: each thread's record as the windows were last sent it ({key, seq}): a
@@ -132,7 +137,18 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=
   // each kind a turn asked, which number their events.
   let seq=0,closed=false,timer=null,immediate=null,lastFrameAt=-Infinity;
   const dirty=new Set(),sent=new Map(),known=new Set(),asks=new Map(),askCounts=new Map();
-  const stops=[state?.onThreadMetaChange?.(threadId=>touch(threadId)),codex?.subscribe?.(threadId=>touch(threadId))].filter(Boolean);
+  // The catalog of each paged read under way (WIRE-FEED-01), by the cursor its last page gave ({map, stale, atMs}): every meta record's
+  // catalog fields, read for the read's first page and kept for the pages after it, so a read of thousands of threads reads and parses the
+  // catalog once and not once a page. Each meta record written meanwhile (stale) is read again before the next page.
+  const reads=new Map();
+  function metaChanged(threadId){
+    for(const read of reads.values())read.stale.add(String(threadId));
+    touch(threadId);
+  }
+  const stops=[
+    state?.onThreadMetaChange?.(metaChanged),
+    codex?.subscribe?.((threadId,change)=>change?.deleted?forget(threadId):touch(threadId)),
+  ].filter(Boolean);
 
   const metaOf=id=>threadMetaCatalogProjection(state?.threadMeta?.(id)||{});
   // The time a thread's turn must have ended after to leave an unseen mark: its seen time, or the baseline for a thread the new UI never
@@ -163,8 +179,33 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=
     return entries;
   }
   const exists=id=>Boolean(threads.feedThread(id))||Boolean(codexEntry(id,metaOf(id)));
+  // How each named relay thread's last turn ended as its record shows it: a thread whose last turns only answered the progress of work
+  // still running (wake) shows the end of the turn before them, as it did before they ran.
+  function shownEnds(ids){
+    const ends=threads.lastTurnEnds(ids);
+    for(const [id,end] of [...ends]){
+      const wake=marks.wakeOf(id);if(!wake||wake.turnId!==end.id)continue;
+      const before=threads.turnEndBefore(id,wake.firstTurnId);
+      if(before)ends.set(id,before);else ends.delete(id);
+    }
+    return ends;
+  }
+  // The catalog a page of a read is listed from: the one kept for the page's cursor, its meta records written since read again, or a fresh
+  // read of every meta record for a read's first page and for a cursor whose read is no longer kept. A read the window left unfinished
+  // goes after READ_KEEP_MS.
+  function catalogFor(cursor,atMs){
+    for(const [key,read] of reads)if(atMs-read.atMs>READ_KEEP_MS)reads.delete(key);
+    const kept=cursor==null?null:reads.get(cursor);
+    if(!kept)return {map:state?.threadMetaCatalogMap?.()||{},stale:new Set()};
+    reads.delete(cursor);
+    for(const id of kept.stale){
+      const meta=state?.threadMeta?.(id);
+      if(meta&&Object.keys(meta).length)kept.map[id]=threadMetaCatalogProjection(meta);else delete kept.map[id];
+    }
+    kept.stale.clear();return kept;
+  }
 
-  // A thread's record (WIRE-FEED-03). end: how the relay's thread's last turn ended (AgentThreadStore.lastTurnEnds).
+  // A thread's record (WIRE-FEED-03). end: how the relay's thread's last turn ended, as its record shows it (shownEnds).
   function recordOf(entry,end){
     const {id,thread,meta}=entry,after=seenAfter(id);
     if(thread){
@@ -207,8 +248,8 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=
     marks.keepBaseline(now());
     // The stores stamp a thread's activity with the real time (AgentThreadStore), so the page's time is the real time too, whatever clock
     // the feed is given.
-    const builtAtMs=Date.now();
-    const entries=allEntries(state?.threadMetaCatalogMap?.()||{}).filter(entry=>entry.archived===archived).sort(newestFirst);
+    const builtAtMs=Date.now(),catalog=catalogFor(cursor,builtAtMs);
+    const entries=allEntries(catalog.map).filter(entry=>entry.archived===archived).sort(newestFirst);
     const start=after?entries.findIndex(entry=>comesAfter(entry,after)):0,page=start<0?[]:entries.slice(start,start+limit);
     // A thread whose activity moved it from a page the window had not read to one it has read is in neither: it comes in a changed frame
     // (WIRE-FEED-01), also when what moved it tells the feed nothing, as a write of the thread's settings or of its reply so far. Every
@@ -218,10 +259,13 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=
       const since=Math.floor(after.builtAtMs/1000)*1000;
       for(const entry of start<0?entries:entries.slice(0,start))if(entry.activityAtMs>=since)touch(entry.id);
     }
-    const ends=threads.lastTurnEnds(page.filter(entry=>entry.thread).map(entry=>entry.id));
+    const ends=shownEnds(page.filter(entry=>entry.thread).map(entry=>entry.id));
     const records=page.map(entry=>recordOf(entry,ends.get(entry.id)||null));
     for(const record of records)known.add(record.id);
-    return {threads:records,nextCursor:start>=0&&start+limit<entries.length?cursorOf(page.at(-1),builtAtMs):null,seq};
+    const nextCursor=start>=0&&start+limit<entries.length?cursorOf(page.at(-1),builtAtMs):null;
+    // The catalog waits for the read's next page; the oldest read kept goes first.
+    if(nextCursor){reads.set(nextCursor,{map:catalog.map,stale:catalog.stale,atMs:builtAtMs});while(reads.size>READS_KEPT)reads.delete(reads.keys().next().value)}
+    return {threads:records,nextCursor,seq};
   }
   /**
    * trebell/thread/seen (WIRE-FEED-04): the time the server takes it is the thread's seen time, kept with the feed's own marks and never in
@@ -252,7 +296,7 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=
     const ids=[...dirty];dirty.clear();
     if(!watched()){for(const id of ids)sent.delete(id);return}
     const catalog=ids.length>CATALOG_READ_AT?state?.threadMetaCatalogMap?.()||{}:null,changed=[],removed=[];
-    let ends=new Map();try{ends=threads.lastTurnEnds(ids)}catch(error){log("The thread feed could not read the threads' last turns: "+(error?.message||String(error)))}
+    let ends=new Map();try{ends=shownEnds(ids)}catch(error){log("The thread feed could not read the threads' last turns: "+(error?.message||String(error)))}
     for(const id of ids){
       let record=null;
       try{const entry=entryOf(id,catalog);record=entry&&!entry.archived?recordOf(entry,ends.get(id)||null):null}
@@ -278,8 +322,27 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=
     asks.set(id,{id:`${key}:${count}`,atMs:now(),turnId:turnId?String(turnId):null});
     touch(id);
   }
+  /**
+   * A turn the harness ran only to answer the progress of work still running (a Claude Code Monitor wakes Claude for each line it reads,
+   * progressWake) ended nothing the window announces, as the classic sends no finished alert for it: the thread's record keeps the unseen
+   * mark, the last error and the event of the turn before it. Wakes one after another are one run, and the record shows the end of the turn
+   * before the run's first; the run is kept with the feed's marks, so a restart shows the record the same.
+   */
+  function wake(threadId,turnId){
+    const id=String(threadId??""),turn=String(turnId??"");if(!id||!turn||closed)return;
+    let before=null;
+    try{before=threads.turnEndBefore(id,turn)}catch(error){log(`The thread feed could not read the turn before ${turn} of ${id}: `+(error?.message||String(error)))}
+    const held=marks.wakeOf(id);
+    marks.keepWake(id,turn,held&&before&&held.turnId===before.id?held.firstTurnId:turn);
+    touch(id);
+  }
+  /** A deleted thread: its seen mark and its wakes go now, whether or not a window takes the feed, and its record leaves the feed. */
+  function forget(threadId){
+    const id=String(threadId??"");if(!id)return;
+    marks.forget(id);touch(id);
+  }
   return {
-    list,seen,touch,asked,
-    close(){closed=true;clearTimeout(timer);clearImmediate(immediate);timer=null;immediate=null;dirty.clear();for(const stop of stops)try{stop()}catch{}},
+    list,seen,touch,asked,wake,forget,
+    close(){closed=true;clearTimeout(timer);clearImmediate(immediate);timer=null;immediate=null;dirty.clear();reads.clear();for(const stop of stops)try{stop()}catch{}},
   };
 }

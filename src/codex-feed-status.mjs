@@ -19,13 +19,15 @@ const keep=(map,key,value)=>{map.delete(key);map.set(key,value);if(map.size>KEPT
 /**
  * running(id): whether a turn of the thread runs (the GUI server's own record of Codex's turns); waits(id): the methods of its requests that
  * wait on the person and are not resolved yet. The server tells it the rest: started(id, turnId) as a turn starts, ended(id, turn) with
- * Codex's turn/completed, asked(id, key, method, turnId) as a request waits (key: the request's own, so a request seen twice counts once),
- * changed(id) when running or waits changed, and forget(id) once the thread is deleted. subscribe(listener) gives each change to the feed.
+ * Codex's turn/completed, asked(id, key, method, turnId) as a request is put to the person in a window, never one the server answers itself
+ * (key: the request's own, so a request seen twice counts once), changed(id) when running or waits changed, and forget(id) once the thread
+ * is deleted. subscribe(listener) gives each change to the feed, listener(id), and a deletion as listener(id, {deleted: true}), so the feed
+ * lets the thread's own marks go whether or not a window takes it.
  */
 export function createCodexFeedStatus({running=()=>false,waits=()=>[],now=()=>Date.now()}={}){
   const lastTurns=new Map(),asks=new Map(),counts=new Map(),askedKeys=new Map(),listeners=new Set();
   const idOf=threadId=>String(threadId??"");
-  function changed(threadId){const id=idOf(threadId);if(!id)return;for(const listener of listeners)try{listener(id)}catch{}}
+  function changed(threadId,change=undefined){const id=idOf(threadId);if(!id)return;for(const listener of listeners)try{listener(id,change)}catch{}}
   return {
     /** {run, pending, end, asked} for the feed: end is the last turn the server saw ({id, status, endedAtMs, exact, error}). */
     status(threadId){
@@ -54,7 +56,7 @@ export function createCodexFeedStatus({running=()=>false,waits=()=>[],now=()=>Da
       }
       changed(id);
     },
-    forget(threadId){const id=idOf(threadId);lastTurns.delete(id);asks.delete(id);changed(id)},
+    forget(threadId){const id=idOf(threadId);lastTurns.delete(id);asks.delete(id);changed(id,{deleted:true})},
     subscribe(listener){listeners.add(listener);return ()=>{listeners.delete(listener)}},
   };
 }

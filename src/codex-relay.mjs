@@ -42,6 +42,9 @@ export function attachCodexRelay(httpServer, {
   transformServerMessage = null,
   // Synchronous (message, {targetKey}) => message: rewrites a Codex request the renderer is to answer before it gets it.
   transformServerRequest = null,
+  // (message, {targetKey, targetUrl}) => void: a Codex request that handleServerRequest left to the renderer, as it goes to the renderer
+  // (the request as Codex sent it). One that handleServerRequest answered never comes here: no person was asked it.
+  onServerRequestAsked = () => {},
   // (message, {method, params, targetKey}) => void: the renderer's answer to a Codex request, as it goes back to Codex. params are
   // the request's, the object handleServerRequest got.
   onServerRequestAnswered = () => {},
@@ -216,6 +219,7 @@ export function attachCodexRelay(httpServer, {
             context.serverRequestRoutes.set(relayId,{record,originalId:message.id,method:message.method,params:message.params});
             let asked=message;
             if(transformServerRequest)try{asked=transformServerRequest(message,{targetKey:record.key})||message}catch(error){log("Codex request hook failed: "+error.message)}
+            try{onServerRequestAsked(message,{targetKey:record.key,targetUrl:record.url})}catch(error){log("Codex request hook failed: "+error.message)}
             sendBrowser({...asked,id:relayId});return;
           }
           if(message?.method==="serverRequest/resolved"&&message.params&&Object.prototype.hasOwnProperty.call(message.params,"requestId")){

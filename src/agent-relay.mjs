@@ -125,8 +125,9 @@ const PERSON_REQUESTS=new Set(["item/tool/requestApproval","item/tool/requestUse
 // What each of those waits on the person for, as the thread feed's record says it (docs/ui-spec/15-wire.md WIRE-FEED-03's pending).
 const PENDING_KINDS=Object.freeze({"item/tool/requestApproval":"approval","item/tool/requestUserInput":"question","mcpServer/elicitation/request":"form"});
 // The frames whose news changes a thread's record in the thread feed (WIRE-FEED-02): its turn's start and end, its status, its start, its
-// name, its profile, its archive and return from it, its delete, and a rewind, which takes turns away and so can change its last turn.
-const FEED_FRAMES=new Set(["turn/started","turn/completed","thread/status/changed","thread/started","thread/name/updated","thread/runtimeInstance/updated","thread/archived","thread/unarchived","thread/deleted","thread/reverted"]);
+// name, its profile, its archive and return from it, its delete, a rewind, which takes turns away and so can change its last turn, and a
+// compaction or more tools for Trebell Native, whose writes move the thread's activity as the classic's list shows it.
+const FEED_FRAMES=new Set(["turn/started","turn/completed","thread/status/changed","thread/started","thread/name/updated","thread/runtimeInstance/updated","thread/archived","thread/unarchived","thread/deleted","thread/reverted","thread/compacted","thread/tools/updated"]);
 function fileInputs(input=[]){return (Array.isArray(input)?input:[]).filter(item=>FILE_INPUTS.has(item?.type)&&item.path).map(item=>({type:item.type,...(item.name?{name:String(item.name)}:{}),path:String(item.path)}))}
 // A new thread is listed by its first message until it is renamed (the message's text, else its first image), as Codex lists
 // its own threads.
@@ -1850,9 +1851,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const sent=windowFrame(context.hello,frame,shape);if(!sent)continue;
       context.ws.send(sent===plain?(plainText??=JSON.stringify(plain)):sent===segmented?(segmentedText??=JSON.stringify(segmented)):shapedText(sent));
     }
-    // A frame that says a thread's turn started or ended, or that it was started, renamed, archived, brought back or deleted, changes its
-    // record in the thread feed; streamed text and items change none (WIRE-FEED-02).
-    if(FEED_FRAMES.has(method))threadFeed?.touch(params?.threadId??params?.thread?.id);
+    // A frame that says a thread's turn started or ended, or that it was started, renamed, compacted, archived, brought back or deleted,
+    // changes its record in the thread feed; streamed text and items change none (WIRE-FEED-02). A turn that only answered the progress of
+    // work still running (progressWake) ends none the record shows, and a deleted thread's own marks go with it, whether or not a window
+    // takes the feed.
+    if(!FEED_FRAMES.has(method)||!threadFeed)return;
+    const feedThreadId=params?.threadId??params?.thread?.id;
+    if(method==="turn/completed"&&params?.progressWake===true)threadFeed.wake(feedThreadId,params.turn?.id);
+    if(method==="thread/deleted")threadFeed.forget(feedThreadId);else threadFeed.touch(feedThreadId);
   }
   // A frame of the model's text as segments (an item/started, a delta or an item/completed of a textSegment) or of Native's reasoning:
   // only the windows whose hello switched segments on get it. The journal keeps no such frame: what it kept of a turn stays what classic
@@ -2872,7 +2878,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(method==="thread/settings/update"){
       // The composer sends a collaboration mode change as a top-level collaborationMode (the shape Codex takes).
       const current=threadMetadata(params.threadId);const nextSettings={...(current?.settings||{}),...(params.settings||{}),...(params.collaborationMode?.mode?{collaborationMode:params.collaborationMode}:{})};
-      return {thread:threadStore.update(params.threadId,{settings:nextSettings,...(Object.prototype.hasOwnProperty.call(params.settings||{},"agent")?{agent:params.settings.agent||null}:{})})}
+      const thread=threadStore.update(params.threadId,{settings:nextSettings,...(Object.prototype.hasOwnProperty.call(params.settings||{},"agent")?{agent:params.settings.agent||null}:{})});
+      // A settings change is activity, as the classic's list shows it: the thread's record in the feed takes its new place.
+      threadFeed?.touch(params.threadId);
+      return {thread};
     }
     if(method==="thread/tools/ensure"){
       const thread=threadStore.get(params.threadId);if(!thread)throw new Error("Thread not found");

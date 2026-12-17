@@ -28,6 +28,13 @@ function searchItems(turn={}){
   }
   return out;
 }
+// A turn's end as the thread feed reads it (lastTurnEnds, turnEndBefore): the row's own columns, and a failed turn's message, the only
+// part of its stored JSON that is read.
+const TURN_END_COLUMNS="id,status,completed_at,CASE WHEN status='failed' AND json_valid(payload_json) THEN json_extract(payload_json,'$.error.message') END AS error";
+function turnEndOf(row){
+  const ended=Number(row.completed_at);
+  return {id:String(row.id),status:row.status==null?null:String(row.status),endedAtMs:Number.isFinite(ended)&&ended>0?ended*1000:null,error:typeof row.error==="string"&&row.error.trim()?row.error:null};
+}
 export function threadFromRow(row,turns=[]){
   if(!row)return null;
   const payload=parse(row.payload_json,{})||{};
@@ -210,14 +217,19 @@ export class SqliteAgentThreadStore{
   lastTurnEnds(threadIds=[]){
     const ids=[...new Set((threadIds||[]).map(String))];if(!ids.length)return new Map();
     return this.#withDb(db=>{
-      const last=db.prepare("SELECT id,status,completed_at,CASE WHEN status='failed' AND json_valid(payload_json) THEN json_extract(payload_json,'$.error.message') END AS error FROM agent_turns WHERE thread_id=? ORDER BY COALESCE(started_at,0) DESC,rowid DESC LIMIT 1");
+      const last=db.prepare(`SELECT ${TURN_END_COLUMNS} FROM agent_turns WHERE thread_id=? ORDER BY COALESCE(started_at,0) DESC,rowid DESC LIMIT 1`);
       const ends=new Map();
-      for(const id of ids){
-        const row=last.get(id);if(!row)continue;
-        const ended=Number(row.completed_at);
-        ends.set(id,{id:String(row.id),status:row.status==null?null:String(row.status),endedAtMs:Number.isFinite(ended)&&ended>0?ended*1000:null,error:typeof row.error==="string"&&row.error.trim()?row.error:null});
-      }
+      for(const id of ids){const row=last.get(id);if(row)ends.set(id,turnEndOf(row))}
       return ends;
+    });
+  }
+  // How the turn just before turnId in read()'s order ended, as lastTurnEnds gives a thread's last turn, or null when turnId is the thread's
+  // first turn or one the store does not have: the turn a thread's record shows once the turns after it only answered progress (the thread
+  // feed's progress wakes).
+  turnEndBefore(threadId,turnId){
+    return this.#withDb(db=>{
+      const row=db.prepare(`SELECT ${TURN_END_COLUMNS} FROM agent_turns WHERE thread_id=? AND (COALESCE(started_at,0),rowid)<(SELECT COALESCE(started_at,0),rowid FROM agent_turns WHERE thread_id=? AND id=?) ORDER BY COALESCE(started_at,0) DESC,rowid DESC LIMIT 1`).get(String(threadId),String(threadId),String(turnId));
+      return row?turnEndOf(row):null;
     });
   }
   // When a turn ended to the millisecond: its start in milliseconds and its duration, as the turn's end stored them, or null for a turn

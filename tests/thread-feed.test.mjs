@@ -331,3 +331,70 @@ for(const json of [false,true])test(`WIRE-FEED-04 d: a seen mark leaves every th
   assert.deepEqual(feed.list({}).threads.map(record=>record.id),order);
   assert.equal(byId(feed.list({}))[c.id].unseen,null);
 });
+
+test("WIRE-FEED-01: a paged read reads the catalog for its first page alone, and a meta record written between its pages is read again",async t=>{
+  const {repo,state,threadStore,feed}=await feedOn(t);
+  for(let index=0;index<450;index++)relayThread(threadStore,{cwd:repo,name:"Thread "+index,activeS:BASE_S-index});
+  // Two Codex threads from the catalog, last in the order.
+  const late=codexThread(state,"codex-late",{preview:"Port the tests",cwd:repo,activeS:BASE_S-1000}),gone=codexThread(state,"codex-gone",{preview:"Gone soon",cwd:repo,activeS:BASE_S-1001});
+  const readCatalog=state.threadMetaCatalogMap.bind(state);let reads=0;state.threadMetaCatalogMap=()=>{reads+=1;return readCatalog()};
+  const pages=[feed.list({limit:200})];
+  // Between the pages one Codex thread is renamed and snoozed, which leaves its activity where it was, and the other is deleted.
+  const wakes=Date.UTC(2031,0,6,9);
+  state.updateThreadMeta(late,{snoozedUntil:wakes,threadSnapshot:{...state.threadMeta(late).threadSnapshot,name:"Port the parser's tests"}});
+  state.removeThreadMeta(gone);
+  for(let cursor=pages[0].nextCursor;cursor;cursor=pages.at(-1).nextCursor)pages.push(feed.list({limit:200,cursor}));
+  assert.equal(reads,1,"one catalog read for the three pages");
+  assert.deepEqual(pages.map(page=>page.threads.length),[200,200,51]);
+  const records=byId({threads:pages.flatMap(page=>page.threads)});
+  assert.deepEqual([records[late].title,records[late].snoozedUntil,records[late].activityAtMs],["Port the parser's tests",wakes,(BASE_S-1000)*1000]);
+  assert.equal(records[gone],undefined,"the deleted thread is in no later page");
+  // The next read is a read of its own.
+  feed.list({limit:200});
+  assert.equal(reads,2);
+});
+
+test("WIRE-FEED-04: a thread deleted while no window takes the feed keeps no seen mark, a Codex thread Codex deletes and a thread the relay deletes",async t=>{
+  const {repo,state,threadStore,feed,watch,codex}=await feedOn(t,{codex:clock=>createCodexFeedStatus({now:()=>clock.ms})});
+  const port=codexThread(state,"codex-port",{preview:"Port the tests",cwd:repo}),own=relayThread(threadStore,{cwd:repo,name:"Old work"});
+  feed.list({});feed.seen({threadId:port});feed.seen({threadId:own.id});
+  const marked=id=>new ThreadFeedMarks(threadStore.path).seenAt(id)!==null;
+  assert.deepEqual([marked(port),marked(own.id)],[true,true]);
+  watch.on=false;
+  // Codex's thread/deleted, as the GUI server passes it on (codexFeed.forget), then its meta record goes.
+  codex.forget(port);state.removeThreadMeta(port);
+  assert.equal(marked(port),false);
+  // The relay's thread/deleted.
+  threadStore.delete(own.id);feed.forget(own.id);
+  assert.equal(marked(own.id),false);
+});
+
+test("WIRE-FEED-03, PRIN-ATTENTION-01: turns that only answered the progress of work still running leave the record's unseen mark, error and event as the turn before them left them, after a restart too, and the next turn that is not one is an end of its own",async t=>{
+  const {repo,state,threadStore,feed,clock}=await feedOn(t),start=clock.ms;
+  const thread=relayThread(threadStore,{cwd:repo,name:"Watch the build"});
+  feed.list({});
+  const shownBy=from=>{const {run,unseen,lastError,attention}=byId(from.list({}))[thread.id];return {run,unseen,lastError,attention:attention?.id??null}};
+  const shown=()=>shownBy(feed);
+  const wake=endMs=>{const turnId=endedTurn(threadStore,thread.id,{endMs});feed.wake(thread.id,turnId);return turnId};
+  const own=endedTurn(threadStore,thread.id,{endMs:start+5_000});
+  const finished={run:"idle",unseen:"finished",lastError:null,attention:`${thread.id}:${own}:finished:1`};
+  assert.deepEqual(shown(),finished);
+  // Two lines of a Monitor, one after the other, each a turn of its own: neither is a finish.
+  wake(start+6_000);wake(start+7_000);
+  assert.deepEqual(shown(),finished);
+  // Seen, then another line: no mark, and still the person's turn's event.
+  clock.ms=start+8_000;feed.seen({threadId:thread.id});
+  wake(start+9_000);
+  assert.deepEqual(shown(),{...finished,unseen:null});
+  // After a restart, the feed made again on the same home shows the same.
+  const again=createThreadFeed({threads:threadStore,state,marks:new ThreadFeedMarks(threadStore.path),now:()=>clock.ms,watched:()=>false});
+  t.after(()=>again.close());
+  assert.deepEqual(shownBy(again),{...finished,unseen:null});
+  // The person's next turn fails, and a line comes after it: the failure stays the thread's last error, unseen mark and event.
+  const failed=endedTurn(threadStore,thread.id,{status:"failed",endMs:start+12_000,error:{message:"The provider refused the request."}});
+  wake(start+13_000);
+  assert.deepEqual(shown(),{run:"idle",unseen:"failed",lastError:{message:"The provider refused the request.",atMs:secondOf(start+12_000)},attention:`${thread.id}:${failed}:failed:1`});
+  // The turn that reports the work's end is none: its end is the latest event.
+  const report=endedTurn(threadStore,thread.id,{endMs:start+15_000});
+  assert.deepEqual(shown(),{run:"idle",unseen:"finished",lastError:null,attention:`${thread.id}:${report}:finished:1`});
+});

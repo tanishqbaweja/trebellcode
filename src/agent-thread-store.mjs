@@ -296,8 +296,10 @@ export class AgentThreadStore{
   // its own: no thread's whole record is copied (a Native thread's instructions run to kilobytes), so the feed can read thousands.
   feedThreads(){return this.data.threads.map(feedFields)}
   feedThread(id){const key=String(id),thread=this.data.threads.find(item=>item.id===key);return thread?feedFields(thread):null}
-  // How the last turn of each named thread ended (SqliteAgentThreadStore.lastTurnEnds), and one turn's end to the millisecond.
+  // How the last turn of each named thread ended (SqliteAgentThreadStore.lastTurnEnds), how the turn before one of them did
+  // (turnEndBefore), and one turn's end to the millisecond.
   lastTurnEnds(ids){return this.storage.lastTurnEnds(ids)}
+  turnEndBefore(threadId,turnId){return this.storage.turnEndBefore(threadId,turnId)}
   turnEndMs(threadId,turnId){return this.storage.turnEndMs(threadId,turnId)}
   searchCandidates(runtime,searchTerm,{archived=false}={}){return clone(this.storage.searchCandidates({runtime,term:searchTerm,archived}))}
   get(id){const thread=this.peek(id);return thread?clone(thread):null}
