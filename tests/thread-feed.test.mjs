@@ -143,6 +143,30 @@ test("WIRE-FEED-01 b: 450 threads read in pages of 200 come in three pages, each
     assert.throws(()=>feed.list(params),error=>error.code===-32602,JSON.stringify(params));
 });
 
+test("WIRE-FEED-01 d: a thread that moves from a page the window has not read to one it has read, by a turn's end or by a write the feed is not told of, comes in a changed frame, and the pages and frames hold every thread once",async t=>{
+  const {repo,threadStore,feed,frames}=await feedOn(t);
+  const made=[];for(let index=0;index<450;index++)made.push(relayThread(threadStore,{cwd:repo,name:"Thread "+index,activeS:BASE_S-index}).id);
+  // The window reads the first page. Then a thread of the second page has a turn end, which the relay tells the feed of, and a thread of
+  // the third page has its settings written, which moves its activity as thread/settings/update does and tells the feed nothing.
+  const pages=[feed.list({limit:200})],ended=made[300],moved=made[420];
+  endedTurn(threadStore,ended,{endMs:Date.now()});feed.touch(ended);
+  threadStore.update(moved,{settings:{collaborationMode:{mode:"plan"}}});
+  for(let cursor=pages[0].nextCursor;cursor;cursor=pages.at(-1).nextCursor)pages.push(feed.list({limit:200,cursor}));
+  const paged=pages.flatMap(page=>page.threads.map(record=>record.id));
+  assert.deepEqual(pages.map(page=>page.threads.length),[200,200,48]);
+  assert.equal(new Set(paged).size,paged.length,"each thread once in the pages");
+  assert.deepEqual([paged.includes(ended),paged.includes(moved)],[false,false],"both moved ahead of the pages the window had read");
+  await until(()=>[ended,moved].every(id=>frames.some(frame=>frame.threads.some(record=>record.id===id))),"the changed frames of both");
+  assert.deepEqual([...new Set(frames.flatMap(frame=>frame.threads.map(record=>record.id)))].sort(),[ended,moved].sort(),"no other thread is sent");
+  // The window keeps each thread once, the record with the highest seq, and so holds every thread.
+  const held=new Map();
+  for(const record of [...pages.flatMap(page=>page.threads),...frames.flatMap(frame=>frame.threads)])if((held.get(record.id)?.seq??-1)<=record.seq)held.set(record.id,record);
+  assert.deepEqual([...held.keys()].sort(),[...made].sort());
+  assert.ok(held.get(moved).activityAtMs>=Math.floor(threadStore.get(moved).updatedAt)*1000,"the moved thread's record names its new activity");
+  assert.deepEqual([held.get(ended).run,held.get(ended).attention?.kind],["idle","finished"]);
+  for(const frame of frames)assert.deepEqual(frameIssues({method:"trebell/threads/changed",params:frame},{from:"server"}),[],JSON.stringify(frame));
+});
+
 test("WIRE-FEED-01 c, SIDEBAR-LIST-01 b: a pin, a snooze and a seen mark leave a thread where it is in the feed's order, and a rename takes it to the top",async t=>{
   const {repo,state,threadStore,feed}=await feedOn(t);
   const [a,b]=["A","B","C"].map((name,index)=>relayThread(threadStore,{cwd:repo,name,activeS:BASE_S+index}));

@@ -96,13 +96,15 @@ export function feedAttention(threadId,end,asked){
   return asked.turnId||asked.atMs<ended.atMs?ended:waited;
 }
 
+// A cursor names the last record of its page and when the page was built (builtAtMs), so that the next page can tell which threads
+// moved since.
 const CURSOR_PREFIX="feed-v1:";
-const cursorOf=entry=>CURSOR_PREFIX+Buffer.from(JSON.stringify([entry.activityAtMs,entry.id]),"utf8").toString("base64url");
+const cursorOf=(entry,builtAtMs)=>CURSOR_PREFIX+Buffer.from(JSON.stringify([entry.activityAtMs,entry.id,builtAtMs]),"utf8").toString("base64url");
 function parseCursor(cursor){
   const raw=String(cursor||"");if(!raw.startsWith(CURSOR_PREFIX))return null;
   try{
-    const [activityAtMs,id]=JSON.parse(Buffer.from(raw.slice(CURSOR_PREFIX.length),"base64url").toString("utf8"));
-    return Number.isFinite(activityAtMs)&&typeof id==="string"&&id?{activityAtMs,id}:null;
+    const [activityAtMs,id,builtAtMs]=JSON.parse(Buffer.from(raw.slice(CURSOR_PREFIX.length),"base64url").toString("utf8"));
+    return Number.isFinite(activityAtMs)&&typeof id==="string"&&id&&Number.isFinite(builtAtMs)?{activityAtMs,id,builtAtMs}:null;
   }catch{return null}
 }
 // The feed's order (WIRE-FEED-01): newest activity first, threads with the same time by id, descending, as the new UI's store orders them.
@@ -203,12 +205,23 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=
     if(cursor!=null&&!after)throw unreadable("The feed's cursor could not be read: send the first page's request again.");
     // The first answer on a Trebell home sets the baseline: every turn that ended before it counts as seen.
     marks.keepBaseline(now());
+    // The stores stamp a thread's activity with the real time (AgentThreadStore), so the page's time is the real time too, whatever clock
+    // the feed is given.
+    const builtAtMs=Date.now();
     const entries=allEntries(state?.threadMetaCatalogMap?.()||{}).filter(entry=>entry.archived===archived).sort(newestFirst);
     const start=after?entries.findIndex(entry=>comesAfter(entry,after)):0,page=start<0?[]:entries.slice(start,start+limit);
+    // A thread whose activity moved it from a page the window had not read to one it has read is in neither: it comes in a changed frame
+    // (WIRE-FEED-01), also when what moved it tells the feed nothing, as a write of the thread's settings or of its reply so far. Every
+    // thread ahead of the cursor with activity in or after the second the page before was built is sent again if its record changed.
+    // Archived threads are in no changed frame, so a read of them has nothing to send.
+    if(after&&!archived){
+      const since=Math.floor(after.builtAtMs/1000)*1000;
+      for(const entry of start<0?entries:entries.slice(0,start))if(entry.activityAtMs>=since)touch(entry.id);
+    }
     const ends=threads.lastTurnEnds(page.filter(entry=>entry.thread).map(entry=>entry.id));
     const records=page.map(entry=>recordOf(entry,ends.get(entry.id)||null));
     for(const record of records)known.add(record.id);
-    return {threads:records,nextCursor:start>=0&&start+limit<entries.length?cursorOf(page.at(-1)):null,seq};
+    return {threads:records,nextCursor:start>=0&&start+limit<entries.length?cursorOf(page.at(-1),builtAtMs):null,seq};
   }
   /**
    * trebell/thread/seen (WIRE-FEED-04): the time the server takes it is the thread's seen time, kept with the feed's own marks and never in

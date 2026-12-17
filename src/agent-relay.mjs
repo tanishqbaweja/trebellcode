@@ -125,8 +125,8 @@ const PERSON_REQUESTS=new Set(["item/tool/requestApproval","item/tool/requestUse
 // What each of those waits on the person for, as the thread feed's record says it (docs/ui-spec/15-wire.md WIRE-FEED-03's pending).
 const PENDING_KINDS=Object.freeze({"item/tool/requestApproval":"approval","item/tool/requestUserInput":"question","mcpServer/elicitation/request":"form"});
 // The frames whose news changes a thread's record in the thread feed (WIRE-FEED-02): its turn's start and end, its status, its start, its
-// name, its profile, its archive and return from it, and its delete.
-const FEED_FRAMES=new Set(["turn/started","turn/completed","thread/status/changed","thread/started","thread/name/updated","thread/runtimeInstance/updated","thread/archived","thread/unarchived","thread/deleted"]);
+// name, its profile, its archive and return from it, its delete, and a rewind, which takes turns away and so can change its last turn.
+const FEED_FRAMES=new Set(["turn/started","turn/completed","thread/status/changed","thread/started","thread/name/updated","thread/runtimeInstance/updated","thread/archived","thread/unarchived","thread/deleted","thread/reverted"]);
 function fileInputs(input=[]){return (Array.isArray(input)?input:[]).filter(item=>FILE_INPUTS.has(item?.type)&&item.path).map(item=>({type:item.type,...(item.name?{name:String(item.name)}:{}),path:String(item.path)}))}
 // A new thread is listed by its first message until it is renamed (the message's text, else its first image), as Codex lists
 // its own threads.

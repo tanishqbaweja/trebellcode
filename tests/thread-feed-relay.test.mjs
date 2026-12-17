@@ -1,9 +1,9 @@
 // The thread feed on the real relay (docs/ui-spec/15-wire.md WIRE-FEED-01 to WIRE-FEED-04), with Trebell Native's provider scripted call by
 // call: a window whose hello switched threadFeed on reads the feed's pages and gets each thread's record again whenever it changes: as a
 // turn starts and ends, as an approval waits on the person and is answered, as a Stop is taken, as the thread is renamed, moved between
-// sections, archived, brought back and deleted, and as the person sees it; never for streamed text. Threads of a harness that is not the
-// active one are in it with their status, Codex's as the GUI server saw them on the Codex socket. Classic windows, and windows that take
-// the timeline alone, get none of it. The feed's records themselves are tests/thread-feed.test.mjs's.
+// sections, archived, brought back, rewound and deleted, and as the person sees it; never for streamed text. Threads of a harness that is
+// not the active one are in it with their status, Codex's as the GUI server saw them on the Codex socket. Classic windows, and windows
+// that take the timeline alone, get none of it. The feed's records themselves are tests/thread-feed.test.mjs's.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -201,5 +201,19 @@ test("WIRE-FEED-02, SIDEBAR-LIST-01 b: a rename sends the thread's record with i
   await next.request("thread/delete",{threadId:thread.id});
   await next.waitFor(frame=>frame.method==="trebell/threads/changed"&&frame.params.seq>back.params.seq&&frame.params.removed.includes(thread.id));
   assert.deepEqual((await next.request("trebell/threads/list",{})).threads,[]);
+  contract(next);
+});
+
+test("WIRE-FEED-02, WIRE-FEED-03 b: a rewind that takes away a failed last turn sends the thread's record without its error, its unseen mark and its event",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  await next.request("trebell/threads/list",{});
+  const {threadId,turnId}=await relay.start(next,"Read the parser",[async()=>{throw Object.assign(new Error("OpenAI API HTTP 400: The request was refused."),{status:400,retryable:false})}]);
+  const failed=await next.waitFor(frame=>recordIn(frame,threadId)?.unseen==="failed");
+  assert.deepEqual([recordIn(failed,threadId).attention?.id,typeof recordIn(failed,threadId).lastError?.message],[`${threadId}:${turnId}:failed:1`,"string"]);
+  // The classic's rewind to before the failed turn, which leaves the thread no turn.
+  await next.request("thread/revert",{threadId,beforeTurnId:turnId});
+  const rewound=recordIn(await recordAfter(next,failed.params.seq,threadId,record=>record.lastError===null),threadId);
+  assert.deepEqual({run:rewound.run,unseen:rewound.unseen,lastError:rewound.lastError,attention:rewound.attention},{run:"idle",unseen:null,lastError:null,attention:null});
+  assert.deepEqual(relay.threadStore.get(threadId).turns,[]);
   contract(next);
 });
