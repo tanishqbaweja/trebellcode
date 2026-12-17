@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import { toggleModelPicker } from "../composer/model-picker-command";
 import { startCommands } from "../keys/commands";
 import { useRoute } from "../router/router";
 import type { Route } from "../router/routes";
@@ -38,11 +39,11 @@ function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "
   const panel = useTrebell(selectPanel);
   const connection = useTrebell(selectConnectionStatus);
   const togglePanel = (): void => trebellStore.getState().setPanel(panel === "closed" ? "docked" : "closed");
-  // The window's commands of the surfaces built so far: New thread (Ctrl+N) and the sidebar's Hide and show (Ctrl+B); and the seen marks
-  // of the threads it shows (WIRE-FEED-04).
+  // The window's commands of the surfaces built so far: New thread (Ctrl+N), the sidebar's Hide and show (Ctrl+B) and the shown composer's
+  // model picker (Mod+Shift+M); and the seen marks of the threads it shows (WIRE-FEED-04).
   useEffect(() => {
     const source = appSidebarSource();
-    const stopCommands = startCommands({ newChat: () => source.newThread(), sidebarToggle: () => toggleSidebar(source.store, window.innerWidth) });
+    const stopCommands = startCommands({ newChat: () => source.newThread(), sidebarToggle: () => toggleSidebar(source.store, window.innerWidth), modelPicker: toggleModelPicker });
     const stopSeen = startSeenMarks(source.store);
     return () => {
       stopCommands();

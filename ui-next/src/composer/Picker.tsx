@@ -1,0 +1,238 @@
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
+import { pressOnce } from "../press/press-once";
+import type { TooltipHandlers } from "../sidebar/Tooltip";
+import styles from "./Picker.module.css";
+
+// A picker of the composer's footer (COMPONENT-MENU-01): a button that names what is picked, and the list of what can be picked, which
+// opens from it as a layer of its own (KEYS-LAYER-01). The list is drawn over the page, under the button or over it where the window has
+// no room below, whole inside the window, and scrolls inside itself when it is taller than the room. One list is open at a time in the
+// window: opening one closes another. The keyboard goes to the checked option, else the first (or to the first, for a list a send opened
+// to ask, COMPOSER-MODEL-01); ArrowUp and ArrowDown move, Home and End go to the ends, Enter or Space picks, and Escape, Tab or a press
+// outside closes it with nothing picked. Picking closes it. Closing gives the keyboard back to the button, except after a press outside,
+// which put it where it went, and a pick that moves it on (a model picked gives it to the text box). Each press acts once
+// (COMPONENT-PRESS-01). Whoever shows the picker holds whether it is open, so a send or the window's command can open it too.
+
+/** An option of the list. */
+export interface PickerOption {
+  readonly value: string;
+  readonly checked: boolean;
+  /** Its data-tb hook where its item names one (composer.model.option), and its other data-tb attributes. */
+  readonly hook?: string;
+  readonly data?: Readonly<Record<string, string>>;
+  /** What it shows: its name, with a tag or a line under it. */
+  readonly children: ReactNode;
+}
+
+export interface PickerProps {
+  /** The button's data-tb hook (composer.model) and its other data-tb attributes (COMPONENT-HOOKS-01). */
+  readonly hook: string;
+  readonly data?: Readonly<Record<string, string>>;
+  /** What the button shows. */
+  readonly children: ReactNode;
+  /** The list's name for a screen reader. */
+  readonly listName: string;
+  /** The heading the options go under, which names their group too; none for a list of one kind. */
+  readonly group?: { readonly name: string; readonly heading: ReactNode } | null;
+  readonly options: readonly PickerOption[];
+  readonly open: boolean;
+  /** Where the keyboard goes as the list opens: the checked option (else the first), or the first. */
+  readonly start?: "checked" | "first";
+  readonly onOpen: (open: boolean) => void;
+  /** The person picked an option. It returns true when it put the keyboard somewhere itself; else the keyboard goes back to the button. */
+  readonly onPick: (value: string) => boolean;
+  /** Why the picker cannot open now, which describes it for a screen reader as its tooltip says it; null while it can. */
+  readonly off?: string | null;
+  /** The handlers of the button's tooltip, which shows its whole words and its command's key. */
+  readonly tip?: { readonly handlers: TooltipHandlers; readonly tip: ReactNode } | null;
+  /** The window's command that opens the picker (data-tb-shortcut), when it has one. */
+  readonly shortcut?: string;
+}
+
+// The open list of the window, which a list that opens closes first.
+let openList: { readonly close: () => void } | null = null;
+
+const GAP = 4;
+const EDGE = 8;
+
+/** Places the list under its button, or over it where the window has more room above, whole inside the window, scrolling inside. */
+function place(list: HTMLElement, button: HTMLElement): void {
+  const at = button.getBoundingClientRect();
+  list.style.maxHeight = "";
+  const natural = list.getBoundingClientRect().height;
+  const below = window.innerHeight - at.bottom - GAP - EDGE;
+  const above = at.top - GAP - EDGE;
+  const downward = natural <= below || below >= above;
+  const room = Math.max(0, Math.floor(downward ? below : above));
+  const height = Math.min(natural, room);
+  list.style.maxHeight = `${String(room)}px`;
+  const width = list.getBoundingClientRect().width;
+  const top = downward ? at.bottom + GAP : at.top - GAP - height;
+  const left = Math.max(EDGE, Math.min(at.left, window.innerWidth - width - EDGE));
+  list.style.transform = `translate(${String(Math.round(left))}px, ${String(Math.round(top))}px)`;
+  list.style.visibility = "visible";
+}
+
+const optionsIn = (list: HTMLElement | null): HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+
+export function Picker(props: PickerProps) {
+  const { hook, data, children, listName, group = null, options, open, start = "checked", onOpen, onPick, off = null, tip = null, shortcut } = props;
+  const button = useRef<HTMLButtonElement | null>(null);
+  const list = useRef<HTMLDivElement | null>(null);
+  const listId = `picker-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const latestOpen = useRef(onOpen);
+  latestOpen.current = onOpen;
+  // Whether the list was open, and whether a press outside closed it, which leaves the keyboard where the press put it.
+  const wasOpen = useRef(false);
+  const pressedOutside = useRef(false);
+
+  // A list closed while it had the keyboard (the window's command, or whoever shows the picker) gives it back to the button, so it never
+  // falls to the page (KEYS-RETURN-01); a press outside leaves it where that press put it.
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      pressedOutside.current = false;
+      return;
+    }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (lost && !pressedOutside.current) button.current?.focus();
+  }, [open]);
+
+  // One list open at a time: this one closes the one open before it.
+  useEffect(() => {
+    if (!open) return;
+    const self = { close: () => latestOpen.current(false) };
+    if (openList !== null && openList !== self) openList.close();
+    openList = self;
+    return () => {
+      if (openList === self) openList = null;
+    };
+  }, [open]);
+
+  // Placed as it opens, with the keyboard on its checked option, or its first, in view however far down the list it is.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!open || !element || !button.current) return;
+    place(element, button.current);
+    const items = optionsIn(element);
+    const first = start === "checked" ? (items.find(item => item.getAttribute("aria-checked") === "true") ?? items[0]) : items[0];
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView({ block: "nearest" });
+  }, [open, start]);
+
+  // A press outside closes it, and the keyboard stays where that press put it. A press on its own button is the button's, which closes it.
+  useEffect(() => {
+    if (!open) return;
+    const pressed = (event: PointerEvent): void => {
+      const target = event.target;
+      if (target instanceof Node && (list.current?.contains(target) || button.current?.contains(target))) return;
+      pressedOutside.current = true;
+      latestOpen.current(false);
+    };
+    document.addEventListener("pointerdown", pressed, true);
+    return () => document.removeEventListener("pointerdown", pressed, true);
+  }, [open]);
+
+  const close = (): void => {
+    onOpen(false);
+    button.current?.focus();
+  };
+  const pick = (value: string): void => {
+    const moved = onPick(value);
+    onOpen(false);
+    if (!moved) button.current?.focus();
+  };
+
+  const onListKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const items = optionsIn(list.current);
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    let next: number | null = null;
+    if (event.key === "ArrowDown") next = at < 0 ? 0 : (at + 1) % items.length;
+    else if (event.key === "ArrowUp") next = at < 0 ? items.length - 1 : (at - 1 + items.length) % items.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = items.length - 1;
+    else if (event.key === "Escape" || event.key === "Tab") {
+      // Escape closes this layer and nothing under it; Tab closes it too, and the keyboard goes back to the button rather than on.
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (next === null) return;
+    event.preventDefault();
+    items[next]?.focus();
+  };
+  const onButtonKey = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    tip?.handlers.onKeyDown(event);
+    if (event.defaultPrevented || off !== null || open) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      onOpen(true);
+    }
+  };
+
+  const optionList = options.map(option => (
+    <button
+      key={option.value}
+      type="button"
+      role="menuitemradio"
+      aria-checked={option.checked}
+      tabIndex={-1}
+      className={styles.option}
+      data-tb={option.hook}
+      {...option.data}
+      onClick={pressOnce(() => pick(option.value))}
+    >
+      <CheckIcon className={styles.check} aria-hidden="true" focusable="false" />
+      <span className={styles.words}>{option.children}</span>
+    </button>
+  ));
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className={styles.button}
+        data-tb={hook}
+        {...data}
+        data-tb-shortcut={shortcut}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-disabled={off === null ? undefined : true}
+        aria-description={off ?? undefined}
+        onClick={pressOnce(() => {
+          if (off === null) onOpen(!open);
+        })}
+        onPointerEnter={tip?.handlers.onPointerEnter}
+        onPointerLeave={tip?.handlers.onPointerLeave}
+        onFocus={tip?.handlers.onFocus}
+        onBlur={tip?.handlers.onBlur}
+        onKeyDown={onButtonKey}
+      >
+        {children}
+      </button>
+      {tip?.tip}
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div ref={list} id={listId} className={styles.list} role="menu" aria-label={listName} data-tb-layer="picker" onKeyDown={onListKey}>
+            {group === null ? (
+              optionList
+            ) : (
+              <div role="group" aria-label={group.name}>
+                <div className={styles.heading} aria-hidden="true">
+                  {group.heading}
+                </div>
+                {optionList}
+              </div>
+            )}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}

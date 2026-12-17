@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { appComposerSession, startAppComposer } from "../app/app-composer";
+import { appSavedPicks, readAppSettings } from "../app/app-settings";
 import { useNativeModels } from "../app/native-models";
-import { sendModel, threadSettings, threadSubmit } from "../app/thread-send";
+import { threadSubmit } from "../app/thread-send";
 import { newClientMessageId } from "../composer/client-ids";
 import { Composer, type ComposerSend } from "../composer/Composer";
 import { threadDraftKey } from "../composer/drafts";
@@ -18,11 +19,12 @@ import styles from "./Screen.module.css";
 // A thread's screen (/next/thread/<thread id>): its conversation drawn from the app's store, which the app's socket fills through the
 // timeline adapter (03-conversation), with the composer docked under it (LAYOUT-COMPOSER-01, 04-composer). The route's thread is the one
 // the window shows once the window knows it is Trebell Native's: the adapter reads it as it shows, and again after a reconnect
-// (WIRE-RESYNC-02). A send goes as one trebell/turn/submit under a new client id (WIRE-SUBMIT-01), with the thread's own model and access
-// level (thread-send.ts); Stop cancels the send on its way or stops the running turn, and Force stop, Compact and the earlier turns go to
-// the adapter too. A thread of another harness says which harness it runs on and that it opens in the classic UI, as it does in M1
-// (PRIN-NATIVE-01, LAYOUT-EMPTY-01), and the window shows no thread while it does, so nothing is read for it, nor for a Native thread
-// Back or Forward left for it.
+// (WIRE-RESYNC-02). The composer offers Trebell Native's models and reads the Thinking levels and Speeds saved in the settings, both read
+// as the first thread's composer draws. A send goes as one trebell/turn/submit under a new client id (WIRE-SUBMIT-01), with what the
+// composer's pickers show (thread-send.ts); Stop cancels the send on its way or stops the running turn, and Force stop, Compact and the
+// earlier turns go to the adapter too. A thread of another harness says which harness it runs on and that it opens in the classic UI, as
+// it does in M1 (PRIN-NATIVE-01, LAYOUT-EMPTY-01), and the window shows no thread while it does, so nothing is read for it, nor for a
+// Native thread Back or Forward left for it.
 //
 // A thread's resume starts the session of a harness that does not open its sessions lazily (Claude Code's starts its CLI with the
 // person's sign-in and probes the folder), so nothing of a thread is read before the window knows its harness (DECISIONS, U1-11 review):
@@ -83,6 +85,7 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
   useEffect(() => {
     setInBrowser(true);
     startAppComposer();
+    void readAppSettings();
   }, []);
   // The route's thread is the one the window shows, once its harness is known to be Native; until then the window shows none, so neither
   // this thread nor one left for it is read. A row of the sidebar opens its thread before the route changes (app-source.ts), so this opens
@@ -98,10 +101,8 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
   const draftKey = threadDraftKey(threadId);
 
   const send = (sent: ComposerSend): void => {
-    const settings = threadSettings(trebellStore.getState(), threadId);
-    const model = sendModel(models, settings.model);
-    const params = threadSubmit(newClientMessageId(), { ...sent, threadId }, model?.id ?? settings.model, settings);
-    if (appTimeline()?.submit(params, model?.label ?? null) === true) return;
+    const params = threadSubmit(newClientMessageId(), { ...sent, threadId });
+    if (appTimeline()?.submit(params, sent.picks.modelLabel) === true) return;
     // A send the window could not make (the socket went down as it was pressed) is not lost: its draft is back as it was.
     session.drafts.update(sent.draftKey, held => withDraftBack(held, sent.draft, null));
   };
@@ -146,7 +147,8 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
         place="docked"
         inProject={inProject}
         harness={t("harness.native")}
-        models={models.state}
+        models={models}
+        saved={appSavedPicks}
         switching={false}
         followUpMode="queue"
         onSend={send}

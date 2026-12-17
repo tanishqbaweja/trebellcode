@@ -1,4 +1,5 @@
 import { underSecond } from "../format/durations";
+import { ACCESS_NAMES, nameOf, PROVIDER_NAMES } from "../format/names";
 import type { TurnPhaseValue } from "../protocol/wire";
 import type { ItemRecord, ItemTimes, SendRecord, TurnRecord } from "../store/records";
 import { itemAt, itemTimesAt, turnItems, turnKey, type TrebellState } from "../store/store";
@@ -65,33 +66,12 @@ const HARNESSES: Readonly<Record<string, StringId>> = {
   antigravity: "harness.antigravity",
   muse: "harness.muse",
 };
-// The access levels by the permission profile a turn was sent with (ui/src/turn-outcome.js permissionModeLabel).
-const ACCESS: Readonly<Record<string, StringId>> = {
-  supervised: "access.supervised",
-  edits: "access.edits",
-  auto: "access.auto",
-  full: "access.full",
-  "read-only": "access.readOnly",
-};
-
-// Trebell's short names for the model providers Trebell Native calls, by the provider id a call's phase names (src/provider-manager.mjs
-// MODEL_PROVIDERS), so that a wait says who it waits on (CONV-RETRY-01).
-const PROVIDERS: Readonly<Record<string, StringId>> = {
-  openai: "provider.openai",
-  anthropic: "provider.anthropic",
-  gemini: "provider.gemini",
-  xai: "provider.xai",
-  meta: "provider.meta",
-  agentrouter: "provider.agentrouter",
-  justworker: "provider.justworker",
-  hcnsec: "provider.hcnsec",
-  vyceai: "provider.vyceai",
-};
-
-/** A provider by Trebell's short name for it; "Your model provider" for an id Trebell has no name for, or none (CONV-RETRY-01). */
+/**
+ * A provider by Trebell's short name for it, as the provider id a call's phase names it, so that a wait says who it waits on; "Your model
+ * provider" for an id Trebell has no name for, or none (CONV-RETRY-01).
+ */
 export function providerName(provider: string | null | undefined): string {
-  const id = provider && Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : undefined;
-  return t(id ?? "conv.wait.someProvider");
+  return t(nameOf(PROVIDER_NAMES, provider) ?? "conv.wait.someProvider");
 }
 
 const lastPart = (model: string | null | undefined): string => String(model ?? "").split("/").filter(Boolean).pop() ?? "";
@@ -108,7 +88,7 @@ export const harnessOf = (state: Pick<TrebellState, "threads">, threadId: string
  */
 export function turnMeta(state: Pick<TrebellState, "threads">, threadId: string, turn: Pick<TurnRecord, "model" | "modelLabel" | "permissionProfile">, harness = harnessOf(state, threadId)): string {
   const model = turnModel(turn);
-  const access = ACCESS[turn.permissionProfile ?? ""];
+  const access = nameOf(ACCESS_NAMES, turn.permissionProfile);
   // With neither model nor access level the meta is the harness's name alone (strings.md's conv.turn.metaHarness, "{harness}"), which
   // the module does not hold as a string of its own: a string that is only a placeholder would pass any text in the strings check.
   if (!model) return harness;

@@ -1,17 +1,18 @@
-// The window's commands that the M1 surfaces built so far run, with the classic's default keys (KEYS-TABLE-01, ui/src/keybindings.js:2-6):
-// New thread (newChat, Ctrl+N) and the sidebar's Hide and show (sidebarToggle, Ctrl+B). A key press runs a command when its modifiers are
-// the key's exactly, no more and no fewer (KEYS-MATCH-01); a held key runs it once, and no key runs one while an input method composes.
-// Both keys have Ctrl, so they run with the keyboard in a text field too, as in the classic, and a key typed with no Ctrl, Cmd or Alt is
-// never compared with the table (PRIN-KEYS-01, PERF-P3). A key is the character typed, as the classic matches it (shortcutMatches,
-// ui/src/keybindings.js:160-186), so a layout that puts its letters elsewhere (Dvorak, Colemak, AZERTY) runs the command of the letter it
-// types; only a layout that types no Latin letter (Cyrillic, Greek) is matched by the key's place on the keyboard. The person's own rules
-// (keybindingRules, read as the classic reads them) and the rest of the table come with the keyboard's own item; until then each command
-// has its default.
+// The window's commands that the M1 surfaces built so far run, with the classic's default keys (KEYS-TABLE-01, ui/src/keybindings.js:2-6,
+// :43): New thread (newChat, Ctrl+N), the sidebar's Hide and show (sidebarToggle, Ctrl+B) and the composer's model picker (modelPicker,
+// Mod+Shift+M). A key press runs a command when its modifiers are the key's exactly, no more and no fewer (KEYS-MATCH-01); a held key runs
+// it once, and no key runs one while an input method composes. Every key has Ctrl or Cmd, so they run with the keyboard in a text field
+// too, as in the classic, and a key typed with no Ctrl, Cmd or Alt is never compared with the table (PRIN-KEYS-01, PERF-P3). A key is the
+// character typed, as the classic matches it (shortcutMatches, ui/src/keybindings.js:160-186), so a layout that puts its letters elsewhere
+// (Dvorak, Colemak, AZERTY) runs the command of the letter it types; only a layout that types no Latin letter (Cyrillic, Greek) is matched
+// by the key's place on the keyboard. A command whose surface the window does not run passes its key on, as if it had no rule. The
+// person's own rules (keybindingRules, read as the classic reads them) and the rest of the table come with the keyboard's own item; until
+// then each command has its default.
 
-export type CommandId = "newChat" | "sidebarToggle";
+export type CommandId = "newChat" | "sidebarToggle" | "modelPicker";
 
 /** Each command's key, in the classic's form ("Ctrl+N"; "Mod" is Ctrl, and Cmd on macOS). */
-export const COMMAND_KEYS: Readonly<Record<CommandId, string>> = Object.freeze({ newChat: "Ctrl+N", sidebarToggle: "Ctrl+B" });
+export const COMMAND_KEYS: Readonly<Record<CommandId, string>> = Object.freeze({ newChat: "Ctrl+N", sidebarToggle: "Ctrl+B", modelPicker: "Mod+Shift+M" });
 
 interface ParsedKey {
   readonly ctrl: boolean;
@@ -123,16 +124,18 @@ export const commandKey = (command: CommandId): string | null => {
 /**
  * Runs the window's commands from the keyboard: a press of a command's key runs it, once however long the key is held, and the browser's
  * own use of the key is stopped (KEYS-MATCH-01). A press while an input method composes runs nothing, and a key typed with no Ctrl, Cmd
- * or Alt goes on to the page without a look at the table, every key of which holds one of them. Returns the way to stop.
+ * or Alt goes on to the page without a look at the table, every key of which holds one of them. run: what each command the window runs
+ * does; the key of a command it does not run goes on to the page. Returns the way to stop.
  */
-export function startCommands(run: Readonly<Record<CommandId, () => void>>, target: Pick<Window, "addEventListener" | "removeEventListener"> = window): () => void {
+export function startCommands(run: Readonly<Partial<Record<CommandId, () => void>>>, target: Pick<Window, "addEventListener" | "removeEventListener"> = window): () => void {
   const pressed = (event: KeyboardEvent): void => {
     if (event.isComposing || event.defaultPrevented) return;
     if (!event.ctrlKey && !event.metaKey && !event.altKey) return;
     const command = commandOf(event);
-    if (command === null) return;
+    const runs = command === null ? undefined : run[command];
+    if (runs === undefined) return;
     event.preventDefault();
-    if (!event.repeat) run[command]();
+    if (!event.repeat) runs();
   };
   target.addEventListener("keydown", pressed);
   return () => target.removeEventListener("keydown", pressed);

@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TimelineAdapter } from "../../adapter/timeline-adapter";
-import { Composer, type ComposerSend, type ComposerStop } from "../../composer/Composer";
+import { nativeModelsOf, type NativeModels } from "../../composer/catalog";
+import { savedKey } from "../../composer/choices";
+import { Composer, type ComposerSend, type ComposerStop, type SendPicks } from "../../composer/Composer";
 import { NEW_DRAFT_KEY, threadDraftKey } from "../../composer/drafts";
+import { LOADING_PICKS, savedPicksOf, withSaved, type SavedPicks, type SavedPicksSource } from "../../composer/saved-picks";
 import type { ModelsState } from "../../composer/send-state";
 import { pageComposerSession, type ComposerSession } from "../../composer/session";
 import { Conversation } from "../../conversation/Conversation";
@@ -16,10 +19,13 @@ import styles from "./ComposerPage.module.css";
 // The gallery's composer page (U1-10): the composer docked under a thread's conversation (LAYOUT-COMPOSER-01), with a draft for each
 // place it can be in: Trebell Native threads of 40 and 20 turns in project "parser", a General chat, and the start screen's new draft,
 // centred where no conversation shows. The threads are read through the timeline adapter from the gallery's stand-in for the server
-// (threads-server.ts). The drafts are the page's own session's, kept in the browser as the app keeps them. Each send goes to a send of
-// the page's own, which keeps it and hands it to the stand-in as a submit, so its message shows in the conversation; each Stop and
-// Configure is kept, and Compact goes to the stand-in. Files go to the server's own attachment routes. The page's controls, for the
-// tests, are window.__tbComposer: the connection, the models, a harness switch, the follow-up setting, a turn, its usage and its Stop.
+// (threads-server.ts). The drafts and the picks are the page's own session's, kept in the browser as the app keeps them. Each send goes
+// to a send of the page's own, which keeps it with what it goes with and hands it to the stand-in as a submit, so its message shows in
+// the conversation; each Stop and Configure is kept, and Compact goes to the stand-in. Files go to the server's own attachment routes.
+// The model list is Trebell Native's on OpenAI (GPT-6 Luna, its default, GPT-5.6 and GPT-5) unless a test gives another, as the server
+// answers GET /api/models; the settings the pickers read and save are the page's own, as the server keeps them. The page's controls, for
+// the tests, are window.__tbComposer: the connection, the models, the settings and their saves, a thread's slow reads, a harness switch,
+// the follow-up setting, a turn, its usage and its Stop.
 
 /** A place the composer can be in: a thread, or the start screen's new draft (thread null). */
 interface Place {
@@ -43,15 +49,74 @@ const nameOf = (threadId: string): string => PLACES.find(place => place.threadId
 const draftKeyOf = (place: Place): string => (place.threadId === null ? NEW_DRAFT_KEY : threadDraftKey(place.threadId));
 /** The features the page's window takes: the timeline's and the submit. */
 const FEATURES: readonly string[] = ["timeline", "streamIdentity", "segments", "phases", "itemRead", "submit"];
-const READY: ModelsState = { state: "ready", reason: null };
 
-/** A send the page kept: the place it came from, its text, its files and how it followed a running turn. */
+/** The model list the page opens with: Trebell Native's on OpenAI, as the server answers GET /api/models, GPT-6 Luna its default. */
+const CATALOG = {
+  provider: "openai",
+  agentRuntime: "native",
+  ready: true,
+  models: ["gpt-5", "gpt-5.6", "gpt-6-luna"],
+  defaultModel: "gpt-6-luna",
+  metadata: {
+    provider: "openai",
+    models: [
+      { id: "gpt-6-luna", name: "GPT-6 Luna", created: 1_790_000_000 },
+      { id: "gpt-5.6", name: "GPT-5.6", created: 1_780_000_000 },
+      { id: "gpt-5", name: "GPT-5", created: 1_760_000_000 },
+    ],
+  },
+  error: null,
+};
+
+/** A send the page kept: the place it came from, its text, its files, how it followed a running turn and what it went with. */
 export interface ComposerSendRecord {
   readonly place: string;
   readonly text: string;
   readonly followUp: "queue" | "steer" | null;
   readonly attachments: SubmitParams["draft"]["attachments"];
   readonly chips: SubmitParams["draft"]["contextChips"];
+  readonly picks: SendPicks;
+}
+
+/**
+ * The settings the page's pickers read and save, as the server keeps them: read at once, or held until a test answers them; each save
+ * kept, in the shape POST /api/settings is sent.
+ */
+class PageSettings implements SavedPicksSource {
+  readonly saves: Record<string, unknown>[] = [];
+  #saved: SavedPicks = savedPicksOf({});
+  readonly #listeners = new Set<() => void>();
+
+  get = (): SavedPicks => this.#saved;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  };
+
+  /** The settings as the server answers them; null holds them, as a read still on its way. */
+  answer(settings: Readonly<Record<string, unknown>> | null): void {
+    this.#set(settings === null ? LOADING_PICKS : savedPicksOf(settings));
+  }
+
+  saveThinking = (provider: string | null, model: string, level: string | null): void => {
+    const efforts = withSaved(this.#saved.efforts, savedKey(provider, model), level);
+    this.saves.push({ modelReasoningEfforts: efforts });
+    this.#set({ ...this.#saved, efforts });
+  };
+
+  saveSpeed = (provider: string | null, model: string, tier: string | null): void => {
+    const tiers = withSaved(this.#saved.tiers, savedKey(provider, model), tier);
+    this.saves.push({ modelServiceTiers: tiers });
+    this.#set({ ...this.#saved, tiers });
+  };
+
+  #set(next: SavedPicks): void {
+    this.#saved = next;
+    for (const listener of [...this.#listeners]) listener();
+  }
 }
 
 /** How often the composer, the conversation's rows and the rest of the page drew since the counts were last set back. */
@@ -72,8 +137,16 @@ export interface ComposerDriver {
   releaseSends(): void;
   /** The connection to the server ready, or down. */
   connect(ready: boolean): void;
-  /** The models: ready, loading, none (empty), or failed with the server's reason. */
+  /** The models: ready (the list the page has), loading, none (empty), or failed with the server's reason. */
   models(state: ModelsState["state"], reason: string): void;
+  /** The model list as the server answers GET /api/models, in place of the one the page has. */
+  catalog(answer: unknown): void;
+  /** The settings as the server answers GET /api/settings; null holds them, as a read still on its way. */
+  settings(answer: Readonly<Record<string, unknown>> | null): void;
+  /** The settings each Thinking or Speed pick saved, in order, as POST /api/settings is sent. */
+  settingsSaves(): readonly Record<string, unknown>[];
+  /** The thread's reads, its resume and its pages, answer after this many ms from now on. */
+  slowReads(threadId: string, ms: number): void;
   /** How often Configure was pressed. */
   configures(): number;
   /** Whether the harness is being switched. */
@@ -104,6 +177,7 @@ interface Session {
   readonly adapter: TimelineAdapter;
   readonly server: ThreadsServer;
   readonly composer: ComposerSession;
+  readonly settings: PageSettings;
   readonly sends: ComposerSendRecord[];
   readonly stops: string[];
   configures: number;
@@ -118,12 +192,12 @@ function startSession(): Session {
   const server = new ThreadsServer(THREAD_IDS, nameOf, message => holder.adapter?.receive(message));
   const adapter = new TimelineAdapter({ store, transport: { request: (method, params) => server.request(method, params) }, newestTurnsOnOpen: true });
   holder.adapter = adapter;
-  return { store, adapter, server, composer: pageComposerSession(), sends: [], stops: [], configures: 0, draws: { composer: 0, rows: 0, page: 0 } };
+  return { store, adapter, server, composer: pageComposerSession(), settings: new PageSettings(), sends: [], stops: [], configures: 0, draws: { composer: 0, rows: 0, page: 0 } };
 }
 
 let submits = 0;
 
-/** A send's submit, as the store's send makes it with Trebell Native's GPT-5.6 at Supervised (WIRE-SUBMIT-01). */
+/** A send's submit, as the app's makes it, with what the composer's pickers show (WIRE-SUBMIT-01). */
 function submitParams(threadId: string, send: ComposerSend): SubmitParams {
   submits += 1;
   return {
@@ -131,12 +205,12 @@ function submitParams(threadId: string, send: ComposerSend): SubmitParams {
     target: { threadId },
     draft: send.draft,
     harness: "native",
-    model: "gpt-5.6",
-    provider: "openai",
-    thinking: null,
-    speed: null,
+    model: send.picks.model,
+    provider: send.picks.provider,
+    thinking: send.picks.thinking,
+    speed: send.picks.speed,
     modelOptions: {},
-    permissionMode: "supervised",
+    permissionMode: send.picks.permissionMode,
     workspaceMode: "current",
     collaborationMode: null,
     providerAgent: null,
@@ -152,7 +226,9 @@ const counts = (tokens: number) => ({ totalTokens: tokens, inputTokens: tokens, 
 export function ComposerGalleryPage() {
   const [session] = useState(startSession);
   const [shown, setShown] = useState<Place>(FIRST);
-  const [models, setModels] = useState<ModelsState>(READY);
+  // The list the page offers once ready, and the models as the composer sees them: that list, or a state with none to offer.
+  const listed = useRef<NativeModels>(nativeModelsOf(CATALOG, true));
+  const [models, setModels] = useState<NativeModels>(listed.current);
   const [switching, setSwitching] = useState(false);
   const [followUpMode, setFollowUpMode] = useState<"queue" | "steer">("queue");
   const [inBrowser, setInBrowser] = useState(false);
@@ -184,7 +260,14 @@ export function ComposerGalleryPage() {
         if (ready) adapter.connected(FEATURES);
         else adapter.dropped();
       },
-      models: (state, reason) => setModels({ state, reason: reason || null }),
+      models: (state, reason) => setModels(state === "ready" ? listed.current : { state: { state, reason: reason || null }, provider: listed.current.provider, models: [], defaultModel: null }),
+      catalog: answer => {
+        listed.current = nativeModelsOf(answer, true);
+        setModels(listed.current);
+      },
+      settings: answer => session.settings.answer(answer),
+      settingsSaves: () => [...session.settings.saves],
+      slowReads: (threadId, ms) => server.delay(threadId, ms),
       configures: () => session.configures,
       switching: on => setSwitching(on),
       followUp: mode => setFollowUpMode(mode),
@@ -214,9 +297,9 @@ export function ComposerGalleryPage() {
   useEffect(() => followShownThread(session.store, session.adapter), [session]);
 
   const send = (sent: ComposerSend): void => {
-    session.sends.push({ place: sent.threadId ?? NEW_DRAFT_KEY, text: sent.draft.text, followUp: sent.followUp, attachments: sent.draft.attachments, chips: sent.draft.contextChips });
+    session.sends.push({ place: sent.threadId ?? NEW_DRAFT_KEY, text: sent.draft.text, followUp: sent.followUp, attachments: sent.draft.attachments, chips: sent.draft.contextChips, picks: sent.picks });
     // A new draft's send starts a thread, which is the start screen's to show (LAYOUT-START-01); the page keeps it and sends nothing.
-    if (sent.threadId !== null) session.adapter.submit(submitParams(sent.threadId, sent), "GPT-5.6");
+    if (sent.threadId !== null) session.adapter.submit(submitParams(sent.threadId, sent), sent.picks.modelLabel);
   };
   const stop = (stopped: ComposerStop): void => {
     session.stops.push(stopped.threadId ?? stopped.draftKey);
@@ -257,6 +340,7 @@ export function ComposerGalleryPage() {
             inProject={shown.inProject}
             harness={t("harness.native")}
             models={models}
+            saved={session.settings}
             switching={switching}
             followUpMode={followUpMode}
             onSend={send}

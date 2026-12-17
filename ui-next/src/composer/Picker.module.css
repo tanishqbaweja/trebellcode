@@ -1,0 +1,154 @@
+/* A picker of the composer's footer (Picker.tsx): its button, quiet as the footer's other controls, and its list, over the page and
+   placed by Picker.tsx, hidden until it is placed; it scrolls inside itself when it is taller than the room it has. */
+
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 16rem;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:hover,
+.button[aria-expanded="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.button[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.list {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 12rem;
+  max-width: min(24rem, calc(100vw - 16px));
+  padding: var(--space-1);
+  overflow-y: auto;
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--card);
+  visibility: hidden;
+  overscroll-behavior: contain;
+}
+
+.heading {
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.option {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--row-h);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  text-align: start;
+  cursor: pointer;
+}
+
+.option:hover,
+.option:focus-visible {
+  background: var(--raised);
+}
+
+.option:focus-visible {
+  outline-offset: calc(-1 * var(--focus-w));
+}
+
+/* The check mark shows on the checked option alone, its place kept on the others so the names line up. */
+.check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
+  visibility: hidden;
+}
+
+.option[aria-checked="true"] .check {
+  visibility: visible;
+}
+
+.words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 22px;
+}
+
+/* An option's name, with a tag beside it (the measured level's Default), and a line under it saying what the option does. */
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.tag {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.note {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+/* A button's words: what it picks (Thinking, Speed) quiet before what is picked, cut with an ellipsis when the footer is narrow. */
+.name {
+  color: var(--text-3);
+}
+
+.value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.caret {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+/* The access picker's name, which a screen reader reads before the level it shows. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -50,6 +50,28 @@ test("KEYS-TABLE-01 d: Ctrl+N and Ctrl+B run their commands once however long th
   assert.equal(listeners.length, 0);
 });
 
+test("KEYS-TABLE-01, COMPOSER-MODEL-01: Mod+Shift+M runs modelPicker with Ctrl or Cmd, once while held, and the key of a command the window does not run goes on to the page", () => {
+  assert.equal(keyLabel("Mod+Shift+M", false), "Ctrl+Shift+M");
+  const listeners: ((event: KeyboardEvent) => void)[] = [];
+  const target = { addEventListener: (_type: string, listener: (event: KeyboardEvent) => void) => listeners.push(listener), removeEventListener: () => {} } as unknown as Window;
+  const ran: string[] = [];
+  startCommands({ newChat: () => ran.push("newChat"), modelPicker: () => ran.push("modelPicker") }, target);
+  const pressKey = (patch: Partial<KeyboardEvent>): boolean => {
+    let prevented = false;
+    listeners[0]?.({ key: "M", code: "KeyM", ctrlKey: true, metaKey: false, shiftKey: true, altKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault: () => (prevented = true), ...patch } as unknown as KeyboardEvent);
+    return prevented;
+  };
+  assert.equal(pressKey({}), true);
+  assert.equal(pressKey({ repeat: true }), true, "a held key's repeats are the command's key too");
+  assert.equal(pressKey({ ctrlKey: false, metaKey: true }), true, "Cmd is Mod too");
+  assert.equal(pressKey({ ctrlKey: true, metaKey: true }), false, "never Ctrl and Cmd both");
+  assert.equal(pressKey({ shiftKey: false, key: "m" }), false, "Ctrl+M is no command's");
+  assert.deepEqual(ran, ["modelPicker", "modelPicker"]);
+  // The window runs no sidebarToggle here: Ctrl+B goes on to the page, as a key with no rule does.
+  assert.equal(pressKey({ key: "b", code: "KeyB", shiftKey: false }), false);
+  assert.deepEqual(ran, ["modelPicker", "modelPicker"]);
+});
+
 /** Starts the window's commands on a stand-in for the window and gives the way to press a key on it, with what ran and what was stopped. */
 function commandWindow() {
   const listeners: ((event: KeyboardEvent) => void)[] = [];

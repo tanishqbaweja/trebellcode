@@ -146,16 +146,24 @@
   cursor: pointer;
 }
 
+/* The footer's controls in one row, or two where the composer is too narrow for them, the context meter and Send kept together at the
+   end of the last. */
 .footer {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
   padding: var(--space-2);
 }
 
-.gap {
-  flex: 1;
+.end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
 }
 
 .icon {

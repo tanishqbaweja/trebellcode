@@ -8,39 +8,70 @@ import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
 import { WaveformIcon } from "@phosphor-icons/react/dist/csr/Waveform";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { formatSize } from "../format/sizes";
-import { pressOnce } from "../press/press-once";
+import { ignorePressRest, pressOnce } from "../press/press-once";
 import type { SubmitDraft, TokenUsage } from "../protocol/wire";
 import { useTrebellStore, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { desktopPicker, droppedSources, fileSource, holdsFiles } from "./browser-files";
+import type { NativeModel, NativeModels } from "./catalog";
+import { accessChoice, modelChoice, speedChoice, thinkingChoice, type AccessLevel } from "./choices";
 import { contextReading, contextShown, contextTip } from "./context-meter";
 import type { Draft, DraftFile, NoteLine } from "./drafts";
 import type { FileKind } from "./files";
 import { enterAction } from "./keys";
 import { MAX_DRAFT_CHARS } from "./limits";
+import { onModelPickerCommand } from "./model-picker-command";
 import { pasteRoute } from "./paste";
+import type { DraftPicks } from "./picks";
+import { AccessPicker, ModelPicker, SpeedPicker, ThinkingPicker } from "./Pickers";
+import type { SavedPicks, SavedPicksSource } from "./saved-picks";
 import { composerButton, sendReasonText, type ComposerButton, type ModelsState } from "./send-state";
 import type { ComposerSession } from "./session";
+import { threadAccess, threadModel, threadModelLabel, threadProvider, threadSettingsRead } from "./thread-picks";
 import { composerCompacting, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId } from "./turn-state";
 import styles from "./Composer.module.css";
 
-// The composer (04-composer), part 1: the text box and its keys (COMPOSER-TEXT-01, COMPOSER-KEYS-01), the thread's own draft
-// (COMPOSER-DRAFT-01), files attached from the picker, a drop or a paste and their chips (COMPOSER-ATTACH-01, COMPOSER-PASTE-01), the
-// note line, and the footer: Attach files, the workspace, the context meter (COMPOSER-CONTEXT-01) and Send, which is Queue or Steer while
+// The composer (04-composer): the text box and its keys (COMPOSER-TEXT-01, COMPOSER-KEYS-01), the thread's own draft (COMPOSER-DRAFT-01),
+// files attached from the picker, a drop or a paste and their chips (COMPOSER-ATTACH-01, COMPOSER-PASTE-01), the note line, and the
+// footer: Attach files, the model picker, Thinking and Speed where the model takes them, the access level (COMPOSER-MODEL-01,
+// COMPOSER-EFFORT-01, COMPOSER-ACCESS-01), the workspace, the context meter (COMPOSER-CONTEXT-01) and Send, which is Queue or Steer while
 // the turn runs, Stop while the draft is empty (CONV-STOP-01), and off with its reason when it cannot send (COMPOSER-SEND-01).
 //
-// The composer keeps the draft and says what the server answers (PRIN-THIN-01): a send hands the draft to onSend and leaves the composer
-// at once, and Stop, Compact and Configure go to whoever shows the composer. It reads its thread's turn, its sends on their way, its
-// compaction and its context reading from the store, each as a plain value, and its draft from the session's drafts, so typing draws the
-// composer alone (PERF-P3). The model picker, Thinking, Speed and the access level are items of their own; the composer here sends with
-// what whoever shows it picked.
+// The composer keeps the draft and the person's picks, and says what the server answers (PRIN-THIN-01): a send hands the draft to onSend,
+// with what the pickers show (COMPOSER-PICKS-01), and leaves the composer at once; Stop, Compact and Configure go to whoever shows the
+// composer. A model and an access level picked are this composer's, kept in the session for its thread or draft; a Thinking level or a
+// Speed picked is kept for the model in the settings, as the classic keeps it. While no model is chosen (a provider that names no default
+// with several to choose from, or a thread whose model the list no longer offers), a send opens the model list with the keyboard on the
+// newest model, keeps the draft, and goes with the model once the person picks one. Until the settings are read, and until its thread is
+// read, a send waits, as for the models: it would go without the Thinking level and the Speed saved for its model, or at another model and
+// access level than the thread's own. It reads its thread's turn, its sends on their way, its compaction, its context reading and its
+// thread's own model and access level from the store, each as a plain value, and its draft and picks from the session, so typing draws
+// the composer alone (PERF-P3).
 
-/** A send, as the composer hands it over: the draft, the thread it goes to (null for a new draft) and, during a turn, how it follows. */
+/** What a send goes with, as the composer's pickers show it (WIRE-SUBMIT-01): null for a model or a level none is chosen for. */
+export interface SendPicks {
+  readonly model: string | null;
+  /** The model's name, for the working line until the turn names it. */
+  readonly modelLabel: string | null;
+  /** The provider Trebell Native calls, whose models the list offers. */
+  readonly provider: string | null;
+  /** The Thinking level; null is Default, the provider's own. */
+  readonly thinking: string | null;
+  /** The Speed; null is Standard. */
+  readonly speed: string | null;
+  readonly permissionMode: AccessLevel;
+}
+
+/**
+ * A send, as the composer hands it over: the draft, the thread it goes to (null for a new draft), during a turn how it follows, and what
+ * it goes with.
+ */
 export interface ComposerSend {
   readonly draftKey: string;
   readonly threadId: string | null;
   readonly draft: SubmitDraft;
   readonly followUp: "queue" | "steer" | null;
+  readonly picks: SendPicks;
 }
 
 /** A Stop, as the composer hands it over: the turn of its thread, or before the turn exists the send on its way. */
@@ -59,9 +90,12 @@ export interface ComposerProps {
   readonly place: "docked" | "centred";
   /** Whether the draft is in a project, whose own folder the footer names ("This folder"); a General chat names none. */
   readonly inProject: boolean;
-  /** The harness's name, as Send's reasons name it. */
+  /** The harness's name, as the model picker and Send's reasons name it. */
   readonly harness: string;
-  readonly models: ModelsState;
+  /** Trebell Native's models, which the model picker offers. */
+  readonly models: NativeModels;
+  /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
+  readonly saved: SavedPicksSource;
   /** The harness is being switched. */
   readonly switching: boolean;
   /** How a message sent during a turn goes: queued after it, or steered into it (followUpMode, COMPOSER-FOLLOW-01). */
@@ -93,9 +127,42 @@ function useDraft(session: ComposerSession, key: string): Draft {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+function useDraftPicks(session: ComposerSession, key: string): DraftPicks {
+  const subscribe = useCallback((listener: () => void) => session.picks.subscribe(key, listener), [session, key]);
+  const read = useCallback(() => session.picks.get(key), [session, key]);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+function useLastModel(session: ComposerSession, harness: string): string | null {
+  const subscribe = useCallback((listener: () => void) => session.picks.subscribeLast(listener), [session]);
+  const read = useCallback(() => session.picks.lastModel(harness), [session, harness]);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+function useSaved(source: SavedPicksSource): SavedPicks {
+  const subscribe = useCallback((listener: () => void) => source.subscribe(listener), [source]);
+  const read = useCallback(() => source.get(), [source]);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** The harness the composer sends to: Trebell Native, in M1. */
+const HARNESS = "native";
+const LOADING: ModelsState = Object.freeze({ state: "loading", reason: null });
+
+/** Which of the footer's pickers is open; one at a time. */
+type OpenPicker = "model" | "thinking" | "speed" | "access" | null;
+
 export function Composer(props: ComposerProps) {
-  const { session, store, draftKey, threadId, place, inProject, harness, models, switching, followUpMode, onSend, onStop, onCompact, onConfigure, onDraw = null } = props;
+  const { session, store, draftKey, threadId, place, inProject, harness, models, saved: savedSource, switching, followUpMode, onSend, onStop, onCompact, onConfigure, onDraw = null } = props;
   const draft = useDraft(session, draftKey);
+  const picks = useDraftPicks(session, draftKey);
+  const lastModel = useLastModel(session, HARNESS);
+  const saved = useSaved(savedSource);
+  const ownModel = useTrebellStore(store, state => (threadId === null ? null : threadModel(state, threadId)));
+  const ownModelLabel = useTrebellStore(store, state => (threadId === null ? null : threadModelLabel(state, threadId)));
+  const ownAccess = useTrebellStore(store, state => (threadId === null ? null : threadAccess(state, threadId)));
+  const ownProvider = useTrebellStore(store, state => (threadId === null ? null : threadProvider(state, threadId)));
+  const threadRead = useTrebellStore(store, state => threadId === null || threadSettingsRead(state, threadId));
   const connected = useTrebellStore(store, state => state.connection.status === "ready");
   const turn = useTrebellStore(store, state => composerTurn(state, threadId));
   const turnId = useTrebellStore(store, state => composerTurnId(state, threadId));
@@ -116,15 +183,38 @@ export function Composer(props: ComposerProps) {
   );
   const [stopNote, setStopNote] = useState(false);
   const [over, setOver] = useState(false);
+  const [openPicker, setOpenPicker] = useState<OpenPicker>(null);
+  // A send waits for a model to be picked from the list it opened (COMPOSER-MODEL-01).
+  const [asking, setAsking] = useState(false);
   const drags = useRef(0);
   const card = useRef<HTMLDivElement | null>(null);
   const input = useRef<HTMLTextAreaElement | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
   const focusAfter = useRef<string | null>(null);
 
+  // What the pickers show, and so what a send goes with (COMPOSER-PICKS-01): the person's picks, else the thread's own, else the defaults.
+  const provider = models.provider ?? ownProvider;
+  const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, fallback: saved.defaultModel, opening: !threadRead });
+  const shownModel = model.id === null ? null : (models.models.find(item => item.id === model.id) ?? null);
+  const thinking = thinkingChoice(saved, provider, shownModel);
+  const speed = speedChoice(saved, provider, shownModel);
+  const access = accessChoice(picks.access, ownAccess, saved.defaultAccess);
+  const modelsReady = models.state.state === "ready";
+  // A send waits for the settings and for its thread, as for the models.
+  const modelsState: ModelsState = modelsReady && (saved.state === "loading" || !threadRead) ? LOADING : models.state;
+
   useLayoutEffect(() => {
     onDraw?.();
   });
+  // The window's command opens the model picker, or closes it; the list opens once it is read.
+  useEffect(
+    () =>
+      onModelPickerCommand(() => {
+        setAsking(false);
+        setOpenPicker(open => (open === "model" ? null : modelsReady ? "model" : open));
+      }),
+    [modelsReady],
+  );
   // The keyboard goes where a chip's removal sent it, once the chip is gone.
   useLayoutEffect(() => {
     const target = focusAfter.current;
@@ -140,23 +230,61 @@ export function Composer(props: ComposerProps) {
 
   const uploading = draft.files.reduce((count, file) => (file.state === "attached" ? count : count + 1), 0);
   const button = composerButton(
-    { connected, sending, sendingMode: sendMode, turn, followUpMode, switching, models },
+    { connected, sending, sendingMode: sendMode, turn, followUpMode, switching, models: modelsState },
     { length: draft.text.length, blank: !/\S/.test(draft.text), files: draft.files.length, uploading },
     stopPressed,
   );
   const overBy = Math.max(0, draft.text.length - MAX_DRAFT_CHARS);
   // The models note: what the composer would send with is not there, when a send would need it (a follow-up goes to the turn's model).
-  const modelsNote = turn === "none" && !sending && (models.state === "failed" || models.state === "empty");
+  const modelsNote = turn === "none" && !sending && (models.state.state === "failed" || models.state.state === "empty");
+  // A thread whose model the list no longer offers says so, and asks for a model.
+  const modelGone = model.source === "gone" && model.label !== null;
 
-  const send = (): void => {
-    if (button.kind !== "send" || button.state !== "ready") return;
+  /** What a send goes with: the model given, its Thinking level and Speed as saved, and the access level shown. */
+  const sendPicks = (chosen: NativeModel | null): ComposerSend["picks"] => {
+    const level = thinkingChoice(saved, provider, chosen)?.level ?? "";
+    const tier = speedChoice(saved, provider, chosen)?.tier ?? "";
+    return { model: chosen?.id ?? null, modelLabel: chosen?.label ?? null, provider, thinking: level || null, speed: tier || null, permissionMode: access };
+  };
+  /**
+   * Sends the draft, as Send would: with the model shown, or the one just picked from the list a send opened. A send that starts a turn
+   * needs a model: with none chosen it opens the list on the newest model instead, keeps the draft, and says so by its answer, "asked".
+   */
+  const send = (picked: NativeModel | null = null): "sent" | "asked" | "off" => {
+    if (button.kind !== "send" || button.state !== "ready") return "off";
+    const chosen = picked ?? shownModel;
+    if (button.mode === "send" && chosen === null) {
+      setAsking(true);
+      setOpenPicker("model");
+      return "asked";
+    }
     const held = session.drafts.get(draftKey);
     const attachments = held.files.flatMap(file => (file.state === "attached" && file.path !== null ? [{ path: file.path, name: file.name, mime: file.mime, size: file.size }] : []));
     const contextChips = held.chips.map(chip => ({ type: chip.type, path: chip.path }));
-    // The draft leaves the composer the moment the person sends.
+    // The draft leaves the composer the moment the person sends; the model it goes with is the last one used, where a new draft starts.
     session.drafts.clear(draftKey);
-    onSend({ draftKey, threadId, draft: { text: held.text, attachments, contextChips }, followUp: button.mode === "send" ? null : button.mode });
+    if (chosen !== null && button.mode === "send") session.picks.used(HARNESS, chosen.id);
+    onSend({ draftKey, threadId, draft: { text: held.text, attachments, contextChips }, followUp: button.mode === "send" ? null : button.mode, picks: sendPicks(chosen) });
+    return "sent";
   };
+  // A model picked: this composer's, and the harness's last model. A send that waited for it goes with it now. The keyboard goes to the
+  // text box either way.
+  const pickModel = (id: string): boolean => {
+    session.picks.pickModel(draftKey, HARNESS, id);
+    const chosen = models.models.find(item => item.id === id) ?? null;
+    if (asking) {
+      setAsking(false);
+      send(chosen);
+    }
+    input.current?.focus();
+    return true;
+  };
+  const openPickerOf =
+    (name: Exclude<OpenPicker, null>) =>
+    (open: boolean): void => {
+      if (name === "model" && !open) setAsking(false);
+      setOpenPicker(current => (open ? name : current === name ? null : current));
+    };
   const stop = (): void => {
     if (button.kind !== "stop" || button.stopping) return;
     if (!connected) {
@@ -180,9 +308,10 @@ export function Composer(props: ComposerProps) {
       keyCode: event.keyCode,
     });
     if (action === "send") {
-      // Enter sends only what Send would send: while Send is off it does nothing, and shows no failure.
+      // Enter sends only what Send would send: while Send is off it does nothing, and shows no failure. An Enter that opens the model list
+      // to ask for a model acts once: its repeats never pick the model the keyboard lands on (COMPOSER-KEYS-01).
       event.preventDefault();
-      send();
+      if (send() === "asked") ignorePressRest(true);
     } else if (action === "repeat") event.preventDefault();
   };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
@@ -249,7 +378,7 @@ export function Composer(props: ComposerProps) {
     session.attacher.remove(draftKey, fileId);
   };
 
-  const notes = overBy > 0 || modelsNote || draft.note !== null || (stopNote && !connected);
+  const notes = overBy > 0 || modelsNote || modelGone || draft.note !== null || (stopNote && !connected);
   return (
     <div className={styles.dock} data-tb="layout.composer" data-tb-state={place}>
       <div
@@ -290,10 +419,15 @@ export function Composer(props: ComposerProps) {
             )}
             {modelsNote && (
               <p data-tb="composer.note" data-tb-kind="models">
-                <NoteText lines={[{ id: models.state === "failed" ? "composer.off.modelsFailed" : "composer.off.noModels", values: { harness }, ...(models.reason ? { reason: models.reason } : {}) }]} />{" "}
+                <NoteText lines={[{ id: models.state.state === "failed" ? "composer.off.modelsFailed" : "composer.off.noModels", values: { harness }, ...(models.state.reason ? { reason: models.state.reason } : {}) }]} />{" "}
                 <button type="button" className={styles.configure} data-tb="composer.configure" onClick={pressOnce(() => onConfigure())}>
                   {t("composer.configure")}
                 </button>
+              </p>
+            )}
+            {modelGone && (
+              <p data-tb="composer.note" data-tb-kind="model-gone">
+                <NoteText lines={[{ id: "composer.model.gone", values: { model: model.label ?? "" } }]} />
               </p>
             )}
             {draft.note !== null && (
@@ -313,14 +447,23 @@ export function Composer(props: ComposerProps) {
             <PlusIcon className={styles.mark} aria-hidden="true" focusable="false" />
           </button>
           <input ref={picker} type="file" multiple hidden onChange={onPicked} />
+          <ModelPicker models={models} choice={model} harness={harness} asking={asking} open={openPicker === "model"} onOpen={openPickerOf("model")} onPick={pickModel} />
+          {thinking !== null && shownModel !== null && (
+            <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => savedSource.saveThinking(provider, shownModel.id, level || null)} />
+          )}
+          {speed !== null && shownModel !== null && (
+            <SpeedPicker choice={speed} open={openPicker === "speed"} onOpen={openPickerOf("speed")} onPick={tier => savedSource.saveSpeed(provider, shownModel.id, tier || null)} />
+          )}
+          <AccessPicker access={access} open={openPicker === "access"} onOpen={openPickerOf("access")} onPick={level => session.picks.pickAccess(draftKey, level)} />
           {inProject && (
             <span className={styles.workspace} data-tb="composer.workspace">
               {t("composer.workspace.thisFolder")}
             </span>
           )}
-          <span className={styles.gap} />
-          <ContextMeter threadId={threadId} usage={usage} compacting={compacting} onCompact={onCompact} />
-          <SendButton button={button} overBy={overBy} harness={harness} models={models} onPress={() => (button.kind === "stop" ? stop() : send())} />
+          <span className={styles.end}>
+            <ContextMeter threadId={threadId} usage={usage} compacting={compacting} onCompact={onCompact} />
+            <SendButton button={button} overBy={overBy} harness={harness} models={modelsState} onPress={() => (button.kind === "stop" ? stop() : send())} />
+          </span>
         </div>
       </div>
     </div>

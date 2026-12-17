@@ -2,20 +2,25 @@ import { localStore } from "../storage/next-storage";
 import { Attacher, type Uploader } from "./attach";
 import { serverUploader } from "./browser-files";
 import { DraftStore } from "./drafts";
+import { PickStore } from "./picks";
 
-// What a window's composers share: the drafts, the attacher that puts files on them, and the Stops pressed for the turns that run. Each
-// thread's composer is drawn afresh as its thread shows, and finds them here as it left them: its draft, its files on their way, and a
-// Stop it sent that the server has not said it took (CONV-STOP-01).
+// What a window's composers share: the drafts, the attacher that puts files on them, the person's picks of a model and an access level
+// in each (COMPOSER-PICKS-01), and the Stops pressed for the turns that run. Each thread's composer is drawn afresh as its thread shows,
+// and finds them here as it left them: its draft, its files on their way, its picks, and a Stop it sent that the server has not said it
+// took (CONV-STOP-01).
 
 export class ComposerSession {
   readonly drafts: DraftStore;
   readonly attacher: Attacher;
+  readonly picks: PickStore;
   readonly #stops = new Set<string>();
   readonly #listeners = new Set<() => void>();
 
-  constructor(drafts: DraftStore, uploader: Uploader) {
+  /** picks: where the picks are kept, by default for this page alone, with no last model kept in the browser. */
+  constructor(drafts: DraftStore, uploader: Uploader, picks: PickStore = new PickStore(null)) {
     this.drafts = drafts;
     this.attacher = new Attacher(drafts, uploader);
+    this.picks = picks;
   }
 
   /**
@@ -55,7 +60,11 @@ export class ComposerSession {
   }
 }
 
-/** The composers' session of a page: drafts kept in the browser's own storage, files sent to the server's attachment routes. */
+/**
+ * The composers' session of a page: drafts and the last model kept in the browser's own storage, files sent to the server's attachment
+ * routes.
+ */
 export function pageComposerSession(): ComposerSession {
-  return new ComposerSession(new DraftStore(localStore()), serverUploader);
+  const storage = localStore();
+  return new ComposerSession(new DraftStore(storage), serverUploader, new PickStore(storage));
 }

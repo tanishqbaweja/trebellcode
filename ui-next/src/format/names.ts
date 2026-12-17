@@ -1,0 +1,29 @@
+import type { StringId } from "../strings/strings";
+
+// Trebell's names for the access levels and the model providers, by the ids the server gives them. A turn's meta and the composer's access
+// picker name an access level by the permission profile a turn was sent with (CONV-LIVE-01, COMPOSER-ACCESS-01); a wait and the model
+// picker's list name the provider Trebell Native calls by its id (src/provider-manager.mjs MODEL_PROVIDERS; CONV-RETRY-01,
+// COMPOSER-MODEL-01).
+
+export const ACCESS_NAMES: Readonly<Record<string, StringId>> = Object.freeze({
+  supervised: "access.supervised",
+  edits: "access.edits",
+  auto: "access.auto",
+  full: "access.full",
+  "read-only": "access.readOnly",
+});
+
+export const PROVIDER_NAMES: Readonly<Record<string, StringId>> = Object.freeze({
+  openai: "provider.openai",
+  anthropic: "provider.anthropic",
+  gemini: "provider.gemini",
+  xai: "provider.xai",
+  meta: "provider.meta",
+  agentrouter: "provider.agentrouter",
+  justworker: "provider.justworker",
+  hcnsec: "provider.hcnsec",
+  vyceai: "provider.vyceai",
+});
+
+/** The string of an id's name among names, or null for an id Trebell has no name for, or none. */
+export const nameOf = (names: Readonly<Record<string, StringId>>, id: string | null | undefined): StringId | null => (id && Object.hasOwn(names, id) ? (names[id] ?? null) : null);
