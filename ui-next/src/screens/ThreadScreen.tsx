@@ -21,7 +21,7 @@ import styles from "./Screen.module.css";
 // trebell/turn/submit under a new client id (WIRE-SUBMIT-01), with the thread's own model and access level (thread-send.ts); Stop cancels
 // the send on its way or stops the running turn, and Force stop, Compact and the earlier turns go to the adapter too. A thread of another
 // harness says which harness it runs on and that it opens in the classic UI, as it does in M1 (PRIN-NATIVE-01, LAYOUT-EMPTY-01), and
-// nothing is read for it.
+// nothing is read for it: one whose address the page loaded was shown before the window knew its harness, and is let go once it does.
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -38,7 +38,14 @@ function inProjectOf(state: TrebellState, threadId: string): boolean {
 
 export function ThreadScreen({ threadId }: { readonly threadId: string }) {
   const harness = useTrebell(state => harnessOf(state, threadId));
-  if (harness !== null && harness !== "native") {
+  const otherHarness = harness !== null && harness !== "native";
+  // The window shows a thread whose harness it does not know yet, so that a Native thread opens at once. Once the list or the thread's
+  // own record names another harness, the window shows it no longer, so neither a reconnect nor its copy turning out of date reads it.
+  useEffect(() => {
+    const adapter = appTimeline();
+    if (otherHarness && adapter?.shownThread === threadId) adapter.showThread(null);
+  }, [otherHarness, threadId]);
+  if (otherHarness) {
     const name = harnessName(harness);
     return (
       <section className={styles.screen} data-tb="harness.otherThread">
