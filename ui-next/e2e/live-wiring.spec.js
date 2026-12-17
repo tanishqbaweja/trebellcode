@@ -1,0 +1,137 @@
+import { test, expect } from "@playwright/test";
+import { hook } from "./helpers.js";
+import { agentStandIn, feedRecord, rpcError, standInFeed, storedThread, WITH_FEED } from "./agent-stand-in.js";
+import { routeNativeModels } from "./relay-bridge.js";
+
+// The app's own socket and a thread's sends on it (U1-11): the agent socket of the app's page opens on the e2e server's own relay
+// (DECISIONS, U1-8 repair question); and on the app's thread route, with a stand-in for the agent socket (agent-stand-in.js), what a send
+// does that the real relay cannot be made to do on cue: each send's client id is new across page loads (WIRE-SUBMIT-01; DECISIONS, S1-10a
+// repair question), a submit the drop left unanswered is sent again after the reconnect (WIRE-SUBMIT-01 j), and a submission the
+// reconnect reads back as unknown takes its message away and gives its draft back with the note that its turn may still start
+// (WIRE-SUBMIT-05; DECISIONS, U1-9 and R1-5 repair questions). The live turns on the real relay are live-turn.spec.js's.
+
+const THREAD="th-41";
+const SUBMIT_FEATURES=[...WITH_FEED,"submit"];
+const input=page=>hook(page,"composer.input");
+const sendButton=page=>hook(page,"composer.send");
+const sending=page=>page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"][data-tb-state="sending"]');
+const CLIENT_ID=/^c-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** A stored turn of the thread, as a page of whole turns gives it: the person's message and a reply. */
+const storedTurn=(id,at)=>({
+  id,status:"completed",startedAt:Math.floor(at/1000),startedAtMs:at,completedAt:Math.floor(at/1000)+4,durationMs:4_000,error:null,model:"gpt-5.6",permissionProfile:"supervised",itemsView:"full",
+  items:[{type:"userMessage",id:`user-${id}`,clientId:null,content:[{type:"text",text:`Question ${id}`}]},{type:"agentMessage",id:`assistant-${id}`,text:`Answer ${id}.`}],
+});
+const TURNS=[storedTurn("tu-3",Date.now()-60_000),storedTurn("tu-2",Date.now()-120_000),storedTurn("tu-1",Date.now()-180_000)];
+
+/** The stand-in's answers for the app's thread route: the feed, the thread's resume and its newest turns, and what a test adds. */
+function threadAnswers(more={}){
+  const feed=standInFeed([feedRecord(THREAD,{title:"Fix the parser's offsets"})]);
+  const thread=storedThread(THREAD,{name:"Fix the parser's offsets",model:"gpt-5.6",providerMeta:{modelProvider:"agentrouter",permissionProfile:"supervised",projectless:false}});
+  return (method,params,sent)=>{
+    if(more[method])return more[method](params,sent);
+    if(method==="trebell/threads/list")return feed.list(params);
+    if(method==="thread/resume")return {thread,turnsBackwardsCursor:null,itemsBackwardsCursor:null};
+    if(method==="thread/turns/list")return {data:TURNS,nextCursor:null};
+    return undefined;
+  };
+}
+
+async function openThread(page,answer){
+  const socket=await agentStandIn(page,{features:SUBMIT_FEATURES,answer});
+  await routeNativeModels(page);
+  await page.goto(`/next/thread/${THREAD}`);
+  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+  await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]')).toHaveCount(3);
+  return socket;
+}
+async function send(page,text){
+  await input(page).fill(text);
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+  await input(page).press("Enter");
+}
+/** Sends a frame on the page's newest socket. */
+const frame=(socket,method,params)=>socket.sockets.at(-1).send(JSON.stringify({method,params}));
+
+test("WIRE-SOCKET-01 a (DECISIONS, U1-8 repair question): in the e2e environment the app's own agent socket opens on the server's relay, says hello and is ready",async({page})=>{
+  const answers=[];
+  page.on("websocket",socket=>{
+    if(!socket.url().endsWith("/api/agent/ws"))return;
+    socket.on("framereceived",frame=>{try{const message=JSON.parse(String(frame.payload));if(message.result?.protocol!==undefined)answers.push(message.result)}catch{}});
+  });
+  await page.goto("/next/");
+  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready",{timeout:15_000});
+  expect(answers,"the relay answered the hello").toHaveLength(1);
+  expect(answers[0].protocol).toBe(1);
+  expect(answers[0].features).toEqual(expect.arrayContaining(["timeline","streamIdentity","segments","phases","submit","itemRead"]));
+  // The sidebar's list is the relay's: an empty Trebell home has no thread.
+  await expect(hook(page,"sidebar.empty")).toBeVisible();
+});
+
+test("WIRE-SUBMIT-01 (DECISIONS, S1-10a repair question): each send's client id is c- and a random UUID, so two page loads never send one id twice",async({page})=>{
+  let submits=0;
+  const socket=await openThread(page,threadAnswers({"trebell/turn/submit":()=>({submissionId:`sub-${++submits}`})}));
+  await send(page,"Fix the offsets");
+  await expect.poll(()=>socket.sent("trebell/turn/submit").length).toBe(1);
+  await page.reload();
+  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+  await send(page,"Fix the tabs");
+  await expect.poll(()=>socket.sent("trebell/turn/submit").length).toBe(2);
+  const ids=socket.sent("trebell/turn/submit").map(request=>request.params.clientMessageId);
+  for(const id of ids)expect(id).toMatch(CLIENT_ID);
+  expect(ids[0]).not.toBe(ids[1]);
+  expect(socket.sent("trebell/turn/submit").map(request=>request.params.draft.text)).toEqual(["Fix the offsets","Fix the tabs"]);
+});
+
+test("WIRE-SUBMIT-01 j, WIRE-RESYNC-02: a submit the drop left unanswered is sent again after the reconnect under the same client id, and the conversation shows the one turn it started",async({page})=>{
+  let submits=0;
+  const socket=await openThread(page,threadAnswers({"trebell/turn/submit":()=>(++submits===1?new Promise(()=>{}):{submissionId:"sub-9"})}));
+  await send(page,"Fix the offsets");
+  await expect.poll(()=>socket.sent("trebell/turn/submit").length).toBe(1);
+  await expect(sending(page)).toHaveCount(1);
+  await socket.sockets[0].close();
+  await expect.poll(()=>socket.sent("trebell/turn/submit").length,{timeout:15_000}).toBe(2);
+  const [first,second]=socket.sent("trebell/turn/submit");
+  expect(second.params).toEqual(first.params);
+  // The reconnect read the thread again before it sent the submit again.
+  const methods=socket.sent().map(request=>request.method);
+  expect(methods.lastIndexOf("thread/resume")).toBeLessThan(methods.lastIndexOf("trebell/turn/submit"));
+  await expect(sending(page),"the message waits through the drop").toHaveCount(1);
+  const clientId=first.params.clientMessageId,at=Date.now();
+  const message={type:"userMessage",id:"user-tu-9",clientId,content:[{type:"text",text:"Fix the offsets"}]};
+  frame(socket,"trebell/submission/phase",{submissionId:"sub-9",step:"turn",state:"running",atMs:at,threadId:THREAD});
+  frame(socket,"turn/started",{threadId:THREAD,turn:{id:"tu-9",status:"inProgress",startedAt:Math.floor(at/1000),startedAtMs:at,model:"gpt-5.6",permissionProfile:"supervised",items:[message]}});
+  frame(socket,"trebell/submission/phase",{submissionId:"sub-9",step:"turn",state:"done",atMs:at,threadId:THREAD,turnId:"tu-9"});
+  frame(socket,"turn/completed",{threadId:THREAD,turn:{id:"tu-9",status:"completed",startedAt:Math.floor(at/1000),startedAtMs:at,completedAt:Math.floor(at/1000)+1,durationMs:900,error:null,model:"gpt-5.6",permissionProfile:"supervised",items:[message,{type:"agentMessage",id:"assistant-tu-9",text:"The offsets are fixed."}]}});
+  await expect(page.locator('[data-tb="turn.working"][data-tb-turn-id="tu-9"]')).toHaveAttribute("data-tb-state","ended");
+  // The one turn's message, under the key its send had from the press: one row, the server's copy, and no message still sending. The
+  // list draws the rows near the view, so the thread's earlier messages are not counted.
+  const messageRow=page.locator(`[data-tb-row-id='${JSON.stringify(["message",THREAD,clientId])}']`);
+  await expect(messageRow).toHaveCount(1);
+  await expect(messageRow).toHaveAttribute("data-tb-state","sent");
+  await expect(messageRow).toHaveAttribute("data-tb-turn-id","tu-9");
+  await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]').filter({hasText:"Fix the offsets"})).toHaveCount(1);
+  await expect(sending(page)).toHaveCount(0);
+  await expect(input(page)).toHaveValue("");
+});
+
+test("WIRE-SUBMIT-05, CONV-SCROLL-03 (DECISIONS, U1-9 and R1-5 repair questions): a send whose submission the reconnect reads back as unknown leaves the conversation, the view held for it follows the end again, and its draft is back with the note that its turn may still start",async({page})=>{
+  const socket=await openThread(page,threadAnswers({
+    "trebell/turn/submit":()=>({submissionId:"sub-9"}),
+    "trebell/submission/read":params=>{throw rpcError(`This server has no submission ${params.submissionId}.`,-32602,{reason:"no-submission"})},
+  }));
+  await send(page,"Fix the offsets");
+  await expect(sending(page)).toHaveCount(1);
+  const scroller=hook(page,"conv.scroller");
+  await expect(scroller).toHaveAttribute("data-tb-follow","anchored");
+  await input(page).fill("and the docs");
+  await socket.sockets[0].close();
+  await expect.poll(()=>socket.sent("trebell/submission/read").map(request=>request.params),{timeout:15_000}).toEqual([{submissionId:"sub-9"}]);
+  await expect(sending(page)).toHaveCount(0);
+  await expect(scroller).toHaveAttribute("data-tb-follow","true");
+  // The draft is back in front of what was typed since, and the note says the turn may still start.
+  await expect(input(page)).toHaveValue("Fix the offsets\n\nand the docs");
+  const note=page.locator('[data-tb="composer.note"][data-tb-kind="unanswered"]');
+  await expect(note).toHaveText("Trebell's server did not say whether this message went through, so its turn may still start. Your draft is kept. Check the conversation before you send it again.");
+  expect(socket.sent("trebell/turn/submit"),"the answered send is not sent again").toHaveLength(1);
+});

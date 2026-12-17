@@ -1,0 +1,257 @@
+import { test, expect } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { hook } from "./helpers.js";
+import { bridgeToRelay, gate, readFileCall, routeNativeModels, startScriptedRelay, streamText } from "./relay-bridge.js";
+
+// The new UI's first live Trebell Native turns (U1-11): the app at /next/thread/<id> on Trebell's real relay, Trebell Native's provider
+// scripted call by call (relay-bridge.js). The composer's send goes as one trebell/turn/submit (WIRE-SUBMIT-01), its steps and the turn's
+// phases show on the working line and the live tool line (CONV-LIVE-01, CONV-LIVE-02), and the turn's text, its tool and its reply stream
+// in order (CONV-ROWS-01 a, CONV-LIVE-03 a); a socket that drops mid-turn reads the thread again and goes on with every character once
+// (WIRE-RESYNC-02 a, CONV-SYNC-02 a); a running thread opened again from the list, also after a reload, shows its turn in order
+// (CONV-SYNC-03 a, WIRE-RESUME-01 a); and Stop cancels a send on its way or stops the running turn (CONV-STOP-01, WIRE-SUBMIT-03). The
+// first test keeps screenshots of the turn as it goes in its output folder.
+
+const COMMENTARY=["I'll read ","the parser ","first."];
+const ANSWER=["The parser counts offsets ","from the start of the file, ","so a column is the number of characters ","since the last line break."];
+const PARSER="export const offset=0;\n";
+/** Text as the conversation draws it: a paragraph ends without the space a piece left at its end. */
+const said=(...pieces)=>pieces.flat().join("").trim();
+
+const input=page=>hook(page,"composer.input");
+const sendButton=page=>hook(page,"composer.send");
+const items=(page,turnId)=>page.locator(`[data-tb="turn.item"][data-tb-turn-id="${turnId}"]`);
+/** The kinds of a turn's items in the order they are drawn: its message, its text, its steps. */
+const kindsOf=(page,turnId)=>items(page,turnId).evaluateAll(rows=>rows.map(row=>row.getAttribute("data-tb-kind")));
+/** The text of a turn's last text segment as drawn. */
+const lastText=(page,turnId)=>page.locator(`[data-tb="turn.item"][data-tb-turn-id="${turnId}"][data-tb-kind="textSegment"]`).last().evaluate(row=>row.textContent.trim()).catch(()=>"");
+/** The id of the newest turn drawn, from its message's row. */
+const newestTurn=page=>page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"][data-tb-state="sent"]').last().getAttribute("data-tb-turn-id");
+const workingLine=(page,turnId)=>page.locator(`[data-tb="turn.working"][data-tb-turn-id="${turnId}"]`);
+
+async function seedProject(harness){
+  await writeFile(join(harness.repo,"parser.mjs"),PARSER,"utf8");
+}
+
+/** Opens a thread's address with the page's socket on the relay and Trebell Native's model list, and waits for the socket and its rows. */
+async function openThread(page,harness,threadId){
+  const bridge=await bridgeToRelay(page,harness);
+  await routeNativeModels(page);
+  await page.goto(`/next/thread/${encodeURIComponent(threadId)}`);
+  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id",threadId);
+  return bridge;
+}
+
+/** Types a message and sends it with Enter, once Send is ready. */
+async function send(page,text){
+  await input(page).fill(text);
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+  await input(page).press("Enter");
+}
+
+/** Keeps, in the page, each state the newest working line and live tool line took, in order. */
+const watchLines=page=>page.evaluate(()=>{
+  window.__tbLines={working:[],live:[]};
+  const note=()=>{
+    for(const [name,list] of [["turn.working",window.__tbLines.working],["turn.live",window.__tbLines.live]]){
+      const element=[...document.querySelectorAll(`[data-tb="${name}"]`)].at(-1);
+      if(!element)continue;
+      const step=element.getAttribute("data-tb-step");
+      const state=element.getAttribute("data-tb-state")+(step?":"+step:"");
+      if(list.at(-1)!==state)list.push(state);
+    }
+  };
+  new MutationObserver(note).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["data-tb-state","data-tb-step"]});
+});
+
+test("U1-11's first live Trebell Native turn: the send is one trebell/turn/submit, its steps and phases show on the working line and the live tool line, and its commentary, its read and its reply stream in that order, each as it happens",async({page},testInfo)=>{
+  const {harness,script}=await startScriptedRelay();
+  try{
+    await seedProject(harness);
+    const thread=harness.seedThread("Fix the parser's offsets",[{user:"Where does the parser keep its offsets?",items:[{type:"agentMessage",id:"assistant-seed",text:"In parser.mjs, as one exported constant."}]}]);
+    const commented=gate(),answering=gate();
+    script.push(
+      async(request,hook)=>{await streamText(hook,COMMENTARY);await commented.at(request);hook({type:"tool_call"});return {text:COMMENTARY.join(""),toolCalls:[readFileCall("call_parser","parser.mjs")]}},
+      async(request,hook)=>{await streamText(hook,ANSWER.slice(0,2),400);await answering.at(request);await streamText(hook,ANSWER.slice(2),400);return {text:ANSWER.join("")}},
+    );
+    const bridge=await openThread(page,harness,thread.id);
+    // The thread's stored turn, read as the thread opened.
+    await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]')).toHaveCount(1);
+    const seeded=await newestTurn(page);
+    expect(seeded).not.toBe(null);
+    await watchLines(page);
+    await send(page,"How does the parser count offsets?");
+    // The message shows at once, before the server answers, with its working line.
+    await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]')).toHaveCount(2);
+    await page.screenshot({path:testInfo.outputPath("01-sent.png")});
+    await expect.poll(()=>newestTurn(page),{message:"the turn starts"}).not.toBe(seeded);
+    const turnId=await newestTurn(page);
+    await commented.reached;
+    await expect.poll(()=>lastText(page,turnId)).toBe(said(COMMENTARY));
+    await expect(hook(page,"turn.live")).toHaveAttribute("data-tb-state","answering");
+    await page.screenshot({path:testInfo.outputPath("02-commentary.png")});
+    commented.go();
+    // The reply's first half has come and the call waits: the reply grows in its own row, after the read, while the turn works.
+    await expect.poll(()=>lastText(page,turnId),{timeout:15_000}).toBe(said(ANSWER.slice(0,2)));
+    expect(await kindsOf(page,turnId)).toEqual(["userMessage","textSegment","dynamicToolCall","textSegment"]);
+    await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-state","working");
+    await expect(hook(page,"turn.live")).toHaveAttribute("data-tb-state","answering");
+    await page.screenshot({path:testInfo.outputPath("03-reply-streaming.png")});
+    answering.go();
+    // The rest streams in, a piece at a time: the reply grows before the turn ends.
+    const lengths=[];
+    await expect.poll(async()=>{const text=await lastText(page,turnId);if(lengths.at(-1)!==text.length)lengths.push(text.length);return text},{timeout:20_000,intervals:[100]}).toBe(said(ANSWER));
+    expect(lengths.length,`the reply grew in steps: ${lengths.join(", ")}`).toBeGreaterThanOrEqual(2);
+    await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-state","ended");
+    await expect(hook(page,"turn.live")).toHaveCount(0);
+    // The turn folds as it ends, keeping its message and its answer in view; opened, its work is the same rows in the same order.
+    await expect.poll(()=>kindsOf(page,turnId)).toEqual(["userMessage","textSegment"]);
+    await page.screenshot({path:testInfo.outputPath("04-turn-ended.png")});
+    await workingLine(page,turnId).click();
+    await expect.poll(()=>kindsOf(page,turnId),{message:"the same rows in the same order at the end"}).toEqual(["userMessage","textSegment","dynamicToolCall","textSegment"]);
+    await page.screenshot({path:testInfo.outputPath("05-turn-opened.png")});
+    // One submit, Trebell Native's, to the thread, with the model the list offers.
+    const submits=bridge.sent("trebell/turn/submit");
+    expect(submits).toHaveLength(1);
+    expect(submits[0].params).toMatchObject({target:{threadId:thread.id},harness:"native",model:"gpt-5.6",followUp:null,draft:{text:"How does the parser count offsets?",attachments:[],contextChips:[]}});
+    expect(submits[0].params.clientMessageId).toMatch(/^c-[0-9a-f-]{36}$/);
+    // The working line named the send's steps, then the turn's work; the live tool line the call, its answer and the read.
+    const lines=await page.evaluate(()=>window.__tbLines);
+    // The newest line was the stored turn's fold line until the press.
+    const pressed=lines.working.slice(lines.working.findIndex(state=>state!=="ended"));
+    const seen=`the working line from the press: ${pressed.join(", ")}`;
+    expect(pressed[0],seen).toMatch(/^(sending|preparing)/);
+    expect(pressed.filter(state=>state.startsWith("preparing:")).length,seen).toBeGreaterThan(0);
+    for(const state of pressed.filter(state=>state.startsWith("preparing:")))expect(["preparing:checkpoint","preparing:context","preparing:turn"],seen).toContain(state);
+    expect(pressed,seen).toContain("working");
+    expect(pressed.at(-1),seen).toBe("ended");
+    expect(pressed.indexOf("working"),seen).toBeGreaterThan(pressed.findLastIndex(state=>state.startsWith("preparing:")));
+    expect(lines.live,`the live tool line: ${lines.live.join(", ")}`).toEqual(expect.arrayContaining(["call","answering"]));
+  }finally{await harness.close()}
+});
+
+test("WIRE-RESYNC-02 a, CONV-SYNC-02 a: a socket that drops mid-turn connects again, reads the thread, and the reply on screen ends as the server's, every character once",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  try{
+    await seedProject(harness);
+    const thread=harness.seedThread("Fix the parser's offsets",[]);
+    const whileDown=gate(),afterReconnect=gate();
+    script.push(async(request,hook)=>{
+      await streamText(hook,ANSWER.slice(0,1));
+      await whileDown.at(request);
+      await streamText(hook,ANSWER.slice(1,3),150);
+      await afterReconnect.at(request);
+      await streamText(hook,ANSWER.slice(3),150);
+      return {text:ANSWER.join("")};
+    });
+    const bridge=await openThread(page,harness,thread.id);
+    await send(page,"How does the parser count offsets?");
+    await expect.poll(()=>newestTurn(page)).not.toBe(null);
+    const turnId=await newestTurn(page);
+    await expect.poll(()=>lastText(page,turnId)).toBe(said(ANSWER[0]));
+    const before=await page.locator(`[data-tb="turn.item"][data-tb-turn-id="${turnId}"]`).evaluateAll(rows=>rows.map(row=>row.getAttribute("data-tb-row-id")));
+    await bridge.drop();
+    await expect(hook(page,"layout.shell")).not.toHaveAttribute("data-tb-connection","ready");
+    // The model goes on while the window is away.
+    whileDown.go();
+    await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready",{timeout:15_000});
+    expect(bridge.links.length,"a socket of its own after the reconnect").toBe(2);
+    await expect.poll(()=>lastText(page,turnId),{timeout:15_000}).toBe(said(ANSWER.slice(0,3)));
+    afterReconnect.go();
+    await expect.poll(()=>lastText(page,turnId),{timeout:20_000}).toBe(said(ANSWER));
+    await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-state","ended");
+    expect(await lastText(page,turnId),"every character once").toBe(said(ANSWER));
+    // The rows shown before the drop keep their keys through it.
+    const after=await page.locator(`[data-tb="turn.item"][data-tb-turn-id="${turnId}"]`).evaluateAll(rows=>rows.map(row=>row.getAttribute("data-tb-row-id")));
+    for(const key of before)expect(after).toContain(key);
+    // The reconnect read the shown thread again before it applied anything new.
+    const second=bridge.links[1].sent.map(message=>message.method).filter(method=>method&&!["initialize","trebell/hello","initialized"].includes(method));
+    expect(second[0]).toBe("thread/resume");
+  }finally{await harness.close()}
+});
+
+test("CONV-SYNC-03 a, WIRE-RESUME-01 a: a thread whose turn runs, opened again from the list after another thread and after a reload, shows its turn in order and then every later character once",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  try{
+    await seedProject(harness);
+    const running=harness.seedThread("Fix the parser's offsets",[]);
+    const other=harness.seedThread("Write the changelog",[{user:"List the changes",items:[{type:"agentMessage",id:"assistant-seed",text:"Offsets and tabs."}]}]);
+    const answering=gate();
+    script.push(
+      async(_request,hook)=>{await streamText(hook,COMMENTARY);hook({type:"tool_call"});return {text:COMMENTARY.join(""),toolCalls:[readFileCall("call_parser","parser.mjs")]}},
+      async(request,hook)=>{await streamText(hook,ANSWER.slice(0,2));await answering.at(request);await streamText(hook,ANSWER.slice(2));return {text:ANSWER.join("")}},
+    );
+    await openThread(page,harness,running.id);
+    await send(page,"How does the parser count offsets?");
+    await expect.poll(()=>newestTurn(page)).not.toBe(null);
+    const turnId=await newestTurn(page);
+    await expect.poll(()=>lastText(page,turnId),{timeout:15_000}).toBe(said(ANSWER.slice(0,2)));
+    const row=id=>page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${id}"]`);
+    const expectRunningTurn=async()=>{
+      await expect.poll(()=>kindsOf(page,turnId),{timeout:15_000}).toEqual(["userMessage","textSegment","dynamicToolCall","textSegment"]);
+      expect(await lastText(page,turnId)).toBe(said(ANSWER.slice(0,2)));
+      await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-state","working");
+      await expect(hook(page,"turn.live")).toBeVisible();
+    };
+    // Another thread, then back from the list.
+    await row(other.id).click();
+    await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id",other.id);
+    await expect(items(page,turnId)).toHaveCount(0);
+    await row(running.id).click();
+    await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id",running.id);
+    await expectRunningTurn();
+    // A reload on Home, and the thread opened from the list: the window holds nothing of it, and its resume gives the running turn.
+    await page.goto("/next/");
+    await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+    await row(running.id).click();
+    await expect(page).toHaveURL(new RegExp(`/next/thread/${running.id}$`));
+    await expectRunningTurn();
+    answering.go();
+    await expect.poll(()=>lastText(page,turnId),{timeout:20_000}).toBe(said(ANSWER));
+    await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-state","ended");
+    await expect.poll(()=>kindsOf(page,turnId),{message:"the turn folds as it ends"}).toEqual(["userMessage","textSegment"]);
+    await workingLine(page,turnId).click();
+    await expect.poll(()=>kindsOf(page,turnId)).toEqual(["userMessage","textSegment","dynamicToolCall","textSegment"]);
+  }finally{await harness.close()}
+});
+
+test("CONV-STOP-01 a and c, WIRE-SUBMIT-03 a: Stop while the send's checkpoint runs sends one trebell/submission/cancel, no turn starts and the draft is back with the server's words; Stop of the running turn sends one turn/interrupt and the turn ends stopped",async({page})=>{
+  const checkpoint=gate();
+  const {harness,script}=await startScriptedRelay({submit:{checkpoint:async({threadId})=>{await checkpoint.at(null);return {id:"relay-checkpoint-"+Date.now(),threadId:threadId||null}}}});
+  try{
+    await seedProject(harness);
+    const thread=harness.seedThread("Fix the parser's offsets",[]);
+    const bridge=await openThread(page,harness,thread.id);
+    await send(page,"Fix the offsets");
+    await expect(page.locator('[data-tb="turn.working"][data-tb-state="preparing"][data-tb-step="checkpoint"]')).toBeVisible();
+    await checkpoint.reached;
+    const stop=hook(page,"turn.stop");
+    await expect(stop).toHaveAttribute("data-tb-state","stop");
+    await stop.dblclick();
+    await expect.poll(()=>bridge.sent("trebell/submission/cancel").length).toBe(1);
+    await expect(input(page)).toHaveValue("Fix the offsets");
+    await expect(page.locator('[data-tb="composer.note"][data-tb-kind="not-sent"]')).toContainText("Your message was not sent.");
+    await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]')).toHaveCount(0);
+    checkpoint.go();
+    expect(harness.providerCalls(),"no turn started").toBe(0);
+    expect(bridge.sent("trebell/submission/cancel")).toHaveLength(1);
+    // The draft sent again; its turn waits on the model until the Stop aborts the call.
+    const stopped=gate();
+    script.push(async(request,hook)=>{await streamText(hook,ANSWER.slice(0,1));await stopped.at(request);return {text:ANSWER.join("")}});
+    await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+    await input(page).press("Enter");
+    await expect.poll(()=>newestTurn(page)).not.toBe(null);
+    const turnId=await newestTurn(page);
+    await expect.poll(()=>lastText(page,turnId)).toBe(said(ANSWER[0]));
+    await stopped.reached;
+    await expect(hook(page,"turn.stop")).toHaveAttribute("data-tb-state","stop");
+    await hook(page,"turn.stop").dblclick();
+    await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-state","ended",{timeout:20_000});
+    expect(bridge.sent("turn/interrupt").map(message=>message.params)).toEqual([{threadId:thread.id,turnId}]);
+    await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-outcome","stopped");
+    // Text a Stop cut off stays where it was, and the composer is ready to send again.
+    expect(await lastText(page,turnId)).toBe(said(ANSWER[0]));
+    await expect(sendButton(page)).toBeVisible();
+  }finally{await harness.close()}
+});
