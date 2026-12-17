@@ -10,8 +10,8 @@ import { bridgeToRelay, NATIVE_CATALOG, startScriptedRelay } from "./relay-bridg
 // own settings (GET and POST /api/settings), which each test that changes them puts back as it found them. A thread opens with the model
 // and the access level its last turn ran with; Auto-accept edits picked goes with the submit, the turn runs at it and its write needs no
 // approval; Thinking and Speed picked are saved in the classic's shape, go with the send and are still picked after a reload, also when
-// picked while the settings read is on its way; and Ctrl+Shift+M opens and closes the model picker. The gallery's checks of the pickers
-// are composer-pickers.spec.js'.
+// picked while the settings read is on its way; Ctrl+Shift+M opens and closes the model picker; and a thread whose resume failed sends
+// nothing until Retry reads it again. The gallery's checks of the pickers are composer-pickers.spec.js'.
 
 const input=page=>hook(page,"composer.input");
 const sendButton=page=>hook(page,"composer.send");
@@ -235,5 +235,51 @@ test("COMPOSER-MODEL-01, KEYS-TABLE-01: Ctrl+Shift+M opens the model picker with
     await page.keyboard.press("Escape");
     await expect(list(page)).toHaveCount(0);
     await expect(modelPicker(page)).toBeFocused();
+  }finally{await harness.close()}
+});
+
+test("COMPOSER-SEND-01, COMPOSER-PICKS-01: a thread whose resume fails says so with Retry and sends nothing, not even at the default Full access; Retry reads it again, and the send then goes at the thread's own level",async({page})=>{
+  test.setTimeout(90_000);
+  const {harness}=await startScriptedRelay();
+  try{
+    const thread=seedThread(harness,"Read on the second try",{access:"supervised",turns:[{user:"Count the offsets",reply:"Three.",model:"gpt-5.6",modelLabel:"GPT-5.6",access:"supervised"}]});
+    // The settings' default access level is Full access, as the page reads GET /api/settings; the server's own settings stay as they are.
+    await page.route(/\/api\/settings$/,async route=>{
+      if(route.request().method()!=="GET")return route.fallback();
+      const response=await route.fetch();
+      await route.fulfill({response,json:{...await response.json(),defaultPermissionMode:"full"}});
+    });
+    // The thread's first resume fails, as a server that cannot read the thread answers; the relay answers every other request.
+    let failing=true;
+    const failFirst=message=>{
+      if(!failing||message.method!=="thread/resume"||message.params?.threadId!==thread.id)return null;
+      failing=false;
+      return {error:{code:-32603,message:"The thread's store could not be read."}};
+    };
+    const bridge=await bridgeToRelay(page,harness,{answer:failFirst});
+    await page.route(/\/api\/models$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(NATIVE_CATALOG)}));
+    const resumes=()=>bridge.sent("thread/resume").filter(message=>message.params?.threadId===thread.id).length;
+    await page.goto(`/next/thread/${encodeURIComponent(thread.id)}`);
+    await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+    await expect.poll(resumes).toBe(1);
+    await input(page).fill("Write the notes");
+    await expect(sendButton(page)).toHaveAttribute("data-tb-reason","open-failed");
+    await expect(page.locator('[data-tb="composer.note"][data-tb-kind="open-failed"]')).toHaveText("Could not open this thread. Retry");
+    await expect(accessPicker(page)).toHaveAttribute("data-tb-access","supervised");
+    await expect(modelPicker(page)).toHaveText("Trebell Native");
+    await input(page).press("Enter");
+    expect(bridge.sent("trebell/turn/submit")).toEqual([]);
+    expect(resumes()).toBe(1);
+    await hook(page,"composer.retry").click();
+    await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+    expect(resumes()).toBe(2);
+    await expect(accessPicker(page)).toHaveAttribute("data-tb-access","supervised");
+    await expect(modelPicker(page)).toHaveAttribute("data-tb-model","gpt-5.6");
+    await expect(input(page)).toHaveValue("Write the notes");
+    await input(page).press("Enter");
+    await expect.poll(()=>bridge.sent("trebell/turn/submit").length).toBe(1);
+    expect(bridge.sent("trebell/turn/submit")[0].params).toMatchObject({target:{threadId:thread.id},model:"gpt-5.6",permissionMode:"supervised",followUp:null});
+    await expect.poll(()=>harness.turns(thread).length,{timeout:20_000}).toBe(2);
+    expect(harness.turns(thread).at(-1)?.permissionProfile).toBe("supervised");
   }finally{await harness.close()}
 });

@@ -54,9 +54,10 @@ export const readFileCall=(id,path)=>({id,namespace:"trebell_workspace",name:"re
 /**
  * Hands the page's agent socket to the relay: each socket the page opens gets one of its own on the relay. Returns the links, each
  * page socket with its relay socket, the messages the page sent on it and those the relay sent the page, and drop(), which closes the
- * page's newest socket as a lost connection does (its relay socket closes with it).
+ * page's newest socket as a lost connection does (its relay socket closes with it). answer: given each request the page sends, the answer
+ * the page gets in the relay's place ({result} or {error}), or null to hand the request to the relay, as a server that fails one read does.
  */
-export async function bridgeToRelay(page,harness){
+export async function bridgeToRelay(page,harness,{answer=null}={}){
   const links=[];
   await page.routeWebSocket(/\/api\/agent\/ws$/,ws=>{
     const upstream=new WebSocket(harness.wsUrl),waiting=[],link={ws,upstream,sent:[],received:[],closed:false};
@@ -71,7 +72,10 @@ export async function bridgeToRelay(page,harness){
     upstream.on("error",()=>{});
     ws.onMessage(message=>{
       const text=String(message);
-      try{link.sent.push(JSON.parse(text))}catch{}
+      let sent=null;
+      try{sent=JSON.parse(text);link.sent.push(sent)}catch{}
+      const given=answer&&sent&&sent.id!==undefined&&typeof sent.method==="string"?answer(sent):null;
+      if(given){ws.send(JSON.stringify({id:sent.id,...given}));return}
       if(upstream.readyState===WebSocket.OPEN)upstream.send(text);else waiting.push(text);
     });
     ws.onClose(()=>{link.closed=true;try{upstream.close()}catch{}});

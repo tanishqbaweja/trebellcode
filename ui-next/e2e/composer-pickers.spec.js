@@ -395,7 +395,8 @@ test("COMPOSER-PICKS-01: a thread that opens slowly sends nothing at the default
   await driver(page,"slowReads","th-twenty",1_000);
   await openPlace(page,"th-twenty");
   await input(page).fill("Fix B");
-  await expect(sendButton(page)).toHaveAttribute("data-tb-reason","models-loading");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-reason","opening");
+  await expect(sendButton(page)).toHaveAttribute("title","Opening the thread");
   await expect(modelPicker(page)).toHaveAttribute("data-tb-model","");
   await expect(modelPicker(page)).toHaveText("Trebell Native");
   await input(page).press("Enter");
@@ -405,6 +406,66 @@ test("COMPOSER-PICKS-01: a thread that opens slowly sends nothing at the default
   await expect(modelPicker(page)).toHaveAttribute("data-tb-model","gpt-5.6");
   await expect(accessPicker(page)).toHaveAttribute("data-tb-access","supervised");
   await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+  await expect(input(page)).toHaveValue("Fix B");
+  await input(page).press("Enter");
+  await expect.poll(()=>submits(page)).toHaveLength(1);
+  expect((await submits(page))[0].params).toMatchObject({target:{threadId:"th-twenty"},model:"gpt-5.6",permissionMode:"supervised",draft:{text:"Fix B"}});
+});
+
+test("COMPOSER-PICKS-01, COMPOSER-ACCESS-01: a thread the window knows only from a phase of its running turn is not read yet: the default Full access is never shown or sent, a follow-up waits for the read, and then goes at the thread's own level",async({page})=>{
+  await openPage(page);
+  // th-twenty's turn starts while the window is away, so the window never sees its start, only its stopping phase once it is back.
+  await driver(page,"connect",false);
+  await driver(page,"turn","th-twenty");
+  await driver(page,"connect",true);
+  await driver(page,"stopping","th-twenty");
+  await driver(page,"settings",{defaultPermissionMode:"full",defaultModel:"gpt-5"});
+  await driver(page,"holdReads","th-twenty");
+  await openPlace(page,"th-twenty");
+  await input(page).fill("Then the docs");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-mode","queue");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-reason","opening");
+  await expect(sendButton(page)).toHaveAttribute("title","Opening the thread");
+  await expect(accessPicker(page)).toHaveAttribute("data-tb-access","supervised");
+  await expect(modelPicker(page)).toHaveText("Trebell Native");
+  await input(page).press("Enter");
+  await frames(page);
+  expect(await submits(page)).toEqual([]);
+  // Read, the thread shows its own level and model, and the follow-up goes with them.
+  await driver(page,"releaseReads");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-mode","queue");
+  await expect(accessPicker(page)).toHaveAttribute("data-tb-access","supervised");
+  await expect(modelPicker(page)).toHaveAttribute("data-tb-model","gpt-5.6");
+  await input(page).press("Enter");
+  await expect.poll(()=>submits(page)).toHaveLength(1);
+  expect((await submits(page))[0].params).toMatchObject({target:{threadId:"th-twenty"},followUp:"queue",permissionMode:"supervised",draft:{text:"Then the docs"}});
+});
+
+test("COMPOSER-SEND-01, COMPOSER-PICKS-01: a thread whose read failed says so in the note line with Retry, its Send off with that reason and nothing sent; Retry reads it again, and the send then goes with the thread's own model and level",async({page})=>{
+  await openPage(page);
+  await driver(page,"settings",{defaultPermissionMode:"full",defaultModel:"gpt-5"});
+  await driver(page,"failRead","th-twenty","The thread's store could not be read.");
+  await openPlace(page,"th-twenty");
+  await input(page).fill("Fix B");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-reason","open-failed");
+  await expect(sendButton(page)).toHaveAttribute("title","Could not open this thread.");
+  await expect(sendButton(page)).toHaveAccessibleName("Could not open this thread.");
+  await expect(note(page,"open-failed")).toHaveText("Could not open this thread. Retry");
+  await expect(modelPicker(page)).toHaveText("Trebell Native");
+  await expect(accessPicker(page)).toHaveAttribute("data-tb-access","supervised");
+  await input(page).press("Enter");
+  await frames(page);
+  expect(await submits(page)).toEqual([]);
+  const resumes=async()=>(await driver(page,"sent")).filter(request=>request.method==="thread/resume"&&request.params.threadId==="th-twenty").length;
+  expect(await resumes()).toBe(1);
+  await hook(page,"composer.retry").click();
+  await expect.poll(resumes).toBe(2);
+  await expect(note(page,"open-failed")).toHaveCount(0);
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+  await expect(modelPicker(page)).toHaveAttribute("data-tb-model","gpt-5.6");
+  await expect(accessPicker(page)).toHaveAttribute("data-tb-access","supervised");
+  await expect(input(page)).toBeFocused();
   await expect(input(page)).toHaveValue("Fix B");
   await input(page).press("Enter");
   await expect.poll(()=>submits(page)).toHaveLength(1);
