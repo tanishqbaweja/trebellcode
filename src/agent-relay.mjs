@@ -1854,11 +1854,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // A frame that says a thread's turn started or ended, or that it was started, renamed, compacted, archived, brought back or deleted,
     // changes its record in the thread feed; streamed text and items change none (WIRE-FEED-02). A turn that only answered the progress of
     // work still running (progressWake) ends none the record shows, and a deleted thread's own marks go with it, whether or not a window
-    // takes the feed.
+    // takes the feed. Whether the frame is a deletion is kept in a constant of its own: tests/rpc-client.test.mjs reads every line of this
+    // file whose if tests method alone as the start of a request's handler, and this method is a frame's, not a request's.
     if(!FEED_FRAMES.has(method)||!threadFeed)return;
-    const feedThreadId=params?.threadId??params?.thread?.id;
+    const feedThreadId=params?.threadId??params?.thread?.id,deleted=method==="thread/deleted";
     if(method==="turn/completed"&&params?.progressWake===true)threadFeed.wake(feedThreadId,params.turn?.id);
-    if(method==="thread/deleted")threadFeed.forget(feedThreadId);else threadFeed.touch(feedThreadId);
+    if(deleted)threadFeed.forget(feedThreadId);else threadFeed.touch(feedThreadId);
   }
   // A frame of the model's text as segments (an item/started, a delta or an item/completed of a textSegment) or of Native's reasoning:
   // only the windows whose hello switched segments on get it. The journal keeps no such frame: what it kept of a turn stays what classic
