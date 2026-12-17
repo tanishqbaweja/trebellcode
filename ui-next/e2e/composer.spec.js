@@ -8,8 +8,8 @@ import { hook } from "./helpers.js";
 // and of the start screen's new draft. The threads are read through the timeline adapter from the gallery's stand-in for the server. The
 // page hands each send to a send of its own that goes to the stand-in as a submit, and keeps each Stop, Compact and Configure pressed; its
 // files go to the server's attachment routes, which a test may hold or fail. Each test is named by the spec item and the check it holds;
-// a check whose other half belongs to a later item (the pickers, the menus, what a send answers) says which part it holds. The page's
-// controls are window.__tbComposer.
+// a check whose other half belongs to a later item (the menus, what a send answers) says which part it holds. The pickers themselves are
+// composer-pickers.spec.js' (U1-13a). The page's controls are window.__tbComposer.
 
 const PAGE="/next/gallery/composer";
 const DRAFTS_KEY="trebell-next:drafts";
@@ -74,21 +74,36 @@ async function holdRoute(page,route){
 }
 const storedDrafts=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??"{}").drafts??{},DRAFTS_KEY);
 
-test("COMPOSER-PARTS-01 a (the parts this item draws; the model, Thinking, Speed and access pickers are their own items'): in a Native thread of project parser the footer reads Attach files, This folder, the context meter and Send, in that order",async({page})=>{
+test("COMPOSER-PARTS-01 a: in a Native thread of project parser the footer reads Attach files, Trebell Native and GPT-5.6, Thinking, Supervised, This folder, the context meter and Send, in that order, with Speed after Thinking on a model that has it",async({page})=>{
   await openPage(page);
-  const order=await page.evaluate(()=>[...document.querySelectorAll('[data-tb="composer"] [data-tb]')].map(element=>element.dataset.tb).filter(name=>["composer.attach","composer.workspace","composer.context","composer.send"].includes(name)));
-  expect(order).toEqual(["composer.attach","composer.workspace","composer.context","composer.send"]);
+  const FOOTER=["composer.attach","composer.model","composer.thinking","composer.speed","composer.access","composer.workspace","composer.context","composer.send"];
+  const order=()=>page.evaluate(names=>[...document.querySelectorAll('[data-tb="composer"] [data-tb]')].map(element=>element.dataset.tb).filter(name=>names.includes(name)),FOOTER);
+  expect(await order()).toEqual(["composer.attach","composer.model","composer.thinking","composer.access","composer.workspace","composer.context","composer.send"]);
   await expect(hook(page,"composer.attach")).toHaveAccessibleName("Attach files");
+  await expect(hook(page,"composer.model")).toHaveText("Trebell Native, GPT-5.6");
+  await expect(hook(page,"composer.thinking")).toHaveText("Thinking Default");
+  await expect(hook(page,"composer.access")).toHaveAccessibleName("Access Supervised");
   await expect(hook(page,"composer.workspace")).toHaveText("This folder");
   await expect(hook(page,"composer.context")).toContainText("Context");
   await expect(sendButton(page)).toHaveText("Send");
   // The workspace is a label that opens nothing.
   expect(await hook(page,"composer.workspace").evaluate(element=>element.tagName)).not.toBe("BUTTON");
   // The footer's controls are reached with Tab in reading order inside the composer.
-  await input(page).focus();
-  const reached=[];
-  for(let press=0;press<3;press+=1){await page.keyboard.press("Tab");reached.push(await page.evaluate(()=>document.activeElement?.dataset.tb??null))}
-  expect(reached).toEqual(["composer.attach","composer.context","composer.send"]);
+  const tabs=async count=>{
+    await input(page).focus();
+    const reached=[];
+    for(let press=0;press<count;press+=1){await page.keyboard.press("Tab");reached.push(await page.evaluate(()=>document.activeElement?.dataset.tb??null))}
+    return reached;
+  };
+  expect(await tabs(6)).toEqual(["composer.attach","composer.model","composer.thinking","composer.access","composer.context","composer.send"]);
+  // GPT-6 Luna, which OpenAI serves faster for more, has Speed, after Thinking.
+  await hook(page,"composer.model").click();
+  await page.locator('[data-tb="composer.model.option"][data-tb-model="gpt-6-luna"]').click();
+  await expect(hook(page,"composer.model")).toHaveText("Trebell Native, GPT-6 Luna");
+  expect(await order()).toEqual(FOOTER);
+  await expect(hook(page,"composer.thinking")).toHaveText("Thinking Max");
+  await expect(hook(page,"composer.speed")).toHaveText("Speed Standard");
+  expect(await tabs(7)).toEqual(["composer.attach","composer.model","composer.thinking","composer.speed","composer.access","composer.context","composer.send"]);
 });
 
 test("COMPOSER-PARTS-01 b: a General chat's footer has no workspace",async({page})=>{

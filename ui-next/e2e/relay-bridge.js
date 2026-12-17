@@ -53,16 +53,20 @@ export const readFileCall=(id,path)=>({id,namespace:"trebell_workspace",name:"re
 
 /**
  * Hands the page's agent socket to the relay: each socket the page opens gets one of its own on the relay. Returns the links, each
- * page socket with its relay socket and the messages the page sent on it, and drop(), which closes the page's newest socket as a lost
- * connection does (its relay socket closes with it).
+ * page socket with its relay socket, the messages the page sent on it and those the relay sent the page, and drop(), which closes the
+ * page's newest socket as a lost connection does (its relay socket closes with it).
  */
 export async function bridgeToRelay(page,harness){
   const links=[];
   await page.routeWebSocket(/\/api\/agent\/ws$/,ws=>{
-    const upstream=new WebSocket(harness.wsUrl),waiting=[],link={ws,upstream,sent:[],closed:false};
+    const upstream=new WebSocket(harness.wsUrl),waiting=[],link={ws,upstream,sent:[],received:[],closed:false};
     links.push(link);
     upstream.on("open",()=>{for(const message of waiting.splice(0))upstream.send(message)});
-    upstream.on("message",data=>{if(!link.closed)try{ws.send(String(data))}catch{}});
+    upstream.on("message",data=>{
+      if(link.closed)return;
+      try{link.received.push(JSON.parse(String(data)))}catch{}
+      try{ws.send(String(data))}catch{}
+    });
     upstream.on("close",()=>{if(link.closed)return;link.closed=true;ws.close().catch(()=>{})});
     upstream.on("error",()=>{});
     ws.onMessage(message=>{
@@ -76,6 +80,8 @@ export async function bridgeToRelay(page,harness){
     links,
     /** Every message of a method the page sent, on any of its sockets, in order. */
     sent:method=>links.flatMap(link=>link.sent).filter(message=>message.method===method),
+    /** Every request the relay sent the page (a message with both an id and a method), on any of its sockets, in order. */
+    requests:()=>links.flatMap(link=>link.received).filter(message=>message.id!==undefined&&typeof message.method==="string"),
     async drop(){
       const link=links.at(-1);if(!link||link.closed)return;
       link.closed=true;try{link.upstream.close()}catch{}
