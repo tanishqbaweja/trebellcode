@@ -512,7 +512,7 @@ test("LAYOUT-RESIZE-01 d, e: at 210 px a pull let go 90 px from the sidebar's le
   expect(await width()).toBe(210);
 });
 
-test("SIDEBAR-OPEN-01 a, d, CONV-HISTORY-02: a press on a Native row opens its thread with its resume, the pointer resting on a row reads it ahead, and another harness's thread opens to the lane's note with nothing read",async({page})=>{
+test("SIDEBAR-OPEN-01 a, d, CONV-HISTORY-02: a press on a Native row opens its thread with its resume and its newest page, the pointer resting on a row reads it ahead, and another harness's thread opens to the lane's note with nothing read",async({page})=>{
   const now=Date.now();
   const feed=standInFeed([feedRecord("th-a",{activityAtMs:now-1_000}),feedRecord("th-b",{activityAtMs:now-2_000}),feedRecord("th-claude",{harness:"claude",activityAtMs:now-3_000})]);
   const socket=await agentStandIn(page,{answer:feedAnswers(feed)});
@@ -520,14 +520,19 @@ test("SIDEBAR-OPEN-01 a, d, CONV-HISTORY-02: a press on a Native row opens its t
   await row(page,"th-a").click();
   await expect(page).toHaveURL(/\/next\/thread\/th-a$/);
   await expect(row(page,"th-a")).toHaveAttribute("aria-current","page");
+  // The open is the thread's resume and then its newest page, which the thread's screen draws (SIDEBAR-OPEN-01's data, PERF-P5).
   await expect.poll(()=>socket.sent("thread/resume").map(request=>request.params)).toEqual([{threadId:"th-a",excludeTurns:true}]);
+  await expect.poll(()=>socket.sent("thread/turns/list").map(request=>request.params.threadId)).toEqual(["th-a"]);
   // A press on the row of the thread shown reads nothing again.
   await row(page,"th-a").click();
   await page.waitForTimeout(300);
   expect(socket.sent("thread/resume")).toHaveLength(1);
-  // The pointer resting on B reads its newest page ahead of its open; a click then opens it with its resume all the same.
+  expect(socket.sent("thread/turns/list")).toHaveLength(1);
+  // The pointer resting on B reads its newest page ahead of its open, never its resume; a click then opens it with its resume all the
+  // same.
   await row(page,"th-b").hover();
-  await expect.poll(()=>socket.sent("thread/turns/list").map(request=>request.params.threadId)).toEqual(["th-b"]);
+  await expect.poll(()=>socket.sent("thread/turns/list").map(request=>request.params.threadId)).toEqual(["th-a","th-b"]);
+  expect(socket.sent("thread/resume")).toHaveLength(1);
   await row(page,"th-b").click();
   await expect.poll(()=>socket.sent("thread/resume").map(request=>request.params.threadId)).toEqual(["th-a","th-b"]);
   await expect(row(page,"th-a")).not.toHaveAttribute("aria-current");

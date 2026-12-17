@@ -11,6 +11,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { AppErrorBoundary } from "./app/AppErrorBoundary";
+import { loadThreadScreen } from "./app/thread-screen";
 import { startAppearance } from "./appearance/appearance";
 import { loadMarkdown } from "./markdown/load";
 import { startRouter } from "./router/router";
@@ -20,8 +21,10 @@ import { t } from "./strings/strings";
 document.title = t("app.name");
 startAppearance();
 startRouter();
-// The Markdown renderer starts loading as the app boots, so it is there before the first reply draws (PERF-P7).
+// The Markdown renderer starts loading as the app boots, so it is there before the first reply draws (PERF-P7); so does a thread's
+// screen, so it is there before the first thread opens.
 loadMarkdown().catch((error: unknown) => console.error("The Markdown renderer could not be loaded", error));
+loadThreadScreen().catch((error: unknown) => console.error("A thread's screen could not be loaded", error));
 
 const container = document.getElementById("root");
 if (container) {

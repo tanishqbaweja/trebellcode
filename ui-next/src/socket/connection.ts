@@ -1,12 +1,14 @@
 import { TimelineAdapter } from "../adapter/timeline-adapter";
 import { VERSION } from "../build-info";
+import { followShownThread } from "../conversation/follow-shown-thread";
 import { trebellStore } from "../store/store";
 import { AgentSocket, ANSWERED_REQUESTS, HELLO_FEATURES, RpcUnansweredError } from "./agent-socket";
 
 // The app's connection to Trebell's server: the agent socket, opened on the page's own origin whatever the active harness is (M1,
 // WIRE-SOCKET-01), and the server's version from /api/bootstrap, read once as the app starts and kept so the error screen asks for
 // nothing (LAYOUT-ERROR-01). Both report into the store, the socket's frames through the timeline adapter, which also reads again what
-// a drop or a missing piece left out (WIRE-RESYNC-01, WIRE-RESYNC-02).
+// a drop or a missing piece left out (WIRE-RESYNC-01, WIRE-RESYNC-02). The app draws the shown thread's conversation, so the adapter
+// opens a thread with its newest turns, and the shown thread is read again as soon as its copy turns out of date (CONV-SYNC-03).
 
 /** The agent socket's address on the page's own origin: ws: for an http: page, wss: for an https: one. */
 export function agentSocketUrl(location: Pick<Location, "protocol" | "host">): string {
@@ -43,9 +45,11 @@ export function startConnection(): () => void {
     store: trebellStore,
     transport: { request: (method, params) => socket?.request(method, params) ?? Promise.reject(new RpcUnansweredError(method, "closed")) },
     check,
+    newestTurnsOnOpen: true,
     threadList: true,
   });
   appAdapter = adapter;
+  const stopFollowing = followShownThread(trebellStore, adapter);
   socket = new AgentSocket({
     url: agentSocketUrl(window.location),
     clientVersion: VERSION,
@@ -67,6 +71,7 @@ export function startConnection(): () => void {
   });
   socket.start();
   return () => {
+    stopFollowing();
     socket?.stop();
     adapter.dispose();
     if (appAdapter === adapter) appAdapter = null;

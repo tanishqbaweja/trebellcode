@@ -75,15 +75,15 @@ test("LAYOUT-PANEL-01, LAYOUT-EMPTY-01 a, LAYOUT-LANE-01 b: the right panel open
 
 test("LAYOUT-SHELL-01 d: a thread's address shows the same screen after a reload, and an address that names no screen shows Home under Home's address",async({page})=>{
   await page.goto("/next/thread/th-41");
-  await expect(hook(page,"thread.placeholder")).toBeVisible();
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","th-41");
   await expect(hook(page,"home")).toHaveCount(0);
   await page.reload();
-  await expect(hook(page,"thread.placeholder")).toBeVisible();
-  // Back to classic from a region's empty state is the server's root, the classic UI.
-  await expect(hook(page,"empty.backToClassic")).toHaveAttribute("href","/");
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","th-41");
   await page.goto("/next/no-such-screen/here");
   await expect(hook(page,"home")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/next/");
+  // Back to classic from a region's empty state is the server's root, the classic UI.
+  await expect(hook(page,"empty.backToClassic")).toHaveAttribute("href","/");
   await page.goto("/next");
   await expect(hook(page,"home")).toBeVisible();
 });
@@ -108,7 +108,7 @@ test("U1-1 router: a link to a route shows it in place, and Back shows the scree
   await expect(hook(page,"gallery")).toBeVisible();
   await page.evaluate(()=>{window.__samePage=true});
   await page.locator('[data-tb="gallery.entry"][data-tb-entry="thread"]').click();
-  await expect(hook(page,"thread.placeholder")).toBeVisible();
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","th-41");
   expect(new URL(page.url()).pathname).toBe("/next/gallery/thread");
   await page.goBack();
   await expect(hook(page,"gallery")).toBeVisible();

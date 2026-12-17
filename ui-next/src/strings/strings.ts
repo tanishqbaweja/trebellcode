@@ -1,17 +1,17 @@
 // Every string the new UI shows, by id (PRIN-VOICE-03). Components never write visible text themselves: they take it from here with
 // t(id, values), and the strings check (tests/ui-next-strings.test.mjs) fails when a component draws text that is not one of these.
-// docs/ui-spec/strings.md will list the ids with their text (R1-3); until it exists, this module holds them, in the voice of
-// PRIN-VOICE-01: short plain words in sentence case, no exclamation marks, dashes as punctuation, three dots or filler.
+// docs/ui-spec/strings.md lists the ids with their text, and this module holds them as it writes them, in the voice of PRIN-VOICE-01:
+// short plain words in sentence case, no exclamation marks, dashes as punctuation, three dots or filler.
 //
 // A sentence is one string, with named placeholders ({count}) for what changes, never pieces joined in code. A string that counts has
 // its one and other forms. Words that are data (a model's text, a file name, an error's own message, a report) are not strings of the
 // UI: they show as they come, inside an element marked data-tb-data, which the strings check leaves out.
 //
-// strings.md writes a step's status words, a file change's kinds and "under 1s" in lower case; the strings check takes every string as
-// a sentence starts, so they are written here with a capital, the rest of their words as strings.md has them. For the same reason the
-// one form of a count that starts with its number is written with {count} ("{count} step"), which reads "1 step", and a fold line whose
-// turn took under a second is a whole sentence of its own (conv.fold.*UnderSecond), so "under 1s" reads in lower case inside it. A brand
-// that starts in lower case keeps its maker's capitals (xAI): the strings check lists each such string, the only ones that start so.
+// The strings check takes every string as a sentence starts, as strings.md writes them: a step's status words, a file change's kinds and
+// "Under 1s" start with a capital, the one form of a count that starts with its number is written with {count} ("{count} step"), which
+// reads "1 step", and a fold line whose turn took under a second is a whole sentence of its own (conv.fold.*UnderSecond), so "under 1s"
+// reads in lower case inside it. A brand that starts in lower case keeps its maker's capitals (xAI): the strings check lists each such
+// string, the only ones that start so.
 
 export interface Plural {
   readonly one: string;
@@ -67,7 +67,6 @@ const STRINGS = {
   "sidebar.retrying": "Retrying",
 
   "home.title": "No threads here yet",
-  "thread.title": "This thread opens in the classic UI",
   "harness.otherThread": "This thread runs on {harness}, so it opens in the classic UI.",
   "classic.threadsThere": "In this version, threads open in the classic UI.",
 
@@ -237,6 +236,8 @@ const STRINGS = {
   "composer.off.noModels": "{harness} has no models to offer.",
   "composer.off.modelsFailed": "Could not load the models of {harness}.",
   "composer.configure": "Configure",
+  "composer.notSent": "Your message was not sent.",
+  "composer.sendUnknown": "Trebell's server did not say whether this message went through, so its turn may still start. Your draft is kept. Check the conversation before you send it again.",
   "composer.attach": "Attach files",
   "composer.drop": "Drop files to attach them",
   "composer.attach.imageTooLarge": "{name} is over 10 MB, the most an image can be.",

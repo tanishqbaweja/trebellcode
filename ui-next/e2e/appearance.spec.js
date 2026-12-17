@@ -95,7 +95,7 @@ test("WIRE-COEXIST-01 a: a session of the new UI leaves every key that is not it
   await hook(page,"header.panelToggle").click();
   await expect(hook(page,"layout.panel")).toHaveAttribute("data-tb-state","docked");
   await page.goto("/next/thread/th-41");
-  await expect(hook(page,"thread.placeholder")).toBeVisible();
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","th-41");
   await page.goto("/next/gallery");
   await expect(hook(page,"gallery")).toBeVisible();
   await page.emulateMedia({colorScheme:"light"});

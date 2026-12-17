@@ -40,10 +40,11 @@ export interface NoteLine {
 
 /**
  * What the last attach or paste of a draft has to say, in its note line (COMPOSER-ATTACH-01, COMPOSER-PASTE-01): the files it could
- * not take and why. It is the page's alone: the browser's copy of the draft never keeps it.
+ * not take and why; or what became of a send whose draft came back before its turn started (COMPOSER-SENT-01): not sent, with the
+ * server's reason, or unanswered, its turn perhaps still to start. It is the page's alone: the browser's copy of the draft never keeps it.
  */
 export interface DraftNote {
-  readonly kind: "attach" | "paste";
+  readonly kind: "attach" | "paste" | "not-sent" | "unanswered";
   readonly lines: readonly NoteLine[];
 }
 

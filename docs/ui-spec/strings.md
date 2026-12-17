@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-17 (U1-11): added `composer.sendUnknown`, the note a send shows when Trebell's server never answered its submit, sent again too, or no longer knows its submission after a reconnect: the draft is kept, back in its composer, and the note says the turn may still start, as the classic's send does (LEDGER-COMP-88). Removed `thread.title`, the scaffold's thread placeholder, as a thread's address now shows its conversation with its composer. Reason: DECISIONS, R1-5's repair question 3; U1-11, which draws a thread's screen.
 - 2026-12-17 (R1-5): seven strings the string module does not hold yet are written by the strings check's rules too, so the items that add them need not write them otherwise: the one forms of `notice.more`, `queue.label`, `queue.files`, `request.more` and `request.question.files` start with `{count}` ("{count} more", which reads "1 more"), `format.money.underCent` reads "Under $0.01", as PRIN-VOICE-02 now gives it, and `composer.option.default` reads "Default". How to read it names the two strings that start with a sign, `app.titleNeedsYou` and `keys.mod.mac`, which the check does not take as it stands. Reason: R1-5's review, finding 2.
 - 2026-12-16 (R1-5): strings written as the string module has them, by the strings check's rules, which "How to read it" now gives: a step's status words and a file change's kinds start with a capital ("Waiting for approval", "Added", "Moved to {path}"), `format.duration.underSecond` reads "Under 1s" and `format.age.now` "Now", and the one form of a count that starts with its number is written with `{count}` ("{count} step", which reads "1 step"), `conv.toEnd.new` and `conv.context.tokens` among them. Reason: U1-7, U1-9 and U1-12a, whose strings the check holds to these rules.
 - 2026-12-16 (R1-5): added: the six fold lines of a turn that took under a second (`conv.fold.*UnderSecond*`), whole sentences that read "under 1s" inside them; Trebell's short names for the model providers (`provider.*`), which a wait names (CONV-RETRY-01), with `provider.xai` the one string the strings check lets start in lower case; and the gallery's ids of U1-7, U1-8, U1-9, U1-10 and U1-12a: the conversation's sequences and its Markdown sequences, and the threads, composer and sidebar pages. Reason: U1-7, U1-8, U1-9, U1-10 and U1-12a.
@@ -531,6 +532,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.waitingFile` | Sends once {file} is attached | Send's tooltip while a picked file attaches |
 | `composer.configure` | Configure | The note line's action, LAYOUT-MODAL-01's dialog in M1 |
 | `composer.notSent` | Your message was not sent. | The note line after a send failed, followed by the server's reason (COMPOSER-SENT-01) |
+| `composer.sendUnknown` | Trebell's server did not say whether this message went through, so its turn may still start. Your draft is kept. Check the conversation before you send it again. | The note line of a send whose submit was never answered, sent again too, or whose submission the server no longer knows after a reconnect: its draft is back in the composer (COMPOSER-SENT-01, WIRE-SUBMIT-01, WIRE-SUBMIT-05) |
 | `composer.attach` | Attach files | The footer's + (COMPOSER-ATTACH-01) |
 | `composer.drop` | Drop files to attach them | The composer while files are over it |
 | `composer.attach.imageTooLarge` | {name} is over 10 MB, the most an image can be. | The note line, for a refused image |
@@ -699,7 +701,6 @@ The scaffold of U1-1 shows these while the screens their items describe are not 
 | Id | Text | Where it shows, and what takes its place |
 |---|---|---|
 | `home.title` | No threads here yet | Home's placeholder; the start screen of LAYOUT-HOME-01 and LAYOUT-START-01 takes its place |
-| `thread.title` | This thread opens in the classic UI | A thread's placeholder; the thread's conversation (03-conversation) takes its place |
 | `classic.threadsThere` | In this version, threads open in the classic UI. | The same |
 
 ## The gallery (development builds only)

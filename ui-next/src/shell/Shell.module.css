@@ -9,12 +9,14 @@
 }
 
 /* The main column's rows: header, notices lane (no room while empty), the lane's scroller, the composer's place, and the terminal
-   drawer's place (no room while it is closed). */
+   drawer's place (no room while it is closed); a conversation takes the scroller's row with its composer. It is a size container, its
+   size the grid's and never its content's, so the composer's chips measure their height cap against it (--composer-chips-max). */
 .main {
   display: grid;
   grid-template-rows: var(--top-h) auto minmax(0, 1fr) auto auto;
   min-width: 0;
   min-height: 0;
+  container-type: size;
 }
 
 .notices {
@@ -25,6 +27,16 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+/* A conversation's region: the whole width of the main column, so its own scroller's scrollbar sits at the column's edge, with its
+   composer docked under the conversation (LAYOUT-COMPOSER-01). */
+.conversation {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* The lane: a reading width, or the main column less its margins where that is less (LAYOUT-LANE-01). */

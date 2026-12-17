@@ -220,7 +220,7 @@ const PROBE={
   ],
   "src/app/App.tsx":[
     ["export function App() {",'const note = "Unlisted words in the app";\nexport function App() {'],
-    ['{route.name === "thread" ? <ThreadPlaceholder /> : <Home />}','{route.name === "thread" ? <ThreadPlaceholder /> : <Home />}\n      <span>{note}</span>'],
+    ['{route.name === "thread" ? <ThreadScreen threadId={route.threadId} /> : <Home />}','{route.name === "thread" ? <ThreadScreen threadId={route.threadId} /> : <Home />}\n      <span>{note}</span>'],
   ],
 };
 function probed(file,source){

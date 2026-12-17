@@ -1,7 +1,7 @@
 import { useState, type ComponentType } from "react";
 import { ErrorScreen } from "../app/ErrorScreen";
 import { Home } from "../screens/Home";
-import { ThreadPlaceholder } from "../screens/ThreadPlaceholder";
+import { ThreadScreen } from "../screens/ThreadScreen";
 import { Shell } from "../shell/Shell";
 import { t, type StringId } from "../strings/strings";
 import { ComposerGalleryPage } from "./composer/ComposerPage";
@@ -41,10 +41,11 @@ function ShellWithPanel() {
   );
 }
 
+// A thread's screen in the shell, as the app draws its route: the thread th-41's conversation from the app's store, with its composer.
 function ShellWithThread() {
   return (
-    <Shell panel="closed" connection="ready" onTogglePanel={noop}>
-      <ThreadPlaceholder />
+    <Shell panel="closed" connection="ready" onTogglePanel={noop} screen="conversation">
+      <ThreadScreen threadId="th-41" />
     </Shell>
   );
 }
