@@ -104,6 +104,25 @@ test("a window that reads segments gets each turn's segments and not the reply i
   const status={threadId:"th-1",status:{type:"idle"}};assert.equal(segmentsFrame("thread/status/changed",status),status);
 });
 
+// S1-9: the stretches the relay cuts a harness's reply into each name that reply and where they start in it, commentary ones too, so a
+// window that reads segments is sent none of the reply item they hold, also when no stretch is final (a turn a Stop cut off keeps its
+// reply for classic windows, and its text stays commentary).
+test("a harness turn's stretches hold the reply they name, commentary ones too, so a window that reads segments is not sent it even with no final stretch",()=>{
+  const stretch=(number,phase,text,offset)=>storedTextSegment({turnId:"tu-4",number,phase,text,reply:{itemId:"assistant-tu-4",offset}});
+  const merged={type:"agentMessage",id:"assistant-tu-4",text:"I'll read a.js.\n\nFixed.",phase:null};
+  const completed={id:"tu-4",items:[user,stretch(1,"commentary","I'll read a.js.",0),call,stretch(2,"final","Fixed.",17),merged]};
+  assert.equal(replyHeldBySegment(completed,"assistant-tu-4"),true);
+  assert.deepEqual(turnWithSegments(completed).items.map(item=>item.id),["user-tu-1","segment-tu-4-1","call_a1","segment-tu-4-2"]);
+  const stopped={id:"tu-4",items:[user,stretch(1,"commentary","I'll read a.js.",0),call,{...merged,text:"I'll read a.js."}]};
+  assert.equal(replyHeldBySegment(stopped,"assistant-tu-4"),true,"a commentary stretch that names the reply holds it");
+  assert.deepEqual(turnWithSegments(stopped).items.map(item=>item.id),["user-tu-1","segment-tu-4-1","call_a1"]);
+  assert.deepEqual(segmentsFrame("turn/completed",{threadId:"th-1",turn:stopped}).turn.items.map(item=>item.id),["user-tu-1","segment-tu-4-1","call_a1"]);
+  // A replaced stretch holds nothing, and a classic window reads the reply and no stretch, as before.
+  const replacedStretch={...stretch(1,"commentary","I'll read a.js.",0),reply:null,superseded:{reason:"restart"}};
+  assert.equal(replyHeldBySegment({id:"tu-4",items:[user,replacedStretch,merged]},"assistant-tu-4"),false);
+  assert.deepEqual(classicAnswer("thread/read",{thread:{id:"th-1",turns:[stopped]}}).thread.turns[0].items.map(item=>item.id),["user-tu-1","call_a1","assistant-tu-4"]);
+});
+
 test("a turn's next segment number follows the highest one it stores",()=>{
   assert.equal(lastTextSegmentNumber({id:"tu-1",items:[user,segment,call,final,reply]}),2);
   assert.equal(lastTextSegmentNumber({id:"tu-1",items:[user,replaced]}),3);

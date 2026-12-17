@@ -43,16 +43,22 @@ const segmentsWindowOnly=(item,turnId)=>isTextSegment(item)||isNativeReasoning(i
 const turnIdOf=turn=>turn?.id==null?"":String(turn.id);
 // The turn's answer as a segment: its final segment that was not replaced (WIRE-SEGMENT-03 allows one).
 export const isFinalTextSegment=item=>isTextSegment(item)&&item.phase==="final"&&!item.superseded;
-// The reply items the turn's final segments hold: a window that reads segments gets the reply's text from its final segment.
+// A segment that holds text of a reply item, which it names: Trebell Native's final segment, the reply being its text, and each stretch
+// the relay cuts a harness's reply into, commentary or final (S1-9). A replaced segment holds none, as its text is no part of the reply.
+const holdsReply=item=>isTextSegment(item)&&!item.superseded&&typeof item.reply?.itemId==="string";
+// The reply items the turn's segments hold: a window that reads segments gets the reply's text from them.
 function heldReplyIds(items){
   const held=new Set();
-  for(const item of items)if(isFinalTextSegment(item)&&typeof item.reply?.itemId==="string")held.add(item.reply.itemId);
+  for(const item of items)if(holdsReply(item))held.add(item.reply.itemId);
   return held;
 }
-/** Whether the turn holds its reply item (replyId) in a final segment, so a window that reads segments is not sent the reply item. */
+/**
+ * Whether the turn holds its reply item (replyId) in its segments, so a window that reads segments is not sent the reply item: also a
+ * harness turn a Stop cut off, whose stretches are all commentary and whose reply classic windows keep.
+ */
 export function replyHeldBySegment(turn,replyId){
   const items=Array.isArray(turn?.items)?turn.items:[];
-  return items.some(item=>isFinalTextSegment(item)&&item.reply?.itemId===replyId);
+  return items.some(item=>holdsReply(item)&&item.reply.itemId===replyId);
 }
 
 function refuse(message){throw new TypeError("A stored text segment "+message)}
@@ -94,12 +100,12 @@ export function threadWithoutTextSegments(thread){
 }
 
 // A turn as a window whose hello switched segments on reads it (WIRE-SEGMENT-01 to WIRE-SEGMENT-03): its segments in their places, and
-// not the reply item its final segment holds, whose text that segment gives. A turn with no final segment keeps its reply item (a turn
-// stored before segments, an imported one, a relay harness's), and so does a reply a restart cut off (assistant-<turnId>-restart<n>),
-// which no segment names. The same turn when nothing changes.
+// not the reply item its segments hold, whose text they give. A turn whose segments hold no reply keeps its reply item (a turn stored
+// before segments, an imported one, a relay harness's whose text the relay did not cut into stretches), and so does a reply a restart
+// cut off (assistant-<turnId>-restart<n>), which no segment names. The same turn when nothing changes.
 export function turnWithSegments(turn){
-  const items=turn?.items;if(!Array.isArray(items)||!items.some(isFinalTextSegment))return turn;
-  const held=heldReplyIds(items);if(!held.size)return turn;
+  const items=turn?.items;if(!Array.isArray(items)||!items.some(holdsReply))return turn;
+  const held=heldReplyIds(items);
   const kept=items.filter(item=>!(item?.type==="agentMessage"&&held.has(item.id)));
   return kept.length===items.length?turn:{...turn,items:kept};
 }

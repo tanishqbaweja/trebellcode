@@ -9,7 +9,7 @@ import { fileUri } from "./file-uri.mjs";
 import { isHarnessSessionLost } from "./harness-session-lost.mjs";
 import { isSessionRefusal } from "./session-refusal.mjs";
 import { threadHistoryHandoff } from "./thread-history-handoff.mjs";
-import { TEXT_SEGMENT, classicAnswer, classicFrame, isFinalTextSegment, lastNativeReasoningNumber, lastTextSegmentNumber, nativeReasoningId, replyHeldBySegment, segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments } from "./text-segments.mjs";
+import { TEXT_SEGMENT, classicAnswer, classicFrame, isFinalTextSegment, isNativeReasoning, lastNativeReasoningNumber, lastTextSegmentNumber, nativeReasoningId, replyHeldBySegment, segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments } from "./text-segments.mjs";
 import { runtimeHarnessLabel } from "./runtime-instructions.mjs";
 import { OpenCodeAgentSession, remapOpenCodeTurns } from "./opencode-agent-session.mjs";
 import { OpenCode2AgentSession } from "./opencode2-agent-session.mjs";
@@ -963,7 +963,7 @@ function tokenUsageOf(update){
 // services), the GUI server's own; submissionKeepMs: how long a submission's outcome is kept after it ends (WIRE-SUBMIT-05).
 // codexThreads: what the GUI server saw of Codex's threads on the Codex socket (src/codex-feed-status.mjs), for the thread feed's records
 // of the threads Codex keeps, which the relay does not hold (WIRE-FEED-03); null where no Codex runs.
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null}={}){
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,harnessTextSegments=[]}={}){
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -1214,18 +1214,24 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // A harness's thinking streams as one Codex-shaped reasoning item per run of thought chunks; the run ends at the reply's text,
   // a tool call, a thought of another message or the turn's end, and
-  // the thread keeps its text. A window whose hello switched streamIdentity on gets each chunk with the offset it starts at.
+  // the thread keeps its text. A window whose hello switched streamIdentity on gets each chunk with the offset it starts at. A run that
+  // starts while a stretch of the turn's reply is open (after: the relay cuts the harness's text into stretches, relaySegmentText) and
+  // ends before it is stored waits for it and is stored right after it, so the turn keeps its items in the order they started
+  // (keepLaterItems); its frames go out as they always did. Each turn's end stores the stretch it left open before it ends this run.
   const reasoningItem=live=>({type:"reasoning",id:live.id,summary:[],content:[live.text]});
   function appendReasoning(threadId,turnId,text,messageId){
     let live=liveReasoning.get(threadId);
     if(live&&(live.turnId!==turnId||(messageId&&live.messageId&&messageId!==live.messageId))){endReasoning(threadId);live=null}
-    if(!live){live={id:"reasoning-"+newId(),turnId,messageId:messageId||null,text:""};liveReasoning.set(threadId,live);emit("item/started",{threadId,turnId,item:reasoningItem(live),startedAtMs:now()})}
+    if(!live){live={id:"reasoning-"+newId(),turnId,messageId:messageId||null,text:"",after:openSegment(sessions.get(threadId),turnId)};liveReasoning.set(threadId,live);emit("item/started",{threadId,turnId,item:reasoningItem(live),startedAtMs:now()})}
     const offset=live.text.length;live.text+=text;live.messageId||=messageId||null;
     emit("item/reasoning/textDelta",{threadId,turnId,itemId:live.id,delta:text,contentIndex:0},toIdentityWindows("item/reasoning/textDelta",{threadId,turnId,itemId:live.id,contentIndex:0,offset,delta:text}));
   }
   function endReasoning(threadId,turnId=null){
     const live=liveReasoning.get(threadId);if(!live||(turnId&&live.turnId!==turnId))return;liveReasoning.delete(threadId);
-    const item=reasoningItem(live);threadStore.addItem(threadId,live.turnId,item);
+    const item=reasoningItem(live);
+    // A run that waits for its stretch is the turn's live record's until then.
+    if(live.after&&!live.after.stored){live.after.later.push({threadId,turnId:live.turnId,item});saveLiveReply(threadId,live.turnId,sessions.get(threadId))}
+    else threadStore.addItem(threadId,live.turnId,item);
     emit("item/completed",{threadId,turnId:live.turnId,item,completedAtMs:now()});
   }
   // The goal and the continuity read only the thread's turn times, ids and statuses and its recovery state, and return objects of
@@ -1430,6 +1436,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // is a prompt that Trebell's own session refused (SessionRefusalError), nor a turn that the relay ended by closing its session
   // (closeThreadSession) or by a close or reset of the relay, and closeSessions stops waiting for a check still running (resetWaits).
   const sessionHarnesses=new WeakMap(),resetWaits=new Set(),closedSessions=new WeakSet();
+  // The relay harnesses whose reply text the relay itself cuts into stretches at their tool calls, as textSegment items for the windows
+  // that read segments (relaySegmentText): only those harnessTextSegments names, none unless the relay is told, as M1's live turns are
+  // Trebell Native's, whose session reports its own segments; S2-2 turns it on for every relay harness. segmentedSessions: their sessions.
+  const segmentedHarnesses=new Set((Array.isArray(harnessTextSegments)?harnessTextSegments:[]).map(String)),segmentedSessions=new WeakSet();
   const failedWhereItRuns=(harness,error,generation,session=null)=>Boolean(harness)&&typeof runtimeManager.recheck==="function"&&!isHarnessSessionLost(error)&&!isSessionRefusal(error)&&!(session&&closedSessions.has(session))&&!closing&&generation===sessionGeneration;
   // The relay closes a thread's session whose turn may still run (an archive, a delete, a profile switch): whatever error the harness
   // ends that prompt with, the relay caused it. What that session still asked of the person goes with it (closeSession).
@@ -1735,7 +1745,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       catch(freshError){reportModels();await runtime.close().catch(()=>{});if(ended())throw restartedWhileStarting();recordResumeFallback(thread,{...lost,sessionId:null,error:freshError});throw await startFailure(freshError)}
     }
     if(ended()){await runtime.close().catch(()=>{});throw restartedWhileStarting()}
-    sessionHarnesses.set(runtime,harness);
+    sessionHarnesses.set(runtime,harness);if(segmentedHarnesses.has(instance.kind))segmentedSessions.add(runtime);
     reportModels();sessionModelReports.set(runtime,reportModels);
     const discoveredMeta=threadMetadata(thread.id)?.providerMeta||{};
     // A resumed session keeps the thread's id; an ACP session reports the model it actually runs (an alias resolves to the real id).
@@ -1957,7 +1967,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
   }
   // A turn's reply, stored with it and sent to the open window as the turn ends. A window that reads segments gets its text as the turn's
-  // final segment, which Trebell Native stores before its reply, so it is not sent the reply item that segment holds (WIRE-SEGMENT-03).
+  // segments, stored before its reply: Trebell Native's final segment, or the stretches the relay cut a harness's reply into, each turn's
+  // end closing the one left open first. So it is not sent the reply item they hold (WIRE-SEGMENT-03).
   function keepTurnReply(threadId,turnId,text){
     const assistant=String(text||"").trim();if(!assistant)return;
     const item={type:"agentMessage",id:`assistant-${turnId}`,text:assistant,phase:null,memoryCitation:null,delivery:null,questions:null};
@@ -1974,7 +1985,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     forceEnded.add(turnId);stalledTurns.delete(turnId);endFailureWait(threadId);
     const session=sessions.get(threadId);if(session){sessions.delete(threadId);void closeThreadSession(session,threadId).catch(()=>{})}
     cancelThreadRequests(threadId,{stop:true});
-    settleToolWrites(threadId);endNativeDraft(session,threadId,turnId);endReasoning(threadId,turnId);endLiveReply(threadId,turnId);
+    settleToolWrites(threadId);endNativeDraft(session,threadId,turnId);endSegments(session,threadId,{turnId});endReasoning(threadId,turnId);endLiveReply(threadId,turnId);
     keepTurnReply(threadId,turnId,session?.__assistant);if(session)session.__assistant="";
     const completed=finishTurn(threadId,turnId,{status,error:message?{message}:null});
     if(message)emit("error",{threadId,turnId,message});
@@ -2053,11 +2064,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const id=String(threadId);if(undelivered.get(id)!==turnId)return;undelivered.delete(id);
     keepLiveTurn(id,turnId,sessions.get(id));
   }
-  // The turn's live record as it stands: its reply so far, whether its message reached the harness, and the items Trebell Native has
-  // open (its segment, the items waiting for it, its run of reasoning), which the next start puts in the turn (reconcileRestart). A
-  // harness's open run of thought is not kept: a classic window reads a harness's reasoning, and would find a new item after a restart.
+  // The turn's live record as it stands: its reply so far, whether its message reached the harness, and the items open that the next
+  // start puts in the turn (reconcileRestart): the segment open (Trebell Native's, or a stretch the relay cut a harness's reply into), the
+  // items waiting for it and Native's run of reasoning. A harness's open run of thought is not kept: a classic window reads a harness's
+  // reasoning, and would find a new item after a restart.
   function keepLiveTurn(threadId,turnId,session){
-    const items=openTurnItems(session,threadId,turnId,{whole:true}).filter(entry=>entry.native).map(entry=>entry.item);
+    const items=openTurnItems(session,threadId,turnId,{whole:true}).filter(entry=>entry.kept).map(entry=>entry.item);
     if(!threadStore.keepLiveTurn?.(threadId,turnId,{reply:session?.__assistant,delivered:undelivered.get(String(threadId))!==turnId,...(items.length?{items}:{})}))log("Could not keep a running turn's record for a restart");
   }
   // resend: what sends the turn once more when the harness turned out not to have the conversation (claudeLostSessionResend);
@@ -2090,14 +2102,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const leftForRestart=cut=>{
       if(!closing||!cut||stoppedTurns.get(session)===turn.id||!state?.settings?.().continueThreadsAfterRestart)return false;
       const stored=lastTurnOf(thread.id);if(stored?.id!==turn.id||stored.status!=="inProgress")return false;
-      endLiveReply(thread.id,turn.id);endNativeSegments(session,thread.id);endNativeReasoning(session,thread.id);keepLiveTurn(thread.id,turn.id,session);
+      endLiveReply(thread.id,turn.id);endSegments(session,thread.id);endNativeReasoning(session,thread.id);keepLiveTurn(thread.id,turn.id,session);
       return true;
     };
     // A turn the retry watch stopped fails with why (stopStalledRetry), whatever its harness ended it with.
     // notTaken: the messages steered into the turn that its harness never took in (a stopped prompt's), marked not sent first.
     const endStalled=(notTaken=null)=>{
       const message=stalledTurns.get(turn.id);if(message===undefined)return false;stalledTurns.delete(turn.id);
-      endLiveReply(thread.id,turn.id);settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);endReasoning(thread.id,turn.id);
+      endLiveReply(thread.id,turn.id);settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);endSegments(session,thread.id,{turnId:turn.id});endReasoning(thread.id,turn.id);
       keepReply(session.__assistant);session.__assistant="";markNotTaken(thread,turn,notTaken);
       const completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message}});
       emit("error",{threadId:thread.id,turnId:turn.id,message});emit("turn/completed",{threadId:thread.id,turn:completed});
@@ -2111,15 +2123,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(forceEnded.delete(turn.id)){markNotTaken(thread,turn,notTaken);return}
       if(leftForRestart(result?.stopReason==="cancelled")||endStalled(notTaken))return;
       endLiveReply(thread.id,turn.id);
-      settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);
+      const early=result?.stopReason==="cancelled"?null:earlyStopFailure(result?.stopReason,runtimeHarnessLabel(thread.runtime));
+      const status=result?.stopReason==="cancelled"?"cancelled":early?"failed":"completed";
+      // The last stretch of a harness's reply is the turn's answer only when the turn completed: text a Stop or a limit cut off stays
+      // commentary (03-conversation CONV-STOP-01).
+      settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);endSegments(session,thread.id,{turnId:turn.id,completed:status==="completed"});
       endReasoning(thread.id,turn.id);persistUsage(result);persistModelTurns(result?.raw?.modelTurns);
       const providerMessageId=result?.providerMessageId||result?.userMessageId||null;
       const providerUserMessageId=result?.userMessageId||null;
       if(providerMessageId||providerUserMessageId)threadStore.updateTurn(thread.id,turn.id,{...(providerMessageId?{providerMessageId}:{}),...(providerUserMessageId?{providerUserMessageId}:{})});
       keepReply(session.__assistant);
       if(result?.stopReason==="cancelled")markNotTaken(thread,turn,result.notTaken);
-      const early=result?.stopReason==="cancelled"?null:earlyStopFailure(result?.stopReason,runtimeHarnessLabel(thread.runtime));
-      const status=result?.stopReason==="cancelled"?"cancelled":early?"failed":"completed";const completed=finishTurn(thread.id,turn.id,{status,error:early?{message:early}:null});
+      const completed=finishTurn(thread.id,turn.id,{status,error:early?{message:early}:null});
       // A turn that only answered the progress of background work still running (a Claude Code Monitor's line wakes Claude, each one) is
       // no finish the window announces (progressWake).
       emit("turn/completed",{threadId:thread.id,turn:completed,...(result?.progressWake===true?{progressWake:true}:{})});emit("thread/status/changed",{threadId:thread.id,status:threadMetadata(thread.id)?.status||{type:"idle"}});
@@ -2128,7 +2143,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(forceEnded.delete(turn.id)||leftForRestart(true)||endStalled())return;
       if(resend&&isHarnessSessionLost(error))return settlePrompt({thread,turn,session,promptPromise:resend(error),model,context,generation});
       endLiveReply(thread.id,turn.id);
-      settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);
+      settleToolWrites(thread.id);endNativeDraft(session,thread.id,turn.id);endSegments(session,thread.id,{turnId:turn.id});
       endReasoning(thread.id,turn.id);
       if(error?.code==="CLAUDE_REWIND_REJECTED"){
         // The next turn rebuilds the Claude session from the thread's restored provider state.
@@ -2255,9 +2270,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const state=source?.__nativeDraft;if(!state)return;if(state.timer)clearTimeout(state.timer);delete source.__nativeDraft;
     if(state.emitted)emit("item/agentMessage/reset",{threadId,turnId:state.turnId,itemId:state.itemId,reason,chars:state.emitted.length},textShape(source));
   }
-  // A session that streams its text as segments gives windows that read segments its text that way: they are not sent its drafts, its
-  // resets or its reply's deltas, which every other window gets as before (WIRE-SEGMENT-02, WIRE-SEGMENT-03).
-  function textShape(source){return source?.streamSegments===true?notToSegmentWindows:null}
+  // A session whose text comes as segments gives windows that read segments its text that way: they are not sent its drafts, its
+  // resets or its reply's deltas, which every other window gets as before (WIRE-SEGMENT-02, WIRE-SEGMENT-03). Trebell Native's session
+  // reports its segments (streamSegments); the relay cuts the reply of a harness it is told to into stretches itself (segmentedSessions).
+  function textShape(source){return source?.streamSegments===true||segmentedSessions.has(source)?notToSegmentWindows:null}
   // A Native reply delta's shape: what the session's text shape gives (none for a window that reads segments), else its form with its item's
   // id and offset for a window that takes streamIdentity.
   function nativeReplyShape(shape,params){
@@ -2267,35 +2283,131 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The turn's last draft ends with it, and so does any segment or run of reasoning its session left open (a Force stop, a stalled
   // retry); a session that already runs a later turn keeps that turn's draft, segments and reasoning.
   function endNativeDraft(session,threadId,turnId){
-    if(!session||session.__liveTurnId!==turnId)return;dropNativeDraft(session,threadId,"turn_end");endNativeSegments(session,threadId);endNativeReasoning(session,threadId);delete session.__liveTurnId;
+    if(!session||session.__liveTurnId!==turnId)return;dropNativeDraft(session,threadId,"turn_end");endSegments(session,threadId);endNativeReasoning(session,threadId);delete session.__liveTurnId;
   }
 
-  // Trebell Native's model-call text as textSegment items (docs/ui-spec/15-wire.md WIRE-SEGMENT-01 to WIRE-SEGMENT-03), for the windows
-  // whose hello switched segments on. The session names each segment by an id of its own; here it gets its item id, segment-<turnId>-<n>,
-  // numbered from 1 in its turn after the segments the turn stores already (a turn a restart continued). A segment starts with its
-  // first text and streams as deltas of its own id with the offset each starts at, the first piece at once and later ones at most every
-  // 50 ms, as a draft's do. It is stored as it closes, with its phase, a final one naming the turn's reply (assistant-<turnId> at offset
-  // 0) and a replaced one its mark; one closed already that is then replaced is stored again with its mark and sent again, the stored
-  // copy, in a second item/completed (WIRE-SEGMENT-02). No other window gets any of it (emitSegment).
+  // The model's text as textSegment items (docs/ui-spec/15-wire.md WIRE-SEGMENT-01 to WIRE-SEGMENT-03), for the windows whose hello
+  // switched segments on and no other (emitSegment). Two writers give their text that way, through the one mechanism below. Trebell
+  // Native's session reports its segments: each model call's text is one, which the session names by an id of its own, closes with its
+  // phase and marks when it is replaced (handleNativeSegment). The relay cuts a relay harness's reply into stretches itself, each the text
+  // between two tool calls (relaySegmentText), for the harnesses harnessTextSegments names. Either way a tool call's start breaks the
+  // text (cutSegments): the segment open then closes before the tool's item is stored. A segment gets its item id here,
+  // segment-<turnId>-<n>, numbered from 1 in its turn after the segments the turn stores already (a turn a restart continued). It starts
+  // with its first text and streams as deltas of its own id with the offset each starts at, the first piece at once and later ones at
+  // most every 50 ms, as a draft's do. It is stored as it closes, with its phase and the reply it is part of (segmentReply); a replaced
+  // one with its mark, and one closed already that is then replaced is stored again with its mark and sent again, the stored copy, in a
+  // second item/completed (WIRE-SEGMENT-02). The state lives with the session that writes the text (__segments): its turn, the segment
+  // open, those closed by the writer's key, the white space waiting for a stretch's first word and where the merged reply's first word is.
+  function segmentsOfTurn(source,threadId,turnId){
+    let turn=source.__segments;
+    if(turn?.turnId!==turnId){endSegments(source,threadId);turn=source.__segments={turnId,threadId,count:lastTextSegmentNumber(peekThread(threadId)?.turns?.find(entry=>entry.id===turnId)),open:null,closed:new Map(),waiting:null,lead:null}}
+    return turn;
+  }
+  // One segment is open at a time: one the writer left open closes as commentary before the next starts. key: the writer's name for it
+  // (Native's segment id), else its item id. start: where a stretch of a harness's reply starts in that reply (none for Native's). later:
+  // the items that started after it and ended while it was open, which are stored right after it (keepLaterItems).
+  function startSegment(turn,key=null,start=null){
+    if(turn.open)closeSegment(turn,turn.open,{phase:"commentary"});
+    turn.count++;const id=textSegmentId(turn.turnId,turn.count);
+    const segment=turn.open={key:key??id,number:turn.count,id,text:"",emitted:0,pending:"",timer:null,later:[],stored:false,start};
+    emitSegment("item/started",{threadId:turn.threadId,turnId:turn.turnId,item:{type:TEXT_SEGMENT,id,phase:null,text:"",reply:null,superseded:null},startedAtMs:now()});
+    return segment;
+  }
+  // A segment's text only grows while it is open, and the turn's live record keeps it as it grows (openTurnItems).
+  function growSegment(turn,segment,text,source){
+    segment.text+=text;segment.pending+=text;saveLiveReply(turn.threadId,turn.turnId,source);
+    if(!segment.emitted){flushSegment(turn,segment);return}
+    if(!segment.timer){segment.timer=setTimeout(()=>{segment.timer=null;if(turn.open===segment)flushSegment(turn,segment)},50);segment.timer.unref?.()}
+  }
+  function flushSegment(turn,segment){
+    if(segment.timer){clearTimeout(segment.timer);segment.timer=null}if(!segment.pending)return;
+    emitSegment("item/agentMessage/delta",{threadId:turn.threadId,turnId:turn.turnId,itemId:segment.id,offset:segment.emitted,delta:segment.pending});
+    segment.emitted+=segment.pending.length;segment.pending="";
+  }
+  // The reply a segment is part of (WIRE-SEGMENT-01's reply). Native's final segment names the turn's reply at offset 0, the reply being
+  // its text. Each stretch of a harness's reply names that reply and where the stretch starts in it as stored: the store trims the reply's
+  // white space at both ends (keepTurnReply), so the offset counts from the reply's first word (lead). A replaced segment, and Native's
+  // commentary, name none.
+  function segmentReply(turn,segment,{phase,reason}){
+    if(reason)return null;
+    if(segment.start!=null)return {itemId:`assistant-${turn.turnId}`,offset:Math.max(0,segment.start-turn.lead)};
+    return phase==="final"?{itemId:`assistant-${turn.turnId}`,offset:0}:null;
+  }
+  function closeSegment(turn,segment,{phase,reason=null}){
+    flushSegment(turn,segment);if(turn.open===segment)turn.open=null;
+    const item=storedTextSegment({turnId:turn.turnId,number:segment.number,phase,text:segment.text,reply:segmentReply(turn,segment,{phase,reason}),superseded:reason?{reason}:null});
+    threadStore.addItem(turn.threadId,turn.turnId,item);
+    turn.closed.set(segment.key,{id:segment.id,number:segment.number,superseded:Boolean(reason)});
+    emitSegment("item/completed",{threadId:turn.threadId,turnId:turn.turnId,item,completedAtMs:now()});
+    keepLaterItems(segment);
+  }
+  // A segment is stored only as it closes, and an item that started after it can end first: a call that writes, thinks, then asks for a
+  // tool ends its run of thought at the tool call and closes its segment only as it returns, and a harness's thought between two pieces
+  // of its reply ends at the next piece, inside the same stretch. Such an item waits for the segment and is stored right after it, so the
+  // turn keeps its items in the order they started and a read gives them as their frames built them (WIRE-SHAPE-01 b); its frames went
+  // out as it ended. Once the segment is stored, nothing waits for it.
+  function keepLaterItems(segment){
+    segment.stored=true;const later=segment.later.splice(0);
+    for(const {threadId,turnId,item} of later)threadStore.addItem(threadId,turnId,item);
+  }
+  // The turn's end, a turn the writer moved on from, or Trebell's quit closes the segment left open: as commentary, so text a Stop, a
+  // failure, a Force stop or a stalled retry cut off stays where it was and never stands as the answer (03-conversation CONV-STOP-01),
+  // or, the last stretch of a harness's turn that completed, as final. turnId: the turn that ends, whose segments alone this closes (a
+  // session already at a later turn keeps that one's). A segment that is not closed here still lets go of the items waiting for it.
+  function endSegments(source,threadId,{turnId=null,completed=false}={}){
+    const turn=source?.__segments;if(!turn||(turnId&&turn.turnId!==turnId))return;delete source.__segments;
+    if(turn.open&&turn.threadId===threadId)closeSegment(turn,turn.open,{phase:completed&&turn.open.start!=null?"final":"commentary"});
+    else if(turn.open)keepLaterItems(turn.open);
+  }
+  // The segment of the turn its session has open now, if any.
+  function openSegment(source,turnId){const turn=source?.__segments;return turn?.turnId===turnId?turn.open:null}
+  // A tool call starts (handleUpdate's tool_call, or the first update the relay hears of a call, callStartsAt): the text before it is a
+  // segment of its own, closed as commentary and stored before the tool's item, and white space waiting for a first word goes in no
+  // stretch. Nothing else breaks the text, not an update of a call under way, a thought or a pause in the stream, so a break never cuts a
+  // word in two (WIRE-SEGMENT-01): at a tool_call the merged reply starts a paragraph of its own (agentTextAfterToolCall). Native's session
+  // closes its own segment as its tool starts, before the tool's update reaches the relay (NativeAgentSession's segmentToolStarts), so
+  // this finds none of Native's open. A tool call of another turn (a Muse Code workflow's, past its own) cuts nothing of this one's.
+  function cutSegments(source,threadId,turnId){
+    const turn=source?.__segments;if(!turn||turn.turnId!==turnId||turn.threadId!==threadId)return;
+    turn.waiting=null;if(turn.open)closeSegment(turn,turn.open,{phase:"commentary"});
+  }
+  // Whether a tool call's update is the first the relay hears of it, so the call starts there: no turn holds it yet, as for a call OpenCode
+  // first reports running, whose item the update starts (toolUpdateTurn). Asked only while the turn has text such a start would cut, so an
+  // update of a call under way reads no stored thread for it.
+  function callStartsAt(source,threadId,turnId,toolCallId){
+    const turn=source?.__segments;if(!turn||turn.turnId!==turnId||turn.threadId!==threadId||(!turn.open&&!turn.waiting))return false;
+    if(toolWrites.get(threadId)?.has(toolCallId))return false;
+    return !(peekThread(threadId)?.turns||[]).some(entry=>(entry.items||[]).some(item=>item?.id===toolCallId));
+  }
+  // A relay harness's reply as stretches (WIRE-SEGMENT-01: the text between two tool calls), for the harnesses harnessTextSegments names.
+  // The reply is merged and stored as it always was (handleUpdate, keepTurnReply); each piece the harness writes also grows the stretch
+  // open, and the first word after a tool call starts the next. White space before the first word waits with it and goes in the stretch,
+  // as Native's segments keep theirs, so white space alone between two tool calls makes no stretch. said: the piece as the harness wrote
+  // it; text: as the merged reply took it, after the blank line the relay puts before the first piece after a tool call
+  // (agentTextAfterToolCall), which starts no stretch's text; at: where said starts in the turn's merged reply (the session's
+  // __assistant). A piece that goes on with text no tool call cut (another turn's call set the blank line) keeps the line. The turn's end
+  // closes the last stretch, final when the turn completed (endSegments).
+  function relaySegmentText(session,threadId,turnId,said,text,at){
+    const turn=segmentsOfTurn(session,threadId,turnId);
+    if(turn.open)return growSegment(turn,turn.open,text,session);
+    let waiting=turn.waiting;if(waiting)waiting.text+=text;else waiting=turn.waiting={text:said,at};
+    if(!waiting.text.trim())return;
+    // Before the turn's first stretch the merged reply holds only white space, which the store trims: the reply's first word is here.
+    turn.waiting=null;turn.lead??=waiting.at+waiting.text.length-waiting.text.trimStart().length;
+    growSegment(turn,startSegment(turn,null,waiting.at),waiting.text,session);
+  }
+
+  // Trebell Native's model-call text (NativeAgentSession streamSegments): the session names each segment, which opens with its first text,
+  // closes with the phase the session gives it (agent_message_segment_end) and may be marked replaced once closed
+  // (agent_message_segment_superseded). No other window gets any of it (emitSegment).
   function handleNativeSegment(threadId,update,source){
     const turnId=source?.__liveTurnId,key=String(update?.segmentId||"");if(!turnId||!key)return;
-    let turn=source.__nativeSegments;
-    if(turn?.turnId!==turnId){endNativeSegments(source,threadId);turn=source.__nativeSegments={turnId,threadId,count:lastTextSegmentNumber(peekThread(threadId)?.turns?.find(entry=>entry.id===turnId)),open:null,closed:new Map()}}
+    const turn=segmentsOfTurn(source,threadId,turnId);
     if(update.sessionUpdate==="agent_message_segment_delta"){
       const text=update.content?.type==="text"?String(update.content.text||""):"";if(!text||turn.closed.has(key))return;
-      let segment=turn.open?.key===key?turn.open:null;
-      if(!segment){
-        // One segment is open at a time: one the session left open closes as commentary before the next starts. later: the items that
-        // started after it and ended while it was open, which are stored right after it (keepLaterItems).
-        if(turn.open)closeNativeSegment(turn,turn.open,{phase:"commentary"});
-        turn.count++;segment=turn.open={key,number:turn.count,id:textSegmentId(turnId,turn.count),text:"",emitted:0,pending:"",timer:null,later:[],stored:false};
-        emitSegment("item/started",{threadId,turnId,item:{type:TEXT_SEGMENT,id:segment.id,phase:null,text:"",reply:null,superseded:null},startedAtMs:now()});
-      }
-      segment.text+=text;segment.pending+=text;saveLiveReply(threadId,turnId,source);
-      if(!segment.emitted){flushNativeSegment(turn,segment);return}
-      if(!segment.timer){segment.timer=setTimeout(()=>{segment.timer=null;if(turn.open===segment)flushNativeSegment(turn,segment)},50);segment.timer.unref?.()}
+      growSegment(turn,turn.open?.key===key?turn.open:startSegment(turn,key),text,source);
     }else if(update.sessionUpdate==="agent_message_segment_end"){
-      if(turn.open?.key===key)closeNativeSegment(turn,turn.open,{phase:update.phase==="final"?"final":"commentary",reason:update.superseded?.reason||null});
+      if(turn.open?.key===key)closeSegment(turn,turn.open,{phase:update.phase==="final"?"final":"commentary",reason:update.superseded?.reason||null});
     }else if(update.sessionUpdate==="agent_message_segment_superseded"){
       const closed=turn.closed.get(key);if(!closed||closed.superseded)return;
       const stored=peekThread(threadId)?.turns?.find(entry=>entry.id===turnId)?.items?.find(item=>item?.id===closed.id);if(!stored)return;
@@ -2303,36 +2415,6 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       closed.superseded=true;threadStore.addItem(threadId,turnId,item);emitSegment("item/completed",{threadId,turnId,item,completedAtMs:now()});
     }
   }
-  function flushNativeSegment(turn,segment){
-    if(segment.timer){clearTimeout(segment.timer);segment.timer=null}if(!segment.pending)return;
-    emitSegment("item/agentMessage/delta",{threadId:turn.threadId,turnId:turn.turnId,itemId:segment.id,offset:segment.emitted,delta:segment.pending});
-    segment.emitted+=segment.pending.length;segment.pending="";
-  }
-  function closeNativeSegment(turn,segment,{phase,reason=null}){
-    flushNativeSegment(turn,segment);if(turn.open===segment)turn.open=null;
-    const item=storedTextSegment({turnId:turn.turnId,number:segment.number,phase,text:segment.text,reply:phase==="final"&&!reason?{itemId:`assistant-${turn.turnId}`,offset:0}:null,superseded:reason?{reason}:null});
-    threadStore.addItem(turn.threadId,turn.turnId,item);
-    turn.closed.set(segment.key,{id:segment.id,number:segment.number,superseded:Boolean(reason)});
-    emitSegment("item/completed",{threadId:turn.threadId,turnId:turn.turnId,item,completedAtMs:now()});
-    keepLaterItems(segment);
-  }
-  // A segment is stored only as it closes, and an item that started after it can end first: a call that writes, thinks, then asks for a
-  // tool ends its run of thought at the tool call and closes its segment only as it returns. Such an item waits for the segment and is
-  // stored right after it, so the turn keeps its items in the order they started and a read gives them as their frames built them
-  // (WIRE-SHAPE-01 b); its frames went out as it ended. Once the segment is stored, nothing waits for it.
-  function keepLaterItems(segment){
-    segment.stored=true;const later=segment.later.splice(0);
-    for(const {threadId,turnId,item} of later)threadStore.addItem(threadId,turnId,item);
-  }
-  // A turn's end closes the segment its session left open as commentary: text a Force stop or a stalled retry cut off stays where it was.
-  // A segment that is not closed here still lets go of the items waiting for it.
-  function endNativeSegments(source,threadId){
-    const turn=source?.__nativeSegments;if(!turn)return;delete source.__nativeSegments;
-    if(turn.open&&turn.threadId===threadId)closeNativeSegment(turn,turn.open,{phase:"commentary"});
-    else if(turn.open)keepLaterItems(turn.open);
-  }
-  // The segment of the turn its session has open now, if any.
-  function openNativeSegment(source,turnId){const turn=source?.__nativeSegments;return turn?.turnId===turnId?turn.open:null}
 
   // Trebell Native's reasoning as reasoning items of its turn (03-conversation CONV-REASON-01, WIRE-STREAM-02), for the windows whose
   // hello switched segments on, which read the model's work as items. The session names each run of a call's thinking by an id of its
@@ -2351,7 +2433,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!run){
         // One run is open at a time: one the session left open ends before the next starts.
         if(turn.open)closeNativeReasoning(turn,turn.open);
-        turn.count++;run=turn.open={key,id:nativeReasoningId(turnId,turn.count),text:"",emitted:0,pending:"",timer:null,after:openNativeSegment(source,turnId)};
+        turn.count++;run=turn.open={key,id:nativeReasoningId(turnId,turn.count),text:"",emitted:0,pending:"",timer:null,after:openSegment(source,turnId)};
         emitSegment("item/started",{threadId,turnId,item:{type:"reasoning",id:run.id,summary:[],content:[""]},startedAtMs:now()});
       }
       run.text+=text;run.pending+=text;saveLiveReply(threadId,turnId,source);
@@ -2381,22 +2463,23 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
 
   // The running turn's live record (docs/ui-spec/15-wire.md WIRE-SEGMENT-01, WIRE-RESUME-01, WIRE-READ-01): the items it has open that the
-  // thread store does not hold yet, in the order they started. Trebell Native's (native) are its open segment, the items that ended
-  // while that segment was open and wait to be stored right after it (keepLaterItems), and its open run of reasoning; a harness's is its
-  // open run of reasoning. A window is given each open item's text as far as its deltas have carried it, so every delta after the answer
-  // goes on from it; whole gives the text so far, the piece still waiting for its 50 ms batch included, for the record a Trebell that
-  // stops keeps (keepLiveTurn).
+  // thread store does not hold yet, in the order they started: its open segment (Trebell Native's, or a stretch the relay cut a harness's
+  // reply into), the items that ended while that segment was open and wait to be stored right after it (keepLaterItems), Native's open
+  // run of reasoning and a harness's open run of thought. segmentsOnly: an item only a window that reads segments reads (a segment, Native's
+  // reasoning); kept: one the record a Trebell that stops keeps (keepLiveTurn), all but a harness's open run of thought. A window is given
+  // each open item's text as far as its deltas have carried it, so every delta after the answer goes on from it; whole gives the text so
+  // far, the piece still waiting for its 50 ms batch included, for the record a Trebell that stops keeps.
   function openTurnItems(session,threadId,turnId,{whole=false}={}){
     const id=String(threadId),items=[],own=state=>state?.turnId===turnId&&String(state.threadId)===id;
-    const segment=own(session?.__nativeSegments)?session.__nativeSegments.open:null;
+    const segment=own(session?.__segments)?session.__segments.open:null;
     if(segment){
-      items.push({item:{type:TEXT_SEGMENT,id:segment.id,phase:null,text:whole?segment.text:segment.text.slice(0,segment.emitted),reply:null,superseded:null},open:true,native:true});
-      for(const later of segment.later)items.push({item:later.item,open:false,native:true});
+      items.push({item:{type:TEXT_SEGMENT,id:segment.id,phase:null,text:whole?segment.text:segment.text.slice(0,segment.emitted),reply:null,superseded:null},open:true,kept:true,segmentsOnly:true});
+      for(const later of segment.later)items.push({item:later.item,open:false,kept:true,segmentsOnly:isNativeReasoning(later.item,turnId)});
     }
     const run=own(session?.__nativeReasoning)?session.__nativeReasoning.open:null;
-    if(run)items.push({item:{type:"reasoning",id:run.id,summary:[],content:[whole?run.text:run.text.slice(0,run.emitted)]},open:true,native:true});
+    if(run)items.push({item:{type:"reasoning",id:run.id,summary:[],content:[whole?run.text:run.text.slice(0,run.emitted)]},open:true,kept:true,segmentsOnly:true});
     const thought=liveReasoning.get(id);
-    if(thought?.turnId===turnId)items.push({item:reasoningItem(thought),open:true,native:false});
+    if(thought?.turnId===turnId)items.push({item:reasoningItem(thought),open:true,kept:false,segmentsOnly:false});
     return items;
   }
   // The reply a running turn has written so far, as a classic window's draft shows it: the Native draft on show, else the reply's text.
@@ -2404,14 +2487,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const draft=session?.__nativeDraft?.turnId===turnId?session.__nativeDraft:null;
     return session?(draft?draft.emitted:String(session.__assistant||"")):"";
   }
-  // The running turn's open items as one window reads them: Native's only for a window that reads segments, and the reply so far as an
-  // open reply item for a window that does not get this turn's text as segments (one without segments, or a relay harness's turn), as its
-  // text frames build that item.
+  // The running turn's open items as one window reads them: a segment and Native's reasoning only for a window that reads segments, and
+  // the reply so far as an open reply item for a window that does not get this turn's text as segments (one without segments, or a relay
+  // harness's turn whose reply the relay does not cut into stretches), as its text frames build that item.
   function liveTurnItems(context,threadId,turnId){
     const session=sessions.get(String(threadId)),segments=readsSegments(context);
-    const entries=openTurnItems(session,threadId,turnId).filter(entry=>segments||!entry.native);
-    const reply=segments&&session?.streamSegments===true?"":replySoFar(session,turnId);
-    if(reply)entries.push({item:{type:"agentMessage",id:`assistant-${turnId}`,text:reply,phase:null,memoryCitation:null,delivery:null,questions:null},open:true,native:false});
+    const entries=openTurnItems(session,threadId,turnId).filter(entry=>segments||!entry.segmentsOnly);
+    const reply=segments&&(session?.streamSegments===true||segmentedSessions.has(session))?"":replySoFar(session,turnId);
+    if(reply)entries.push({item:{type:"agentMessage",id:`assistant-${turnId}`,text:reply,phase:null,memoryCitation:null,delivery:null,questions:null},open:true,kept:false,segmentsOnly:false});
     return entries;
   }
   // A command still running as a window reads it: with its output as its deltas carried it (liveToolOutput), which the stored copy keeps
@@ -2489,7 +2572,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(turnId&&lastTurn.status==="inProgress"&&TURN_WORK_UPDATES.has(type)){markDelivered(threadId,turnId);heardFrom(threadId)}
     if(type==="tool_call"||type==="tool_call_update"){endReasoning(threadId);if(!SETTLED_TOOL_KINDS.has(update.kind)){const live=sessions.get(threadId);if(live)keepSession(live)}}
     if(type==="agent_message_chunk"){
-      const session=sessions.get(threadId),text=agentTextAfterToolCall(session,update.content?.type==="text"?update.content.text||"":"");
+      const session=sessions.get(threadId),said=update.content?.type==="text"?update.content.text||"":"",text=agentTextAfterToolCall(session,said);
       if(text)endReasoning(threadId);
       // The final reply after a shown draft sends only what the draft did not show, or clears the draft and sends it whole.
       const holder=source||session,draft=holder?.__nativeDraft?holder.__nativeDraft:null,shape=textShape(holder);
@@ -2499,16 +2582,20 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(draft?.emitted)emit("item/agentMessage/reset",{threadId,turnId:draft.turnId,itemId:draft.itemId,reason:"replaced",chars:draft.emitted.length},shape);
         // Trebell Native's reply that no draft showed, or that a reset took back, goes on from the reply so far (the draft a reset clears is
         // none of it): a window that takes streamIdentity gets it with the reply item's id and that offset. A relay harness's text keeps its
-        // frames until its text comes as segments (S1-9).
+        // frames for every window that does not get it as stretches (relaySegmentText); S2-2 gives them its item's id and offset.
         if(text&&turnId)emit("item/agentMessage/delta",{threadId,turnId,delta:text},holder instanceof NativeAgentSession?nativeReplyShape(shape,{threadId,turnId,itemId:`assistant-${turnId}`,offset:String(session?.__assistant||"").length,delta:text}):shape);
       }
+      // Where the harness's own text starts in the merged reply: after the break the relay put before it, if any.
+      const at=String(session?.__assistant||"").length+String(text).length-String(said).length;
       if(session)session.__assistant=(session.__assistant||"")+text;
-      if(session&&text&&turnId&&lastTurn.status==="inProgress")saveLiveReply(threadId,turnId,session);
+      if(session&&text&&turnId&&lastTurn.status==="inProgress"){saveLiveReply(threadId,turnId,session);if(segmentedSessions.has(session))relaySegmentText(session,threadId,turnId,String(said),String(text),at)}
     }else if(type==="agent_thought_chunk"){
       const text=update.content?.type==="text"?String(update.content.text||""):"";
       if(text&&turnId&&lastTurn.status==="inProgress")appendReasoning(threadId,turnId,text,update.messageId?String(update.messageId):null);
     }else if(type==="tool_call"){
       const toolSession=sessions.get(threadId);if(toolSession)toolSession.__assistantBreak=true;
+      // The text before the call is a segment of its own, stored before the call's item (cutSegments).
+      if(turnId)cutSegments(source||toolSession,threadId,turnId);
       const key=threadId+":"+String(update.toolCallId||"");
       const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
       if(turnId)writeToolItem(threadId,String(update.toolCallId||""),turnId,item,{done:lifecycle.terminal});
@@ -2522,7 +2609,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A Native call that failed only because the close cut off its approval did not run: its row reads not run and says why.
       if(item.type==="dynamicToolCall"&&item.status==="failed"&&item.rawOutput?.error===APPROVAL_CUT_OFF){item.status="notRun";item.rawOutput=APPROVAL_CUT_OFF}
       const callTurnId=turnId&&toolUpdateTurn(threadId,String(update.toolCallId||""),turnId);if(turnId&&!callTurnId)return;
-      Object.assign(item,stoppedUpdate(threadId,callTurnId,item,source||sessions.get(threadId),update));
+      // A call first heard of in an update starts here, and the text before it is a segment of its own, stored before the call's item.
+      const writer=source||sessions.get(threadId);if(callTurnId&&callStartsAt(writer,threadId,callTurnId,String(update.toolCallId||"")))cutSegments(writer,threadId,callTurnId);
+      Object.assign(item,stoppedUpdate(threadId,callTurnId,item,writer,update));
       if(callTurnId){if(lifecycle.terminal)writeToolItem(threadId,String(update.toolCallId||""),callTurnId,item,{done:true});else deferToolItem(threadId,String(update.toolCallId||""),callTurnId,item)}
       // A call that did not run printed nothing: its harness's words for the refusal are no output of it (notRunCall).
       if(lifecycle.outputDelta&&item.status!=="notRun")emit("item/commandExecution/outputDelta",{threadId,turnId:callTurnId,itemId:item.id,delta:lifecycle.outputDelta},outputIdentity(threadId,callTurnId,item.id,lifecycle));
