@@ -20,8 +20,9 @@ import styles from "./Screen.module.css";
 // the window shows: the adapter reads it as it shows, and again after a reconnect (WIRE-RESYNC-02). A send goes as one
 // trebell/turn/submit under a new client id (WIRE-SUBMIT-01), with the thread's own model and access level (thread-send.ts); Stop cancels
 // the send on its way or stops the running turn, and Force stop, Compact and the earlier turns go to the adapter too. A thread of another
-// harness says which harness it runs on and that it opens in the classic UI, as it does in M1 (PRIN-NATIVE-01, LAYOUT-EMPTY-01), and
-// nothing is read for it: one whose address the page loaded was shown before the window knew its harness, and is let go once it does.
+// harness says which harness it runs on and that it opens in the classic UI, as it does in M1 (PRIN-NATIVE-01, LAYOUT-EMPTY-01), and the
+// window shows no thread while it does, so nothing is read for it, nor for a Native thread left for it: one whose address the page loaded
+// was shown before the window knew its harness, and is let go once it does.
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -40,10 +41,10 @@ export function ThreadScreen({ threadId }: { readonly threadId: string }) {
   const harness = useTrebell(state => harnessOf(state, threadId));
   const otherHarness = harness !== null && harness !== "native";
   // The window shows a thread whose harness it does not know yet, so that a Native thread opens at once. Once the list or the thread's
-  // own record names another harness, the window shows it no longer, so neither a reconnect nor its copy turning out of date reads it.
+  // own record names another harness, the window shows no thread, as a row of another harness's thread has it do (app-source.ts): neither
+  // that thread nor a Native thread Back or Forward left for it is read again by a reconnect or by its copy turning out of date.
   useEffect(() => {
-    const adapter = appTimeline();
-    if (otherHarness && adapter?.shownThread === threadId) adapter.showThread(null);
+    if (otherHarness) appTimeline()?.showThread(null);
   }, [otherHarness, threadId]);
   if (otherHarness) {
     const name = harnessName(harness);

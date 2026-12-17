@@ -5,11 +5,11 @@ import { routeNativeModels } from "./relay-bridge.js";
 
 // The app's own socket and a thread's sends on it (U1-11): the agent socket of the app's page opens on the e2e server's own relay
 // (DECISIONS, U1-8 repair question); and on the app's thread route, with a stand-in for the agent socket (agent-stand-in.js), a thread of
-// another harness whose address the page loaded, which the window lets go once the list names its harness (PRIN-NATIVE-01), and what a
-// send does that the real relay cannot be made to do on cue: each send's client id is new across page loads (WIRE-SUBMIT-01; DECISIONS,
-// S1-10a repair question), a submit the drop left unanswered is sent again after the reconnect (WIRE-SUBMIT-01 j), and a submission the
-// reconnect reads back as unknown takes its message away and gives its draft back with the note that its turn may still start
-// (WIRE-SUBMIT-05; DECISIONS, U1-9 and R1-5 repair questions). The live turns on the real relay are live-turn.spec.js's.
+// another harness whose address the page loaded, or Back brought, for which the window shows and reads no thread (PRIN-NATIVE-01), and
+// what a send does that the real relay cannot be made to do on cue: each send's client id is new across page loads (WIRE-SUBMIT-01;
+// DECISIONS, S1-10a repair question), a submit the drop left unanswered is sent again after the reconnect (WIRE-SUBMIT-01 j), and a
+// submission the reconnect reads back as unknown takes its message away and gives its draft back with the note that its turn may still
+// start (WIRE-SUBMIT-05; DECISIONS, U1-9 and R1-5 repair questions). The live turns on the real relay are live-turn.spec.js's.
 
 const THREAD="th-41";
 const SUBMIT_FEATURES=[...WITH_FEED,"submit"];
@@ -69,29 +69,42 @@ test("WIRE-SOCKET-01 a (DECISIONS, U1-8 repair question): in the e2e environment
   await expect(hook(page,"sidebar.empty")).toBeVisible();
 });
 
-test("PRIN-NATIVE-01, SIDEBAR-OPEN-01: a Claude Code thread's address loaded before the list names its harness shows the lane's note once it does, and the window lets the thread go, so a reconnect reads nothing for it",async({page})=>{
-  const feed=standInFeed([feedRecord("th-claude",{harness:"claude",title:"Port the parser"})]);
+test("PRIN-NATIVE-01, SIDEBAR-OPEN-01: a Claude Code thread's address shows the lane's note and the window shows no thread, whether the page loaded the address before the list named its harness or Back brought it after a Native thread, so a reconnect reads nothing",async({page})=>{
+  const feed=standInFeed([feedRecord("th-claude",{harness:"claude",title:"Port the parser"}),feedRecord("th-native",{title:"Fix the offsets"})]);
   // The first list answers once the thread's screen has drawn, so the window shows the address's thread before it knows its harness.
   let lists=0;
   const socket=await agentStandIn(page,{features:SUBMIT_FEATURES,answer:(method,params)=>{
     if(method==="trebell/threads/list")return new Promise(resolve=>setTimeout(()=>resolve(feed.list(params)),lists++===0?1_500:0));
-    if(method==="thread/resume")return {thread:storedThread(params.threadId,{runtime:"claude"}),turnsBackwardsCursor:null,itemsBackwardsCursor:null};
+    if(method==="thread/resume")return {thread:storedThread(params.threadId,{runtime:params.threadId==="th-claude"?"claude":"native"}),turnsBackwardsCursor:null,itemsBackwardsCursor:null};
     if(method==="thread/turns/list")return {data:[],nextCursor:null};
     return undefined;
   }});
+  const note=page.locator('[data-tb="empty"][data-tb-kind="other-harness"]');
+  /** Drops the page's socket and waits for the reconnect to read the list again: it reads no thread. */
+  const reconnectReadsNoThread=async()=>{
+    socket.clear();
+    const opened=socket.sockets.length;
+    await socket.sockets.at(-1).close();
+    await expect.poll(()=>socket.sockets.length,{timeout:15_000}).toBe(opened+1);
+    await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+    await expect.poll(()=>socket.sent("trebell/threads/list").length,{message:"the reconnect reads the list again"}).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(socket.sent("thread/resume")).toEqual([]);
+    expect(socket.sent("thread/turns/list")).toEqual([]);
+  };
   await page.goto("/next/thread/th-claude");
-  await expect(page.locator('[data-tb="empty"][data-tb-kind="other-harness"]')).toContainText("Claude Code");
+  await expect(note).toContainText("Claude Code");
   await expect(hook(page,"composer.input")).toHaveCount(0);
   // The address was read as the page connected, before the list named the thread's harness; from the note on, nothing is read for it.
-  socket.clear();
-  await socket.sockets[0].close();
-  await expect.poll(()=>socket.sockets.length,{timeout:15_000}).toBe(2);
-  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
-  await expect.poll(()=>socket.sent("trebell/threads/list").length,{message:"the reconnect reads the list again"}).toBeGreaterThan(0);
-  await page.waitForTimeout(500);
-  expect(socket.sent("thread/resume")).toEqual([]);
-  expect(socket.sent("thread/turns/list")).toEqual([]);
-  await expect(page.locator('[data-tb="empty"][data-tb-kind="other-harness"]')).toContainText("Claude Code");
+  await reconnectReadsNoThread();
+  await expect(note).toContainText("Claude Code");
+  // A Native thread opened from the list, then Back to the note: the window shows no thread again.
+  await page.locator('[data-tb="sidebar.row"][data-tb-thread-id="th-native"]').click();
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","th-native");
+  await expect.poll(()=>socket.sent("thread/resume").map(request=>request.params.threadId)).toEqual(["th-native"]);
+  await page.goBack();
+  await expect(note).toContainText("Claude Code");
+  await reconnectReadsNoThread();
 });
 
 test("WIRE-SUBMIT-01 (DECISIONS, S1-10a repair question): each send's client id is c- and a random UUID, so two page loads never send one id twice",async({page})=>{
