@@ -24,6 +24,7 @@ import {
 } from "../player/sequences";
 import { createTrebellStore, itemAt, itemKey, selectItem, selectItemKeys, selectThreadOrder, selectTurn, selectTurnKeys, turnKey, type TrebellState, type TrebellStore } from "../store/store";
 import type { SubmitParams } from "../protocol/wire";
+import { RpcAnswerError, RpcUnansweredError } from "../socket/agent-socket";
 import { placeDelta } from "./offset-rule";
 import { TimelineAdapter } from "./timeline-adapter";
 
@@ -851,4 +852,167 @@ test("WIRE-SUBMIT-01: the person's send is kept under its client id from the pre
   ]);
   assert.deepEqual(classic.player.sent.filter(sent => sent.method === "trebell/turn/submit"), []);
   assert.deepEqual(classic.store.getState().sends.byClientId, {});
+});
+
+/**
+ * A socket the test answers by hand, for what a sequence cannot play: each request waits until the test answers it, fails it as the
+ * server's error, or as one with no answer (its socket closed, or its 60 s ran out).
+ */
+function handSocket() {
+  interface Asked {
+    readonly method: string;
+    readonly params: unknown;
+    answer(result: unknown): void;
+    refuse(code: number, message: string): void;
+    unanswered(reason: "closed" | "timeout"): void;
+  }
+  const asked: Asked[] = [];
+  const store = createTrebellStore();
+  const adapter = new TimelineAdapter({
+    store,
+    transport: {
+      request: (method, params) =>
+        new Promise((resolve, reject) => {
+          asked.push({
+            method,
+            params,
+            answer: resolve,
+            refuse: (code, message) => reject(new RpcAnswerError(method, { code, message })),
+            unanswered: reason => reject(new RpcUnansweredError(method, reason)),
+          });
+        }),
+    },
+    schedule: run => setImmediate(run),
+    cancel: () => {},
+  });
+  return { store, adapter, asked, of: (method: string): Asked[] => asked.filter(request => request.method === method) };
+}
+const SUBMIT_FEATURES: readonly string[] = [...TIMELINE_FEATURES, "submit"];
+const sendState = (store: TrebellStore, clientMessageId: string): string => {
+  const send = store.getState().sends.byClientId[clientMessageId];
+  if (!send) return "none";
+  return send.refused ? `refused: ${String(send.reason)}` : send.unanswered ? "unanswered" : send.submissionId === null ? "waiting" : `answered ${send.submissionId}`;
+};
+
+test("WIRE-SUBMIT-01 j, WIRE-RESYNC-02: a submit the drop left unanswered is sent again after the reconnect, as it was and under the same client id, and the window goes on from the answer", async () => {
+  const { store, adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  assert.equal(adapter.submit(submitted("c-20"), "GPT-5.6"), true);
+  const [first] = of("trebell/turn/submit");
+  // The socket closes with the submit on its way: it fails the request and says the socket dropped, as the agent socket does.
+  first?.unanswered("closed");
+  adapter.dropped();
+  await settle();
+  assert.equal(sendState(store, "c-20"), "waiting", "the send waits through the drop");
+  assert.equal(of("trebell/turn/submit").length, 1, "nothing is sent while the socket is down");
+  adapter.connected(SUBMIT_FEATURES);
+  const submits = of("trebell/turn/submit");
+  assert.equal(submits.length, 2, "the reconnect sends the submit again");
+  assert.deepEqual(submits[1]?.params, submits[0]?.params, "as it was, under the same client id");
+  submits[1]?.answer({ submissionId: "sub-2b07" });
+  await settle();
+  assert.equal(sendState(store, "c-20"), "answered sub-2b07");
+  adapter.dropped();
+  adapter.connected(SUBMIT_FEATURES);
+  assert.equal(of("trebell/turn/submit").length, 2, "an answered send is not sent again; its submission is read instead");
+  assert.deepEqual(of("trebell/submission/read").map(request => request.params), [{ submissionId: "sub-2b07" }]);
+});
+
+test("WIRE-SUBMIT-01 k, WIRE-SOCKET-01 c: a submit with no answer within its 60 s is sent again once at once; when that one has no answer either the send ends unanswered and is sent no third time, also when it was sent again after a reconnect", async () => {
+  const { store, adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.submit(submitted("c-20"));
+  of("trebell/turn/submit")[0]?.unanswered("timeout");
+  await settle();
+  assert.equal(of("trebell/turn/submit").length, 2, "sent again at once");
+  assert.deepEqual(of("trebell/turn/submit")[1]?.params, submitted("c-20"));
+  assert.equal(sendState(store, "c-20"), "waiting");
+  of("trebell/turn/submit")[1]?.unanswered("timeout");
+  await settle();
+  assert.equal(sendState(store, "c-20"), "unanswered", "the window waits for it no longer");
+  assert.equal(of("trebell/turn/submit").length, 2, "no third submit");
+  adapter.dropped();
+  adapter.connected(SUBMIT_FEATURES);
+  assert.equal(of("trebell/turn/submit").length, 2, "nor after a reconnect");
+  // Sent again after a reconnect, it has one 60 s of its own.
+  adapter.submit(submitted("c-21"));
+  of("trebell/turn/submit")[2]?.unanswered("closed");
+  adapter.dropped();
+  await settle();
+  adapter.connected(SUBMIT_FEATURES);
+  assert.equal(of("trebell/turn/submit").length, 4);
+  of("trebell/turn/submit")[3]?.unanswered("timeout");
+  await settle();
+  assert.equal(sendState(store, "c-21"), "unanswered");
+  assert.equal(of("trebell/turn/submit").length, 4, "the submit sent again after the reconnect is not sent a third time");
+});
+
+test("WIRE-SUBMIT-01: an answer that names no submission ends the send as unanswered, an answer of -32602 is the server's refusal in its own words, and a reconnect whose hello no longer takes the submit ends a send left waiting", async () => {
+  const { store, adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.submit(submitted("c-20"));
+  adapter.submit(submitted("c-21"));
+  adapter.submit(submitted("c-22"));
+  const [named, refused, dropped] = of("trebell/turn/submit");
+  named?.answer({});
+  refused?.refuse(-32602, "The send's params could not be read.");
+  dropped?.unanswered("closed");
+  adapter.dropped();
+  await settle();
+  assert.equal(sendState(store, "c-20"), "unanswered");
+  assert.equal(sendState(store, "c-21"), "refused: The send's params could not be read.");
+  assert.equal(sendState(store, "c-22"), "waiting");
+  adapter.connected(TIMELINE_FEATURES);
+  assert.equal(sendState(store, "c-22"), "unanswered", "a server that no longer takes the submit cannot be asked again");
+  assert.equal(of("trebell/turn/submit").length, 3);
+});
+
+test("WIRE-SUBMIT-03, CONV-STOP-01 c: Stop of a send on its way sends one trebell/submission/cancel once the submit's answer names the submission, and a cancel answered too late stops the turn with one turn/interrupt", async () => {
+  const { adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.submit(submitted("c-20"));
+  assert.equal(adapter.cancelSend("c-20"), true, "a Stop before the answer is kept");
+  assert.equal(of("trebell/submission/cancel").length, 0, "nothing to cancel until the answer names the submission");
+  of("trebell/turn/submit")[0]?.answer({ submissionId: "sub-2b07" });
+  await settle();
+  assert.deepEqual(of("trebell/submission/cancel").map(request => request.params), [{ submissionId: "sub-2b07" }]);
+  of("trebell/submission/cancel")[0]?.answer({ cancelled: true });
+  await settle();
+  assert.equal(of("turn/interrupt").length, 0);
+  // Too late: the turn exists, and its Stop is the turn's.
+  adapter.submit(submitted("c-21"));
+  of("trebell/turn/submit")[1]?.answer({ submissionId: "sub-3c11" });
+  await settle();
+  adapter.receive({ method: "trebell/submission/phase", params: { submissionId: "sub-3c11", step: "turn", state: "running", atMs: 1, threadId: THREAD } });
+  assert.equal(adapter.cancelSend("c-21"), true);
+  assert.deepEqual(of("trebell/submission/cancel")[1]?.params, { submissionId: "sub-3c11" });
+  of("trebell/submission/cancel")[1]?.answer({ cancelled: false, turnId: "tu-9" });
+  await settle();
+  assert.deepEqual(of("turn/interrupt").map(request => request.params), [{ threadId: THREAD, turnId: "tu-9" }]);
+  // Nothing to cancel: a send the server refused, one the window never made, and any while the socket is down.
+  adapter.submit(submitted("c-22"));
+  of("trebell/turn/submit")[2]?.refuse(-32602, "The send's params could not be read.");
+  await settle();
+  assert.equal(adapter.cancelSend("c-22"), false);
+  assert.equal(adapter.cancelSend("c-99"), false);
+  adapter.dropped();
+  assert.equal(adapter.cancelSend("c-21"), false);
+  assert.equal(of("trebell/submission/cancel").length, 2);
+});
+
+test("CONV-STOP-01, WIRE-PHASE-02: Stop of a running turn is one turn/interrupt and Force stop one turn/forceStop, each while the socket is ready; while it is down neither sends anything", async () => {
+  const { adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  assert.equal(adapter.interrupt(THREAD, "tu-8"), true);
+  assert.equal(adapter.forceStop(THREAD, "tu-8"), true);
+  assert.deepEqual(of("turn/interrupt").map(request => request.params), [{ threadId: THREAD, turnId: "tu-8" }]);
+  assert.deepEqual(of("turn/forceStop").map(request => request.params), [{ threadId: THREAD, turnId: "tu-8" }]);
+  // A Stop with no answer, or a refused Force stop, leaves the turn to its own frames and throws nothing.
+  of("turn/interrupt")[0]?.unanswered("timeout");
+  of("turn/forceStop")[0]?.refuse(-32000, "The turn has ended.");
+  await settle();
+  adapter.dropped();
+  assert.equal(adapter.interrupt(THREAD, "tu-8"), false);
+  assert.equal(adapter.forceStop(THREAD, "tu-8"), false);
+  assert.equal(of("turn/interrupt").length + of("turn/forceStop").length, 2);
 });

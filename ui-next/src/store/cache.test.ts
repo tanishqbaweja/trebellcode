@@ -93,7 +93,7 @@ test("PERF-P4: a thread that leaves the cache leaves the store whole, and every 
     state = apply(state, withUsage(state, threadId, "tu-1", { total: { totalTokens: 1, inputTokens: 1, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 }, last: { totalTokens: 1, inputTokens: 1, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 }, modelContextWindow: 1, cost: null }));
   }
   state = apply(state, { history: { byThread: { "th-1": { cursor: "turn:tu-0", state: "idle", reason: null } } } });
-  const send = (clientMessageId: string) => ({ clientMessageId, threadId: "th-1", draft: { text: "Go on", attachments: [], contextChips: [] }, harness: "native", model: null, modelLabel: null, permissionMode: "supervised", followUp: null, submissionId: null, refused: false });
+  const send = (clientMessageId: string) => ({ clientMessageId, threadId: "th-1", draft: { text: "Go on", attachments: [], contextChips: [] }, harness: "native", model: null, modelLabel: null, permissionMode: "supervised", followUp: null, submissionId: null, refused: false, reason: null, unanswered: false });
   state = apply(state, withSendStarted(state, { ...send("c-done"), submissionId: "sub-done" }));
   state = apply(state, withSendStarted(state, send("c-waiting")));
   state = apply(state, withSubmissionPhase(state, { submissionId: "sub-done", step: "turn", state: "done", threadId: "th-1", turnId: "tu-1", atMs: 1 }));

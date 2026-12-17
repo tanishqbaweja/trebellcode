@@ -49,9 +49,11 @@ import {
   withSendCompaction,
   withSendStarted,
   withSendStopped,
+  withSendUnanswered,
   withSubmissionFailed,
   withSubmissionPhase,
   withSubmissionRead,
+  withSubmissionUnknown,
   withSync,
   withThread,
   withThreadPatch,
@@ -70,7 +72,9 @@ import { LIST_EVENTS, LISTED_THREAD_EVENTS, listedAfter, listedRecord, listedThr
 // carry the ends of the turns that ended while it was away and the turns it missed whole (WIRE-HISTORY-01); a window that draws the
 // conversation reads them as it opens any thread (newestTurnsOnOpen). It also keeps the compactions it sees happen (CONV-COMPACT-01):
 // the person's Compact, a send's compaction step and the server's thread/compacted, one record each; and the person's sends, each kept
-// from the press under its client id (WIRE-SUBMIT-01).
+// from the press under its client id (WIRE-SUBMIT-01). Submits are idempotent by that id, so a submit that got no answer is sent again
+// as it was: after a reconnect, and once after its 60 s ran out with the socket still up; one sent again that gets no answer either ends
+// the send as unanswered, and its draft goes back to the composer (WIRE-SUBMIT-01, WIRE-SOCKET-01).
 //
 // Until the server gives the feed (S1-11), a window made with threadList lists the threads itself from thread/list and the status events
 // (adapter/thread-list.ts), into the feed's slice in the feed's own shape, so the sidebar draws one kind of record either way. The read is
@@ -149,6 +153,18 @@ interface Read {
   send(): Promise<unknown>;
   apply(result: unknown): void;
   failed(error?: unknown): void;
+}
+
+/**
+ * A send whose submit has not been answered yet: the submit as it was sent, which goes again under the same client id; whether it was
+ * sent again already (after a reconnect, or after its first 60 s ran out); whether it is on its way now; and whether the person pressed
+ * Stop for it, which goes as the submission's cancel once the answer names the submission.
+ */
+interface Unanswered {
+  readonly params: SubmitParams;
+  again: boolean;
+  sending: boolean;
+  stop: boolean;
 }
 
 /**
@@ -276,6 +292,8 @@ export class TimelineAdapter {
   #shown: string | null = null;
   // The threads whose resume read is on its way: an open while only a read ahead is on its way still reads the thread's resume.
   readonly #resuming = new Set<string>();
+  // The sends whose submit has not been answered yet, by client id.
+  readonly #unanswered = new Map<string, Unanswered>();
   // Each drop starts a new generation: an answer to a read of an earlier one is not applied.
   #generation = 0;
 
@@ -320,7 +338,9 @@ export class TimelineAdapter {
 
   /**
    * The socket is ready with the features the hello switched on. Before it applies any frame, the window reads again the thread it
-   * shows, then the feed, then each submission still on its way, holding the frames that come meanwhile (WIRE-RESYNC-02).
+   * shows, then the feed, then each submission still on its way, holding the frames that come meanwhile (WIRE-RESYNC-02); and it sends
+   * again, under the same client id, the submit of each send whose submit the drop left unanswered (WIRE-SUBMIT-01), or ends that send
+   * as unanswered when the new hello no longer switches the submit on.
    */
   connected(features: readonly string[]): void {
     this.#features = new Set(features);
@@ -330,9 +350,25 @@ export class TimelineAdapter {
     const list = this.#threadsRead();
     if (list) reads.push(list);
     if (this.#can("submit")) {
-      for (const submission of Object.values(this.#store.getState().submissions.byId)) if (submission.state === "running") reads.push(this.#submissionRead(submission.id));
+      const state = this.#store.getState();
+      const onItsWay = new Set<string>();
+      for (const submission of Object.values(state.submissions.byId)) if (submission.state === "running") onItsWay.add(submission.id);
+      // A send answered with its submission before any of the submission's events came holds no record of it yet: it is on its way too.
+      for (const send of Object.values(state.sends.byClientId)) if (send.submissionId !== null && !state.submissions.byId[send.submissionId]) onItsWay.add(send.submissionId);
+      for (const submissionId of onItsWay) reads.push(this.#submissionRead(submissionId));
     }
     void this.#readAgain(reads, null);
+    for (const [clientMessageId, held] of this.#unanswered) {
+      if (held.sending) continue;
+      // A server that no longer takes the submit cannot be asked again: the window stops waiting for the send, whose turn may have started.
+      if (!this.#can("submit")) {
+        this.#unanswered.delete(clientMessageId);
+        this.#write(state => withSendUnanswered(state, clientMessageId));
+        continue;
+      }
+      held.again = true;
+      this.#sendSubmit(clientMessageId, held);
+    }
   }
 
   /**
@@ -481,10 +517,12 @@ export class TimelineAdapter {
    * The person's send (WIRE-SUBMIT-01): one trebell/turn/submit. The send is kept from the press under the message's client id, so the
    * conversation shows the message and its working line at once, before the server answers (CONV-MSG-01, CONV-LIVE-01); the answer
    * names the submission, whose steps the working line then names until its turn starts (WIRE-SUBMIT-02). An answer with an error is the
-   * server's refusal of params it could not read: nothing started, and the message leaves (WIRE-SUBMIT-01). A request that got no answer
-   * (the socket dropped) leaves the send as it was: its submission's events or the thread's next read say what became of it.
-   * modelLabel: the model's name as the window shows it, for the working line until the turn names its own. Returns false, sending
-   * nothing, while the socket is not ready, the server takes no submit, or the client id was sent already.
+   * server's refusal of params it could not read: nothing started, and the message leaves (WIRE-SUBMIT-01). A submit that got no answer
+   * is sent again as it was, since the server takes the same client id once: after the reconnect when the socket dropped, at once when
+   * its 60 s ran out with the socket up (once: one sent again that gets no answer either ends the send as unanswered). Meanwhile its
+   * submission's events, or the thread's next read, may say what became of it. modelLabel: the model's name as the window shows it, for
+   * the working line until the turn names its own. Returns false, sending nothing, while the socket is not ready, the server takes no
+   * submit, or the client id was sent already.
    */
   submit(params: SubmitParams, modelLabel: string | null = null): boolean {
     const { clientMessageId } = params;
@@ -502,17 +540,111 @@ export class TimelineAdapter {
         followUp: params.followUp,
         submissionId: null,
         refused: false,
+        reason: null,
+        unanswered: false,
       }),
     );
-    this.#request("trebell/turn/submit", params).then(
+    const held: Unanswered = { params, again: false, sending: false, stop: false };
+    this.#unanswered.set(clientMessageId, held);
+    this.#sendSubmit(clientMessageId, held);
+    return true;
+  }
+
+  // One submit of a send on its way. The answer names the submission, or refuses the send; no answer at all (the socket dropped, or 60 s
+  // went by) leaves the send waiting to be sent again, unless it had been sent again already and its 60 s ran out too.
+  #sendSubmit(clientMessageId: string, held: Unanswered): void {
+    held.sending = true;
+    const answered = (): boolean => {
+      held.sending = false;
+      if (this.#unanswered.get(clientMessageId) !== held) return false;
+      this.#unanswered.delete(clientMessageId);
+      return true;
+    };
+    this.#request("trebell/turn/submit", held.params).then(
       result => {
+        if (!answered()) return;
         const submissionId = asRecord(result)?.["submissionId"];
-        if (isId(submissionId)) this.#write(state => withSendAnswered(state, clientMessageId, submissionId));
+        // An answer that names no submission leaves nothing to follow: the window stops waiting for it, as for one never answered.
+        if (!isId(submissionId)) {
+          this.#write(state => withSendUnanswered(state, clientMessageId));
+          return;
+        }
+        this.#write(state => withSendAnswered(state, clientMessageId, submissionId));
+        // A Stop pressed while the submit was on its way goes now that the submission has an id.
+        if (held.stop) this.#cancelSubmission(submissionId);
       },
       (error: unknown) => {
-        if (typeof asRecord(error)?.["code"] === "number") this.#write(state => withSendAnswered(state, clientMessageId, null));
+        if (typeof errorCode(error) === "number") {
+          if (answered()) this.#write(state => withSendAnswered(state, clientMessageId, null, failureText(error)));
+          return;
+        }
+        held.sending = false;
+        if (this.#unanswered.get(clientMessageId) !== held) return;
+        // A socket that closed takes its unanswered requests with it: the reconnect sends this one again. One whose 60 s ran out is sent
+        // again at once, the first time; the second time the window stops waiting for it.
+        if (asRecord(error)?.["reason"] !== "timeout") return;
+        if (!held.again) {
+          held.again = true;
+          this.#sendSubmit(clientMessageId, held);
+          return;
+        }
+        this.#unanswered.delete(clientMessageId);
+        this.#write(state => withSendUnanswered(state, clientMessageId));
       },
     );
+  }
+
+  /**
+   * The person's Stop of a send on its way, before its turn exists (WIRE-SUBMIT-03, CONV-STOP-01): one trebell/submission/cancel, sent
+   * once the submit's answer names the submission if it has not come yet. A cancel answered too late, the turn there already, stops that
+   * turn with turn/interrupt. Returns false, sending nothing, while the socket is not ready or the send is not on its way.
+   */
+  cancelSend(clientMessageId: string): boolean {
+    if (!this.#can("submit")) return false;
+    const send = this.#store.getState().sends.byClientId[clientMessageId];
+    if (!send || send.refused || send.unanswered) return false;
+    if (send.submissionId !== null) {
+      this.#cancelSubmission(send.submissionId);
+      return true;
+    }
+    const held = this.#unanswered.get(clientMessageId);
+    if (!held) return false;
+    held.stop = true;
+    return true;
+  }
+
+  #cancelSubmission(submissionId: string): void {
+    this.#request("trebell/submission/cancel", { submissionId }).then(
+      result => {
+        const answer = asRecord(result);
+        const turnId = answer?.["turnId"];
+        const threadId = this.#store.getState().submissions.byId[submissionId]?.threadId ?? null;
+        if (answer?.["cancelled"] === false && isId(turnId) && threadId !== null) this.interrupt(threadId, turnId);
+      },
+      () => {
+        // A cancel the server could not take leaves the send to its own events: its turn starts, and its Stop is the turn's.
+      },
+    );
+  }
+
+  /**
+   * The person's Stop of a thread's running turn (CONV-STOP-01): one turn/interrupt, which the server answers once the turn has ended,
+   * or as unanswered after its own wait; the stopping phases say how it goes (WIRE-PHASE-02). Returns false while the socket is not ready.
+   */
+  interrupt(threadId: string, turnId: string): boolean {
+    if (!this.#connected || !isId(threadId) || !isId(turnId)) return false;
+    this.#request("turn/interrupt", { threadId, turnId }).catch(() => {
+      // A Stop with no answer leaves the turn to its own frames, which say whether it stopped.
+    });
+    return true;
+  }
+
+  /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01): one turn/forceStop. Returns false while the socket is not ready. */
+  forceStop(threadId: string, turnId: string): boolean {
+    if (!this.#connected || !isId(threadId) || !isId(turnId)) return false;
+    this.#request("turn/forceStop", { threadId, turnId }).catch(() => {
+      // The turn's end, or its record, says whether it ended.
+    });
     return true;
   }
 
@@ -598,6 +730,7 @@ export class TimelineAdapter {
     this.#holding.clear();
     this.#listReads = 0;
     this.#listWaiting = [];
+    this.#unanswered.clear();
   }
 
   #can(feature: string): boolean {
@@ -1394,7 +1527,7 @@ export class TimelineAdapter {
   }
 
   // A submission still on its way when the socket dropped, taken as if its events had come (WIRE-SUBMIT-05); one the server no longer
-  // has is unknown.
+  // has is unknown, also one the window knew only from its submit's answer.
   #submissionRead(submissionId: string): Read {
     return {
       send: () => this.#request("trebell/submission/read", { submissionId }),
@@ -1410,11 +1543,7 @@ export class TimelineAdapter {
           state => (read.state === "failed" ? withSendStopped(state, read.submissionId, threadOfRead(state)) : {}),
         );
       },
-      failed: () =>
-        this.#write(state => {
-          const held = state.submissions.byId[submissionId];
-          return held && held.state === "running" ? { submissions: { byId: { ...state.submissions.byId, [submissionId]: { ...held, state: "unknown" } } } } : {};
-        }),
+      failed: () => this.#write(state => withSubmissionUnknown(state, submissionId)),
     };
   }
 }

@@ -56,13 +56,14 @@ function turnsByClientId(state: TrebellState, threadId: string): ReadonlySet<str
 /**
  * The client id of a send of this window to the thread (or, for null, to a new thread) that is on its way, or null for none: a send is
  * on its way from the press until its submission's turn is in the store, or, for a follow-up, until the server queued or steered it. A
- * send the server refused, or whose submission failed or was lost, is not. A send to a new thread is the new draft's until its
- * submission names the thread it made, and from then on that thread's, as the conversation reads it (WIRE-SUBMIT-02).
+ * send the server refused, one whose submit was never answered (WIRE-SUBMIT-01), or one whose submission failed or was lost, is not. A
+ * send to a new thread is the new draft's until its submission names the thread it made, and from then on that thread's, as the
+ * conversation reads it (WIRE-SUBMIT-02).
  */
 export function composerSendId(state: TrebellState, threadId: string | null): string | null {
   let started: ReadonlySet<string> | null = null;
   for (const send of Object.values(state.sends.byClientId)) {
-    if (send.refused) continue;
+    if (send.refused || send.unanswered) continue;
     const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
     if ((send.threadId ?? submission?.threadId ?? null) !== threadId) continue;
     if (submission?.state === "failed" || submission?.state === "unknown") continue;

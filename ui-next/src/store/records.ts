@@ -107,6 +107,13 @@ export interface SendRecord {
   readonly submissionId: string | null;
   /** The server could not read the send and started nothing (its answer was an error): the message leaves the conversation. */
   readonly refused: boolean;
+  /** Why the server refused the send, in its own words, when it said. */
+  readonly reason: string | null;
+  /**
+   * The submit got no answer, sent again too (WIRE-SUBMIT-01): the window no longer waits for it, so the message leaves the conversation
+   * and its draft goes back to the composer, though its turn may still start.
+   */
+  readonly unanswered: boolean;
 }
 
 /**

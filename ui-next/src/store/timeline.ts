@@ -424,18 +424,38 @@ export function withSubmissionRead(state: Slices, read: SubmissionReadResult): C
   return { submissions: { byId: { ...state.submissions.byId, [read.submissionId]: next } } };
 }
 
+/**
+ * A submission still on its way whose read after a reconnect failed: the server no longer has it (WIRE-SUBMIT-05), so how it went is
+ * unknown. A submission the window knew only from its submit's answer gets a record of its own; one that had ended stays as it ended.
+ */
+export function withSubmissionUnknown(state: Slices, submissionId: string): Change {
+  const held = state.submissions.byId[submissionId];
+  if (held && held.state !== "running") return {};
+  return { submissions: { byId: { ...state.submissions.byId, [submissionId]: { ...(held ?? emptySubmission(submissionId)), state: "unknown" } } } };
+}
+
 /** A send of this window, from the press of Send (WIRE-SUBMIT-01): kept under its client id, which a second press of the same send keeps. */
 export function withSendStarted(state: Slices, send: SendRecord): Change {
   if (state.sends.byClientId[send.clientMessageId]) return {};
   return { sends: { byClientId: { ...state.sends.byClientId, [send.clientMessageId]: send } } };
 }
 
-/** The server's answer to a send: the submission it names, or null when the server could not read the send and started nothing. */
-export function withSendAnswered(state: Slices, clientMessageId: string, submissionId: string | null): Change {
+/**
+ * The server's answer to a send: the submission it names, or null when the server could not read the send and started nothing, with
+ * its reason in its own words when it gave one.
+ */
+export function withSendAnswered(state: Slices, clientMessageId: string, submissionId: string | null, reason: string | null = null): Change {
   const held = state.sends.byClientId[clientMessageId];
   if (!held) return {};
-  const next: SendRecord = submissionId === null ? { ...held, refused: true } : { ...held, submissionId };
+  const next: SendRecord = submissionId === null ? { ...held, refused: true, reason } : { ...held, submissionId };
   return { sends: { byClientId: { ...state.sends.byClientId, [clientMessageId]: next } } };
+}
+
+/** A send whose submit got no answer, sent again too (WIRE-SUBMIT-01): the window waits for it no longer. */
+export function withSendUnanswered(state: Slices, clientMessageId: string): Change {
+  const held = state.sends.byClientId[clientMessageId];
+  if (!held || held.unanswered || held.submissionId !== null || held.refused) return {};
+  return { sends: { byClientId: { ...state.sends.byClientId, [clientMessageId]: { ...held, unanswered: true } } } };
 }
 
 // The compactions the window saw happen (CONV-COMPACT-01). One compaction is one record, under the key it started with, which its later

@@ -3,7 +3,19 @@ import test from "node:test";
 import type { TimelineItem } from "../protocol/wire";
 import type { TrebellState } from "../store/store";
 import { emptyTimeline } from "../store/store";
-import { withCompactionEnd, withCompactionStarted, withItems, withPhase, withSendAnswered, withSendStarted, withSubmissionFailed, withSubmissionPhase, withTurnRecord } from "../store/timeline";
+import {
+  withCompactionEnd,
+  withCompactionStarted,
+  withItems,
+  withPhase,
+  withSendAnswered,
+  withSendStarted,
+  withSendUnanswered,
+  withSubmissionFailed,
+  withSubmissionPhase,
+  withSubmissionUnknown,
+  withTurnRecord,
+} from "../store/timeline";
 import { DraftStore } from "./drafts";
 import { ComposerSession } from "./session";
 import { composerCompacting, composerSendId, composerSending, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, sendStopKey, turnStopKey } from "./turn-state";
@@ -26,6 +38,8 @@ const send = (clientMessageId: string, threadId: string | null, followUp: "queue
   followUp,
   submissionId: null,
   refused: false,
+  reason: null,
+  unanswered: false,
 });
 /** A turn's first item, the person's message, under the client id of the send that started the turn. */
 const message = (turnId: string, clientId: string): TimelineItem => ({ type: "userMessage", id: `user-${turnId}`, clientId, content: [{ type: "text", text: "Fix" }] });
@@ -69,6 +83,22 @@ test("COMPOSER-SEND-01: a send of this window is on its way from the press until
   failed = apply(failed, withSendAnswered(failed, "c-3", "sub-3"));
   failed = apply(failed, withSubmissionFailed(failed, { submissionId: "sub-3", threadId: "th-a", reason: "error", error: { code: "provider", message: "No key" }, draft: { text: "Fix", attachments: [], contextChips: [] } }));
   assert.equal(composerSending(asState(failed), "th-a"), false, "a send whose submission failed is not on its way");
+});
+
+test("WIRE-SUBMIT-01 k, COMPOSER-SEND-01: a send whose submit was never answered, sent again too, is no longer on its way, so the composer is free; one whose submission the reconnect read back as unknown neither", () => {
+  let state = emptyTimeline();
+  state = apply(state, withSendStarted(state, send("c-1", "th-a")));
+  assert.equal(composerSendId(asState(state), "th-a"), "c-1");
+  state = apply(state, withSendUnanswered(state, "c-1"));
+  assert.equal(composerSendId(asState(state), "th-a"), null, "the window waits for it no longer");
+  assert.equal(composerSendMode(asState(state), "th-a"), null);
+
+  let unknown = emptyTimeline();
+  unknown = apply(unknown, withSendStarted(unknown, send("c-2", "th-a")));
+  unknown = apply(unknown, withSendAnswered(unknown, "c-2", "sub-2"));
+  assert.equal(composerSendId(asState(unknown), "th-a"), "c-2", "answered, before any of its submission's events");
+  unknown = apply(unknown, withSubmissionUnknown(unknown, "sub-2"));
+  assert.equal(composerSendId(asState(unknown), "th-a"), null, "the server no longer has its submission");
 });
 
 test("COMPOSER-SEND-01: a send from the new draft is on its way in the new draft's composer until its submission names the thread it made, then in that thread's composer until its turn is in the store", () => {
