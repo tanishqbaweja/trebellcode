@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 // agent relay attached (TREBELL_GUI_MOCK_AGENT_RELAY=1), so the page's agent socket opens. A run on a server started elsewhere
 // (TREBELL_E2E_BASE_URL) builds into the folder that server serves the new UI from, which it names in TREBELL_UI_NEXT_DIST, and that
 // server is started with TREBELL_GUI_MOCK_AGENT_RELAY=1 too. The desktop spec starts the desktop app hidden with its own server on the
-// same build.
+// same build, and asks that server for the relay itself: the variable is given to each server in that server's own environment, not in
+// this run's.
 
 const repoRoot=fileURLToPath(new URL("../",import.meta.url));
 const hostedBaseUrl=String(process.env.TREBELL_E2E_BASE_URL||"").trim();
