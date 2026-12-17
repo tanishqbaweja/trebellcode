@@ -17,12 +17,19 @@ import styles from "./Screen.module.css";
 
 // A thread's screen (/next/thread/<thread id>): its conversation drawn from the app's store, which the app's socket fills through the
 // timeline adapter (03-conversation), with the composer docked under it (LAYOUT-COMPOSER-01, 04-composer). The route's thread is the one
-// the window shows: the adapter reads it as it shows, and again after a reconnect (WIRE-RESYNC-02). A send goes as one
-// trebell/turn/submit under a new client id (WIRE-SUBMIT-01), with the thread's own model and access level (thread-send.ts); Stop cancels
-// the send on its way or stops the running turn, and Force stop, Compact and the earlier turns go to the adapter too. A thread of another
-// harness says which harness it runs on and that it opens in the classic UI, as it does in M1 (PRIN-NATIVE-01, LAYOUT-EMPTY-01), and the
-// window shows no thread while it does, so nothing is read for it, nor for a Native thread left for it: one whose address the page loaded
-// was shown before the window knew its harness, and is let go once it does.
+// the window shows once the window knows it is Trebell Native's: the adapter reads it as it shows, and again after a reconnect
+// (WIRE-RESYNC-02). A send goes as one trebell/turn/submit under a new client id (WIRE-SUBMIT-01), with the thread's own model and access
+// level (thread-send.ts); Stop cancels the send on its way or stops the running turn, and Force stop, Compact and the earlier turns go to
+// the adapter too. A thread of another harness says which harness it runs on and that it opens in the classic UI, as it does in M1
+// (PRIN-NATIVE-01, LAYOUT-EMPTY-01), and the window shows no thread while it does, so nothing is read for it, nor for a Native thread
+// Back or Forward left for it.
+//
+// A thread's resume starts the session of a harness that does not open its sessions lazily (Claude Code's starts its CLI with the
+// person's sign-in and probes the folder), so nothing of a thread is read before the window knows its harness (DECISIONS, U1-11 review):
+// a thread whose address the page loaded, or Back or Forward brought, waits for the list's first answer, which names the harness of each
+// thread it lists. A thread the list leaves out, or any thread once the list failed, has its own record read without its turns, which
+// starts nothing. Until then the screen shows the thread opening, and the window shows no thread. A Native thread's address costs one
+// round trip this way.
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -37,15 +44,27 @@ function inProjectOf(state: TrebellState, threadId: string): boolean {
   return !(isRecord(meta) && meta["projectless"] === true);
 }
 
+/**
+ * Whether the window reads a thread's own record to learn its harness: neither its feed record nor its own names the harness once the
+ * list has answered, listed or failed, and the socket is ready. It turns true again after each reconnect while the harness stays unknown.
+ */
+const readsRecordOf = (state: TrebellState, threadId: string): boolean =>
+  harnessOf(state, threadId) === null && (state.threadList.listed || state.threadList.failed) && state.connection.status === "ready";
+
 export function ThreadScreen({ threadId }: { readonly threadId: string }) {
   const harness = useTrebell(state => harnessOf(state, threadId));
   const otherHarness = harness !== null && harness !== "native";
-  // The window shows a thread whose harness it does not know yet, so that a Native thread opens at once. Once the list or the thread's
-  // own record names another harness, the window shows no thread, as a row of another harness's thread has it do (app-source.ts): neither
-  // that thread nor a Native thread Back or Forward left for it is read again by a reconnect or by its copy turning out of date.
+  // Once the list or the thread's own record names another harness, the window shows no thread, as a row of another harness's thread has
+  // it do (app-source.ts): neither that thread nor a Native thread Back or Forward left for it is read again by a reconnect or by its copy
+  // turning out of date.
   useEffect(() => {
     if (otherHarness) appTimeline()?.showThread(null);
   }, [otherHarness, threadId]);
+  // A thread the list leaves out, or any thread once the list failed, is known by its own record, read without its turns.
+  const readsRecord = useTrebell(state => readsRecordOf(state, threadId));
+  useEffect(() => {
+    if (readsRecord) appTimeline()?.readThreadRecord(threadId);
+  }, [readsRecord, threadId]);
   if (otherHarness) {
     const name = harnessName(harness);
     return (
@@ -54,22 +73,25 @@ export function ThreadScreen({ threadId }: { readonly threadId: string }) {
       </section>
     );
   }
-  return <NativeThread threadId={threadId} />;
+  return <NativeThread threadId={threadId} native={harness === "native"} />;
 }
 
-function NativeThread({ threadId }: { readonly threadId: string }) {
+/** A Trebell Native thread's screen, or that of a thread whose harness the window does not know yet (native false), which it waits for. */
+function NativeThread({ threadId, native }: { readonly threadId: string; readonly native: boolean }) {
   // The conversation's list draws only in the browser: a drawing outside it (the strings check) draws the composer alone.
   const [inBrowser, setInBrowser] = useState(false);
   useEffect(() => {
     setInBrowser(true);
     startAppComposer();
   }, []);
-  // The route's thread is the one the window shows. A row of the sidebar opens it before the route changes (app-source.ts), so this opens
+  // The route's thread is the one the window shows, once its harness is known to be Native; until then the window shows none, so neither
+  // this thread nor one left for it is read. A row of the sidebar opens its thread before the route changes (app-source.ts), so this opens
   // only a thread the window does not show yet: one the address named as the page loaded, or Back and Forward brought.
   useEffect(() => {
     const adapter = appTimeline();
-    if (adapter && adapter.shownThread !== threadId) adapter.openThread(threadId);
-  }, [threadId]);
+    if (!native) adapter?.showThread(null);
+    else if (adapter && adapter.shownThread !== threadId) adapter.openThread(threadId);
+  }, [threadId, native]);
   const models = useNativeModels();
   const inProject = useTrebell(state => inProjectOf(state, threadId));
   const session = appComposerSession();

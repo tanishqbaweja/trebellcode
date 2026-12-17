@@ -16,6 +16,7 @@ import type {
   ThreadsListResult,
   ThreadStatusChangedParams,
   TimelineItem,
+  TimelineThread,
   TimelineTurn,
   TokenUsageParams,
   ToolProgressParams,
@@ -70,7 +71,9 @@ import { LIST_EVENTS, LISTED_THREAD_EVENTS, listedAfter, listedRecord, listedThr
 // applies any new frame (WIRE-RESYNC-02). A thread that shows while the socket is connected is read the same way, holding only that
 // thread's own frames meanwhile. With a thread's resume, a window that holds turns of the thread reads its newest turns too, which
 // carry the ends of the turns that ended while it was away and the turns it missed whole (WIRE-HISTORY-01); a window that draws the
-// conversation reads them as it opens any thread (newestTurnsOnOpen). It also keeps the compactions it sees happen (CONV-COMPACT-01):
+// conversation reads them as it opens any thread (newestTurnsOnOpen). A thread's own record can be read alone, without its turns, which
+// starts nothing on the server (readThreadRecord): the app reads it for a thread whose harness the list does not name, as a thread's
+// resume would start the session of another harness (PRIN-NATIVE-01). It also keeps the compactions it sees happen (CONV-COMPACT-01):
 // the person's Compact, a send's compaction step and the server's thread/compacted, one record each; and the person's sends, each kept
 // from the press under its client id (WIRE-SUBMIT-01). Submits are idempotent by that id, so a submit that got no answer is sent again
 // as it was: after a reconnect, and once after its 60 s ran out with the socket still up; one sent again that gets no answer either ends
@@ -292,6 +295,8 @@ export class TimelineAdapter {
   #shown: string | null = null;
   // The threads whose resume read is on its way: an open while only a read ahead is on its way still reads the thread's resume.
   readonly #resuming = new Set<string>();
+  // The threads whose own record is read without its turns (readThreadRecord), so a second ask while one is on its way sends nothing.
+  readonly #recordReads = new Set<string>();
   // The sends whose submit has not been answered yet, by client id.
   readonly #unanswered = new Map<string, Unanswered>();
   // Each drop starts a new generation: an answer to a read of an earlier one is not applied.
@@ -441,6 +446,30 @@ export class TimelineAdapter {
     if (sync === "reading" || (sync === "current" && cacheHolds(state.cache, threadId))) return false;
     this.#open(threadId);
     void this.#readAgain([this.#pageRead(threadId)], threadId);
+    return true;
+  }
+
+  /**
+   * Reads a thread's own record without its turns (thread/read), which starts nothing on the server, for a thread whose harness the window
+   * must know before it reads more of it: a thread's resume starts the session of a harness that does not open its sessions lazily, as
+   * Claude Code's (PRIN-NATIVE-01). The record goes into the store's threads, as a resume's does, and the thread is neither shown nor
+   * opened in the cache. A thread the server does not have, or a read that got no answer, changes nothing. Returns whether it sent the
+   * read: nothing is sent while the socket is not ready, or while a read of the same thread's record is on its way.
+   */
+  readThreadRecord(threadId: string): boolean {
+    if (!this.#can("timeline") || !isId(threadId) || this.#recordReads.has(threadId)) return false;
+    this.#recordReads.add(threadId);
+    this.#request("thread/read", { threadId, includeTurns: false })
+      .then(
+        result => {
+          const thread = asRecord(asRecord(result)?.["thread"]);
+          if (thread?.["id"] === threadId) this.#write(state => withThread(state, thread as unknown as TimelineThread));
+        },
+        () => {
+          // The thread stays as the window knew it: the record is read again the next time it is asked for.
+        },
+      )
+      .finally(() => this.#recordReads.delete(threadId));
     return true;
   }
 
@@ -731,6 +760,7 @@ export class TimelineAdapter {
     this.#listReads = 0;
     this.#listWaiting = [];
     this.#unanswered.clear();
+    this.#recordReads.clear();
   }
 
   #can(feature: string): boolean {

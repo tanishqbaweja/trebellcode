@@ -1016,3 +1016,41 @@ test("CONV-STOP-01, WIRE-PHASE-02: Stop of a running turn is one turn/interrupt 
   assert.equal(adapter.forceStop(THREAD, "tu-8"), false);
   assert.equal(of("turn/interrupt").length + of("turn/forceStop").length, 2);
 });
+
+test("PRIN-NATIVE-01 (DECISIONS, U1-11 review): a thread's own record is read alone, which starts nothing: one thread/read without its turns, its record kept with no resume, no page and no show, and no read while the socket is down or one of it is on its way", async () => {
+  const { store, adapter, asked, of } = handSocket();
+  assert.equal(adapter.readThreadRecord("th-claude"), false, "nothing is sent before the socket is ready");
+  adapter.connected(TIMELINE_FEATURES);
+  assert.equal(adapter.readThreadRecord("th-claude"), true);
+  assert.equal(adapter.readThreadRecord("th-claude"), false, "one read of a thread's record at a time");
+  assert.deepEqual(
+    asked.map(request => [request.method, request.params]),
+    [["thread/read", { threadId: "th-claude", includeTurns: false }]],
+  );
+  of("thread/read")[0]?.answer({ thread: { id: "th-claude", runtime: "claude", cwd: "H:/work/parser", status: { type: "idle" }, turns: [] } });
+  await settle();
+  const state = store.getState();
+  assert.equal(state.threads.byId["th-claude"]?.runtime, "claude", "the record names the thread's harness");
+  assert.equal(adapter.shownThread, null, "the thread is not shown");
+  assert.deepEqual(state.cache.opened, [], "nor opened in the cache");
+  assert.equal(state.sync.byThread["th-claude"], undefined, "nor read");
+  assert.deepEqual(asked.map(request => request.method), ["thread/read"], "no resume and no page");
+  // An answer that names another thread is not taken as this one's, and a thread the server does not have changes nothing; either can be
+  // asked for again once its read ended.
+  adapter.readThreadRecord("th-41");
+  of("thread/read")[1]?.answer({ thread: { id: "th-other", runtime: "native", status: { type: "idle" }, turns: [] } });
+  adapter.readThreadRecord("th-gone");
+  of("thread/read")[2]?.refuse(-32603, "Thread not found");
+  await settle();
+  assert.equal(store.getState().threads.byId["th-41"], undefined);
+  assert.equal(store.getState().threads.byId["th-other"], undefined);
+  assert.equal(store.getState().threads.byId["th-gone"], undefined);
+  assert.equal(adapter.readThreadRecord("th-gone"), true, "asked again once the first read ended");
+  // A read the drop cut off changes nothing either, and while the socket is down nothing is sent.
+  of("thread/read")[3]?.unanswered("closed");
+  adapter.dropped();
+  await settle();
+  assert.equal(store.getState().threads.byId["th-gone"], undefined);
+  assert.equal(adapter.readThreadRecord("th-gone"), false);
+  assert.equal(of("thread/read").length, 4);
+});

@@ -5,7 +5,9 @@ import { routeNativeModels } from "./relay-bridge.js";
 
 // The app's own socket and a thread's sends on it (U1-11): the agent socket of the app's page opens on the e2e server's own relay
 // (DECISIONS, U1-8 repair question); and on the app's thread route, with a stand-in for the agent socket (agent-stand-in.js), a thread of
-// another harness whose address the page loaded, or Back brought, for which the window shows and reads no thread (PRIN-NATIVE-01), and
+// another harness whose address the page loaded, or Back brought, for which the window shows and reads no thread (PRIN-NATIVE-01); a
+// thread's address, of which nothing is read until the list, or the thread's own record read without its turns, names its harness
+// (DECISIONS, U1-11 review); and
 // what a send does that the real relay cannot be made to do on cue: each send's client id is new across page loads (WIRE-SUBMIT-01;
 // DECISIONS, S1-10a repair question), a submit the drop left unanswered is sent again after the reconnect (WIRE-SUBMIT-01 j), and a
 // submission the reconnect reads back as unknown takes its message away and gives its draft back with the note that its turn may still
@@ -71,7 +73,7 @@ test("WIRE-SOCKET-01 a (DECISIONS, U1-8 repair question): in the e2e environment
 
 test("PRIN-NATIVE-01, SIDEBAR-OPEN-01: a Claude Code thread's address shows the lane's note and the window shows no thread, whether the page loaded the address before the list named its harness or Back brought it after a Native thread, so a reconnect reads nothing",async({page})=>{
   const feed=standInFeed([feedRecord("th-claude",{harness:"claude",title:"Port the parser"}),feedRecord("th-native",{title:"Fix the offsets"})]);
-  // The first list answers once the thread's screen has drawn, so the window shows the address's thread before it knows its harness.
+  // The first list answers once the thread's screen has drawn, so the screen draws before the window knows the thread's harness.
   let lists=0;
   const socket=await agentStandIn(page,{features:SUBMIT_FEATURES,answer:(method,params)=>{
     if(method==="trebell/threads/list")return new Promise(resolve=>setTimeout(()=>resolve(feed.list(params)),lists++===0?1_500:0));
@@ -95,7 +97,10 @@ test("PRIN-NATIVE-01, SIDEBAR-OPEN-01: a Claude Code thread's address shows the 
   await page.goto("/next/thread/th-claude");
   await expect(note).toContainText("Claude Code");
   await expect(hook(page,"composer.input")).toHaveCount(0);
-  // The address was read as the page connected, before the list named the thread's harness; from the note on, nothing is read for it.
+  // Nothing was read for the address, as the window waited for the list to name the thread's harness (DECISIONS, U1-11 review), and
+  // from the note on nothing is read for it.
+  expect(socket.sent("thread/resume")).toEqual([]);
+  expect(socket.sent("thread/turns/list")).toEqual([]);
   await reconnectReadsNoThread();
   await expect(note).toContainText("Claude Code");
   // A Native thread opened from the list, then Back to the note: the window shows no thread again.
@@ -105,6 +110,61 @@ test("PRIN-NATIVE-01, SIDEBAR-OPEN-01: a Claude Code thread's address shows the 
   await page.goBack();
   await expect(note).toContainText("Claude Code");
   await reconnectReadsNoThread();
+});
+
+test("PRIN-NATIVE-01 d (DECISIONS, U1-11 review): a Claude Code thread's address loaded while the list is slow, and again after a reload, sends no thread/resume and no page read for it, which would start its session: the thread's screen waits for the list to name its harness",async({page})=>{
+  const feed=standInFeed([feedRecord("th-claude",{harness:"claude",title:"Port the parser"})]);
+  // Each read of the list waits until the test lets it answer, so the thread's screen draws on a ready socket before its harness is known.
+  const lists=[];
+  const socket=await agentStandIn(page,{features:SUBMIT_FEATURES,answer:(method,params)=>{
+    if(method==="trebell/threads/list")return new Promise(resolve=>lists.push(()=>resolve(feed.list(params))));
+    if(method==="thread/resume")return {thread:storedThread(params.threadId,{runtime:"claude"}),turnsBackwardsCursor:null,itemsBackwardsCursor:null};
+    if(method==="thread/turns/list")return {data:[],nextCursor:null};
+    return undefined;
+  }});
+  const note=page.locator('[data-tb="empty"][data-tb-kind="other-harness"]');
+  for(const load of ["the address","a reload on its note"]){
+    if(load==="the address")await page.goto("/next/thread/th-claude");
+    else await page.reload();
+    await expect(hook(page,"layout.shell"),load).toHaveAttribute("data-tb-connection","ready");
+    await expect.poll(()=>lists.length,{message:`${load}: the list is asked for`}).toBe(1);
+    // The socket is ready and the list is held, so a read of the address would have gone out by now.
+    await page.waitForTimeout(500);
+    expect(socket.sent("thread/resume"),`${load}: no resume while the list is held`).toEqual([]);
+    expect(socket.sent("thread/turns/list"),`${load}: no page while the list is held`).toEqual([]);
+    await expect(hook(page,"thread"),`${load}: the thread's screen, opening`).toHaveAttribute("data-tb-thread-id","th-claude");
+    lists.shift()();
+    await expect(note,load).toContainText("Claude Code");
+    await page.waitForTimeout(500);
+  }
+  expect(socket.sent("thread/resume"),"no resume of the Claude Code thread").toEqual([]);
+  expect(socket.sent("thread/turns/list"),"no page of it").toEqual([]);
+  expect(socket.sent("thread/read"),"the list named its harness, so its record was not read").toEqual([]);
+  expect(socket.sent("trebell/threads/list")).toHaveLength(2);
+});
+
+test("PRIN-NATIVE-01 (DECISIONS, U1-11 review): a thread the list leaves out is known by its own record, read without its turns: a Claude Code one shows the lane's note with nothing more read, and a Native one opens with its resume and its newest page once its record names it",async({page})=>{
+  const feed=standInFeed([feedRecord("th-listed",{title:"Fix the offsets"})]);
+  const runtimes={"th-claude":"claude","th-archived":"native"};
+  const socket=await agentStandIn(page,{features:SUBMIT_FEATURES,answer:(method,params)=>{
+    if(method==="trebell/threads/list")return feed.list(params);
+    if(method==="thread/read")return {thread:storedThread(params.threadId,{runtime:runtimes[params.threadId]})};
+    if(method==="thread/resume")return {thread:storedThread(params.threadId,{runtime:runtimes[params.threadId]}),turnsBackwardsCursor:null,itemsBackwardsCursor:null};
+    if(method==="thread/turns/list")return {data:TURNS,nextCursor:null};
+    return undefined;
+  }});
+  await routeNativeModels(page);
+  const note=page.locator('[data-tb="empty"][data-tb-kind="other-harness"]');
+  await page.goto("/next/thread/th-claude");
+  await expect(note).toContainText("Claude Code");
+  await page.waitForTimeout(500);
+  expect(socket.sent("thread/read").map(request=>request.params)).toEqual([{threadId:"th-claude",includeTurns:false}]);
+  expect(socket.sent("thread/resume")).toEqual([]);
+  expect(socket.sent("thread/turns/list")).toEqual([]);
+  await page.goto("/next/thread/th-archived");
+  await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]')).toHaveCount(3);
+  expect(socket.sent().filter(request=>request.params.threadId==="th-archived").map(request=>request.method)).toEqual(["thread/read","thread/resume","thread/turns/list"]);
+  expect(socket.sent("thread/resume").map(request=>request.params.threadId)).toEqual(["th-archived"]);
 });
 
 test("WIRE-SUBMIT-01 (DECISIONS, S1-10a repair question): each send's client id is c- and a random UUID, so two page loads never send one id twice",async({page})=>{
