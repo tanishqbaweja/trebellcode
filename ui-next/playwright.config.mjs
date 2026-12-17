@@ -7,9 +7,11 @@ import { fileURLToPath } from "node:url";
 
 // The new UI's e2e suite (npm run ui-next:test, ui-next/e2e): Playwright, headless Chromium, a 1600 by 980 window, one worker. It
 // builds the new UI into a folder of the run's own and starts Trebell's GUI server from the source in mock mode, offline, with
-// TREBELL_UI_NEXT_DIST pointing at that build and every home empty, as ui/playwright.config.mjs does for the classic UI. A run on a
-// server started elsewhere (TREBELL_E2E_BASE_URL) builds into the folder that server serves the new UI from, which it names in
-// TREBELL_UI_NEXT_DIST. The desktop spec starts the desktop app hidden with its own server on the same build.
+// TREBELL_UI_NEXT_DIST pointing at that build and every home empty, as ui/playwright.config.mjs does for the classic UI, and with its
+// agent relay attached (TREBELL_GUI_MOCK_AGENT_RELAY=1), so the page's agent socket opens. A run on a server started elsewhere
+// (TREBELL_E2E_BASE_URL) builds into the folder that server serves the new UI from, which it names in TREBELL_UI_NEXT_DIST, and that
+// server is started with TREBELL_GUI_MOCK_AGENT_RELAY=1 too. The desktop spec starts the desktop app hidden with its own server on the
+// same build.
 
 const repoRoot=fileURLToPath(new URL("../",import.meta.url));
 const hostedBaseUrl=String(process.env.TREBELL_E2E_BASE_URL||"").trim();
@@ -57,6 +59,9 @@ export default defineConfig({
     env:{
       ...process.env,
       TREBELL_GUI_MOCK:"1",
+      // The mock server attaches its agent relay, with the mock Native provider, so the page's own agent socket opens and says hello. A
+      // run on a server started elsewhere sets it for that server.
+      TREBELL_GUI_MOCK_AGENT_RELAY:"1",
       TREBELL_E2E_OFFLINE:"1",
       TREBELL_HOME:homes.trebell,
       TREBELL_UI_NEXT_DIST:nextDist,
