@@ -31,6 +31,8 @@ export async function openWindow(url,hello=null,{answer=null}={}){
   ws.send(JSON.stringify({method:"initialized",params:{}}));
   return {
     frames,asked,order,request,hello:helloAnswer,
+    // Answers a request of the server's that answer left waiting (its id from asked), as the person's later answer.
+    reply(id,result){ws.send(JSON.stringify({id,result}))},
     close(){return new Promise(resolve=>{if(ws.readyState===ws.CLOSED)return resolve();ws.once("close",()=>resolve());try{ws.close()}catch{resolve()}})},
     // The first frame that matches, now or once it comes.
     waitFor(match,timeoutMs=20_000){

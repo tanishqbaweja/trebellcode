@@ -12,7 +12,7 @@ const options={features:AGENT_SOCKET_FEATURES,version:"2.1.6",now:()=>1_765_350_
 test("the server speaks the contract's version and has only features of it, and the Codex socket never the thread feed",()=>{
   assert.deepEqual(SERVER_PROTOCOLS,[PROTOCOL_VERSION]);
   for(const feature of [...AGENT_SOCKET_FEATURES,...CODEX_SOCKET_FEATURES])assert.ok(HELLO_FEATURES.includes(feature),feature);
-  assert.deepEqual(AGENT_SOCKET_FEATURES,["timeline","streamIdentity","segments","phases","submit","itemRead"]);
+  assert.deepEqual(AGENT_SOCKET_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead"]);
   assert.deepEqual(CODEX_SOCKET_FEATURES,[]);
 });
 
@@ -89,6 +89,11 @@ test("a frame of the new UI's own reaches a window only once its hello switched 
   assert.equal(windowFrame(next.hello,own,()=>undefined),own);
   const note={method:"trebell/turn/progress",params:{threadId:"th-41",turnId:"tu-8",note:"Reading the parser"}};
   for(const hello of [null,timeline.hello,next.hello])assert.equal(windowFrame(hello,note),null);
+  // The thread feed's changes need threadFeed (WIRE-FEED-02 c): neither a classic window nor one that takes the timeline alone gets them.
+  const changed={method:"trebell/threads/changed",params:{seq:3,threads:[],removed:["th-41"]}};
+  assert.ok(next.hello.features.has("threadFeed"),"the agent socket has the thread feed");
+  for(const hello of [null,timeline.hello])assert.equal(windowFrame(hello,changed),null);
+  assert.equal(windowFrame(next.hello,changed),changed);
 });
 
 test("a timeline read gives a turn a restart cut off as cancelled, in each read that carries turns, and every other answer as it is",()=>{

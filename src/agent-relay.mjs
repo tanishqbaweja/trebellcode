@@ -64,6 +64,8 @@ import { userResponseTimeout } from "./user-response-timeout.mjs";
 import { RESTART_CONTINUATION_PROMPT } from "./restart-continuation.mjs";
 import { AGENT_SOCKET_FEATURES, answerHello, takesRequest, timelineRead, timelineTurnStatus, windowFrame } from "./window-hello.mjs";
 import { SUBMISSION_KEEP_MS, createTurnSubmissions, isSubmitMethod } from "./turn-submit.mjs";
+import { PENDING_ORDER, createThreadFeed } from "./thread-feed.mjs";
+import { ThreadFeedMarks } from "./thread-feed-marks.mjs";
 import { dirname, join } from "node:path";
 
 const IMAGE_MIME={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp",".bmp":"image/bmp"};
@@ -120,6 +122,11 @@ function toIdentityWindows(method,params){let frame=null;return hello=>hello.fea
 const outputIdentity=(threadId,turnId,itemId,{outputDelta,outputOffset})=>toIdentityWindows("item/commandExecution/outputDelta",{threadId,turnId,itemId,offset:outputOffset,delta:outputDelta});
 // The requests that wait on the person (an approval card, a question, a form), unlike an app tool call the window runs for the harness.
 const PERSON_REQUESTS=new Set(["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request"]);
+// What each of those waits on the person for, as the thread feed's record says it (docs/ui-spec/15-wire.md WIRE-FEED-03's pending).
+const PENDING_KINDS=Object.freeze({"item/tool/requestApproval":"approval","item/tool/requestUserInput":"question","mcpServer/elicitation/request":"form"});
+// The frames whose news changes a thread's record in the thread feed (WIRE-FEED-02): its turn's start and end, its status, its start, its
+// name, its profile, its archive and return from it, and its delete.
+const FEED_FRAMES=new Set(["turn/started","turn/completed","thread/status/changed","thread/started","thread/name/updated","thread/runtimeInstance/updated","thread/archived","thread/unarchived","thread/deleted"]);
 function fileInputs(input=[]){return (Array.isArray(input)?input:[]).filter(item=>FILE_INPUTS.has(item?.type)&&item.path).map(item=>({type:item.type,...(item.name?{name:String(item.name)}:{}),path:String(item.path)}))}
 // A new thread is listed by its first message until it is renamed (the message's text, else its first image), as Codex lists
 // its own threads.
@@ -953,7 +960,9 @@ function tokenUsageOf(update){
 // (tests/relay-goldens.test.mjs). The default clock reads Date.now at each call, so a test that mocks Date still reaches the relay.
 // submitServices: what the server's submit asks the GUI server for as it sends (src/turn-submit.mjs, createTurnSubmissions's
 // services), the GUI server's own; submissionKeepMs: how long a submission's outcome is kept after it ends (WIRE-SUBMIT-05).
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS}={}){
+// codexThreads: what the GUI server saw of Codex's threads on the Codex socket (src/codex-feed-status.mjs), for the thread feed's records
+// of the threads Codex keeps, which the relay does not hold (WIRE-FEED-03); null where no Codex runs.
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null}={}){
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -978,8 +987,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // the socket that showed them: a window that reloads or loses its socket leaves them waiting, and they are asked again, under the same
   // id, of another window still open or of the next one to connect (a pending approval stays with its thread for the next window). An
   // app tool call waits that way only until a window has been given it (see the socket's close). Each wait of a turn on the person
-  // (personWait) that goes (answered, withdrawn or ended with its turn) starts the retry watch's clock again (waitEnded).
-  const pendingServer=new (class extends Map{delete(key){const pending=super.get(key),had=super.delete(key);if(had&&personWait(pending))waitEnded(pending.threadId);return had}})();let nextServerId=1;
+  // (personWait) that goes (answered, withdrawn or ended with its turn) starts the retry watch's clock again (waitEnded). Each approval,
+  // question or form that goes changes what its thread's record in the thread feed says waits on the person (threadFeed).
+  const pendingServer=new (class extends Map{delete(key){const pending=super.get(key),had=super.delete(key);if(had&&personWait(pending))waitEnded(pending.threadId);if(had&&PERSON_REQUESTS.has(pending?.method))threadFeed?.touch(pending.threadId);return had}})();let nextServerId=1;
+  // The thread feed (src/thread-feed.mjs), made once the submissions it reads exist; the hooks above and below reach it through this.
+  let threadFeed=null;
   const isOpen=context=>Boolean(context)&&context.ws.readyState===context.ws.OPEN;
   // Whether an open window is given the server's requests of method (WIRE-REQUEST-01): a window that said hello is given those its
   // hello names, and a classic window every one, as before the hello. A window between its initialize and its hello or initialized
@@ -1838,6 +1850,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const sent=windowFrame(context.hello,frame,shape);if(!sent)continue;
       context.ws.send(sent===plain?(plainText??=JSON.stringify(plain)):sent===segmented?(segmentedText??=JSON.stringify(segmented)):shapedText(sent));
     }
+    // A frame that says a thread's turn started or ended, or that it was started, renamed, archived, brought back or deleted, changes its
+    // record in the thread feed; streamed text and items change none (WIRE-FEED-02).
+    if(FEED_FRAMES.has(method))threadFeed?.touch(params?.threadId??params?.thread?.id);
   }
   // A frame of the model's text as segments (an item/started, a delta or an item/completed of a textSegment) or of Native's reasoning:
   // only the windows whose hello switched segments on get it. The journal keeps no such frame: what it kept of a turn stays what classic
@@ -1866,6 +1881,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(STOP_PHASES.has(own?.phase.kind)&&!STOP_PHASES.has(phase.kind))return;
     turnPhases.set(id,{turnId,phase,call:phase.kind==="model-call"?phase:own?.call||null});
     emitFeature("phases","trebell/turn/phase",{threadId:id,turnId,phase});
+    // A taken Stop makes the thread's record in the feed read stopping (WIRE-FEED-03's run).
+    if(STOP_PHASES.has(phase.kind))threadFeed?.touch(id);
   }
   const phaseOf=(threadId,turnId)=>{const own=turnPhases.get(String(threadId));return own?.turnId===turnId?own.phase:null};
   // A wait ends when the loop sends its call again: the call's phase comes back, from that moment (the provider call starts).
@@ -2650,10 +2667,31 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // switched submit on. They start threads and turns through the relay's own requests, as the submitting window's.
   // A thread whose turn/start is on its way (waitingSends) has a turn under way that does not exist yet, which a submit with no
   // follow-up may not start beside.
+  // Each step of a submission that names its thread may start or end the thread's send on its way (the feed's starting).
   const submissions=createTurnSubmissions({
-    request,notify:notifyWindow,activeRuntime:()=>runtimeManager.activeRuntime(),threadOf:id=>threadMetadata(id),lastTurnOf:id=>lastTurnOf(String(id||"")),starting:id=>waitingSends.has(String(id||"")),
+    request,notify:(context,method,params)=>{notifyWindow(context,method,params);if(params?.threadId)threadFeed?.touch(params.threadId)},
+    activeRuntime:()=>runtimeManager.activeRuntime(),threadOf:id=>threadMetadata(id),lastTurnOf:id=>lastTurnOf(String(id||"")),starting:id=>waitingSends.has(String(id||"")),
     settings:()=>state?.settings?.()||{},threadMeta:id=>state?.threadMeta?.(id)||{},updateThreadMeta:(id,patch)=>state?.updateThreadMeta?.(id,patch),
     services:submitServices||{},log,now,newId,keepMs:submissionKeepMs,
+  });
+  // The thread feed (docs/ui-spec/15-wire.md WIRE-FEED-01 to WIRE-FEED-04), for the windows whose hello switched threadFeed on: every
+  // stored thread of every harness, the relay's and Codex's. A relay thread works while its turn runs, reads stopping once a Stop is taken
+  // (WIRE-PHASE-02) and starting while a submission of it is under way; what waits on the person is its approvals, questions and forms.
+  // Its seen times and baseline are kept beside the stored threads, apart from the threads' meta records.
+  const feedWatched=()=>[...socketContexts].some(context=>isOpen(context)&&context.hello?.features.has("threadFeed"));
+  threadFeed=createThreadFeed({
+    threads:threadStore,state,codex:codexThreads,now,log,
+    marks:new ThreadFeedMarks(threadStore?.path||null),
+    run:thread=>{
+      if(thread.status==="active")return STOP_PHASES.has(turnPhases.get(String(thread.id))?.phase.kind)?"stopping":"working";
+      return submissions.underWay(thread.id)?"starting":"idle";
+    },
+    pending:threadId=>{
+      const kinds=new Set();for(const pending of pendingServer.values())if(pending.threadId===String(threadId)&&PENDING_KINDS[pending.method])kinds.add(PENDING_KINDS[pending.method]);
+      return PENDING_ORDER.find(kind=>kinds.has(kind))||null;
+    },
+    watched:feedWatched,
+    send:params=>emitFeature("threadFeed","trebell/threads/changed",params),
   });
   // A frame of the new UI's protocol for one window: sent when the window is open and its hello switched the frame's feature on.
   function notifyWindow(context,method,params){
@@ -2691,6 +2729,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(method==="trebell/item/read"){
       if(!context?.hello?.features.has("itemRead"))throw Object.assign(new Error(`Unsupported external-agent RPC method: ${method}`),{code:-32601});
       return readItem(context,params);
+    }
+    // The thread feed's list and seen mark (WIRE-FEED-01, WIRE-FEED-04), only for a window whose hello switched threadFeed on.
+    if(method==="trebell/threads/list"||method==="trebell/thread/seen"){
+      if(!context?.hello?.features.has("threadFeed"))throw Object.assign(new Error(`Unsupported external-agent RPC method: ${method}`),{code:-32601});
+      return method==="trebell/threads/list"?threadFeed.list(params):threadFeed.seen(params);
     }
     // The submit, its cancel and its read (WIRE-SUBMIT-01, -03, -05), only for a window whose hello switched submit on: to any other it
     // is a method the server does not have.
@@ -2754,7 +2797,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // "Untitled task" is left in the sidebar (the live tour's Cursor start that failed to set its model left one).
       let session;
       try{session=await ensureSession(threadStore.get(seed.id),context,{permissionMode,model:params.model||null})}
-      catch(error){sessions.delete(seed.id);threadStore.delete(seed.id);throw error}
+      catch(error){sessions.delete(seed.id);threadStore.delete(seed.id);threadFeed?.touch(seed.id);throw error}
       // ensureSession recorded the model the session runs: an ACP session resolves an alias, or no choice, to its real model.
       const thread=threadStore.update(seed.id,{providerSessionId:session.sessionId,model:threadStore.get(seed.id)?.model||params.model||session.sessionSetup?.models?.currentModelId||null});
       emit("thread/started",{thread});return {thread};
@@ -2822,6 +2865,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const patch=id===String(thread.id)?{...order,section:sectionId?{id:sectionId,name:sectionId}:null,...(entering?{sectionEnteredAt:sectionId?Math.floor(now()/1000):null}:{})}:order;
         const updated=threadStore.update(id,patch,{touch:false});if(id===String(thread.id))moved=updated;
       }
+      // The thread's record in the feed takes its new section (WIRE-FEED-02); the places of the threads beside it are no part of a record.
+      threadFeed?.touch(thread.id);
       return {thread:moved};
     }
     if(method==="thread/settings/update"){
@@ -3402,6 +3447,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             // of the waits it holds is not.
             const timer=method!=="item/tool/call"?null:setTimeout(()=>{const pending=pendingServer.get(id);pendingServer.delete(id);reject(userResponseTimeout(method));if(isOpen(pending?.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:pending.threadId}}))},5*60_000);
             pendingServer.set(id,{resolve,reject,timer,method,params,threadId:owner?String(owner):null,holder,runless:Boolean(runless)});
+            // An approval, question or form is an event that calls the person (the feed's attention, PRIN-ATTENTION-01), of the turn that
+            // runs as it is asked; one asked with no turn running (a Muse Code workflow child's) is placed by its time.
+            if(owner&&PENDING_KINDS[method]){const running=lastTurnOf(String(owner));threadFeed?.asked(owner,PENDING_KINDS[method],running?.status==="inProgress"?running.id:null)}
             // A request of the turn's is its harness at work on it: a retry it announced got through (the retry watch, heardFrom).
             if(owner&&!runless)heardFrom(owner);
             holder?.ws.send(JSON.stringify({id,method,params}));
@@ -3547,7 +3595,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     await Promise.all(closes);return closes.length;
   }
   return {reset:closeSessions,closeRuntimeSessions,close:async()=>{
-    closing=true;stopModelUpdates();clearInterval(sessionSweep);sessionSweep=null;submissions.close();
+    closing=true;stopModelUpdates();clearInterval(sessionSweep);sessionSweep=null;submissions.close();threadFeed.close();
     server.off("upgrade",upgrade);
     for(const context of socketContexts){try{context.ws.terminate()}catch{}}
     socketContexts.clear();

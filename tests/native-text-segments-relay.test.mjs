@@ -56,7 +56,7 @@ async function relayOn(t,{provider="openai",model="gpt-5.6"}={}){
   const url=`ws://127.0.0.1:${server.address().port}/api/agent/ws`;
   const classic=await openWindow(url),next=await openWindow(url,{protocol:PROTOCOL_VERSION,accepts:[...HELLO_FEATURES],answers:[]});
   t.after(async()=>{classic.close();next.close();await relay.close().catch(()=>{});await new Promise(resolve=>server.close(()=>resolve()));threadStore.close?.();state.close?.();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})});
-  assert.deepEqual(next.hello.features,["timeline","streamIdentity","segments","phases","submit","itemRead"]);
+  assert.deepEqual(next.hello.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead"]);
   const settings={model,modelProvider:provider,permissionProfile:"auto"};
   // Starts a thread and its turn from the classic window; ended resolves once both windows have the turn's end.
   async function start(prompt,steps){

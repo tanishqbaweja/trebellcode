@@ -178,6 +178,8 @@ export class TrebellStateStore {
   // writer of state_thread_meta (one GUI server per home; the CLI and the repository MCP server never write thread meta), and it
   // replaces or drops an entry only once sqlite has the change, so an entry never differs from its row.
   #threadMetaText=new Map();#threadMetaChars=0;
+  // Who follows the changes of threads' meta records (onThreadMetaChange).
+  #threadMetaListeners=new Set();
   constructor(env=process.env,{keepConnection=false}={}){
     this.env=env;
     this.path=join(trebellHome(env),"ui-state.json");
@@ -510,12 +512,22 @@ export class TrebellStateStore {
     // A patch that changes nothing but the time is not written, and the thread keeps its updatedAt and so its place in the catalog
     // order. The page posts the catalog fields of every thread it lists on each load, which was a write per thread.
     if(stored&&unchangedThreadMeta(stored,next,patch))return this.collections?stored:clone(stored);
-    if(this.collections)return this.#putThreadMeta(threadId,next);
+    if(this.collections){const written=this.#putThreadMeta(threadId,next);this.#threadMetaChanged(threadId);return written}
     this.state.threadMeta[threadId]=next;
-    this.#save();
+    this.#save();this.#threadMetaChanged(threadId);
     return clone(next);
   }
+  // Calls listener(threadId) after each write that changed a thread's meta record and after its removal, so the thread feed follows a
+  // thread's snooze, section and pull requests whoever wrote them (docs/ui-spec/15-wire.md WIRE-FEED-02). Gives the way to stop.
+  onThreadMetaChange(listener){this.#threadMetaListeners.add(listener);return ()=>{this.#threadMetaListeners.delete(listener)}}
+  #threadMetaChanged(threadId){for(const listener of this.#threadMetaListeners)try{listener(String(threadId))}catch{}}
   listThreadMeta(){ return clone(this.collections?this.collections.threadMetaMap():this.state.threadMeta); }
+  // Every thread's catalog fields (threadMetaCatalogProjection) by thread id, read at once: what the thread feed reads of the threads' meta
+  // records to list them.
+  threadMetaCatalogMap(){
+    if(this.collections)return this.collections.threadMetaCatalogMap();
+    return Object.fromEntries(Object.entries(this.state.threadMeta||{}).map(([threadId,item])=>[threadId,threadMetaCatalogProjection(item)]));
+  }
   threadMetaCatalogPage({limit=100,cursor=null}={}){
     if(this.collections)return clone(this.collections.threadMetaCatalogPage({limit,cursor}));
     const capped=Math.max(1,Math.min(1000,Number(limit)||100)),offset=String(cursor||"").startsWith("legacy:")?Math.max(0,Number(String(cursor).slice(7))||0):0;
@@ -524,9 +536,9 @@ export class TrebellStateStore {
     return {threadMeta:clone(Object.fromEntries(page)),nextCursor:nextOffset<rows.length?"legacy:"+nextOffset:null};
   }
   removeThreadMeta(threadId){
-    if(this.collections){this.#forgetThreadMeta(String(threadId));return this.collections.removeThreadMeta(threadId)}
+    if(this.collections){this.#forgetThreadMeta(String(threadId));const removed=this.collections.removeThreadMeta(threadId);if(removed)this.#threadMetaChanged(threadId);return removed}
     if(!Object.prototype.hasOwnProperty.call(this.state.threadMeta,threadId))return false;
-    delete this.state.threadMeta[threadId];this.#save();return true;
+    delete this.state.threadMeta[threadId];this.#save();this.#threadMetaChanged(threadId);return true;
   }
   addStash({text="",attachments=[],contextChips=[],projectPath=null}={}){
     const stash={id:randomUUID(),text,attachments,contextChips,projectPath,createdAt:Date.now()};

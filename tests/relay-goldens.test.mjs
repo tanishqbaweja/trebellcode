@@ -24,16 +24,17 @@ test("an OpenCode turn with a tool call sends a classic window what its golden h
 });
 
 // WIRE-COEXIST-05 a and WIRE-HELLO-01 b, c: with a window of the new UI connected too, whose hello switches the timeline, stream
-// identity, Native's text as segments, its turn's phases and item reads on (every feature the relay has), the classic window still
-// receives exactly its golden. The new UI's window gets the same frames for a relay harness's turn, whose text no harness gives as
-// segments yet (S2-2) and whose work gives no phase (only Native's loop reports them, WIRE-PHASE-01), but for the offset each command
-// output and reasoning delta carries for it (WIRE-STREAM-02), and its reads of the finished thread are those of the classic window,
-// which match the wire contract. A window that accepts the timeline alone gets no trebell/ frame and no offset it did not get before.
+// identity, Native's text as segments, its turn's phases, the thread feed and item reads on (every feature the relay has), the classic
+// window still receives exactly its golden. The new UI's window gets the same frames for a relay harness's turn, whose text no harness
+// gives as segments yet (S2-2) and whose work gives no phase (only Native's loop reports them, WIRE-PHASE-01), but for the offset each
+// command output and reasoning delta carries for it (WIRE-STREAM-02) and the feed's changes of the thread (WIRE-FEED-02), and its reads of
+// the finished thread are those of the classic window, which match the wire contract. A window that accepts the timeline alone gets no
+// trebell/ frame and no offset it did not get before.
 async function assertGoldenWithNextWindow(t,name,scenario){
   const record=await recordRelayTurn(t,scenario,{nextWindow:true});
   await assertMatchesGolden(name,record);
   const {hello,reads}=record.next;
-  assert.deepEqual(hello.result?.features,["timeline","streamIdentity","segments","phases","submit","itemRead"],"the new UI's window says hello: "+JSON.stringify(hello));
+  assert.deepEqual(hello.result?.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead"],"the new UI's window says hello: "+JSON.stringify(hello));
   for(const {method,params:_params,...answer} of reads)assert.deepEqual(frameIssues({id:1,...answer},{from:"server",method}),[],method);
   return record;
 }
@@ -49,8 +50,25 @@ function withOffsets(frames){
     return {...frame,params:{...frame.params,offset}};
   });
 }
+// The thread feed's changes (WIRE-FEED-02), which the new UI's window gets as the recorded thread starts and its turn runs and ends: each
+// one the contract reads and about that thread alone, the first with seq 1 and each next one higher. How many come, and with what, rests
+// on the recording's clock: the feed sends at most one every 100 ms of it.
+const isFeedFrame=frame=>frame.method==="trebell/threads/changed";
+function assertFeedFrames(frames,threadId){
+  const feed=frames.filter(isFeedFrame);
+  assert.ok(feed.length>=1,"the feed's change of the recorded thread: "+frames.map(frame=>frame.method).join(", "));
+  for(const frame of feed){
+    assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
+    assert.deepEqual({threads:frame.params.threads.map(record=>record.id),removed:frame.params.removed},{threads:[threadId],removed:[]});
+  }
+  assert.deepEqual(feed.map(frame=>frame.params.seq),feed.map((_frame,index)=>index+1));
+  return feed;
+}
 async function assertSameFramesWithNextWindow(t,name,scenario){
-  const {frames:classicFrames,reads:classicReads,next:{frames,reads}}=await assertGoldenWithNextWindow(t,name,scenario);
+  const {frames:classicFrames,reads:classicReads,next:{frames:all,reads}}=await assertGoldenWithNextWindow(t,name,scenario);
+  // Besides the feed's changes of the thread, the new UI's window gets no frame of its own for a relay harness's turn.
+  assertFeedFrames(all,classicFrames.find(frame=>frame.method==="turn/started").params.threadId);
+  const frames=all.filter(frame=>!isFeedFrame(frame));
   assert.deepEqual(frames.filter(frame=>String(frame.method).startsWith("trebell/")),[]);
   const notifications=classicFrames.filter(frame=>frame.method!==undefined);
   assert.ok(notifications.some(frame=>frame.method==="item/commandExecution/outputDelta"),"the turn streams a command's output");
@@ -88,10 +106,11 @@ test("a Trebell Native turn sends a classic window what its golden holds while a
   const isUsage=frame=>frame.method==="thread/tokenUsage/updated",ending=notifications.filter(isUsage);
   assert.equal(ending.length,1,"the classic window gets the turn's usage once");
   const phaseFrames=all.filter(frame=>frame.method==="trebell/turn/phase"),usage=all.filter(isUsage);
-  assert.deepEqual(all.filter(frame=>String(frame.method).startsWith("trebell/")),phaseFrames,"the new UI's own frames are the turn's phases alone");
+  const feedFrames=assertFeedFrames(all,notifications.find(frame=>frame.method==="turn/started").params.threadId);
+  assert.deepEqual(all.filter(frame=>String(frame.method).startsWith("trebell/")),all.filter(frame=>phaseFrames.includes(frame)||feedFrames.includes(frame)),"the new UI's own frames are the turn's phases and the feed's changes of its thread");
   assert.equal(usage.length,3,"the new UI's window gets the usage after each of the two model calls, then the turn's end as every window gets it");
   assert.deepEqual(usage.at(-1),ending[0]);
-  const frames=all.filter(frame=>!phaseFrames.includes(frame)&&!(isUsage(frame)&&frame!==usage.at(-1)));
+  const frames=all.filter(frame=>!phaseFrames.includes(frame)&&!feedFrames.includes(frame)&&!(isUsage(frame)&&frame!==usage.at(-1)));
   for(const frame of [...phaseFrames,...usage])assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
   assert.deepEqual(withoutItems(frames.filter(frame=>!segmentFrame(frame)),isSegment),withoutItems(notifications.filter(frame=>!classicTextFrame(frame)),item=>item?.type==="agentMessage"));
   assert.deepEqual(frames.filter(frame=>classicTextFrame(frame)&&!segmentFrame(frame)),[],"no draft, reset, reply delta or reply item");

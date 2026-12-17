@@ -162,9 +162,9 @@ test("Trebell's own relay answers the window's handshake, and the window is read
   socket.start();
   await until(()=>connection.status==="ready",15_000,"ready on the relay");
   // The relay answers the hello (S1-6): version 1, with the features of the window's it has, the timeline reads, Native's text as
-  // segments (S1-7a), its turn's phases (S1-7b) and the submit (S1-10a).
+  // segments (S1-7a), its turn's phases (S1-7b), the submit (S1-10a) and the thread feed (S1-11).
   assert.deepEqual({hello:connection.hello,protocol:connection.protocol,features:connection.features,serverVersion:connection.serverVersion},
-    {hello:"answered",protocol:1,features:["timeline","streamIdentity","segments","phases","submit","itemRead"],serverVersion:"socket-test"});
+    {hello:"answered",protocol:1,features:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead"],serverVersion:"socket-test"});
   // The connection carries requests: one the relay knows is answered.
   assert.ok(await socket.request("thread/list",{limit:1}));
 });

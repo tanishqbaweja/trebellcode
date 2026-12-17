@@ -124,6 +124,19 @@ export function threadTitleFromText(value){
   return message?(message.length<=THREAD_TITLE_CHARS?message:message.slice(0,THREAD_TITLE_CHARS)+"..."):null;
 }
 
+// What the thread feed reads of a stored thread (AgentThreadStore.feedThreads): who runs it, its title, folder and section, whether a turn
+// of it runs, its last activity, and what says it is a delegate's or a one-shot thread.
+function feedFields(thread){
+  const meta=thread.providerMeta||{};
+  return {
+    id:String(thread.id),runtime:thread.runtime??null,runtimeInstanceId:thread.runtimeInstanceId??null,name:thread.name??null,preview:thread.preview??null,
+    cwd:thread.cwd??null,updatedAt:thread.updatedAt??null,status:thread.status?.type??null,archived:thread.archived===true,
+    section:thread.section?{id:thread.section.id??null,name:thread.section.name??null}:null,parentThreadId:thread.parentThreadId??null,
+    ephemeral:thread.ephemeral===true,threadSource:thread.threadSource??null,
+    providerMeta:{projectless:meta.projectless===true,environmentId:meta.environmentId??null,runtimeInstanceId:meta.runtimeInstanceId??null,threadSource:meta.threadSource??null},
+  };
+}
+
 export class AgentThreadStore{
   // The threads read or written last, parsed, so a streamed chunk or a page of history does not read and parse the whole stored
   // thread (a chunk into a 0.5 MB thread parsed 1 MB). This store is the only writer of the agent tables (one GUI server per home;
@@ -279,6 +292,13 @@ export class AgentThreadStore{
   getMetadata(id){
     const thread=this.data.threads.find(item=>item.id===id);return thread?clone(thread):null;
   }
+  // The fields of every stored thread the thread feed reads (docs/ui-spec/15-wire.md WIRE-FEED-03), in no order, each a small object of
+  // its own: no thread's whole record is copied (a Native thread's instructions run to kilobytes), so the feed can read thousands.
+  feedThreads(){return this.data.threads.map(feedFields)}
+  feedThread(id){const key=String(id),thread=this.data.threads.find(item=>item.id===key);return thread?feedFields(thread):null}
+  // How the last turn of each named thread ended (SqliteAgentThreadStore.lastTurnEnds), and one turn's end to the millisecond.
+  lastTurnEnds(ids){return this.storage.lastTurnEnds(ids)}
+  turnEndMs(threadId,turnId){return this.storage.turnEndMs(threadId,turnId)}
   searchCandidates(runtime,searchTerm,{archived=false}={}){return clone(this.storage.searchCandidates({runtime,term:searchTerm,archived}))}
   get(id){const thread=this.peek(id);return thread?clone(thread):null}
   findProviderSession(runtime,providerSessionId){

@@ -115,6 +115,7 @@ import { buildPullRequestLink, linkedPullRequestTerminalStatus, normalizePullReq
 import { createBranchPullRequestSweep } from "./branch-pull-request-sweep.mjs";
 import { commitSubjectIn } from "./commit-subject.mjs";
 import { CODEX_SOCKET_FEATURES, answerHello } from "./window-hello.mjs";
+import { createCodexFeedStatus } from "./codex-feed-status.mjs";
 
 const MIME = {
   ".html":"text/html; charset=utf-8",
@@ -1458,15 +1459,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     watch.timer=setTimeout(check,retryStallMs);watch.timer.unref?.();codexRetryWatches.set(threadId,watch);
   }
   function clearCodexRetryWatch(threadId){const watch=codexRetryWatches.get(threadId);if(watch){clearTimeout(watch.timer);codexRetryWatches.delete(threadId)}}
-  // What each Codex thread's turn waits on the person for, for its retry watch: the approvals, questions and forms Codex asked that it
-  // has not resolved yet (by app-server and request id). The turn's end lets them go (noteCodexTurnEnded).
+  // What each Codex thread's turn waits on the person for, for its retry watch and the thread feed: the approvals, questions and forms
+  // Codex asked that it has not resolved yet (by app-server and request id), each with its method. The turn's end lets them go
+  // (noteCodexTurnEnded).
   const codexTurnWaits=new Map();
-  function noteCodexTurnWait(threadId,key,waiting){
+  // method: the request's, for a wait that starts; turnId: the turn it asks for, when it names one.
+  function noteCodexTurnWait(threadId,key,waiting,{method=null,turnId=null}={}){
     const id=String(threadId||"");if(!id)return;
     let waits=codexTurnWaits.get(id);
-    if(waiting){if(!waits)codexTurnWaits.set(id,waits=new Set());waits.add(key);return}
+    if(waiting){if(!waits)codexTurnWaits.set(id,waits=new Map());waits.set(key,method);codexFeed.asked(id,key,method,turnId);return}
     if(!waits?.delete(key))return;
     if(!waits.size)codexTurnWaits.delete(id);
+    codexFeed.changed(id);
     // A wait that ended starts the retry watch's clock again.
     const watch=codexRetryWatches.get(id);if(watch)watch.heardAt=Date.now();
   }
@@ -1477,7 +1481,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const params=message?.params||{};
     if(message?.method&&message.id!=null){
       const threadId=approvalThreadId(params);if(!threadId)return;
-      clearCodexRetryWatch(threadId);if(codexAsksPerson(message.method))noteCodexTurnWait(threadId,`request\0${targetKey}\0${message.id}`,true);
+      clearCodexRetryWatch(threadId);if(codexAsksPerson(message.method))noteCodexTurnWait(threadId,`request\0${targetKey}\0${message.id}`,true,{method:message.method,turnId:params.turnId??null});
     }else if(message?.method==="serverRequest/resolved")noteCodexTurnWait(params.threadId,`request\0${targetKey}\0${params.requestId}`,false);
   }
   async function stopStalledCodexRetry(threadId,watch){
@@ -2056,6 +2060,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const codexTurnUsage=createCodexTurnUsage();
   // The threads a read or resume found running a turn it did not name, whose start no window saw (noteCodexTurnResumed).
   const codexUnnamedTurns=new Set();
+  // What the thread feed knows of each Codex thread (docs/ui-spec/15-wire.md WIRE-FEED-03): whether a turn of it runs and what of it waits
+  // on the person, from the records above, and how its last turn went, from Codex's own messages; the agent relay's feed reads it.
+  const codexFeed=createCodexFeedStatus({
+    running:threadId=>codexRunningTurns.has(threadId)||codexUnnamedTurns.has(threadId),
+    waits:threadId=>[...(codexTurnWaits.get(threadId)?.values()||[])],
+  });
   // A thread's own app-server that died (it had served, nothing stopped or released it): how it ended, what it said of why (reason,
   // codexStopReason), whether a turn ran on it, and all of that in the thread's words (message, codexAppServerExitText), by
   // thread. Each resume of the thread names it (trebellAppServerExit) until the thread's next turn starts, so the app can say once,
@@ -2078,7 +2088,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const id=String(threadId||"");if(!id)return;
     codexAppServerExits.delete(id);
     const restoring=restoringThreads.get(id);if(restoring)restoring.turnStarted=true;
-    if(!turnId)return;codexUnnamedTurns.delete(id);let turns=codexRunningTurns.get(id);if(!turns)codexRunningTurns.set(id,turns=new Set());turns.add(String(turnId));
+    if(!turnId){codexFeed.changed(id);return}
+    codexUnnamedTurns.delete(id);let turns=codexRunningTurns.get(id);if(!turns)codexRunningTurns.set(id,turns=new Set());turns.add(String(turnId));
+    codexFeed.started(id,turnId);
   }
   // A read or resume that finds the thread running a turn: one Codex started while no window showed the thread (a goal's next turn)
   // was never seen to start. The turn the answer names in progress runs; an answer with no turns (excludeTurns, the app's own
@@ -2087,9 +2099,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const id=String(threadId||""),named=(Array.isArray(thread?.turns)?thread.turns:[]).findLast(turn=>turn?.id&&(turn.status==="inProgress"||turn.status?.type==="active"));
     if(named){if(!codexRunningTurns.get(id)?.has(String(named.id)))noteCodexTurnStarted(id,named.id);return}
     codexUnnamedTurns.delete(id);codexUnnamedTurns.add(id);while(codexUnnamedTurns.size>500)codexUnnamedTurns.delete(codexUnnamedTurns.values().next().value);
+    codexFeed.changed(id);
   }
   function noteCodexTurnEnded(threadId,turnId=null){
-    const id=String(threadId||""),turns=codexRunningTurns.get(id);codexUnnamedTurns.delete(id);codexTurnWaits.delete(id);if(!turns)return;
+    // The thread feed reads the thread again once this is done (codexFeed).
+    const id=String(threadId||""),turns=codexRunningTurns.get(id);codexUnnamedTurns.delete(id);codexTurnWaits.delete(id);codexFeed.changed(id);if(!turns)return;
     if(turnId)turns.delete(String(turnId));else turns.clear();
     if(turns.size)return;
     codexRunningTurns.delete(id);
@@ -4130,7 +4144,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         state.updateThreadMeta(startedThread.id,{cwd:startedThread.cwd||null,runtime:"codex",runtimeInstanceId:routedServer?.runtimeInstanceId||agentRuntimes.activeInstance().id,environmentId:routedServer?.environmentId??state.settings().activeEnvironmentId??null,deletedAt:null,active:false,ephemeral,catalogHidden:ephemeral,...parent,...codexPermissionProfilePatch(route?.requestParams||{})});
       }
       if(message?.method==="thread/deleted"&&params.threadId){
-        codexThreadModels.delete(params.threadId);noteCodexTurnEnded(params.threadId);codexAppServerExits.delete(String(params.threadId));const meta=state.threadMeta(params.threadId);state.removeThreadMeta(params.threadId);
+        codexThreadModels.delete(params.threadId);noteCodexTurnEnded(params.threadId);codexFeed.forget(params.threadId);codexAppServerExits.delete(String(params.threadId));const meta=state.threadMeta(params.threadId);state.removeThreadMeta(params.threadId);
         setTimeout(()=>releaseCodexThreadServer(params.threadId).catch(()=>{}),0);
         // The thread's checkpoints and their refs go first, while its worktree, which reaches its repository, is still there.
         checkpoints.forgetThread(params.threadId).then(()=>meta?.cwd?worktreeCleanup.sweep({reason:"thread-delete",path:meta.cwd}):null).catch(error=>cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(error.message+"\n")}));
@@ -4141,7 +4155,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(!meta.active)setTimeout(()=>releaseCodexThreadServer(threadId).catch(()=>{}),0);
       }
       if(message?.method==="turn/started"){markCodexTurnActive(params.threadId,params.turn?.id||params.turnId);noteCodexTurnStarted(params.threadId,params.turn?.id||params.turnId)}
-      if(message?.method==="turn/completed"){clearCodexRecovery(params.threadId,"completed");noteCodexTurnEnded(params.threadId,params.turn?.id||params.turnId||null)}
+      if(message?.method==="turn/completed"){
+        clearCodexRecovery(params.threadId,"completed");noteCodexTurnEnded(params.threadId,params.turn?.id||params.turnId||null);
+        // How the turn went, for the thread feed's unseen mark, last error and attention.
+        codexFeed.ended(params.threadId,params.turn?.id?params.turn:{id:params.turnId||null,status:"completed"});
+      }
       // A turn-start's answer names a turn that runs; a read of the thread says whether one still does (one whose end the relay never
       // saw, its window having closed, no longer counts), and finds one whose start it never saw.
       const answeredThreadId=String(route?.requestParams?.threadId||"");
@@ -4184,6 +4202,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     checkpoints,
     prepareDelegationWorkspace:({parentThreadId,parentThread,spec})=>prepareCodexDelegationWorkspace(parentThreadId,spec,parentThread),
     cleanupDelegationWorkspace:({workspace,parentThread})=>cleanupPreparedDelegationWorkspace(workspace,parentThread),
+    // Codex's threads as this server saw them on the Codex socket, for the thread feed's records of them.
+    codexThreads:codexFeed,
     // The submit's services (src/turn-submit.mjs): what the classic window asks these routes for as it sends, asked of the same code.
     submitServices:{
       models:options=>submitCatalog.models(options),

@@ -204,6 +204,31 @@ export class SqliteAgentThreadStore{
       return {id:row?String(row.id):null,status:row?.status??null};
     });
   }
+  // How the last turn of each named thread ended, for the thread feed (docs/ui-spec/15-wire.md WIRE-FEED-03): {id, status, endedAtMs,
+  // error}, endedAtMs its stored end in whole seconds (null while it runs) and error a failed turn's message. A thread with no turn, or none
+  // stored, is left out. Only a failed turn's stored JSON is read, for its message: the others are the row's columns alone.
+  lastTurnEnds(threadIds=[]){
+    const ids=[...new Set((threadIds||[]).map(String))];if(!ids.length)return new Map();
+    return this.#withDb(db=>{
+      const last=db.prepare("SELECT id,status,completed_at,CASE WHEN status='failed' AND json_valid(payload_json) THEN json_extract(payload_json,'$.error.message') END AS error FROM agent_turns WHERE thread_id=? ORDER BY COALESCE(started_at,0) DESC,rowid DESC LIMIT 1");
+      const ends=new Map();
+      for(const id of ids){
+        const row=last.get(id);if(!row)continue;
+        const ended=Number(row.completed_at);
+        ends.set(id,{id:String(row.id),status:row.status==null?null:String(row.status),endedAtMs:Number.isFinite(ended)&&ended>0?ended*1000:null,error:typeof row.error==="string"&&row.error.trim()?row.error:null});
+      }
+      return ends;
+    });
+  }
+  // When a turn ended to the millisecond: its start in milliseconds and its duration, as the turn's end stored them, or null for a turn
+  // that does not hold both (one stored before turns kept their start in milliseconds).
+  turnEndMs(threadId,turnId){
+    return this.#withDb(db=>{
+      const row=db.prepare("SELECT CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.startedAtMs') END AS started,CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.durationMs') END AS duration FROM agent_turns WHERE thread_id=? AND id=?").get(String(threadId),String(turnId));
+      const started=Number(row?.started),duration=Number(row?.duration);
+      return row&&row.started!=null&&row.duration!=null&&Number.isFinite(started)&&started>0&&Number.isFinite(duration)&&duration>=0?started+duration:null;
+    });
+  }
   findProviderSession(runtime,providerSessionId){
     return this.#withDb(db=>{
       const row=db.prepare("SELECT * FROM agent_threads WHERE runtime=? AND provider_session_id=? ORDER BY updated_at DESC LIMIT 1").get(String(runtime),String(providerSessionId));
