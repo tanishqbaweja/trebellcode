@@ -1,13 +1,13 @@
 import { test, expect } from "@playwright/test";
 import { hook } from "./helpers.js";
 import { agentStandIn, feedRecord, rpcError, standInFeed, storedThread, WITH_FEED } from "./agent-stand-in.js";
-import { routeNativeModels } from "./relay-bridge.js";
+import { NATIVE_CATALOG, routeNativeModels } from "./relay-bridge.js";
 
 // The app's own socket and a thread's sends on it (U1-11): the agent socket of the app's page opens on the e2e server's own relay
 // (DECISIONS, U1-8 repair question); and on the app's thread route, with a stand-in for the agent socket (agent-stand-in.js), a thread of
 // another harness whose address the page loaded, or Back brought, for which the window shows and reads no thread (PRIN-NATIVE-01); a
 // thread's address, of which nothing is read until the list, or the thread's own record read without its turns, names its harness
-// (DECISIONS, U1-11 review); and
+// (DECISIONS, U1-11 review); Trebell Native's model list, read again as another thread opens while it failed (COMPOSER-SEND-01); and
 // what a send does that the real relay cannot be made to do on cue: each send's client id is new across page loads (WIRE-SUBMIT-01;
 // DECISIONS, S1-10a repair question), a submit the drop left unanswered is sent again after the reconnect (WIRE-SUBMIT-01 j), and a
 // submission the reconnect reads back as unknown takes its message away and gives its draft back with the note that its turn may still
@@ -165,6 +165,41 @@ test("PRIN-NATIVE-01 (DECISIONS, U1-11 review): a thread the list leaves out is 
   await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]')).toHaveCount(3);
   expect(socket.sent().filter(request=>request.params.threadId==="th-archived").map(request=>request.method)).toEqual(["thread/read","thread/resume","thread/turns/list"]);
   expect(socket.sent("thread/resume").map(request=>request.params.threadId)).toEqual(["th-archived"]);
+});
+
+test("COMPOSER-SEND-01 (DECISIONS, U1-11 review): Trebell Native's model list that failed to load is read again as another thread opens from the sidebar, and Send is ready once the list names a model; a list that is ready is not read again",async({page})=>{
+  let reads=0;
+  await page.route(/\/api\/models$/,route=>{
+    reads+=1;
+    if(reads>1)return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(NATIVE_CATALOG)});
+    return route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({provider:"agentrouter",agentRuntime:"native",ready:false,models:[],defaultModel:null,error:"The provider did not answer."})});
+  });
+  const now=Date.now();
+  const feed=standInFeed([feedRecord("th-a",{title:"Fix the offsets",activityAtMs:now-1_000}),feedRecord("th-b",{title:"Fix the tabs",activityAtMs:now-2_000})]);
+  await agentStandIn(page,{features:SUBMIT_FEATURES,answer:(method,params)=>{
+    if(method==="trebell/threads/list")return feed.list(params);
+    if(method==="thread/resume")return {thread:storedThread(params.threadId),turnsBackwardsCursor:null,itemsBackwardsCursor:null};
+    if(method==="thread/turns/list")return {data:[],nextCursor:null};
+    return undefined;
+  }});
+  const modelsNote=page.locator('[data-tb="composer.note"][data-tb-kind="models"]');
+  const row=id=>page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${id}"]`);
+  await page.goto("/next/thread/th-a");
+  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+  await expect(modelsNote).toBeVisible();
+  await input(page).fill("Fix the offsets");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","off");
+  expect(reads).toBe(1);
+  await row("th-b").click();
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","th-b");
+  await expect.poll(()=>reads,{message:"the list is read again as the thread opens"}).toBe(2);
+  await expect(modelsNote).toHaveCount(0);
+  await input(page).fill("Fix the tabs");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+  await row("th-a").click();
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","th-a");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+  expect(reads).toBe(2);
 });
 
 test("WIRE-SUBMIT-01 (DECISIONS, S1-10a repair question): each send's client id is c- and a random UUID, so two page loads never send one id twice",async({page})=>{

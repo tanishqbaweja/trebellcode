@@ -92,7 +92,7 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
     if (!native) adapter?.showThread(null);
     else if (adapter && adapter.shownThread !== threadId) adapter.openThread(threadId);
   }, [threadId, native]);
-  const models = useNativeModels();
+  const models = useNativeModels(threadId);
   const inProject = useTrebell(state => inProjectOf(state, threadId));
   const session = appComposerSession();
   const draftKey = threadDraftKey(threadId);

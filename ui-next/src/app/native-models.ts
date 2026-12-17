@@ -37,8 +37,11 @@ const subscribe = (listener: () => void): (() => void) => {
 };
 const read = (): NativeModels => current;
 
-/** Trebell Native's models as last read, read once a composer that uses them draws. */
-export function useNativeModels(): NativeModels {
-  useEffect(readNativeModels, []);
+/**
+ * Trebell Native's models as last read, for the composer of the thread open: read as it draws, and read again as each other thread opens
+ * in it while the list read last is not ready (the screen stays drawn as a row or Back and Forward open another thread).
+ */
+export function useNativeModels(threadId: string): NativeModels {
+  useEffect(() => readNativeModels(), [threadId]);
   return useSyncExternalStore(subscribe, read, read);
 }
