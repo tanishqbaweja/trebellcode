@@ -204,8 +204,9 @@ export const rowKey = (...parts: readonly string[]): string => JSON.stringify(pa
 
 /**
  * The key of a turn's line, the working line and then the fold line (CONV-ROWS-01): its message's client id when the message has one
- * (from the press of Send on, and read back from the message's clientId after a reload), else the turn's id (a turn a classic window
- * sent, or one imported).
+ * (from the press of Send on, and read back from the message's clientId after a reload), or for a message that has none the client id
+ * of the send of this window whose submission names the turn (CONV-MSG-01), else the turn's id (a turn a classic window sent, or one
+ * imported).
  */
 export const turnLineKey = (threadId: string, turnId: string, clientId: string | null): string =>
   clientId === null ? rowKey("turn", threadId, "turn", turnId) : rowKey("turn", threadId, "message", clientId);
@@ -243,6 +244,11 @@ export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow[
 
 /** What a turn's rows are worked out from besides its record and items: where it stands among the thread's turns and sends. */
 interface TurnPlace {
+  /**
+   * The client id of the send of this window whose submission names the turn, for a turn whose message carries none (CONV-MSG-01): its
+   * message and its line keep that send's keys. Null for any other turn.
+   */
+  readonly sentAs: string | null;
   readonly notices: readonly SendNoticeRow[];
   readonly choices: ThreadView["choices"];
   /** The thread's newest turn, with no send of this window waiting for a turn after it. */
@@ -310,7 +316,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   // What stays in view under a folded line besides the messages and notices (CONV-FOLD-02): the answer and the failed steps.
   const stays = new Set<string>();
   let message: MessageRow | null = null;
-  let clientId: string | null = null;
+  // The turn's line takes its send's key also while the turn's message has not come.
+  let clientId: string | null = place.sentAs;
   let steps = 0;
   let failed = 0;
   for (const item of items) {
@@ -323,8 +330,9 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
         stays.add(own);
         continue;
       }
-      // A message sent from a window keeps its client id's key from the press on.
-      clientId = typeof item["clientId"] === "string" && item["clientId"] ? item["clientId"] : null;
+      // A message sent from a window keeps its client id's key from the press on; one that carries no client id takes that of the send of
+      // this window whose submission names its turn (CONV-MSG-01).
+      clientId = typeof item["clientId"] === "string" && item["clientId"] ? item["clientId"] : place.sentAs;
       message = { kind: "message", key: clientId === null ? own : rowKey("message", threadId, clientId), itemKey: key, turnKey: tKey, sendId: null, turnId: turn.id, steered: false };
       continue;
     }
@@ -409,13 +417,13 @@ function sendNotices(threadId: string, state: TrebellState, turnOfClientId: Read
 
 /**
  * The sends of this window to the thread whose turn has not started, in the order they were sent: a send that is not a follow-up (a
- * follow-up is queued, or steered into the running turn, CONV-MSG-01), that the server did not refuse, whose submission did not fail or
- * get lost (WIRE-SUBMIT-04, WIRE-SUBMIT-05), and whose turn the store does not hold: no turn's message carries its client id, and its
- * submission names no turn the store holds.
+ * follow-up is queued, or steered into the running turn, CONV-MSG-01), that the server did not refuse, that the window still waits for
+ * (its submit was answered, or is sent again: WIRE-SUBMIT-01), whose submission did not fail or get lost (WIRE-SUBMIT-04, WIRE-SUBMIT-05),
+ * and whose turn the store does not hold: no turn's message carries its client id, and its submission names no turn the store holds.
  */
 function waitingSends(threadId: string, state: TrebellState, turnOfClientId: ReadonlyMap<string, string>): SendRecord[] {
   return Object.values(state.sends.byClientId).filter(send => {
-    if (send.followUp !== null || send.refused || turnOfClientId.has(send.clientMessageId)) return false;
+    if (send.followUp !== null || send.refused || send.unanswered || turnOfClientId.has(send.clientMessageId)) return false;
     const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
     if ((send.threadId ?? submission?.threadId ?? null) !== threadId) return false;
     if (submission?.state === "failed" || submission?.state === "unknown") return false;
@@ -486,18 +494,45 @@ interface TurnInputs extends Omit<TurnPlace, "notices"> {
 }
 
 const NO_NOTICES: readonly SendNoticeRow[] = Object.freeze([]);
-const NO_CLIENT_IDS: ReadonlyMap<string, string> = new Map();
 
-/** The client ids of the thread's turns' messages, each with its turn's id: a send whose client id is here has its turn. */
-function clientIdsOfTurns(state: TrebellState, order: readonly string[]): Map<string, string> {
-  const ids = new Map<string, string>();
+/**
+ * The thread's turns by the client ids of the sends that started them, both ways: a send whose client id is in byClientId has its turn.
+ * A turn's send is the one its message's client id names, or, for a turn whose message carries none, the send of this window (not a
+ * follow-up) whose submission names the turn (CONV-MSG-01, WIRE-SUBMIT-02).
+ */
+interface TurnSends {
+  /** Each turn's id by the client id of its send. */
+  readonly byClientId: ReadonlyMap<string, string>;
+  /** The client id of the send of this window whose submission names a turn, by the turn's id, for a turn whose message carries none. */
+  readonly sentAs: ReadonlyMap<string, string>;
+}
+const NO_TURN_SENDS: TurnSends = { byClientId: new Map(), sentAs: new Map() };
+
+function turnSendsOf(state: TrebellState, threadId: string, order: readonly string[]): TurnSends {
+  const byClientId = new Map<string, string>();
+  const unnamed = new Set<string>();
   for (const tKey of order) {
     const items = turnItems(state, tKey);
     const first = items.byKey[items.keys[0] ?? ""];
     const clientId = first?.type === "userMessage" ? first["clientId"] : null;
-    if (typeof clientId === "string" && clientId && first) ids.set(clientId, first.turnId);
+    if (typeof clientId === "string" && clientId && first) byClientId.set(clientId, first.turnId);
+    else {
+      const turnId = state.turns.byKey[tKey]?.id;
+      if (turnId !== undefined) unnamed.add(turnId);
+    }
   }
-  return ids;
+  const sentAs = new Map<string, string>();
+  if (unnamed.size === 0) return { byClientId, sentAs };
+  for (const send of Object.values(state.sends.byClientId)) {
+    // A steered follow-up's submission names the running turn too, but it did not start it.
+    if (send.followUp !== null || send.submissionId === null || byClientId.has(send.clientMessageId)) continue;
+    const submission = state.submissions.byId[send.submissionId];
+    const turnId = submission?.turnId ?? null;
+    if (turnId === null || !unnamed.has(turnId) || sentAs.has(turnId) || (send.threadId ?? submission?.threadId ?? null) !== threadId) continue;
+    sentAs.set(turnId, send.clientMessageId);
+    byClientId.set(send.clientMessageId, turnId);
+  }
+  return { byClientId, sentAs };
 }
 const NO_COMPACTIONS: readonly CompactionRecord[] = Object.freeze([]);
 const sameList = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
@@ -505,7 +540,12 @@ const sameList = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === 
 const sameItems = (held: TurnInputs, keys: readonly string[], byKey: Readonly<Record<string, ItemRecord>>): boolean =>
   held.keys === keys && held.items.length === keys.length && keys.every((key, index) => byKey[key] === held.items[index]);
 const samePlace = (held: TurnInputs, place: TurnPlace): boolean =>
-  held.notices === place.notices && held.choices === place.choices && held.newest === place.newest && held.foldedOnce === place.foldedOnce && held.liveShown === place.liveShown;
+  held.sentAs === place.sentAs &&
+  held.notices === place.notices &&
+  held.choices === place.choices &&
+  held.newest === place.newest &&
+  held.foldedOnce === place.foldedOnce &&
+  held.liveShown === place.liveShown;
 
 /**
  * Makes the function that gives a thread's rows from the store, for a selector: it gives the same list, row for row the same objects,
@@ -524,7 +564,8 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
   let last: readonly ConversationRow[] = [];
   return state => {
     const order = state.turns.byThread[threadId] ?? [];
-    const turnOfClientId = Object.keys(state.sends.byClientId).length > 0 ? clientIdsOfTurns(state, order) : NO_CLIENT_IDS;
+    const turnSends = Object.keys(state.sends.byClientId).length > 0 ? turnSendsOf(state, threadId, order) : NO_TURN_SENDS;
+    const turnOfClientId = turnSends.byClientId;
     const sends = waitingSends(threadId, state, turnOfClientId);
     const noticesByTurn = sendNotices(threadId, state, turnOfClientId);
     const waiting = sendWaits(threadId, state, sends);
@@ -541,6 +582,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
       const { keys, byKey } = turnItems(state, tKey);
       const held = turns.get(tKey);
       const place: TurnPlace = {
+        sentAs: turnSends.sentAs.get(turn.id) ?? null,
         notices: kept(held?.notices, noticesByTurn.get(turn.id) ?? NO_NOTICES),
         choices,
         newest,

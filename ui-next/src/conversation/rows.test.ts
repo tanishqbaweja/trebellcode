@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CONVERSATION_SEQUENCES, ROW_SAMPLE, type ConversationSequenceName } from "../player/conversation-sequences";
 import { FramePlayer, type FrameSequence } from "../player/frame-player";
-import { NEWEST_TURNS, segment, THREAD, TIMELINE_FEATURES } from "../player/sequences";
+import { answer, NEWEST_TURNS, newestTurns, segment, thread, THREAD, TIMELINE_FEATURES, TU_7 } from "../player/sequences";
 import { createTrebellStore, itemKey, type TrebellStore } from "../store/store";
+import { withSendUnanswered } from "../store/timeline";
 import { rowKey, threadRowsSelector, turnLineKey, type ConversationRow } from "./rows";
 
 // The conversation's rows (rows.ts) from the conversation's sequences (src/player/conversation-sequences.ts), played by the frame player
@@ -12,8 +13,11 @@ import { rowKey, threadRowsSelector, turnLineKey, type ConversationRow } from ".
 
 const settle = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
-/** Plays a sequence to its end, a step at a time, each step's answers and frame taken in before the next; after: called after each. */
-async function play(sequence: FrameSequence, after?: (store: TrebellStore, index: number) => void): Promise<TrebellStore> {
+/**
+ * Plays a sequence to its end, a step at a time, each step's answers and frame taken in before the next; after: called after each.
+ * unanswered: how many of the window's requests the sequence leaves waiting for an answer at its end, none unless it says.
+ */
+async function play(sequence: FrameSequence, after?: (store: TrebellStore, index: number) => void, { unanswered = 0 }: { unanswered?: number } = {}): Promise<TrebellStore> {
   const store = createTrebellStore();
   const frames: (() => void)[] = [];
   const player = new FramePlayer({ store, sequence, newestTurnsOnOpen: true, schedule: run => frames.push(run), cancel: () => {} });
@@ -24,7 +28,7 @@ async function play(sequence: FrameSequence, after?: (store: TrebellStore, index
     after?.(store, index);
     index += 1;
   }
-  assert.equal(player.unanswered, 0, "every request the window sent was answered");
+  assert.equal(player.unanswered, unanswered, unanswered === 0 ? "every request the window sent was answered" : "the requests left waiting");
   return store;
 }
 const live = (name: ConversationSequenceName) => play(CONVERSATION_SEQUENCES[name].live);
@@ -163,6 +167,57 @@ test("CONV-MSG-01 d (the conversation's part): a send that fails before its turn
   assert.deepEqual(briefs(failed), TU_7_FOLDED);
   const refused = await play([...pressed, { at: 60, answer: { method: "trebell/turn/submit", params: { clientMessageId: "c-20" }, error: { code: -32602, message: "The send's params could not be read." } } }]);
   assert.deepEqual(briefs(refused), TU_7_FOLDED);
+});
+
+test("CONV-MSG-01 (DECISIONS, U1-9 repair question): a turn whose message carries no client id takes the keys of the send of this window whose submission names it, so its message and its line keep the send's keys from the press to the turn's end, and no two rows ever share a key", async () => {
+  // The live turn as a server that stores no client id on the message sends it: the turn's own frames name no client id.
+  const sequence = JSON.parse(JSON.stringify(CONVERSATION_SEQUENCES.liveTurn.live).replaceAll('"clientId":"c-20"', '"clientId":null')) as FrameSequence;
+  assert.ok(!JSON.stringify(sequence).includes('"clientId":"c-20"'), "no frame names the client id");
+  const seen: (readonly ConversationRow[])[] = [];
+  await play(sequence, store => seen.push(rowsOf(store)));
+  const at = (time: number): readonly ConversationRow[] => (seen[sequence.findLastIndex(step => step.at <= time)] ?? []).slice(TU_7_FOLDED.length);
+  const keysOf = (rows: readonly ConversationRow[]): string[] => rows.slice(0, 2).map(row => row.key);
+  const pressed = keysOf(at(400));
+  assert.deepEqual(at(400).slice(0, 2).map(brief), ["sending c-20", "line of c-20"]);
+  // The submission names the turn at 715: from then on the turn's message and line are drawn under the send's keys.
+  assert.deepEqual(at(720).map(brief).slice(0, 2), ["message user-tu-8", "line tu-8"]);
+  assert.deepEqual(keysOf(at(720)), pressed, "the turn's message and line take the send's keys");
+  assert.deepEqual(keysOf(at(4300)), pressed, "the fold line keeps the key at the turn's end");
+  assert.deepEqual(pressed, [rowKey("message", THREAD, "c-20"), turnLineKey(THREAD, "tu-8", "c-20")]);
+  sequence.forEach((step, index) => {
+    if (step.at < 715) return;
+    const keys = (seen[index] ?? []).map(row => row.key);
+    assert.equal(new Set(keys).size, keys.length, `no two rows share a key at ${String(step.at)}`);
+  });
+});
+
+test("WIRE-SUBMIT-01, CONV-MSG-01: a send whose submit was never answered, sent again too, takes its message and its working line away, as the window waits for it no longer", async () => {
+  const pressed = CONVERSATION_SEQUENCES.liveTurn.live.filter(step => step.at <= 50);
+  const store = await play(pressed.filter(step => !("answer" in step && step.answer.method === "trebell/turn/submit")), undefined, { unanswered: 1 });
+  assert.deepEqual(briefs(store).slice(TU_7_FOLDED.length), ["sending c-20", "line of c-20"], "the message waits while its submit is on its way");
+  store.setState(withSendUnanswered(store.getState(), "c-20"));
+  assert.deepEqual(briefs(store), TU_7_FOLDED);
+});
+
+test("WIRE-RESYNC-02, WIRE-SUBMIT-05 (DECISIONS, U1-9 repair question): a send whose submission the reconnect reads back as unknown takes its message and its working line away", async () => {
+  const pressed = CONVERSATION_SEQUENCES.liveTurn.live.filter(step => step.at <= 60);
+  const seen: string[][] = [];
+  await play(
+    [
+      ...pressed,
+      { at: 70, connection: "dropped" },
+      { at: 80, connection: "ready", features: [...TIMELINE_FEATURES, "submit"] },
+      answer(81, { method: "thread/resume", params: { threadId: THREAD }, result: { thread: thread("idle"), turnsBackwardsCursor: null, itemsBackwardsCursor: null } }),
+      newestTurns(82, [TU_7]),
+      answer(83, { method: "trebell/submission/read", params: { submissionId: "sub-2b07" }, error: { code: -32602, message: "This server has no submission sub-2b07.", data: { reason: "no-submission" } } }),
+    ],
+    (store, index) => {
+      if (index >= pressed.length - 1) seen.push(briefs(store).slice(TU_7_FOLDED.length));
+    },
+  );
+  assert.deepEqual(seen[0], ["sending c-20", "line of c-20"], "the answered send waits for its turn");
+  assert.deepEqual(seen.at(-2), ["sending c-20", "line of c-20"], "and through the drop, until the read answers");
+  assert.deepEqual(seen.at(-1), [], "the submission the server no longer has leaves the rows");
 });
 
 test("CONV-LIVE-01 g, CONV-FOLD-01 g: the person's press on the working line while the send's checkpoint runs folds the turn's work: once the turn starts its steps and commentary come folded, its warning, notices, steered message and answer stay with the live tool line, and the turn stays folded at its end", async () => {
