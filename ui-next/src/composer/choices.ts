@@ -7,8 +7,11 @@ import type { NativeModel, NativeModels } from "./catalog";
 // COMPOSER-ACCESS-01): the model, its Thinking level and its Speed, and the access level. A pick of the person's own comes first, and no
 // answer that comes after it takes it back. Without one, a thread shows its own model and access level, those its last turn ran with; a
 // new draft, or a thread whose record names no model, lands on the last model the person used with Trebell Native, else the default
-// model of the project or the settings, else the list's own, and starts at the default access level. A thread the window has not read
-// yet lands on nothing: its own model is not known until it is read. A thread whose model the list no longer offers, and a provider that
+// model, else the list's own. A new draft starts at the default access level; a thread never does, since the server makes the level a
+// send starts its turn at the thread's own: one that names no level the composer knows reads Supervised. The defaults are the settings'
+// (GET /api/settings, app-settings.ts); a project's own defaults, which come before them for a new draft in that project, are read with
+// the start screen's new draft (DECISIONS, U1-13a question 2), as no screen of M1's app has a new draft yet. A thread the window has not
+// read yet lands on no model: its own is not known until it is read. A thread whose model the list no longer offers, and a provider that
 // names no default model with several to choose from, have no model: the composer asks for one. Thinking and Speed are kept for each model
 // in the settings (saved-picks.ts) and read here with the shared modules, as the classic reads them, so a send goes with the level the
 // turn would run at: Default sends none, and a saved level the model no longer offers reads, and runs, as the model's default.
@@ -42,7 +45,7 @@ export interface ModelInputs {
   readonly thread: { readonly id: string; readonly label: string | null } | null;
   /** The last model the person used with Trebell Native. */
   readonly last: string | null;
-  /** The default model of the project or the settings. */
+  /** The default model: the settings' in M1's app. */
   readonly fallback: string | null;
   /** The composer's thread is not read yet, so whether it has a model of its own is not known. */
   readonly opening?: boolean;
@@ -114,7 +117,23 @@ export function speedChoice(saved: SavedLevels, provider: string | null, model: 
   return { tiers, tier: tiers.includes(configured) ? configured : "" };
 }
 
-/** The access level shown, and a send goes with: the person's pick, else the thread's own, else the default access level. */
-export function accessChoice(picked: AccessLevel | null, thread: AccessLevel | null, fallback: AccessLevel | null): AccessLevel {
-  return picked ?? thread ?? fallback ?? "supervised";
+/** What the access level is chosen from. */
+export interface AccessInputs {
+  /** The person's own pick for this composer. */
+  readonly picked: AccessLevel | null;
+  /** For a thread, its own level, null while it names none the composer knows; null for a new draft. */
+  readonly thread: { readonly access: AccessLevel | null } | null;
+  /** The default access level, a new draft's alone. */
+  readonly defaultAccess: AccessLevel | null;
+}
+
+/**
+ * The access level shown, and a send goes with: the person's pick; else for a thread its own, or Supervised while it names none the
+ * composer knows; else for a new draft the default access level, Supervised by default. A thread never lands on the default: the server
+ * starts a turn at the level its send carries and keeps that level as the thread's own (COMPOSER-ACCESS-01).
+ */
+export function accessChoice({ picked, thread, defaultAccess }: AccessInputs): AccessLevel {
+  if (picked !== null) return picked;
+  if (thread !== null) return thread.access ?? "supervised";
+  return defaultAccess ?? "supervised";
 }

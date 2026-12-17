@@ -24,8 +24,8 @@ import styles from "./ComposerPage.module.css";
 // the conversation; each Stop and Configure is kept, and Compact goes to the stand-in. Files go to the server's own attachment routes.
 // The model list is Trebell Native's on OpenAI (GPT-6 Luna, its default, GPT-5.6 and GPT-5) unless a test gives another, as the server
 // answers GET /api/models; the settings the pickers read and save are the page's own, as the server keeps them. The page's controls, for
-// the tests, are window.__tbComposer: the connection, the models, the settings and their saves, a thread's slow reads, a harness switch,
-// the follow-up setting, a turn, its usage and its Stop.
+// the tests, are window.__tbComposer: the connection, the models, the settings and their saves, a thread's slow, held or failed reads, a
+// harness switch, the follow-up setting, a turn, its usage and its Stop.
 
 /** A place the composer can be in: a thread, or the start screen's new draft (thread null). */
 interface Place {
@@ -147,6 +147,12 @@ export interface ComposerDriver {
   settingsSaves(): readonly Record<string, unknown>[];
   /** The thread's reads, its resume and its pages, answer after this many ms from now on. */
   slowReads(threadId: string, ms: number): void;
+  /** The thread's reads wait from now on, unanswered until releaseReads. */
+  holdReads(threadId: string): void;
+  /** Answers every read held, and holds none from now on. */
+  releaseReads(): void;
+  /** The thread's next resume fails with the server's reason. */
+  failRead(threadId: string, reason: string): void;
   /** How often Configure was pressed. */
   configures(): number;
   /** Whether the harness is being switched. */
@@ -268,6 +274,9 @@ export function ComposerGalleryPage() {
       settings: answer => session.settings.answer(answer),
       settingsSaves: () => [...session.settings.saves],
       slowReads: (threadId, ms) => server.delay(threadId, ms),
+      holdReads: threadId => server.holdReads(threadId),
+      releaseReads: () => server.releaseReads(),
+      failRead: (threadId, reason) => server.failNextRead(threadId, reason),
       configures: () => session.configures,
       switching: on => setSwitching(on),
       followUp: mode => setFollowUpMode(mode),
@@ -310,6 +319,10 @@ export function ComposerGalleryPage() {
   const configure = (): void => {
     session.configures += 1;
   };
+  // Retry reads the shown thread again, as the app's does: the window shows it already.
+  const readThread = (threadId: string): void => {
+    session.adapter.showThread(threadId);
+  };
   const drawComposer = (): void => {
     session.draws.composer += 1;
   };
@@ -347,6 +360,7 @@ export function ComposerGalleryPage() {
             onStop={stop}
             onCompact={compact}
             onConfigure={configure}
+            onReadThread={readThread}
             onDraw={drawComposer}
           />
         </div>

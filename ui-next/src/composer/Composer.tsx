@@ -27,7 +27,7 @@ import { AccessPicker, ModelPicker, SpeedPicker, ThinkingPicker } from "./Picker
 import type { SavedPicks, SavedPicksSource } from "./saved-picks";
 import { composerButton, sendReasonText, type ComposerButton, type ModelsState } from "./send-state";
 import type { ComposerSession } from "./session";
-import { threadAccess, threadModel, threadModelLabel, threadProvider, threadSettingsRead } from "./thread-picks";
+import { threadAccess, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
 import { composerCompacting, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId } from "./turn-state";
 import styles from "./Composer.module.css";
 
@@ -42,11 +42,12 @@ import styles from "./Composer.module.css";
 // composer. A model and an access level picked are this composer's, kept in the session for its thread or draft; a Thinking level or a
 // Speed picked is kept for the model in the settings, as the classic keeps it. While no model is chosen (a provider that names no default
 // with several to choose from, or a thread whose model the list no longer offers), a send opens the model list with the keyboard on the
-// newest model, keeps the draft, and goes with the model once the person picks one. Until the settings are read, and until its thread is
-// read, a send waits, as for the models: it would go without the Thinking level and the Speed saved for its model, or at another model and
-// access level than the thread's own. It reads its thread's turn, its sends on their way, its compaction, its context reading and its
-// thread's own model and access level from the store, each as a plain value, and its draft and picks from the session, so typing draws
-// the composer alone (PERF-P3).
+// newest model, keeps the draft, and goes with the model once the person picks one. Until the settings are read a send waits, as for the
+// models: it would go without the Thinking level and the Speed saved for its model. Until its thread is read every press waits, a
+// follow-up too, with a reason of its own: it would go at another model and access level than the thread's own, which the server would
+// then keep as the thread's. A thread whose read failed says so in the note line, with Retry, which reads it again; nothing else does.
+// It reads its thread's turn, its sends on their way, its compaction, its context reading and its thread's own model and access level
+// from the store, each as a plain value, and its draft and picks from the session, so typing draws the composer alone (PERF-P3).
 
 /** What a send goes with, as the composer's pickers show it (WIRE-SUBMIT-01): null for a model or a level none is chosen for. */
 export interface SendPicks {
@@ -105,6 +106,11 @@ export interface ComposerProps {
   readonly onCompact: (threadId: string) => void;
   /** Configure, for models the composer cannot use: LAYOUT-MODAL-01's dialog in M1. */
   readonly onConfigure: () => void;
+  /**
+   * Retry, for a thread whose read failed: reads the thread again. Null where the window does not read the thread (its harness is not
+   * known yet): its composer then only waits as the thread opens.
+   */
+  readonly onReadThread?: ((threadId: string) => void) | null;
   /** In a test build, told each time the composer draws: the render count PERF-P3 is held by. */
   readonly onDraw?: (() => void) | null;
 }
@@ -153,7 +159,7 @@ const LOADING: ModelsState = Object.freeze({ state: "loading", reason: null });
 type OpenPicker = "model" | "thinking" | "speed" | "access" | null;
 
 export function Composer(props: ComposerProps) {
-  const { session, store, draftKey, threadId, place, inProject, harness, models, saved: savedSource, switching, followUpMode, onSend, onStop, onCompact, onConfigure, onDraw = null } = props;
+  const { session, store, draftKey, threadId, place, inProject, harness, models, saved: savedSource, switching, followUpMode, onSend, onStop, onCompact, onConfigure, onReadThread = null, onDraw = null } = props;
   const draft = useDraft(session, draftKey);
   const picks = useDraftPicks(session, draftKey);
   const lastModel = useLastModel(session, HARNESS);
@@ -162,7 +168,7 @@ export function Composer(props: ComposerProps) {
   const ownModelLabel = useTrebellStore(store, state => (threadId === null ? null : threadModelLabel(state, threadId)));
   const ownAccess = useTrebellStore(store, state => (threadId === null ? null : threadAccess(state, threadId)));
   const ownProvider = useTrebellStore(store, state => (threadId === null ? null : threadProvider(state, threadId)));
-  const threadRead = useTrebellStore(store, state => threadId === null || threadSettingsRead(state, threadId));
+  const readState = useTrebellStore(store, (state): ThreadReadState => (threadId === null ? "read" : threadReadState(state, threadId)));
   const connected = useTrebellStore(store, state => state.connection.status === "ready");
   const turn = useTrebellStore(store, state => composerTurn(state, threadId));
   const turnId = useTrebellStore(store, state => composerTurnId(state, threadId));
@@ -192,16 +198,19 @@ export function Composer(props: ComposerProps) {
   const picker = useRef<HTMLInputElement | null>(null);
   const focusAfter = useRef<string | null>(null);
 
-  // What the pickers show, and so what a send goes with (COMPOSER-PICKS-01): the person's picks, else the thread's own, else the defaults.
+  // A thread whose read failed offers Retry where the window can read it again; elsewhere it waits as the thread opens.
+  const threadState: ThreadReadState = readState === "failed" && onReadThread === null ? "opening" : readState;
+  // What the pickers show, and so what a send goes with (COMPOSER-PICKS-01): the person's picks, else the thread's own, else the defaults,
+  // which only a new draft lands on.
   const provider = models.provider ?? ownProvider;
-  const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, fallback: saved.defaultModel, opening: !threadRead });
+  const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, fallback: saved.defaultModel, opening: threadState !== "read" });
   const shownModel = model.id === null ? null : (models.models.find(item => item.id === model.id) ?? null);
   const thinking = thinkingChoice(saved, provider, shownModel);
   const speed = speedChoice(saved, provider, shownModel);
-  const access = accessChoice(picks.access, ownAccess, saved.defaultAccess);
+  const access = accessChoice({ picked: picks.access, thread: threadId === null ? null : { access: ownAccess }, defaultAccess: saved.defaultAccess });
   const modelsReady = models.state.state === "ready";
-  // A send waits for the settings and for its thread, as for the models.
-  const modelsState: ModelsState = modelsReady && (saved.state === "loading" || !threadRead) ? LOADING : models.state;
+  // A send waits for the settings, as for the models.
+  const modelsState: ModelsState = modelsReady && saved.state === "loading" ? LOADING : models.state;
 
   useLayoutEffect(() => {
     onDraw?.();
@@ -230,7 +239,7 @@ export function Composer(props: ComposerProps) {
 
   const uploading = draft.files.reduce((count, file) => (file.state === "attached" ? count : count + 1), 0);
   const button = composerButton(
-    { connected, sending, sendingMode: sendMode, turn, followUpMode, switching, models: modelsState },
+    { connected, sending, sendingMode: sendMode, turn, followUpMode, switching, models: modelsState, thread: threadState },
     { length: draft.text.length, blank: !/\S/.test(draft.text), files: draft.files.length, uploading },
     stopPressed,
   );
@@ -239,6 +248,8 @@ export function Composer(props: ComposerProps) {
   const modelsNote = turn === "none" && !sending && (models.state.state === "failed" || models.state.state === "empty");
   // A thread whose model the list no longer offers says so, and asks for a model.
   const modelGone = model.source === "gone" && model.label !== null;
+  // A thread whose read failed says so, with Retry.
+  const openFailed = threadState === "failed";
 
   /** What a send goes with: the model given, its Thinking level and Speed as saved, and the access level shown. */
   const sendPicks = (chosen: NativeModel | null): ComposerSend["picks"] => {
@@ -285,6 +296,12 @@ export function Composer(props: ComposerProps) {
       if (name === "model" && !open) setAsking(false);
       setOpenPicker(current => (open ? name : current === name ? null : current));
     };
+  // Retry reads the thread again; the note goes as the read starts, so the keyboard goes back to the text box.
+  const readAgain = (): void => {
+    if (threadId === null || onReadThread === null) return;
+    onReadThread(threadId);
+    input.current?.focus();
+  };
   const stop = (): void => {
     if (button.kind !== "stop" || button.stopping) return;
     if (!connected) {
@@ -378,7 +395,7 @@ export function Composer(props: ComposerProps) {
     session.attacher.remove(draftKey, fileId);
   };
 
-  const notes = overBy > 0 || modelsNote || modelGone || draft.note !== null || (stopNote && !connected);
+  const notes = overBy > 0 || openFailed || modelsNote || modelGone || draft.note !== null || (stopNote && !connected);
   return (
     <div className={styles.dock} data-tb="layout.composer" data-tb-state={place}>
       <div
@@ -415,6 +432,14 @@ export function Composer(props: ComposerProps) {
             {overBy > 0 && (
               <p data-tb="composer.note" data-tb-kind="too-long">
                 <NoteText lines={[{ id: "composer.off.tooLong", values: { count: overBy } }]} />
+              </p>
+            )}
+            {openFailed && (
+              <p data-tb="composer.note" data-tb-kind="open-failed">
+                {t("composer.off.openFailed")}{" "}
+                <button type="button" className={styles.retry} data-tb="composer.retry" onClick={pressOnce(readAgain)}>
+                  {t("action.retry")}
+                </button>
               </p>
             )}
             {modelsNote && (

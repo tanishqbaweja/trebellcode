@@ -232,6 +232,8 @@ const STRINGS = {
   },
   "composer.off.uploading": "Waiting for the attached files to upload",
   "composer.off.switching": "Switching the harness",
+  "composer.off.opening": "Opening the thread",
+  "composer.off.openFailed": "Could not open this thread.",
   "composer.off.modelsLoading": "Loading the models",
   "composer.off.noModels": "{harness} has no models to offer.",
   "composer.off.modelsFailed": "Could not load the models of {harness}.",

@@ -34,7 +34,7 @@ test("COMPOSER-PICKS-01: the person's pick wins over the thread's own model and 
   assert.deepEqual(pick({ picked: "claude-opus-5", thread: { id: "gpt-5", label: null } }), { id: "gpt-5", label: "GPT-5", source: "thread" });
 });
 
-test("COMPOSER-PICKS-01 c: a new draft lands on the last model used with Trebell Native, else the project's or the settings' default, else the list's own, each only where the list offers it", () => {
+test("COMPOSER-PICKS-01 c: a new draft lands on the last model used with Trebell Native, else the default model, else the list's own, each only where the list offers it", () => {
   assert.equal(pick({ last: "gpt-5", fallback: "gpt-5.6" }).id, "gpt-5");
   assert.equal(pick({ last: "claude-opus-5", fallback: "gpt-5.6" }).id, "gpt-5.6", "a last model the list does not offer is passed over");
   assert.equal(pick({ last: "claude-opus-5", fallback: "o9" }).id, "gpt-6-luna", "then the list's default");
@@ -88,9 +88,15 @@ test("COMPOSER-EFFORT-01 c and LEDGER-COMP-32: a model that takes no level shows
   assert.deepEqual(thinkingChoice(NOTHING, "meta", model(META, "muse-spark-1.3"))?.levels, ["minimal", "low", "medium", "high", "xhigh", "max"]);
 });
 
-test("COMPOSER-ACCESS-01: the access level is the person's pick, else the thread's own, else the default access level, else Supervised", () => {
-  assert.equal(accessChoice("full", "supervised", "auto"), "full");
-  assert.equal(accessChoice(null, "auto", "supervised"), "auto");
-  assert.equal(accessChoice(null, null, "edits"), "edits");
-  assert.equal(accessChoice(null, null, null), "supervised");
+test("COMPOSER-ACCESS-01: the access level is the person's pick, else the thread's own, else for a new draft the default access level, else Supervised", () => {
+  assert.equal(accessChoice({ picked: "full", thread: { access: "supervised" }, defaultAccess: "auto" }), "full");
+  assert.equal(accessChoice({ picked: null, thread: { access: "auto" }, defaultAccess: "supervised" }), "auto");
+  assert.equal(accessChoice({ picked: null, thread: null, defaultAccess: "edits" }), "edits");
+  assert.equal(accessChoice({ picked: null, thread: null, defaultAccess: null }), "supervised");
+});
+
+test("COMPOSER-ACCESS-01: a thread never lands on the default access level, which a send would make its own: one that names no level the composer knows reads Supervised", () => {
+  assert.equal(accessChoice({ picked: null, thread: { access: null }, defaultAccess: "full" }), "supervised");
+  assert.equal(accessChoice({ picked: null, thread: { access: null }, defaultAccess: "read-only" }), "supervised");
+  assert.equal(accessChoice({ picked: "edits", thread: { access: null }, defaultAccess: "full" }), "edits", "the person's pick still wins");
 });

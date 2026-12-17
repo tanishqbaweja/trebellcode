@@ -137,7 +137,9 @@
   color: var(--text-2);
 }
 
-.configure {
+/* The note line's actions: Configure for the models, Retry for a thread whose read failed. */
+.configure,
+.retry {
   padding: 0;
   border: 0;
   background: transparent;

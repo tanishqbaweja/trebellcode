@@ -7,9 +7,10 @@ import { RpcAnswerError } from "../../socket/agent-socket";
 // would send them to a timeline window. Its threads are made from their ids, so every load holds the same ones. It answers thread/resume
 // with a thread's record and its running turn (WIRE-RESUME-01), thread/turns/list with pages of 20 whole turns newest first from a cursor
 // (WIRE-HISTORY-01), a send (WIRE-SUBMIT-01) by starting the turn it asks for, or for a follow-up to the running turn by queueing it or
-// steering it in, and a Compact (thread/compact/start) with its compaction. A test makes a thread's reads slow, a page fail or a cursor
-// unknown, a send refused, held until it says, or its submission failed before its turn, and starts a turn that streams its reply, runs
-// steps, reports its usage, takes a Stop or ends while another thread shows. Every request the window sends is kept, in order.
+// steering it in, and a Compact (thread/compact/start) with its compaction. A test makes a thread's reads slow or held until it says, its
+// resume fail, a page fail or a cursor unknown, a send refused, held until it says, or its submission failed before its turn, and starts a
+// turn that streams its reply, runs steps, reports its usage, takes a Stop or ends while another thread shows. Every request the window
+// sends is kept, in order.
 
 /** A request of the window's, as the stand-in got it. */
 export interface Sent {
@@ -101,6 +102,10 @@ export class ThreadsServer {
   readonly #threads = new Map<string, Held>();
   readonly #deliver: (message: ServerMessage) => void;
   readonly #delays = new Map<string, number>();
+  // The threads whose reads are held, each with the answers that wait until the test releases them.
+  readonly #heldReads = new Map<string, (() => void)[]>();
+  // The thread's next resume fails, with the server's words.
+  readonly #readFailures = new Map<string, string>();
   readonly #failures = new Map<string, string>();
   readonly #forgotten = new Set<string>();
   // The thread's next send, refused or failed before its turn: the server's words, and how many ms after the send it says so.
@@ -129,6 +134,23 @@ export class ThreadsServer {
   /** The thread's next reads answer after this many ms. */
   delay(threadId: string, ms: number): void {
     this.#delays.set(threadId, ms);
+  }
+
+  /** The thread's reads, its resume and its pages, are held from now on: none is answered until releaseReads. */
+  holdReads(threadId: string): void {
+    if (!this.#heldReads.has(threadId)) this.#heldReads.set(threadId, []);
+  }
+
+  /** Answers every read held so far, in the order they came, and holds none from now on. */
+  releaseReads(): void {
+    const held = [...this.#heldReads.values()].flat();
+    this.#heldReads.clear();
+    for (const answer of held) answer();
+  }
+
+  /** The thread's next resume fails with this reason, as a server that cannot read the thread answers. */
+  failNextRead(threadId: string, reason: string): void {
+    this.#readFailures.set(threadId, reason);
   }
 
   /** The thread's next page of earlier turns fails with this reason. */
@@ -187,6 +209,11 @@ export class ThreadsServer {
       case "thread/resume":
         return this.#later(threadId, () => {
           if (!thread) throw new RpcAnswerError(method, { code: -32602, message: `This server has no thread ${threadId}.` });
+          const failure = this.#readFailures.get(threadId);
+          if (failure !== undefined) {
+            this.#readFailures.delete(threadId);
+            throw new RpcAnswerError(method, { code: -32603, message: failure });
+          }
           return { thread: record(thread, thread.live !== null), turnsBackwardsCursor: null, itemsBackwardsCursor: null, ...(thread.live ? { liveTurn: thread.live } : {}) };
         });
       case "thread/turns/list":
@@ -216,7 +243,7 @@ export class ThreadsServer {
     return new Promise((_, reject) => this.#after(refusal.ms, () => reject(new RpcAnswerError(method, { code: -32602, message: refusal.reason }))));
   }
 
-  // An answer after the thread's delay, if a test gave it one.
+  // An answer after the thread's delay, if a test gave it one, and once the test releases it, if it holds the thread's reads.
   #later(threadId: string, answer: () => unknown): Promise<unknown> {
     const ms = this.#delays.get(threadId) ?? 0;
     return new Promise((resolve, reject) => {
@@ -227,8 +254,13 @@ export class ThreadsServer {
           reject(error instanceof Error ? error : new Error(String(error)));
         }
       };
-      if (ms <= 0) queueMicrotask(run);
-      else this.#after(ms, run);
+      const go = (): void => {
+        if (ms <= 0) queueMicrotask(run);
+        else this.#after(ms, run);
+      };
+      const held = this.#heldReads.get(threadId);
+      if (held) held.push(go);
+      else go();
     });
   }
 

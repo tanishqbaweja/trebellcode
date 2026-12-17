@@ -8,6 +8,8 @@ import { MAX_DRAFT_CHARS } from "./limits";
 //   - the draft is empty and holds no file, or is over the limit;
 //   - files are still uploading;
 //   - the harness is being switched;
+//   - its thread is opening: the window has not read the thread's own model and access level yet, or could not, as its read failed. A
+//     follow-up waits too: the server starts a queued one as a turn of its own at the level it carries once the thread is idle;
 //   - the models are loading, or there is none to use (a follow-up goes to the running turn's model, so it needs no model list).
 // With the draft empty, while the turn runs or a send is on its way, the button is Stop, and Stopping once it was pressed or the server
 // says the turn is stopping.
@@ -30,6 +32,8 @@ export interface ComposerStatus {
   readonly followUpMode: "queue" | "steer";
   readonly switching: boolean;
   readonly models: ModelsState;
+  /** The composer's thread: read, opening, or failed to open (thread-picks.ts); a new draft's is read, as it has none to read. */
+  readonly thread: "read" | "opening" | "failed";
 }
 
 /** What the button needs of the draft: its length, whether its text is blank, its files and how many still upload. */
@@ -40,7 +44,7 @@ export interface DraftMeasure {
   readonly uploading: number;
 }
 
-export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "switching" | "models-loading" | "no-models";
+export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "switching" | "opening" | "open-failed" | "models-loading" | "no-models";
 export type SendMode = "send" | "queue" | "steer";
 
 /** The button: Stop, which has no reason to be off, or Send (Queue, Steer) in its state with the reason it is off. */
@@ -63,6 +67,8 @@ export function composerButton(status: ComposerStatus, draft: DraftMeasure, stop
   if (draft.length > MAX_DRAFT_CHARS) return off("too-long");
   if (draft.uploading > 0) return off("uploading");
   if (status.switching) return off("switching");
+  if (status.thread === "opening") return off("opening");
+  if (status.thread === "failed") return off("open-failed");
   if (mode === "send" && status.models.state === "loading") return off("models-loading");
   if (mode === "send" && (status.models.state === "empty" || status.models.state === "failed")) return off("no-models");
   return { kind: "send", mode, state: "ready", reason: null };
@@ -83,6 +89,10 @@ export function sendReasonText(reason: SendReason, over: number, harness: string
       return t("composer.off.uploading");
     case "switching":
       return t("composer.off.switching");
+    case "opening":
+      return t("composer.off.opening");
+    case "open-failed":
+      return t("composer.off.openFailed");
     case "models-loading":
       return t("composer.off.modelsLoading");
     case "no-models":

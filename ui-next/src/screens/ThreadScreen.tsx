@@ -123,6 +123,11 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
   };
   // Configure opens LAYOUT-MODAL-01's Settings dialog, which comes with its own item; until then the note's reason says what to set.
   const configure = (): void => {};
+  // Retry, once the thread's read failed, reads the thread the window shows again. A thread whose harness is not known yet is not shown,
+  // and nothing of it is read, so its composer offers no Retry and waits as the thread opens.
+  const readThread = (id: string): void => {
+    appTimeline()?.showThread(id);
+  };
 
   return (
     <section className={styles.thread} data-tb="thread" data-tb-thread-id={threadId}>
@@ -155,6 +160,7 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
         onStop={stop}
         onCompact={compact}
         onConfigure={configure}
+        onReadThread={native ? readThread : null}
       />
     </section>
   );

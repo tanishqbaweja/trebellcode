@@ -57,7 +57,7 @@ test("COMPOSER-PASTE-01: a copy from an office suite, its text, its HTML and a p
   assert.equal(pasteRoute({ files: 1, plain: "z".repeat(40_000), html }, 0, 0), "attach");
 });
 
-const READY: ComposerStatus = { connected: true, sending: false, sendingMode: null, turn: "none", followUpMode: "queue", switching: false, models: { state: "ready", reason: null } };
+const READY: ComposerStatus = { connected: true, sending: false, sendingMode: null, turn: "none", followUpMode: "queue", switching: false, models: { state: "ready", reason: null }, thread: "read" };
 const draft = (text: string, files = 0, uploading = 0): DraftMeasure => ({ length: text.length, blank: text.trim() === "", files, uploading });
 
 test("COMPOSER-SEND-01: Send is ready for a draft with text or a file, and off, with its reason, while the draft is empty, over the limit or its files upload", () => {
@@ -78,6 +78,24 @@ test("COMPOSER-SEND-01: Send waits for the connection first, then a send on its 
   assert.equal(composerButton({ ...READY, models: { state: "failed", reason: "401" } }, text).reason, "no-models");
   assert.equal(composerButton({ ...READY, models: { state: "empty", reason: null } }, text).reason, "no-models");
   assert.equal(composerButton({ ...READY, connected: false, models: { state: "failed", reason: "401" } }, draft("")).reason, "connecting", "the connection comes first");
+});
+
+test("COMPOSER-SEND-01, COMPOSER-PICKS-01: until its thread is read every press waits, a follow-up too, with a reason of its own, and a thread whose read failed says so; the connection still comes first, and Stop is Stop", () => {
+  const text = draft("Then the docs");
+  const opening = { ...READY, thread: "opening" as const };
+  assert.deepEqual(composerButton(opening, text), { kind: "send", mode: "send", state: "off", reason: "opening" });
+  // A queued follow-up starts a turn of its own at the access level it carries once the thread is idle, so it waits too.
+  assert.deepEqual(composerButton({ ...opening, turn: "running" }, text), { kind: "send", mode: "queue", state: "off", reason: "opening" });
+  assert.deepEqual(composerButton({ ...opening, turn: "stopping", followUpMode: "steer" }, text), { kind: "send", mode: "steer", state: "off", reason: "opening" });
+  assert.deepEqual(composerButton({ ...READY, thread: "failed" }, text), { kind: "send", mode: "send", state: "off", reason: "open-failed" });
+  assert.deepEqual(composerButton({ ...READY, thread: "failed", turn: "running" }, text), { kind: "send", mode: "queue", state: "off", reason: "open-failed" });
+  assert.equal(composerButton({ ...opening, models: { state: "loading", reason: null } }, text).reason, "opening", "the thread's own reason, not the models'");
+  assert.equal(composerButton({ ...opening, connected: false }, text).reason, "connecting");
+  assert.equal(composerButton({ ...opening, switching: true }, text).reason, "switching");
+  assert.equal(composerButton(opening, draft("")).reason, "empty");
+  assert.deepEqual(composerButton({ ...opening, turn: "running" }, draft("")), { kind: "stop", stopping: false });
+  assert.equal(sendReasonText("opening", 0, "Trebell Native", { state: "ready", reason: null }), "Opening the thread");
+  assert.equal(sendReasonText("open-failed", 0, "Trebell Native", { state: "ready", reason: null }), "Could not open this thread.");
 });
 
 test("CONV-STOP-01: while a turn runs, or a send is on its way, and the draft is empty, the button is Stop, and Stopping once pressed or once the server says so", () => {
