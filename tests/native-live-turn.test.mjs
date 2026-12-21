@@ -23,10 +23,10 @@ import { EVERY_FEATURE, TIMELINE_ALONE, afterRead, catchUp, openWindow, refused,
 // The relay with Trebell Native on Anthropic through a scripted provider: each provider call takes the next step, which gets the request
 // and the call's stream hook, as the provider manager's stream sink calls it. A classic window and one whose hello takes the timeline
 // alone are open from the start; options go to the relay.
-async function relayOn(t,options={}){
+async function relayOn(t,{fixtureEnv={},...options}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-live-turn-")),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   await writeFile(join(repo,"parser.mjs"),"export const offset=0;\n","utf8");
-  const env={...process.env,TREBELL_HOME:join(root,"home")},state=new TrebellStateStore(env);
+  const env={...process.env,...fixtureEnv,TREBELL_HOME:join(root,"home")},state=new TrebellStateStore(env);
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"anthropic",activeEnvironmentId:null});
   const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env),script=[],windows=[];
   const nativeProviderTurn=async request=>{const step=script.shift();if(!step)throw new Error("unexpected provider call");const hook=request[NATIVE_REPLY_STREAM];return step(request,typeof hook==="function"?hook:()=>{})};
@@ -282,6 +282,27 @@ test("a stderr line cannot expose a split stdout field in any Native display or 
     assert.equal(JSON.stringify(value).includes(fixture),false);
   }
   assert.match(shown,/\[redacted\]\n$/);
+});
+
+test("a configured value split after a field prefix stays out of every Native command display",{timeout:60_000},async t=>{
+  const fixture="SunnyGardenMockOnly";
+  const {env,next,classic,go,threadId,read,threadStore}=await command(t,`
+    process.stdout.write('Bearer ${fixture.slice(0,5)}');await gate(1);
+    process.stderr.write('${fixture.slice(5)}\\n');await gate(2);
+  `,{},{fixtureEnv:{SAMPLE_SECRET:fixture}});
+  const frames=()=>commandFrames(next).filter(frame=>frame.method===OUTPUT||frame.method==="item/tool/progress");
+  await next.waitFor(()=>frames().length>=1,5000);await go(1);
+  await next.waitFor(()=>frames().length>=2,5000);
+  const mid=await next.request("trebell/item/read",read),resume=await next.request("thread/resume",{threadId,excludeTurns:true});
+  const saved=await recordedCommand(threadStore,threadId,mid.item.aggregatedOutput);
+  await go(2);const end=await ended(next);
+  assert.equal(commandItem((await ended(classic)).params.turn).aggregatedOutput,undefined);
+  const reopened=new AgentThreadStore(env);
+  try{
+    const stored=commandItem(reopened.get(threadId).turns.at(-1));
+    for(const item of [mid.item,commandItem(resume.liveTurn),saved,commandItem(end.params.turn),stored])assert.equal(item.aggregatedOutput,"Bearer [redacted]\n");
+    for(const {params} of frames())assert.doesNotMatch(params.delta??params.item.aggregatedOutput,/Sunny|GardenMockOnly/);
+  }finally{reopened.close()}
 });
 
 test("a force-stopped prompt settling between two prints cannot rewind the next turn's output",{timeout:60_000},async t=>{

@@ -2,13 +2,15 @@ const DEFAULT_MAX_CHARS=64*1024;
 const DEFAULT_MAX_FIELDS=1024;
 const DEFAULT_MAX_DEPTH=16;
 
-export function boundDiagnosticText(value,maxChars=DEFAULT_MAX_CHARS){
+// Readers with offsets into the original text need the exact interval the marker replaces.
+export function boundDiagnosticText(value,maxChars=DEFAULT_MAX_CHARS,onCut=null){
   const text=String(value??"");
   const max=Math.max(256,Math.trunc(Number(maxChars)||DEFAULT_MAX_CHARS));
   if(text.length<=max)return text;
   const marker="\n… Trebell truncated "+(text.length-max)+" diagnostic characters …\n";
   const head=Math.min(8192,Math.floor((max-marker.length)/3));
   const tail=Math.max(0,max-marker.length-head);
+  onCut?.(head,text.length-tail,marker.length);
   return text.slice(0,head)+marker+text.slice(-tail);
 }
 

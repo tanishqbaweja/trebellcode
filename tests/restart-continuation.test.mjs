@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
+import { turnWithSegments, turnWithoutTextSegments } from "../src/text-segments.mjs";
 import { RESTART_CONTINUATION_PROMPT, RESTART_LOOP_MESSAGE } from "../src/restart-continuation.mjs";
 import { acpRelay, scriptedAcp, select } from "./fixtures/scripted-acp.mjs";
 
@@ -58,6 +59,28 @@ test("quit for restart closes the open relay stretch as commentary and clears it
     after.reconcileRestart({continueAfterRestart:true});
     assert.deepEqual(after.get(thread.id).turns.at(-1).items.map(item=>item.type),["userMessage","textSegment","agentMessage"]);
     assert.equal(after.liveTurn(thread.id),null);
+  }finally{after.close()}
+});
+
+test("a stretch closed since the last live save replaces its stale prefix, not the continuation's reply",async t=>{
+  const fx=await scriptedAcp(t,cursorSetup),store=nextStart(fx),thread=store.create({runtime:"cursor",cwd:fx.root,providerSessionId:"cursor-session"});
+  const {id}=store.addTurn(thread.id,{inputText:"Read"}),original=`assistant-${id}`;
+  const open={type:"textSegment",id:`segment-${id}-1`,text:"Reading",phase:null,reply:null,superseded:null};
+  assert.ok(store.keepLiveTurn(thread.id,id,{delivered:true,reply:open.text,items:[{...open,startedAtMs:1700000000000}]}));
+  store.addItem(thread.id,id,{...open,text:"Reading the fixture.",phase:"commentary",reply:{itemId:original,offset:0}},{at:1});
+  store.addItem(thread.id,id,{type:"commandExecution",command:"list",status:"completed",id:"list"});
+  store.close();
+  const after=nextStart(fx);
+  try{
+    after.reconcileRestart({continueAfterRestart:true});
+    const cut=after.get(thread.id).turns.at(-1),shown=turnWithSegments(cut);
+    assert.deepEqual(shown.items.map(item=>item.id),[`user-${id}`,open.id,"list"]);
+    assert.deepEqual(shown.items[1].reply,{itemId:original+"-restart1",offset:0});
+    assert.equal(shown.items[1].startedAtMs,undefined);
+    assert.equal(turnWithoutTextSegments(cut).items.at(-1).text,"Reading the fixture.");
+    after.restartTurn(thread.id,id);
+    after.addItem(thread.id,id,{type:"agentMessage",id:original,text:"Finished."});
+    assert.deepEqual(turnWithSegments(after.finishTurn(thread.id,id)).items.filter(item=>item.text).map(item=>item.text),["Reading the fixture.","Finished."]);
   }finally{after.close()}
 });
 

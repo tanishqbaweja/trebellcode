@@ -22,6 +22,16 @@ const REASONING_PART_LIMIT=64*1024;
 const STORED_ARRAY_BOUND=10_000;
 // The longest reply so far a running turn's live record keeps (keepLiveTurn): its start and its end, as a long reasoning part keeps them.
 const LIVE_REPLY_CHARS=256*1024;
+// The open and already stored stretches both count from the start of the trimmed, masked reply. Only a clipped record
+// needs a map: starts in its missing middle have no link, and starts in its tail move by the cut less the marker.
+function boundedReply(text){
+  let cut;
+  const reply=boundDiagnosticText(text,LIVE_REPLY_CHARS,(from,to,size)=>{cut={from,to,shift:to-from-size}});
+  if(!cut)return {reply};
+  const lead=text.length-text.trimStart().length;
+  cut.from-=lead;cut.to-=lead;cut.shift+=reply.length-reply.trimStart().length-lead;
+  return {reply,replyCut:cut};
+}
 // Put a crash's open items back in start order, as commentary in the case of an unfinished segment. A relay stretch can
 // precede a thought or steer that was stored before it ended. An item already closed since the snapshot stays as stored.
 function keepLiveItems(turn,{items,reply,stretch}){
@@ -43,14 +53,28 @@ function keepLiveItems(turn,{items,reply,stretch}){
 }
 // A continuation writes its own answer under the usual id. Only the interrupted run's commentary moves to the numbered
 // reply, including stretches already stored before the quit. A missing live record must not hide a later answer either.
-function keepCutReply(turn,reply){
-  const text=String(reply||"").trim(),original=`assistant-${turn.id}`;
-  const items=Array.isArray(turn.items)?turn.items:[],cut=items.filter(item=>String(item?.id||"").startsWith(original+"-restart")).length;
-  const id=original+"-restart"+(cut+1);
+function keepCutReply(turn,record){
+  const original=`assistant-${turn.id}`,items=Array.isArray(turn.items)?turn.items:[];
+  const id=original+"-restart"+(items.filter(item=>String(item?.id||"").startsWith(original+"-restart")).length+1);
+  const linked=item=>isTextSegment(item)&&item.phase==="commentary"&&item.reply?.itemId===original;
+  const part=(item,at)=>at===0?item.text.trim():item.text.trimEnd();
+  let text=String(record?.reply||"").trim(),cut=record?.replyCut;
+  // The stretch may have closed in the database since the last timed save. Replace only that same open item's
+  // stale suffix, never another occurrence of its words or the answer of a later run.
+  const live=Array.isArray(record?.items)&&record.items.find(item=>isTextSegment(item)&&item.phase==null);
+  const closed=live&&items.find(item=>linked(item)&&item.id===live.id&&item.text!==live.text);
+  if(closed&&!cut&&text){
+    const at=closed.reply.offset;
+    if(text.slice(at)===part(live,at)){
+      const kept=boundedReply(text.slice(0,at)+part(closed,at));
+      text=kept.reply.trim();cut=kept.replyCut;
+    }
+  }
   turn.items=items.map(item=>{
-    if(!isTextSegment(item)||item.phase!=="commentary"||item.reply?.itemId!==original)return item;
-    const {offset}=item.reply,part=offset===0?item.text.trim():item.text.trimEnd();
-    return {...item,reply:text&&text.startsWith(part,offset)?{itemId:id,offset}:null};
+    if(!linked(item))return item;
+    const at=item.reply.offset,offset=!cut||at<cut.from?at:at>=cut.to?at-cut.shift:null;
+    const held=part(item,at),visible=cut&&at<cut.from?held.slice(0,cut.from-at):held;
+    return {...item,reply:offset!=null&&text&&text.startsWith(visible,offset)?{itemId:id,offset}:null};
   });
   if(text)turn.items.push({type:"agentMessage",id,text,phase:null,memoryCitation:null,delivery:null,questions:null});
 }
@@ -278,7 +302,7 @@ export class AgentThreadStore{
       if(activeTurn){
         const record=live?.turnId===activeTurn.id?live:null;
         if(record)keepLiveItems(activeTurn,record);
-        keepCutReply(activeTurn,record?.reply);
+        keepCutReply(activeTurn,record);
         if(record?.delivered===true&&activeTurn.delivered===false)activeTurn.delivered=true;
       }
       if(activeTurn&&continueAfterRestart&&thread.providerSessionId&&recoverySafety.safe&&restartLoop(continuations,nowMs)){
@@ -396,7 +420,8 @@ export class AgentThreadStore{
     if(!this.data.threads.some(thread=>thread.id===String(threadId)))return true;
     const open=(Array.isArray(items)?items:[]).filter(item=>item&&typeof item==="object"&&typeof item.id==="string"&&item.id).map(item=>this.#safe(liveRecordItem(item,this.env)));
     const position=stretch&&(stretch.at!==1||stretch.offset!==0)?{stretch:{at:stretch.at,offset:stretch.offset}}:{};
-    const path=this.#liveTurnPath(threadId),record={turnId,delivered:delivered===true,reply:redactSecretText(boundDiagnosticText(String(reply||""),LIVE_REPLY_CHARS),{environment:this.env}),...(open.length?{items:open}:{}),...position};
+    const kept=boundedReply(redactSecretText(String(reply||""),{environment:this.env}));
+    const path=this.#liveTurnPath(threadId),record={turnId,delivered:delivered===true,...kept,...(open.length?{items:open}:{}),...position};
     try{mkdirSync(dirname(path),{recursive:true});writeFileSync(path+".tmp",JSON.stringify(record));renameSync(path+".tmp",path);return true}
     catch{try{rmSync(path+".tmp",{force:true})}catch{}return false}
   }

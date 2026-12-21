@@ -51,7 +51,7 @@ import { delegationContextValue, delegationGoalPatch, delegationPolicies } from 
 import { executeDelegation } from "./delegation-executor.mjs";
 import { normalizePermissionMode, notAllowedWords } from "./permission-policy.mjs";
 import { evaluatePolicy, normalizePolicyProfile, POLICY_ALLOW, POLICY_CONFIRM, POLICY_REJECT } from "./policy-engine.mjs";
-import { redactReplyText, redactSecretText } from "./secret-redactor.mjs";
+import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
 import { providerFeatureEnabled } from "./provider-capabilities.mjs";
 import { MODEL_PROVIDERS, normalizeProviderId } from "./provider-manager.mjs";
 import { isRetiredModelProvider, isRetiredProviderModel, migrateLegacyNativeThread } from "./legacy-provider-migration.mjs";
@@ -2375,20 +2375,26 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(turn.open)closeSegment(turn,turn.open,{phase:"commentary"});
     turn.count++;const id=textSegmentId(turn.turnId,turn.count);
     const at=start==null?null:peekThread(turn.threadId)?.turns?.find(entry=>entry.id===turn.turnId)?.items?.length;
-    const segment=turn.open={key:key??id,number:turn.count,id,text:"",emitted:0,pending:"",timer:null,later:[],stored:false,start,at,startedAtMs:now()};
+    const segment=turn.open={key:key??id,number:turn.count,id,text:"",shown:"",pending:false,timer:null,later:[],stored:false,start,at,startedAtMs:now()};
     emitSegment("item/started",{threadId:turn.threadId,turnId:turn.turnId,item:{type:TEXT_SEGMENT,id,phase:null,text:"",reply:null,superseded:null},startedAtMs:segment.startedAtMs});
     return segment;
   }
   // A segment's text only grows while it is open, and the turn's live record keeps it as it grows (openTurnItems).
   function growSegment(turn,segment,text,source){
-    segment.text+=text;segment.pending+=text;if(source)saveLiveReply(turn.threadId,turn.turnId,source);
-    if(!segment.emitted){flushSegment(turn,segment);return}
+    segment.text+=text;segment.pending=true;if(source)saveLiveReply(turn.threadId,turn.turnId,source);
+    if(!segment.shown){flushSegment(turn,segment);return}
     if(!segment.timer){segment.timer=setTimeout(()=>{segment.timer=null;if(turn.open===segment)flushSegment(turn,segment)},50);segment.timer.unref?.()}
   }
-  function flushSegment(turn,segment){
+  function flushSegment(turn,segment,{closing=false}={}){
     if(segment.timer){clearTimeout(segment.timer);segment.timer=null}if(!segment.pending)return;
-    emitSegment("item/agentMessage/delta",{threadId:turn.threadId,turnId:turn.turnId,itemId:segment.id,offset:segment.emitted,delta:segment.pending});
-    segment.emitted+=segment.pending.length;segment.pending="";
+    // Relay offsets count what the window has, not the raw words masked out of the merged reply. A later piece can
+    // lengthen a masked word without adding a character. Only a completion can revise an already displayed prefix.
+    const open=segment.start==null?null:syncStretches(turn,{closing}).open;
+    segment.pending=open?.held===true;
+    const shown=open?.text??segment.text,offset=segment.shown.length;
+    if(shown.length<=offset||(segment.start!=null&&!shown.startsWith(segment.shown)))return;
+    segment.shown=shown;
+    emitSegment("item/agentMessage/delta",{threadId:turn.threadId,turnId:turn.turnId,itemId:segment.id,offset,delta:shown.slice(offset)});
   }
   function writeSegment(turn,item,at){
     threadStore.addItem(turn.threadId,turn.turnId,item,{at});
@@ -2396,8 +2402,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // A tool can stand between a credential's header and its value. Mask the merged text as the store does (keepTurnReply trims
   // first), then take each stretch from that result. Keep the outer blanks in the stretches, not in the reply offsets. This runs
-  // at a close or a live save, never per delta. A later word can complete a mask that also changed an earlier stretch.
-  function syncStretches(turn){
+  // at a batch flush, close or live save. A later word can complete a mask that also changed an earlier stretch.
+  function syncStretches(turn,{closing=false}={}){
     const raw=turn.reply,trimmed=raw.trim(),lead=raw.length-raw.trimStart().length,tail=lead+trimmed.length;
     const parts=turn.open?[...turn.stretches,turn.open]:turn.stretches;
     const positions=parts.flatMap(part=>[part.start,part.end??raw.length]).map(pos=>Math.min(trimmed.length,Math.max(0,pos-lead)));
@@ -2413,10 +2419,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       part.item=storedTextSegment({turnId:turn.turnId,number:part.number,phase:part.phase,text:slice,reply,superseded:part.reason?{reason:part.reason}:null});
       writeSegment(turn,part.item,part.at);
     }
-    return {reply:raw.slice(0,lead)+text+raw.slice(tail),open};
+    const reply=raw.slice(0,lead)+text+raw.slice(tail);
+    if(open&&!closing){
+      const prefix=stableReplyPrefix(open.text,{environment:threadStore.env}),held=open.text.length-prefix.length;
+      if(held)return {reply:reply.slice(0,-held),open:{text:prefix,offset:open.offset,held:true}};
+    }
+    return {reply,open};
   }
   function closeSegment(turn,segment,{phase,reason=null}){
-    flushSegment(turn,segment);if(turn.open===segment)turn.open=null;
+    flushSegment(turn,segment,{closing:true});if(turn.open===segment)turn.open=null;
     if(segment.start!=null){
       const {number,start,at}=segment;
       turn.stretches.push({number,start,end:start+segment.text.length,at,phase,reason});
@@ -2569,7 +2580,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const id=String(threadId),items=[],own=state=>state?.turnId===turnId&&String(state.threadId)===id;
     const segment=own(session?.__segments)?session.__segments.open:null;
     if(segment){
-      items.push({at:segment.at,item:{type:TEXT_SEGMENT,id:segment.id,startedAtMs:segment.startedAtMs,phase:null,text:whole?segment.text:segment.text.slice(0,segment.emitted),reply:null,superseded:null},open:true,kept:true,segmentsOnly:true});
+      items.push({at:segment.at,item:{type:TEXT_SEGMENT,id:segment.id,startedAtMs:segment.startedAtMs,phase:null,text:whole?segment.text:segment.shown,reply:null,superseded:null},open:true,kept:true,segmentsOnly:true});
       for(const later of segment.later)items.push({item:later.item,open:false,kept:true,segmentsOnly:isNativeReasoning(later.item,turnId)});
     }
     const run=own(session?.__nativeReasoning)?session.__nativeReasoning.open:null;
@@ -2700,13 +2711,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(turnId)cutSegments(source||toolSession,threadId,turnId,String(update.toolCallId||""));
       const key=threadId+":"+String(update.toolCallId||"");
       const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
+      const start=toolStart(threadId,turnId,item.id);
       const pending=turnId&&writeToolItem(threadId,String(update.toolCallId||""),turnId,item,{done:lifecycle.terminal});
       const startedAtMs=now();
       if(pending){
-        pending.start={item,startedAtMs};
+        // A revision changes the call, not its clock or the start object its output reader follows.
+        if(start)start.item=item;else pending.start={item,startedAtMs};
         if(lastTurn.status==="inProgress"&&lastTurn.id===turnId)saveLiveReply(threadId,turnId,source||toolSession);
       }
-      emit("item/started",{threadId,turnId,item,startedAtMs});
+      emit("item/started",{threadId,turnId,item,startedAtMs},start?toIdentityWindows("item/tool/progress",{threadId,turnId,item}):null);
       if(lifecycle.outputDelta)emit("item/commandExecution/outputDelta",{threadId,turnId,itemId:item.id,delta:lifecycle.outputDelta},outputIdentity(threadId,turnId,item.id,lifecycle));
       if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId,item,completedAtMs:now()})}
       else if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);

@@ -48,6 +48,23 @@ test("keeping back a possible prefix on one pipe must not expose the rest on the
   assert.equal(sent.some(text=>text.includes(sample.slice(1))),false);
 });
 
+test("a shorter pipe mask cannot hide the start of a longer match across pipes",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  for(const [prefix,shown] of [["Bearer ","Bearer "],["Authorization: Basic ","Authorization: Basic "],["X-API-KEY: ","x-api-key: "],["",""]]){
+    const {out,err,sent,end}=capture({SAMPLE_SECRET:sample});
+    out(prefix+sample.slice(0,5));t.mock.timers.tick(50);
+    err(sample.slice(5)+"\n");t.mock.timers.tick(50);end();
+    assert.ok(sent.every(text=>!text.includes(sample.slice(0,5))&&!text.includes(sample.slice(5))),prefix);
+    assert.equal(sent.at(-1),shown+"[redacted]\n");
+  }
+});
+
+test("a field split across the pipes stays masked even without a configured value",()=>{
+  const {out,err,sent,end}=capture();
+  err("first\nBearer "+sample.slice(0,5));out(sample.slice(5)+"\nlast\n");end();
+  assert.deepEqual(sent,["first\nBearer [redacted]\nlast\n"]);
+});
+
 test("a harmless partial URL is released at the end even after a timer flush",t=>{
   t.mock.timers.enable({apis:["setTimeout"]});
   const {out,sent,end}=capture();

@@ -445,52 +445,73 @@ function pendingSecretAt(text,secrets){
   return at;
 }
 
-// Each piece has two ends: how much can be shown and how much was read. Map both through the rules' replacements
-// in order, keeping a mark that spans writes whole in the write that finished it. No delimiter a command could print
-// is used to put the intervening writes from the other pipe back in their places.
-function redactPieces(parts,secrets,partial){
-  let text=parts.map(part=>part.text).join(""),offset=0;
-  const pending=partial?pendingSecretAt(text,secrets):text.length,ends=[];
-  for(const part of parts){
-    const visible=Math.min(part.visible,Math.max(0,pending-offset));
-    ends.push(offset+visible,offset+part.text.length);
-    offset+=part.text.length;
+// Keep the first replacement whole, extending the hidden interval through any overlapping matches. Unlike a reply
+// cut, a command edit covers the entire normalized field, not the separate changes to its blanks and value.
+function mergedMasks(ranges){
+  const merged=[];
+  for(const range of ranges.sort((a,b)=>a.from-b.from||b.to-a.to)){
+    const last=merged.at(-1);
+    if(!last||range.from>=last.to){merged.push(range);continue}
+    last.to=Math.max(last.to,range.to);
+    if(range.known)last.known=true;
   }
-  function apply(rule){
-    let next=0,shift=0;
-    text=rule(text,(from,to,mark)=>{
-      while(next<ends.length&&ends[next]<=from)ends[next++]+=shift;
-      while(next<ends.length&&ends[next]<to)ends[next++]=from+shift;
-      shift+=mark.length-(to-from);
-    });
-    if(shift)while(next<ends.length)ends[next++]+=shift;
+  return merged;
+}
+
+// Match the original text in each view. Replacing a shorter field on one pipe first can erase the only prefix
+// that identifies the rest of the value in the joined display.
+function commandMasks(text,secrets,partial){
+  const ranges=[],add=(from,to,mark)=>ranges.push({from,to,mark});
+  for(const value of secrets){
+    for(let from=text.indexOf(value);from>=0;from=text.indexOf(value,from+value.length))ranges.push({from,to:from+value.length,mark:MASK,known:true});
   }
-  for(const value of secrets)apply((text,replaced)=>text.replaceAll(value,(_,at)=>{
-    replaced(at,at+value.length,MASK);return MASK;
-  }));
-  for(const rule of MODEL_SHAPES)apply(rule);
-  for(const [i,part] of parts.entries()){
-    const start=ends[2*i-1]??0;
-    part.visible=ends[2*i]-start;
-    part.text=text.slice(start,ends[2*i+1]);
+  for(const rule of MODEL_SHAPES)rule(text,add);
+  const pending=partial?pendingSecretAt(text,secrets):text.length;
+  if(pending<text.length)ranges.push({from:pending,to:text.length,mark:MASK,known:true});
+  return mergedMasks(ranges);
+}
+
+// Map one pipe's ordered matches back to the writes in the display. A match spanning writes leaves the intervening
+// lines of the other pipe in place and puts its mark in the write that finished it.
+function pipeMasks(writes,ranges,edits,spanning){
+  let index=0,base=0;
+  for(const {from,to,mark} of ranges){
+    while(base+writes[index].text.length<=from)base+=writes[index++].text.length;
+    const first=writes[index].at+from-base;
+    let pos=from;
+    while(pos<to){
+      const write=writes[index],end=Math.min(to,base+write.text.length);
+      edits.push({from:write.at+pos-base,to:write.at+end-base,mark:end===to?mark:""});
+      if(end<to){base=end;index++}
+      pos=end;
+    }
+    const last=edits.at(-1).to;
+    if(last-first>to-from)spanning.set(first,last);
   }
 }
 
-// A line on stderr must not take the place of a sensitive value still coming on stdout, or vice versa. Check each
-// pipe first, then their joined display. Keep ambiguous suffixes available to that second check, not to the window:
-// the other pipe could finish a value whose first letter alone would otherwise have been replaced by a mark.
 export function redactCommandOutput(chunks,{environment=process.env,partial=()=>false}={}){
   if(!chunks.length)return "";
-  const secrets=secretValuesIn(environment),pipes=new Map();
-  const parts=chunks.map(({stream,text})=>{
-    const clean=text.replaceAll("\0",""),part={text:clean,visible:clean.length};
+  const secrets=secretValuesIn(environment),pipes=new Map(),edits=[],spanning=new Map();
+  let text="";
+  for(const {stream,text:piece} of chunks){
+    const clean=piece.replaceAll("\0","");if(!clean)continue;
     if(!pipes.has(stream))pipes.set(stream,[]);
-    pipes.get(stream).push(part);
-    return part;
-  });
-  if(pipes.size>1)for(const [stream,writes] of pipes)redactPieces(writes,secrets,partial(stream));
-  redactPieces(parts,secrets,partial(chunks.at(-1).stream));
-  return parts.map(({text,visible})=>visible<text.length?text.slice(0,visible)+MASK:text).join("");
+    pipes.get(stream).push({at:text.length,text:clean});text+=clean;
+  }
+  if(pipes.size>1)for(const [stream,writes] of pipes){
+    const ranges=commandMasks(writes.map(write=>write.text).join(""),secrets,partial(stream));
+    pipeMasks(writes,ranges,edits,spanning);
+  }
+  for(const range of commandMasks(text,secrets,partial(chunks.at(-1).stream))){
+    // A field continuing on its own pipe can appear to end inside an unrelated line. Prefer that complete field,
+    // but never ignore a configured value or a possible unfinished one in the joined text.
+    if(!range.known&&spanning.get(range.from)>=range.to)continue;
+    edits.push(range);
+  }
+  let shown="",copied=0;
+  for(const {from,to,mark} of mergedMasks(edits)){shown+=text.slice(copied,from)+mark;copied=to}
+  return shown+text.slice(copied);
 }
 
 // The person's home folders: the home of the account Trebell runs as and the environment's USERPROFILE and HOME, in no order of
@@ -575,6 +596,11 @@ export function redactSecretText(text,options={}){
     options.trim?shown=>shown.trim():null,
   ];
   return steps.reduce((shown,step)=>step?step(shown):shown,String(text??""));
+}
+
+// Reply deltas only append. Hold any still ambiguous suffix of the masked stretch until more text arrives or it closes.
+export function stableReplyPrefix(text,{environment=process.env}={}){
+  return text.slice(0,pendingSecretAt(text,secretValuesIn(environment)));
 }
 
 // Redact the merged reply exactly as the thread store does, carrying the stretches' starts and ends through the same passes.
