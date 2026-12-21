@@ -596,6 +596,7 @@ export class EnvironmentManager {
   async attachmentInfo(id,path){
     const requested=String(path||"").trim();if(!requested)throw new Error("Attachment path is required");
     const profile=id?this.get(id):null;
+    if(id&&!profile)throw new Error("Environment profile was not found");
     let size;
     if(!profile||profile.type==="local"){
       // A file gone since it was attached is refused by its name, not with Node's bare error.
@@ -655,9 +656,14 @@ export class EnvironmentManager {
     // with one refusal, which says the first one's name.
     const files=[],missingPaths=[];let imageBytes=0,gone=null;
     for(const path of requested){
-      let file;try{file=await this.attachmentInfo(id,path)}catch(error){if(!error?.missingPath)throw error;gone??=error;missingPaths.push(String(path));continue}
+      let file;
+      try{file=await this.attachmentInfo(id,path)}
+      catch(error){
+        if(!error?.missingPath)throw Object.assign(error,{unreadablePaths:[String(path)]});
+        gone??=error;missingPaths.push(String(path));continue;
+      }
       const maxBytes=file.image?10*1024*1024:50*1024*1024;
-      if(file.size>maxBytes)throw new Error(`${file.image?"Image":"Attachment"} is larger than ${Math.round(maxBytes/1024/1024)} MB`);
+      if(file.size>maxBytes)throw Object.assign(new Error(`${file.image?"Image":"Attachment"} is larger than ${Math.round(maxBytes/1024/1024)} MB`),{unreadablePaths:[String(path)]});
       if(file.image){imageBytes+=file.size;if(imageBytes>maxImageBytes)throw new Error("Images in one message cannot exceed 80 MiB total")}
       files.push(file);
     }

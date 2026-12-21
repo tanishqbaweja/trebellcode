@@ -9,7 +9,7 @@
 // routes are answered unless a test gives its own; the params the classic window sends are tests/turn-submit-params.test.mjs's.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,8 @@ import { attachAgentRelay } from "../src/agent-relay.mjs";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { ContextEngine } from "../src/context-engine.mjs";
+import { NativeAgentSession } from "../src/native-agent-session.mjs";
+import { NativeMcpBroker } from "../src/native-mcp-broker.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
 import { RELAY_CATALOG, startRelayHarness, writeFileCall } from "../ui/e2e/relay-history-harness.js";
@@ -48,13 +50,13 @@ async function relayOf(t,{provider=async request=>({id:"submit-reply",provider:r
   const root=await mkdtemp(join(tmpdir(),"trebell-submit-relay-")),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:join(root,"home")},state=new TrebellStateStore(env);
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
-  const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env),asked=[];
+  const runtimeManager=new AgentRuntimeManager({state,env,environments:options.environments}),threadStore=new AgentThreadStore(env),asked=[];
   const server=createServer((_request,response)=>{response.writeHead(404);response.end()});
   const relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn:provider,version:"submit-test",journal:recorder(asked),...options});
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const windows=[],open=async(hello=nextHello())=>{const window=await openWindow(`ws://127.0.0.1:${server.address().port}/api/agent/ws`,hello);windows.push(window);return window};
   t.after(async()=>{for(const window of windows)await window.close();await relay.close().catch(()=>{});await new Promise(resolve=>server.close(()=>resolve()));threadStore.close?.();state.close?.();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})});
-  return {threadStore,asked,open,project:{project:{path:repo,environmentId:null}},turnStarts:()=>asked.filter(request=>request.method==="turn/start")};
+  return {state,threadStore,asked,open,project:{project:{path:repo,environmentId:null}},turnStarts:()=>asked.filter(request=>request.method==="turn/start")};
 }
 const userMessage=turn=>(turn?.items||[]).find(item=>item?.type==="userMessage");
 const steps=(window,submissionId)=>submissionFrames(window,submissionId).filter(frame=>frame.method==="trebell/submission/phase").map(frame=>`${frame.params.step} ${frame.params.state}`);
@@ -536,6 +538,189 @@ test("a follow-up with followUp queue whose turn has ended starts a turn at once
   assert.ok(!steps(next,submissionId).some(step=>step.startsWith("queue ")),"no queue step");
   await turnEnd(next,end.params.turnId);
   assert.equal(relay.turnStarts().length,2);
+});
+
+test("once a submission expires an attachment alone still has a stored client id, and resending it starts nothing",{timeout:60_000},async t=>{
+  const relay=await relayOf(t,{options:{submissionKeepMs:1}}),next=await relay.open();
+  const {thread}=await next.request("thread/start",{cwd:relay.project.project.path,model:"gpt-5.6",modelProvider:"agentrouter",dynamicTools:[]});
+  const path=join(thread.cwd,"notes.txt");await writeFile(path,"Notes\n");
+  const params=submitOf({target:{threadId:thread.id},clientMessageId:"file-only",text:"",attachments:[{path,name:"notes.txt",mime:"text/plain",size:6}]});
+  const accepted=await next.request("trebell/turn/submit",params),first=await submissionEnd(next,accepted.submissionId);
+  assert.equal(first.params.step,"turn");await turnEnd(next,first.params.turnId);
+  const message=userMessage(relay.threadStore.get(thread.id).turns[0]);
+  assert.equal(message?.clientId,params.clientMessageId);assert.equal(message.content.at(-1).path,path);
+  await sleep(10);await assert.rejects(next.request("trebell/submission/read",accepted),error=>error.data?.reason==="no-submission");
+  const resent=await next.request("trebell/turn/submit",params),again=await submissionEnd(next,resent.submissionId);
+  assert.equal(again.params.turnId,first.params.turnId);assert.equal(relay.turnStarts().length,1);
+});
+
+test("expiry does not add a second copy of a follow-up still in the Native queue",{timeout:20_000},async t=>{
+  const held=gate(),reached=gate(),relay=await relayOf(t,{options:{submissionKeepMs:5}}),next=await relay.open();
+  t.mock.method(NativeAgentSession.prototype,"prompt",async()=>{reached.open();await held.opened;return {stopReason:"cancelled"}});
+  const first=await next.request("trebell/turn/submit",submitOf({target:relay.project,clientMessageId:"first"}));
+  const {params:{threadId,turnId}}=await submissionEnd(next,first.submissionId);await reached.opened;
+  try{
+    const target={threadId},params=submitOf({target,clientMessageId:"once",followUp:"queue"});
+    const accepted=await next.request("trebell/turn/submit",params),queued=await submissionEnd(next,accepted.submissionId);
+    assert.equal(queued.params.step,"queue");await sleep(25);
+    await assert.rejects(next.request("trebell/submission/read",accepted),error=>error.data?.reason==="no-submission");
+    const retry=await next.request("trebell/turn/submit",params),end=await submissionEnd(next,retry.submissionId);
+    const pending=(await next.request("thread/queue/list",target)).data;
+    assert.deepEqual(pending.map(item=>item.id),[queued.params.detail.queuedSubmissionId]);
+    assert.deepEqual(steps(next,retry.submissionId),["queue done"]);assert.deepEqual(end.params.detail,queued.params.detail);
+    assert.equal(relay.asked.filter(call=>call.method==="thread/queue/add").length,1);
+  }finally{held.open();await turnEnd(next,turnId)}
+});
+
+test("a local thread stays local for file checks, session setup and an image prompt when a remote profile is active",{timeout:20_000},async t=>{
+  const checked=[],sessions=[],environments={get:id=>id==="away"?{id,type:"ssh",cwd:"/remote"}:null};
+  t.mock.method(NativeMcpBroker.prototype,"connect",async function(){sessions.push(this.environmentId);return []});
+  const relay=await relayOf(t,{options:{environments,submitServices:{validateAttachments:body=>checked.push(body.environmentId)}}}),next=await relay.open();
+  relay.state.updateSettings({activeEnvironmentId:"away"});
+  const cwd=relay.project.project.path,path=join(cwd,"image.png");await writeFile(path,"local image");
+  const {id:threadId}=relay.threadStore.create({runtime:"native",cwd,model:"gpt-5.6",providerMeta:{modelProvider:"agentrouter",environmentId:null}});
+  const accepted=await next.request("trebell/turn/submit",submitOf({target:{threadId},clientMessageId:"image",text:"",attachments:[{name:"image.png",path,mime:"image/png",size:11}]}));
+  const {params}=await submissionEnd(next,accepted.submissionId);
+  assert.deepEqual(checked,[null]);assert.deepEqual(sessions,[null]);assert.equal(params.step,"turn",JSON.stringify(params.error));
+  assert.equal((await turnEnd(next,params.turnId)).params.turn.status,"completed");
+});
+
+test("a legacy thread with no stored environment uses the active one for clone, files, capture, context and session",{timeout:20_000},async t=>{
+  const seen=[],environments={get:id=>id==="named"?{id,type:"local"}:null};
+  const check=step=>({environmentId})=>{seen.push([step,environmentId])};
+  t.mock.method(NativeMcpBroker.prototype,"connect",async function(){seen.push(["session",this.environmentId]);return []});
+  const relay=await relayOf(t,{options:{environments,submitServices:{cloneJob:check("clone"),validateAttachments:check("files"),checkpoint:check("capture"),contextPacket:body=>{check("context")(body);return {skipped:true}}}}});
+  relay.state.updateSettings({activeEnvironmentId:"named"});
+  const next=await relay.open(),cwd=relay.project.project.path,path=join(cwd,"notes.txt");await writeFile(path,"Notes\n");
+  const {id:threadId}=relay.threadStore.create({runtime:"native",cwd,model:"gpt-5.6",providerMeta:{modelProvider:"agentrouter"}});
+  const accepted=await next.request("trebell/turn/submit",submitOf({target:{threadId},clientMessageId:"legacy",attachments:[{name:"notes.txt",path,mime:"text/plain",size:6}]}));
+  const {params}=await submissionEnd(next,accepted.submissionId);assert.equal(params.step,"turn");await turnEnd(next,params.turnId);
+  assert.deepEqual(seen,["clone","files","capture","context","session"].map(step=>[step,"named"]));
+});
+
+test("a follow-up that outlasts its predecessor checks the just completed turn's use before starting",{timeout:20_000},async t=>{
+  const held=gate(),reached=gate(),checked=gate(),files=gate(),packets=[];
+  const relay=await relayOn(t,{submit:{validateAttachments:()=>{checked.open();return files.opened},contextPacket:body=>{packets.push(body);return {skipped:true}}}});
+  const next=await relay.open(),classic=await relay.open(null);
+  const {id:threadId}=relay.harness.seedThread("Parser");relay.harness.state.updateSettings({autoCompactContext:true,autoCompactThresholdPercent:85});
+  relay.script.push(heldCall(reached,held));
+  const {turn}=await classic.request("turn/start",{threadId,input:[{type:"text",text:"Check this file"}]});await reached.opened;
+  const path=join(relay.harness.repo,"notes.txt");await writeFile(path,"Notes\n");
+  try{
+    const accepted=await next.request("trebell/turn/submit",submitOf({target:{threadId},clientMessageId:"later",followUp:"queue",attachments:[{name:"notes.txt",path,mime:"text/plain",size:6}]}));
+    await checked.opened;held.open();await turnEnd(next,turn.id);
+    relay.harness.threadStore.update(threadId,{tokenUsage:{last:{inputTokens:90000},modelContextWindow:100000}});
+    files.open();const end=await submissionEnd(next,accepted.submissionId);
+    assert.equal(end.params.step,"turn");await turnEnd(next,end.params.turnId);
+    assert.deepEqual(steps(next,accepted.submissionId).slice(0,4),["files running","files done","compaction running","compaction done"]);
+    assert.deepEqual(packets.map(body=>[body.tokensUsed,body.contextWindow]),[[null,null]]);
+  }finally{held.open();files.open()}
+});
+
+test("the relay compacts an existing thread through Native before sending, and clears the old context reading",{timeout:60_000},async t=>{
+  const packets=[],relay=await relayOn(t,{submit:{contextPacket:body=>{packets.push(body);return {skipped:true}}}}),next=await relay.open();
+  const {id:threadId}=relay.harness.seedThread("Parser",[{user:"Check the parser",items:[{type:"agentMessage",id:"reply",text:"Checked."}]}]);
+  relay.harness.state.updateSettings({autoCompactContext:true,autoCompactThresholdPercent:80});
+  relay.harness.threadStore.update(threadId,{tokenUsage:{last:{inputTokens:800},modelContextWindow:1000}});
+  const held=gate(),reached=gate();relay.script.push(()=>({text:"The parser was checked."}),heldCall(reached,held));
+  const accepted=await next.request("trebell/turn/submit",submitOf({target:{threadId},clientMessageId:"after-compact"}));
+  const end=await submissionEnd(next,accepted.submissionId);
+  try{
+    assert.deepEqual(steps(next,accepted.submissionId).slice(0,2),["compaction running","compaction done"]);
+    assert.deepEqual(relay.asked.filter(call=>["thread/compact/start","turn/start"].includes(call.method)).map(call=>call.method),["thread/compact/start","turn/start"]);
+    await reached.opened;
+    assert.equal(relay.harness.threadStore.getMetadata(threadId).tokenUsage,null);
+    assert.deepEqual(packets.map(body=>[body.tokensUsed,body.contextWindow]),[[null,null]]);
+    assert.ok(next.frames.some(frame=>frame.method==="thread/compacted"&&frame.params.threadId===threadId));
+  }finally{held.open()}
+  await turnEnd(next,end.params.turnId);
+});
+
+test("Stop during automatic compaction releases that Native call without sending or overwriting the next turn",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  const {id:threadId}=relay.harness.seedThread("Parser",[{user:"Check the parser",items:[{type:"agentMessage",id:"reply",text:"Checked."}]}]);
+  relay.harness.state.updateSettings({autoCompactContext:true});
+  relay.harness.threadStore.update(threadId,{tokenUsage:{last:{inputTokens:900},modelContextWindow:1000}});
+  const held=gate(),reached=gate();let aborted=false;
+  relay.script.push(request=>{request.signal.addEventListener("abort",()=>{aborted=true},{once:true});return heldCall(reached,held)(request)});
+  const accepted=await next.request("trebell/turn/submit",submitOf({target:{threadId},clientMessageId:"cancel-compact"}));
+  try{
+    await reached.opened;
+    assert.equal((await next.request("trebell/submission/read",accepted)).step,"compaction");
+    assert.deepEqual(await next.request("trebell/submission/cancel",accepted),{cancelled:true});
+    assert.ok(aborted);assert.deepEqual(relay.turnStarts(),[]);
+    assert.equal(relay.harness.threadStore.getMetadata(threadId).providerMeta.nativeCompaction,undefined);
+  }finally{held.open()}
+  relay.harness.state.updateSettings({autoCompactContext:false});
+  const again=await next.request("trebell/turn/submit",submitOf({target:{threadId},clientMessageId:"after-cancel"}));
+  const end=await submissionEnd(next,again.submissionId);assert.equal(end.params.step,"turn");
+  assert.equal((await turnEnd(next,end.params.turnId)).params.turn.status,"completed");
+});
+
+function coldThread(relay){
+  const {id,providerMeta}=relay.harness.seedThread("Parser",[{user:"Check the parser",items:[{type:"agentMessage",id:"reply",text:"Checked."}]}]);
+  relay.harness.state.updateSettings({autoCompactContext:true});
+  relay.harness.threadStore.update(id,{providerMeta:{...providerMeta,permissionProfile:"read-only"},tokenUsage:{last:{inputTokens:900},modelContextWindow:1000}});
+  return {threadId:id};
+}
+
+test("automatic compaction protects read-only access while a cold Native connection starts",{timeout:20_000},async t=>{
+  const waiting=gate(),release=gate();let connects=0;
+  t.mock.method(NativeMcpBroker.prototype,"connect",async()=>{if(++connects===1){waiting.open();await release.opened}return []});
+  const relay=await relayOn(t),next=await relay.open(),classic=await relay.open(null),target=coldThread(relay);
+  const accepted=await next.request("trebell/turn/submit",submitOf({target,clientMessageId:"first-window",permissionMode:"read-only"}));
+  try{
+    await waiting.opened;assert.equal((await next.request("trebell/submission/read",accepted)).step,"compaction");
+    await assert.rejects(classic.request("turn/start",{...target,permissionProfile:"full",input:[{type:"text",text:"Other window"}]}),/automatic compaction/);
+    assert.equal(relay.harness.threadStore.getMetadata(target.threadId).providerMeta.permissionProfile,"read-only");
+    assert.equal(connects,1);
+  }finally{release.open()}
+  const end=await submissionEnd(next,accepted.submissionId);assert.equal(end.params.step,"turn");
+  assert.equal((await turnEnd(next,end.params.turnId)).params.turn.status,"completed");
+});
+
+test("a cancelled cold compaction start cannot publish over a newer Native session or its metadata",{timeout:20_000},async t=>{
+  const waiting=gate(),release=gate(),returned=gate(),reached=gate(),held=gate();
+  const start=NativeAgentSession.prototype.start;let abandoned;
+  t.mock.method(NativeAgentSession.prototype,"start",async function(...args){
+    const result=await start.apply(this,args);
+    if(!abandoned){abandoned=this;waiting.open();await release.opened;returned.open()}
+    return result;
+  });
+  const relay=await relayOn(t),next=await relay.open(),target=coldThread(relay);
+  const send=(clientMessageId,extra={})=>next.request("trebell/turn/submit",submitOf({target,clientMessageId,...extra}));
+  relay.script.push(heldCall(reached,held),heldCall(gate(),held));
+  try{
+    const first=await send("cancelled");await waiting.opened;
+    assert.deepEqual(await next.request("trebell/submission/cancel",first),{cancelled:true});
+    relay.harness.state.updateSettings({autoCompactContext:false});
+    const sent=await submissionEnd(next,(await send("next",{permissionMode:"supervised"})).submissionId);await reached.opened;
+    const meta=()=>relay.harness.threadStore.getMetadata(target.threadId).providerMeta;
+    assert.equal(meta().setup.modes.currentModeId,"supervised");
+    release.open();await returned.opened;await new Promise(resolve=>setImmediate(resolve));
+    const steer=await submissionEnd(next,(await send("steer",{followUp:"steer",text:"Check the index too"})).submissionId);
+    assert.deepEqual([steer.params.step,steer.params.turnId],["steer",sent.params.turnId]);
+    assert.equal(meta().setup.modes.currentModeId,"supervised");assert.equal(abandoned.closed,true);
+    held.open();await turnEnd(next,sent.params.turnId);
+  }finally{release.open();held.open()}
+});
+
+test("a classic turn cannot change a thread's permissions under another window's automatic compaction",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open(),classic=await relay.open(null);
+  const {id:threadId}=relay.harness.seedThread("Parser",[{user:"Check the parser",items:[{type:"agentMessage",id:"reply",text:"Checked."}]}]);
+  relay.harness.state.updateSettings({autoCompactContext:true});
+  relay.harness.threadStore.update(threadId,{tokenUsage:{last:{inputTokens:900},modelContextWindow:1000}});
+  const held=gate(),reached=gate();relay.script.push(heldCall(reached,held,"The parser was checked."));
+  const accepted=await next.request("trebell/turn/submit",submitOf({target:{threadId},clientMessageId:"first-window"}));
+  try{
+    await reached.opened;
+    await assert.rejects(classic.request("turn/start",{threadId,permissionProfile:"full",input:[{type:"text",text:"From the other window"}]}),/automatic compaction/);
+    assert.equal(relay.harness.threadStore.getMetadata(threadId).providerMeta.permissionProfile,"auto");
+    assert.deepEqual(submissionFrames(classic,accepted.submissionId),[]);
+  }finally{held.open()}
+  const end=await submissionEnd(next,accepted.submissionId);assert.equal(end.params.step,"turn");
+  assert.equal((await turnEnd(next,end.params.turnId)).params.turn.status,"completed");
+  assert.equal(userMessage(relay.harness.threadStore.get(threadId).turns.at(-1)).clientId,"first-window");
 });
 
 // WIRE-REQUEST-01: a request of a turn goes to the window that sent that turn.

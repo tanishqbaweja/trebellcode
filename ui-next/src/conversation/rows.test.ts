@@ -94,6 +94,23 @@ const LIVE_RUNNING = [
 ];
 const LIVE_FOLDED = [...TU_7_FOLDED, "message user-tu-8", "line tu-8 folded", "warning checkpoint tu-8", "notice context-pk-8", "steered steer-4e1a", "text segment-tu-8-3"];
 
+test("a checkpoint link warning on the successful turn follows the context warning in the sending window", async () => {
+  const context = "Could not build the repository context, so this turn goes without it.";
+  const link = "Could not link the checkpoint to this turn. File restore may be unavailable after reloading.";
+  const sequence = upTo("liveTurn", 715).map(entry => {
+    if (!("frame" in entry) || entry.frame.method !== "trebell/submission/phase") return entry;
+    const params = entry.frame.params as { step: string; state: string };
+    if (params.state === "running") return entry;
+    const state = params.step === "context" ? "failed" : "done";
+    const detail = params.step === "checkpoint" ? undefined : { notice: params.step === "context" ? context : link };
+    return { ...entry, frame: { ...entry.frame, params: { ...params, state, detail } } };
+  });
+  const store = await play(sequence);
+  const warnings = rowsOf(store).filter(row => row.kind === "sendNotice");
+  assert.deepEqual(warnings.map(row => [row.turnId, row.step, row.notice]), [["tu-8", "context", context], ["tu-8", "checkpoint", link]]);
+  assert.equal(store.getState().submissions.byId["sub-2b07"]?.state, "done");
+});
+
 test("CONV-ROWS-01 a: a running Native turn reads its message, its working line, its send's warning, its context, commentary, the read step, commentary, the command step, a steered message, the final reply and the live tool line, in that order", async () => {
   // The reply has completed; the turn's end comes next.
   const store = await play(upTo("liveTurn", 4100));

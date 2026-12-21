@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { createServer as createTcpServer } from "node:net";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, open as openFile, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createReadStream, statfsSync } from "node:fs";
 import { cpus, freemem, totalmem, tmpdir, loadavg, homedir } from "node:os";
 import { basename, extname, isAbsolute, join, normalize, posix, relative, resolve, sep } from "node:path";
@@ -707,6 +707,26 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // Trebell Native among them, whose read tool opens the thread's attachments and their text wherever they are. extract false: only
   // the text a document has already, for a send's second check of its files, right after the first one extracted it.
   const withDocumentText=async(file,{extract=true}={})=>{const textPath=await (extract?ensureDocumentText:extractedDocumentText)(file.path,{home:trebellHome(env)});return textPath?{...file,textPath}:file};
+  // A submit checks the same files as the classic route. Remote files are checked on their host. For local files the submit also
+  // makes sure it can open each one, since a readable directory entry alone does not guarantee that the turn can read the file.
+  async function validateAttachmentsFor(body,{checkReadable=false}={}){
+    const paths=Array.isArray(body.paths)?body.paths:[],environmentId=body.environmentId||null;
+    const result=await environments.validateAttachments(environmentId,paths),profile=environmentId?environments.get(environmentId):null;
+    // A profile disabled during the check must not turn a remote path into a local document read.
+    if(environmentId&&!profile)throw new Error("Environment profile was not found");
+    if(!profile||profile.type==="local")for(const [index,file] of result.files.entries()){
+      try{
+        if(checkReadable){const handle=await openFile(file.path,"r");await handle.close()}
+        // The classic window's second check asks for no extraction, so each send extracts only once.
+        result.files[index]=await withDocumentText(file,{extract:body.extract!==false});
+      }catch(error){
+        if(!checkReadable)throw error;
+        const path=String(paths[index]);
+        throw Object.assign(error,error.code==="ENOENT"||error.code==="ENOTDIR"?{missingPaths:[path]}:{unreadablePaths:[path]});
+      }
+    }
+    return result;
+  }
   const storedActiveEnvironmentId=state.settings().activeEnvironmentId||null;
   if(storedActiveEnvironmentId&&!environments.get(storedActiveEnvironmentId))state.updateSettings({activeEnvironmentId:null});
   function requestedEnvironmentId(value,{fallback=true}={}){
@@ -3802,13 +3822,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     }
     if(url.pathname==="/api/attachments/validate"&&req.method==="POST"){
       try{
-        const body=await readJsonBody(req,512*1024);const paths=Array.isArray(body.paths)?body.paths:[];
-        const result=await environments.validateAttachments(body.environmentId||null,paths),profile=body.environmentId?environments.get(body.environmentId):null;
-        // A message about to go names each document's extracted text, extracted now if its attaching did not; a remote environment's
-        // files are on its host. A send checks its files twice, and the second
-        // check, which comes right after the first, asks for no extraction (extract: false): a send extracts each document once.
-        if(!profile||profile.type==="local")for(const [index,file] of result.files.entries())result.files[index]=await withDocumentText(file,{extract:body.extract!==false});
-        return json(res,200,result);
+        return json(res,200,await validateAttachmentsFor(await readJsonBody(req,512*1024)));
       }catch(error){return json(res,400,{error:error.message,...(error.missingPaths?{missing:error.missingPaths,...(error.missingIn?{missingIn:error.missingIn}:{})}:{})});}
     }
     if(url.pathname==="/api/models"){
@@ -4224,6 +4238,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     codexThreads:codexFeed,
     // The submit's services (src/turn-submit.mjs): what the classic window asks these routes for as it sends, asked of the same code.
     submitServices:{
+      environmentAvailable:id=>Boolean(environments.get(id)),
+      cloneJob:({path,environmentId,id})=>id?cloneJobs.get(id):hookProjectFor(path,environmentId)?.cloneJob,
+      validateAttachments:body=>validateAttachmentsFor(body,{checkReadable:true}),
       models:options=>submitCatalog.models(options),
       generalWorkspace:environmentId=>ensureGeneralWorkspace(environmentId),
       gitInfo:({path,environmentId})=>gitInfoAt(path,requestedEnvironmentId(environmentId,{fallback:false})),

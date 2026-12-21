@@ -389,8 +389,11 @@ function noticeRows(threadId: string, submission: SubmissionRecord, turnId: stri
   const rows: SendNoticeRow[] = [];
   for (const step of submission.steps) {
     const notice = step.detail?.["notice"];
-    if (step.state !== "failed" || !NOTICE_STEPS.has(step.step) || typeof notice !== "string" || !notice) continue;
-    rows.push({ kind: "sendNotice", key: rowKey("notice", threadId, submission.id, step.step), turnId, step: step.step, notice });
+    if (typeof notice !== "string" || !notice) continue;
+    // A checkpoint can fail to link only after the turn exists. Its warning arrives with the successful turn, not a second capture event.
+    const link = step.step === "turn" && step.state === "done";
+    if (!link && (step.state !== "failed" || !NOTICE_STEPS.has(step.step))) continue;
+    rows.push({ kind: "sendNotice", key: rowKey("notice", threadId, submission.id, step.step), turnId, step: link ? "checkpoint" : step.step, notice });
   }
   return rows;
 }

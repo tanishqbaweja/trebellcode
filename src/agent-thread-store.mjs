@@ -391,7 +391,8 @@ export class AgentThreadStore{
   addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,permissionProfile=null,delivered=null,clientId=null}={}){
     const current=this.peek(threadId);if(!current)return null;
     const turn={id,status,startedAt,startedAtMs,...(model?{model:String(model)}:{}),...(modelLabel?{modelLabel:String(modelLabel)}:{}),...(permissionProfile?{permissionProfile:String(permissionProfile)}:{}),...(delivered===false?{delivered:false}:{}),completedAt:null,durationMs:null,error:null,items:[
-      ...(inputText?[{type:"userMessage",id:`user-${id}`,clientId:clientId?String(clientId):null,content:[{type:"text",text:redactSecretText(inputText,{environment:this.env})},...inputFiles]}]:[]),
+      // A submit can carry files alone. Its user message still identifies a resend after a restart.
+      ...(inputText||(clientId&&inputFiles.length)?[{type:"userMessage",id:`user-${id}`,clientId:clientId?String(clientId):null,content:[{type:"text",text:redactSecretText(inputText,{environment:this.env})},...inputFiles]}]:[]),
       ...items,
     ]};
     const thread={...current,status:{type:"active",activeFlags:[]},updatedAt:Math.floor(Date.now()/1000)};this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);

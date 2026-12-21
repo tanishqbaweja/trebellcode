@@ -122,6 +122,7 @@ const keyOf=record=>JSON.stringify({...record,seq:0});
  * - state: Trebell's state (TrebellStateStore): threadMetaCatalogMap(), threadMeta(id) and onThreadMetaChange(listener).
  * - marks: the seen times, the baseline and the progress wakes (ThreadFeedMarks).
  * - run(thread): a relay thread's run, from its feed fields (AgentThreadStore.feedThreads): idle, starting, working or stopping.
+ *   startingTitle(threadId): the first message of a send on its way, only used until the thread has a name or preview.
  *   pending(threadId): what of it waits on the person (PENDING_ORDER), or null.
  * - codex: what the GUI server saw of Codex's threads (src/codex-feed-status.mjs): status(id) and subscribe(listener), whose listener is
  *   told each changed thread and, for a deleted one, {deleted: true}; null for none.
@@ -130,7 +131,7 @@ const keyOf=record=>JSON.stringify({...record,seq:0});
  * relay calls whenever a thread's record may have changed; asked(threadId, kind, turnId), for a request that waits on the person;
  * wake(threadId, turnId), for a turn that only answered the progress of work still running; forget(threadId), for a deleted thread; close().
  */
-export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=>null,codex=null,watched=()=>true,send=()=>{},now=()=>Date.now(),log=()=>{}}){
+export function createThreadFeed({threads,state,marks,run=()=>"idle",startingTitle=()=>null,pending=()=>null,codex=null,watched=()=>true,send=()=>{},now=()=>Date.now(),log=()=>{}}){
   // seq: the feed's position, one step per changed frame. sent: each thread's record as the windows were last sent it ({key, seq}): a
   // record that says the same is not sent again. known: the threads a window was given, by a list or a frame, so one that leaves the feed
   // (archived or deleted) is named in removed. asks: each thread's latest request that waited on the person, and askCounts how many of
@@ -213,7 +214,7 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",pending=()=
       return {
         id,harness:text(thread.runtime)||"external",
         runtimeInstanceId:text(thread.runtimeInstanceId)||text(thread.providerMeta.runtimeInstanceId)||text(meta.runtimeInstanceId),
-        title:text(thread.name)||text(thread.preview),
+        title:text(thread.name)||text(thread.preview)||text(startingTitle(id)),
         project:!projectless&&cwd?{path:cwd,environmentId:text(thread.providerMeta.environmentId)||text(meta.environmentId)}:null,
         section:feedSection(thread.section?.name||thread.section?.id,projectless),
         snoozedUntil:meta.snoozedUntil||null,archived:thread.archived===true,

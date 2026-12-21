@@ -14,7 +14,7 @@ import { runtimeHarnessLabel } from "./runtime-instructions.mjs";
 import { OpenCodeAgentSession, remapOpenCodeTurns } from "./opencode-agent-session.mjs";
 import { OpenCode2AgentSession } from "./opencode2-agent-session.mjs";
 import { remoteEnvironmentImage, unreadableAttachment, withPromptAudioPath, withPromptImagePath, withPromptTextPath } from "./prompt-attachments.mjs";
-import { attachmentLine } from "./attachment-line.mjs";
+import { attachmentLine, attachmentName } from "./attachment-line.mjs";
 import { extractedDocumentText } from "./document-text.mjs";
 import { NativeAttachedFiles } from "./native-attached-files.mjs";
 import { ClaudeAgentSession, claudeTurnUsageRows } from "./claude-agent-session.mjs";
@@ -66,7 +66,7 @@ import { RESTART_CONTINUATION_PROMPT } from "./restart-continuation.mjs";
 import { AGENT_SOCKET_FEATURES, answerHello, timelineRead, timelineTurnStatus, windowFrame } from "./window-hello.mjs";
 import { windowRequests } from "./window-requests.mjs";
 import { answerThreadTool, browserAnswerReceipt } from "./native-thread-tools.mjs";
-import { SUBMISSION_KEEP_MS, createTurnSubmissions, isSubmitMethod } from "./turn-submit.mjs";
+import { SUBMISSION_KEEP_MS, createTurnSubmissions, isSubmitMethod, threadEnvironmentId as resolveThreadEnvironment } from "./turn-submit.mjs";
 import { PENDING_ORDER, createThreadFeed } from "./thread-feed.mjs";
 import { ThreadFeedMarks } from "./thread-feed-marks.mjs";
 import { dirname, join } from "node:path";
@@ -131,13 +131,14 @@ const PENDING_KINDS=Object.freeze({"item/tool/requestApproval":"approval","item/
 // compaction or more tools for Trebell Native, whose writes move the thread's activity as the classic's list shows it.
 const FEED_FRAMES=new Set(["turn/started","turn/completed","thread/status/changed","thread/started","thread/name/updated","thread/runtimeInstance/updated","thread/archived","thread/unarchived","thread/deleted","thread/reverted","thread/compacted","thread/tools/updated"]);
 function fileInputs(input=[]){return (Array.isArray(input)?input:[]).filter(item=>FILE_INPUTS.has(item?.type)&&item.path).map(item=>({type:item.type,...(item.name?{name:String(item.name)}:{}),path:String(item.path)}))}
-// A new thread is listed by its first message until it is renamed (the message's text, else its first image), as Codex lists
-// its own threads.
+// The first message names the thread. An attachment alone shows its display name, never its saved folder or upload prefix.
 export function agentThreadTitleSeed(input=[],text=textOfInput(Array.isArray(input)?input:[])){
   const message=threadTitleFromText(text);if(message)return message;
-  const image=(Array.isArray(input)?input:[]).find(item=>item?.type==="localImage"||item?.type==="image");
-  const name=String((image?.path?basename(String(image.path)):image?.name)||"").trim().replace(/\s+/g," ");
-  return name?threadTitleFromText("Image: "+name):null;
+  const items=Array.isArray(input)?input:[],image=items.find(item=>item?.type==="localImage"||item?.type==="image");
+  const file=image||items.find(item=>FILE_INPUTS.has(item?.type)&&item.path),path=file?.path||file?.name;
+  if(!path)return null;
+  const name=redactSecretText(attachmentName(path)).trim();
+  return name?threadTitleFromText((image?"Image: ":"File: ")+name):null;
 }
 // Text a harness writes after a tool call starts a new paragraph; without the
 // break a turn's text ran together (the live tour's Cursor reply "…report the output.```" met the command output's code fence).
@@ -1087,7 +1088,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   const stopModelUpdates=typeof runtimeManager?.onModelsChanged==="function"?runtimeManager.onModelsChanged(change=>{if(!closing)emit("agentRuntime/models/updated",change)}):()=>{};
   const threadMetadata=id=>typeof threadStore.getMetadata==="function"?threadStore.getMetadata(id):threadStore.get(id);
   // A stored null means this computer. Only threads without a recorded environment inherit the current selection.
-  const threadEnvironmentId=thread=>thread?.providerMeta?.environmentId===undefined?state?.settings?.().activeEnvironmentId??null:thread.providerMeta.environmentId;
+  const readSettings=()=>state?.settings?.()||{};
+  const threadEnvironmentId=thread=>resolveThreadEnvironment(thread,readSettings);
   // The profile's default folder must not replace a delegate's prepared workspace, including when its session reopens.
   const threadRuntimeCwd=(thread,environmentId)=>thread.providerMeta?.threadSource==="trebell-delegate"?thread.cwd:runtimeManager.runtimeCwd?.(thread.cwd,environmentId)??thread.cwd;
   // The store's shared copy of a thread (AgentThreadStore.peek), for a handler that only reads it: no sqlite read, no parse and no
@@ -1282,7 +1284,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(!repositoryKnowledge)return withContinuity;
     const thread=threadMetadata(threadId),projectPath=thread?.cwd;if(!projectPath)return withContinuity;
     try{
-      const environmentId=thread?.providerMeta?.environmentId??null;
+      const environmentId=thread.runtime==="native"?sessionEnvironment(thread):thread.providerMeta?.environmentId??null;
       const knowledge=await repositoryKnowledge.context({projectPath,environmentId,query,limit:12,refresh:true});
       if(!knowledge?.context)return withContinuity;
       return {...withContinuity,"trebell.repository_knowledge":{kind:"application",value:knowledge.context}};
@@ -1326,20 +1328,25 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     return threadRunsRemote(thread);
   }
 
+  function sessionEnvironment(thread){
+    const id=threadEnvironmentId(thread);
+    if(id&&thread.runtime==="native"&&environments&&!environments.get(id))throw new Error("The thread's environment is unavailable. Enable it before sending.");
+    return id;
+  }
   // Whether a thread runs in a remote environment (an SSH or WSL profile), whose attachments the composer keeps on the remote host.
   function threadRunsRemote(thread){
-    const environmentId=threadEnvironmentId(thread);
+    const environmentId=sessionEnvironment(thread);
     return Boolean(runtimeManager.remoteIo?.(threadRuntimeCwd(thread,environmentId),environmentId));
   }
 
   // A harness thread's session starts once at a time: a call while it starts (a second window sending, restart recovery racing a
   // send) waits for that start and then goes on as a later call would, so the thread never runs two harness processes or two
-  // fresh sessions for a conversation the harness lost. Native threads keep their own path. Each call counts as use of the
-  // session it returns, which the idle sweep reads (sessionUsed).
+  // fresh sessions for a conversation the harness lost. A cancelled Native compaction lets the next start through immediately;
+  // its own start checks the signal before it can publish anything. Each call counts as use of the session it returns.
   const sessionStarts=new Map();
   const usedSession=session=>{sessionUsed.set(session,now());return session};
   async function ensureSession(thread,context,options={}){
-    if(thread?.runtime==="native")return usedSession(await startSession(thread,context,options));
+    const signal=options.compactSignal;signal?.throwIfAborted();
     const starting=sessionStarts.get(thread?.id);
     if(starting){
       // A close or reset while this call waited ended the start it waited on: the call fails as that start's own did, instead of
@@ -1349,7 +1356,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       return ensureSession(threadStore.get(thread.id)||thread,context,options);
     }
     const run=startSession(thread,context,options);sessionStarts.set(thread.id,run);
-    try{return usedSession(await run)}finally{if(sessionStarts.get(thread.id)===run)sessionStarts.delete(thread.id)}
+    const release=()=>{if(sessionStarts.get(thread.id)===run)sessionStarts.delete(thread.id)};
+    signal?.addEventListener("abort",release,{once:true});
+    try{return usedSession(await run)}finally{signal?.removeEventListener("abort",release);release()}
   }
   // A Muse Code compaction whose thread's host has to start first (Muse Code starts it only when needed: the first compaction since
   // Trebell started, one after the idle sweep let the host go or after a Stop ended it), which takes its time. A Stop meanwhile
@@ -1495,7 +1504,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // freshIfLost: a turn is about to run, so a conversation the harness lost continues in a fresh session (see below); opening,
   // forking, compacting and rewinding a thread keep the lost-session error.
-  async function startSession(thread,context,{permissionMode=null,model=null,freshIfLost=false}={}){
+  async function startSession(thread,context,{permissionMode=null,model=null,freshIfLost=false,compactSignal=null}={}){
     if(closing)throw new Error("The relay closed before the harness started.");
     const generation=sessionGeneration;
     if(thread?.runtime==="native"){
@@ -1508,7 +1517,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     let session=sessions.get(thread.id);
     if(session instanceof NativeAgentSession){
-      const environmentId=threadEnvironmentId(thread);
+      const environmentId=sessionEnvironment(thread);
       const currentServers=nativeMcpServersForSession(state?.settings?.().mcpServers||[],{environmentId}),currentFingerprint=JSON.stringify(currentServers);
       if(session.__trebellMcpFingerprint!==currentFingerprint&&!session.turnActive){
         await session.close().catch(()=>{});sessions.delete(thread.id);session=null;
@@ -1531,12 +1540,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const instances=runtimeManager.instances();
     const instance=instances.find(item=>item.id===thread.runtimeInstanceId)||instances.find(item=>item.kind===thread.runtime)||runtimeManager.activeInstance();
     if(instance.kind==="codex")throw new Error("Codex uses the native Codex relay");
-    const environmentId=threadEnvironmentId(thread);
+    const environmentId=sessionEnvironment(thread);
     // The start checks again a Muse Code whose model list failed (starting), and a harness that cannot run refuses it in the words
     // of its check's reason, when it has one, not those for Settings (its Refresh). An install of it on its way ends first, so the
     // check reads the binary the session will start.
-    await runtimeManager.untilInstalled?.(instance.kind);
-    const status=await runtimeManager.probe(instance,{environmentId,starting:true});if(!status.available)throw new Error(status.reason||status.message||`${status.name} is unavailable`);
+    await runtimeManager.untilInstalled?.(instance.kind);compactSignal?.throwIfAborted();
+    const status=await runtimeManager.probe(instance,{environmentId,starting:true});compactSignal?.throwIfAborted();
+    if(!status.available)throw new Error(status.reason||status.message||`${status.name} is unavailable`);
     // A profile on an API key starts only with its key, whatever status was kept from before the key went (keyRefusal): without it the
     // harness would run on a login of its own.
     const keyRefused=runtimeManager.keyRefusal?.(instance,environmentId);if(keyRefused)throw new Error(keyRefused.message);
@@ -1585,6 +1595,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         onEvent:event=>journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"mcp",name:event.name,status:event.status,data:event.data||{}}),
       });
       const mcpTools=await mcpBroker.connect();
+      if(compactSignal?.aborted){await mcpBroker.close();compactSignal.throwIfAborted()}
       const mcpDiscovery=mcpBroker.discoveryNamespace();if(mcpDiscovery)tools.push(mcpDiscovery);
       // The thread's history may name process handles from before a restart; the processes it starts now get later ones.
       nativeBackgroundProcesses.reserveHandles(thread.id,highestProcessHandle(thread));
@@ -1717,7 +1728,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       });
       runtime.__trebellMcpFingerprint=JSON.stringify(mcpServers);runtime.__attachedFiles=attachedFiles;
       const started=await runtime.start({providerSessionId:thread.providerSessionId||null,model:model||thread.model||null});
-      if(generation!==sessionGeneration){await runtime.close().catch(()=>{});throw restartedWhileStarting()}
+      if(compactSignal?.aborted||generation!==sessionGeneration||sessions.has(thread.id)){
+        await runtime.close().catch(()=>{});compactSignal?.throwIfAborted();throw restartedWhileStarting();
+      }
       const discoveredMeta=threadMetadata(thread.id)?.providerMeta||{};
       // A started session is not activity: opening a thread starts it, and the thread keeps its place in the list.
       threadStore.update(thread.id,{providerSessionId:started.session.sessionId,providerMeta:{...discoveredMeta,initialize:started.initialize,setup:started.session,nativeMcp:{namespaces:mcpTools.map(item=>item.name),failures:mcpBroker.failures()}},model:model||started.session.models?.currentModelId||thread.model||null},{touch:false});
@@ -2822,6 +2835,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // before it does, and one whose turn exists ends it cancelled, never sending the prompt. A harness start a stopped send leaves goes
   // on, and the thread's next send runs in its session.
   const waitingSends=new Map();
+  // An automatic compaction holds the session until it has replaced the old context or given it back. A second window's
+  // turn/start must not start a prompt on that session while the first window can still cancel the compaction.
+  const automaticCompactions=new Map();
   // The running turn the person stopped, by the session it runs in: a harness that ends it with an error did not fail (settlePrompt).
   const stoppedTurns=new WeakMap();
   // A turn its harness failed, waiting on that harness's recheck before it ends (settlePrompt), by thread. endFailureWait ends it at
@@ -2893,8 +2909,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // Each step of a submission that names its thread may start or end the thread's send on its way (the feed's starting).
   const submissions=createTurnSubmissions({
     request,notify:(context,method,params)=>{notifyWindow(context,method,params);if(params?.threadId)threadFeed?.touch(params.threadId)},
-    activeRuntime:()=>runtimeManager.activeRuntime(),threadOf:id=>threadMetadata(id),lastTurnOf:id=>lastTurnOf(String(id||"")),starting:id=>waitingSends.has(String(id||"")),
-    settings:()=>state?.settings?.()||{},threadMeta:id=>state?.threadMeta?.(id)||{},updateThreadMeta:(id,patch)=>state?.updateThreadMeta?.(id,patch),
+    activeRuntime:()=>runtimeManager.activeRuntime(),threadOf:threadMetadata,storedThread:peekThread,lastTurnOf:id=>lastTurnOf(String(id||"")),starting:id=>waitingSends.has(String(id||"")),
+    settings:readSettings,threadMeta:id=>state?.threadMeta?.(id)||{},updateThreadMeta:(id,patch)=>state?.updateThreadMeta?.(id,patch),
     services:submitServices||{},log,now,newId,keepMs:submissionKeepMs,
   });
   // The thread feed (docs/ui-spec/15-wire.md WIRE-FEED-01 to WIRE-FEED-04), for the windows whose hello switched threadFeed on: every
@@ -2905,6 +2921,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   threadFeed=createThreadFeed({
     threads:threadStore,state,codex:codexThreads,now,log,
     marks:new ThreadFeedMarks(threadStore?.path||null),
+    startingTitle:id=>{
+      // Use the same redacted text as the stored preview, without saving a draft before the turn starts.
+      const input=submissions.startingInput(id);if(!input)return null;
+      return agentThreadTitleSeed(input,redactSecretText(textOfInput(input),{environment:threadStore.env||process.env}));
+    },
     run:thread=>{
       if(thread.status==="active")return STOP_PHASES.has(turnPhases.get(String(thread.id))?.phase.kind)?"stopping":"working";
       return submissions.underWay(thread.id)?"starting":"idle";
@@ -3395,6 +3416,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // ACP requests name the session, not the prompt. Once a turn owns it a competing start cannot take its questions.
       // Two sends can still share a harness start, and a failure waiting for a recheck has no prompt left to protect.
       if(turnWindows.has(thread.id)&&sessions.get(thread.id) instanceof AcpAgentSession&&!failureWaits.has(thread.id))throw new Error(`${acpHarnessName(thread.runtime)} already has a running turn`);
+      if(automaticCompactions.has(thread.id))throw new Error("Wait for the automatic compaction before starting a turn.");
       thread=migrateRetiredNativeThread(thread).thread;
       const permissionPatch=agentPermissionProfilePatch(params),requestedProvider=runtime==="native"&&params.modelProvider?normalizeProviderId(params.modelProvider):null;
       const providerPatch=requestedProvider?{modelProvider:requestedProvider}:{};
@@ -3591,21 +3613,44 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(method==="thread/compact/start"){
       const thread=threadStore.get(params.threadId);if(!thread)throw new Error("Thread not found");
-      const session=sessions.get(thread.id)||(thread.runtime==="muse"?await museCompactionHost(thread,context):await ensureSession(thread,context,{}));
-      if(session instanceof NativeAgentSession){
+      if(thread.runtime==="native"){
+        if(automaticCompactions.has(thread.id))throw new Error("Wait for the automatic compaction before compacting again.");
         if(thread.status?.type==="active")throw new Error("Stop the running turn before compacting Native context.");
         const turns=Array.isArray(thread.turns)?thread.turns:[];if(!turns.length)throw new Error("There is no Native conversation history to compact yet.");
         const retainTurnCount=Math.min(2,Math.max(0,turns.length-1)),throughIndex=turns.length-retainTurnCount-1,throughTurn=turns[throughIndex];
         const retainedTurns=retainTurnCount?turns.slice(throughIndex+1):[],recentMessages=retainTurnCount?nativeMessagesFromThread(thread,{afterTurnId:throughTurn.id}):[];
         const deterministicContext=continuityContextValue(durableContinuity(thread.id));
-        // A provider's refusal is said in plain words (plainProviderFailure), not its raw body.
-        const result=await session.compact({maxOutputTokens:params.maxOutputTokens||NATIVE_COMPACTION.maxOutputTokens,recentMessages,deterministicContext}).catch(error=>{throw withMessage(error,plainProviderFailure(error?.message||String(error)))});
+        // A submit can stop waiting before the provider answers. Retire just that session on Stop or timeout, so a late answer
+        // cannot replace the next turn's context. Only the submit supplies this signal, never a window's own Compact.
+        const signal=internal.compactSignal;
+        let session=sessions.get(thread.id),result;
+        const release=()=>{if(signal&&automaticCompactions.get(thread.id)===signal)automaticCompactions.delete(thread.id)};
+        const abandon=()=>{
+          if(automaticCompactions.get(thread.id)!==signal)return;
+          release();
+          if(session&&sessions.get(thread.id)===session){sessions.delete(thread.id);releaseSession(session)}
+        };
+        if(signal){
+          signal.throwIfAborted();
+          if(waitingSends.has(thread.id)||session?.controller)throw new Error("Native is busy in this thread.");
+          // Reserve before the first await. Even a cold connection must exclude a turn that would change the thread's access.
+          automaticCompactions.set(thread.id,signal);signal.addEventListener("abort",abandon,{once:true});
+        }
+        try{
+          session??=await ensureSession(thread,context,{compactSignal:signal});
+          signal?.throwIfAborted();
+          // A provider's refusal is said in plain words (plainProviderFailure), not its raw body.
+          result=await session.compact({maxOutputTokens:params.maxOutputTokens||NATIVE_COMPACTION.maxOutputTokens,recentMessages,deterministicContext}).catch(error=>{throw withMessage(error,plainProviderFailure(error?.message||String(error)))});
+          signal?.throwIfAborted();
+          if(sessions.get(thread.id)!==session)throw restartedWhileStarting();
+        }finally{signal?.removeEventListener("abort",abandon);release()}
         const compaction={id:`native-compact-${newId()}`,summary:result.summary,throughTurnId:throughTurn.id,retainedTurnIds:retainedTurns.map(item=>item.id),createdAt:now(),model:result.model||thread.model||null,provider:result.provider||thread.providerMeta?.modelProvider||null,sourceMessageCount:result.sourceMessageCount||0,retainedRecentMessageCount:result.retainedRecentMessageCount||0,continuityChars:result.continuityChars||0};
-        const current=threadMetadata(thread.id)||thread;threadStore.update(thread.id,{providerMeta:{...(current.providerMeta||{}),nativeCompaction:compaction}});
+        const current=threadMetadata(thread.id)||thread;threadStore.update(thread.id,{providerMeta:{...(current.providerMeta||{}),nativeCompaction:compaction},...(signal?{tokenUsage:null}:{})});
         if(result.usage)state?.recordUsage?.({id:`native:${thread.id}:compaction:${compaction.id}`,runtime:"native",provider:compaction.provider,model:compaction.model,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:`compaction:${compaction.id}`,usage:result.usage,at:compaction.createdAt});
         journal?.record?.({runtime:"native",provider:compaction.provider,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,category:"context",name:"native.compaction.completed",status:"completed",data:{compactionId:compaction.id,throughTurnId:compaction.throughTurnId,retainedTurnIds:compaction.retainedTurnIds,sourceMessageCount:compaction.sourceMessageCount,retainedRecentMessageCount:compaction.retainedRecentMessageCount,continuityChars:compaction.continuityChars,summaryChars:compaction.summary.length}});
         emit("thread/compacted",{threadId:thread.id,compaction:{id:compaction.id,throughTurnId:compaction.throughTurnId,createdAt:compaction.createdAt}});return {ok:true,compaction};
       }
+      const session=sessions.get(thread.id)||(thread.runtime==="muse"?await museCompactionHost(thread,context):await ensureSession(thread,context,{}));
       if(session instanceof OpenCodeAgentSession||session instanceof ClaudeAgentSession){await session.compact();emit("thread/compacted",{threadId:thread.id});return {ok:true}}
       // Muse Code compacts with session/compact, settled once its compaction item ends; a conversation with nothing
       // to compact says so, and the thread goes on. A host that stopped since its last turn (a Stop during a compaction) starts again.
