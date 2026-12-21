@@ -8,6 +8,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-22 (M1 review): COMPONENT-PRESS-01 keeps one held press from acting on a different send or turn.
+
 - 2026-12-21 (R1-6): COMPONENT-MENU-01 records which control receives the keyboard when a picker closes. A pointer press must not be undone by a later focus restoration.
 
 ## Rules for every part
@@ -37,6 +39,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - It holds for every button the M1 items name: menu items, chip and follow-up buttons, request cards, the queue, Retry, Send now, Compact, dialogs and the palette's entries.
   - It never delays the first press: the first click or keydown runs at once.
+  - Send and Stop share a button so focus stays put. A release over another action, another draft or another target does nothing. A new press after release works normally.
 - **Checks:**
   - a. Given two chips, when the person double clicks the first one's remove button, then only the first goes.
   - b. Given a row's menu over another row, when the person double clicks Pin, then the thread is pinned once and the row under the menu does not open.

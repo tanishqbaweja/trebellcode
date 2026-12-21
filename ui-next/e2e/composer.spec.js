@@ -775,3 +775,33 @@ test("PERF-P3 a and b: a 54-character sentence typed at a key every 20 ms in a t
   expect(recalcs.length,"the trace has the page's style recalculations").toBeGreaterThanOrEqual(typed.length);
   expect(elementsPerKey).toBeLessThanOrEqual(12);
 });
+
+test("COMPONENT-PRESS-01: a held Native Stop cannot stop a different turn after the first one ends",async({page})=>{
+  await openPage(page);await driver(page,"turn","th-forty");
+  const stop=stopButton(page);await expect(stop).toHaveAttribute("data-tb-state","stop");
+  const line=page.locator('[data-tb="turn.working"][data-tb-state="working"]');
+  const id=await line.getAttribute("data-tb-turn-id");expect(id).toBeTruthy();
+  await stop.focus();await page.keyboard.down("Space");
+  try{
+    await driver(page,"finishTurn","th-forty");await expect(sendButton(page)).toHaveAttribute("data-tb-reason","empty");
+    await driver(page,"turn","th-forty");await expect(stop).toHaveAttribute("data-tb-state","stop");
+    await expect(line).toHaveCount(1);expect(await line.getAttribute("data-tb-turn-id")).not.toBe(id);
+    await expect(stop).toBeFocused();
+  }finally{await page.keyboard.up("Space")}
+  await frames(page);expect(await driver(page,"stops")).toEqual([]);expect(await submits(page)).toEqual([]);
+  await stop.press("Space");await expect.poll(()=>driver(page,"stops")).toEqual(["th-forty"]);
+});
+
+test("COMPONENT-PRESS-01: a held Queue cannot start a separate Native turn when the running turn finishes",async({page})=>{
+  await openPage(page);await driver(page,"turn","th-forty");
+  const text="Then check this file";await input(page).fill(text);
+  const button=sendButton(page);await expect(button).toHaveAttribute("data-tb-mode","queue");
+  await button.focus();await page.keyboard.down("Space");
+  try{
+    await driver(page,"finishTurn","th-forty");await expect(button).toHaveAttribute("data-tb-mode","send");
+    await expect(button).toBeFocused();
+  }finally{await page.keyboard.up("Space")}
+  await frames(page);expect(await submits(page)).toEqual([]);await expect(input(page)).toHaveValue(text);
+  await button.press("Space");await expect.poll(()=>submits(page)).toHaveLength(1);
+  expect((await sends(page))[0]).toMatchObject({text,followUp:null});
+});

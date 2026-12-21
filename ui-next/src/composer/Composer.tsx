@@ -547,6 +547,8 @@ export function Composer(props: ComposerProps) {
             <span className={styles.end}>
               <ContextMeter threadId={props.onCompact ? threadId : null} usage={usage} compacting={compacting} onCompact={editor.compact} />
               <SendButton
+                target={button.kind === "stop" ? stopKeys.at(-1) : turnId ?? draftKey}
+                draft={draft}
                 checkingTurn={checkingTurn}
                 button={waiting && button.kind === "send" ? { ...button, state: "waiting" as const } : button}
                 attaching={attaching?.mention} overBy={overBy} harness={harness} models={modelsState}
@@ -666,7 +668,37 @@ function ContextMeter({ threadId, usage, compacting, onCompact }: { readonly thr
  * Send, Queue or Steer, off with its reason in its tooltip and its name while it cannot send; Stop in its place while the draft is empty
  * and a turn runs or a send is on its way, Stopping once pressed. One element in every state, so the keyboard stays on it.
  */
-function SendButton({ button, checkingTurn, attaching, overBy, harness, models, onPress }: { readonly button: ComposerButton; readonly checkingTurn: boolean; readonly attaching?: string; readonly overBy: number; readonly harness: string; readonly models: ModelsState; readonly onPress: () => void }) {
+function SendButton({ button, target, draft, checkingTurn, attaching, overBy, harness, models, onPress }: {
+  readonly button: ComposerButton;
+  readonly target: string | undefined;
+  readonly draft: Draft;
+  readonly checkingTurn: boolean;
+  readonly attaching?: string;
+  readonly overBy: number;
+  readonly harness: string;
+  readonly models: ModelsState;
+  readonly onPress: () => void;
+}) {
+  // The same focused button can become Send after a refusal or Stop for a different turn between down and click.
+  // Keep the original action, not its handler: a press still has to pass the current dispatch checks.
+  const action = button.kind === "stop" ? "stop" : button.mode;
+  const held = useRef<{ action: string; target?: string; draft: Draft; enabled: boolean } | null>(null);
+  const begin = () => {
+    held.current = { action, target, draft, enabled: button.kind === "stop" ? !button.stopping && !checkingTurn : button.state === "ready" };
+  };
+  const press = {
+    onPointerDown: begin,
+    onPointerCancel: () => { held.current = null; },
+    onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (!event.repeat && (event.key === " " || event.key === "Enter")) begin();
+    },
+    onClick: pressOnce(() => {
+      const started = held.current;
+      held.current = null;
+      if (started && (!started.enabled || started.action !== action || started.target !== target || (action !== "stop" && started.draft !== draft))) return;
+      onPress();
+    }),
+  };
   if (button.kind === "stop") {
     return (
       <button
@@ -677,7 +709,7 @@ function SendButton({ button, checkingTurn, attaching, overBy, harness, models, 
         disabled={checkingTurn}
         aria-disabled={button.stopping ? true : undefined}
         title={checkingTurn ? t("composer.off.opening") : button.stopping ? undefined : t("conv.stop.tooltip")}
-        onClick={pressOnce(onPress)}
+        {...press}
       >
         {t(button.stopping ? "conv.stopping" : "conv.stop")}
       </button>
@@ -698,7 +730,7 @@ function SendButton({ button, checkingTurn, attaching, overBy, harness, models, 
       aria-disabled={ready ? undefined : true}
       aria-label={ready ? undefined : (reason ?? undefined)}
       title={tip}
-      onClick={pressOnce(onPress)}
+      {...press}
     >
       {words}
     </button>

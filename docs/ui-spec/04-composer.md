@@ -8,6 +8,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-22 (M1 review): COMPOSER-SEND-01 keeps a held button press bound to the original action and target.
+
 - 2026-12-21 (M1 integration): Drafts retain their destination across windows. A new send waits for setup and all relevant permissions. A stale queue edit must not overwrite another window's change.
 
 - 2026-12-21 (R1-6): COMPOSER-ACCESS-01 and COMPOSER-SEND-01 keep a stale thread from sending with the wrong permissions. COMPOSER-SENT-01 distinguishes an unanswered submission from a refusal so a person does not retry an accepted message blindly. COMPOSER-EFFORT-01 and COMPOSER-ACCESS-01 name their option hooks.
@@ -299,7 +301,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **States:** ready / off (with its reason) / waiting for an attaching file / sending (until the submission's turn starts).
 - **Data:** the socket's state (WIRE-SOCKET-01); the models' answer (`ready`, `error`, COMPOSER-MODEL-01); a harness switch under way (WW-SEND-2); the classic's reasons, in Send's title and the status line (`ui/src/App.jsx:1184-1200`, `:1256`); the submission and its events (WIRE-SUBMIT-01, WIRE-SUBMIT-02).
 - **Rules:**
-  - One press sends one submit; a double click, a second press while it is on its way, or a held Enter sends nothing more.
+  - One press sends one submit; a double click, a second press while it is on its way, or a held Enter sends nothing more. If the button changes action while a pointer or Space is down, release it without acting. In particular, Stop cannot become Send after a refusal, a Stop cannot interrupt the next turn, and Queue cannot become an ordinary send.
   - A send never falls back to another way of sending: the submit is the only one (the classic's direct sends are not carried over).
   - A send while the connection is down is not lost: Send is off and the draft stays until the connection is back.
   - A socket handshake alone does not refresh permissions. Send, Queue and Steer wait for a known harness and the thread's own access (COMPOSER-ACCESS-01), including the resume and newest history after a reconnect. Keep the draft while they wait. A new Send also waits for the first settings read for Thinking and Speed. These waits do not block a Stop with a confirmed target.
