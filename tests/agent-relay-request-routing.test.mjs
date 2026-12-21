@@ -9,6 +9,7 @@ import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { ContextEngine } from "../src/context-engine.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
+import { frameIssues } from "../src/ui-protocol/index.mjs";
 import { AgentSocket, HELLO_FEATURES } from "../ui-next/src/socket/agent-socket.ts";
 import { acpRelay, scriptedAcp, select } from "./fixtures/scripted-acp.mjs";
 
@@ -272,6 +273,50 @@ test("an unfinished newest handshake cannot hold up an older eligible window or 
   await until(()=>status(threadId,turnId)==="completed",5000,"the older window's answer");
 });
 
+test("a reconnect gets its waiting card before its first read answer even when a newer classic handshake stalls",async t=>{
+  const {url,repo,status}=await nativeRelay(t),first=await classicWindow(url);
+  const {threadId,turnId}=await startTurn(first,repo),card=await askedIn(first);
+  await first.close();
+  const back=await plainWindow(url),later=await plainWindow(url);
+  for(const window of [back,later])t.after(()=>window.close());
+  await initialize(back);await hello(back,[approval]);await initialize(later);
+  back.notify("initialized");
+  await back.request("thread/resume",{threadId,excludeTurns:true});
+  const atRead=back.requests();
+  const again=await askedIn(back,later);
+  assert.deepEqual(again,card);assert.deepEqual(later.requests(),[]);
+  back.answer(again.id,{decision:"decline"});
+  await until(()=>status(threadId,turnId)==="completed",5000,"the answer after reconnect");
+  assert.deepEqual(atRead,[card],"without the card at the first read the window would think it went elsewhere");
+});
+
+test("a refused ACP start does not divert the live turn's next question to the session opener",async t=>{
+  const method="item/tool/requestUserInput";
+  const question=id=>({request:{method:"cursor/ask_question",params:{toolCallId:id,title:"Setup",questions:[{id,prompt:"Language?",options:[{id:"js",label:"JavaScript"}]}]}}});
+  const configOptions=[select("mode","mode","agent",["agent","plan","ask"]),select("model","model","default",[["default","Auto"]])];
+  const fx=await scriptedAcp(t,{initialize:{protocolVersion:1,agentCapabilities:{loadSession:true}},sessionNew:{sessionId:"cursor-session",configOptions},prompts:[
+    {steps:[question("first"),question("next")]},{error:{code:-32000,message:"Already running"}},
+  ]});
+  const {url,threadStore}=await acpRelay(t,"cursor",fx);
+  const opener=await classicWindow(url),sender=await plainWindow(url),other=await classicWindow(url);
+  const windows=[opener,sender,other];for(const window of windows)t.after(()=>window.close());
+  await initialize(sender);await hello(sender,[method]);sender.notify("initialized");
+  const threadId=(await opener.request("thread/start",{cwd:fx.root})).thread.id;
+  const start={threadId,input:[{type:"text",text:"Set up"}]},live=(await sender.request("turn/start",start)).turn.id;
+  const first=await until(()=>sender.requests()[0],5000,"the first question");
+  assert.equal(first.method,method);assert.deepEqual(frameIssues(first,{from:"server"}),[]);
+  const competing=await other.request("turn/start",start).catch(error=>{assert.match(error.message,/running|active/i)});
+  const ended=(id,status)=>threadStore.get(threadId).turns.some(turn=>turn.id===id&&turn.status===status);
+  if(competing)await until(()=>ended(competing.turn.id,"failed"),5000,"the competing refusal");
+  sender.answer(first.id,{answers:{first:{answers:["JavaScript"]}}});
+  const holder=await until(()=>windows.find(window=>window.requests().some(frame=>frame.id!==first.id)),5000,"the next question");
+  const next=holder.requests().at(-1);
+  assert.equal(next.method,method);assert.deepEqual(frameIssues(next,{from:"server"}),[]);assert.equal(next.params.threadId,threadId);
+  holder.answer(next.id,{answers:{next:{answers:["JavaScript"]}}});
+  await until(()=>ended(live,"completed"),5000,"the live turn's end");
+  assert.deepEqual(sender.requests(),[first,next]);assert.deepEqual([...opener.requests(),...other.requests()],[]);
+});
+
 test("a question skips the form-only sender and waits through a reload, but the following form goes to that sender",async t=>{
   const question="item/tool/requestUserInput",form="mcpServer/elicitation/request";
   const configOptions=[select("mode","mode","agent",["agent","plan","ask"]),select("model","model","default",[["default","Auto"]])];
@@ -300,6 +345,7 @@ test("a question skips the form-only sender and waits through a reload, but the 
   const ask=await until(()=>sender.requests()[0]||back.requests()[1],5000,"a form");
   assert.equal(ask.method,form);assert.deepEqual(sender.requests(),[ask]);
   sender.answer(ask.id,{action:"accept",content:{}});
+  assert.deepEqual(frameIssues(ask,{from:"server"}),[]);assert.equal(ask.params.threadId,thread.id);
   const end=await until(()=>sender.messages.find(frame=>frame.method==="turn/completed"&&frame.params.turn.id===turn.id),5000,"the turn to finish");
   assert.equal(end.params.turn.status,"completed");assert.deepEqual(back.requests(),[card]);
 });

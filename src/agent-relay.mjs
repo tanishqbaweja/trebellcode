@@ -995,7 +995,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // (personWait) that goes (answered, withdrawn or ended with its turn) starts the retry watch's clock again (waitEnded). Each approval,
   // question or form that goes changes what its thread's record in the thread feed says waits on the person (threadFeed).
   function releaseRequest(pending){
-    clearTimeout(pending.grace);clearTimeout(pending.timer);
+    endGrace(pending);clearTimeout(pending.timer);
     pending.signal?.removeEventListener?.("abort",pending.abort);
   }
   const pendingServer=new (class extends Map{
@@ -1010,7 +1010,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The thread feed (src/thread-feed.mjs), made once the submissions it reads exist; the hooks above and below reach it through this.
   let threadFeed=null;
   const isOpen=context=>Boolean(context)&&context.ws.readyState===context.ws.OPEN;
-  const {offer,askAgain}=windowRequests(socketContexts,pendingServer,isOpen);
+  const {offer,askAgain,endGrace}=windowRequests(socketContexts,pendingServer,isOpen);
   // A session may outlive the window that created it. Only the current turn chooses whose window gets first refusal, even when
   // the sender has since closed: the fallback is the newest eligible window, not necessarily the session's original window.
   const turnWindows=new Map();
@@ -1086,6 +1086,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // composer then takes it.
   const stopModelUpdates=typeof runtimeManager?.onModelsChanged==="function"?runtimeManager.onModelsChanged(change=>{if(!closing)emit("agentRuntime/models/updated",change)}):()=>{};
   const threadMetadata=id=>typeof threadStore.getMetadata==="function"?threadStore.getMetadata(id):threadStore.get(id);
+  // A stored null means this computer. Only threads without a recorded environment inherit the current selection.
+  const threadEnvironmentId=thread=>thread?.providerMeta?.environmentId===undefined?state?.settings?.().activeEnvironmentId??null:thread.providerMeta.environmentId;
+  // The profile's default folder must not replace a delegate's prepared workspace, including when its session reopens.
+  const threadRuntimeCwd=(thread,environmentId)=>thread.providerMeta?.threadSource==="trebell-delegate"?thread.cwd:runtimeManager.runtimeCwd?.(thread.cwd,environmentId)??thread.cwd;
   // The store's shared copy of a thread (AgentThreadStore.peek), for a handler that only reads it: no sqlite read, no parse and no
   // copy of its history. It must not be changed, nor kept past the handler.
   const peekThread=id=>typeof threadStore.peek==="function"?threadStore.peek(id):threadStore.get(id);
@@ -1290,7 +1294,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function assertGoalBudget(threadId){
     const goal=durableGoal(threadId),gate=goalBudgetGate(goal,{includeChildAgents:false});if(gate.allowed)return goal;
     const thread=threadMetadata(threadId),meta=thread?.providerMeta||{};
-    journal?.record?.({runtime:thread?.runtime||runtimeManager.activeRuntime(),provider:meta.runtimeInstanceId||null,environmentId:meta.environmentId??state?.settings?.().activeEnvironmentId??null,threadId,category:"budget",name:"goal.budget_blocked",status:"blocked",data:{goalStatus:goal?.status||null,tokenBudget:goal?.tokenBudget??null,tokensUsed:goal?.tokensUsed??0,timeBudgetMinutes:goal?.timeBudgetMinutes??null,timeUsedSeconds:goal?.timeUsedSeconds??0,turnBudget:goal?.turnBudget??null,turnsUsed:goal?.turnsUsed??0,toolCallBudget:goal?.toolCallBudget??null,toolCallsUsed:goal?.toolCallsUsed??0,toolCallTelemetryComplete:goal?.toolCallTelemetryComplete??true,childAgentBudget:goal?.childAgentBudget??null,childAgentsUsed:goal?.childAgentsUsed??null,childAgentTelemetryComplete:goal?.childAgentTelemetryComplete??false,costBudgetUsd:goal?.costBudgetUsd??null,costUsedUsd:goal?.costUsedUsd??null,costTelemetryComplete:goal?.costTelemetryComplete??true,tokenExhausted:gate.tokenExhausted,timeExhausted:gate.timeExhausted,turnExhausted:gate.turnExhausted,toolCallExhausted:gate.toolCallExhausted,childAgentExhausted:gate.childAgentExhausted,costExhausted:gate.costExhausted}});
+    journal?.record?.({runtime:thread?.runtime||runtimeManager.activeRuntime(),provider:meta.runtimeInstanceId||null,environmentId:threadEnvironmentId(thread),threadId,category:"budget",name:"goal.budget_blocked",status:"blocked",data:{goalStatus:goal?.status||null,tokenBudget:goal?.tokenBudget??null,tokensUsed:goal?.tokensUsed??0,timeBudgetMinutes:goal?.timeBudgetMinutes??null,timeUsedSeconds:goal?.timeUsedSeconds??0,turnBudget:goal?.turnBudget??null,turnsUsed:goal?.turnsUsed??0,toolCallBudget:goal?.toolCallBudget??null,toolCallsUsed:goal?.toolCallsUsed??0,toolCallTelemetryComplete:goal?.toolCallTelemetryComplete??true,childAgentBudget:goal?.childAgentBudget??null,childAgentsUsed:goal?.childAgentsUsed??null,childAgentTelemetryComplete:goal?.childAgentTelemetryComplete??false,costBudgetUsd:goal?.costBudgetUsd??null,costUsedUsd:goal?.costUsedUsd??null,costTelemetryComplete:goal?.costTelemetryComplete??true,tokenExhausted:gate.tokenExhausted,timeExhausted:gate.timeExhausted,turnExhausted:gate.turnExhausted,toolCallExhausted:gate.toolCallExhausted,childAgentExhausted:gate.childAgentExhausted,costExhausted:gate.costExhausted}});
     throw Object.assign(new Error(gate.reason),{code:-32001});
   }
   function reserveDelegation(threadId){
@@ -1319,14 +1323,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(thread?.runtime==="grok"||thread?.runtime==="antigravity")return true;
     if(thread?.runtime!=="opencode")return false;
     const live=sessions.get(thread.id);if(live)return live instanceof AcpAgentSession;
-    const environmentId=thread.providerMeta?.environmentId??state?.settings?.().activeEnvironmentId??null;
-    return Boolean(runtimeManager.remoteIo?.(runtimeManager.runtimeCwd?.(thread.cwd,environmentId)??thread.cwd,environmentId));
+    return threadRunsRemote(thread);
   }
 
   // Whether a thread runs in a remote environment (an SSH or WSL profile), whose attachments the composer keeps on the remote host.
   function threadRunsRemote(thread){
-    const environmentId=thread?.providerMeta?.environmentId??state?.settings?.().activeEnvironmentId??null;
-    return Boolean(runtimeManager.remoteIo?.(runtimeManager.runtimeCwd?.(thread.cwd,environmentId)??thread.cwd,environmentId));
+    const environmentId=threadEnvironmentId(thread);
+    return Boolean(runtimeManager.remoteIo?.(threadRuntimeCwd(thread,environmentId),environmentId));
   }
 
   // A harness thread's session starts once at a time: a call while it starts (a second window sending, restart recovery racing a
@@ -1505,7 +1508,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     let session=sessions.get(thread.id);
     if(session instanceof NativeAgentSession){
-      const environmentId=thread.providerMeta?.environmentId??state?.settings?.().activeEnvironmentId??null;
+      const environmentId=threadEnvironmentId(thread);
       const currentServers=nativeMcpServersForSession(state?.settings?.().mcpServers||[],{environmentId}),currentFingerprint=JSON.stringify(currentServers);
       if(session.__trebellMcpFingerprint!==currentFingerprint&&!session.turnActive){
         await session.close().catch(()=>{});sessions.delete(thread.id);session=null;
@@ -1528,7 +1531,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const instances=runtimeManager.instances();
     const instance=instances.find(item=>item.id===thread.runtimeInstanceId)||instances.find(item=>item.kind===thread.runtime)||runtimeManager.activeInstance();
     if(instance.kind==="codex")throw new Error("Codex uses the native Codex relay");
-    const environmentId=thread.providerMeta?.environmentId??state?.settings?.().activeEnvironmentId??null;
+    const environmentId=threadEnvironmentId(thread);
     // The start checks again a Muse Code whose model list failed (starting), and a harness that cannot run refuses it in the words
     // of its check's reason, when it has one, not those for Settings (its Refresh). An install of it on its way ends first, so the
     // check reads the binary the session will start.
@@ -1537,7 +1540,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // A profile on an API key starts only with its key, whatever status was kept from before the key went (keyRefusal): without it the
     // harness would run on a login of its own.
     const keyRefused=runtimeManager.keyRefusal?.(instance,environmentId);if(keyRefused)throw new Error(keyRefused.message);
-    const runtimeCwd=runtimeManager.runtimeCwd(thread.cwd,environmentId);const spawnProcess=runtimeManager.processSpawner(instance,environmentId);const remoteIo=runtimeManager.remoteIo(runtimeCwd,environmentId);
+    const runtimeCwd=threadRuntimeCwd(thread,environmentId);const spawnProcess=runtimeManager.processSpawner(instance,environmentId);const remoteIo=runtimeManager.remoteIo(runtimeCwd,environmentId);
     // The environment of the version the status read: OpenCode on its API keys leaves its stored sign-ins out by its line (childEnv).
     const common={cwd:runtimeCwd,env:runtimeManager.childEnv(instance,{version:status.version||null}),authMethod:runtimeManager.authMethod?.(instance)||"sign-in",permissionMode:effectivePermissionMode,onPermission:request=>context.permission(thread,request),onQuestion:request=>context.userQuestion(thread,request),onUpdate:params=>handleUpdate(thread.id,params),version};
     if(instance.kind==="native"){
@@ -1637,7 +1640,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
                 const attachment=agentAttachments(state,thread.id,{now,newId}).find(item=>item.attachmentType==="pull_request"&&item.identityKey===key);
                 if(attachment)emit("thread/attachment/updated",{threadId:thread.id,attachmentType:attachment.attachmentType,attachmentId:attachment.id,operation:"created"});
               },
-              delegate:params=>request(current?.sender||context,"thread/delegate",params,{delegatedRuntime:thread.runtime}),
+              delegate:params=>request(current?.sender||context,"thread/delegate",params,{delegatedRuntime:thread.runtime,signal:call.signal}),
             });
           }
           // Capture the access the gateway authorized, not the permission the session first started with or the answering
@@ -2905,9 +2908,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(!isOpen(context))return;
     const sent=windowFrame(context.hello,{method,params});if(sent)context.ws.send(JSON.stringify(sent));
   }
-  // A queued submit may have come from a different window than the turn that starts it. Remember its sender only until the
-  // queue entry goes, never in storage. After a reconnect the newest eligible window takes its requests.
+  // A classic or submitted follow-up can come from a different window than the turn that starts it. Keep its sender only
+  // until the queue entry or socket goes, never in storage. After a reconnect the newest eligible window takes its requests.
   const queuedWindows=new Map();
+  function removeQueued(threadId,id){
+    // Other windows could have queued, edited or reordered follow-ups while a turn started.
+    const queue=agentQueue(state,threadId),next=queue.filter(item=>item.id!==id);
+    if(next.length===queue.length)return false;
+    saveAgentQueue(state,threadId,next);queuedWindows.delete(id);
+    emit("thread/queue/changed",{threadId});return true;
+  }
   // send: a turn/start's place among the thread's waiting sends (waitingSends). internal: see request.
   async function serveRequest(context,method,params={},send=null,internal={}){
     if(method==="initialize")return {userAgent:"trebell-agent-relay",capabilities:{experimentalApi:true}};
@@ -2919,7 +2929,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     journal?.recordProtocol?.({
       runtime:target?.runtime||runtime,
       provider:agentProviderIdentity(target),
-      environmentId:target?.providerMeta?.environmentId??state?.settings?.().activeEnvironmentId??null,
+      environmentId:threadEnvironmentId(target),
       direction:"client",
       method,params,
     });
@@ -2957,7 +2967,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const instances=runtimeManager.instances();
       const savedInstanceId=thread.runtimeInstanceId||thread.providerMeta?.runtimeInstanceId||null;
       const current=instances.find(item=>item.id===savedInstanceId&&item.kind===thread.runtime)||instances.find(item=>item.kind===thread.runtime)||null;
-      const environmentId=thread.providerMeta?.environmentId??state?.settings?.().activeEnvironmentId??null;
+      const environmentId=threadEnvironmentId(thread);
       const compatibleIds=new Set(runtimeManager.compatibleInstanceIds(current));
       const compatible=instances.filter(instance=>instance.kind===thread.runtime&&compatibleIds.has(instance.id));
       const items=await Promise.all(compatible.map(async instance=>{
@@ -2977,7 +2987,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const compatibleIds=new Set(runtimeManager.compatibleInstanceIds(current));
       if(!compatibleIds.has(target.id))throw new Error("This Claude profile uses a different config directory, so it cannot continue this thread.");
       if(thread.runtimeInstanceId===target.id)return {thread};
-      const environmentId=thread.providerMeta?.environmentId??state?.settings?.().activeEnvironmentId??null;
+      const environmentId=threadEnvironmentId(thread);
       const status=await runtimeManager.probe(target,{environmentId});if(!status.available)throw new Error(status.message||"The selected Claude profile is unavailable");
       if(status.authenticated===false)throw new Error("Sign in to the selected Claude profile before switching this thread.");
       const existing=sessions.get(thread.id);if(existing){await closeThreadSession(existing,thread.id).catch(()=>{});sessions.delete(thread.id)}
@@ -2991,7 +3001,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const instance=(requestedId?instances.find(item=>item.id===requestedId&&item.kind===runtime):null)||runtimeManager.activeInstance();
       if(instance.kind!==runtime)throw new Error("Requested runtime profile does not match the active external runtime");
       const environmentId=Object.prototype.hasOwnProperty.call(params,"environmentId")?(params.environmentId||null):(state?.settings?.().activeEnvironmentId||null);
-      const permissionMode=agentPermissionModeFromStart(params),effectiveCwd=runtimeManager.runtimeCwd(params.cwd||process.cwd(),environmentId);
+      const permissionMode=agentPermissionModeFromStart(params);
+      const effectiveCwd=internal.preparedCwd||runtimeManager.runtimeCwd(params.cwd||process.cwd(),environmentId);
       const dynamicToolNamespaces=runtime==="native"?expandableNativeToolNamespaces((params.dynamicTools||[]).filter(item=>item?.type==="namespace"&&item.name).map(item=>String(item.name))):[];
       const seed=threadStore.create({runtime,cwd:effectiveCwd,providerSessionId:"",model:params.model||null,agent:params.agent||null,providerMeta:{
         runtimeInstanceId:instance.id,environmentId,permissionProfile:permissionMode,
@@ -3004,8 +3015,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A thread whose session never started is not kept: the composer keeps the message and shows why, and no empty
       // "Untitled task" is left in the sidebar (the live tour's Cursor start that failed to set its model left one).
       let session;
-      try{session=await ensureSession(threadStore.get(seed.id),context,{permissionMode,model:params.model||null})}
-      catch(error){sessions.delete(seed.id);threadStore.delete(seed.id);threadFeed?.touch(seed.id);throw error}
+      try{
+        session=await ensureSession(threadStore.get(seed.id),context,{permissionMode,model:params.model||null});
+        internal.signal?.throwIfAborted();
+      }catch(error){
+        if(session)await closeThreadSession(session,seed.id).catch(()=>{});
+        sessions.delete(seed.id);threadStore.delete(seed.id);threadFeed?.touch(seed.id);throw error;
+      }
       // ensureSession recorded the model the session runs: an ACP session resolves an alias, or no choice, to its real model.
       const thread=threadStore.update(seed.id,{providerSessionId:session.sessionId,model:threadStore.get(seed.id)?.model||params.model||session.sessionSetup?.models?.currentModelId||null});
       emit("thread/started",{thread});return {thread};
@@ -3120,7 +3136,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(method==="thread/verification/evidence/record"){
       const thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");const turnId=String(params.turnId||"").trim();if(!turnId)throw new Error("turnId is required");
-      const evidence=normalizeBrowserVerificationReceipt(params.evidence||{});journal?.record?.({runtime:thread.runtime||runtime,provider:thread.providerMeta?.modelProvider||thread.providerMeta?.runtimeInstanceId||null,environmentId:thread.providerMeta?.environmentId??null,threadId:thread.id,turnId,category:"verification",name:"verification.browser_evidence",status:evidence.success?"completed":"failed",data:evidence});return {ok:true};
+      const evidence=normalizeBrowserVerificationReceipt(params.evidence||{});
+      // A window may still use the classic receipt path. Count it only for the exact call this window holds.
+      if(evidence.callId)for(const pending of pendingServer.values()){
+        const call=pending.params;
+        if(pending.holder!==context||pending.method!=="item/tool/call"||call.namespace!=="trebell_browser"||call.threadId!==thread.id||call.turnId!==turnId||call.callId!==evidence.callId||call.tool!==evidence.tool)continue;
+        if(pending.receiptRecorded)return {ok:true};
+        pending.receiptRecorded=true;break;
+      }
+      journal?.record?.({runtime:thread.runtime||runtime,provider:thread.providerMeta?.modelProvider||thread.providerMeta?.runtimeInstanceId||null,environmentId:thread.providerMeta?.environmentId??null,threadId:thread.id,turnId,category:"verification",name:"verification.browser_evidence",status:evidence.success?"completed":"failed",data:evidence});return {ok:true};
     }
     if(method==="thread/verification/repair"){
       const thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");
@@ -3162,8 +3186,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(method==="thread/delegate"){
       const parent=threadStore.get(params.threadId||params.parentThreadId);if(!parent)throw new Error("Parent thread not found");
+      const childOptions={delegatedRuntime:internal.delegatedRuntime,signal:internal.signal};
       const result=await executeDelegation({
-        parentThreadId:parent.id,request:params,makeId:newId,
+        parentThreadId:parent.id,request:params,makeId:newId,signal:internal.signal,
         reserve:()=>reserveDelegation(parent.id),
         prepareWorkspace:async({spec,delegationId})=>{
           if(prepareDelegationWorkspace)return prepareDelegationWorkspace({parentThreadId:parent.id,parentThread:parent,spec,delegationId});
@@ -3186,7 +3211,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
               dynamicTools:childNamespaces.map(name=>({type:"namespace",name})),
               developerInstructions:String(parent.providerMeta?.developerInstructions||""),
             }:{}),
-          },{delegatedRuntime:internal.delegatedRuntime});
+          },{...childOptions,preparedCwd:parent.runtime==="native"?workspace.cwd:null});
           return started?.thread||null;
         },
         configureChild:async({spec,workspace,childThread,delegationId})=>{
@@ -3210,7 +3235,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           const started=await request(context,"turn/start",{
             threadId:String(childThread.id),cwd:workspace.cwd,model,...(parent.runtime==="native"&&parent.providerMeta?.modelProvider?{modelProvider:parent.providerMeta.modelProvider}:{}),approvalPolicy:policy.approvalPolicy,sandboxPolicy:policy.sandboxPolicy,
             input:[{type:"text",text:spec.task}],additionalContext:{"trebell.delegation":{kind:"application",value:delegationContext}},
-          },{delegatedRuntime:internal.delegatedRuntime});
+          },childOptions);
           state.updateThreadMeta(String(childThread.id),{delegation:{...state.threadMeta(String(childThread.id)).delegation,turnId:started?.turn?.id||null}});
           return started?.turn||null;
         },
@@ -3257,8 +3282,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A follow-up the submit queued keeps its message's client id (clientMessageId), which its turn's message stores once it starts;
       // one a window queues itself keeps none, as before.
       const queue=agentQueue(state,params.threadId),queuedSubmission={id:newId(),input:params.input,clientUserMessageId:String(params.clientUserMessageId||""),...(dynamicToolNamespaces.length?{dynamicToolNamespaces}:{}),...(internal.clientMessageId?{clientMessageId:String(internal.clientMessageId)}:{})};
-      if(internal.clientMessageId)queuedWindows.set(queuedSubmission.id,{sender:context,threadId:params.threadId});
-      queue.push(queuedSubmission);saveAgentQueue(state,params.threadId,queue);emit("thread/queue/changed",{threadId:params.threadId});return {queuedSubmission};
+      queue.push(queuedSubmission);saveAgentQueue(state,params.threadId,queue);
+      if(isOpen(context))queuedWindows.set(queuedSubmission.id,{sender:context,threadId:params.threadId});
+      emit("thread/queue/changed",{threadId:params.threadId});return {queuedSubmission};
     }
     if(method==="thread/queue/update"){
       const thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");
@@ -3272,9 +3298,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(method==="thread/queue/delete"){
       if(!threadMetadata(params.threadId))throw new Error("Thread not found");
-      const queue=agentQueue(state,params.threadId),next=queue.filter(item=>item.id!==params.queuedSubmissionId),deleted=next.length!==queue.length;
-      if(deleted){queuedWindows.delete(params.queuedSubmissionId);saveAgentQueue(state,params.threadId,next);emit("thread/queue/changed",{threadId:params.threadId})}
-      return {deleted};
+      return {deleted:removeQueued(params.threadId,params.queuedSubmissionId)};
     }
     if(method==="thread/queue/reorder"){
       if(!threadMetadata(params.threadId))throw new Error("Thread not found");
@@ -3290,9 +3314,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A Native thread without a model (e.g. one migrated off a retired provider) would fail its queued turn and lose
       // the submission with its attachments and tool scope: keep it queued until the user continues with a model.
       if(thread.runtime==="native"&&!migrateRetiredNativeThread(thread).thread?.model)throw Object.assign(new Error("Choose a model for this thread before its queued follow-up can run."),{code:-32602});
-      const submission=queue[index],started=await request(context,"turn/start",{threadId:params.threadId,input:submission.input,...(submission.clientUserMessageId?{clientUserMessageId:submission.clientUserMessageId}:{}),...(Array.isArray(submission.dynamicToolNamespaces)&&submission.dynamicToolNamespaces.length?{dynamicToolNamespaces:submission.dynamicToolNamespaces}:{})},{clientId:submission.clientMessageId||null,queuedSubmissionId:submission.clientMessageId?submission.id:null});
-      queuedWindows.delete(submission.id);
-      const next=queue.filter((_,itemIndex)=>itemIndex!==index);saveAgentQueue(state,params.threadId,next);emit("thread/queue/changed",{threadId:params.threadId});return {turn:started.turn};
+      const submission=queue[index],started=await request(context,"turn/start",{
+        threadId:params.threadId,input:submission.input,
+        ...(submission.clientUserMessageId?{clientUserMessageId:submission.clientUserMessageId}:{}),
+        ...(Array.isArray(submission.dynamicToolNamespaces)&&submission.dynamicToolNamespaces.length?{dynamicToolNamespaces:submission.dynamicToolNamespaces}:{}),
+      },{clientId:submission.clientMessageId||null,queuedSubmissionId:submission.id});
+      removeQueued(params.threadId,submission.id);return {turn:started.turn};
     }
     if(method==="thread/backgroundTerminals/list"){
       const thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");
@@ -3352,6 +3379,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       let thread=threadStore.get(params.threadId);if(!thread)throw new Error("Thread not found");const turnGoal=assertGoalBudget(thread.id);
       // A concurrent start must not replace a live Native turn's window or change its permissions before the session refuses it.
       if(thread.runtime==="native"&&(thread.status?.type==="active"||waitingSends.get(thread.id)?.size>1))throw new Error("Trebell Native already has a running turn");
+      // ACP requests name the session, not the prompt. Once a turn owns it a competing start cannot take its questions.
+      // Two sends can still share a harness start, and a failure waiting for a recheck has no prompt left to protect.
+      if(turnWindows.has(thread.id)&&sessions.get(thread.id) instanceof AcpAgentSession&&!failureWaits.has(thread.id))throw new Error(`${acpHarnessName(thread.runtime)} already has a running turn`);
       thread=migrateRetiredNativeThread(thread).thread;
       const permissionPatch=agentPermissionProfilePatch(params),requestedProvider=runtime==="native"&&params.modelProvider?normalizeProviderId(params.modelProvider):null;
       const providerPatch=requestedProvider?{modelProvider:requestedProvider}:{};
@@ -3415,6 +3445,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // The message's files are read before its turn exists: one Trebell cannot read refuses the send by its name, the draft kept,
       // and leaves no turn running behind it.
       const messageParts=await acpPrompt(params.input||[],{remote:threadRunsRemote(thread),home:documentHome});
+      // A parent may have stopped while this child was starting its session or looking up its model.
+      internal.signal?.throwIfAborted();
       if(send?.stopped)throw stoppedBeforeTurn();
       session.__attachedFiles?.addPromptParts(messageParts);
       // An earlier turn that failed and still waits on its harness's recheck ends before this one starts.
@@ -3460,7 +3492,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // The shared per-message ceilings, lowered by what an active goal has left (native-configuration.mjs).
       if(session instanceof NativeAgentSession)Object.assign(promptOptions,nativePromptBudgets(turnGoal));
       // A thread deleted meanwhile has no turn left to end.
-      if(send?.stopped){if(!threadStore.get(thread.id))throw stoppedBeforeTurn();return {turn:endStoppedTurn(thread.id,turn.id)}}
+      if(send?.stopped||internal.signal?.aborted){
+        if(!threadStore.get(thread.id))throw stoppedBeforeTurn();
+        const cancelled=endStoppedTurn(thread.id,turn.id);
+        internal.signal?.throwIfAborted();
+        return {turn:cancelled};
+      }
       settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:params.model||thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:turn.id,delivered})});
       return {turn};
     }
@@ -3677,7 +3714,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // and what is asked, for the desktop notification, when that line says who asks (trebellNotice).
         async permission(thread,{params,options,askUser=false,approvalOptions=null,signal=null,outsideReadsAsk=false,runless=false,card=null}){
           const current=threadStore.get(thread.id)||thread,turnId=current?.turns?.at(-1)?.id||null,traceData=agentPermissionTraceData({toolCall:params.toolCall,options});
-          const traceBase={runtime:current?.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),environmentId:current?.providerMeta?.environmentId??state?.settings?.().activeEnvironmentId??null,threadId:thread.id,turnId,category:"policy"};
+          const traceBase={runtime:current?.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),environmentId:threadEnvironmentId(current),threadId:thread.id,turnId,category:"policy"};
           journal?.record?.({...traceBase,name:"permission.requested",status:"pending",data:traceData});
           const policy=agentPermissionPolicyDecision(current,{params,options},state?.settings?.()||{});
           const policyData={
@@ -3738,6 +3775,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           if(!["form","url"].includes(mode))return {action:"cancel"};
           return context.serverRequest("mcpServer/elicitation/request",{
             ...params,
+            threadId:thread.id,
             mode,
             serverName:acpHarnessName(thread.runtime)||"ACP agent",
             _meta:{...(params?._meta||{}),trebell_source:"acp",trebell_runtime:thread.runtime},
@@ -3745,14 +3783,19 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         },
       };
       socketContexts.add(context);
+      // Hold replies, not incoming actions. A Stop during the handshake grace can still withdraw the card.
+      let routing=null;
+      function reply(frame){
+        const wire=JSON.stringify(frame),send=()=>{if(isOpen(context))ws.send(wire)};
+        if(routing)routing.then(send);else send();
+      }
       ws.on("message",async raw=>{
         let message;try{message=JSON.parse(String(raw))}catch{return}
         if(Object.prototype.hasOwnProperty.call(message,"id")&&!message.method&&typeof message.id==="string"&&pendingServer.has(message.id)){
           const pending=pendingServer.get(message.id);if(pending.holder!==context)return;
           pendingServer.delete(message.id);
-          // Classic already records the receipt before answering. For toolAccess windows record it here, with the call's own
-          // identifiers, once even if the window sends the same answer again. Evidence must never delay the answer.
-          if(pending.method==="item/tool/call"&&pending.params.namespace==="trebell_browser"&&context.hello?.features.has("toolAccess")){
+          // Classic records its own receipt. A hello window's answer is evidence even if it did not request toolAccess.
+          if(context.hello&&!pending.receiptRecorded&&pending.method==="item/tool/call"&&pending.params.namespace==="trebell_browser"){
             const {threadId,turnId}=pending.params,evidence=browserAnswerReceipt(pending.params,message.error?null:message.result);
             if(turnId&&evidence)request(context,"thread/verification/evidence/record",{threadId,turnId,evidence}).catch(()=>{});
           }
@@ -3760,20 +3803,28 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         }
         if(!message.method)return;
         if(!Object.prototype.hasOwnProperty.call(message,"id")){
-          if(message.method==="initialized"&&!context.initialized){context.initialized=true;askAgain();recoverPending(context).catch(error=>log(error?.stack||String(error)))}
+          if(message.method==="initialized"&&!context.initialized){
+            context.initialized=true;routing=askAgain(context);
+            routing?.then(()=>{routing=null});
+            recoverPending(context).catch(error=>log(error?.stack||String(error)));
+          }
           return;
         }
         // The hello is answered in the same step that sets the window's flag, so every frame and answer the window gets before the hello's
         // answer is classic, and every one after it is shaped by the flag (WIRE-HELLO-01).
         if(message.method==="trebell/hello"){
           const answer=answerHello(context,message.params,{features:AGENT_SOCKET_FEATURES,version,now});
-          ws.send(JSON.stringify({id:message.id,...answer}));askAgain();return;
+          reply({id:message.id,...answer});askAgain();return;
         }
         try{
           // Only the person's own turns are checked: Trebell's continuations of a thread (queues, goals, recovery) run on its owner.
           if(message.method==="turn/start"){const ownerError=agentTurnOwnerError(threadStore.get(message.params?.threadId),runtimeManager.activeRuntime());if(ownerError)throw ownerError}
-          const result=await request(context,message.method,message.params||{});ws.send(JSON.stringify({id:message.id,result:windowAnswer(context,message.method,result)}))}
-        catch(error){log(error?.stack||String(error));ws.send(JSON.stringify({id:message.id,error:{code:Number(error?.code)||-32000,message:error instanceof Error?error.message:String(error),...(error?.rpcData?{data:error.rpcData}:{})}}))}
+          const result=await request(context,message.method,message.params||{});
+          reply({id:message.id,result:windowAnswer(context,message.method,result)});
+        }catch(error){
+          log(error?.stack||String(error));
+          reply({id:message.id,error:{code:Number(error?.code)||-32000,message:error instanceof Error?error.message:String(error),...(error?.rpcData?{data:error.rpcData}:{})}});
+        }
       });
       // An app tool call this window was given may have run already (a click or typed text), so it is refused rather
       // than asked of another window, which would run it a second time: the model is told the window closed before it answered.

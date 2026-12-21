@@ -24,12 +24,12 @@ function gate(){let release;const wait=new Promise(resolve=>{release=resolve});r
 
 // Each new user message takes one scripted tool call. A child without a script and every tool response simply end their turn.
 // The relay uses real thread storage, with no provider, desktop or code host behind the script and the two test windows.
-async function relayOn(t,{pullRequests=null}={}){
+async function relayOn(t,{pullRequests=null,...options}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-thread-tools-")),repo=join(root,"repo"),other=join(root,"other");
   await mkdir(repo);await mkdir(other);
   const env={...process.env,TREBELL_HOME:join(root,"home")},state=new TrebellStateStore(env);
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
-  const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env),events=[],script=[],answers=[];let calls=0;
+  const runtimeManager=new AgentRuntimeManager({state,env,environments:options.environments}),threadStore=new AgentThreadStore(env),events=[],script=[],answers=[];let calls=0;
   const nativeProviderTurn=async request=>{
     const reply=(text,toolCalls=[])=>({id:"script-"+(++calls),provider:request.provider,model:request.model,text,toolCalls,finishReason:toolCalls.length?"tool_calls":"stop",usage:{}});
     if(request.toolChoice==="none")return reply('{"status":"complete","unresolved":[],"reason":"Answered."}');
@@ -38,7 +38,7 @@ async function relayOn(t,{pullRequests=null}={}){
     const next=script.shift();return next?reply("",[typeof next==="function"?await next():next]):reply("Done.");
   };
   const server=createServer(),windows=[];
-  const relay=attachAgentRelay(server,{runtimeManager,threadStore,state,contextEngine:new ContextEngine(),nativeProviderTurn,
+  const relay=attachAgentRelay(server,{...options,runtimeManager,threadStore,state,contextEngine:new ContextEngine(),nativeProviderTurn,
     nativeThreadTools:{pullRequests,models:async provider=>({models:provider===settings.modelProvider?[settings.model]:[]})},
     journal:{record:event=>events.push(event)},submitServices:{models:async()=>({models:[settings.model]})}});
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
@@ -58,7 +58,7 @@ async function relayOn(t,{pullRequests=null}={}){
   };
   const finished=(threadId,turnId)=>until(()=>threadStore.get(threadId)?.turns.find(turn=>turn.id===turnId&&turn.status==="completed"),"turn "+turnId);
   const asked=(window,index=0)=>until(()=>window.asked[index],"request "+index);
-  return {open,start,send,script,repo,other,threadStore,state,events,answers,finished,asked};
+  return {open,start,send,script,repo,other,runtimeManager,threadStore,state,events,answers,finished,asked};
 }
 
 test("toolAccess comes from the calling thread, even on a different window, on reuse and with two access levels at once",async t=>{
@@ -113,9 +113,64 @@ test("a tool waiting for a window is shaped at delivery, never replayed after cl
     const id=await r.send(window,threadId,call("page-"+r.answers.length,"trebell_browser","snapshot"));
     const shot=await r.asked(window);
     assert.deepEqual(shot.params,{threadId,turnId:id,callId:"page-"+r.answers.length,namespace:"trebell_browser",tool:"snapshot",arguments:{}});
-    window.reply(shot.id,result({ok:true}));await r.finished(threadId,id);
+    if(window===classic){
+      const evidence={namespace:"trebell_browser",tool:"snapshot",success:true,snapshot:true,callId:shot.params.callId};
+      await window.request("thread/verification/evidence/record",{threadId,turnId:id,evidence});
+    }
+    window.reply(shot.id,result({ok:true}));window.reply(shot.id,result("duplicate",false));await r.finished(threadId,id);
+    const receipts=r.events.filter(event=>event.name==="verification.browser_evidence"&&event.threadId===threadId&&event.turnId===id);
+    assert.deepEqual(receipts.map(event=>[event.data.callId,event.data.success]),[[shot.params.callId,true]]);
   }
   assert.deepEqual(sender.asked,[]);
+});
+
+test("an explicit receipt on a hello socket is not recorded again when the browser answer arrives",async t=>{
+  const r=await relayOn(t),w=await r.open(),threadId=await r.start(w);
+  const turnId=await r.send(w,threadId,call("page","trebell_browser","snapshot")),request=await r.asked(w);
+  const evidence={namespace:"trebell_browser",tool:"snapshot",success:true,snapshot:true,callId:"page"};
+  await w.request("thread/verification/evidence/record",{threadId,turnId,evidence});
+  w.reply(request.id,result({ok:true}));await r.finished(threadId,turnId);
+  assert.deepEqual(r.events.filter(event=>event.name==="verification.browser_evidence").map(event=>event.data),[evidence]);
+});
+
+test("a classic queued message keeps its own sender without a submit id",async t=>{
+  const r=await relayOn(t),first=await r.open(null),sender=await r.open(null),threadId=await r.start(first);
+  const active=await r.send(first,threadId,call("first","trebell_browser","snapshot")),page=await r.asked(first);
+  const {queuedSubmission}=await sender.request("thread/queue/add",{
+    threadId,input:[{type:"text",text:"Inspect the browser"}],clientUserMessageId:"trebell-queue-test",dynamicToolNamespaces:["trebell_browser"],
+  });
+  assert.equal(queuedSubmission.clientMessageId,undefined);
+  const newest=await r.open();r.script.push(call("second","trebell_browser","snapshot"));
+  first.reply(page.id,result({ok:true}));await r.finished(threadId,active);
+  const holder=await until(()=>[first,sender,newest].find(window=>window.asked.some(m=>m.params.callId==="second")),"the queued browser call");
+  const request=holder.asked.at(-1);holder.reply(request.id,result({ok:true}));await r.finished(threadId,request.params.turnId);
+  assert.deepEqual(first.asked,[page]);assert.deepEqual(sender.asked,[request]);assert.deepEqual(newest.asked,[]);
+});
+
+test("starting a queued turn removes only its own entry, not a follow-up queued while it starts",async t=>{
+  const gateB=gate();let starts=0,launching=false;
+  const r=await relayOn(t,{nativeModelContextWindow:async()=>{if(++starts===2){launching=true;await gateB.wait}return null}});
+  const a=await r.open(),b=await r.open(),c=await r.open(),threadId=await r.start(a);
+  const queue=async(window,clientMessageId)=>{
+    const params=submitOf({clientMessageId,target:{threadId},model:settings.model,permissionMode:"full",followUp:"queue",text:"Inspect the browser "+clientMessageId,desktopTools:{browser:true,computer:false}});
+    const end=await submissionEnd(window,(await window.request("trebell/turn/submit",params)).submissionId);
+    assert.equal(end.params.step,"queue");assert.equal(end.params.state,"done");return end.params.detail.queuedSubmissionId;
+  };
+  const ids=async()=>(await c.request("thread/queue/list",{threadId})).data.map(entry=>entry.id);
+  const page=id=>call(id,"trebell_browser","snapshot");
+  const turn=await r.send(a,threadId,page("first")),first=await r.asked(a),secondId=await queue(b,"second");
+  r.script.push(page("second"),page("third"));a.reply(first.id,result({ok:true}));await r.finished(threadId,turn);
+  let thirdId;
+  try{
+    await until(()=>launching,"the second turn starting");
+    thirdId=await queue(c,"third");assert.deepEqual(await ids(),[secondId,thirdId]);
+    await assert.rejects(c.request("thread/queue/start",{threadId,queuedSubmissionId:secondId}),/already has a running turn/);
+  }finally{gateB.release()}
+  const second=await r.asked(b);assert.equal(second.params.callId,"second");assert.deepEqual(await ids(),[thirdId]);
+  b.reply(second.id,result({ok:true}));await r.finished(threadId,second.params.turnId);
+  const third=await r.asked(c);assert.equal(third.params.callId,"third");assert.deepEqual(await ids(),[]);
+  c.reply(third.id,result({ok:true}));await r.finished(threadId,third.params.turnId);
+  assert.deepEqual([a.asked.length,b.asked.length,c.asked.length],[1,1,1]);assert.equal(starts,3);
 });
 
 test("a queued submit keeps its own sender without taking the live turn's requests",async t=>{
@@ -196,6 +251,77 @@ test("the server answers a link and a delegation with no connected window and no
   const children=r.threadStore.list().filter(thread=>thread.parentThreadId);
   assert.equal(children.length,1);assert.equal(children[0].parentThreadId,other);assert.equal(children[0].cwd,r.other);
 });
+
+for(const stop of ["turn/interrupt","turn/forceStop"]){
+  test(`${stop} during worktree preparation cleans it once and starts no child`,async t=>{
+    const prepared=gate(),cleaned=[];let preparing=false;
+    const r=await relayOn(t,{
+      prepareDelegationWorkspace:async()=>{preparing=true;await prepared.wait;return {cwd:r.other,worktree:true,branch:"fixture",isolation:"worktree"}},
+      cleanupDelegationWorkspace:async({workspace})=>cleaned.push(workspace.cwd),
+    });
+    const w=await r.open(),threadId=await r.start(w);
+    const turnId=await r.send(w,threadId,call("child","trebell_delegate","delegate",{task:"Review",isolation:"worktree"}));
+    await until(()=>preparing,"worktree preparation");
+    const stopped=w.request(stop,{threadId,turnId});
+    try{
+      if(stop==="turn/forceStop")assert.equal((await stopped).ended,true);
+      else{
+        await w.request("thread/read",{threadId});
+        assert.ok(w.frames.some(frame=>frame.method==="trebell/turn/phase"&&frame.params.phase.kind==="stopping"));
+      }
+    }finally{prepared.release()}
+    await stopped;await until(()=>r.events.some(event=>event.name==="shared_tool.completed"),"the delegation tool returning");
+    await w.request("thread/read",{threadId});
+    assert.equal(r.threadStore.get(threadId).turns.at(-1).status,"cancelled");
+    assert.deepEqual(r.threadStore.list().map(thread=>thread.id),[threadId]);assert.deepEqual(cleaned,[r.other]);
+    assert.deepEqual(w.frames.filter(frame=>frame.method==="thread/delegated"),[]);
+  });
+}
+
+test("a Stop while a child turn is starting prevents its prompt and marks the created child failed",async t=>{
+  const release=gate();let starting=false,ran=false;
+  const r=await relayOn(t,{nativeModelContextWindow:async({thread})=>{if(thread.parentThreadId){starting=true;await release.wait}return null}});
+  const w=await r.open(),threadId=await r.start(w);
+  const turnId=await r.send(w,threadId,call("child","trebell_delegate","delegate",{task:"Review",isolation:"inherit"}));
+  await until(()=>starting,"the child preparing a turn");r.script.push(()=>{ran=true;return call("page","trebell_browser","snapshot")});
+  const stopped=w.request("turn/interrupt",{threadId,turnId});
+  try{await w.request("thread/read",{threadId})}finally{release.release()}
+  await stopped;await until(()=>r.events.some(event=>event.name==="shared_tool.completed"),"the delegation tool returning");
+  const child=r.threadStore.list().find(thread=>thread.parentThreadId===threadId);assert.ok(child);
+  assert.equal(r.state.threadMeta(child.id).delegation.status,"failed");assert.equal(ran,false);
+  assert.deepEqual(r.threadStore.get(child.id).turns,[]);assert.deepEqual(w.frames.filter(frame=>frame.method==="thread/delegated"),[]);
+});
+
+// An inert profile exercises the real runtime manager's scope and folder selection, with no transport behind it.
+const profile={id:"fixture-other",type:"ssh",cwd:"/fixture/project"};
+const forbidden=()=>{throw new Error("No remote operation is allowed in this fixture.")};
+const environments={get:id=>id===profile.id?profile:null,executeArgv:forbidden,executeArgvInput:forbidden,spawnArgv:forbidden};
+for(const remote of [false,true]){
+  test(remote?"a remote delegate uses the prepared folder rather than the profile default":"an explicitly local parent and its delegate never use another project's selected environment",async t=>{
+    const environmentId=remote?profile.id:null,parentIo=[],childIo=[];let io=parentIo;
+    const r=await relayOn(t,{environments,prepareDelegationWorkspace:async()=>{
+      io=childIo;
+      return {cwd:remote?"/fixture/prepared":r.repo,worktree:remote,branch:remote?"fixture":null,isolation:remote?"worktree":"inherit",environmentId};
+    }});
+    const remoteIo=r.runtimeManager.remoteIo.bind(r.runtimeManager);
+    r.runtimeManager.remoteIo=(cwd,id)=>{const service=remoteIo(cwd,id);io.push([service?.root||cwd,id]);return service};
+    r.state.updateSettings({activeEnvironmentId:profile.id});const w=await r.open();
+    const cwd=remote?profile.cwd:r.repo,expected=remote?"/fixture/prepared":cwd;
+    const dynamicTools=["trebell_browser","trebell_delegate"].map(name=>({type:"namespace",name}));
+    const threadId=(await w.request("thread/start",{...settings,cwd,environmentId,projectless:false,dynamicTools})).thread.id;
+    r.script.push(call("child","trebell_delegate","delegate",{task:"Inspect browser",permissions:"full",isolation:remote?"worktree":"inherit"}),call("page","trebell_browser","snapshot"));
+    const turnId=(await w.request("turn/start",{...settings,threadId,input:[{type:"text",text:"Delegate the task"}]})).turn.id;
+    const page=await r.asked(w);assert.equal(page.params.callId,"page");w.reply(page.id,result({ok:true}));
+    await r.finished(threadId,turnId);await r.finished(page.params.threadId,page.params.turnId);
+    const child=r.threadStore.get(page.params.threadId),meta=r.state.threadMeta(child.id);assert.equal(child.parentThreadId,threadId);
+    const event=r.events.find(entry=>entry.threadId===child.id&&entry.name==="shared_tool.started");assert.ok(event);
+    assert.deepEqual([child.cwd,meta.cwd,child.providerMeta.environmentId,event.environmentId],[expected,expected,environmentId,environmentId]);
+    assert.ok(r.answers.some(answer=>answer.includes(child.id)));
+    assert.ok(parentIo.length&&childIo.length);
+    for(const root of parentIo)assert.deepEqual(root,[cwd,environmentId]);
+    for(const root of childIo)assert.deepEqual(root,[expected,environmentId],"the child's IO uses the workspace the parent was told about");
+  });
+}
 
 test("a bad address and an unlisted delegation model fail on the server without a window request or a child",async t=>{
   const r=await relayOn(t),window=await r.open(),threadId=await r.start(window);
