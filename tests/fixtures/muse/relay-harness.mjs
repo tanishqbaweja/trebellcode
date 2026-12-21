@@ -53,6 +53,7 @@ export async function museRelay(prefix,{environment={},answer=()=>undefined,env:
   const relay=attachAgentRelay(server,{runtimeManager:manager,threadStore,terminals:{},state,version:"1.6.0-test",...relayOptions});
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const ws=new WebSocket("ws://127.0.0.1:"+server.address().port+"/api/agent/ws");await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
+  ws.send(JSON.stringify({method:"initialized"}));
   const notifications=[],requests=[];
   const respond=(request,result)=>ws.send(JSON.stringify({id:request.id,result}));
   ws.on("message",raw=>{

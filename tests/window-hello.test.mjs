@@ -12,16 +12,16 @@ const options={features:AGENT_SOCKET_FEATURES,version:"2.1.6",now:()=>1_765_350_
 test("the server speaks the contract's version and has only features of it, and the Codex socket never the thread feed",()=>{
   assert.deepEqual(SERVER_PROTOCOLS,[PROTOCOL_VERSION]);
   for(const feature of [...AGENT_SOCKET_FEATURES,...CODEX_SOCKET_FEATURES])assert.ok(HELLO_FEATURES.includes(feature),feature);
-  assert.deepEqual(AGENT_SOCKET_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead"]);
+  assert.deepEqual(AGENT_SOCKET_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
   assert.deepEqual(CODEX_SOCKET_FEATURES,[]);
 });
 
 test("a hello switches on the features the window accepts and the socket has, keeps the requests it names, and its answer matches the contract",()=>{
   const window={};
   const answer=answerHello(window,{protocol:1,accepts:["toolAccess","timeline","telepathy"],answers:["item/tool/requestUserInput"]},options);
-  assert.deepEqual(answer,{result:{protocol:1,features:["timeline"],server:{version:"2.1.6"},serverNowMs:1_765_350_000_123}});
+  assert.deepEqual(answer,{result:{protocol:1,features:["timeline","toolAccess"],server:{version:"2.1.6"},serverNowMs:1_765_350_000_123}});
   assert.deepEqual(frameIssues({id:2,...answer},{from:"server",method:"trebell/hello"}),[]);
-  assert.deepEqual({protocol:window.hello.protocol,features:[...window.hello.features],answers:[...window.hello.answers]},{protocol:1,features:["timeline"],answers:["item/tool/requestUserInput"]});
+  assert.deepEqual({protocol:window.hello.protocol,features:[...window.hello.features],answers:[...window.hello.answers]},{protocol:1,features:["timeline","toolAccess"],answers:["item/tool/requestUserInput"]});
   // A later version's window gets the highest version the server speaks up to its own.
   assert.equal(answerHello({},{protocol:4,accepts:[]},options).result.protocol,1);
   // The Codex socket switches on nothing, whatever the window accepts.

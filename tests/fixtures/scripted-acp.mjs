@@ -68,6 +68,7 @@ export async function acpRelay(t,kind,fx,relayOptions={}){
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const url="ws://127.0.0.1:"+server.address().port+"/api/agent/ws";
   const ws=new WebSocket(url);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
+  ws.send(JSON.stringify({method:"initialized"}));
   onCleanup(t,async()=>{try{ws.close()}catch{}await relay.close();await new Promise(resolve=>server.close(()=>resolve()))});
   let id=0;
   const rpc=(method,params={})=>new Promise((resolve,reject)=>{

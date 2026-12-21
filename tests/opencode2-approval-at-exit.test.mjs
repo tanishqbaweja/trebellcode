@@ -44,6 +44,7 @@ test("quitting Trebell while an OpenCode 2 approval waits stores its turn stoppe
   const server=createServer((_req,res)=>{res.writeHead(404);res.end()}),relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:{},state,version:"test"});
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const ws=new WebSocket(`ws://127.0.0.1:${server.address().port}/api/agent/ws`);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
+  ws.send(JSON.stringify({method:"initialized"}));
   const messages=[];let nextId=0,closed=false;ws.on("message",raw=>messages.push(JSON.parse(String(raw))));
   const rpc=(method,params={})=>new Promise((resolve,reject)=>{
     const id=++nextId,onMessage=raw=>{const message=JSON.parse(String(raw));if(message.id!==id||message.method)return;ws.off("message",onMessage);message.error?reject(new Error(message.error.message)):resolve(message.result)};

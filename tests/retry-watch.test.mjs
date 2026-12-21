@@ -30,6 +30,7 @@ async function claudeRelay(t,turn,relayOptions){
   const relay=attachAgentRelay(server,{runtimeManager,threadStore,state,terminals:{},version:"test",claudeSdk:sdk,...relayOptions});
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const ws=new WebSocket(`ws://127.0.0.1:${server.address().port}/api/agent/ws`);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
+  ws.send(JSON.stringify({method:"initialized"}));
   t.after(async()=>{try{ws.close()}catch{}await relay.close();await new Promise(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100})});
   const seen=[];ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.method)seen.push(message)});
   let id=0;

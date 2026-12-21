@@ -14,9 +14,9 @@ export const SERVER_PROTOCOLS=Object.freeze([PROTOCOL_VERSION]);
 // them, with its usage after each model call (phases, WIRE-PHASE-01, WIRE-PHASE-02, WIRE-USAGE-01), takes the person's send as one
 // request, with its steps, its cancel and its read (submit, WIRE-SUBMIT-01 to WIRE-SUBMIT-05), lists every stored thread of every harness
 // and sends each change of one, with the new UI's seen marks (threadFeed, WIRE-FEED-01 to WIRE-FEED-04), and gives one item as it stands
-// (itemRead, WIRE-READ-01); the other features come with the items that build them. The Codex socket has none in M1 (WIRE-HELLO-02),
-// and never the thread feed, which is the agent socket's alone.
-export const AGENT_SOCKET_FEATURES=Object.freeze(["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead"]);
+// (itemRead, WIRE-READ-01). Its calls of the window's tools carry the calling thread's access level (toolAccess, WIRE-REQUEST-01).
+// The Codex socket has none in M1 (WIRE-HELLO-02), and never the thread feed, which is the agent socket's alone.
+export const AGENT_SOCKET_FEATURES=Object.freeze(["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
 export const CODEX_SOCKET_FEATURES=Object.freeze([]);
 // The feature each notification of the new UI's protocol needs (WIRE-HELLO-01's table): a window gets one only once its hello switched
 // that feature on. A method no feature names (a progress note, which version 1 does not send) reaches no window.

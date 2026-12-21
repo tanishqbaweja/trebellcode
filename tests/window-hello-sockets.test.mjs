@@ -58,7 +58,7 @@ async function relayOn(t){
 test("WIRE-HELLO-01 a: the agent socket answers a hello that accepts every feature with version 1, the features the relay has, its version and its clock",async t=>{
   const {open}=await relayOn(t);
   const window=await open({protocol:1,accepts:[...HELLO_FEATURES],answers:[]});
-  assert.deepEqual(withoutId(window.hello),{result:{protocol:1,features:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead"],server:{version:"hello-test"},serverNowMs:NOW_MS}});
+  assert.deepEqual(withoutId(window.hello),{result:{protocol:1,features:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],server:{version:"hello-test"},serverNowMs:NOW_MS}});
   assert.deepEqual(frameIssues(window.hello,{from:"server",method:"trebell/hello"}),[]);
 });
 
@@ -68,11 +68,12 @@ test("WIRE-HELLO-01: the hello answers the highest version both speak, switches 
   const later=await open({protocol:3,accepts:["timeline","telepathy"]});
   assert.deepEqual(later.hello.result.protocol,1);
   assert.deepEqual(later.hello.result.features,["timeline"]);
-  // A feature the relay does not have yet stays off, and one the window does not name is never switched on.
-  assert.deepEqual((await open({protocol:1,accepts:["toolAccess"]})).hello.result.features,[]);
-  assert.deepEqual((await open({protocol:1,accepts:["toolAccess","phases"]})).hello.result.features,["phases"]);
-  assert.deepEqual((await open({protocol:1,accepts:["toolAccess","submit"]})).hello.result.features,["submit"],"the submit since S1-10a");
-  assert.deepEqual((await open({protocol:1,accepts:["toolAccess","threadFeed"]})).hello.result.features,["threadFeed"],"the thread feed since S1-11");
+  // Unknown features stay off. The calling thread access level is independent of the other features.
+  assert.deepEqual((await open({protocol:1,accepts:["telepathy"]})).hello.result.features,[]);
+  assert.deepEqual((await open({protocol:1,accepts:["toolAccess"]})).hello.result.features,["toolAccess"]);
+  assert.deepEqual((await open({protocol:1,accepts:["toolAccess","phases"]})).hello.result.features,["phases","toolAccess"]);
+  assert.deepEqual((await open({protocol:1,accepts:["toolAccess","submit"]})).hello.result.features,["submit","toolAccess"],"the submit since S1-10a");
+  assert.deepEqual((await open({protocol:1,accepts:["toolAccess","threadFeed"]})).hello.result.features,["threadFeed","toolAccess"],"the thread feed since S1-11");
   assert.deepEqual((await open({protocol:1,accepts:[]})).hello.result.features,[]);
   // A hello the relay cannot serve: one that names no version it speaks, and one it cannot read.
   for(const params of [{protocol:0,accepts:["timeline"]},{protocol:1},{accepts:["timeline"]}]){

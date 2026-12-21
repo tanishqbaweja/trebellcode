@@ -164,7 +164,7 @@ test("Trebell's own relay answers the window's handshake, and the window is read
   // The relay answers the hello (S1-6): version 1, with the features of the window's it has, the timeline reads, Native's text as
   // segments (S1-7a), its turn's phases (S1-7b), the submit (S1-10a) and the thread feed (S1-11).
   assert.deepEqual({hello:connection.hello,protocol:connection.protocol,features:connection.features,serverVersion:connection.serverVersion},
-    {hello:"answered",protocol:1,features:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead"],serverVersion:"socket-test"});
+    {hello:"answered",protocol:1,features:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],serverVersion:"socket-test"});
   // The connection carries requests: one the relay knows is answered.
   assert.ok(await socket.request("thread/list",{limit:1}));
 });
@@ -346,6 +346,8 @@ test("on Trebell's own relay, a classic window's approval asked again of a new U
   let classic=null,next=null;
   t.after(async()=>{next?.stop();await classic?.close();await relay.close();await new Promise(resolve=>httpServer.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})});
   classic=await plainWindow(url);
+  await classic.request("initialize",{clientInfo:{name:"trebell-code",version:"9.9.9"}});
+  classic.socket.send(JSON.stringify({method:"initialized",params:{}}));
   const thread=(await classic.request("thread/start",{model:"model-a",modelProvider:"agentrouter",cwd:repo,projectless:false,permissionProfile:"supervised",dynamicTools:[]})).thread;
   const turn=(await classic.request("turn/start",{threadId:thread.id,model:"model-a",modelProvider:"agentrouter",permissionProfile:"supervised",input:[{type:"text",text:"Write ran.txt"}]})).turn;
   const asked=await until(()=>classic.messages.find(message=>message.method==="item/tool/requestApproval"),15_000,"the classic window's approval");

@@ -68,6 +68,7 @@ async function attachmentFixture(t){
     server=createServer((_req,res)=>{res.writeHead(404);res.end()});
     relay=attachAgentRelay(server,{runtimeManager:new AgentRuntimeManager({state,env}),threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,version:"test"});
     const port=await listen(server);ws=new WebSocket(`ws://127.0.0.1:${port}/api/agent/ws`);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});
+    ws.send(JSON.stringify({method:"initialized"}));
     rpc=client(ws);
     ws.on("message",raw=>{
       const message=JSON.parse(String(raw));if(message.method!=="item/tool/requestApproval")return;

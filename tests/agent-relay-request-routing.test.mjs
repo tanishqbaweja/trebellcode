@@ -10,6 +10,7 @@ import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { ContextEngine } from "../src/context-engine.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { AgentSocket, HELLO_FEATURES } from "../ui-next/src/socket/agent-socket.ts";
+import { acpRelay, scriptedAcp, select } from "./fixtures/scripted-acp.mjs";
 
 // Which window the agent relay gives its requests to (docs/ui-spec/15-wire.md WIRE-REQUEST-01, S1-6): a window that says hello is given
 // only the requests whose method its hello names, and a classic window, which never says hello, every one, as before. A request no open
@@ -188,4 +189,117 @@ test("a window between its initialize and its hello or initialized is given no r
   opening.answer(again.id,{decision:"decline"});
   await until(()=>status(threadId,turnId)!=="inProgress",15_000,"the end of the turn");
   assert.deepEqual(next.requests(),[]);
+});
+
+const approval="item/tool/requestApproval";
+const initialize=window=>window.request("initialize",{clientInfo:{name:"trebell-code",version:"9.9.9"}});
+const hello=(window,answers)=>window.request("trebell/hello",{protocol:1,accepts:["timeline"],answers});
+const askedIn=(...windows)=>until(()=>windows.flatMap(window=>window.requests()).find(message=>message.method===approval),5000,"the approval in one window");
+
+test("a reused session asks the current turn's sender, then hands its card to the newest eligible window just once",async t=>{
+  const {url,repo,status}=await nativeRelay(t);
+  const first=await classicWindow(url),sender=await classicWindow(url),other=await classicWindow(url);
+  for(const window of [first,sender,other])t.after(()=>window.close());
+  const {threadId,turnId}=await startTurn(first,repo);
+  const original=await askedIn(first,sender,other);
+  assert.deepEqual(first.requests(),[original]);
+  first.answer(original.id,{decision:"decline"});
+  await until(()=>status(threadId,turnId)==="completed",5000,"the first turn");
+  const next=(await sender.request("turn/start",{...START,threadId,input:[{type:"text",text:"Write ran.txt again"}]})).turn;
+  const card=await until(()=>[...first.requests().slice(1),...sender.requests(),...other.requests()][0],5000,"the next approval");
+  assert.deepEqual(sender.requests(),[card],"neither the session opener nor the newest window overrides the sender");
+  const declined=await plainWindow(url);t.after(()=>declined.close());
+  await initialize(declined);await hello(declined,[]);declined.notify("initialized");
+  other.answer(card.id,{decision:"accept"});
+  await other.request("thread/read",{threadId});
+  assert.equal(status(threadId,next.id),"inProgress","a different socket cannot settle this card");
+  await sender.close();
+  await askedIn(other,declined);
+  other.notify("initialized");await other.request("thread/read",{threadId});
+  assert.deepEqual(other.requests(),[card],"the same id and params, once");
+  assert.deepEqual(declined.requests(),[]);
+  other.answer(card.id,{decision:"decline"});other.answer(card.id,{decision:"accept"});
+  await until(()=>status(threadId,next.id)==="completed",5000,"the second turn");
+  assert.deepEqual(first.requests(),[original]);
+  await assert.rejects(readFile(join(repo,"ran.txt")),{code:"ENOENT"});
+});
+
+test("a reload in its handshake gets the waiting card before an older eligible window, but only after initialized",async t=>{
+  const {url,repo,status}=await nativeRelay(t);
+  const older=await classicWindow(url),sender=await classicWindow(url),reload=await plainWindow(url);
+  for(const window of [older,sender,reload])t.after(()=>window.close());
+  const {threadId,turnId}=await startTurn(sender,repo);
+  const card=await askedIn(sender,older,reload);
+  assert.deepEqual(sender.requests(),[card]);
+  await initialize(reload);await sender.close();
+  await hello(reload,[approval]);
+  await older.request("thread/read",{threadId});
+  assert.deepEqual([...older.requests(),...reload.requests()],[],"no handover before the new window is ready");
+  reload.notify("initialized");await reload.request("thread/resume",{threadId,excludeTurns:true});
+  assert.deepEqual(reload.requests(),[card]);
+  reload.answer(card.id,{decision:"decline"});
+  await until(()=>status(threadId,turnId)==="completed",5000,"the answer after reload");
+  assert.deepEqual(older.requests(),[]);
+});
+
+test("a sender that has not started its handshake cannot get a card, and a hello alone cannot take it",async t=>{
+  const {url,repo,status}=await nativeRelay(t),sender=await plainWindow(url);t.after(()=>sender.close());
+  const {threadId,turnId}=await startTurn(sender,repo);
+  await until(()=>sender.messages.some(message=>message.method==="item/started"&&message.params.item?.type==="dynamicToolCall"),5000,"the tool to start");
+  await initialize(sender);await hello(sender,[approval]);
+  await sender.request("thread/read",{threadId});
+  assert.deepEqual(sender.requests(),[]);
+  sender.notify("initialized");await sender.request("thread/read",{threadId});
+  assert.equal(sender.requests().length,1);
+  sender.answer(approvalOf(sender).id,{decision:"decline"});
+  await until(()=>status(threadId,turnId)==="completed",5000,"the answer after initialized");
+});
+
+test("an unfinished newest handshake cannot hold up an older eligible window or take its card later",async t=>{
+  const {url,repo,status}=await nativeRelay(t);
+  const older=await classicWindow(url),sender=await classicWindow(url),opening=await plainWindow(url);
+  for(const window of [older,sender,opening])t.after(()=>window.close());
+  await initialize(opening);await hello(opening,[approval]);
+  const {threadId,turnId}=await startTurn(sender,repo);
+  const card=await askedIn(sender,older,opening);
+  assert.deepEqual(sender.requests(),[card]);
+  await sender.close();
+  await askedIn(older,opening);
+  assert.deepEqual(older.requests(),[card]);
+  opening.notify("initialized");await opening.request("thread/read",{threadId});
+  assert.deepEqual(opening.requests(),[],"a late initialized does not move a held request");
+  older.answer(card.id,{decision:"decline"});
+  await until(()=>status(threadId,turnId)==="completed",5000,"the older window's answer");
+});
+
+test("a question skips the form-only sender and waits through a reload, but the following form goes to that sender",async t=>{
+  const question="item/tool/requestUserInput",form="mcpServer/elicitation/request";
+  const configOptions=[select("mode","mode","agent",["agent","plan","ask"]),select("model","model","default",[["default","Auto"]])];
+  const fx=await scriptedAcp(t,{initialize:{protocolVersion:1,agentCapabilities:{loadSession:true}},sessionNew:{sessionId:"cursor-session",configOptions},prompts:[{steps:[
+    {request:{method:"cursor/ask_question",params:{toolCallId:"q",title:"Setup",questions:[{id:"lang",prompt:"Language?",options:[{id:"js",label:"JavaScript"}]}]}}},
+    {request:{method:"elicitation/create",params:{mode:"form",message:"Confirm?",requestedSchema:{type:"object"}}}},
+  ]}]});
+  const {url,rpc,ws}=await acpRelay(t,"cursor",fx),original=[];
+  ws.on("message",raw=>{const frame=JSON.parse(String(raw));if(frame.id&&frame.method)original.push(frame)});
+  const {thread}=await rpc("thread/start",{cwd:fx.root});
+  const sender=await plainWindow(url);t.after(()=>sender.close());
+  await initialize(sender);await hello(sender,[form]);sender.notify("initialized");
+  const newest=await classicWindow(url);t.after(()=>newest.close());
+  await newest.request("thread/read",{threadId:thread.id});
+  const {turn}=await sender.request("turn/start",{threadId:thread.id,input:[{type:"text",text:"Set up"}]});
+  const card=await until(()=>newest.requests()[0]||original[0]||sender.requests()[0],5000,"a question");
+  assert.equal(card.method,question);assert.deepEqual(newest.requests(),[card],"the session opener is not preferred over a newer eligible window");
+  await newest.close();await until(()=>original[0],5000,"the original window's question");
+  assert.deepEqual(original,[card]);
+  await new Promise(resolve=>{ws.once("close",resolve);ws.close()});
+  const back=await plainWindow(url);t.after(()=>back.close());
+  await initialize(back);assert.deepEqual(back.requests(),[]);
+  back.notify("initialized");await back.request("thread/read",{threadId:thread.id});
+  assert.deepEqual(back.requests(),[card]);assert.deepEqual(sender.requests(),[]);
+  back.answer(card.id,{answers:{lang:{answers:["JavaScript"]}}});
+  const ask=await until(()=>sender.requests()[0]||back.requests()[1],5000,"a form");
+  assert.equal(ask.method,form);assert.deepEqual(sender.requests(),[ask]);
+  sender.answer(ask.id,{action:"accept",content:{}});
+  const end=await until(()=>sender.messages.find(frame=>frame.method==="turn/completed"&&frame.params.turn.id===turn.id),5000,"the turn to finish");
+  assert.equal(end.params.turn.status,"completed");assert.deepEqual(back.requests(),[card]);
 });

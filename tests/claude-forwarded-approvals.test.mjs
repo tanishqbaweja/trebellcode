@@ -248,6 +248,7 @@ test("the relay puts a request Claude Code forwards in Full access to the window
   const window=client("ws://127.0.0.1:"+await listen(server)+"/api/agent/ws");
   t.after(async()=>{try{window.ws.close()}catch{}await relay.close();await new Promise(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})});
   await window.opened;
+  window.ws.send(JSON.stringify({method:"initialized"}));
   const {thread}=await window.rpc("thread/start",{cwd:root,model:"claude-test",permissionProfile:"full"});
   await window.rpc("turn/start",{threadId:thread.id,model:"claude-test",input:[{type:"text",text:"publish the package"}],permissionProfile:"full"});
   const shown=await window.next(message=>message.method==="item/tool/requestApproval"||(message.method==="turn/completed"&&message.params?.threadId===thread.id));
@@ -277,6 +278,7 @@ async function claudeWindow(t,turn){
   const window=client("ws://127.0.0.1:"+await listen(server)+"/api/agent/ws");
   t.after(async()=>{try{window.ws.close()}catch{}await relay.close();await new Promise(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})});
   await window.opened;
+  window.ws.send(JSON.stringify({method:"initialized"}));
   const {thread}=await window.rpc("thread/start",{cwd:root,model:"claude-test",permissionProfile:"full"});
   return {window,thread};
 }

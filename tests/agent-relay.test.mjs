@@ -1378,6 +1378,7 @@ test("Stop withdraws an OpenCode thread's waiting approval card and answers Open
     ws.on("message",onMessage);
   });
   try{
+    ws.send(JSON.stringify({method:"initialized"}));
     const started=await rpc("thread/start",{cwd:root,model,permissionProfile:"supervised"}),threadId=started.thread.id;
     const approval=next(message=>message.method==="item/tool/requestApproval"),titled=next(message=>message.method==="thread/preview/updated");
     await rpc("turn/start",{threadId,model,input:[{type:"text",text:"run the tests"}],permissionProfile:"supervised"});
@@ -1417,6 +1418,7 @@ test("an OpenCode approval waiting when the page reloads stays waiting and is as
   let first=null,second=null;
   try{
     first=await connect(url);const rpc=request(first);
+    first.send(JSON.stringify({method:"initialized"}));
     const started=await rpc("thread/start",{cwd:root,model,permissionProfile:"supervised"}),threadId=started.thread.id;
     const approval=next(first,message=>message.method==="item/tool/requestApproval");
     await rpc("turn/start",{threadId,model,input:[{type:"text",text:"run the tests"}],permissionProfile:"supervised"});
@@ -1459,6 +1461,7 @@ async function openCodeApprovalWhenTrebellClosesItsSession(end){
   let first=null,second=null;
   try{
     first=await connect(url);const rpc=request(first);
+    first.send(JSON.stringify({method:"initialized"}));
     const started=await rpc("thread/start",{cwd:root,model,permissionProfile:"supervised"}),threadId=started.thread.id;
     const approval=next(first,message=>message.method==="item/tool/requestApproval");
     await rpc("turn/start",{threadId,model,input:[{type:"text",text:"run the tests"}],permissionProfile:"supervised"});
@@ -1547,6 +1550,7 @@ test("a Claude Code approval waiting when its thread is deleted leaves the windo
   let first=null,second=null;
   try{
     first=await connect(url);const rpc=request(first);
+    first.send(JSON.stringify({method:"initialized"}));
     const started=await rpc("thread/start",{cwd:root,model:"claude-test",permissionProfile:"supervised"}),threadId=started.thread.id;
     const approval=next(first,message=>message.method==="item/tool/requestApproval");
     await rpc("turn/start",{threadId,model:"claude-test",input:[{type:"text",text:"run the tests"}],permissionProfile:"supervised"});

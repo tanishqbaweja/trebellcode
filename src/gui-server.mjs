@@ -954,9 +954,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   function threadPullRequestLinks(threadId){
     return threadPullRequestAttachments(threadId).map(item=>({...item.payload,__identityKey:item.identityKey})).filter(Boolean);
   }
-  async function resolvePullRequestIdentity(identity,{preferredPath=null,preferredEnvironmentId=null}={}){
+  async function resolvePullRequestIdentity(identity,{preferredPath=null,preferredEnvironmentId=null,workspace=null}={}){
     const wanted=normalizePullRequestIdentity(identity);if(!wanted)throw new Error("Pull request identity is incomplete");
-    const projects=state.projects().sort((a,b)=>{
+    // Manual links can search the person's projects. A Native tool has exactly one workspace, including when that folder is
+    // a worktree, and must not try a different project's environment if its own cannot read the pull request.
+    const projects=workspace?[workspace]:state.projects().sort((a,b)=>{
       const aPreferred=a.path===preferredPath&&(a.environmentId||null)===(preferredEnvironmentId||null);
       const bPreferred=b.path===preferredPath&&(b.environmentId||null)===(preferredEnvironmentId||null);
       return Number(bPreferred)-Number(aPreferred);
@@ -4207,6 +4209,15 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     onThreadDeleted:async thread=>{await checkpoints.forgetThread(thread?.id);if(thread?.cwd)return worktreeCleanup.sweep({reason:"thread-delete",path:thread.cwd})},
     journal:eventJournal,
     checkpoints,
+    nativeThreadTools:{
+      pullRequests:{resolve:resolvePullRequestIdentity,store:storePullRequestLink},
+      // A child uses its parent's provider, even if the person switched the harness or provider since sending the turn.
+      models:async provider=>{
+        if(selectedAgentRuntime==="native"&&selectedProvider===provider)return submitCatalog.models();
+        const models=mock?fakeModels(provider):(await providers.models(provider)).models;
+        return withCustomModels({models},{customModels:state.settings().customModels,runtime:"native",provider});
+      },
+    },
     prepareDelegationWorkspace:({parentThreadId,parentThread,spec})=>prepareCodexDelegationWorkspace(parentThreadId,spec,parentThread),
     cleanupDelegationWorkspace:({workspace,parentThread})=>cleanupPreparedDelegationWorkspace(workspace,parentThread),
     // Codex's threads as this server saw them on the Codex socket, for the thread feed's records of them.

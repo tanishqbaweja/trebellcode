@@ -894,6 +894,7 @@ test("Trebell Native runs a Supervised command after Allow session and runs it a
   };
   const server=createServer((_req,res)=>{res.writeHead(404);res.end()});const relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,version:"test"});
   const port=await listen(server),ws=new WebSocket(`ws://127.0.0.1:${port}/api/agent/ws`);await new Promise((resolve,reject)=>{ws.once("open",resolve);ws.once("error",reject)});const rpc=client(ws);
+  ws.send(JSON.stringify({method:"initialized"}));
   const approvals=[];ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.method==="item/tool/requestApproval")approvals.push(message)});
   const answer=(message,decision)=>ws.send(JSON.stringify({id:message.id,result:{decision}}));
   const runTurn=async text=>{const turn=(await rpc.request("turn/start",{threadId:thread.id,model:"model-a",modelProvider:"agentrouter",permissionProfile:"supervised",input:[{type:"text",text}]})).turn;return turn};
@@ -940,6 +941,7 @@ test("Stop ends a Supervised Trebell Native turn whose approval waits, takes the
   let first=null,second=null;
   try{
     first=await open();const rpc=client(first);
+    first.send(JSON.stringify({method:"initialized"}));
     const thread=(await rpc.request("thread/start",{model:"model-a",modelProvider:"agentrouter",cwd:repo,projectless:false,permissionProfile:"supervised",dynamicTools:[]})).thread;
     const turn=(await rpc.request("turn/start",{threadId:thread.id,model:"model-a",modelProvider:"agentrouter",permissionProfile:"supervised",input:[{type:"text",text:"Write ran.txt"}]})).turn;
     const asked=await rpc.waitFor(message=>message.method==="item/tool/requestApproval",15000);
@@ -980,6 +982,7 @@ test("Stop ends a Trebell Native turn whose browser tool call the app has not an
   let first=null,second=null;
   try{
     first=await open();const rpc=client(first);
+    first.send(JSON.stringify({method:"initialized"}));
     const thread=(await rpc.request("thread/start",{model:"model-a",modelProvider:"agentrouter",cwd:repo,projectless:false,permissionProfile:"supervised",dynamicTools:[{type:"namespace",name:"trebell_browser"}]})).thread;
     const turn=(await rpc.request("turn/start",{threadId:thread.id,model:"model-a",modelProvider:"agentrouter",permissionProfile:"supervised",input:[{type:"text",text:"Read the open page"}]})).turn;
     const approval=await rpc.waitFor(message=>message.method==="item/tool/requestApproval",15000);
@@ -1021,6 +1024,7 @@ test("a Trebell Native browser click that a window was given when it reloaded is
   let first=null,second=null;
   try{
     first=await open();const rpc=client(first);
+    first.send(JSON.stringify({method:"initialized"}));
     const thread=(await rpc.request("thread/start",{model:"model-a",modelProvider:"agentrouter",cwd:repo,projectless:false,permissionProfile:"supervised",dynamicTools:[{type:"namespace",name:"trebell_browser"}]})).thread;
     const turn=(await rpc.request("turn/start",{threadId:thread.id,model:"model-a",modelProvider:"agentrouter",permissionProfile:"supervised",input:[{type:"text",text:"Press Submit on the open page"}]})).turn;
     const approval=await rpc.waitFor(message=>message.method==="item/tool/requestApproval",15000);
