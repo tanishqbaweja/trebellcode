@@ -39,6 +39,28 @@ test("a turn Trebell's quit cuts off with restart continuation on is left for th
   assert.equal(after.liveTurn(started.thread.id),null,"the live record is taken in");
 });
 
+// A harness can leave its stretch open right up to the relay's restart branch, unlike a Native provider whose abort closes it.
+test("quit for restart closes the open relay stretch as commentary and clears it from the live record",{timeout:60_000},async t=>{
+  const fx=await scriptedAcp(t,{...cursorSetup,prompts:[{steps:[chunk("Checking the parser")],hang:true}]});
+  const {rpc,next,relay,threadStore}=await acpRelay(t,"cursor",fx,{state:continuationState(true),harnessTextSegments:["cursor"]});
+  const {thread}=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"});
+  const wrote=next(frame=>frame.method==="item/agentMessage/delta");
+  const {turn}=await rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"Check the parser"}]});
+  await wrote;
+  assert.deepEqual(threadStore.get(thread.id).turns.at(-1).items.map(item=>item.type),["userMessage"]);
+  await relay.close();
+  const stored=threadStore.get(thread.id).turns.at(-1);
+  assert.equal(stored.status,"inProgress");
+  assert.deepEqual(stored.items.slice(1),[{type:"textSegment",id:`segment-${turn.id}-1`,phase:"commentary",text:"Checking the parser",reply:{itemId:`assistant-${turn.id}`,offset:0},superseded:null}]);
+  assert.deepEqual(threadStore.liveTurn(thread.id),{turnId:turn.id,delivered:true,reply:"Checking the parser"});
+  const after=nextStart(fx);
+  try{
+    after.reconcileRestart({continueAfterRestart:true});
+    assert.deepEqual(after.get(thread.id).turns.at(-1).items.map(item=>item.type),["userMessage","textSegment","agentMessage"]);
+    assert.equal(after.liveTurn(thread.id),null);
+  }finally{after.close()}
+});
+
 // With continuation off the quit ends the turn as before: the next start finds nothing to continue.
 test("a turn Trebell's quit cuts off with restart continuation off ends as its closed session ends it",{timeout:60000},async t=>{
   const fx=await scriptedAcp(t,{...cursorSetup,prompts:[{steps:[chunk("Half of the plan")],hang:true}]});

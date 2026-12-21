@@ -38,7 +38,7 @@ const ADDRESS_END=/[\s"<>`]/g;
 
 // text with each web address in it passed to pick, which gives the text to show in its place, or null to keep it. ends, a global
 // pattern, finds where an address ends: ADDRESS_END unless given.
-export function replaceWebAddresses(text,pick,ends=ADDRESS_END,move=null){
+export function replaceWebAddresses(text,pick,ends=ADDRESS_END,replaced=null){
   let shown="",copied=0,readTo=0;
   for(const scheme of text.matchAll(SCHEME_START)){
     if(scheme.index<readTo)continue;
@@ -46,7 +46,7 @@ export function replaceWebAddresses(text,pick,ends=ADDRESS_END,move=null){
     readTo=ends.exec(text)?.index??text.length;
     const instead=pick(text.slice(scheme.index,readTo));
     if(instead==null)continue;
-    move?.(scheme.index,readTo,instead.length);
+    replaced?.(scheme.index,readTo,instead);
     shown+=text.slice(copied,scheme.index)+instead;
     copied=readTo;
   }
@@ -322,52 +322,54 @@ function holdsWordAt(text,at,word){
 
 // text with the runs that `judge` takes replaced. `finder`, a global pattern, finds where a run could start, in order; `judge`,
 // given the text, where the part found starts and ends and the part itself, gives [where the run ends, what to write instead], or
-// null to leave it. A start inside a run already replaced is passed over.
-function replaceRuns(text,finder,judge){
-  let shown="",copied=0;
-  for(const found of text.matchAll(finder)){
-    if(found.index<copied)continue;
-    const run=judge(text,found.index,found.index+found[0].length,found[0]);
-    if(!run)continue;
-    shown+=text.slice(copied,found.index)+run[1];
-    copied=run[0];
-  }
-  return copied?shown+text.slice(copied):text;
+// null to leave it. A start inside a run already replaced is passed over. Each rule reports (start, end, replacement text).
+// For a normalized header the optional fourth argument lists the separate edits for reply cuts. A pipe uses the whole run.
+function replaceRuns(finder,judge){
+  return (text,replaced)=>{
+    let shown="",copied=0;
+    for(const found of text.matchAll(finder)){
+      if(found.index<copied)continue;
+      const run=judge(text,found.index,found.index+found[0].length,found[0]);
+      if(!run)continue;
+      const [stop,replacement,parts]=run;
+      replaced?.(found.index,stop,replacement,parts);
+      shown+=text.slice(copied,found.index)+replacement;
+      copied=stop;
+    }
+    return copied?shown+text.slice(copied):text;
+  };
 }
 
 // The word bearer, in any case and starting a word, white space (a line break too), then one or more Bearer characters: all of it
 // is written Bearer [redacted].
-const hideBearerForModel=(text,move)=>replaceRuns(text,/bearer/gi,(text,start,end)=>{
+const hideBearerForModel=replaceRuns(/bearer/gi,(text,start,end)=>{
   if(isWordCharacter(text[start-1]))return null;
   const token=skipWhile(text,end,isWhiteSpace);
   const stop=skipWhile(text,token,isBearerCharacter);
   if(token===end||stop===token)return null;
-  move?.(end,token,1);move?.(token,stop,MASK.length);
-  return [stop,"Bearer "+MASK];
+  return [stop,"Bearer "+MASK,[[end,token," "],[token,stop,MASK]]];
 });
 
 // Authorization: (any case, starting a word), white space or none, Basic (any case), white space, then everything up to the next
 // white space: all of it is written Authorization: Basic [redacted].
-const hideBasicForModel=(text,move)=>replaceRuns(text,/authorization:/gi,(text,start,end)=>{
+const hideBasicForModel=replaceRuns(/authorization:/gi,(text,start,end)=>{
   if(isWordCharacter(text[start-1]))return null;
   const scheme=skipWhile(text,end,isWhiteSpace);
   if(!holdsWordAt(text,scheme,"basic"))return null;
   const credential=skipWhile(text,scheme+5,isWhiteSpace);
   const stop=skipWhile(text,credential,isPrintedCharacter);
   if(credential===scheme+5||stop===credential)return null;
-  move?.(end,scheme,1);move?.(scheme+5,credential,1);move?.(credential,stop,MASK.length);
-  return [stop,"Authorization: Basic "+MASK];
+  return [stop,"Authorization: Basic "+MASK,[[end,scheme," "],[scheme+5,credential," "],[credential,stop,MASK]]];
 });
 
 // x-api-key: (any case, starting a word), white space or none, then everything up to the next white space: all of it is written
 // x-api-key: [redacted].
-const hideApiKeyForModel=(text,move)=>replaceRuns(text,/x-api-key:/gi,(text,start,end)=>{
+const hideApiKeyForModel=replaceRuns(/x-api-key:/gi,(text,start,end)=>{
   if(isWordCharacter(text[start-1]))return null;
   const key=skipWhile(text,end,isWhiteSpace);
   const stop=skipWhile(text,key,isPrintedCharacter);
   if(stop===key)return null;
-  move?.(end,key,1);move?.(key,stop,MASK.length);
-  return [stop,"x-api-key: "+MASK];
+  return [stop,"x-api-key: "+MASK,[[end,key," "],[key,stop,MASK]]];
 });
 
 // Tokens told by their issuer's prefix where a word starts, prefix case as written: sk- then a letter or digit and 7 or more
@@ -376,32 +378,32 @@ const hideApiKeyForModel=(text,move)=>replaceRuns(text,/x-api-key:/gi,(text,star
 // hyphen, or short of a run that goes on with _), and becomes [redacted]; with no such place, nothing goes.
 const MODEL_TOKEN_START=/\b(?:sk-|ghp_|github_pat_|xox[A-Za-z]-)/g;
 const MODEL_TOKEN_RULES={"sk-":[isLetterDigitOrHyphen,8],"ghp_":[isLetterOrDigit,1],"github_pat_":[isWordCharacter,1]};
-const hideIssuedTokensForModel=(text,move)=>replaceRuns(text,MODEL_TOKEN_START,(text,start,end,prefix)=>{
+const hideIssuedTokensForModel=replaceRuns(MODEL_TOKEN_START,(text,start,end,prefix)=>{
   const [belongs,fewest]=MODEL_TOKEN_RULES[prefix]||[isLetterDigitOrHyphen,1];
   if(prefix==="sk-"&&!isLetterOrDigit(text[end]))return null;
-  for(let stop=skipWhile(text,end,belongs);stop>=end+fewest;stop--)if(wordEdgeAt(text,stop)){
-    move?.(start,stop,MASK.length);return [stop,MASK];
-  }
+  for(let stop=skipWhile(text,end,belongs);stop>=end+fewest;stop--)if(wordEdgeAt(text,stop))return [stop,MASK];
   return null;
 });
 
 // The rules for text a model reads, in 2.1.2's order: a pairing link, which runs to white space and is written [pairing-url]; an
 // address's user part; Bearer tokens; Basic credentials; x-api-key values; issued tokens; named secrets; secret flags.
 const WHITE_SPACE=/\s/g;
-const hideValueAfter=pattern=>(text,move)=>text.replace(pattern,(match,name,gap,at)=>{
-  move?.(at+name.length+gap.length,at+match.length,MASK.length);return name+gap+MASK;
+const hideValue=pattern=>(text,replaced)=>text.replace(pattern,(whole,name,sign,at)=>{
+  replaced?.(at+name.length+sign.length,at+whole.length,MASK);
+  return name+sign+MASK;
 });
 const MODEL_SHAPES=[
-  (text,move)=>replaceWebAddresses(text,address=>isPairingLink(address)?MODEL_PAIRING_MARK:null,WHITE_SPACE,move),
-  (text,move)=>text.replace(ADDRESS_USER,(match,at)=>{
-    move?.(at+3,at+match.length-1,MASK.length);return "://"+MASK+"@";
+  (text,replaced)=>replaceWebAddresses(text,address=>isPairingLink(address)?MODEL_PAIRING_MARK:null,WHITE_SPACE,replaced),
+  (text,replaced)=>text.replace(ADDRESS_USER,(whole,at)=>{
+    replaced?.(at+3,at+whole.length-1,MASK);
+    return "://"+MASK+"@";
   }),
   hideBearerForModel,
   hideBasicForModel,
   hideApiKeyForModel,
   hideIssuedTokensForModel,
-  hideValueAfter(NAMED_SECRET),
-  hideValueAfter(FLAG_VALUE),
+  hideValue(NAMED_SECRET),
+  hideValue(FLAG_VALUE),
 ];
 
 // The home folders text a model reads has written as ~: the environment's HOME, its USERPROFILE and the account's home, each text
@@ -423,6 +425,72 @@ function modelHomeFolders(environment){
 function secretValuesIn(environment){
   const named=Object.entries(environment||{}).filter(([name,value])=>typeof value==="string"&&value.length>=6&&isSecretEnvironmentName(name));
   return [...new Set(named.map(([,value])=>value))].sort((first,second)=>second.length-first.length);
+}
+
+// A timer and a byte limit are not the end of a value. A known value may still be missing its last characters, an
+// address its @, or an issued key enough characters to be recognized. A field such as password= is already masked
+// from the first character of its value. Keep the rest of the output, including ordinary unfinished lines, live.
+function pendingSecretAt(text,secrets){
+  let at=text.length;
+  const user=/:\/\/(?<=[a-z][a-z\d+.-]{0,31}:\/\/)[^\s\/@]+$/i.exec(text);
+  if(user)at=user.index+3;
+  const key=/\bsk-[A-Za-z0-9][A-Za-z0-9-]{0,6}-*$/.exec(text);
+  if(key)at=Math.min(at,key.index);
+  for(const value of secrets){
+    const from=Math.max(0,text.length-value.length+1);
+    for(let i=text.indexOf(value[0],from);i>=0&&i<at;i=text.indexOf(value[0],i+1)){
+      if(value.startsWith(text.slice(i))){at=i;break}
+    }
+  }
+  return at;
+}
+
+// Each piece has two ends: how much can be shown and how much was read. Map both through the rules' replacements
+// in order, keeping a mark that spans writes whole in the write that finished it. No delimiter a command could print
+// is used to put the intervening writes from the other pipe back in their places.
+function redactPieces(parts,secrets,partial){
+  let text=parts.map(part=>part.text).join(""),offset=0;
+  const pending=partial?pendingSecretAt(text,secrets):text.length,ends=[];
+  for(const part of parts){
+    const visible=Math.min(part.visible,Math.max(0,pending-offset));
+    ends.push(offset+visible,offset+part.text.length);
+    offset+=part.text.length;
+  }
+  function apply(rule){
+    let next=0,shift=0;
+    text=rule(text,(from,to,mark)=>{
+      while(next<ends.length&&ends[next]<=from)ends[next++]+=shift;
+      while(next<ends.length&&ends[next]<to)ends[next++]=from+shift;
+      shift+=mark.length-(to-from);
+    });
+    if(shift)while(next<ends.length)ends[next++]+=shift;
+  }
+  for(const value of secrets)apply((text,replaced)=>text.replaceAll(value,(_,at)=>{
+    replaced(at,at+value.length,MASK);return MASK;
+  }));
+  for(const rule of MODEL_SHAPES)apply(rule);
+  for(const [i,part] of parts.entries()){
+    const start=ends[2*i-1]??0;
+    part.visible=ends[2*i]-start;
+    part.text=text.slice(start,ends[2*i+1]);
+  }
+}
+
+// A line on stderr must not take the place of a sensitive value still coming on stdout, or vice versa. Check each
+// pipe first, then their joined display. Keep ambiguous suffixes available to that second check, not to the window:
+// the other pipe could finish a value whose first letter alone would otherwise have been replaced by a mark.
+export function redactCommandOutput(chunks,{environment=process.env,partial=()=>false}={}){
+  if(!chunks.length)return "";
+  const secrets=secretValuesIn(environment),pipes=new Map();
+  const parts=chunks.map(({stream,text})=>{
+    const clean=text.replaceAll("\0",""),part={text:clean,visible:clean.length};
+    if(!pipes.has(stream))pipes.set(stream,[]);
+    pipes.get(stream).push(part);
+    return part;
+  });
+  if(pipes.size>1)for(const [stream,writes] of pipes)redactPieces(writes,secrets,partial(stream));
+  redactPieces(parts,secrets,partial(chunks.at(-1).stream));
+  return parts.map(({text,visible})=>visible<text.length?text.slice(0,visible)+MASK:text).join("");
 }
 
 // The person's home folders: the home of the account Trebell runs as and the environment's USERPROFILE and HOME, in no order of
@@ -458,15 +526,19 @@ function writeHomesAsTilde(text,folders){
   return text;
 }
 
-// Follow sorted UTF-16 positions through one pass over the text. Each replacement gives its old interval and new length, in
-// order. A cut inside a secret moves to the end of the mask: the whole mark belongs to the stretch where the secret began.
+// Follow sorted UTF-16 positions through one pass over the text. A cut inside a secret moves to the end of the mask:
+// the whole mark belongs to the stretch where the secret began.
 // A header's normalized spaces move separately, so a credential after a tool call still starts in the next stretch.
 function moveCuts(text,cuts,step){
   let next=0,shift=0;
-  const shown=step(text,(start,end,length)=>{
+  function move(start,end,replacement){
     while(next<cuts.length&&cuts[next]<=start)cuts[next++]+=shift;
-    shift+=length-(end-start);
+    shift+=replacement.length-(end-start);
     while(next<cuts.length&&cuts[next]<=end)cuts[next++]=end+shift;
+  }
+  const shown=step(text,(start,end,replacement,parts)=>{
+    if(parts)for(const part of parts)move(...part);
+    else move(start,end,replacement);
   });
   while(next<cuts.length)cuts[next++]+=shift;
   return shown;
@@ -475,8 +547,8 @@ function moveCuts(text,cuts,step){
 function replaceEach(text,values,standIn,cuts=null){
   for(const value of values){
     if(!cuts)text=text.split(value).join(standIn);
-    else if(text.includes(value))text=moveCuts(text,cuts,(shown,move)=>shown.replaceAll(value,(match,at)=>{
-      move(at,at+match.length,standIn.length);return standIn;
+    else if(text.includes(value))text=moveCuts(text,cuts,(shown,replaced)=>shown.replaceAll(value,(match,at)=>{
+      replaced(at,at+match.length,standIn);return standIn;
     }));
   }
   return text;

@@ -51,7 +51,7 @@ export async function openWindow(url,hello=null){
 
 // The text a window holds of an item, by its kind: a segment's or a reply's text, a run of reasoning's one part, a command's output;
 // null for an item with no text of its own.
-export const textOf=item=>item?.type==="reasoning"?String(item.content?.[0]??""):item?.type==="commandExecution"?String(item.aggregatedOutput??""):typeof item?.text==="string"?item.text:null;
+export const textOf=item=>item?.type==="reasoning"?String(item.content?.[0]??""):item?.type==="commandExecution"||(item?.namespace==="trebell_terminal"&&item.tool==="run")?String(item.aggregatedOutput??""):typeof item?.text==="string"?item.text:null;
 export const DELTAS=new Set(["item/agentMessage/delta","item/reasoning/textDelta","item/commandExecution/outputDelta"]);
 // What a delta does to the text a window holds of its item, by the offset rule (WIRE-RESYNC-01): appended when it starts where the text
 // ends, dropped when the window has it already, and anything else makes the window read the item again.

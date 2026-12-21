@@ -44,8 +44,9 @@ test("a harness's reasoning and command output reach a window that takes streamI
   const resume=resumed.send("thread/resume",{threadId,excludeTurns:true}),atThought=await resume.answer;
   assert.deepEqual(frameIssues({id:resume.id,result:atThought},{from:"server",method:"thread/resume"}),[],JSON.stringify(atThought));
   assert.deepEqual(atThought.liveTurn.items.map(item=>item.id),[`user-${turnId}`,reasoning]);
-  assert.deepEqual(atThought.liveTurn.items[1],{type:"reasoning",id:reasoning,summary:[],content:[THOUGHT[0]]});
-  assert.deepEqual(await resumed.request("trebell/item/read",{threadId,turnId,itemId:reasoning}),{item:{type:"reasoning",id:reasoning,summary:[],content:[THOUGHT[0]]},open:true,turnStatus:"inProgress"});
+  const startedAtMs=identity.frames().find(frame=>frame.method==="item/started"&&frame.params.item.id===reasoning).params.startedAtMs;
+  assert.deepEqual(atThought.liveTurn.items[1],{type:"reasoning",id:reasoning,summary:[],content:[THOUGHT[0]],startedAtMs});
+  assert.deepEqual(await resumed.request("trebell/item/read",{threadId,turnId,itemId:reasoning}),{item:{type:"reasoning",id:reasoning,summary:[],content:[THOUGHT[0]],startedAtMs},open:true,turnStatus:"inProgress"});
   // Mid-command: its output so far, open, the deltas after it going on from its length (WIRE-READ-01).
   await identity.waitFor(frame=>frame.method==="item/commandExecution/outputDelta");
   const running=await resumed.request("trebell/item/read",{threadId,turnId,itemId:"run-ls"});

@@ -11,6 +11,7 @@ import {
 } from "./workspace.mjs";
 import { buildRuntimeEnvironment, runtimeEnvironmentKeys, TOOLCHAIN_ENVIRONMENT_KEYS } from "./runtime-environment.mjs";
 import { normalizeNativeCommandArguments } from "./native-command-argv.mjs";
+import { nativeCommandOutput } from "./native-command-output.mjs";
 import { conventionalWorkspaceAlias, conventionalWorkspaceFallback, rootRelativeFallback } from "./native-workspace-path.mjs";
 import { applyReplaceTextHunks, compactReplaceDiff, replaceTextHunks } from "./native-replace-text.mjs";
 import { MAX_PROCESS_WAIT_MS } from "./native-background-processes.mjs";
@@ -235,7 +236,7 @@ function terminateProcessTree(child,{platform=process.platform,processGroup=fals
   try{child?.kill?.("SIGKILL")}catch{}
 }
 
-function captureProcess(child,{signal=null,timeoutMs=30_000,maxOutput=DEFAULT_OUTPUT_BYTES,platform=process.platform,processGroup=false}={}){
+function captureProcess(child,{signal=null,timeoutMs=30_000,maxOutput=DEFAULT_OUTPUT_BYTES,platform=process.platform,processGroup=false,display=null}={}){
   return new Promise((resolveCapture,reject)=>{
     let stdout="",stderr="",settled=false,timedOut=false,truncated=false,aborted=false,terminationTimer=null;
     const append=(current,chunk)=>{
@@ -243,7 +244,11 @@ function captureProcess(child,{signal=null,timeoutMs=30_000,maxOutput=DEFAULT_OU
       truncated=true;return Buffer.from(text,"utf8").subarray(0,maxOutput).toString("utf8");
     };
     const cleanup=()=>{clearTimeout(timer);if(terminationTimer)clearTimeout(terminationTimer);signal?.removeEventListener?.("abort",onAbort)};
-    const finish=(error,code=null,processSignal=null)=>{if(settled)return;settled=true;cleanup();error?reject(error):resolveCapture({exitCode:code??1,signal:processSignal,stdout,stderr,timedOut,truncated})};
+    const finish=(error,code=null,processSignal=null)=>{
+      if(settled)return;settled=true;cleanup();
+      display?.end({interrupted:Boolean(error||timedOut||processSignal)});
+      error?reject(error):resolveCapture({exitCode:code??1,signal:processSignal,stdout,stderr,timedOut,truncated});
+    };
     const terminate=()=>{
       terminateProcessTree(child,{platform,processGroup});
       terminationTimer=setTimeout(()=>{
@@ -253,15 +258,16 @@ function captureProcess(child,{signal=null,timeoutMs=30_000,maxOutput=DEFAULT_OU
       },2000);
       terminationTimer.unref?.();
     };
-    const onAbort=()=>{if(settled||aborted)return;aborted=true;terminate()};
-    child.stdout?.on("data",chunk=>{stdout=append(stdout,chunk)});child.stderr?.on("data",chunk=>{stderr=append(stderr,chunk)});
+    const onAbort=()=>{if(settled||aborted)return;aborted=true;display?.end({interrupted:true});terminate()};
+    child.stdout?.on("data",chunk=>{stdout=append(stdout,chunk);display?.write("stdout",chunk)});
+    child.stderr?.on("data",chunk=>{stderr=append(stderr,chunk);display?.write("stderr",chunk)});
     child.once("error",error=>finish(aborted?abortError(signal):error));child.once("close",(code,processSignal)=>aborted?finish(abortError(signal)):finish(null,code,processSignal));
     const timer=setTimeout(()=>{if(settled)return;timedOut=true;terminate()},timeoutMs);
     if(signal?.aborted)return onAbort();signal?.addEventListener?.("abort",onAbort,{once:true});
   });
 }
 
-async function runArgv({root,environments,environmentId,environment,platform,command,args=[],cwd=".",timeoutMs=30_000,maxOutput=DEFAULT_OUTPUT_BYTES,signal=null}){
+async function runArgv({root,environments,environmentId,environment,platform,command,args=[],cwd=".",timeoutMs=30_000,maxOutput=DEFAULT_OUTPUT_BYTES,signal=null,onOutput=null}){
   const located=await safeWorkspacePath(root,cwd||".",{environments,environmentId,mustExist:true});
   const info=located.remote?null:await stat(located.path);if(info&&!info.isDirectory())throw new Error("Command working directory is not a directory");
   const started=Date.now(),profile=located.profile;
@@ -272,7 +278,8 @@ async function runArgv({root,environments,environmentId,environment,platform,com
   // besides the baseline (TOOLCHAIN_ENVIRONMENT_KEYS); a remote host checks its own values of them.
   if(profile&&profile.type!=="local")child=environments.spawnArgv(profile.id,{command,args,cwd:located.path,stdio:["ignore","pipe","pipe"],environmentNames:runtimeEnvironmentKeys("native"),guardedEnvironmentNames:TOOLCHAIN_ENVIRONMENT_KEYS,detached:processGroup});
   else child=crossSpawn(command,args,{cwd:located.path,env:buildRuntimeEnvironment("native",{parent:environment,platform,toolchain:true}),windowsHide:true,stdio:["ignore","pipe","pipe"],detached:processGroup});
-  const result=await captureProcess(child,{signal,timeoutMs,maxOutput,platform,processGroup});
+  const display=onOutput?nativeCommandOutput({maxOutput,environment,send:onOutput}):null;
+  const result=await captureProcess(child,{signal,timeoutMs,maxOutput,platform,processGroup,display});
   return {...result,durationMs:Date.now()-started,cwd:located.path,command,args};
 }
 
@@ -289,7 +296,7 @@ async function processStatus(backgroundProcesses,threadId,args={},signal=null,wa
 // attachedFile(path): the file on this machine a read_file path names when it is one of the thread's attachments or the text extracted
 // from one (the relay's list of them), which the read opens where it is, else null. Without it (the benchmark runner) every read
 // stays in the workspace, as does every other tool.
-export function createNativeBuiltins({root,environments=null,environmentId=null,environment=process.env,platform=process.platform,backgroundProcesses=null,threadId=null,environmentNames=null,attachedFile=null}={}){
+export function createNativeBuiltins({root,environments=null,environmentId=null,environment=process.env,platform=process.platform,backgroundProcesses=null,threadId=null,environmentNames=null,attachedFile=null,observeCommand=null}={}){
   if(!root)throw new Error("Native built-in tools require an active workspace root");
   return async function execute(call={}){
     const namespace=String(call.namespace||""),name=String(call.name||""),args=call.arguments&&typeof call.arguments==="object"?call.arguments:{};
@@ -336,7 +343,7 @@ export function createNativeBuiltins({root,environments=null,environmentId=null,
       if(name==="run"){
         const normalized=normalizeNativeCommandArguments(args),command=String(normalized.command||"").trim();if(!command)throw new Error("command is required");
         const commandArgs=Array.isArray(normalized.args)?normalized.args.map(value=>String(value)).slice(0,256):[];
-        return await runArgv({root,environments,environmentId,environment,platform,command,args:commandArgs,cwd:String(normalized.cwd||"."),timeoutMs:boundedInteger(normalized.timeout_ms,30_000,1000,300_000),maxOutput:boundedInteger(normalized.max_output_bytes,DEFAULT_OUTPUT_BYTES,1024,2*1024*1024),signal:call.signal||null});
+        return await runArgv({root,environments,environmentId,environment,platform,command,args:commandArgs,cwd:String(normalized.cwd||"."),timeoutMs:boundedInteger(normalized.timeout_ms,30_000,1000,300_000),maxOutput:boundedInteger(normalized.max_output_bytes,DEFAULT_OUTPUT_BYTES,1024,2*1024*1024),signal:call.signal||null,onOutput:observeCommand?.(call)});
       }
       if(name==="start_background"){
         if(!backgroundProcesses||!threadId)throw new Error("Native background processes are unavailable");

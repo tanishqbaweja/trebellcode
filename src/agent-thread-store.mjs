@@ -28,8 +28,10 @@ function keepLiveItems(turn,{items,reply,stretch}){
   if(!Array.isArray(items)||!items.length)return;
   const stored=Array.isArray(turn.items)?turn.items:[],ids=new Set(stored.map(item=>String(item?.id)));
   const text=String(reply||"").trim();
-  for(const item of items){
-    if(!item||typeof item.id!=="string"||!item.id||ids.has(item.id))continue;
+  for(const live of items){
+    if(!live||typeof live.id!=="string"||!live.id||ids.has(live.id))continue;
+    // Only the open copy carries the original start time. These copies close on restart.
+    const {startedAtMs,...item}=live;
     ids.add(item.id);
     if(!isTextSegment(item)||item.phase!=null){stored.push(item);continue}
     // The ordinary first stretch is the whole live reply after the user message. Native's open draft has no live reply.
@@ -382,9 +384,9 @@ export class AgentThreadStore{
     thread.updatedAt=Math.floor(Date.now()/1000);this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
   }
   // A running turn's live record: the reply its harness has written so far (reply), whether its harness took its message in (delivered)
-  // and its open items, so the next start can keep them in the turn (reconcileRestart). A relay stretch whose place is not
-  // the usual one (the whole reply right after the user message) keeps its item index and reply offset too. A record
-  // with no open item has no items field, as before Native's were kept.
+  // and the items still open, with their start times. On restart, stored calls win over their live copies. A relay stretch
+  // other than the whole reply after the user message also keeps its position and reply offset (reconcileRestart).
+  // A record with no open item has no items field.
   // It is a small file of the thread's own beside the store, written whole each time: a turn's streaming opens no sqlite connection and
   // reads none of the stored thread for it. The turn's end drops it (finishTurn), as does the thread's delete. A write that fails takes
   // its .tmp away, which a rename the system refused (Windows refuses one onto a file another program holds open) left beside the record,

@@ -3,7 +3,7 @@
 // calls the redactor on a tool's result. The wider shapes are for text only a person reads (secret-redactor-shapes.test.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { redactReplyText, redactSecretText, redactSecretValue, showsRedactionMark } from "../src/secret-redactor.mjs";
+import { redactCommandOutput, redactReplyText, redactSecretText, redactSecretValue, showsRedactionMark } from "../src/secret-redactor.mjs";
 
 const asToolResult=value=>redactSecretValue(value,{environment:{},maxDepth:12,maxArray:500,maxFields:1000});
 
@@ -113,6 +113,20 @@ test("text only a person reads takes the wider shapes",()=>{
   assert.equal(forPeople("PRIVATE-TOKEN: glpat-fixture42"),"PRIVATE-TOKEN: [redacted]");
   assert.equal(forPeople("open https://trebell.example/pair#abc"),"open [redacted pairing link]");
   assert.equal(redactSecretValue({text:"xwfp-1-abc0123456789"},{environment:{},forPeople:true}).text,"[redacted]");
+});
+
+// A reply keeps its header before the call. A command keeps the whole replacement in the write that finished it,
+// after any intervening output from the other pipe.
+test("a normalized header maps reply cuts and pipe writes differently without changing model text",()=>{
+  for(const [raw,header] of [["BEARER","Bearer"],["AUTHORIZATION:\t BASIC","Authorization: Basic"],["X-API-KEY:","x-api-key:"]]){
+    const prefix=raw+"\n\n",value="exampleFixture42",source=prefix+value+" done.",options={environment:{}};
+    const {text,offsets}=redactReplyText(source,[raw.length,prefix.length,prefix.length+3,source.length],options);
+    assert.equal(text,header+" [redacted] done.");
+    assert.equal(text,asToolResult(source));
+    assert.deepEqual(offsets,[header.length,header.length+1,text.indexOf(" done."),text.length]);
+    const pieces=[{stream:"stdout",text:prefix+value.slice(0,3)},{stream:"stderr",text:"notice\n"},{stream:"stdout",text:value.slice(3)+" done."}];
+    assert.equal(redactCommandOutput(pieces,options),"notice\n"+text);
+  }
 });
 
 // Each pair of cuts brackets one line. Literal replacements, null removal, addresses and credentials must all move the

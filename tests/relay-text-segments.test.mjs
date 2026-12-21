@@ -183,7 +183,8 @@ test("a window that resumes the thread mid-stretch gets the open stretch with it
     assert.deepEqual(frameIssues({id:resume.id,result:answer},{from:"server",method:"thread/resume"}),[],JSON.stringify(answer));
     assert.equal(answer.trebellLiveReply,undefined,"a window that reads segments has the text in the running turn");
     assert.deepEqual(answer.liveTurn.items.map(item=>item.id),[`user-${turnId}`,id],"no reply so far beside the open stretch");
-    assert.deepEqual(answer.liveTurn.items[1],{type:"textSegment",id,phase:null,text:"Reading the parser",reply:null,superseded:null});
+    const startedAtMs=next.frames().find(frame=>frame.method==="item/started"&&frame.params.item.id===id).params.startedAtMs;
+    assert.deepEqual(answer.liveTurn.items[1],{type:"textSegment",id,phase:null,text:"Reading the parser",reply:null,superseded:null,startedAtMs});
     assert.deepEqual(await resumed.request("trebell/item/read",{threadId,turnId,itemId:id}),{item:answer.liveTurn.items[1],open:true,turnStatus:"inProgress"});
     // A window without segments reads the reply so far, as before.
     const plain=await timeline.request("thread/resume",{threadId,excludeTurns:true});
@@ -370,6 +371,63 @@ test("a quit masks across the tool before bounding the restart reply, including 
     store.reconcileRestart({continueAfterRestart:true});
     const cut=store.get(threadId).turns.at(-1);
     assert.equal(JSON.stringify(cut).includes(sample),false);
+    assertWholeWords(replyOf(cut),cut.items.filter(isSegment));
+  }finally{store.close()}
+});
+
+test("resuming a continuation keeps its open stretch before a later thought when the earlier reply is hidden",{timeout:60_000},async t=>{
+  const meta=new Map(),state={settings:()=>({activeEnvironmentId:null,continueThreadsAfterRestart:true}),threadMeta:id=>meta.get(id)||{},updateThreadMeta:(id,patch)=>meta.set(id,{...meta.get(id),...patch})};
+  const fx=await scriptedAcp(t,{...CURSOR,prompts:[{steps:[chunk("Reading"),thought("Check the list."),chunk(" now.")],hang:true}]});
+  const {threadStore:store,url,rpc}=await acpRelay(t,"cursor",fx,{...SEGMENTED,state});
+  const {id:threadId}=store.create({runtime:"cursor",cwd:fx.root,providerSessionId:"cursor-session"}),{id:turnId}=store.addTurn(threadId,{inputText:"Read"});
+  const first={type:"textSegment",id:`segment-${turnId}-1`,text:"Checking.",phase:null,reply:null,superseded:null};
+  store.keepLiveTurn(threadId,turnId,{delivered:true,reply:first.text,items:[first]});
+  assert.deepEqual(store.reconcileRestart({continueAfterRestart:true}).map(entry=>entry.turnId),[turnId]);
+  const next=await openWindow(url,EVERY_FEATURE);t.after(()=>next.close());
+  const thoughtEnd=await next.waitFor(frame=>frame.method==="item/completed"&&frame.params.item?.type==="reasoning");
+  const {liveTurn}=await next.request("thread/resume",{threadId,excludeTurns:true});
+  const second=`segment-${turnId}-2`,thoughtId=thoughtEnd.params.item.id;
+  assert.deepEqual(liveTurn.items.map(item=>item.id),[`user-${turnId}`,first.id,second,thoughtId]);
+  assert.equal(liveTurn.items[1].reply.itemId,`assistant-${turnId}-restart1`);
+  assert.equal(liveTurn.items[2].startedAtMs,next.frames().find(frame=>frame.method==="item/started"&&frame.params.item.id===second).params.startedAtMs);
+  const classic=await rpc("thread/read",{threadId});
+  assert.deepEqual(classic.thread.turns.at(-1).items.map(item=>item.id),[`user-${turnId}`,`assistant-${turnId}-restart1`,thoughtId]);
+});
+
+test("a running call and a masked stretch keep their own starts, text and places across a crash",{timeout:60_000},async t=>{
+  const steps=[chunk("Example: X-API-KEY:"),tool("tool_call","list","ls","execute","in_progress"),chunk(sample),thought("Check the list."),chunk(" shown.")];
+  const relay=await harnessRelay(t,[{steps,hang:true}],{...SEGMENTED,liveReplySaveMs:40});
+  const {threadId,next}=relay,{turn:{id:turnId}}=await relay.rpc("turn/start",{threadId,input:[{type:"text",text:"List"}]});
+  const thoughtEnd=await next.waitFor(frame=>frame.method==="item/completed"&&frame.params.item?.type==="reasoning");
+  const first=`segment-${turnId}-1`,second=`segment-${turnId}-2`,order=[`user-${turnId}`,first,"list",second,thoughtEnd.params.item.id];
+  let record;
+  for(let i=0;i<100;i++){
+    record=relay.threadStore.liveTurn(threadId);
+    if(record?.items?.some(item=>item.id===second&&item.text.endsWith(" shown.")))break;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(record.reply,"Example: x-api-key: [redacted] shown.");
+  assert.equal(JSON.stringify(record).includes(sample),false);
+  assert.deepEqual(record.items.map(item=>[item.id,item.text]),[["list",undefined],[second,"[redacted] shown."]]);
+  assert.deepEqual(record.stretch,{at:3,offset:record.reply.indexOf("[redacted]")});
+  const {liveTurn}=await next.request("thread/resume",{threadId,excludeTurns:true});
+  assert.deepEqual(liveTurn.items.map(item=>item.id),order);
+  for(const item of record.items){
+    const start=next.frames().find(frame=>frame.method==="item/started"&&frame.params.item.id===item.id).params.startedAtMs;
+    const read=await next.request("trebell/item/read",{threadId,turnId,itemId:item.id});
+    assert.equal(read.open,true);
+    assert.ok(Number.isFinite(start));
+    assert.deepEqual([item.startedAtMs,liveTurn.items.find(entry=>entry.id===item.id).startedAtMs,read.item.startedAtMs],[start,start,start]);
+  }
+  const store=new AgentThreadStore(relay.threadStore.env);
+  try{
+    assert.deepEqual(store.reconcileRestart({continueAfterRestart:true}),[]);
+    const cut=store.get(threadId).turns.at(-1);
+    assert.deepEqual(turnWithSegments(cut).items.map(item=>item.id),order);
+    assert.equal(cut.items.find(item=>item.id==="list").status,"stopped");
+    assert.ok(cut.items.every(item=>!Object.hasOwn(item,"startedAtMs")));
+    assert.equal(replyOf(cut).id,`assistant-${turnId}-restart1`);
+    assert.equal(replyOf(cut).text,record.reply);
     assertWholeWords(replyOf(cut),cut.items.filter(isSegment));
   }finally{store.close()}
 });

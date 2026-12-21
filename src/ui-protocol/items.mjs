@@ -6,6 +6,8 @@ import { z } from "zod";
 
 const itemId=z.string().min(1);
 const nullableString=z.string().nullable();
+// A resume or item read can carry the time of an open item's own item/started.
+const startedAtMs=z.number().optional();
 
 // A tool item's status: the spec's list, then the two the relay sets beyond it, pending (a harness's call that has not started yet,
 // acpToolItem in src/agent-relay.mjs) and stopped (a call its turn's Stop or failure cut off, the relay's finishTurn). Each enum's values
@@ -36,7 +38,7 @@ export const supersededReason=z.enum(["restart","steer","rejected","replaced"]);
 export const SEGMENT_PHASES=Object.freeze(segmentPhase.options);
 export const SUPERSEDED_REASONS=Object.freeze(supersededReason.options);
 export const textSegmentItem=z.object({
-  type:z.literal("textSegment"),id:itemId,
+  type:z.literal("textSegment"),id:itemId,startedAtMs,
   phase:segmentPhase.nullable(),
   text:z.string(),
   reply:z.object({itemId,offset:z.int().nonnegative()}).nullable(),
@@ -46,10 +48,10 @@ export const textSegmentItem=z.object({
 // The turn's reply as one text: a turn stored before segments, an imported one, and Codex's messages from M2.
 export const agentMessageItem=z.object({type:z.literal("agentMessage"),id:itemId,text:z.string(),phase:nullableString.optional()});
 // The model's reasoning: its summary and its content, each a list of parts (a reasoning delta names its part, contentIndex).
-export const reasoningItem=z.object({type:z.literal("reasoning"),id:itemId,summary:z.array(z.string()).optional(),content:z.array(z.string()).optional()});
+export const reasoningItem=z.object({type:z.literal("reasoning"),id:itemId,startedAtMs,summary:z.array(z.string()).optional(),content:z.array(z.string()).optional()});
 export const planItem=z.object({type:z.literal("plan"),id:itemId,text:z.string()});
 export const commandExecutionItem=z.object({
-  type:z.literal("commandExecution"),id:itemId,
+  type:z.literal("commandExecution"),id:itemId,startedAtMs,
   // A harness may give the command as its arguments, which the row joins (ui/src/activity-item.js).
   command:z.union([z.string(),z.array(z.string())]),
   cwd:nullableString.optional(),
@@ -65,14 +67,16 @@ const fileChangeEntry=z.object({
   diff:nullableString.optional(),
   movePath:nullableString.optional(),
 });
-export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,changes:z.array(fileChangeEntry),status:toolStatus});
+export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,startedAtMs,changes:z.array(fileChangeEntry),status:toolStatus});
 export const mcpToolCallItem=z.object({
   type:z.literal("mcpToolCall"),id:itemId,server:z.string(),tool:z.string(),
   arguments:z.unknown().optional(),result:z.unknown().optional(),status:toolStatus,
 });
 const contentItem=z.object({type:z.string().min(1)});
 export const dynamicToolCallItem=z.object({
-  type:z.literal("dynamicToolCall"),id:itemId,namespace:z.string(),tool:z.string(),
+  type:z.literal("dynamicToolCall"),id:itemId,startedAtMs,namespace:z.string(),tool:z.string(),
+  // Native's run streams into this field without changing the tool's own answer.
+  aggregatedOutput:z.string().optional(),
   arguments:z.unknown().optional(),
   contentItems:z.array(contentItem).nullable().optional(),
   success:z.boolean().nullable().optional(),
