@@ -1,8 +1,6 @@
 import pty from "node-pty";
-import { spawn } from "node:child_process";
-import { constants, setPriority } from "node:os";
 import { readNdjsonLines } from "./ndjson-lines.mjs";
-import { listWindowsProcesses, processTree, treeLeft } from "./windows-process-tree.mjs";
+import { listWindowsProcesses, terminalTree, liveTerminalTree, treeLeft } from "./windows-process-tree.mjs";
 import { shortenWindowsExitWait } from "./windows-pty-exit.mjs";
 
 const sessions=new Map();
@@ -33,45 +31,50 @@ function closeConsole(term){
   }else try{term.kill()}catch{}
   try{agent?._inSocket?.destroy()}catch{}
 }
-// Ends a shell with its process tree, as taskkill finds it (/t /f, hidden, at normal priority, waited for up to 5 s): a project
-// action's end when its tree could not be listed.
-function endTree(pid){
-  return new Promise(resolve=>{
-    const timer=setTimeout(resolve,5000),done=()=>{clearTimeout(timer);resolve()};
-    try{
-      const killer=spawn("taskkill",["/pid",String(pid),"/t","/f"],{windowsHide:true,stdio:"ignore"});killer.once("error",done);killer.once("exit",done);
-      try{setPriority(killer.pid,constants.priority.PRIORITY_NORMAL)}catch{}
-    }catch{done()}
-  });
+// Snapshot a project action while the shell and its program still link their children. The manager needs the same
+// evidence if the worker dies. A short command can finish before the listing, and never waits for it to return.
+function captureAction(term){
+  const exited=new Promise(resolve=>term.onExit(()=>resolve([])));
+  const listed=listWindowsProcesses({timeoutMs:3000}).then(rows=>terminalTree(term,rows),()=>[]);
+  return Promise.race([exited,listed]).then(tree=>{term.startTree=tree;return tree});
 }
-let listing=null;
-// One process listing serves the terminals that end together (a Quit's), when it started at most 100 ms before.
-function sharedListing(){
-  if(!listing||Date.now()-listing.at>100){const current={at:Date.now(),rows:listWindowsProcesses({timeoutMs:3000})};listing=current;current.rows.catch(()=>{}).finally(()=>{if(listing===current)listing=null})}
-  return listing.rows;
+
+// A Quit can end many terminals together. Share a simultaneous lookup, but never use a pre-close lookup to
+// decide what is still running after close, or a lookup that began before this particular terminal started.
+const listings=new Map();
+function sharedListing(stage,started){
+  let current=listings.get(stage);
+  const at=Date.now();
+  if(!current||current.at<started||at-current.at>100){
+    current={at,rows:listWindowsProcesses({timeoutMs:3000}).catch(()=>null)};
+    listings.set(stage,current);
+    current.rows.finally(()=>{if(listings.get(stage)===current)listings.delete(stage)});
+  }
+  return current.rows;
 }
-const running=pid=>{try{process.kill(pid,0);return true}catch(error){return error.code==="EPERM"}};
-// Ends a terminal, once (a later call waits for the same end). Elsewhere than Windows node-pty's kill, a hangup to its shell, ends
-// it. On Windows a terminal a person types into (a tab, a sign-in) has its console closed, and nothing more. A terminal that runs
-// one command as its own program (endsTree: a project action, a worktree setup) ends all that its command started, also a program it
-// started detached, which no console reaches, and one the shell was still starting as it was stopped (on a loaded host): its shell's
-// process tree is listed (pids with creation times) while the shell still links it, its console closed, and once the programs on
-// the console have ended (the terminal's exit, which comes when they have) or the grace period is over, what of the tree still runs
-// is ended (TerminateProcess), with what its programs started since. A pid that a later process got is never ended. A tree that
-// cannot be listed (in 3 s) is ended first, as taskkill finds it, and its console closed after, without the close event.
+// The PTY can report exit before the last tree check. Keep that work alive across Quit even when sessions has
+// already forgotten the console. A normal tab or sign-in never owns a detached program.
+const ending=new Set();
 function end(term){
-  return term.ending??=(async()=>{
-    if(process.platform!=="win32"){try{term.kill()}catch{}return}
-    if(!term.endsTree){closeConsole(term);return}
-    const exited=new Promise(resolve=>term.onExit(()=>resolve()));
-    const rows=await sharedListing().catch(()=>null);
-    if(!rows){await endTree(term.pid);closeConsole(term);return}
-    const tree=processTree(rows,{pid:term.pid,from:term.startedFrom-1000,to:term.startedTo+1000});
-    closeConsole(term);
-    let timer=null;await Promise.race([exited,new Promise(resolve=>{timer=setTimeout(resolve,GRACE_MS)})]);clearTimeout(timer);
-    const later=await sharedListing().catch(()=>null);
-    for(const row of later?treeLeft(tree,later):tree.filter(row=>running(row.pid)))try{process.kill(row.pid)}catch{}
-  })();
+  if(term.ending)return term.ending;
+  const work=endProgram(term);
+  term.ending=work;ending.add(work);work.finally(()=>ending.delete(work));
+  return work;
+}
+async function endProgram(term){
+  if(process.platform!=="win32"){try{term.kill()}catch{}return}
+  if(!term.endsTree){closeConsole(term);return}
+  const exited=new Promise(resolve=>term.onExit(()=>resolve()));
+  const rows=await sharedListing("before",term.startedTo);
+  // Only processes verified immediately before the close can identify children that appeared during it.
+  const tree=rows?liveTerminalTree(term,rows):null;
+  closeConsole(term);
+  let timer=null;await Promise.race([exited,new Promise(resolve=>{timer=setTimeout(resolve,GRACE_MS)})]);clearTimeout(timer);
+  const later=await sharedListing("after",term.startedTo);
+  // Liveness alone cannot distinguish a reused process id. Never force an unverified process.
+  if(!later)return;
+  const left=tree?treeLeft(tree,later):liveTerminalTree(term,later);
+  for(const row of left)try{process.kill(row.pid)}catch{}
 }
 function send(value){ process.stdout.write(JSON.stringify(value)+"\n"); }
 function reply(rid,result){ send({type:"response",rid,ok:true,result}); }
@@ -99,7 +102,13 @@ async function handle(msg){
       sessions.set(msg.id,term);
       term.onData(data=>send({type:"output",id:msg.id,data}));
       term.onExit(({exitCode,signal})=>{sessions.delete(msg.id);send({type:"exit",id:msg.id,exitCode,signal});});
-      reply(rid,{pid:term.pid});
+      const {startedTo,endsTree}=term;
+      if(process.platform==="win32"&&endsTree){term.workerPid=process.pid;term.capture=captureAction(term)}
+      // Acknowledge the spawn before output arrives. The manager records that output even while the lookup runs.
+      reply(rid,{pid:term.pid,startedFrom,startedTo});
+    }else if(action==="startupTree"){
+      const tree=await sessions.get(msg.id)?.capture??[];
+      reply(rid,tree.map(({pid,ppid,created})=>[pid,ppid,String(created)]));
     }else if(action==="write"){
       const term=sessions.get(msg.id); if(!term) throw new Error("Terminal session not found");
       term.write(msg.data||""); reply(rid,{ok:true});
@@ -109,7 +118,7 @@ async function handle(msg){
     }else if(action==="kill"){
       const term=sessions.get(msg.id); if(term) await end(term); sessions.delete(msg.id); reply(rid,{ok:true});
     }else if(action==="shutdown"){
-      await Promise.all([...sessions.values()].map(end));
+      await Promise.all([...ending,...[...sessions.values()].map(end)]);
       sessions.clear(); reply(rid,{ok:true}); setTimeout(()=>process.exit(0),20);
     }else throw new Error("Unknown action");
   }catch(error){ fail(rid,error); }
@@ -125,7 +134,7 @@ function ownerGone(){
   process.stdout.on("error",()=>{});process.stderr.on("error",()=>{});
   const ended=[...sessions.values()].map(term=>Promise.all([new Promise(resolve=>term.onExit(()=>resolve())),end(term)]));
   sessions.clear();
-  Promise.race([Promise.all(ended),new Promise(resolve=>setTimeout(resolve,process.platform==="win32"?12000:2000))]).then(()=>process.exit(0));
+  Promise.race([Promise.all([...ended,...ending]),new Promise(resolve=>setTimeout(resolve,process.platform==="win32"?12000:2000))]).then(()=>process.exit(0));
 }
 // The server's messages are JSON lines split on "\n" alone: readline also split one at a U+2028 or U+2029 in a person's input, and
 // the input went nowhere. Its end, or a failure or close of the pipe, is the server gone.

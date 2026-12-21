@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { constants, setPriority } from "node:os";
+import { listWindowsProcesses, liveTerminalTree } from "./windows-process-tree.mjs";
 import { dirname, join } from "node:path";
 import { WebSocketServer } from "ws";
 import { readNdjsonLines } from "./ndjson-lines.mjs";
@@ -24,29 +24,22 @@ function trimBuffer(text){
   return value;
 }
 
-// Ends the shell of a terminal whose worker did not end it, on Windows (taskkill, hidden, at normal priority, waited for up to 3 s):
-// the worker ends its terminals itself (terminal-worker.mjs), but one that ends first (it crashed, something ended it, or it did not
-// answer the shutdown on a loaded host) can leave a shell to run on with its console host and the programs it started. The shell of
-// a terminal that runs one command as its own program (endsTree: a project action, a worktree setup) goes with its process tree
-// (/t); a person's tab or sign-in loses only its shell, whose console host then goes too, so a window program started from it
-// (Notepad, a browser) runs on. Elsewhere the worker's end, which closes the terminals' ptys, ends them.
-function endShell(session){
-  const pid=Number(session?.pid);
-  if(process.platform!=="win32"||!(pid>0))return Promise.resolve();
-  return new Promise(resolve=>{
-    const timer=setTimeout(resolve,3000),done=()=>{clearTimeout(timer);resolve()};
-    try{
-      const killer=spawn("taskkill",["/pid",String(pid),...(session.endsTree?["/t"]:[]),"/f"],{windowsHide:true,stdio:"ignore"});killer.once("error",done);killer.once("exit",done);
-      try{setPriority(killer.pid,constants.priority.PRIORITY_NORMAL)}catch{}
-    }catch{done()}
-  });
+// A crashed worker cannot close its own consoles. Check its terminals together, before an id is mistaken for
+// the same process. An action's detached programs can outlive both shell and parent. A tab owns its shell only.
+async function endShells(sessions){
+  if(process.platform!=="win32"||!sessions.length)return;
+  const rows=await listWindowsProcesses({timeoutMs:3000}).catch(()=>null);
+  if(!rows)return;
+  for(const session of sessions){
+    for(const row of liveTerminalTree(session,rows))try{process.kill(row.pid)}catch{}
+  }
 }
 
 export class TerminalManager extends EventEmitter{
   constructor({env=process.env,persist=true}={}){
     super();
     this.env=env;this.persist=persist!==false;this.historyPath=join(trebellHome(env),"terminal-history.json");this.saveTimer=null;
-    this.closed=false;this.child=null;
+    this.closed=false;this.child=null;this.cleanups=new Set();
     this.sessions=new Map(); this.pending=new Map(); this.nextRid=1; this.clients=new Map(); this.exitWaiters=new Map();
     // The worker (a Node process with node-pty and a console host, about 60 MB) starts with the first terminal: the history and
     // the session listings need none.
@@ -120,9 +113,11 @@ export class TerminalManager extends EventEmitter{
       // Its terminals all end at once, so their history is written once: each write redacts and rewrites every terminal's scrollback
       // (8 MB each at most) on the server's event loop, in the desktop app its main process, which a write for each terminal held
       // that many times over. Their shells are ended here, as the worker could not end them.
-      let ended=0;
-      for(const session of this.sessions.values())if(session.running){void endShell(session);this.#exited(session.id,null,null,{save:false});ended++}
-      if(ended)this.#saveHistory();
+      const running=[...this.sessions.values()].filter(session=>session.running);
+      const cleanup=endShells(running);
+      this.cleanups.add(cleanup);cleanup.finally(()=>this.cleanups.delete(cleanup));
+      for(const session of running)this.#exited(session.id,null,null,{save:false});
+      if(running.length)this.#saveHistory();
     });
   }
   // A session's program ended: the session stays as stopped history, and its waiters and open sockets hear the exit.
@@ -147,7 +142,15 @@ export class TerminalManager extends EventEmitter{
     const id=randomUUID();
     const result=await this.#rpc("create",{id,cwd,cols,rows,shell,args,env,replaceEnv:Boolean(replaceEnv),endsTree:Boolean(endsTree)});
     const session={id,name:name||"Terminal",cwd:displayCwd||cwd||process.cwd(),environmentId:environmentId||null,environmentName:environmentName||"Local machine",environmentType:environmentType||"local",cols,rows,pid:result.pid,endsTree:Boolean(endsTree),buffer:"",running:true,exitCode:null,createdAt:Date.now(),updatedAt:Date.now()};
-    this.sessions.set(id,session);this.#saveHistory(); return this.snapshot(id);
+    Object.assign(session,{workerPid:this.child?.pid,startedFrom:result.startedFrom,startedTo:result.startedTo});
+    this.sessions.set(id,session);this.#saveHistory();
+    // Keep the original action ancestry in memory only. No raw process details go to the tab or its history.
+    if(process.platform==="win32"&&session.endsTree&&this.child){
+      const tree=await this.#rpc("startupTree",{id},3000).catch(()=>[]);
+      if(session.running)session.startTree=tree.map(([pid,ppid,created])=>({pid,ppid,created:BigInt(created)}));
+    }
+    // The drawer can close the tab during that lookup. Return the record of the run without reopening it.
+    return this.snapshot(id)??this.#public({...session,running:false});
   }
   list(environmentId=undefined){
     const wanted=environmentId===undefined?undefined:(environmentId||null);
@@ -229,9 +232,11 @@ export class TerminalManager extends EventEmitter{
       const answered=await this.#rpc("shutdown",{},10000).then(()=>true,()=>false);
       const running=[...this.sessions.values()].filter(session=>session.running);
       for(const session of running){session.running=false;session.updatedAt=Date.now()}
-      if(!answered)await Promise.all(running.map(session=>endShell(session)));
+      if(!answered)await endShells(running);
       try{child.kill()}catch{}
     }
+    // A worker can have exited just before Quit. Its last lookup still needs the original shell identities.
+    await Promise.all(this.cleanups);
     for(const session of this.sessions.values()){session.pid=null;session.restored=true}
     this.#saveHistory();
   }
