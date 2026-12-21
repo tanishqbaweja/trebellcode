@@ -949,7 +949,11 @@ export class ClaudeAgentSession{
     // That listing ends before Claude Code does, which links what it lists. What the work started ends once Claude Code has taken the
     // interrupt, beside its close: Claude Code took seconds more to exit, and the program ran on all that time.
     if(listing)await listing;
-    const ending=live?this.#endWork(live):null;
+    // If the first query failed, keep the child we spawned available for the last lookup. Once it exits,
+    // an unverified parent pid cannot identify a program. The interrupt above never waits on either query.
+    const verifyLive=Boolean(listing&&!live.workTree.size&&this.#runsWork(live));
+    const ending=live?this.#endWork(live,verifyLive):null;
+    if(verifyLive)await ending;
     await this.#closeLive(live);
     if(turn&&!turn.settled)this.#finishTurn(turn);
     if(ending)await ending;
@@ -987,12 +991,20 @@ export class ClaudeAgentSession{
   }
   // Ends what of the work's listings still runs (a later listing tells it, and what its processes started since, from a process that
   // later got one of their ids, which is never ended), but for Claude Code's own process, which its close ends.
-  async #endWork(live){
+  async #endWork(live,verifyLive){
     if(live.treeListing)await live.treeListing;
-    if(!live.workTree.size)return;
-    const tree=[...live.workTree.values()],own=Number(live.proc.child?.pid);live.workTree.clear();
+    const {proc}=live,own=Number(proc.child?.pid),tree=[...live.workTree.values()];live.workTree.clear();
+    const stillOpen=()=>!live.closed&&!proc.exited&&proc.child?.exitCode==null&&proc.child?.signalCode==null&&!proc.child?.killed;
+    if(!tree.length&&(!verifyLive||!stillOpen()))return;
     const rows=await Promise.resolve().then(()=>this.listProcesses({timeoutMs:3000})).catch(()=>null);
     if(!rows)return;
+    if(!tree.length){
+      // With no earlier evidence require the same running child, its parent and its observed spawn window.
+      if(!stillOpen())return;
+      const family=processTree(rows,{pid:own,from:proc.startedAt-1000,to:proc.spawnedAt+1000});
+      if(family[0]?.ppid!==process.pid)return;
+      tree.push(...family);
+    }
     for(const row of treeLeft(tree,rows))if(row.pid!==own)try{this.endProcess(row.pid)}catch{}
   }
   // Rejects, with Claude Code's reason, when the compaction failed (#finishTurn), so the relay never reports it compacted.

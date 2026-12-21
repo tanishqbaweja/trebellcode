@@ -97,6 +97,31 @@ test("a Stop during a command Claude Code reported progress for interrupts at on
   }
 });
 
+// A short command can be stopped before the delayed listing. Use stand-ins for every process, including the
+// still-open child: on a failed first query the normal last query can still identify the family before close.
+for(const scenario of ["first query failed","last query failed","wrong parent","late root","root exited","no evidence"])test(`Windows command Stop: ${scenario} keeps the same two bounded lookups and never trusts an unverified pid`,async()=>{
+  const host=commandHost(),calls=[],at=Date.now(),child=host.options.spawnChild();
+  const root={pid:4242,ppid:scenario==="wrong parent"?process.pid+1:process.pid,created:created(at+(scenario==="late root"?10_000:0))};
+  const rows=[root,{pid:5001,ppid:4242,created:root.created+10n},{pid:5002,ppid:5001,created:root.created+20n}];
+  const claude=session(host.sdk,{...host.options,treeDelayMs:60_000,spawnChild:()=>child,listProcesses:async({timeoutMs})=>{
+    calls.push(timeoutMs);host.events.push("list");
+    if(scenario==="last query failed"&&calls.length===1)return rows;
+    if(scenario==="root exited")child.exit();
+    if(calls.length===1||scenario==="last query failed"||scenario==="no evidence")throw new Error("Fixture listing unavailable");
+    return rows;
+  }});
+  await claude.start();
+  try{
+    const turn=claude.prompt([{type:"text",text:"Run it"}]);
+    assert.ok(await until(()=>claude.updates.some(update=>update.toolCallId==="bash-1")));
+    await claude.cancel();assert.equal((await turn).stopReason,"cancelled");
+    assert.deepEqual(host.ended,scenario==="first query failed"?[5001,5002]:[]);
+    assert.equal(host.events[1],"interrupt","do not wait for the listing before interrupting");
+    assert.ok(calls.length>=1&&calls.length<=2);assert.ok(calls.every(ms=>ms>0&&ms<=3000));
+    if(scenario==="first query failed"||scenario==="last query failed")assert.equal(calls.length,2);
+  }finally{await claude.close()}
+});
+
 test("a Stop while no command runs lists no processes, and one of a Claude Code elsewhere never does",async()=>{
   let listed=0;
   const {sdk}=scriptedClaudeSdk({turn:({signal})=>new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}))});
