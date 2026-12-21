@@ -8,6 +8,7 @@
 // (tests/native-text-segments-relay.test.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { turnWithSegments } from "../src/text-segments.mjs";
@@ -241,14 +242,18 @@ test("a value masked only in the merged reply is masked in the live record and i
 });
 
 test("the masked merged reply supplies the negotiated deltas, open reads and their next offset",{timeout:60_000},async t=>{
-  const steps=[chunk("Example: Bearer"),call("list"),done("list"),chunk(sample),{wait:800},chunk(" shown.")];
+  // Hold the next piece until both reads finish. A fixed delay can expire while the test process is off the CPU.
+  const steps=[chunk("Example: Bearer"),call("list"),done("list"),chunk(sample),{waitForRelease:true},chunk(" shown.")];
   const relay=await harnessRelay(t,[{steps}]),{threadId,next}=relay;
   let reading,read,resume;
   const id=await relay.turn("Check",{whileRunning:async turnId=>{
     const itemId=`segment-${turnId}-2`;
     await next.waitFor(frame=>frame.method==="item/agentMessage/delta"&&frame.params.itemId===itemId);
-    reading=next.send("trebell/item/read",{threadId,turnId,itemId});read=await reading.answer;
-    resume=await next.request("thread/resume",{threadId,excludeTurns:true});
+    try{
+      reading=next.send("trebell/item/read",{threadId,turnId,itemId});read=await reading.answer;
+      resume=await next.request("thread/resume",{threadId,excludeTurns:true});
+      assert.equal(resume.liveTurn?.id,turnId,"both reads precede the final piece");
+    }finally{await writeFile(relay.fx.env.TREBELL_ACP_SCENARIO+".released","",{flag:"wx"})}
   }});
   const itemId=`segment-${id}-2`,frames=ofTurn(next.frames(),id);
   const live=resume.liveTurn.items.find(item=>item.id===itemId);

@@ -1,6 +1,6 @@
 // A scripted ACP agent over stdio, run by the tests as the harness: it answers from the JSON scenario named by
 // TREBELL_ACP_SCENARIO and logs each message it receives, and each answer to a request of its own, to TREBELL_ACP_LOG.
-// Scenario: {initialize, sessionNew, prompts:[{steps:[{update} | {notify:{method,params}} | {request:{method,params}} | {wait:ms}], stopReason,
+// Scenario: {initialize, sessionNew, prompts:[{steps:[{update} | {notify:{method,params}} | {request:{method,params}} | {wait:ms} | {waitForRelease:true}], stopReason,
 // error, hang}]} (hang: the prompt is never answered);
 // "$sessionId" in a step is the session's id; a prompt's error is the JSON-RPC error it is answered with after its steps. errors:
 // {method: JSON-RPC error} answers that method with the error every time. delays: {method: ms} answers that method that much later.
@@ -8,7 +8,7 @@
 // until an authenticate with methodId arrives, with the variable env set in the agent's own environment when one is named;
 // keepRefusing accepts that authenticate and stays signed out.
 import readline from "node:readline";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
 const config=JSON.parse(readFileSync(process.env.TREBELL_ACP_SCENARIO,"utf8"));
 const record=entry=>{if(process.env.TREBELL_ACP_LOG)appendFileSync(process.env.TREBELL_ACP_LOG,JSON.stringify(entry)+"\n")};
@@ -31,6 +31,13 @@ async function runPrompt(message){
     if(step.notify)send({jsonrpc:"2.0",method:step.notify.method,params:step.notify.params});
     if(step.request)record({reply:step.request.method,message:await request(step.request.method,step.request.params)});
     if(step.wait)await new Promise(resolve=>setTimeout(resolve,step.wait));
+    // The test releases this prompt with a marker in its own scenario folder, after it has inspected the open turn.
+    if(step.waitForRelease){
+      while(!existsSync(process.env.TREBELL_ACP_SCENARIO+".released")){
+        if(process.stdin.readableEnded||process.stdin.destroyed)return;
+        await new Promise(resolve=>setTimeout(resolve,10));
+      }
+    }
   }
   // hang: the prompt is never answered, as a harness that goes silent leaves it.
   if(script.hang)return;
