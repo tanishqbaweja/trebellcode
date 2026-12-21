@@ -22,23 +22,35 @@ const REASONING_PART_LIMIT=64*1024;
 const STORED_ARRAY_BOUND=10_000;
 // The longest reply so far a running turn's live record keeps (keepLiveTurn): its start and its end, as a long reasoning part keeps them.
 const LIVE_REPLY_CHARS=256*1024;
-// A turn a restart cut off keeps the items Trebell Native had open (its live record's items: its segment, the items that ended while
-// that segment was open, its run of reasoning), after the turn's stored items, in the order they started, as the turn's end would have
-// stored them: the segment closed as commentary. An item the turn stores already (it closed after the record was written) stays as
-// stored.
-function keepLiveItems(turn,items){
+// Put a crash's open items back in start order, as commentary in the case of an unfinished segment. A relay stretch can
+// precede a thought or steer that was stored before it ended. An item already closed since the snapshot stays as stored.
+function keepLiveItems(turn,{items,reply,stretch}){
   if(!Array.isArray(items)||!items.length)return;
   const stored=Array.isArray(turn.items)?turn.items:[],ids=new Set(stored.map(item=>String(item?.id)));
-  const kept=items.filter(item=>item&&typeof item==="object"&&typeof item.id==="string"&&item.id&&!ids.has(item.id))
-    .map(item=>isTextSegment(item)&&item.phase==null?{...item,phase:"commentary",reply:null,superseded:null}:item);
-  if(kept.length)turn.items=[...stored,...kept];
+  const text=String(reply||"").trim();
+  for(const item of items){
+    if(!item||typeof item.id!=="string"||!item.id||ids.has(item.id))continue;
+    ids.add(item.id);
+    if(!isTextSegment(item)||item.phase!=null){stored.push(item);continue}
+    // The ordinary first stretch is the whole live reply after the user message. Native's open draft has no live reply.
+    const whole=text&&text===item.text.trim(),position=stretch??(whole?{at:1,offset:0}:null);
+    const link=position&&text?{itemId:`assistant-${turn.id}`,offset:position.offset}:null;
+    stored.splice(position?.at??stored.length,0,{...item,phase:"commentary",reply:link,superseded:null});
+  }
+  turn.items=stored;
 }
-// A turn a restart cut off keeps the reply its harness had written (its live record's reply) as a reply item of its own: a turn cut off
-// again while it went on keeps each, in order. The continuation's own reply then goes under the turn's usual id.
+// A continuation writes its own answer under the usual id. Only the interrupted run's commentary moves to the numbered
+// reply, including stretches already stored before the quit. A missing live record must not hide a later answer either.
 function keepCutReply(turn,reply){
-  const text=String(reply||"").trim();if(!text)return;
-  const items=Array.isArray(turn.items)?turn.items:[],cut=items.filter(item=>String(item?.id||"").startsWith(`assistant-${turn.id}-restart`)).length;
-  turn.items=[...items,{type:"agentMessage",id:`assistant-${turn.id}-restart${cut+1}`,text,phase:null,memoryCitation:null,delivery:null,questions:null}];
+  const text=String(reply||"").trim(),original=`assistant-${turn.id}`;
+  const items=Array.isArray(turn.items)?turn.items:[],cut=items.filter(item=>String(item?.id||"").startsWith(original+"-restart")).length;
+  const id=original+"-restart"+(cut+1);
+  turn.items=items.map(item=>{
+    if(!isTextSegment(item)||item.phase!=="commentary"||item.reply?.itemId!==original)return item;
+    const {offset}=item.reply,part=offset===0?item.text.trim():item.text.trimEnd();
+    return {...item,reply:text&&text.startsWith(part,offset)?{itemId:id,offset}:null};
+  });
+  if(text)turn.items.push({type:"agentMessage",id,text,phase:null,memoryCitation:null,delivery:null,questions:null});
 }
 // An item a running turn has open, as its live record keeps it: a segment's text bounded as the reply so far is, any other item as the
 // store keeps it (each part of a run of reasoning bounded), its secrets redacted.
@@ -261,7 +273,12 @@ export class AgentThreadStore{
       // What the harness wrote of the turn before Trebell stopped stays in the turn as a reply of its own, apart from the reply its
       // continuation writes, and a message its harness took in counts as delivered (the turn's live record, keepLiveTurn).
       const live=activeTurn?this.liveTurn(thread.id):null;this.dropLiveTurn(thread.id);
-      if(live?.turnId===activeTurn?.id){keepLiveItems(activeTurn,live.items);keepCutReply(activeTurn,live.reply);if(live.delivered===true&&activeTurn.delivered===false)activeTurn.delivered=true}
+      if(activeTurn){
+        const record=live?.turnId===activeTurn.id?live:null;
+        if(record)keepLiveItems(activeTurn,record);
+        keepCutReply(activeTurn,record?.reply);
+        if(record?.delivered===true&&activeTurn.delivered===false)activeTurn.delivered=true;
+      }
       if(activeTurn&&continueAfterRestart&&thread.providerSessionId&&recoverySafety.safe&&restartLoop(continuations,nowMs)){
         activeTurn.status="interrupted";activeTurn.completedAt=now;activeTurn.durationMs=turnDurationMs(activeTurn,nowMs);
         activeTurn.error={message:RESTART_LOOP_MESSAGE};
@@ -365,28 +382,30 @@ export class AgentThreadStore{
     thread.updatedAt=Math.floor(Date.now()/1000);this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
   }
   // A running turn's live record: the reply its harness has written so far (reply), whether its harness took its message in (delivered)
-  // and the items Trebell Native has open (items: its segment, the items waiting for it, its run of reasoning, each with its text so
-  // far), so a Trebell that stops while the turn runs keeps them, and the next start puts them in the turn (reconcileRestart). A record
+  // and its open items, so the next start can keep them in the turn (reconcileRestart). A relay stretch whose place is not
+  // the usual one (the whole reply right after the user message) keeps its item index and reply offset too. A record
   // with no open item has no items field, as before Native's were kept.
   // It is a small file of the thread's own beside the store, written whole each time: a turn's streaming opens no sqlite connection and
   // reads none of the stored thread for it. The turn's end drops it (finishTurn), as does the thread's delete. A write that fails takes
   // its .tmp away, which a rename the system refused (Windows refuses one onto a file another program holds open) left beside the record,
   // and a save on its way for a thread deleted meanwhile writes nothing: neither outlived its thread.
   #liveTurnPath(threadId){return join(dirname(this.path),"live-turns",String(threadId).replace(/[^\w.-]/g,"_")+".json")}
-  keepLiveTurn(threadId,turnId,{reply="",delivered=false,items=[]}={}){
+  keepLiveTurn(threadId,turnId,{reply="",delivered=false,items=[],stretch=null}={}){
     if(!this.data.threads.some(thread=>thread.id===String(threadId)))return true;
     const open=(Array.isArray(items)?items:[]).filter(item=>item&&typeof item==="object"&&typeof item.id==="string"&&item.id).map(item=>this.#safe(liveRecordItem(item,this.env)));
-    const path=this.#liveTurnPath(threadId),record={turnId,delivered:delivered===true,reply:redactSecretText(boundDiagnosticText(String(reply||""),LIVE_REPLY_CHARS),{environment:this.env}),...(open.length?{items:open}:{})};
+    const position=stretch&&(stretch.at!==1||stretch.offset!==0)?{stretch:{at:stretch.at,offset:stretch.offset}}:{};
+    const path=this.#liveTurnPath(threadId),record={turnId,delivered:delivered===true,reply:redactSecretText(boundDiagnosticText(String(reply||""),LIVE_REPLY_CHARS),{environment:this.env}),...(open.length?{items:open}:{}),...position};
     try{mkdirSync(dirname(path),{recursive:true});writeFileSync(path+".tmp",JSON.stringify(record));renameSync(path+".tmp",path);return true}
     catch{try{rmSync(path+".tmp",{force:true})}catch{}return false}
   }
   liveTurn(threadId){try{return JSON.parse(readFileSync(this.#liveTurnPath(threadId),"utf8"))}catch{return null}}
   dropLiveTurn(threadId){try{rmSync(this.#liveTurnPath(threadId),{force:true})}catch{}}
-  addItem(threadId,turnId,item){
+  // A relay stretch is stored when it closes, at the position it had when it started. Later revisions keep that place.
+  addItem(threadId,turnId,item,{at=null}={}){
     const found=this.#turnOf(threadId,turnId);if(!found)return null;
     const index=found.turn.items.findIndex(entry=>entry.id===item.id),previous=index>=0?found.turn.items[index]:null;
     const stored=persistedItem(previous?{...previous,...item}:item,this.env),items=found.turn.items.slice();
-    if(index>=0)items[index]=stored;else items.push(stored);
+    if(index>=0)items[index]=stored;else if(isTextSegment(stored)&&Number.isInteger(at))items.splice(at,0,stored);else items.push(stored);
     // A tool's item, or a segment, leaves the turn's searched items where they were, so its search rows are not rewritten.
     const thread={...found.thread,updatedAt:Math.floor(Date.now()/1000)};this.#persistTurn(thread,{...found.turn,items},{searchUnchanged:!searchedItem(previous)&&!searchedItem(stored)});this.#cacheMetadata(thread);return clone(stored);
   }

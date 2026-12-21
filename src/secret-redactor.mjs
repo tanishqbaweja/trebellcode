@@ -38,7 +38,7 @@ const ADDRESS_END=/[\s"<>`]/g;
 
 // text with each web address in it passed to pick, which gives the text to show in its place, or null to keep it. ends, a global
 // pattern, finds where an address ends: ADDRESS_END unless given.
-export function replaceWebAddresses(text,pick,ends=ADDRESS_END){
+export function replaceWebAddresses(text,pick,ends=ADDRESS_END,move=null){
   let shown="",copied=0,readTo=0;
   for(const scheme of text.matchAll(SCHEME_START)){
     if(scheme.index<readTo)continue;
@@ -46,6 +46,7 @@ export function replaceWebAddresses(text,pick,ends=ADDRESS_END){
     readTo=ends.exec(text)?.index??text.length;
     const instead=pick(text.slice(scheme.index,readTo));
     if(instead==null)continue;
+    move?.(scheme.index,readTo,instead.length);
     shown+=text.slice(copied,scheme.index)+instead;
     copied=readTo;
   }
@@ -336,31 +337,37 @@ function replaceRuns(text,finder,judge){
 
 // The word bearer, in any case and starting a word, white space (a line break too), then one or more Bearer characters: all of it
 // is written Bearer [redacted].
-const hideBearerForModel=text=>replaceRuns(text,/bearer/gi,(text,start,end)=>{
+const hideBearerForModel=(text,move)=>replaceRuns(text,/bearer/gi,(text,start,end)=>{
   if(isWordCharacter(text[start-1]))return null;
   const token=skipWhile(text,end,isWhiteSpace);
   const stop=skipWhile(text,token,isBearerCharacter);
-  return token>end&&stop>token?[stop,"Bearer "+MASK]:null;
+  if(token===end||stop===token)return null;
+  move?.(end,token,1);move?.(token,stop,MASK.length);
+  return [stop,"Bearer "+MASK];
 });
 
 // Authorization: (any case, starting a word), white space or none, Basic (any case), white space, then everything up to the next
 // white space: all of it is written Authorization: Basic [redacted].
-const hideBasicForModel=text=>replaceRuns(text,/authorization:/gi,(text,start,end)=>{
+const hideBasicForModel=(text,move)=>replaceRuns(text,/authorization:/gi,(text,start,end)=>{
   if(isWordCharacter(text[start-1]))return null;
   const scheme=skipWhile(text,end,isWhiteSpace);
   if(!holdsWordAt(text,scheme,"basic"))return null;
   const credential=skipWhile(text,scheme+5,isWhiteSpace);
   const stop=skipWhile(text,credential,isPrintedCharacter);
-  return credential>scheme+5&&stop>credential?[stop,"Authorization: Basic "+MASK]:null;
+  if(credential===scheme+5||stop===credential)return null;
+  move?.(end,scheme,1);move?.(scheme+5,credential,1);move?.(credential,stop,MASK.length);
+  return [stop,"Authorization: Basic "+MASK];
 });
 
 // x-api-key: (any case, starting a word), white space or none, then everything up to the next white space: all of it is written
 // x-api-key: [redacted].
-const hideApiKeyForModel=text=>replaceRuns(text,/x-api-key:/gi,(text,start,end)=>{
+const hideApiKeyForModel=(text,move)=>replaceRuns(text,/x-api-key:/gi,(text,start,end)=>{
   if(isWordCharacter(text[start-1]))return null;
   const key=skipWhile(text,end,isWhiteSpace);
   const stop=skipWhile(text,key,isPrintedCharacter);
-  return stop>key?[stop,"x-api-key: "+MASK]:null;
+  if(stop===key)return null;
+  move?.(end,key,1);move?.(key,stop,MASK.length);
+  return [stop,"x-api-key: "+MASK];
 });
 
 // Tokens told by their issuer's prefix where a word starts, prefix case as written: sk- then a letter or digit and 7 or more
@@ -369,25 +376,32 @@ const hideApiKeyForModel=text=>replaceRuns(text,/x-api-key:/gi,(text,start,end)=
 // hyphen, or short of a run that goes on with _), and becomes [redacted]; with no such place, nothing goes.
 const MODEL_TOKEN_START=/\b(?:sk-|ghp_|github_pat_|xox[A-Za-z]-)/g;
 const MODEL_TOKEN_RULES={"sk-":[isLetterDigitOrHyphen,8],"ghp_":[isLetterOrDigit,1],"github_pat_":[isWordCharacter,1]};
-const hideIssuedTokensForModel=text=>replaceRuns(text,MODEL_TOKEN_START,(text,start,end,prefix)=>{
+const hideIssuedTokensForModel=(text,move)=>replaceRuns(text,MODEL_TOKEN_START,(text,start,end,prefix)=>{
   const [belongs,fewest]=MODEL_TOKEN_RULES[prefix]||[isLetterDigitOrHyphen,1];
   if(prefix==="sk-"&&!isLetterOrDigit(text[end]))return null;
-  for(let stop=skipWhile(text,end,belongs);stop>=end+fewest;stop--)if(wordEdgeAt(text,stop))return [stop,MASK];
+  for(let stop=skipWhile(text,end,belongs);stop>=end+fewest;stop--)if(wordEdgeAt(text,stop)){
+    move?.(start,stop,MASK.length);return [stop,MASK];
+  }
   return null;
 });
 
 // The rules for text a model reads, in 2.1.2's order: a pairing link, which runs to white space and is written [pairing-url]; an
 // address's user part; Bearer tokens; Basic credentials; x-api-key values; issued tokens; named secrets; secret flags.
 const WHITE_SPACE=/\s/g;
+const hideValueAfter=pattern=>(text,move)=>text.replace(pattern,(match,name,gap,at)=>{
+  move?.(at+name.length+gap.length,at+match.length,MASK.length);return name+gap+MASK;
+});
 const MODEL_SHAPES=[
-  text=>replaceWebAddresses(text,address=>isPairingLink(address)?MODEL_PAIRING_MARK:null,WHITE_SPACE),
-  text=>text.replace(ADDRESS_USER,"://"+MASK+"@"),
+  (text,move)=>replaceWebAddresses(text,address=>isPairingLink(address)?MODEL_PAIRING_MARK:null,WHITE_SPACE,move),
+  (text,move)=>text.replace(ADDRESS_USER,(match,at)=>{
+    move?.(at+3,at+match.length-1,MASK.length);return "://"+MASK+"@";
+  }),
   hideBearerForModel,
   hideBasicForModel,
   hideApiKeyForModel,
   hideIssuedTokensForModel,
-  text=>text.replace(NAMED_SECRET,(_,name,sign)=>name+sign+MASK),
-  text=>text.replace(FLAG_VALUE,(_,flag,gap)=>flag+gap+MASK),
+  hideValueAfter(NAMED_SECRET),
+  hideValueAfter(FLAG_VALUE),
 ];
 
 // The home folders text a model reads has written as ~: the environment's HOME, its USERPROFILE and the account's home, each text
@@ -444,8 +458,27 @@ function writeHomesAsTilde(text,folders){
   return text;
 }
 
-function replaceEach(text,values,standIn){
-  for(const value of values)text=text.split(value).join(standIn);
+// Follow sorted UTF-16 positions through one pass over the text. Each replacement gives its old interval and new length, in
+// order. A cut inside a secret moves to the end of the mask: the whole mark belongs to the stretch where the secret began.
+// A header's normalized spaces move separately, so a credential after a tool call still starts in the next stretch.
+function moveCuts(text,cuts,step){
+  let next=0,shift=0;
+  const shown=step(text,(start,end,length)=>{
+    while(next<cuts.length&&cuts[next]<=start)cuts[next++]+=shift;
+    shift+=length-(end-start);
+    while(next<cuts.length&&cuts[next]<=end)cuts[next++]=end+shift;
+  });
+  while(next<cuts.length)cuts[next++]+=shift;
+  return shown;
+}
+
+function replaceEach(text,values,standIn,cuts=null){
+  for(const value of values){
+    if(!cuts)text=text.split(value).join(standIn);
+    else if(text.includes(value))text=moveCuts(text,cuts,(shown,move)=>shown.replaceAll(value,(match,at)=>{
+      move(at,at+match.length,standIn.length);return standIn;
+    }));
+  }
   return text;
 }
 
@@ -456,19 +489,27 @@ function replaceEach(text,values,standIn){
 // true for text only a person reads, never a model, which takes PEOPLE_SHAPES and its home folders instead of the model's;
 // _environmentSecrets, the environment's secret values when the caller has listed them already (redactSecretValue).
 export function redactSecretText(text,options={}){
+  const cuts=options._replyCuts;
   const environment=options.environment===undefined?process.env:options.environment;
   const secrets=Array.isArray(options._environmentSecrets)?options._environmentSecrets:secretValuesIn(environment);
   const forPeople=options.forPeople===true;
   const writeHomes=forPeople?shown=>writeHomesAsTilde(shown,homeFoldersIn(environment))
     :shown=>replaceEach(shown,modelHomeFolders(environment),"~");
   const steps=[
-    shown=>shown.replaceAll("\0",""),
+    shown=>cuts?replaceEach(shown,["\0"],"",cuts):shown.replaceAll("\0",""),
     options.redactHomes?writeHomes:null,
-    shown=>replaceEach(shown,secrets,MASK),
-    ...(forPeople?PEOPLE_SHAPES:MODEL_SHAPES),
+    shown=>replaceEach(shown,secrets,MASK,cuts),
+    ...(forPeople?PEOPLE_SHAPES:cuts?MODEL_SHAPES.map(step=>shown=>moveCuts(shown,cuts,step)):MODEL_SHAPES),
     options.trim?shown=>shown.trim():null,
   ];
   return steps.reduce((shown,step)=>step?step(shown):shown,String(text??""));
+}
+
+// Redact the merged reply exactly as the thread store does, carrying the stretches' starts and ends through the same passes.
+// The positions must be in order. Redacting each stretch alone misses a value whose header was in another stretch.
+export function redactReplyText(text,positions,{environment=process.env}={}){
+  const offsets=positions.slice();
+  return {text:redactSecretText(text,{environment,_replyCuts:offsets}),offsets};
 }
 
 export function redactSecretValue(value,options={},depth=0){

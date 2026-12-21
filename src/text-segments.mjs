@@ -101,8 +101,8 @@ export function threadWithoutTextSegments(thread){
 
 // A turn as a window whose hello switched segments on reads it (WIRE-SEGMENT-01 to WIRE-SEGMENT-03): its segments in their places, and
 // not the reply item its segments hold, whose text they give. A turn whose segments hold no reply keeps its reply item (a turn stored
-// before segments, an imported one, a relay harness's whose text the relay did not cut into stretches), and so does a reply a restart
-// cut off (assistant-<turnId>-restart<n>), which no segment names. The same turn when nothing changes.
+// before segments, an imported one, a relay harness's whose text the relay did not cut into stretches). A reply a restart cut off
+// stays unless the interrupted stretches name that numbered reply. The same turn when nothing changes.
 export function turnWithSegments(turn){
   const items=turn?.items;if(!Array.isArray(items)||!items.some(holdsReply))return turn;
   const held=heldReplyIds(items);

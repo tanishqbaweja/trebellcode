@@ -3,7 +3,7 @@
 // calls the redactor on a tool's result. The wider shapes are for text only a person reads (secret-redactor-shapes.test.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { redactSecretText, redactSecretValue, showsRedactionMark } from "../src/secret-redactor.mjs";
+import { redactReplyText, redactSecretText, redactSecretValue, showsRedactionMark } from "../src/secret-redactor.mjs";
 
 const asToolResult=value=>redactSecretValue(value,{environment:{},maxDepth:12,maxArray:500,maxFields:1000});
 
@@ -113,4 +113,16 @@ test("text only a person reads takes the wider shapes",()=>{
   assert.equal(forPeople("PRIVATE-TOKEN: glpat-fixture42"),"PRIVATE-TOKEN: [redacted]");
   assert.equal(forPeople("open https://trebell.example/pair#abc"),"open [redacted pairing link]");
   assert.equal(redactSecretValue({text:"xwfp-1-abc0123456789"},{environment:{},forPeople:true}).text,"[redacted]");
+});
+
+// Each pair of cuts brackets one line. Literal replacements, null removal, addresses and credentials must all move the
+// following cuts by what was written, not by the length of a particular mask.
+test("merged reply cuts count in the same text as each stored credential and address shape",()=>{
+  const rows=[...AS_2_1_2,["example\0Fixture42","[redacted]"],["exampleFixture42 again exampleFixture42","[redacted] again [redacted]"]];
+  const environment={EXAMPLE_SECRET:"exampleFixture42"},cuts=[];
+  let reply="";
+  for(const [source] of rows){cuts.push(reply.length,reply.length+source.length);reply+=source+"\n"}
+  const {text,offsets}=redactReplyText(reply,cuts,{environment});
+  assert.equal(text,redactSecretText(reply,{environment}));
+  for(const [index,[,shown]] of rows.entries())assert.equal(text.slice(offsets[2*index],offsets[2*index+1]),shown);
 });

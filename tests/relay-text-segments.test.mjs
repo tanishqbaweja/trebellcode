@@ -9,6 +9,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
+import { AgentThreadStore } from "../src/agent-thread-store.mjs";
+import { turnWithSegments } from "../src/text-segments.mjs";
+import { claudeResult } from "./fixtures/scripted-claude-sdk.mjs";
 import { assertMatchesGolden, recordRelayTurn } from "./fixtures/relay-golden-recorder.mjs";
 import { CLAUDE_ANSWER, OPENCODE_ANSWER, claudeTurn, openCodeTurn } from "./fixtures/relay-golden-scenarios.mjs";
 import { acpRelay, scriptedAcp, select } from "./fixtures/scripted-acp.mjs";
@@ -206,10 +209,262 @@ test("by default the relay segments no harness's text: a window that reads segme
   assert.equal(relay.threadStore.get(threadId).turns.find(turn=>turn.id===turnId).items.some(isSegment),false,"no stretch is stored");
 });
 
+const call=id=>tool("tool_call",id,"ls","execute","pending");
+const running=id=>tool("tool_call_update",id,"ls","execute","in_progress");
+const done=id=>tool("tool_call_update",id,"ls","execute","completed","parser.mjs");
+const replyOf=turn=>turn.items.find(item=>item.type==="agentMessage");
+
+// Read the files again, not the objects the writer has in memory. The word on its own is not a secret to the redactor.
+const sample="exampleValue1234567890ForTestsOnly";
+test("a value masked only in the merged reply is masked in the live record and in every stretch read back after a restart",{timeout:60_000},async t=>{
+  const relay=await harnessRelay(t,[{steps:[chunk("Example: Bearer"),call("check"),done("check"),chunk(sample),{wait:1800},chunk(" was a sample.")]}],{...SEGMENTED,liveReplySaveMs:40});
+  const {threadId,next}=relay;let live;
+  const turnId=await relay.turn("Show an example",{whileRunning:async id=>{
+    const second=`segment-${id}-2`;
+    await next.waitFor(frame=>frame.method==="item/agentMessage/delta"&&frame.params.itemId===second);
+    for(let i=0;i<100;i++){
+      const record=relay.threadStore.liveTurn(threadId);
+      if(record?.items?.some(item=>item.id===second)){live=record;break}
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+  }});
+  await relay.relay.close();
+  const fresh=new AgentThreadStore(relay.threadStore.env),stored=fresh.get(threadId).turns.find(turn=>turn.id===turnId);
+  fresh.close?.();
+  assert.equal(replyOf(stored).text,"Example: Bearer [redacted] was a sample.");
+  assert.equal(JSON.stringify(stored).includes(sample),false,"no stored item keeps the value");
+  assert.equal(live.reply,"Example: Bearer [redacted]");
+  assert.equal(live.items[0].text,"[redacted]");
+  assertWholeWords(replyOf(stored),stored.items.filter(isSegment));
+  assert.deepEqual(stored.items.filter(isSegment).map(item=>item.text),["Example: Bearer","[redacted] was a sample."]);
+});
+
+test("stretch offsets count in the trimmed stored reply after a mask changes its length",{timeout:60_000},async t=>{
+  const relay=await harnessRelay(t,[{steps:[chunk("  Example: Bearer "+sample),call("ls"),done("ls"),chunk("Done.")]}]);
+  const id=await relay.turn("Check this"),stored=relay.threadStore.get(relay.threadId).turns.at(-1),reply=replyOf(stored);
+  assert.equal(reply.text,"Example: Bearer [redacted]\n\nDone.");
+  const stretches=stored.items.filter(isSegment);
+  assertWholeWords(reply,stretches);
+  const live=ofTurn(relay.next.frames(),id).filter(frame=>frame.method==="item/completed"&&isSegment(frame.params.item));
+  assert.equal(live.at(-1).params.item.reply.offset,reply.text.indexOf("Done."));
+});
+
+test("masks that normalize a header across several calls update every affected stretch and its offset",{timeout:60_000},async t=>{
+  const steps=[chunk("  Before.\0\nAUTHORIZATION:"),call("one"),done("one"),chunk("BASIC"),call("two"),done("two"),chunk(sample+" ok."),call("three"),done("three"),chunk("Done.")];
+  const relay=await harnessRelay(t,[{steps}]),id=await relay.turn("Check"),stored=relay.threadStore.get(relay.threadId).turns.at(-1);
+  const reply=replyOf(stored),stretches=stored.items.filter(isSegment);
+  assert.equal(reply.text,"Before.\nAuthorization: Basic [redacted] ok.\n\nDone.");
+  assert.deepEqual(stretches.map(item=>item.text),["  Before.\nAuthorization:","Basic","[redacted] ok.","Done."]);
+  assertWholeWords(reply,stretches);
+  const latest=new Map(ofTurn(relay.next.frames(),id).filter(frame=>frame.method==="item/completed"&&isSegment(frame.params.item)).map(frame=>[frame.params.item.id,frame.params.item]));
+  assert.deepEqual([...latest.values()],stretches);
+});
+
+test("a first update can cut after a word when the next chunk starts with a space, but never before a combining mark",{timeout:60_000},async t=>{
+  const relay=await harnessRelay(t,[{steps:[chunk("Read"),running("first"),chunk(" the cafe"),done("first"),running("second"),chunk("\u0301 menu."),done("second")]}]);
+  const id=await relay.turn("Read"),stored=relay.threadStore.get(relay.threadId).turns.at(-1),segments=segmentsOf(ofTurn(relay.next.frames(),id),id);
+  assert.equal(replyOf(stored).text,"Read the cafe\u0301 menu.");
+  assert.deepEqual(segments.map(item=>item.text),["Read"," the cafe\u0301 menu."]);
+  assert.deepEqual(stored.items.map(item=>item.id),["user-"+id,segments[0].id,"first",segments[1].id,"second","assistant-"+id]);
+  assertWholeWords(replyOf(stored),segments);
+});
+
+test("a first update cannot split a word where the store removes a null character on either side of the call",{timeout:60_000},async t=>{
+  const steps=[chunk("Read the par\0"),running("before"),chunk("ser and the mod"),done("before"),running("after"),chunk("\0"),chunk("ule."),done("after")];
+  const relay=await harnessRelay(t,[{steps}]),id=await relay.turn("Read"),stored=relay.threadStore.get(relay.threadId).turns.at(-1);
+  const stretches=stored.items.filter(isSegment),text="Read the parser and the module.";
+  assert.equal(replyOf(stored).text,text);
+  assert.deepEqual(stretches.map(item=>item.text),[text]);
+  assertWholeWords(replyOf(stored),stretches);
+  assert.equal(ofTurn(relay.next.frames(),id).filter(frame=>frame.method==="item/started"&&isSegment(frame.params.item)).length,1);
+});
+
+test("revisions of one call cut only once, whether it first arrived as pending or running, and the id is local to the turn",{timeout:60_000},async t=>{
+  const revised={...call("same").update,rawInput:{command:"ls -a"}};
+  const steps=first=>[chunk("Intro."),first,chunk("Waiting."),{update:revised},running("same"),done("same"),chunk("Done.")];
+  const relay=await harnessRelay(t,[{steps:steps(running("same"))},{steps:steps(call("same"))}]);
+  for(const gap of ["","\n\n"]){
+    const turnId=await relay.turn("List"),stored=relay.threadStore.get(relay.threadId).turns.at(-1),reply=replyOf(stored);
+    assert.equal(reply.text,"Intro."+gap+"Waiting.\n\nDone.");
+    assert.deepEqual(ofTurn(relay.classic,turnId).filter(frame=>frame.method==="item/agentMessage/delta").map(frame=>frame.params.delta),["Intro.",gap+"Waiting.","\n\nDone."]);
+    const segments=segmentsOf(ofTurn(relay.next.frames(),turnId),turnId);
+    assert.deepEqual(segments.map(item=>item.text),["Intro.","Waiting.\n\nDone."]);
+    assertWholeWords(reply,segments);
+    assert.equal(stored.items.filter(item=>item.id==="same").length,1);
+  }
+});
+
+test("a thought completed inside a stretch is immediately readable and paged, without moving ahead of the stretch",{timeout:60_000},async t=>{
+  const relay=await harnessRelay(t,[{steps:[chunk("Reading"),thought("Check both files."),chunk(" now."),{wait:2000}]}]);
+  const {threadId,next,timeline}=relay;
+  await relay.turn("Read both",{whileRunning:async turnId=>{
+    const end=await next.waitFor(frame=>frame.method==="item/completed"&&frame.params.item?.type==="reasoning");
+    const id=end.params.item.id,first=`user-${turnId}`,stretch=`segment-${turnId}-1`;
+    for(const request of [relay.rpc,(method,params)=>timeline.request(method,params)]){
+      const read=await request("thread/read",{threadId}),resume=await request("thread/resume",{threadId,excludeTurns:false});
+      const page=await request("thread/items/list",{threadId,turnId,sortDirection:"asc"});
+      const turns=await request("thread/turns/list",{threadId,itemsView:"full"});
+      for(const items of [read.thread.turns.at(-1).items,resume.thread.turns.at(-1).items,page.data.map(entry=>entry.item),turns.data[0].items]){
+        assert.deepEqual(items.map(item=>item.id),[first,id]);
+        assert.deepEqual(items[1].content,["Check both files."]);
+      }
+    }
+    const live=(await next.request("thread/resume",{threadId,excludeTurns:true})).liveTurn;
+    assert.deepEqual(live.items.map(item=>item.id),[first,stretch,id]);
+    assert.equal(live.items[1].phase,null);
+    assert.equal((await next.request("trebell/item/read",{threadId,turnId,itemId:id})).open,false);
+  }});
+  const stored=relay.threadStore.get(threadId).turns.at(-1);
+  assert.deepEqual(stored.items.map(item=>item.type),["userMessage","textSegment","reasoning","agentMessage"]);
+});
+
+const diagnostic="Error: ConnectError: [unavailable] getaddrinfo ENOTFOUND api2.cursor.sh";
+for(const [name,before] of [["alone",[]],["after a tool",[chunk("Checking the file."),call("read"),done("read")]],["after a thought",[chunk("Checking the file."),thought("Check the path.")]]]){
+  test(`Cursor's lost connection ${name} is an error, never a stretch pointing beyond the reply`,{timeout:60_000},async t=>{
+    const relay=await harnessRelay(t,[{steps:[...before,chunk(diagnostic)]}]),id=await relay.turn("Read");
+    const stored=relay.threadStore.get(relay.threadId).turns.at(-1),reply=replyOf(stored);
+    assert.equal(stored.status,"failed");assert.equal(stored.error.message,diagnostic);
+    assert.equal(reply?.text,before.length?"Checking the file.":undefined);
+    const read=await readTurn(relay.next,relay.threadId,id),stretches=read.items.filter(isSegment);
+    const sent=ofTurn(relay.next.frames(),id).filter(frame=>frame.method==="item/completed"&&isSegment(frame.params.item)).map(frame=>frame.params.item);
+    assert.deepEqual(sent,stretches);
+    for(const item of stretches){
+      assert.equal(item.phase,"commentary");
+      if(item.text.includes(diagnostic)){assert.equal(item.reply,null);assert.equal(item.superseded?.reason,"replaced")}
+    }
+    const visible=read.items.filter(item=>(isSegment(item)||item.type==="agentMessage")&&!item.superseded);
+    assert.deepEqual(visible.map(item=>item.text),before.length?["Checking the file."]:[]);
+    assertWholeWords(reply,stretches.filter(item=>item.reply));
+  });
+}
+
+test("after quit, interrupted stretches hold the restart reply once and not the continuation's own answer",{timeout:60_000},async t=>{
+  const meta=new Map(),state={settings:()=>({activeEnvironmentId:null,continueThreadsAfterRestart:true}),threadMeta:id=>meta.get(id)||{},updateThreadMeta:(id,patch)=>meta.set(id,{...meta.get(id),...patch})};
+  const relay=await harnessRelay(t,[{steps:[chunk("Reading now.")],hang:true}],{...SEGMENTED,state});
+  const {threadId,next}=relay,{turn}=await relay.rpc("turn/start",{threadId,input:[{type:"text",text:"Read"}]});
+  await next.waitFor(frame=>frame.method==="item/agentMessage/delta");await relay.relay.close();
+  const store=new AgentThreadStore(relay.threadStore.env);
+  assert.deepEqual(store.reconcileRestart({continueAfterRestart:true}).map(entry=>entry.turnId),[turn.id]);
+  const cut=store.get(threadId).turns.at(-1);
+  assert.equal(replyOf(cut).id,`assistant-${turn.id}-restart1`);
+  assertWholeWords(replyOf(cut),cut.items.filter(isSegment));
+  assert.deepEqual(turnWithSegments(cut).items.filter(item=>item.text).map(item=>item.text),["Reading now."]);
+  store.restartTurn(threadId,turn.id);
+  store.addItem(threadId,turn.id,{type:"agentMessage",id:`assistant-${turn.id}`,text:"Finished reading."});
+  const continued=store.finishTurn(threadId,turn.id);store.close?.();
+  assert.deepEqual(turnWithSegments(continued).items.filter(item=>item.text).map(item=>item.text),["Reading now.","Finished reading."]);
+});
+
+test("a quit masks across the tool before bounding the restart reply, including a value longer than its live record",{timeout:60_000},async t=>{
+  const longValue=sample.repeat(Math.ceil(256*1024/sample.length)+1);
+  const meta=new Map(),state={settings:()=>({activeEnvironmentId:null,continueThreadsAfterRestart:true}),threadMeta:id=>meta.get(id)||{},updateThreadMeta:(id,patch)=>meta.set(id,{...meta.get(id),...patch})};
+  const relay=await harnessRelay(t,[{steps:[chunk("Example: Bearer"),call("check"),done("check"),chunk(longValue)],hang:true}],{...SEGMENTED,state});
+  const {threadId,next}=relay,{turn}=await relay.rpc("turn/start",{threadId,input:[{type:"text",text:"Read"}]});
+  await next.waitFor(frame=>frame.method==="item/agentMessage/delta"&&frame.params.itemId==="segment-"+turn.id+"-2");
+  await relay.relay.close();
+  const store=new AgentThreadStore(relay.threadStore.env);
+  try{
+    const record=store.liveTurn(threadId);
+    assert.equal(JSON.stringify(record).includes(sample),false,"no tail of the value survives the bound");
+    assert.equal(record.reply,"Example: Bearer [redacted]");
+    store.reconcileRestart({continueAfterRestart:true});
+    const cut=store.get(threadId).turns.at(-1);
+    assert.equal(JSON.stringify(cut).includes(sample),false);
+    assertWholeWords(replyOf(cut),cut.items.filter(isSegment));
+  }finally{store.close()}
+});
+
+test("a crash mid-stretch keeps the open text once in front of a completed thought, and the next reply stays separate",{timeout:60_000},async t=>{
+  const relay=await harnessRelay(t,[{steps:[chunk("I checked."),call("list"),done("list"),chunk("Now"),thought("Read the results."),chunk(" reading.")],hang:true}],{...SEGMENTED,liveReplySaveMs:40});
+  const {threadId,next}=relay,{turn}=await relay.rpc("turn/start",{threadId,input:[{type:"text",text:"Read"}]});
+  await next.waitFor(frame=>frame.method==="item/completed"&&frame.params.item?.type==="reasoning");
+  for(let i=0;i<100&&relay.threadStore.liveTurn(threadId)?.items?.[0]?.text!=="Now reading.";i++)await new Promise(resolve=>setTimeout(resolve,10));
+  const store=new AgentThreadStore(relay.threadStore.env);
+  try{
+    store.reconcileRestart({continueAfterRestart:true});
+    const interrupted=store.get(threadId).turns.at(-1),stretches=interrupted.items.filter(isSegment);
+    assert.deepEqual(stretches.map(item=>item.text),["I checked.","Now reading."]);
+    assert.deepEqual(turnWithSegments(interrupted).items.map(item=>item.type),["userMessage","textSegment","commandExecution","textSegment","reasoning"]);
+    assertWholeWords(replyOf(interrupted),stretches);
+    assert.equal(replyOf(interrupted).id,"assistant-"+turn.id+"-restart1");
+    store.restartTurn(threadId,turn.id);
+    store.addItem(threadId,turn.id,{type:"agentMessage",id:"assistant-"+turn.id,text:"New answer."});
+    assert.equal(turnWithSegments(store.finishTurn(threadId,turn.id)).items.at(-1).text,"New answer.");
+  }finally{store.close()}
+});
+
+test("a successful tool-last turn makes just its last stretch final in place, never a stopped turn's",{timeout:60_000},async t=>{
+  const last=[chunk("All tests passed."),call("report"),done("report")];
+  const relay=await harnessRelay(t,[{steps:last},{steps:[chunk("Running."),call("test"),done("test"),...last]},{steps:last,stopReason:"cancelled"}]);
+  for(const phases of [["final"],["commentary","final"],["commentary"]]){
+    const id=await relay.turn("Check"),frames=ofTurn(relay.next.frames(),id),read=await readTurn(relay.next,relay.threadId,id);
+    const stretches=read.items.filter(isSegment),reply=replyOf(relay.threadStore.get(relay.threadId).turns.at(-1));
+    assert.deepEqual(stretches.map(item=>item.phase),phases);
+    assertWholeWords(reply,stretches);
+    assert.equal(stretches.at(-1).text,"All tests passed.");
+    assert.deepEqual(frames.filter(replyFrame),[]);
+    assert.deepEqual(frames.filter(frame=>frame.method==="item/agentMessage/delta").map(frame=>frame.params.delta),stretches.map(item=>item.text));
+    const latest=new Map(frames.filter(frame=>frame.method==="item/completed"&&isSegment(frame.params.item)).map(frame=>[frame.params.item.id,frame.params.item]));
+    assert.deepEqual([...latest.values()],stretches);
+    assert.deepEqual(frames.find(frame=>frame.method==="turn/completed").params.turn.items.filter(isSegment),stretches);
+  }
+});
+
 // The recorded Claude Code and OpenCode turns of the relay goldens, with the relay told to segment that harness's text: the classic window
 // still receives its golden byte for byte, frames and reads, and the new UI's window gets the text as stretches in place of the reply's
 // deltas and item, and every other frame as before.
 const withHarnessSegments=(scenario,kind)=>({...scenario,async open(args){const opened=await scenario.open(args);return {...opened,relayOptions:{...opened.relayOptions,harnessTextSegments:[kind]}}}});
+const recordedTurn=record=>record.reads.find(read=>read.method==="thread/read"&&read.params.includeTurns!==false).result.thread.turns.at(-1);
+
+test("a running OpenCode call in the middle of a word in one text part leaves the word and the stretch whole",{timeout:60_000},async t=>{
+  const text="Read the parser.";
+  const scenario={...openCodeTurn,async play({window,repo,onPrompt}){
+    onPrompt(async({messageID,part})=>{
+      const id=`prt_${messageID}`,tool={id:"prt_ls",type:"tool",tool:"bash",callID:"list"};
+      part({type:"text",id,text:"Read the par"});
+      await window.waitFor(frame=>frame.params?.delta==="Read the par");
+      part({...tool,state:{status:"running",input:{command:"ls"},time:{start:1}}});
+      await window.waitFor(frame=>frame.method==="item/tool/progress"&&frame.params.item.id==="list");
+      part({type:"text",id,text});
+      await window.waitFor(frame=>frame.params?.delta==="ser.");
+      part({...tool,state:{status:"completed",input:{command:"ls"},output:"parser.mjs",time:{start:1,end:2}}});
+      await window.waitFor(frame=>frame.method==="item/completed"&&frame.params.item.id==="list");
+      return text;
+    });
+    const {thread}=await window.request("thread/start",{cwd:repo,approvalPolicy:"on-request",sandbox:"workspace-write"});
+    await window.request("turn/start",{threadId:thread.id,input:[{type:"text",text:"Read"}]});
+    await window.waitFor(frame=>frame.method==="turn/completed");return thread.id;
+  }};
+  const record=await recordRelayTurn(t,withHarnessSegments(scenario,"opencode"),{nextWindow:true});
+  const classic=recordedTurn(record),next=recordedTurn(record.next),stretches=segmentsOf(record.next.frames,next.id);
+  assert.equal(replyOf(classic).text,text);
+  assert.deepEqual(stretches.map(item=>[item.text,item.phase]),[[text,"final"]]);
+  assert.deepEqual(next.items.map(item=>item.id),[`user-${next.id}`,stretches[0].id,"list"]);
+  assertWholeWords(replyOf(classic),stretches);
+});
+
+test("a steer is immediately readable but stays after a Claude stretch that was already open",{timeout:60_000},async t=>{
+  const scenario={...claudeTurn,async play({window,repo,onTurn}){
+    let finish;
+    onTurn(({message,index,emit})=>{
+      if(index)return;
+      finish=()=>emit(claudeResult(message,{result:"Reading now."}));
+      emit({type:"assistant",uuid:"response",parent_tool_use_id:null,message:{id:"msg_intro",model:"claude-test",content:[{type:"text",text:"Reading now."}]}});
+    });
+    const {thread}=await window.request("thread/start",{cwd:repo,model:"default",permissionProfile:"full"});
+    await window.request("turn/start",{threadId:thread.id,input:[{type:"text",text:"Read"}]});
+    await window.waitFor(frame=>frame.params?.delta==="Reading now.");
+    const steer=await window.request("turn/steer",{threadId:thread.id,input:[{type:"text",text:"Just the first file"}]});
+    const mid=await window.request("thread/read",{threadId:thread.id});
+    assert.equal(mid.thread.turns.at(-1).items.at(-1).id,steer.itemId);
+    finish();await window.waitFor(frame=>frame.method==="turn/completed");return thread.id;
+  }};
+  const record=await recordRelayTurn(t,withHarnessSegments(scenario,"claude"),{nextWindow:true}),next=recordedTurn(record.next);
+  assert.deepEqual(next.items.map(item=>item.type),["userMessage","textSegment","userMessage"]);
+  assert.deepEqual(next.items.map(item=>item.id),framedItems(record.next.frames,next.id));
+  assert.deepEqual(segmentsOf(record.next.frames,next.id).map(item=>item.text),["Reading now."]);
+});
+
 const isFeedFrame=frame=>frame.method==="trebell/threads/changed";
 const isOffsetDelta=frame=>frame.method==="item/reasoning/textDelta"||frame.method==="item/commandExecution/outputDelta";
 // The classic window's deltas of reasoning and command output as a window that takes streamIdentity gets them, with their offsets.
