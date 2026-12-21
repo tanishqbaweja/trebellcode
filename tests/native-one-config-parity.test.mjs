@@ -276,6 +276,14 @@ test("the runner reads no setting of its own: no literal defaults, and every env
   for(const item of NATIVE_CONTAINER_ONLY)assert.ok(item.what&&item.app&&item.runner&&item.reason.length>20,item.what);
 });
 
+test("the app records delegation and pull request linking as server tools, with neither available to the runner",()=>{
+  for(const [what,runner] of [["trebell_delegate","off"],["trebell_source_control/link_pull_request","refused"]]){
+    const entry=NATIVE_CONTAINER_ONLY.find(item=>item.what===what);
+    assert.equal(entry?.runner,runner);
+    assert.match(entry.app,/\bserver\b/,`${what} is answered for the calling thread even when its window has closed`);
+  }
+});
+
 test("a draft observer changes no request byte: the same script with drafts on and off sends the same payloads",async()=>{
   // One repository for both runs: its commit (named in the working context) is then the same.
   const sends=[],{root,repo}=await fixtureRepo();roots.push(root);
