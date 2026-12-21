@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { hook } from "./helpers.js";
+import { countCommits, watchTextNodes, withoutStates } from "./perf-helpers.js";
 
 // The model's text as Markdown (U1-8, docs/ui-spec/03-conversation.md and 16-performance.md) on recorded frames: the gallery's
 // conversation page (ui-next/src/gallery/conversation/ConversationPage.tsx) plays one of the Markdown sequences (ui-next/src/player/
@@ -106,15 +107,6 @@ const reads=page=>page.evaluate(()=>window.__tbConversation.sent().filter(reques
 // A piece of a Markdown sequence comes at 1010 ms and then everyMs apart (markdownTurn).
 const pieceAt=(index,everyMs)=>1010+index*everyMs;
 
-// PERF-P2: the commits counted through React's development hook, which React looks for as it loads.
-function countCommits(){
-  const counts=window.__tbCommits={count:0};
-  window.__REACT_DEVTOOLS_GLOBAL_HOOK__={renderers:new Map(),supportsFiber:true,isDisabled:false,checkDCE(){},inject(renderer){const id=this.renderers.size+1;this.renderers.set(id,renderer);return id},onScheduleFiberRoot(){},onCommitFiberRoot(){counts.count+=1},onCommitFiberUnmount(){},onPostCommitFiberRoot(){}};
-}
-
-// The HTML of the reply's text with the blocks' states left out: the open tail reads finished once the reply has ended, by design.
-const withoutStates=html=>html.replace(/ data-tb-state="(open|finished)"/g,"");
-
 test("PERF-P2 a, b and c: a 20 KB reply streamed at the server's pace parses no text over 4 KB and at most 200,000 characters in all, commits at most 17 times a second, and its finished HTML is what it streamed last",async({page})=>{
   test.setTimeout(120_000);
   await page.addInitScript(countCommits);
@@ -156,25 +148,6 @@ test("PERF-P2 a, b and c: a 20 KB reply streamed at the server's pace parses no 
   expect(await text(page).locator('[data-tb="md.block"][data-tb-state="open"]').count(),"every block reads finished once the reply has ended").toBe(0);
   expect(withoutStates(await text(page).innerHTML())).toBe(withoutStates(streamedHtml));
 });
-
-// PERF-P7: every text node added to the conversation, from before the page's scripts run.
-function watchTextNodes(){
-  const seen=window.__tbTextNodes=[];
-  const inConversation=node=>Boolean((node.nodeType===Node.ELEMENT_NODE?node:node.parentElement)?.closest?.('[data-tb="conv"]'));
-  const add=node=>{
-    if(!inConversation(node))return;
-    if(node.nodeType===Node.TEXT_NODE){seen.push(node.textContent);return}
-    if(node.nodeType!==Node.ELEMENT_NODE)return;
-    const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
-    for(let found=walker.nextNode();found;found=walker.nextNode())seen.push(found.textContent);
-  };
-  new MutationObserver(records=>{
-    for(const record of records){
-      if(record.type==="characterData")add(record.target);
-      for(const node of record.addedNodes)add(node);
-    }
-  }).observe(document,{subtree:true,childList:true,characterData:true});
-}
 
 test("PERF-P7 a: after a fresh load the first reply reads as Markdown from its first frame: held while the renderer loads, then no text node added holds ## or ** or a fence, and the heading and the bold show as such",async({page})=>{
   await page.addInitScript(watchTextNodes);

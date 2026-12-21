@@ -56,6 +56,8 @@ function brief(row: ConversationRow): string {
       return `notice ${id(row.itemKey)}`;
     case "sendNotice":
       return `warning ${row.step} ${row.turnId ?? "of its send"}`;
+    case "request":
+      return `request ${row.card.id} ${row.card.state}`;
     case "end":
       return `${row.state} ${row.turnId}`;
     case "live":

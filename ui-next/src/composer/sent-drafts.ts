@@ -33,8 +33,12 @@ function turnHolds(state: TrebellState, threadId: string | null, send: SendRecor
   for (const tKey of state.turns.byThread[threadId] ?? []) {
     if (turnId !== null && state.turns.byKey[tKey]?.id === turnId) return true;
     const items = turnItems(state, tKey);
-    const first = items.byKey[items.keys[0] ?? ""];
-    if (first?.type === "userMessage" && first["clientId"] === send.clientMessageId) return true;
+    // A steer sits inside the turn, not at its head. Its client id in a resume is proof it went in even if the answer was lost.
+    for (const key of items.keys) {
+      const item = items.byKey[key];
+      if (item?.type === "userMessage" && item["clientId"] === send.clientMessageId) return true;
+      if (send.followUp !== "steer") break;
+    }
   }
   return false;
 }
@@ -43,7 +47,7 @@ function turnHolds(state: TrebellState, threadId: string | null, send: SendRecor
 export function endedSend(state: TrebellState, send: SendRecord): EndedSend | null {
   const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
   const threadId = send.threadId ?? submission?.threadId ?? null;
-  const draftKey = threadId === null ? NEW_DRAFT_KEY : threadDraftKey(threadId);
+  const draftKey = threadId === null ? (send.previousDraft ?? NEW_DRAFT_KEY) : threadDraftKey(threadId);
   const ended = (draft: SubmitDraft, note: DraftNote, gone: readonly string[] = []): EndedSend => ({ clientMessageId: send.clientMessageId, draftKey, draft, note, gone });
   if (send.refused) return ended(send.draft, { kind: "not-sent", lines: [{ id: "composer.notSent", ...(send.reason ? { reason: send.reason } : {}) }] });
   if (submission?.state === "failed") {
@@ -63,6 +67,36 @@ export function textBefore(back: string, held: string): string {
   return `${back.replace(/\s+$/, "")}\n\n${held}`;
 }
 
+// The send record holds the exact draft the composer handed over. Keep its file links here, never on the wire or past that send's life.
+type FileLinks = Map<string, Pick<DraftFile, "mention" | "origin">>;
+const sentLinks = new WeakMap<SubmitDraft, FileLinks>();
+
+export function submitDraftOf(held: Draft): SubmitDraft {
+  const links: FileLinks = new Map();
+  const attachments = held.files.flatMap(({ state, path, name, mime, size, mention, origin }) => {
+    if (state !== "attached" || path === null) return [];
+    if (mention) links.set(path, { mention, origin });
+    return [{ path, name, mime, size }];
+  });
+  const draft = { text: held.text, attachments, contextChips: held.chips.map(chip => ({ type: chip.type, path: chip.path })) };
+  if (links.size) sentLinks.set(draft, links);
+  return draft;
+}
+
+// A draft without local links can identify a file only if its most specific relative path is unambiguous.
+function inferredLinks(back: SubmitDraft): FileLinks {
+  const chips = [...back.contextChips].sort((a, b) => b.path.length - a.path.length);
+  const paths = new Map<string, string | null>();
+  for (const file of back.attachments) {
+    const path = file.path.replace(/\\/g, "/");
+    const mention = chips.find(chip => path === chip.path || path.endsWith(`/${chip.path}`))?.path;
+    if (mention) paths.set(mention, paths.has(mention) ? null : file.path);
+  }
+  const links: FileLinks = new Map();
+  for (const [mention, path] of paths) if (path !== null) links.set(path, { mention });
+  return links;
+}
+
 /** A file of a draft that comes back, attached already: its path on the server, as the submit sent it. */
 const fileBack = (file: SubmitDraft["attachments"][number]): DraftFile => ({
   id: newFileId(),
@@ -79,13 +113,23 @@ const fileBack = (file: SubmitDraft["attachments"][number]): DraftFile => ({
  * files named gone left out, and one the draft holds already once), its chips before the draft's own, and the send's note, when it has
  * one, in place of the draft's. A draft holds 100 files at most, the send's first.
  */
-export function withDraftBack(held: Draft, back: SubmitDraft, note: DraftNote | null, gone: readonly string[] = []): Draft {
+export function withDraftBack(held: Draft, back: SubmitDraft, note: DraftNote | null, gone: readonly string[] = [], sent = back): Draft {
   const named = new Set(gone);
-  const files = back.attachments.filter(file => !named.has(file.name)).map(fileBack);
+  const goneMentions = new Set<string>();
+  const links = sentLinks.get(sent) ?? inferredLinks(back);
+  const files = back.attachments.flatMap(file => {
+    const link = links.get(file.path);
+    if (named.has(file.name)) {
+      if (link?.mention) goneMentions.add(link.mention);
+      return [];
+    }
+    return [{ ...fileBack(file), ...link }];
+  });
   const paths = new Set(files.map(file => file.path));
-  const chips: DraftChip[] = back.contextChips.map(chip => ({ type: "mention", path: chip.path }));
+  const chips: DraftChip[] = back.contextChips.filter(chip => !goneMentions.has(chip.path)).map(chip => ({ type: "mention", path: chip.path }));
   const chipPaths = new Set(chips.map(chip => chip.path));
   return {
+    ...held,
     text: textBefore(back.text, held.text),
     files: [...files, ...held.files.filter(file => file.path === null || !paths.has(file.path))].slice(0, MAX_FILES),
     chips: [...chips, ...held.chips.filter(chip => !chipPaths.has(chip.path))],
@@ -111,7 +155,8 @@ export function giveBackEndedDrafts(store: TrebellStore, drafts: DraftStore): ()
       const ended = endedSend(state, send);
       if (ended === null) continue;
       given.add(send.clientMessageId);
-      drafts.update(ended.draftKey, held => withDraftBack(held, ended.draft, ended.note, ended.gone));
+      // A failure frame can return a fresh copy of the draft. Its links still belong to the original send.
+      drafts.update(ended.draftKey, held => withDraftBack(held, ended.draft, ended.note, ended.gone, send.draft));
     }
   };
   look(store.getState());

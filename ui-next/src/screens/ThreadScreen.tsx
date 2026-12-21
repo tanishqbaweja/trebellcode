@@ -1,20 +1,29 @@
-import { useEffect, useState } from "react";
-import { appComposerSession, startAppComposer } from "../app/app-composer";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { isProjectless } from "../adapter/thread-list";
+import { appComposerCommands, appComposerSession, startAppComposer } from "../app/app-composer";
+import { recordFolder } from "../app/new-draft";
 import { appSavedPicks, readAppSettings } from "../app/app-settings";
 import { useNativeModels } from "../app/native-models";
 import { threadSubmit } from "../app/thread-send";
 import { newClientMessageId } from "../composer/client-ids";
-import { Composer, type ComposerSend } from "../composer/Composer";
+import type { ComposerSend, ComposerStop } from "../composer/Composer";
+import { ThreadComposer } from "../composer/ThreadComposer";
 import { threadDraftKey } from "../composer/drafts";
 import { withDraftBack } from "../composer/sent-drafts";
 import { composerSendId, composerTurnId } from "../composer/turn-state";
 import { Conversation } from "../conversation/Conversation";
+import { ThreadRequests } from "../requests/RequestView";
 import { ClassicLink, EmptyState } from "../shell/EmptyState";
+import { openSettings } from "../sidebar/actions";
 import { harnessName } from "../sidebar/rows";
+import { canSendNative, nativeSendBlock, setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
 import { trebellStore, useTrebell, type TrebellState } from "../store/store";
 import { t } from "../strings/strings";
 import styles from "./Screen.module.css";
+import start from "./Start.module.css";
+import { HarnessActions } from "./Home";
 
 // A thread's screen (/next/thread/<thread id>): its conversation drawn from the app's store, which the app's socket fills through the
 // timeline adapter (03-conversation), with the composer docked under it (LAYOUT-COMPOSER-01, 04-composer). The route's thread is the one
@@ -33,8 +42,6 @@ import styles from "./Screen.module.css";
 // starts nothing. Until then the screen shows the thread opening, and the window shows no thread. A Native thread's address costs one
 // round trip this way.
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => value !== null && typeof value === "object" && !Array.isArray(value);
-
 /** The thread's harness, from its feed record or its own record; null until either is known. */
 const harnessOf = (state: TrebellState, threadId: string): string | null => state.feed.records[threadId]?.harness ?? state.threads.byId[threadId]?.runtime ?? null;
 
@@ -42,8 +49,7 @@ const harnessOf = (state: TrebellState, threadId: string): string | null => stat
 function inProjectOf(state: TrebellState, threadId: string): boolean {
   const record = state.feed.records[threadId];
   if (record) return record.project !== null;
-  const meta = state.threads.byId[threadId]?.providerMeta;
-  return !(isRecord(meta) && meta["projectless"] === true);
+  return !isProjectless(state.threads.byId[threadId]?.providerMeta);
 }
 
 /**
@@ -72,6 +78,7 @@ export function ThreadScreen({ threadId }: { readonly threadId: string }) {
     return (
       <section className={styles.screen} data-tb="harness.otherThread">
         <EmptyState kind="other-harness" body={t("harness.otherThread", { harness: "data" in name ? name.data : t(name.id) })} action={<ClassicLink>{t("action.backToClassic")}</ClassicLink>} />
+        <ThreadRequests threadId={threadId} other />
       </section>
     );
   }
@@ -95,46 +102,76 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
     if (!native) adapter?.showThread(null);
     else if (adapter && adapter.shownThread !== threadId) adapter.openThread(threadId);
   }, [threadId, native]);
+  const previousThread = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    // On a slow first load the person may already be using another part of the window by the time the composer mounts.
+    if (previousThread.current === threadId) return;
+    // A row press opens the adapter first, whereas an address waits until after this layout pass. Tabbing to the current row is not
+    // a press and must not take the keyboard away from the person when the screen finishes loading.
+    const address = previousThread.current === null && appTimeline()?.shownThread !== threadId;
+    previousThread.current = threadId;
+    if ((address && document.activeElement !== document.body) || document.querySelector("[data-tb-layer]")) return;
+    document.querySelector<HTMLTextAreaElement>('[data-tb="composer.input"]')?.focus({ preventScroll: true });
+  }, [threadId]);
   const models = useNativeModels(threadId);
+  const switching = useStore(setup, state => state.switching);
+  const setupBlock = useStore(setup, nativeSendBlock);
   const inProject = useTrebell(state => inProjectOf(state, threadId));
+  // A stopped first send can leave a real thread with no turns. Wait for its history before showing the heading, and never
+  // replace an open error, a live submission, a question or a compaction with an empty state.
+  const empty = useTrebell(state => {
+    if (!native || state.turns.byThread[threadId]?.length || state.sync.byThread[threadId] !== "current") return false;
+    const history = state.history.byThread[threadId];
+    return history?.state === "idle" && history.cursor === null && state.sync.openFailures?.[threadId] === undefined &&
+      (state.feed.records[threadId]?.run ?? "idle") === "idle" && !state.requestCards[threadId]?.length &&
+      !state.compactions.byThread[threadId]?.length && composerSendId(state, threadId) === null;
+  });
+  const path = useTrebell(state => state.feed.records[threadId]?.project?.path ?? state.threads.byId[threadId]?.cwd);
+  const environmentId = useTrebell(state => {
+    const listed = state.feed.records[threadId];
+    if (listed) return listed.project?.environmentId ?? null;
+    return recordFolder(state.threads.byId[threadId])?.environmentId ?? null;
+  });
   const session = appComposerSession();
   const draftKey = threadDraftKey(threadId);
 
   const send = (sent: ComposerSend): void => {
     const params = threadSubmit(newClientMessageId(), { ...sent, threadId });
-    if (appTimeline()?.submit(params, sent.picks.modelLabel) === true) return;
+    if (canSendNative(sent.picks.provider) && appTimeline()?.submit(params, sent.picks.modelLabel) === true) return;
     // A send the window could not make (the socket went down as it was pressed) is not lost: its draft is back as it was.
     session.drafts.update(sent.draftKey, held => withDraftBack(held, sent.draft, null));
   };
   // Stop stops the thread's running turn, or before the turn exists cancels the send on its way (CONV-STOP-01, WIRE-SUBMIT-03).
-  const stop = (): void => {
+  const stop = ({ release }: ComposerStop): void => {
     const adapter = appTimeline();
     const state = trebellStore.getState();
     const turnId = composerTurnId(state, threadId);
     if (turnId !== null) {
-      adapter?.interrupt(threadId, turnId);
+      if (!adapter?.interrupt(threadId, turnId, release)) release();
       return;
     }
     const sendId = composerSendId(state, threadId);
-    if (sendId !== null) adapter?.cancelSend(sendId);
+    if (!sendId || !adapter?.cancelSend(sendId, release)) release();
   };
-  const compact = (): void => {
-    appTimeline()?.compact(threadId);
-  };
-  // Configure opens LAYOUT-MODAL-01's Settings dialog, which comes with its own item; until then the note's reason says what to set.
-  const configure = (): void => {};
+  const compact = (): boolean => appTimeline()?.compact(threadId) === true;
   // Retry, once the thread's read failed, reads the thread the window shows again. A thread whose harness is not known yet is not shown,
-  // and nothing of it is read, so its composer offers no Retry and waits as the thread opens.
+  // so its retry reads only the safe record until the harness is known.
   const readThread = (id: string): void => {
-    appTimeline()?.showThread(id);
+    if (native) appTimeline()?.showThread(id);
+    else appTimeline()?.readThreadRecord(id);
   };
 
   return (
-    <section className={styles.thread} data-tb="thread" data-tb-thread-id={threadId}>
-      {inBrowser && (
+    <section className={empty ? `${start.home} ${styles.emptyThread}` : styles.thread} data-tb="thread" data-tb-thread-id={threadId}>
+      {empty ? (
+        <div className={start.lane} data-tb="empty" data-tb-kind="no-turns">
+          <h1 className={start.heading} data-tb="start.heading">{t(inProject ? "start.heading.project" : "start.heading.general")}</h1>
+        </div>
+      ) : inBrowser && (
         <Conversation
           store={trebellStore}
           threadId={threadId}
+          onRetryOpen={readThread}
           onForceStop={turnId => {
             appTimeline()?.forceStop(threadId, turnId);
           }}
@@ -143,24 +180,29 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
           }}
         />
       )}
-      <Composer
+      {native && setupBlock === "inactive" && <HarnessActions />}
+      <ThreadComposer
         key={draftKey}
         session={session}
         store={trebellStore}
         draftKey={draftKey}
         threadId={threadId}
-        place="docked"
+        place={empty ? "centred" : "docked"}
         inProject={inProject}
+        project={inProject && path ? { path, environmentId } : null}
+        commands={appComposerCommands}
         harness={t("harness.native")}
         models={models}
         saved={appSavedPicks}
-        switching={false}
+        switching={switching}
+        setupBlock={setupBlock}
         followUpMode="queue"
         onSend={send}
         onStop={stop}
-        onCompact={compact}
-        onConfigure={configure}
-        onReadThread={native ? readThread : null}
+        onCompact={native ? compact : null}
+        onConfigure={openSettings}
+        waitingForHarness={!native}
+        onReadThread={readThread}
       />
     </section>
   );

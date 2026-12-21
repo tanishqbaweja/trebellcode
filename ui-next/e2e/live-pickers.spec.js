@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileCall } from "../../ui/e2e/relay-history-harness.js";
 import { hook } from "./helpers.js";
-import { bridgeToRelay, NATIVE_CATALOG, startScriptedRelay } from "./relay-bridge.js";
+import { bridgeToRelay, gate, NATIVE_CATALOG, routeNativeModels, startScriptedRelay } from "./relay-bridge.js";
 
 // The composer's pickers in the app (U1-13a, docs/ui-spec/04-composer.md: COMPOSER-PICKS-01, COMPOSER-MODEL-01, COMPOSER-EFFORT-01 and
 // COMPOSER-ACCESS-01) on Trebell's real relay, Trebell Native's provider scripted call by call (relay-bridge.js), with the e2e server's
@@ -51,7 +51,7 @@ function seedThread(harness,name,{access,turns=[]}){
 /** Opens a thread's address with the page's socket on the relay and the model list given, and waits for the socket and the thread. */
 async function openThread(page,harness,threadId,catalog=NATIVE_CATALOG){
   const bridge=await bridgeToRelay(page,harness);
-  await page.route(/\/api\/models$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(catalog)}));
+  await routeNativeModels(page,catalog);
   await page.goto(`/next/thread/${encodeURIComponent(threadId)}`);
   await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
   await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id",threadId);
@@ -177,6 +177,102 @@ test("COMPOSER-EFFORT-01 b: High and Fast picked on GPT-6 Luna are saved in the 
   }
 });
 
+for(const reset of [false,true])test(`WIRE-COEXIST-02: a delayed Thinking save in another window cannot ${reset?"restore a cleared level":"erase another model's level"}`,async({page,context})=>{
+  const other=await context.newPage(),waiting=gate();
+  const {harness}=await startScriptedRelay();
+  const before=await savedPicks(page);
+  const first="native:openai:gpt-5.6",second="native:openai:gpt-6-luna";
+  try{
+    const efforts={...before.modelReasoningEfforts,[first]:"low",[second]:"medium"};
+    await savePicks(page,{modelReasoningEfforts:efforts});
+    const thread=seedThread(harness,"Check both levels",{access:"supervised"});
+    await openThread(page,harness,thread.id,OPENAI_CATALOG);
+    await expect(thinkingPicker(page)).toHaveAttribute("data-tb-level","low");
+    await openThread(other,harness,thread.id,OPENAI_CATALOG);
+    await openPicker(other,modelPicker(other));
+    await modelOption(other,"gpt-6-luna").click();
+    await expect(thinkingPicker(other)).toHaveAttribute("data-tb-level","medium");
+    await other.route(/\/api\/settings$/,async route=>{
+      if(route.request().method()==="POST")await waiting.at();
+      await route.fallback();
+    });
+    await openPicker(other,thinkingPicker(other));
+    await levelOption(other,"high").click();
+    await waiting.reached;
+    await openPicker(page,thinkingPicker(page));
+    await levelOption(page,reset?"":"high").click();
+    if(reset)delete efforts[first];
+    else efforts[first]="high";
+    await expect.poll(()=>savedPicks(page)).toEqual({...before,modelReasoningEfforts:efforts});
+    waiting.go();
+    efforts[second]="high";
+    await expect.poll(()=>savedPicks(page)).toEqual({...before,modelReasoningEfforts:efforts});
+    await page.reload();
+    await expect(modelPicker(page)).toHaveAttribute("data-tb-model","gpt-5.6");
+    await expect(thinkingPicker(page)).toHaveAttribute("data-tb-level",reset?"":"high");
+    await openPicker(page,modelPicker(page));
+    await modelOption(page,"gpt-6-luna").click();
+    await expect(thinkingPicker(page)).toHaveAttribute("data-tb-level","high");
+  }finally{
+    waiting.go();
+    await other.close();
+    await savePicks(page,before);
+    await harness.close();
+  }
+});
+
+test("WIRE-COEXIST-02: an interrupted Thinking reply cannot undo a reset in the other window on the next save",async({page,context})=>{
+  const other=await context.newPage(),waiting=gate();
+  const {harness}=await startScriptedRelay();
+  const before=await savedPicks(page);
+  const first="native:openai:gpt-5.6",second="native:openai:gpt-6-luna";
+  try{
+    const efforts={...before.modelReasoningEfforts,[first]:"low",[second]:"medium"};
+    await savePicks(page,{modelReasoningEfforts:efforts});
+    const thread=seedThread(harness,"Check both levels",{access:"supervised"});
+    await openThread(page,harness,thread.id,OPENAI_CATALOG);
+    await openThread(other,harness,thread.id,OPENAI_CATALOG);
+    await expect(thinkingPicker(other)).toHaveAttribute("data-tb-level","low");
+    await page.route(/\/api\/settings$/,async route=>{
+      // Apply the save, then lose its reply after the other window has reset the model.
+      const response=await route.fetch();
+      expect(response.ok()).toBe(true);
+      await waiting.at();
+      await route.abort("failed");
+    },{times:1});
+    await openPicker(page,thinkingPicker(page));
+    await levelOption(page,"high").click();
+    await waiting.reached;
+    expect((await savedPicks(page)).modelReasoningEfforts[first]).toBe("high");
+    await openPicker(other,thinkingPicker(other));
+    await levelOption(other,"").click();
+    delete efforts[first];
+    await expect.poll(()=>savedPicks(page)).toEqual({...before,modelReasoningEfforts:efforts});
+    await openPicker(page,modelPicker(page));
+    await modelOption(page,"gpt-6-luna").click();
+    await openPicker(page,thinkingPicker(page));
+    await levelOption(page,"high").click();
+    waiting.go();
+    await expect.poll(async()=>(await savedPicks(page)).modelReasoningEfforts[second]).toBe("high");
+    expect(await savedPicks(page)).toEqual({...before,modelReasoningEfforts:{...efforts,[second]:"high"}});
+  }finally{
+    waiting.go();
+    await other.close();
+    await savePicks(page,before);
+    await harness.close();
+  }
+});
+
+test("WIRE-COEXIST-02: a scoped model save rejects other settings before applying any of them",async({page})=>{
+  const before=await savedPicks(page);
+  const model="native:openai:gpt-5.6";
+  try{
+    const response=await page.request.post("/api/settings",{headers:{"x-trebell-model-picks":encodeURIComponent(JSON.stringify([model]))},data:{modelReasoningEfforts:{[model]:"high"},modelServiceTiers:{}}});
+    expect(response.status()).toBe(400);
+    expect(await savedPicks(page)).toEqual(before);
+  }finally{await savePicks(page,before)}
+});
+
 test("COMPOSER-PICKS-01: a Thinking level picked while the settings read is on its way stays picked when the server answers with another saved for the model, and is saved over it",async({page})=>{
   const {harness}=await startScriptedRelay({submit:{models:async()=>OPENAI_CATALOG}});
   const before=await savedPicks(page);
@@ -257,7 +353,7 @@ test("COMPOSER-SEND-01, COMPOSER-PICKS-01: a thread whose resume fails says so w
       return {error:{code:-32603,message:"The thread's store could not be read."}};
     };
     const bridge=await bridgeToRelay(page,harness,{answer:failFirst});
-    await page.route(/\/api\/models$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(NATIVE_CATALOG)}));
+    await routeNativeModels(page);
     const resumes=()=>bridge.sent("thread/resume").filter(message=>message.params?.threadId===thread.id).length;
     await page.goto(`/next/thread/${encodeURIComponent(thread.id)}`);
     await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");

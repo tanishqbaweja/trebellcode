@@ -6,7 +6,11 @@ In M1 the composer sends to Trebell Native, in a project's own folder or a Gener
 
 Lines in this chapter's data and sources lines are as of `land-218` at `d6177073`.
 
-**Changelog.** None yet: first written for `spec-M1-3` (R1-4).
+**Changelog.**
+
+- 2026-12-21 (M1 integration): Drafts retain their destination across windows. A new send waits for setup and all relevant permissions. A stale queue edit must not overwrite another window's change.
+
+- 2026-12-21 (R1-6): COMPOSER-ACCESS-01 and COMPOSER-SEND-01 keep a stale thread from sending with the wrong permissions. COMPOSER-SENT-01 distinguishes an unanswered submission from a refusal so a person does not retry an accepted message blindly. COMPOSER-EFFORT-01 and COMPOSER-ACCESS-01 name their option hooks.
 
 ```
 +--------------------------------------------------------------+
@@ -104,10 +108,12 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Files attached in one thread show only in that thread's composer; the same file attached in two threads is attached in each.
   - A draft that comes back after a failed send goes to the composer it came from, also when that thread is not shown (WIRE-SUBMIT-04), and waits there.
   - The keys of `trebell-next:drafts` hold no file's contents, only the attached files' paths on the server.
+  - Save the Home destination (folder and environment, or General chat) with the text and file references. A reload uses the window's session storage. A restart uses the last shared copy. A second window that only selects a different folder does not redirect the writer's saved draft. Never persist temporary access picks with the draft.
 - **Checks:**
   - a. Given "Fix A" typed in thread A and "Fix B" in thread B, when the person switches between them and reloads, then each shows its own draft.
   - b. Given a send on its way in thread A, when the person opens thread B, then B's composer is free and its own, and a send from B goes to B.
   - c. Given a file attached in a new draft, when the person opens thread A, then A's composer does not show the file; back on the new draft, it is still there.
+  - d. Given two projects with the same path in different environments, restoring the saved draft still sends to its own environment. New thread pressed before the composer loads parks the draft in that same destination.
 - **Test hooks:** the e2e suite reads `trebell-next:drafts`; `data-tb="composer.chip"` (COMPOSER-ATTACH-01).
 - **Sources:** WIRE-COEXIST-01; LEDGER-COMP-20, LEDGER-COMP-38, LEDGER-COMP-44, LEDGER-COMP-45, LEDGER-COMP-46.
 
@@ -253,7 +259,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - b. Given Fast picked, when the person sends, then the submit has `speed` `fast` and `thinking` as picked; after a reload both are still picked.
   - c. Given a model with no levels, then no Thinking picker shows.
   - d. Given GPT-5.6 on OpenAI and nothing saved for it, then Thinking reads Default and offers Default, then Low, Medium, High and Extra high, and a send carries `thinking` null; given High picked and then Default, the model's saved level is cleared and the next send carries `thinking` null again.
-- **Test hooks:** `data-tb="composer.thinking"` with `data-tb-level` (the level's id, empty for Default); `data-tb="composer.thinking.option"` with `data-tb-level` and `aria-checked`; `data-tb="composer.speed"` with `data-tb-speed`.
+- **Test hooks:** `data-tb="composer.thinking"` with `data-tb-level` (the level's id, empty for Default); `data-tb="composer.thinking.option"` with `data-tb-level` and `aria-checked`; `data-tb="composer.speed"` with `data-tb-speed`; `data-tb="composer.speed.option"` with `data-tb-speed` and `aria-checked`.
 - **Sources:** `src/model-reasoning-effort.mjs:38-96`; `src/native-configuration.mjs:61-63`; `src/codex-model-catalog.mjs:41-57`; `src/model-service-tier.mjs:110-144`; `ui/src/App.jsx:1243`, `:5273-5286`; PRIN-NATIVE-01; LEDGER-COMP-29, LEDGER-COMP-32, LEDGER-COMP-33, LEDGER-COMP-153, LEDGER-COMP-154.
 
 ### COMPOSER-ACCESS-01 The access level
@@ -265,10 +271,12 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The level the agent works at is the thread's own, never what a window's composer shows: a thread running in the background keeps its own level whatever another composer picks (PRIN-THIN-01).
   - Auto-accept edits is sent as itself, never turned into Supervised.
+  - Only a new draft starts from a default. An existing thread needs its own record or a turn naming its access level. An item or phase alone does not count. If the record names no recognised level, use Supervised, never the global or project default. A local pick still wins for the next send.
 - **Checks:**
   - a. Given a Native thread at Supervised, when the person picks Auto-accept edits and sends, then the submit has `permissionMode` `edits`, the turn's meta reads "Auto-accept edits", and a write in that turn shows no approval card.
   - b. Given a thread that last ran at Full access, when it opens, then the picker reads Full access.
-- **Test hooks:** `data-tb="composer.access"` with `data-tb-access="supervised|edits|auto|full|read-only"`.
+  - c. Given a cached Full access thread whose latest turn now says Read only, on reconnect Enter sends nothing until the resume and the new history have arrived. The next submit uses Read only unless the person picked another level.
+- **Test hooks:** `data-tb="composer.access"` with `data-tb-access="supervised|edits|auto|full|read-only"`; `data-tb="composer.access.option"` with `data-tb-access` and `aria-checked`.
 - **Sources:** `ui/src/App.jsx:1242`; `ui/src/turn-outcome.js:7-11`; `src/agent-relay.mjs:2746`; `src/thread-start-params.mjs:24`; LEDGER-COMP-22, LEDGER-COMP-30, LEDGER-COMP-150.
 
 ## Sending
@@ -283,6 +291,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - the draft is over the limit (COMPOSER-TEXT-01);
   - files are still uploading ("Waiting for the attached files to upload");
   - the harness is being switched ("Switching the harness");
+  - setup is being checked, its read failed, or the active harness is not Native. Retry checks setup again; Switch to Trebell Native is a separate explicit action;
+  - the thread is opening ("Opening the thread"), or its read failed ("Could not open this thread." and Retry);
   - the models are loading ("Loading the models"), or there is none to use: the list is empty or failed to load, said with the server's reason and Configure, which opens LAYOUT-MODAL-01's dialog in M1.
 
   A send pressed while a file picked from the @ menu attaches waits for it, and its tooltip says so. A command typed out in full runs whatever Send waits for (COMPOSER-SLASH-01).
@@ -292,31 +302,36 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - One press sends one submit; a double click, a second press while it is on its way, or a held Enter sends nothing more.
   - A send never falls back to another way of sending: the submit is the only one (the classic's direct sends are not carried over).
   - A send while the connection is down is not lost: Send is off and the draft stays until the connection is back.
+  - A socket handshake alone does not refresh permissions. Send, Queue and Steer wait for a known harness and the thread's own access (COMPOSER-ACCESS-01), including the resume and newest history after a reconnect. Keep the draft while they wait. A new Send also waits for the first settings read for Thinking and Speed. These waits do not block a Stop with a confirmed target.
+  - A second thread's own resume cannot release a send while the reconnect still holds its newer permission frames. If a selection or refresh fails, keep the draft. A rejected model catalog cannot authorise a send merely because a model id matches.
   - Send's reason is in its tooltip and in its name for a screen reader.
 - **Checks:**
-  - a. Given the socket not yet ready, then Send is off and its tooltip reads "Connecting to Trebell's server"; once it is ready, Send is on.
+  - a. Given the socket not yet ready, then Send is off and its tooltip reads "Connecting to Trebell's server"; once it is ready and the reads have succeeded, Send is on for a valid draft.
   - b. Given a file uploading, then Send is off with "Waiting for the attached files to upload"; once it is in, Send is on.
   - c. Given `/api/models` answering 503 with an error, then Send is off, and the note line gives the server's reason with Configure.
   - d. Given a draft, when the person double clicks Send, then one `trebell/turn/submit` is sent.
-- **Test hooks:** `data-tb="composer.send"` with `data-tb-state="ready|off|waiting|sending"` and `data-tb-reason` (connecting, sending, empty, too-long, uploading, switching, models-loading, no-models); `data-tb="composer.configure"`.
+  - e. Given a failed thread read, Retry reads the same thread. No message leaves while it retries. If the harness is not yet known, read its record first without starting a harness.
+- **Test hooks:** `data-tb="composer.send"` with `data-tb-state="ready|off|waiting|sending"` and `data-tb-reason` (connecting, sending, empty, too-long, uploading, switching, checking, unconfirmed, inactive, opening, open-failed, models-loading, no-models); `data-tb="composer.configure"`; `data-tb="composer.note"` with `data-tb-kind="open-failed"` and `data-tb="composer.retry"`.
 - **Sources:** `ui/src/App.jsx:1184-1200`, `:1256`; WIRE-SUBMIT-01; LEDGER-COMP-16, LEDGER-COMP-36, LEDGER-COMP-57, LEDGER-COMP-174, LEDGER-COMP-180, LEDGER-REC-1.
 
 ### COMPOSER-SENT-01 After a send
 
 - **Milestone:** M1.
 - **What the person sees:** the draft leaves the composer the moment the person sends, and the message shows in the conversation (CONV-MSG-01). The keyboard is back in the text box once the send has gone, unless the person put it somewhere else meanwhile (a field, the palette). Whatever the person types, pastes or attaches while the send is on its way stays in the composer as the next message. A send that fails before its turn starts gives its draft back: the message leaves the conversation, the draft comes back in front of anything typed since, and the note line says it was not sent, with the server's reason; attached files that are gone are named there, and their chips come off so the next send goes. A send that fails in a thread the person has left leaves the thread shown alone, and its draft goes back to its own thread's composer.
-- **States:** sent / on its way / failed (the draft back, with the reason).
+- **States:** sent / on its way / failed (the draft back, with the reason) / unanswered (the draft back, the turn may still start).
 - **Data:** the submission's end, `trebell/submission/failed` with `reason`, `error` (`error.files` naming gone files) and `draft` (WIRE-SUBMIT-04), and a read after a reconnect (WIRE-SUBMIT-05); the classic puts the draft back and takes the bubble away (`ui/src/App.jsx:4483-4495`).
 - **Rules:**
   - A draft that comes back is put before the text typed since, never in place of it, with its files and chips.
   - The draft goes back to the composer it came from (WIRE-SUBMIT-04), the start screen's for a new thread that was never made.
   - A file named in `error.files` loses its chip; the files that were not named keep theirs.
+  - A submit that still has no answer after its one resend is `unanswered`, not refused. Keep the message in the conversation, free the composer and return the draft with `composer.sendUnknown`. Do not send it a third time. If the turn is already present, do not give its draft back.
 - **Checks:**
   - a. Given a send, when the person types "and the docs" while it is on its way, then once the turn starts the composer holds "and the docs".
   - b. Given a send that fails with `files-missing` naming `log.txt`, then the bubble leaves, the draft is back with its other files, `log.txt`'s chip is gone, and the note line gives the server's message; the next Send goes.
   - c. Given a send from thread A that fails while thread B shows, then B's composer is unchanged and A's composer holds the draft when A opens.
   - d. Given a send pressed with Enter, then the text box has the keyboard once the send has gone; given the palette opened meanwhile, the keyboard stays in the palette.
-- **Test hooks:** `data-tb="composer.note"` with `data-tb-kind="not-sent"`; `data-tb="turn.item"` with `data-tb-kind="userMessage"` (CONV-MSG-01).
+  - e. Given Stop during the first checkpoint after thread creation, show the centred draft in that same thread. Retry sends to its existing id, not to a new thread (LAYOUT-EMPTY-01 c).
+- **Test hooks:** `data-tb="composer.note"` with `data-tb-kind="not-sent|unanswered"`; `data-tb="turn.item"` with `data-tb-kind="userMessage"` (CONV-MSG-01).
 - **Sources:** `ui/src/App.jsx:4483-4495`; WIRE-SUBMIT-04; WIRE-SUBMIT-05; CONV-MSG-01; LEDGER-COMP-1, LEDGER-COMP-18, LEDGER-COMP-19, LEDGER-COMP-23, LEDGER-COMP-47, LEDGER-COMP-55, LEDGER-COMP-136.
 
 ## While a turn runs
@@ -351,6 +366,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Send now checks the follow-up's files first: a file that is gone is taken off the follow-up (`thread/queue/update`) and named in the note line, and nothing is sent.
   - A follow-up the server starts by itself whose files are gone fails as its turn's error (CONV-ERROR-01).
   - The set-aside draft comes back after an edit with its text, files and chips, once each.
+  - If another window changed, sent or removed the message being edited, offer Keep as draft instead of overwriting the queue. Refuse a stale press and read the list again. A missing last attachment never leaves a blank message to start.
 - **Checks:**
   - a. Given two follow-ups queued behind a running turn, when the turn completes, then the first starts as a turn of its own, once, and leaves the list.
   - b. Given a follow-up queued, when the person presses Send now while the turn runs, then it leaves the queue and shows inside the running turn.
@@ -359,7 +375,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - e. Given a double click on the first follow-up's Remove, then only the first is removed.
   - f. Given a follow-up whose file was deleted, when the person presses Send now, then nothing is sent, the file is taken off the follow-up and the note line names it.
   - g. Given a follow-up queued in a classic window, then it shows in the new UI's list, and it starts once when the turn completes.
-- **Test hooks:** `data-tb="queue"` with `data-tb-state="following|waiting"`; `data-tb="queue.item"` with `data-tb-queue-id` and `data-tb-state="waiting|editing|sending"`; `data-tb="queue.sendNow"`, `data-tb="queue.edit"`, `data-tb="queue.remove"`; `data-tb="composer.editing"`.
+- **Test hooks:** `data-tb="queue"` with `data-tb-state="following|waiting"`; `data-tb="queue.item"` with `data-tb-queue-id` and `data-tb-state="waiting|editing|sending"`; `data-tb="queue.sendNow"`, `data-tb="queue.edit"`, `data-tb="queue.remove"`, `data-tb="queue.menu"`, `data-tb="queue.up"`, `data-tb="queue.down"`, `data-tb="queue.save"`; `data-tb="composer.editing"`.
 - **Sources:** `src/agent-relay.mjs:2629-2672`; `ui/src/turn-support.js:677-714`; `ui/src/keybindings.js:39`; WIRE-SUBMIT-01; WIRE-COEXIST-03; WW-QUEUE-19, WW-QUEUE-23; LEDGER-COMP-35, LEDGER-COMP-39, LEDGER-COMP-40, LEDGER-COMP-43, LEDGER-COMP-48, LEDGER-COMP-51, LEDGER-COMP-58, LEDGER-COMP-146, LEDGER-COMP-159, LEDGER-COMP-160, LEDGER-COMP-165, LEDGER-CONV-199.
 
 ### COMPOSER-CONTEXT-01 The context meter and Compact

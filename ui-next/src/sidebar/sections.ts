@@ -1,4 +1,7 @@
+import { projectAt, type Project } from "../app/projects";
 import type { ThreadFeedRecord } from "../protocol/wire";
+import { t } from "../strings/strings";
+import { folderName } from "./rows";
 
 // The thread list's sections (SIDEBAR-LIST-01): Pinned, General (General chats in no other section), Active (threads of a project in no
 // other section), a section of its own for each other section a thread is in, by its name, in the order the sections first appear in the
@@ -36,7 +39,7 @@ export function sidebarSections(order: readonly string[], records: Readonly<Reco
   const seen = new Set<string>();
   for (const id of order) {
     const record = records[id];
-    if (!record || seen.has(id)) continue;
+    if (!record || record.archived || seen.has(id)) continue;
     seen.add(id);
     const { section } = record;
     if (section.kind === "named") {
@@ -66,11 +69,38 @@ export type ListEntry =
   | { readonly kind: "heading"; readonly key: string; readonly section: SidebarSection; readonly folded: boolean }
   | { readonly kind: "row"; readonly key: string; readonly threadId: string };
 
-/** The list's entries in order: each section's heading, and under an open one its rows. */
-export function listEntries(sections: readonly SidebarSection[], folded: Readonly<Record<string, boolean>>): readonly ListEntry[] {
+export const wordsOf = (query: string): string[] => query.toLowerCase().split(/\s+/u).filter(Boolean);
+export function containsWords(text: string, words: readonly string[]): boolean {
+  const lower = text.toLowerCase();
+  return words.every(word => lower.includes(word));
+}
+
+/** Thread searches match the displayed project name, never a directory above it. */
+export function projectName(record: ThreadFeedRecord, projects: readonly Project[]): string {
+  const { project } = record;
+  return project ? projectAt(projects, project)?.name ?? folderName(project.path) : t("sidebar.row.general");
+}
+
+interface Search {
+  readonly query: string;
+  readonly records: Readonly<Record<string, ThreadFeedRecord>>;
+  readonly projects: readonly Project[];
+}
+
+/** The sidebar and the narrowed palette use the same order. Searching opens matching sections without writing the person's folds. */
+export function listEntries(sections: readonly SidebarSection[], folded: Readonly<Record<string, boolean>>, search?: Search): readonly ListEntry[] {
   const entries: ListEntry[] = [];
-  for (const section of sections) {
-    const shut = isFolded(section, folded);
+  const words = wordsOf(search?.query ?? "");
+  for (let section of sections) {
+    if (search && words.length) {
+      const threadIds = section.threadIds.filter(id => {
+        const row = search.records[id];
+        return row && containsWords(`${row.title || t("sidebar.row.untitled")} ${projectName(row, search.projects)}`, words);
+      });
+      if (!threadIds.length) continue;
+      section = { ...section, threadIds };
+    }
+    const shut = !words.length && isFolded(section, folded);
     entries.push({ kind: "heading", key: `section:${section.key}`, section, folded: shut });
     if (!shut) for (const threadId of section.threadIds) entries.push({ kind: "row", key: `row:${threadId}`, threadId });
   }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -250,7 +250,9 @@ test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
 // scripts loaded later. Font files count in neither. The limits are the targets of docs/ui-spec/16-performance.md (PERF-BUDGET-01 and
 // PERF-BUDGET-02) until milestone 1 ends, when they become the sizes measured then plus 5% (PERF-BUDGET-03). Its first measure (U1-3,
 // 2026-12-10, the scaffold of U1-1): first-load JS 247.8 / 78.3 KB, first-load CSS 16.7 / 5.4 KB, lazy JS 3.7 / 1.3 KB.
-const B11_NEXT={initialJs:{rawKB:520,gzipKB:160},initialCss:{rawKB:90,gzipKB:20},lazyJs:{rawKB:750,gzipKB:240}};
+// 2026-12-21: M1 measured first-load JS 479.4 / 151.3 KB, CSS 35.8 / 8.9 KB and lazy app JS 556.5 / 179.1 KB.
+// Set each limit to that measurement plus 5%, without rounding the allowance up.
+const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:37.59,gzipKB:9.345},lazyJs:{rawKB:584.325,gzipKB:188.055}};
 const nextBuildDir=join(repoRoot,".trebell-budgets-next"),nextOutDir=join(nextBuildDir,"ui-next-dist");
 
 test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},async()=>{
@@ -260,6 +262,16 @@ test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},a
     const report=bundleReport({outDir:nextOutDir,modules:built.modules,base:built.base});
     console.log("B11-next bundle:",JSON.stringify({initialJs:report.initialJs,initialCss:report.initialCss,lazyJs:report.lazyJs}));
     assert.ok(report.initialJs.files>=1,"the first-load set holds a script");
+    // Reading the saved picks does not need the model-specific picker rules or the file uploader. Both belong to later interactions.
+    const initial=new Set(report.files.filter(file=>file.initial&&file.kind==="js").map(file=>"assets/"+file.file));
+    const early=Object.entries(built.modules).filter(([name])=>initial.has(name)).flatMap(([,chunk])=>chunk.modules)
+      .filter(({id,bytes})=>bytes>0&&/(?:^|\/)src\/(?:model-reasoning-effort\.mjs|model-service-tier\.mjs|composer\/attach\.ts)$/.test(id));
+    assert.deepEqual(early.map(module=>module.id),[],"the first paint is independent of the picker rules and upload machinery");
+    // Neither the boot code nor a lazy screen should install the perf build's probe or run its counters.
+    for(const {file,kind} of report.files)if(kind==="js"){
+      const code=await readFile(join(nextOutDir,"assets",file),"utf8");
+      assert.equal(/__tbPerf|rowRenders|(?:sidebar|composer|header|panel)Renders/.test(code),false,`${file} includes the perf probe`);
+    }
     for(const [part,limits] of Object.entries(B11_NEXT))for(const [measure,limit] of Object.entries(limits))assert.ok(report[part][measure]<=limit,`${part} ${measure} ${report[part][measure]} is over ${limit}`);
   }finally{rmSync(nextBuildDir,{recursive:true,force:true,maxRetries:8,retryDelay:100})}
 });

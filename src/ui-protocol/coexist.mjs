@@ -5,7 +5,7 @@ import { z } from "zod";
 
 // The keys of the settings object the new UI may write: its own nextUi, always whole since a patch replaces a key's value, and the
 // shared keys, only in the shapes the classic reads (src/trebell-state.mjs). Every other key is left alone, so it is refused here.
-export const settingsPatch=z.object({
+const sharedSettings=z.object({
   nextUi:z.record(z.string(),z.unknown()).optional(),
   appearance:z.string().min(1).optional(),
   appearanceMode:z.enum(["system","light","dark"]).optional(),
@@ -16,6 +16,15 @@ export const settingsPatch=z.object({
   notificationSound:z.boolean().optional(),
   defaultPermissionMode:z.enum(["supervised","edits","auto","full","read-only"]).optional(),
 }).strict();
+
+// The composer saves one map at a time. Its changed-model header can also name a reset, so an empty map is valid.
+// A map may include picks from other harnesses. The settings service validates each edited level against its runtime.
+const modelPicks=z.record(z.string().min(1).max(500),z.string().min(1));
+export const settingsPatch=z.union([
+  sharedSettings,
+  z.object({modelReasoningEfforts:modelPicks}).strict(),
+  z.object({modelServiceTiers:modelPicks}).strict(),
+]);
 
 // The work the server runs itself from S2-7, which a classic window then leaves alone.
 const serverRun=z.enum(["verification","autoSettle","snoozeWake","restartContinuation","catalogSnapshots"]);

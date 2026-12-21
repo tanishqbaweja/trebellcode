@@ -97,6 +97,113 @@ test("COMPOSER-DRAFT-01: a write keeps the drafts another window of the new UI s
   });
 });
 
+test("COMPOSER-DRAFT-01: Home stores one location with text and attachments, never a project setting or an empty choice", () => {
+  const storage = memoryStorage();
+  const mine = storeOn(storage), theirs = storeOn(storage);
+  const folder = { path: "H:/fixtures/parser", environmentId: "elsewhere" };
+  const project = { ...folder, effectiveSettings: { defaultPermissionMode: "full" } };
+  mine.setHomeTarget(project);
+  mine.update(NEW_DRAFT_KEY, draft => ({ ...draft, text: "My work", files: [attached("a", "H:/fixtures/a")] }));
+  mine.flush();
+  theirs.setHomeTarget(null);
+  theirs.flush();
+  assert.deepEqual(storage.writes, [KEY]);
+  assert.deepEqual(stored(storage)[NEW_DRAFT_KEY], { text: "My work", files: [{ name: "a", kind: "file", path: "H:/fixtures/a", mime: "text/plain", size: 120 }], chips: [], target: folder });
+  const afterRestart = storeOn(storage);
+  assert.deepEqual(afterRestart.homeTarget, folder);
+  afterRestart.setHomeTarget(null);
+  afterRestart.flush();
+  assert.equal(storeOn(storage).homeTarget, null);
+  afterRestart.clear(NEW_DRAFT_KEY);
+  afterRestart.flush();
+  assert.deepEqual(stored(storage), {});
+});
+
+test("COMPOSER-DRAFT-01: choosing a folder or clearing a stale copy leaves the newer Home intact for a restart", () => {
+  const storage = memoryStorage(), windowStorage = memoryStorage();
+  const folder = { path: "H:/fixtures/parser", environmentId: null };
+  storage.values.set(KEY, JSON.stringify({ drafts: { new: { text: "Old", target: folder } } }));
+  const first = storeOn(storage), stale = storeOn(storage);
+  const other = new DraftStore(storage, undefined, windowStorage);
+  first.setText(NEW_DRAFT_KEY, "Newer");
+  first.flush();
+  stale.clear(NEW_DRAFT_KEY);
+  stale.flush();
+  assert.equal(storeOn(storage).get(NEW_DRAFT_KEY).text, "Newer");
+  other.setHomeTarget(null);
+  other.flush();
+  assert.equal(storeOn(storage).get(NEW_DRAFT_KEY).text, "Newer");
+  const reloaded = new DraftStore(storage, undefined, windowStorage);
+  assert.equal(reloaded.get(NEW_DRAFT_KEY).text, "Old");
+  assert.equal(reloaded.homeTarget, null);
+  reloaded.clear(NEW_DRAFT_KEY);
+  reloaded.flush();
+  assert.equal(new DraftStore(storage, undefined, windowStorage).get(NEW_DRAFT_KEY), EMPTY_DRAFT);
+  assert.equal(storeOn(storage).get(NEW_DRAFT_KEY).text, "Newer");
+  assert.deepEqual(storeOn(storage).homeTarget, folder);
+});
+
+test("COMPOSER-DRAFT-01: a later reader can change its own project without redirecting the writer's restart copy", () => {
+  const storage = memoryStorage(), writer = memoryStorage(), reader = memoryStorage();
+  const open = (session = memoryStorage()) => new DraftStore(storage, undefined, session);
+  const remote = { path: "H:/fixtures/parser", environmentId: "other" };
+  const local = { ...remote, environmentId: null };
+  const first = open(writer);
+  first.setHomeTarget(remote);
+  first.update(NEW_DRAFT_KEY, draft => ({ ...draft, text: "Inspect", files: [attached("a", "H:/fixtures/a")] }));
+  first.flush();
+  const second = open(reader);
+  second.setHomeTarget(local);
+  second.flush();
+  assert.deepEqual(open(reader).homeTarget, local);
+  const restart = open();
+  assert.deepEqual(restart.homeTarget, remote);
+  assert.equal(restart.get(NEW_DRAFT_KEY).text, "Inspect");
+  assert.equal(restart.get(NEW_DRAFT_KEY).files[0]?.path, "H:/fixtures/a");
+  const reloaded = open(writer);
+  reloaded.setHomeTarget(null);
+  reloaded.flush();
+  assert.equal(open().homeTarget, null, "the writer can deliberately move its own draft to General after reload");
+  const edited = open(reader);
+  edited.setText(NEW_DRAFT_KEY, "Inspect locally");
+  edited.flush();
+  assert.deepEqual(open().homeTarget, local);
+  assert.equal(open().get(NEW_DRAFT_KEY).text, "Inspect locally");
+});
+
+test("COMPOSER-DRAFT-01: clearing a reloaded legacy attachment compares the file and chip contents, not JSON field order", () => {
+  const session = memoryStorage(), folder = { path: "H:/fixtures/parser", environmentId: "other" };
+  const file = { path: "H:/fixtures/a", name: "a", kind: "file", mime: "text/plain", size: 120, mention: "src/a" };
+  const storage = memoryStorage({
+    [KEY]: JSON.stringify({ drafts: { new: { text: "Inspect", files: [file], chips: [{ path: "src/a", type: "mention" }] } } }),
+    [nextKey("composer")]: JSON.stringify({ draftFolder: folder }),
+  });
+  const open = () => new DraftStore(storage, undefined, session);
+  assert.deepEqual(open().homeTarget, folder);
+  const reloaded = open();
+  assert.equal(reloaded.get(NEW_DRAFT_KEY).files[0]?.path, file.path);
+  assert.deepEqual(reloaded.get(NEW_DRAFT_KEY).chips, [{ type: "mention", path: "src/a" }]);
+  reloaded.clear(NEW_DRAFT_KEY);
+  reloaded.flush();
+  assert.equal(open().get(NEW_DRAFT_KEY), EMPTY_DRAFT);
+  assert.equal(storeOn(storage).get(NEW_DRAFT_KEY), EMPTY_DRAFT);
+});
+
+test("COMPOSER-DRAFT-01: only old drafts fall back to the previous location key, not General or an unreadable destination", () => {
+  const folder = { path: "H:/fixtures/parser", environmentId: "other" };
+  const storage = memoryStorage({ [nextKey("composer")]: JSON.stringify({ draftFolder: folder }) });
+  const read = (fields: object) => {
+    storage.values.set(KEY, JSON.stringify({ drafts: { new: { text: "Keep me", ...fields } } }));
+    return storeOn(storage).homeTarget;
+  };
+  assert.deepEqual(read({}), folder);
+  assert.equal(read({ target: null }), null);
+  assert.equal(read({ target: { path: folder.path } }), "choose");
+  assert.deepEqual(read({ target: { openingThread: "thread-1" } }), { openingThread: "thread-1" });
+  storage.values.delete(nextKey("composer"));
+  assert.equal(read({}), "choose");
+});
+
 test("COMPOSER-DRAFT-01: stored drafts that cannot be read are left out, and the readable ones are kept", () => {
   const good = { text: "Kept", files: [{ name: "a.txt", kind: "file", path: "/a.txt", mime: "text/plain", size: 3 }], chips: [{ type: "mention", path: "src/a.js" }] };
   const storage = memoryStorage({

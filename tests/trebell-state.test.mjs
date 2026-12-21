@@ -21,6 +21,61 @@ test("Trebell UI state persists project, thread metadata and stashes", async()=>
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250});}
 });
 
+test("WIRE-COEXIST-02: scoped model saves apply only the picks and resets the window made, even from an old map",async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-model-picks-")),env={...process.env,TREBELL_HOME:home};
+  try{
+    const state=new TrebellStateStore(env);
+    const a="native:openai:gpt-6-luna",b="native:openai:gpt-6-sol",other="codex:openai:gpt-6-luna";
+    const saved=state.updateSettings({modelReasoningEfforts:{[a]:"max",[other]:"medium"},modelServiceTiers:{[a]:"fast",[other]:"priority"}});
+    state.updateModelPicks({modelReasoningEfforts:{}},[a]);
+    state.updateModelPicks({modelReasoningEfforts:{...saved.modelReasoningEfforts,[b]:"high"}},[b]);
+    state.updateModelPicks({modelServiceTiers:{...saved.modelServiceTiers,[b]:"fast"}},[b]);
+    state.updateModelPicks({modelServiceTiers:{}},[a]);
+    const again=new TrebellStateStore(env).settings();
+    assert.deepEqual(again.modelReasoningEfforts,{[other]:"medium",[b]:"high"});
+    assert.deepEqual(again.modelServiceTiers,{[other]:"priority",[b]:"fast"});
+    assert.deepEqual(state.updateSettings({modelServiceTiers:{}}).modelServiceTiers,{},"an unscoped save still replaces the map");
+  }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
+for(const [name,choice,otherChoice] of [["modelReasoningEfforts","medium","high"],["modelServiceTiers","fast","priority"]]){
+  test(`WIRE-COEXIST-02: a scoped ${name} save at capacity cannot evict another harness or apply only part of a batch`,async()=>{
+    const home=await mkdtemp(join(tmpdir(),"trebell-model-picks-full-")),env={...process.env,TREBELL_HOME:home};
+    try{
+      const state=new TrebellStateStore(env);
+      const other="codex:openai:gpt-5.6",remove="native:openai:demo-0",add="native:openai:new",extra="native:openai:extra";
+      const seed={[other]:otherChoice,...Object.fromEntries(Array.from({length:499},(_,i)=>[`native:openai:demo-${i}`,choice]))};
+      const before=state.updateSettings({[name]:seed});
+      assert.equal(Object.keys(before[name]).length,500);
+      assert.equal(before[name][other],otherChoice);
+      assert.throws(()=>state.updateModelPicks({[name]:{[add]:choice,[extra]:choice}},[remove,add,extra]),/500/);
+      assert.deepEqual(state.settings(),before);
+      assert.deepEqual(new TrebellStateStore(env).settings()[name],before[name]);
+      const swapped=state.updateModelPicks({[name]:{[add]:choice}},[add,remove]);
+      assert.equal(Object.keys(swapped[name]).length,500);
+      assert.equal(swapped[name][other],otherChoice);
+      assert.equal(swapped[name][add],choice);
+      assert.equal(Object.hasOwn(swapped[name],remove),false);
+    }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+  });
+}
+
+test("WIRE-COEXIST-02: malformed model saves cannot clear a valid level or apply unrelated settings",async()=>{
+  const home=await mkdtemp(join(tmpdir(),"trebell-model-picks-invalid-"));
+  try{
+    const state=new TrebellStateStore({...process.env,TREBELL_HOME:home});
+    const model="native:openai:gpt-5.6",reset={modelReasoningEfforts:{}};
+    const before=state.updateSettings({modelReasoningEfforts:{[model]:"high"}});
+    for(const keys of [null,[],model,[1],["__proto__"],["codex:openai:gpt-5.6"],["native:openai:"],[model.repeat(30)]]){
+      assert.throws(()=>state.updateModelPicks(reset,keys),/Invalid model/);
+    }
+    for(const patch of [null,[],{}, {defaultPermissionMode:"full"},{...reset,agentRuntime:"native"},{modelReasoningEfforts:null},{modelServiceTiers:[]},{modelServiceTiers:{[model]:"turbo"}},{modelReasoningEfforts:{[model]:["high"]}},{modelReasoningEfforts:{[model]:"invalid"}}]){
+      assert.throws(()=>state.updateModelPicks(patch,[model]),/Invalid model/);
+    }
+    assert.deepEqual(state.settings(),before);
+  }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
 test("legacy implicit System appearance migrates to Dark once",async()=>{
   const home=await mkdtemp(join(tmpdir(),"trebell-state-theme-migration-"));
   const env={...process.env,TREBELL_HOME:home};

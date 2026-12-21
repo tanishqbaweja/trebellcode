@@ -17,10 +17,9 @@ export const PROTOCOL_VERSION = 1;
 export const HELLO_FEATURES: readonly string[] = Object.freeze(["timeline", "streamIdentity", "segments", "phases", "submit", "threadFeed", "itemRead", "toolAccess"]);
 /**
  * The server's requests the window answers, by method, which its hello names: the server gives the window only requests of these
- * methods, and asks every other of a window that answers it, or keeps it waiting for one. None yet: the approval, question and form
- * cards and the app's tools add theirs as they come (the requests chapter, R1-4).
+ * methods. This list goes with the app's handler, never a bare socket. The third method gets the M1 form refusal.
  */
-export const ANSWERED_REQUESTS: readonly string[] = Object.freeze([]);
+export const ANSWERED_REQUESTS: readonly string[] = Object.freeze(["item/tool/requestApproval", "item/tool/requestUserInput", "mcpServer/elicitation/request", "item/tool/call"]);
 
 export const OPEN_TIMEOUT_MS = 12_000;
 export const METHOD_NOT_FOUND = -32601;
@@ -112,8 +111,10 @@ export interface AgentSocketOptions {
   readonly url: string;
   readonly clientVersion: string;
   readonly accepts?: readonly string[];
-  /** The server's request methods the window answers, which the hello names; ANSWERED_REQUESTS when left out. */
+  /** A socket names only the methods of the handler installed with it. A bare socket names none. */
   readonly answers?: readonly string[];
+  /** The first answer after initialized comes after every request the relay asks this window again. */
+  readonly onFirstAnswer?: () => void;
   readonly onChange: (patch: Partial<ConnectionState>) => void;
   readonly onNotification?: (message: RpcNotification) => void;
   /**
@@ -167,6 +168,7 @@ export class AgentSocket {
   readonly #asked = new WeakMap<RpcServerRequest, SocketLike>();
   #socket: SocketLike | null = null;
   #ready = false;
+  #awaitingFirstAnswer = false;
   #failures = 0;
   #nextId = 1;
   #retry: unknown = null;
@@ -176,7 +178,7 @@ export class AgentSocket {
   constructor(options: AgentSocketOptions) {
     this.#options = options;
     this.#accepts = [...(options.accepts ?? HELLO_FEATURES)];
-    this.#answers = [...(options.answers ?? ANSWERED_REQUESTS)];
+    this.#answers = [...(options.answers ?? [])];
     this.#setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms));
     this.#clearTimer = options.clearTimer ?? (timer => clearTimeout(timer as ReturnType<typeof setTimeout>));
     this.#now = options.now ?? (() => Date.now());
@@ -229,13 +231,14 @@ export class AgentSocket {
   // approval, a question or a form again of another window, and fails a tool call, which may have run.
   #reply(request: RpcServerRequest, message: object): boolean {
     const socket = this.#asked.get(request);
-    if (!socket) return false;
+    if (!socket || socket !== this.#socket || socket.readyState !== OPEN) return false;
     this.#asked.delete(request);
-    if (socket.readyState !== OPEN) return false;
     try {
       this.#write(socket, message);
       return true;
     } catch {
+      // No reply went out. Reconnect for a fresh delivery, also for forms which have no retry button.
+      if (socket.readyState === OPEN) socket.close();
       return false;
     }
   }
@@ -279,6 +282,7 @@ export class AgentSocket {
       if (this.#socket !== socket) return;
       this.#write(socket, { method: "initialized", params: {} });
       this.#ready = true;
+      this.#awaitingFirstAnswer = true;
       this.#failures = 0;
       this.#options.onChange({ status: "ready", attempt: 0, error: null, ...hello });
     } catch (error) {
@@ -361,7 +365,13 @@ export class AgentSocket {
     this.#clearTimer(pending.timer);
     if (frame.error !== undefined && frame.error !== null) pending.reject(new RpcAnswerError(pending.method, frame.error as RpcErrorBody));
     else pending.resolve(frame.result);
-    if (!HANDSHAKE_METHODS.has(pending.method)) return;
+    if (!HANDSHAKE_METHODS.has(pending.method)) {
+      if (this.#awaitingFirstAnswer) {
+        this.#awaitingFirstAnswer = false;
+        this.#options.onFirstAnswer?.();
+      }
+      return;
+    }
     try {
       this.#options.check?.(message, pending.method);
     } catch {

@@ -84,14 +84,24 @@ export function withTurnKnown(state: Slices, threadId: string, turnId: string): 
 }
 
 /**
- * A thread's turns in their order after a read of its newest turns (WIRE-HISTORY-01), given oldest first: each turn the store does not
- * hold yet goes into its place among those it holds, so a turn the window missed comes before the turns that started after it. The
- * thread's list keeps its object when no turn is new.
+ * A newest page gives the order even of turns already held. A failed catch-up can leave the live turn ahead of an earlier
+ * completion that waited for the read. Insert the page up to each shared turn, keeping older pages and later frames in place.
  */
 export function withTurnOrder(state: Slices, threadId: string, turnIds: readonly string[]): Change {
-  const held = state.turns.byThread[threadId];
-  const order = mergedOrder(held ?? [], turnIds.map(turnId => turnKey(threadId, turnId)));
-  return order === held || order.length === 0 ? {} : { turns: { ...state.turns, byThread: { ...state.turns.byThread, [threadId]: order } } };
+  if (!turnIds.length) return {};
+  const held = state.turns.byThread[threadId] ?? NO_KEYS;
+  const page = [...new Set(turnIds.map(id => turnKey(threadId, id)))];
+  const positions = new Map(page.map((key, index) => [key, index]));
+  const order: string[] = [];
+  let next = 0;
+  for (const key of held) {
+    const at = positions.get(key);
+    if (at === undefined) order.push(key);
+    else while (next <= at) order.push(page[next++]!);
+  }
+  while (next < page.length) order.push(page[next++]!);
+  if (order.length === held.length && order.every((key, at) => held[at] === key)) return {};
+  return { turns: { ...state.turns, byThread: { ...state.turns.byThread, [threadId]: order } } };
 }
 
 /**
@@ -174,7 +184,8 @@ export function withoutThreads(state: Slices, threadIds: readonly string[]): Cha
   const items = without(state.items.byThread, threadIds);
   if (items !== state.items.byThread) change.items = { byThread: items };
   const sync = without(state.sync.byThread, threadIds);
-  if (sync !== state.sync.byThread) change.sync = { byThread: sync };
+  const openFailures = state.sync.openFailures && without(state.sync.openFailures, threadIds);
+  if (sync !== state.sync.byThread || openFailures !== state.sync.openFailures) change.sync = { ...state.sync, byThread: sync, openFailures };
   const usage = without(state.usage.byThread, threadIds);
   if (usage !== state.usage.byThread) change.usage = { byThread: usage };
   const compactions = without(state.compactions.byThread, threadIds);
@@ -207,9 +218,11 @@ export function withHistory(state: Slices, threadId: string, record: HistoryReco
 /**
  * Where a thread's earlier turns start, from the page of its newest turns read as it opens (WIRE-HISTORY-01): only for a thread whose
  * history the store does not hold yet. A thread read again keeps the cursor its earlier pages left, past the turns they gave.
+ * An empty page also establishes the start: every turn arriving live from here on is known.
  */
 export function withHistoryStart(state: Slices, threadId: string, cursor: string | null): Change {
-  return state.history.byThread[threadId] ? {} : withHistory(state, threadId, { cursor, state: "idle", reason: null });
+  if (state.history.byThread[threadId]) return {};
+  return withHistory(state, threadId, { cursor, state: "idle", reason: null });
 }
 
 /**
@@ -280,8 +293,9 @@ export function mergedOrder(held: readonly string[], incoming: readonly string[]
  * - "insert": only items the store does not hold yet are added; those it holds stay as they are.
  * - "replace": every item given replaces the one held (an item's completed frame, an item read); the turn's list keeps its order.
  * - "merge": every item given is laid over the one held (a tool's progress replaces the fields it carries).
- * replaceHeld: for "insert", the held items that are replaced all the same (open ones whose stored copy is final).
+ * replaceHeld: for "insert", replace open items with their final copies and take a missed superseded mark even on a completed one.
  * order: "server" puts the given order first and keeps held items the list does not name after their neighbours (a resume's live turn).
+ * readStarts: an open item read or a live turn can supply the original start the window missed.
  */
 export function withItems(
   state: Slices,
@@ -289,19 +303,31 @@ export function withItems(
   turnId: string,
   items: readonly TimelineItem[],
   mode: "insert" | "replace" | "merge",
-  { replaceHeld, order = "held" }: { replaceHeld?: (key: string) => boolean; order?: "held" | "server" } = {},
+  { replaceHeld, order = "held", readStarts = false }: { replaceHeld?: (key: string) => boolean; order?: "held" | "server"; readStarts?: boolean } = {},
 ): Change {
   const known = withTurnKnown(state, threadId, turnId);
   const tKey = turnKey(threadId, turnId);
   const turn = state.items.byThread[threadId]?.[tKey] ?? EMPTY_TURN_ITEMS;
   // The turn's items are copied only once an item changes: a frame that repeats what the store holds copies nothing.
   let byKey: Record<string, ItemRecord> | null = null;
+  let times: Record<string, ItemTimes> | null = null;
   const keys: string[] = [];
   for (const item of items) {
     const key = itemKey(threadId, turnId, item.id);
     keys.push(key);
+    // Seed all missing clocks in the same store change as the text. Never restart a clock on reconnect.
+    if (readStarts && "startedAtMs" in item && typeof item.startedAtMs === "number" && Number.isFinite(item.startedAtMs)) {
+      const prior = (times ?? turn.times)[key];
+      if (prior?.startedAtMs == null) {
+        times ??= { ...turn.times };
+        times[key] = { startedAtMs: item.startedAtMs, completedAtMs: prior?.completedAtMs ?? null };
+      }
+    }
     const held = (byKey ?? turn.byKey)[key];
-    if (held && mode === "insert" && !replaceHeld?.(key)) continue;
+    if (held && mode === "insert" && !replaceHeld?.(key)) {
+      // A segment can complete twice. Its turn's stored copy can be the first we see of the second completion (WIRE-SEGMENT-02).
+      if (!replaceHeld || !isSegmentItem(item) || !item.superseded || !isSegmentItem(held) || held.superseded) continue;
+    }
     const next = held && mode === "merge" ? ({ ...held, ...item, threadId, turnId } as ItemRecord) : record(threadId, turnId, item);
     byKey ??= { ...turn.byKey };
     byKey[key] = keepMark(held, next);
@@ -309,8 +335,8 @@ export function withItems(
   const heldOrder = turn.keys;
   const nextOrder = order === "server" ? mergedOrder(keys, heldOrder) : mergedOrder(heldOrder, keys);
   const sameOrder = nextOrder.length === heldOrder.length && nextOrder.every((key, index) => key === heldOrder[index]);
-  if (!byKey && sameOrder) return known;
-  return { ...known, items: withTurnItems(state.items, threadId, tKey, { keys: sameOrder ? heldOrder : nextOrder, byKey: byKey ?? turn.byKey, times: turn.times }) };
+  if (!byKey && !times && sameOrder) return known;
+  return { ...known, items: withTurnItems(state.items, threadId, tKey, { keys: sameOrder ? heldOrder : nextOrder, byKey: byKey ?? turn.byKey, times: times ?? turn.times }) };
 }
 
 /**
@@ -351,8 +377,15 @@ export function withItemFields(state: Slices, patches: Iterable<readonly [string
   return { items: { byThread } };
 }
 
+export function withOpenFailure(state: Slices, threadId: string, reason: string | null): Change {
+  const held = state.sync.openFailures ?? {};
+  if ((held[threadId] ?? null) === reason) return {};
+  const openFailures = reason === null ? without(held, [threadId]) : { ...held, [threadId]: reason };
+  return { sync: { ...state.sync, openFailures } };
+}
+
 export function withSync(state: Slices, threadId: string, sync: ThreadSync): Change {
-  return state.sync.byThread[threadId] === sync ? {} : { sync: { byThread: { ...state.sync.byThread, [threadId]: sync } } };
+  return state.sync.byThread[threadId] === sync ? {} : { sync: { ...state.sync, byThread: { ...state.sync.byThread, [threadId]: sync } } };
 }
 
 export function withUsage(state: Slices, threadId: string, turnId: string | null, usage: TokenUsage): Change {
@@ -377,7 +410,7 @@ export function withFeed(state: Slices, records: readonly ThreadFeedRecord[], re
   const held = state.threads.order;
   const sameOrder = order.length === held.length && order.every((id, index) => id === held[index]);
   return {
-    feed: { records: next, seq: replace ? seq : Math.max(state.feed.seq ?? seq, seq) },
+    feed: { records: next, fromList: replace, seq: replace ? seq : Math.max(state.feed.seq ?? seq, seq) },
     ...(sameOrder ? {} : { threads: { ...state.threads, order } }),
   };
 }

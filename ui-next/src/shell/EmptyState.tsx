@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { backToClassic } from "../app/desktop-ui";
 import styles from "./EmptyState.module.css";
 
 /** The kinds of empty state the tests tell apart (LAYOUT-EMPTY-01). */
@@ -30,7 +31,7 @@ export function EmptyState({ kind, title, body, mascot = false, action }: EmptyS
 /** An empty state's action that leaves for the classic UI, at the server's root. */
 export function ClassicLink({ children }: { readonly children: ReactNode }) {
   return (
-    <a className={styles.link} href="/" data-tb="empty.backToClassic">
+    <a className={styles.link} href="/" data-tb="empty.backToClassic" data-tb-action="backToClassic" onClick={backToClassic}>
       {children}
     </a>
   );

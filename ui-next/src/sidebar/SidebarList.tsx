@@ -1,7 +1,9 @@
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useProjects } from "../app/projects";
 import { selectFeedRecords, selectThreadList, selectThreadOrder, useTrebellStore } from "../store/store";
+import { useRegionDraw } from "../perf";
 import { pressOnce } from "../press/press-once";
 import { t, type StringId } from "../strings/strings";
 import { drawnRange, entryOffsets, scrollToShow } from "./drawn";
@@ -60,6 +62,7 @@ interface OpenMenu {
 
 /** The list's heading, "Threads" and how many threads the list holds. */
 export function ThreadsHeading({ source }: { readonly source: SidebarSource }) {
+  useRegionDraw("sidebarRenders");
   const order = useTrebellStore(source.store, selectThreadOrder);
   const records = useTrebellStore(source.store, selectFeedRecords);
   const count = useMemo(() => threadCount(sidebarSections(order, records)), [order, records]);
@@ -76,8 +79,11 @@ export function ThreadsHeading({ source }: { readonly source: SidebarSource }) {
   );
 }
 
-export function SidebarList({ source, shown }: { readonly source: SidebarSource; readonly shown: boolean }) {
+export function SidebarList({ source, shown, query = "" }: { readonly source: SidebarSource; readonly shown: boolean; readonly query?: string }) {
+  useRegionDraw("sidebarRenders");
   const { store } = source;
+  const projects = useProjects();
+  const searching = !!query.trim();
   const order = useTrebellStore(store, selectThreadOrder);
   const records = useTrebellStore(store, selectFeedRecords);
   const folded = useTrebellStore(store, state => state.layout.sidebar.folded);
@@ -85,19 +91,30 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
   const current = source.useCurrentThread();
   const canPulse = useSyncExternalStore(watchMotion, motionAllowed, () => true);
   const sections = useMemo(() => sidebarSections(order, records), [order, records]);
-  const entries = useMemo(() => listEntries(sections, folded), [sections, folded]);
+  const entries = useMemo(() => listEntries(sections, folded, { query, records, projects: projects.state === "ready" ? projects.projects : [] }), [sections, folded, query, records, projects]);
   const [heights, setHeights] = useState<Heights>(DRAWN_HEIGHTS);
   const offsets = useMemo(() => entryOffsets(entries.map(entry => (entry.kind === "row" ? heights.row : heights.heading))), [entries, heights]);
   const scroller = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const menuId = useId();
+  const [focused, setFocused] = useState<string | null>(null);
+  const previous = useRef(entries);
+  const currentIndex = entries.findIndex(entry => entry.kind === "row" && entry.threadId === current);
+  const activeIndex = focused ? entries.findIndex(entry => entry.key === focused) : -1;
+  const tabIndex = activeIndex >= 0 ? activeIndex : currentIndex >= 0 ? currentIndex : Math.max(0, entries.findIndex(entry => entry.kind === "row"));
+  // Where the list was scrolled, kept while the sidebar hides, so it shows the same rows when it shows again (LAYOUT-SHELL-01).
+  const keptTop = useRef(0);
+  // Show the first match even when the old scroll offset lies beyond the end of the narrowed list.
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+    keptTop.current = 0;
+    setView(held => held.top ? { ...held, top: 0 } : held);
+  }, [query]);
   // The open menu as the last draw left it, for the presses that read it between draws.
   const menuNow = useRef<OpenMenu | null>(null);
   // The entry the keyboard goes to once it is drawn.
   const focusNext = useRef<number | null>(null);
-  // Where the list was scrolled, kept while the sidebar hides, so it shows the same rows when it shows again (LAYOUT-SHELL-01).
-  const keptTop = useRef(0);
 
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -155,13 +172,32 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
     const element = scroller.current;
     if (!element || index < 0 || index >= entries.length) return;
     const top = scrollToShow(offsets, index, element.scrollTop, element.clientHeight);
-    focusNext.current = index;
+    setFocused(entries[index]?.key ?? null);
+    const drawn = element.querySelector<HTMLElement>(`[data-tb-entry="${String(index)}"]`);
+    focusNext.current = drawn ? null : index;
+    drawn?.focus({ preventScroll: true });
     if (top !== null) {
       element.scrollTop = top;
       keptTop.current = top;
       setView({ top, height: element.clientHeight });
     } else setView(held => ({ ...held }));
   };
+
+  // A removed row can take its section heading with it. Find the next surviving thread by id, not its old entry number.
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = entries;
+    if (!shown || !focused || before === entries || activeIndex >= 0) return;
+    if (document.activeElement !== document.body && !document.activeElement?.closest('[data-tb="dialog.delete"]')) return;
+    const index = before.findIndex(entry => entry.key === focused);
+    if (index < 0) return;
+    const positions = new Map(entries.map((entry, i) => [entry.key, i]));
+    for (const entry of [...before.slice(index + 1), ...before.slice(0, index).reverse()]) {
+      const next = positions.get(entry.key);
+      if (entry.kind === "row" && next !== undefined) return goTo(next);
+    }
+    document.querySelector<HTMLElement>('[data-tb="sidebar.search"], [data-tb="sidebar.newThread"]')?.focus();
+  }, [entries, activeIndex, focused, shown]);
 
   const keys = (event: KeyboardEvent<HTMLDivElement>): void => {
     const at = Number((event.target as HTMLElement).getAttribute("data-tb-entry"));
@@ -170,9 +206,12 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
     let next: number | null = null;
     if (event.key === "ArrowDown") next = Math.min(entries.length - 1, at + 1);
     else if (event.key === "ArrowUp") next = Math.max(0, at - 1);
-    else if (event.key === "Home") next = 0;
+    else if (event.key === "PageUp" || event.key === "PageDown") {
+      const amount = Math.max(1, Math.floor(event.currentTarget.clientHeight / heights.row));
+      next = Math.max(0, Math.min(entries.length - 1, at + (event.key === "PageUp" ? -amount : amount)));
+    } else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = entries.length - 1;
-    else if (entry?.kind === "heading" && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    else if (!searching && entry?.kind === "heading" && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
       store.getState().setSectionFolded(entry.section.key, event.key === "ArrowLeft");
       return;
@@ -195,21 +234,31 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
   const total = offsets[offsets.length - 1] ?? 0;
   const actionsFor = (threadId: string): readonly MenuAction[] => {
     const record = records[threadId];
-    return record ? menuActions(record, false).filter(action => menuHasItem(action) && source.offers(action, record)) : [];
+    return record ? menuActions(record, true).filter(action => menuHasItem(action) && source.offers(action, record)) : [];
   };
 
   return (
     <>
       {list.failed ? <ListFailed source={source} kind="refresh" /> : null}
       {entries.length === 0 ? (
-        <p className={styles.empty} data-tb="sidebar.empty">
-          {t("sidebar.empty")}
+        <p className={styles.empty} data-tb={searching ? "sidebar.noMatch" : "sidebar.empty"}>
+          {t(searching ? "sidebar.noMatch" : "sidebar.empty")}
         </p>
       ) : null}
       <div
         ref={scroller}
         className={styles.scroller}
         data-tb="sidebar.list"
+        tabIndex={tabIndex >= start && tabIndex < end ? -1 : 0}
+        onFocus={event => {
+          if (event.target === event.currentTarget) goTo(tabIndex);
+          else setFocused(entries[Number(event.target.dataset.tbEntry)]?.key ?? null);
+        }}
+        onBlur={event => {
+          // The row still owns focus while its menu or dialog borrows it. A removal can arrive in the same commit as dialog close.
+          const next = event.relatedTarget;
+          if (next instanceof Element && !event.currentTarget.contains(next) && !next.closest("[data-tb-layer]")) setFocused(null);
+        }}
         hidden={entries.length === 0}
         onScroll={event => {
           const element = event.currentTarget;
@@ -235,8 +284,10 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
                   data-tb-section={section.kind}
                   {...(section.kind === "named" ? { "data-tb-section-name": section.name ?? "" } : {})}
                   data-tb-entry={index}
+                  tabIndex={index === tabIndex ? 0 : -1}
                   aria-expanded={!entry.folded}
-                  onClick={() => store.getState().setSectionFolded(section.key, !entry.folded)}
+                  aria-disabled={searching || undefined}
+                  onClick={() => { if (!searching) store.getState().setSectionFolded(section.key, !entry.folded); }}
                 >
                   {entry.folded ? <CaretRightIcon className={styles.caret} aria-hidden="true" focusable="false" /> : <CaretDownIcon className={styles.caret} aria-hidden="true" focusable="false" />}
                   {section.kind === "named" ? (
@@ -259,6 +310,7 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
                 threadId={entry.threadId}
                 top={top}
                 index={index}
+                tabStop={index === tabIndex}
                 current={entry.threadId === current}
                 canPulse={canPulse}
                 menuOpen={menu?.threadId === entry.threadId}
@@ -279,6 +331,7 @@ export function SidebarList({ source, shown }: { readonly source: SidebarSource;
           onPick={action => {
             const record = menuRecord;
             setMenu(null);
+            setFocused(`row:${record.id}`);
             backToRow(record.id);
             source.act(action, record);
           }}

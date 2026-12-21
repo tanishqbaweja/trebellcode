@@ -82,6 +82,22 @@ test("SIDEBAR-LIST-01 f: Snoozed and Settled start folded, every other section o
   );
 });
 
+test("SIDEBAR-SEARCH-01: match every word across title and project name, open folded matches without changing the folds", () => {
+  const project = { path: "H:/work/parser-docs", environmentId: null };
+  const projects = [{ ...project, name: "Manual", id: "local" }, { ...project, environmentId: "other", name: "Parser", id: "other" }];
+  const records = recordsOf([
+    feedRecord("a", { project, title: "Release notes" }),
+    feedRecord("b", { project: projects[1]!, title: "Release plan", section: { kind: "settled", name: null } }),
+    feedRecord("c", { project: projects[1]!, title: "Review" }),
+  ]);
+  const sections = sidebarSections(["a", "b", "c"], records);
+  const keys = (query: string) => listEntries(sections, {}, { query, records, projects }).map(entry => entry.key);
+  assert.deepEqual(keys("  PARSER   release "), ["section:settled", "row:b"]);
+  assert.deepEqual(keys("work"), []);
+  assert.deepEqual(keys("manual"), ["section:active", "row:a"]);
+  assert.deepEqual(keys("  "), ["section:active", "row:a", "row:c", "section:settled"]);
+});
+
 test("SIDEBAR-LIST-01 d: of 1,000 rows only those within a view's height of the view are drawn, and the list's height reaches the last", () => {
   const heights = [28, ...Array.from({ length: 1000 }, () => 32)];
   const offsets = entryOffsets(heights);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { threadSubmit } from "./thread-send";
+import { composerSubmit, threadSubmit } from "./thread-send";
 
 // The submit of a send from a thread's composer (WIRE-SUBMIT-01): one trebell/turn/submit to the thread, under the send's client id, with
 // what the composer's pickers showed (COMPOSER-PICKS-01): the model, its provider, the Thinking level, the Speed and the access level.
@@ -27,6 +27,24 @@ test("WIRE-SUBMIT-01, COMPOSER-PICKS-01: a thread's send goes as Trebell Native'
     desktopTools: { browser: false, computer: false },
     followUp: null,
   });
+});
+
+test("DESKTOP-TOOLS-01: a new submit offers the browser on desktop and computer use only on Windows with a bridge", () => {
+  const page = globalThis as { trebellDesktop?: unknown };
+  const send = () => composerSubmit("c-new", { draftKey: "new", threadId: null, draft, followUp: null, picks }, { project: { path: "H:/parser", environmentId: null } }).desktopTools;
+  assert.deepEqual(send(), { browser: false, computer: false });
+  try {
+    page.trebellDesktop = { platform: "win32", browser: {}, computer: {} };
+    assert.deepEqual(send(), { browser: true, computer: true });
+    page.trebellDesktop = { platform: "linux", browser: {}, computer: {} };
+    assert.deepEqual(send(), { browser: true, computer: false });
+    page.trebellDesktop = { platform: "win32", computer: {} };
+    assert.deepEqual(send(), { browser: false, computer: true });
+    page.trebellDesktop = { platform: "win32" };
+    assert.deepEqual(send(), { browser: false, computer: false });
+  } finally {
+    delete page.trebellDesktop;
+  }
 });
 
 test("COMPOSER-EFFORT-01 d, COMPOSER-FOLLOW-01: Default and Standard send no level, and a follow-up sent while no model is chosen goes with none, which the server takes", () => {

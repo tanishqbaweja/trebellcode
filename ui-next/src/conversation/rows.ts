@@ -1,4 +1,5 @@
 import type { ItemKind } from "../protocol/wire";
+import { insertRequests, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, selectChoices, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
 import { reasoningItemText } from "./reasoning-text";
@@ -165,6 +166,7 @@ export type ConversationRow =
   | GroupRow
   | NoticeRow
   | SendNoticeRow
+  | RequestRow
   | EndRow
   | LiveRow
   | CompactionRow
@@ -244,6 +246,7 @@ export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow[
 
 /** What a turn's rows are worked out from besides its record and items: where it stands among the thread's turns and sends. */
 interface TurnPlace {
+  readonly requests: readonly RequestRow[];
   /**
    * The client id of the send of this window whose submission names the turn, for a turn whose message carries none (CONV-MSG-01): its
    * message and its line keep that send's keys. Null for any other turn.
@@ -365,6 +368,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     }
     if (!isKnownKind(item.type)) work.push({ kind: "unknown", key: own, itemKey: key, turnKey: tKey, turnId: turn.id, itemKind: item.type });
   }
+  if (place.requests.length) insertRequests(work, place.requests, stays);
   const lineKey = turnLineKey(threadId, turn.id, clientId);
   const choice = place.choices[lineKey];
   const byRule = openByRule(turn, place);
@@ -471,7 +475,7 @@ const compactionRow = (threadId: string, record: CompactionRecord): CompactionRo
   reason: record.reason,
 });
 
-// Whether two rows say the same: the same fields with the same values (every field of a row is a string, a number, a boolean or null).
+// Whether two rows say the same: the same fields with the same values (each card keeps its object until its state changes).
 function sameRow(a: ConversationRow, b: ConversationRow): boolean {
   const fields = Object.keys(a) as (keyof ConversationRow)[];
   return fields.length === Object.keys(b).length && fields.every(field => a[field] === b[field]);
@@ -497,6 +501,7 @@ interface TurnInputs extends Omit<TurnPlace, "notices"> {
 }
 
 const NO_NOTICES: readonly SendNoticeRow[] = Object.freeze([]);
+const NO_REQUESTS: readonly RequestRow[] = Object.freeze([]);
 
 /**
  * The thread's turns by the client ids of the sends that started them, both ways: a send whose client id is in byClientId has its turn.
@@ -545,6 +550,7 @@ const sameItems = (held: TurnInputs, keys: readonly string[], byKey: Readonly<Re
 const samePlace = (held: TurnInputs, place: TurnPlace): boolean =>
   held.sentAs === place.sentAs &&
   held.notices === place.notices &&
+  held.requests === place.requests &&
   held.choices === place.choices &&
   held.newest === place.newest &&
   held.foldedOnce === place.foldedOnce &&
@@ -562,6 +568,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
   const turns = new Map<string, TurnInputs>();
   const foldedOnce = new Set<string>();
   const liveShown = new Set<string>();
+  let unplaced: readonly RequestRow[] = [];
   let dividers = new Map<string, CompactionRow>();
   let held: ReadonlyMap<string, readonly ConversationRow[]> = new Map();
   let last: readonly ConversationRow[] = [];
@@ -571,6 +578,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     const turnOfClientId = turnSends.byClientId;
     const sends = waitingSends(threadId, state, turnOfClientId);
     const noticesByTurn = sendNotices(threadId, state, turnOfClientId);
+    const requests = requestsByTurn(state, threadId);
     const waiting = sendWaits(threadId, state, sends);
     const choices = selectChoices(threadId)(state);
     const byTurn = new Map<string, readonly ConversationRow[]>();
@@ -587,6 +595,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
       const place: TurnPlace = {
         sentAs: turnSends.sentAs.get(turn.id) ?? null,
         notices: kept(held?.notices, noticesByTurn.get(turn.id) ?? NO_NOTICES),
+        requests: requests.has(turn.id) ? kept(held?.requests, requests.get(turn.id)!) : NO_REQUESTS,
         choices,
         newest,
         foldedOnce: foldedOnce.has(tKey),
@@ -628,6 +637,8 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
       rows.push(...list);
     }
     held = nextSends;
+    unplaced = kept(unplaced, requests.get(null) ?? []);
+    rows.push(...unplaced);
     if (!sameList(rows, last)) last = rows;
     return last;
   };

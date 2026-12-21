@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CONVERSATION_SEQUENCES } from "../player/conversation-sequences";
-import { FramePlayer } from "../player/frame-player";
-import { THREAD } from "../player/sequences";
+import { FramePlayer, type FrameSequence } from "../player/frame-player";
+import { REPLACED_ATTEMPT, THREAD } from "../player/sequences";
 import { createTrebellStore } from "../store/store";
 import { estimateRow, laneWidth, textHeight, wrappedLines } from "./estimate";
 import { threadRowsSelector } from "./rows";
 
+async function play(sequence: FrameSequence) {
+  const store = createTrebellStore();
+  const player = new FramePlayer({ store, sequence, newestTurnsOnOpen: true, schedule: run => (run(), null), cancel: () => {} });
+  while (player.step()) await new Promise(resolve => setImmediate(resolve));
+  return store;
+}
+
 /** The longReplies sequence played into a store: its state and the conversation's rows. */
 async function longReplies() {
-  const store = createTrebellStore();
-  const player = new FramePlayer({ store, sequence: CONVERSATION_SEQUENCES.longReplies.live, newestTurnsOnOpen: true, schedule: run => (run(), null), cancel: () => {} });
-  while (player.step()) await new Promise(resolve => setImmediate(resolve));
-  const state = store.getState();
+  const state = (await play(CONVERSATION_SEQUENCES.longReplies.live)).getState();
   return { state, rows: threadRowsSelector(THREAD)(state) };
 }
 
@@ -61,6 +65,24 @@ test("PERF-P8: within one kind, rows are estimated by their length: the long rep
   assert.ok(paragraphs > 5 * line, `three paragraphs are many lines (${String(paragraphs)} px)`);
   assert.ok(hundredTwenty > 2.5 * forty, `120 lines of code are about three times 40 (${String(hundredTwenty)} and ${String(forty)} px)`);
   assert.ok(Math.max(...heights) / Math.min(...heights) > 10, "heights within the kind spread over a factor of ten");
+});
+
+test("PERF-P8: replaced attempts take one line even in a narrow lane, and only the answer reserves room for actions", async () => {
+  const store = await play(REPLACED_ATTEMPT);
+  const rows = threadRowsSelector(THREAD);
+  const line = rows(store.getState()).find(row => row.kind === "turnLine");
+  assert.ok(line);
+  store.getState().choose(THREAD, line.key, true);
+  const state = store.getState();
+  const texts = rows(state).filter(row => row.kind === "text");
+  assert.deepEqual(texts.map(row => estimateRow(row, state)), [36, 36, 56]);
+  assert.deepEqual(texts.slice(0, 2).map(row => estimateRow(row, state, 160)), [36, 36]);
+  const attempt = texts[0]!;
+  store.getState().choose(THREAD, attempt.key, true);
+  assert.ok(estimateRow(attempt, store.getState(), 160) >= 36 + 24, "an open attempt reserves room for its text before measurement");
+  assert.equal(estimateRow(texts[1]!, store.getState(), 160), 36, "the neighbouring attempt is still folded");
+  store.getState().choose(THREAD, attempt.key, false);
+  assert.equal(estimateRow(attempt, store.getState(), 160), 36);
 });
 
 test("LAYOUT-LANE-01: the lane is the list's width less the rows' padding at each side, at most the reading width, which a list not laid out yet reads at", () => {

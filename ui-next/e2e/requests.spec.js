@@ -1,0 +1,381 @@
+import { test, expect } from "@playwright/test";
+import { openWindow } from "../../tests/fixtures/next-window.mjs";
+import { writeFileCall } from "../../ui/e2e/relay-history-harness.js";
+import { agentStandIn, feedRecord, standInFeed, storedThread } from "./agent-stand-in.js";
+import { hook, pageScrolls } from "./helpers.js";
+import { bridgeToRelay, routeNativeModels, startScriptedRelay } from "./relay-bridge.js";
+
+const approval="item/tool/requestApproval",question="item/tool/requestUserInput",form="mcpServer/elicitation/request";
+const card=(page,id)=>page.locator(`[data-tb="turn.request"][data-tb-request-id="${id}"]`);
+const row=(page,thread)=>page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${thread}"]`);
+const option=(page,id,value)=>card(page,id).locator(`[data-tb="request.option"][data-tb-decision="${value}"]`);
+const ask=(id,method,extra={},threadId="east")=>({id,method,params:{threadId,...extra}});
+const runner={id:"runner",header:"Test runner",question:"Which runner?",options:[{label:"node --test",description:"Built in"},{label:"vitest",value:"runner-2"}],allowCustomAnswer:false};
+const formRequest=ask("form-1",form,{serverName:"tracker",message:"Which board?",requestedSchema:{type:"object"}});
+const formError={code:-32601,message:"The new UI of Trebell Code cannot show forms yet, so this form was not filled in."};
+const warning="tracker asked for a form, which this version of the new UI cannot show. It was refused, and the turn was told why.";
+
+// A script at the browser end of the wire. A reconnect gets just the requests still owned by this window, before the first read.
+async function openScript(page,{resume}={}){
+  const feed=standInFeed([feedRecord("east"),feedRecord("west",{harness:"claude",title:"Port parser"})]);
+  const replies=[],again=[];
+  const socket=await agentStandIn(page,{
+    outgoing:(message,ws)=>{
+      if(message.method==="initialized")for(const request of again)ws.send(JSON.stringify(request));
+      if(!message.method)replies.push({connection:socket.sockets.indexOf(ws),...message});
+    },
+    answer:(method,params)=>{
+      if(method==="trebell/threads/list")return feed.list(params);
+      if(method==="thread/resume")return resume?.()??{thread:storedThread(params.threadId),turnsBackwardsCursor:null,itemsBackwardsCursor:null};
+      if(method==="thread/turns/list")return {data:[],nextCursor:null};
+      if(method==="trebell/thread/seen")return {};
+    },
+  });
+  await routeNativeModels(page);
+  await page.goto("/next/thread/east");
+  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+  await expect.poll(()=>socket.sent("thread/resume").length).toBe(1);
+  const send=frame=>socket.sockets.at(-1).send(JSON.stringify(frame));
+  const resolve=id=>send({method:"serverRequest/resolved",params:{threadId:"east",requestId:id}});
+  return {socket,send,replies,feed,again,resolve};
+}
+
+test("REQUEST-METHODS-01: the page names its four answers, refuses a form explicitly and never takes a malformed or unknown request",async({page})=>{
+  const {socket,send,replies}=await openScript(page);
+  send(formRequest);
+  send(ask("not-mine","item/tool/call"));
+  send(ask("unknown","unknown/request"));
+  await expect.poll(()=>replies.length).toBe(3);
+  expect(replies[0]).toEqual({id:"form-1",connection:0,error:formError});
+  expect(socket.sent("trebell/hello")[0].params.answers).toEqual([approval,question,form,"item/tool/call"]);
+  const error={code:-32601,message:"This Trebell Code window does not answer this request, so nothing was done."};
+  expect(replies.slice(1)).toEqual([{id:"not-mine",connection:0,error},{id:"unknown",connection:0,error}]);
+  await expect(card(page,"form-1")).toHaveAttribute("data-tb-state","refused");
+  await expect(hook(page,"turn.notice")).toHaveAttribute("data-tb-kind","form");
+  await expect(hook(page,"turn.notice")).toHaveAttribute("data-tb-tone","warning");
+  await expect(hook(page,"turn.notice")).toHaveText(warning);
+  await page.reload();
+  await expect(hook(page,"thread")).toBeVisible();
+  await expect(hook(page,"turn.request")).toHaveCount(0);
+});
+
+test("REQUEST-FORM-01: a session-only form gets the refusal but only a known owner gets the warning",async({page})=>{
+  const {send,replies,feed}=await openScript(page);
+  const params={sessionId:"s",serverName:"Grok Build",mode:"form",message:"Which board?",requestedSchema:{type:"object"}};
+  send({id:"session-only",method:form,params});
+  send({method:"trebell/threads/changed",params:feed.change("west",{harness:"grok"})});
+  send(ask("owned",form,params,"west"));
+  await expect.poll(()=>replies.length).toBe(2);
+  expect(replies).toEqual([{connection:0,id:"session-only",error:formError},{connection:0,id:"owned",error:formError}]);
+  await expect(hook(page,"turn.notice")).toHaveCount(0);
+  await row(page,"west").click();
+  await expect(hook(page,"turn.notice")).toHaveText(warning.replace("tracker","Grok Build"));
+  await expect(card(page,"owned")).toHaveAttribute("data-tb-state","refused");
+  await expect(card(page,"session-only")).toHaveCount(0);
+});
+
+test("REQUEST-PLACE-01: a background question never takes the composer, and the other harness's lane can answer it without starting that harness",async({page})=>{
+  const {socket,send,feed,replies}=await openScript(page);
+  const input=hook(page,"composer.input");
+  await input.fill("Keep typing");
+  send(ask("west-1",question,{questions:[runner]},"west"));
+  send({method:"trebell/threads/changed",params:feed.change("west",{pending:"question"})});
+  await expect(row(page,"west")).toHaveAttribute("data-tb-state","question");
+  await expect(hook(page,"turn.request")).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await row(page,"west").click();
+  await expect(hook(page,"harness.otherThread")).toContainText("Claude Code");
+  await expect(hook(page,"request.waitingIn")).toHaveText("Waiting in Port parser");
+  await expect(hook(page,"request.question")).toContainText("Claude Code asks");
+  await expect(hook(page,"question.own")).toHaveCount(0);
+  await expect(hook(page,"question.attach")).toHaveCount(0);
+  await expect(hook(page,"question.option").first()).toContainText("Built in");
+  await hook(page,"question.option").last().click();
+  await expect(hook(page,"question.option").last()).toHaveAttribute("aria-pressed","true");
+  await hook(page,"question.submit").press("Enter");
+  await expect.poll(()=>replies).toEqual([{connection:0,id:"west-1",result:{answers:{runner:{answers:["runner-2"]}}}}]);
+  await expect(card(page,"west-1")).toHaveText("Answered");
+  expect(socket.sent("thread/resume").some(read=>read.params.threadId==="west")).toBe(false);
+  await row(page,"east").click();
+  await expect(input).toHaveValue("Keep typing");
+  await expect(hook(page,"turn.request")).toHaveCount(0);
+});
+
+test("REQUEST-APPROVAL-01: show an unabridged command while the thread loads, respect the exact choices and keep the second card safe",async({page})=>{
+  let release;
+  const reading=new Promise(resolve=>{release=resolve});
+  const {send,replies,resolve}=await openScript(page,{resume:()=>reading});
+  const input=hook(page,"composer.input");
+  await input.focus();
+  const command="npm test\nprintf '"+"abc".repeat(400)+"'";
+  send(ask("command",approval,{reason:"Run the parser tests",command,trebellSessionScope:"command"}));
+  send(ask("pair",approval,{trebellTitle:"Open the folder",trebellFileChanges:[{path:"src/one.mjs"}],approvalOptions:[{label:"Allow",decision:"accept"},{label:"Reject",decision:"decline"}]}));
+  await expect(hook(page,"request.approval")).toHaveCount(2);
+  await expect(input).toBeFocused();
+  expect(await hook(page,"request.command").textContent()).toBe(command);
+  await expect(hook(page,"request.files")).toHaveText("src/one.mjs");
+  await expect(hook(card(page,"command"),"request.option")).toHaveText(["Deny","Allow commands this session","Allow once"]);
+  await expect(hook(card(page,"pair"),"request.option")).toHaveText(["Allow","Reject"]);
+  await option(page,"command","decline").press("Escape");
+  expect(replies).toEqual([]);
+  await option(page,"command","accept").dblclick();
+  await expect(card(page,"command")).toHaveText("Allowed once");
+  await expect(card(page,"pair")).toHaveAttribute("data-tb-state","waiting");
+  await option(page,"pair","decline").press("Enter");
+  resolve("command");
+  await expect.poll(()=>replies).toEqual([{connection:0,id:"command",result:{decision:"accept"}},{connection:0,id:"pair",result:{decision:"decline"}}]);
+  await expect(card(page,"pair")).toHaveText("Answered: Reject");
+  expect(await pageScrolls(page)).toBe(false);
+  release({thread:storedThread("east"),turnsBackwardsCursor:null,itemsBackwardsCursor:null});
+  await expect(card(page,"command")).toHaveText("Allowed once");
+});
+
+test("REQUEST-APPROVAL-01: the relay summary never takes the place of the execution command and its arguments",async({page})=>{
+  const {send,replies}=await openScript(page);
+  const approvalOptions=[{label:"Allow this time",decision:"accept"},{label:"Don't allow",decision:"decline"},{label:"Cancel this request",decision:"cancel"}];
+  const toolCall={toolCallId:"t1",title:"Run tests",kind:"execute",rawInput:{command:"npm test"}};
+  send(ask("grok",approval,{reason:"Run tests",toolCall,approvalOptions}));
+  await expect(card(page,"grok")).toContainText("Run tests");
+  await expect(hook(page,"request.command")).toHaveText("npm test");
+  await expect(hook(page,"request.option")).toHaveText(["Allow this time","Don't allow","Cancel this request"]);
+  await option(page,"grok","decline").press("Enter");
+  await expect.poll(()=>replies).toEqual([{connection:0,id:"grok",result:{decision:"decline"}}]);
+  const rawInput={command:"node",args:["--test","two words.test.js"]};
+  send(ask("args",approval,{reason:"Run tests",toolCall:{...toolCall,toolCallId:"t2",rawInput},approvalOptions}));
+  await expect(hook(card(page,"args"),"request.command")).toHaveText('node --test "two words.test.js"');
+});
+
+test("COMPONENT-PRESS-01: nearby clicks with fresh counts pick a multiple-choice answer only once",async({page})=>{
+  const {send,replies}=await openScript(page);
+  send(ask("flags",question,{questions:[{id:"flags",question:"Which flags?",allowMultiple:true,allowCustomAnswer:false,options:[{label:"fast"},{label:"quiet"}]}]}));
+  const choice=hook(page,"question.option").first();
+  await choice.evaluate(async button=>{
+    button.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1,clientX:188,clientY:201}));
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    button.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1,clientX:192,clientY:203}));
+  });
+  await expect(choice).toHaveAttribute("aria-pressed","true");
+  await expect(hook(page,"question.submit")).toBeEnabled();
+  await hook(page,"question.submit").press("Enter");
+  await expect.poll(()=>replies).toEqual([{id:"flags",connection:0,result:{answers:{flags:{answers:["fast"]}}}}]);
+});
+
+test("REQUEST-QUESTION-01: only the first question waits in view, every required part counts, and a press answers only its own card",async({page})=>{
+  const {send,replies,resolve}=await openScript(page);
+  const input=hook(page,"composer.input");
+  await input.focus();
+  send(ask("one",question,{questions:[runner,{id:"flags",question:"Which flags?",allowMultiple:true,options:[{label:"fast"},{label:"quiet"}]},{id:"notes",question:"Notes?",required:false}]}));
+  for(const id of ["two","three"])send(ask(id,question,{questions:[{id:"path",question:"Where?",required:false}]}));
+  await expect(hook(page,"request.more")).toHaveText("2 more questions waiting");
+  await expect(hook(page,"request.question")).toHaveCount(1);
+  await expect(input).toBeFocused();
+  await input.press("Escape");
+  await expect(card(page,"one")).toHaveAttribute("data-tb-state","waiting");
+  const options=hook(page,"question.option"),submit=hook(page,"question.submit");
+  await options.first().click();
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAttribute("title","Answer every question to submit");
+  await hook(page,"question.own").first().fill("  ");
+  await expect(submit).toBeDisabled();
+  await options.nth(2).click();
+  await options.nth(3).click();
+  await expect(options.nth(2)).toHaveAttribute("aria-pressed","true");
+  await expect(options.nth(3)).toHaveAttribute("aria-pressed","true");
+  await submit.dblclick();
+  await expect(hook(page,"request.more")).toHaveText("1 more question waiting");
+  await expect(card(page,"two")).toHaveAttribute("data-tb-state","waiting");
+  await expect.poll(()=>replies).toEqual([{id:"one",connection:0,result:{answers:{runner:{answers:["node --test"]},flags:{answers:["fast","quiet"]},notes:{answers:[]}}}}]);
+  await hook(page,"question.own").focus();
+  await page.keyboard.press("Tab");
+  await expect(hook(page,"question.attach")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(card(page,"two")).toHaveText("Cancelled");
+  await expect(card(page,"three")).toHaveAttribute("data-tb-state","waiting");
+  resolve("three");
+  await expect(card(page,"three")).toHaveText("No longer waiting for an answer");
+  expect(replies.slice(1)).toEqual([{connection:0,id:"two",result:{answers:{}}}]);
+});
+
+async function attach(page,files){
+  const chooser=page.waitForEvent("filechooser");
+  await hook(page,"question.attach").first().click();
+  await (await chooser).setFiles(files.map(name=>({name,mimeType:"application/octet-stream",buffer:Buffer.from("fixture")})));
+}
+
+test("REQUEST-QUESTION-01: answers work before the file helper loads, and a cancelled picker cannot attach to the next question",async({page})=>{
+  const start=Promise.withResolvers(),release=Promise.withResolvers(),finished=Promise.withResolvers();
+  let loads=0,uploads=0;
+  await page.route(/\/question-files-[^/]+\.js$/,async route=>{
+    loads++;start.resolve();await release.promise;
+    await route.continue();finished.resolve(route.request().url());
+  });
+  await page.route("**/api/attachments/blob",route=>{uploads++;return route.fulfill({json:{path:"H:/docs/late.txt"}})});
+  try{
+    const {send,replies}=await openScript(page);
+    const request=id=>ask(id,question,{questions:[{id:"docs",question:"Which file?"}]});
+    send(request("before"));
+    await hook(page,"question.own").fill("First");
+    await expect(hook(page,"question.submit")).toBeEnabled();
+    expect(loads).toBe(0);
+    await attach(page,["late.txt"]);
+    await start.promise;
+    await expect(hook(page,"question.submit")).toBeDisabled();
+    await hook(page,"question.cancel").press("Enter");
+    await expect.poll(()=>replies).toEqual([{id:"before",connection:0,result:{answers:{}}}]);
+    send(request("after"));
+    await hook(page,"question.own").fill("Second");
+    release.resolve();
+    // Wait for the same module to finish evaluating, not just for the server to have started its response.
+    await page.evaluate(async url=>{await import(url)},await finished.promise);
+    await expect(hook(page,"question.submit")).toBeEnabled();
+    await hook(page,"question.submit").press("Enter");
+    await expect.poll(()=>replies[1]).toEqual({id:"after",connection:0,result:{answers:{docs:{answers:["Second"]}}}});
+    expect(loads).toBe(1);expect(uploads).toBe(0);
+  }finally{release.resolve()}
+});
+
+test("REQUEST-ANSWER-01: validation interrupted by a drop keeps words and the right files. Only Send again on the new socket answers",async({page})=>{
+  const {socket,send,replies,again}=await openScript(page);
+  const request=ask("files",question,{questions:[{id:"docs",question:"Which file?"},{id:"notes",question:"What changed?"}]});
+  let release;
+  const held=new Promise(resolve=>{release=resolve});
+  const checks=[];
+  await page.route("**/api/attachments/blob",route=>{
+    const {name}=route.request().postDataJSON();
+    return route.fulfill({json:{path:`H:/docs/${name}`,name,size:7}});
+  });
+  await page.route("**/api/attachments/validate",async route=>{
+    checks.push(route.request().postDataJSON().paths);
+    if(checks.length===1)await held;
+    await route.fulfill({json:{files:[{path:"H:/docs/report.docx",textPath:"H:/docs/report.docx.txt"}]}});
+  });
+  send(request);
+  await attach(page,["report.docx","old.txt"]);
+  await expect(hook(page,"question.file")).toHaveCount(2);
+  await hook(page,"question.file").last().getByRole("button").click();
+  await hook(page,"question.own").last().fill("Only the titles");
+  await hook(page,"question.submit").press("Enter");
+  await expect.poll(()=>checks).toEqual([["H:/docs/report.docx"]]);
+  await expect(hook(page,"question.submit")).toBeDisabled();
+  again.push(request);
+  await socket.sockets[0].close();
+  await expect.poll(()=>socket.sent("trebell/threads/list").length).toBe(2);
+  release();
+  await expect(hook(page,"request.notSent")).toContainText("Your answer was not sent.");
+  await expect(hook(page,"question.file")).toHaveCount(1);
+  await expect(hook(page,"question.own").last()).toHaveValue("Only the titles");
+  await expect(card(page,"files")).toHaveCount(1);
+  expect(replies).toEqual([]);
+  await hook(page,"request.sendAgain").dblclick();
+  await expect.poll(()=>replies).toEqual([{id:"files",connection:1,result:{answers:{docs:{answers:["Attached files:\n- H:/docs/report.docx, readable as text at H:/docs/report.docx.txt"]},notes:{answers:["Only the titles"]}}}}]);
+  expect(checks).toEqual([["H:/docs/report.docx"],["H:/docs/report.docx"]]);
+  await expect(card(page,"files")).toHaveText("Answered");
+});
+
+// A real local relay with scripted Native calls. The only write in the script is inside the relay fixture's own project.
+async function withWrite(page,check){
+  const {harness,script}=await startScriptedRelay();
+  try{
+    const thread=harness.seedThread("Parser notes",Array.from({length:20},(_,index)=>({user:`Note ${index}`,items:[{type:"agentMessage",id:`before-${index}`,text:"Read the parser."}]})));
+    harness.threadStore.update(thread.id,{providerMeta:{...thread.providerMeta,permissionProfile:"supervised"}});
+    script.push(()=>({toolCalls:[writeFileCall("call-notes","notes.txt","hello\n")]}),()=>({text:"Done."}));
+    const bridge=await bridgeToRelay(page,harness);
+    await routeNativeModels(page);
+    await page.goto(`/next/thread/${encodeURIComponent(thread.id)}`);
+    await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","supervised");
+    await hook(page,"composer.input").fill("Write the parser notes");
+    await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");
+    await hook(page,"composer.input").press("Enter");
+    await expect(hook(page,"request.approval")).toBeVisible();
+    const request=bridge.requests().find(request=>request.method===approval);
+    expect(request.params.threadId).toBe(thread.id);
+    await check({bridge,harness,thread,request});
+  }finally{await harness.close()}
+}
+
+test("CONV-REQ-01: a supervised write waits in place, and its answered line and the form refusal stay after the fold",async({page})=>{
+  await withWrite(page,async({bridge,thread,request})=>{
+    const step=page.locator('[data-tb-item-id="call-notes"]');
+    const line=hook(page,"turn.working").last();
+    await expect(line).toHaveAttribute("data-tb-state","waiting");
+    await expect(line).toContainText("Waiting for you");
+    await expect(step).toHaveAttribute("data-tb-state","awaitingApproval");
+    const id=request.id,write=card(page,id);
+    await expect(write).toContainText("File write needs approval");
+    await expect(write).toContainText(request.params.reason);
+    await expect(hook(write,"request.option")).toHaveText(["Deny","Allow session","Allow once"]);
+    await expect(write).toBeInViewport({ratio:1});
+    expect((await write.boundingBox()).y).toBeGreaterThan((await step.boundingBox()).y);
+    bridge.links[0].ws.send(JSON.stringify({...formRequest,params:{...formRequest.params,threadId:thread.id}}));
+    await expect(card(page,"form-1")).toHaveText(warning);
+    await option(page,id,"accept").dblclick();
+    await expect(line).toHaveAttribute("data-tb-state","ended");
+    await expect(step).toHaveCount(0);
+    await expect(write).toHaveText("Allowed once");
+    await expect(card(page,"form-1")).toHaveText(warning);
+    await expect(write).toHaveAttribute("data-tb-turn-id",await line.getAttribute("data-tb-turn-id"));
+    await expect(card(page,"form-1")).toHaveAttribute("data-tb-turn-id",await line.getAttribute("data-tb-turn-id"));
+    expect(bridge.sent(undefined).filter(message=>message.id===id)).toEqual([{id,result:{decision:"accept"}}]);
+    expect(bridge.sent(undefined).filter(message=>message.id==="form-1")).toEqual([{id:"form-1",error:formError}]);
+  });
+});
+
+test("WIRE-RESYNC-02: after the socket drops, classic alone owns the write, and its answer retires the moved card",async({page})=>{
+  await withWrite(page,async({bridge,harness,request})=>{
+    const classic=await openWindow(harness.wsUrl);
+    try{
+      await classic.request("thread/list",{limit:1});
+      expect(classic.asked).toEqual([]);
+      // A stale press from a window that does not have the request cannot settle it. The next read is a wire barrier.
+      classic.reply(request.id,{decision:"decline"});
+      await classic.request("thread/list",{limit:1});
+      await expect(card(page,request.id)).toHaveAttribute("data-tb-state","waiting");
+      await bridge.drop();
+      await expect.poll(()=>classic.asked.map(item=>item.id)).toEqual([request.id]);
+      await expect(hook(page,"request.moved")).toHaveText("Waiting for an answer in another window");
+      await expect(card(page,request.id).getByRole("button")).toHaveCount(0);
+      await expect(hook(page,"request.sendAgain")).toHaveCount(0);
+      classic.reply(request.id,{decision:"decline"});
+      await expect(card(page,request.id)).toHaveText("No longer waiting for an answer");
+      expect(bridge.sent(undefined).filter(frame=>frame.id===request.id)).toEqual([]);
+    }finally{await classic.close()}
+  });
+});
+
+test("REQUEST-ANSWER-01: a missed pending mark is read back, and a later handover asks the card here again",async({page})=>{
+  const {socket,send,feed,replies}=await openScript(page);
+  const request=ask("orphan",approval,{command:"npm test"});
+  send(request);
+  await expect(card(page,"orphan")).toHaveAttribute("data-tb-state","waiting");
+  // The connection drops before the mark gets here. The new list includes the mark but initialized does not carry the request.
+  feed.change("east",{pending:"approval"});
+  await socket.sockets[0].close();
+  await expect(hook(page,"request.moved")).toHaveText("Waiting for an answer in another window");
+  await expect(hook(page,"request.option")).toHaveCount(0);
+  send(request);
+  await expect(card(page,"orphan")).toHaveCount(1);
+  await option(page,"orphan","decline").press("Enter");
+  await expect.poll(()=>replies).toEqual([{id:"orphan",connection:1,result:{decision:"decline"}}]);
+  send({method:"trebell/threads/changed",params:feed.change("east",{pending:null})});
+  await expect(card(page,"orphan")).toHaveText("Denied");
+});
+
+test("COMPONENT-PRESS-01: a nearby second click with a fresh click count cannot answer the next request and a held Escape cannot cancel it",async({page})=>{
+  const {send,replies}=await openScript(page);
+  for(const id of ["one","two"])send(ask(id,question,{questions:[{id:"task",question:"Next task?",required:false}]}));
+  await expect(hook(page,"request.more")).toBeVisible();
+  await hook(page,"question.cancel").evaluate(async button=>{
+    button.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1,clientX:188,clientY:201}));
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    const next=document.querySelector('[data-tb="turn.request"][data-tb-request-id="two"] [data-tb="question.cancel"]');
+    next.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1,clientX:192,clientY:203}));
+    next.focus();
+    next.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,repeat:true,cancelable:true}));
+  });
+  await expect(card(page,"one")).toHaveText("Cancelled");
+  await expect(card(page,"two")).toHaveAttribute("data-tb-state","waiting");
+  await expect.poll(()=>replies).toEqual([{connection:0,id:"one",result:{answers:{}}}]);
+  await hook(page,"question.submit").press("Enter");
+  await expect(card(page,"two")).toHaveText("Answered");
+});

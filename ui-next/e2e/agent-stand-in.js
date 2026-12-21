@@ -13,12 +13,14 @@ export const rpcError=(message,code=-32603,data=undefined)=>Object.assign(new Er
  * Routes the page's agent socket to the stand-in. answer(method, params, sent) gives each request's result; undefined is a method the
  * stand-in does not answer (-32601). serverNowMs: the server's clock as the hello gives it, by default the test's own.
  */
-export async function agentStandIn(page,{features=WITH_FEED,answer=()=>undefined,serverNowMs=()=>Date.now()}={}){
+export async function agentStandIn(page,{features=WITH_FEED,answer=()=>undefined,serverNowMs=()=>Date.now(),outgoing}={}){
   const sockets=[],sent=[];
   await page.routeWebSocket(/\/api\/agent\/ws$/,ws=>{
     sockets.push(ws);
     ws.onMessage(async raw=>{
       const message=JSON.parse(String(raw));
+      // A script can ask on initialized, before any read is answered, and see which socket carries each reply.
+      outgoing?.(message,ws);
       if(message.id===undefined||typeof message.method!=="string")return;
       sent.push({method:message.method,params:message.params??{}});
       let reply;

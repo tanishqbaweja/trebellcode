@@ -1,5 +1,6 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+import type { RequestCard } from "../requests/inbox";
 import { localStore, readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
 import { clampSize, normalizeSizes, type LayoutSizes } from "../shell/sizes";
 import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
@@ -63,7 +64,7 @@ export interface TurnItems {
   readonly keys: readonly string[];
   /** Its items by itemKey(thread id, turn id, item id): an item's id is unique only within its turn (WIRE-SHAPE-01). */
   readonly byKey: Readonly<Record<string, ItemRecord>>;
-  /** When each item started and completed, by item key, as its own frames said; an item no such frame named has none. */
+  /** Server times by item key, including starts recovered from open items. */
   readonly times: Readonly<Record<string, ItemTimes>>;
 }
 
@@ -93,6 +94,8 @@ export interface HistoryState {
 /** The thread feed (WIRE-FEED-01, WIRE-FEED-02): each thread's record with the highest seq; their order is threads.order. */
 export interface FeedState {
   readonly records: Readonly<Record<string, ThreadFeedRecord>>;
+  /** A list answer carries old events. A drop can release new changes while the list still reads as loading. */
+  readonly fromList?: boolean;
   /** The feed's position: the highest seq the window holds, or null before the feed is read. */
   readonly seq: number | null;
 }
@@ -110,6 +113,10 @@ export interface ThreadListState {
 }
 
 export interface SyncState {
+  /** A different thread can finish opening while this socket still holds newer access and turn frames. */
+  readonly holdingFrames?: boolean;
+  /** An explicit failed open, distinct from a stale copy or dropped socket. A retry clears just its own thread. */
+  readonly openFailures?: Readonly<Record<string, string>>;
   /** How current each thread's copy is; a thread not named here has not been read. */
   readonly byThread: Readonly<Record<string, ThreadSync>>;
 }
@@ -138,7 +145,7 @@ export interface CompactionsState {
 }
 
 /** The right panel: closed or docked beside the main column (maximized and overlay come with the panel's own item). */
-export type PanelState = "closed" | "docked";
+export type PanelState = "closed" | "docked" | "maximized";
 
 /**
  * The sidebar as the person left it in this window: its width as stored (LAYOUT-SIZE-01), hidden by the person (Ctrl+B, Hide the sidebar,
@@ -197,6 +204,8 @@ export interface TrebellState {
   readonly submissions: SubmissionsState;
   readonly sends: SendsState;
   readonly requests: RequestsState;
+  /** This window's cards and the lines they leave, independent of a socket's pending requests and the cache of opened threads. */
+  readonly requestCards: Readonly<Record<string, readonly RequestCard[]>>;
   readonly compactions: CompactionsState;
   readonly cache: CacheState;
   readonly history: HistoryState;
@@ -205,6 +214,7 @@ export interface TrebellState {
   readonly view: ViewState;
   patchConnection(patch: Partial<ConnectionState>): void;
   setPanel(panel: PanelState): void;
+  setPanelWidth(width: number): void;
   /**
    * The sidebar's width as the person gives it: stored in the new UI's own key when store is true (a key, or the end of a pull), shown
    * only while a pull moves it (LAYOUT-RESIZE-01: the size is stored when the pull ends, not on every move).
@@ -247,7 +257,8 @@ export const INITIAL_CONNECTION: ConnectionState = Object.freeze({
 // Whether the right panel is open is kept per window (LAYOUT-PANEL-01), so in the window's session storage.
 function storedPanel(): PanelState {
   const stored = readJson(sessionStore(), nextKey("panel"));
-  return stored !== null && typeof stored === "object" && (stored as { state?: unknown }).state === "docked" ? "docked" : "closed";
+  const state = (stored as { state?: unknown } | null)?.state;
+  return state === "docked" || state === "maximized" ? state : "closed";
 }
 
 // The regions' sizes are the browser's, shared by the windows of the new UI (LAYOUT-SIZE-01); whether the sidebar is hidden and which
@@ -307,14 +318,20 @@ export function createTrebellStore() {
   const sizes = normalizeSizes(readJson(localStore(), nextKey("layout")));
   return createStore<TrebellState>()(set => ({
     connection: INITIAL_CONNECTION,
+    requestCards: {},
     ...emptyTimeline(),
     layout: { panel: storedPanel(), sizes, sidebar: storedSidebar(sizes) },
     view: { byThread: {}, order: [] },
     patchConnection: patch => set(state => ({ connection: { ...state.connection, ...patch } })),
     setPanel: panel => {
-      writeNextJson(sessionStore(), "panel", { state: panel });
+      writeNextJson(sessionStore(), "panel", panel === "closed" ? { state: panel } : { state: panel, tab: "overview" });
       set(state => ({ layout: { ...state.layout, panel } }));
     },
+    setPanelWidth: width => set(state => {
+      const sizes = { ...state.layout.sizes, rightPanelWidth: clampSize("rightPanelWidth", width) };
+      writeNextJson(localStore(), "layout", sizes);
+      return { layout: { ...state.layout, sizes } };
+    }),
     setSidebarWidth: (width, store) =>
       set(state => {
         const next = clampSize("sidebarWidth", width);
@@ -378,7 +395,7 @@ export function turnItems(state: Pick<TrebellState, "turns" | "items">, tKey: st
 /** An item of a turn, by the turn's key and the item's. */
 export const itemAt = (state: Pick<TrebellState, "turns" | "items">, tKey: string, key: string): ItemRecord | undefined => turnItems(state, tKey).byKey[key];
 
-/** When an item started and completed, as its frames said, by the turn's key and the item's. */
+/** Known start and completion times, by the turn's key and the item's. */
 export const itemTimesAt = (state: Pick<TrebellState, "turns" | "items">, tKey: string, key: string): ItemTimes | undefined => turnItems(state, tKey).times[key];
 
 /** A turn's items in the order they started. */

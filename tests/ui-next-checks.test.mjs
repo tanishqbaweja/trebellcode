@@ -26,6 +26,12 @@ function run(args,{cwd=repoRoot}={}){
 }
 const tsc=(project,options)=>run([TSC,"--noEmit","-p",project],options);
 
+test("the new UI's test launchers isolate their homes without passing a Claude configuration override",()=>{
+  const launchers=["ui-next/playwright.config.mjs","ui-next/e2e/desktop-window.spec.js"];
+  const overrides=launchers.filter(name=>/\bCLAUDE_CONFIG_DIR\s*[:=]/i.test(readFileSync(join(repoRoot,name),"utf8")));
+  assert.deepEqual(overrides,[],"leave the variable absent even for a temporary home");
+});
+
 test("npm test and npm run test:fast run the new UI's unit tests through tsx with the classic's tests",async()=>{
   for(const name of ["test","test:fast"]){
     const args=pkg.scripts[name].split(/\s+/);

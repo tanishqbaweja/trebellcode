@@ -1,4 +1,4 @@
-import { localStore } from "../storage/next-storage";
+import { localStore, sessionStore } from "../storage/next-storage";
 import { Attacher, type Uploader } from "./attach";
 import { serverUploader } from "./browser-files";
 import { DraftStore } from "./drafts";
@@ -31,6 +31,11 @@ export class ComposerSession {
     if (this.#stops.has(key)) return;
     this.#stops.add(key);
     for (const listener of [...this.#listeners]) listener();
+  }
+
+  /** A refused or lost request is not a server phase. The turn may still need its Stop after a reconnect. */
+  releaseStop(key: string): void {
+    if (this.#stops.delete(key)) for (const listener of [...this.#listeners]) listener();
   }
 
   stopPressed(key: string): boolean {
@@ -66,5 +71,5 @@ export class ComposerSession {
  */
 export function pageComposerSession(): ComposerSession {
   const storage = localStore();
-  return new ComposerSession(new DraftStore(storage), serverUploader, new PickStore(storage));
+  return new ComposerSession(new DraftStore(storage, undefined, sessionStore()), serverUploader, new PickStore(storage));
 }

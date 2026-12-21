@@ -1,6 +1,8 @@
 /* The sidebar: its column at the width the layout gives it (an inline width, LAYOUT-SIZE-01), its top, the list's heading and the list. */
 /* It does not clip: its handle lies over its right border, half outside it, as the pointer finds an edge. Its parts clip themselves. */
 .sidebar {
+  grid-column: 1;
+  grid-row: 1;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -24,7 +26,9 @@
   z-index: 20;
 }
 
+/* The jump and search controls precede the top buttons in the Tab sequence so New thread still leads straight into the list. */
 .top {
+  order: -1;
   display: flex;
   flex: none;
   align-items: center;
@@ -32,6 +36,32 @@
   height: var(--top-h);
   padding: 0 var(--space-2) 0 var(--space-4);
 }
+
+.jump, .search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 var(--space-2) var(--space-1);
+  min-height: var(--row-h);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  color: var(--text-2);
+}
+.jump {
+  padding-inline: var(--space-2);
+  justify-content: space-between;
+  background: var(--raised);
+  cursor: pointer;
+}
+.jump span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jump:hover { border-color: var(--border-strong); color: var(--text); }
+.search { background: var(--canvas); }
+.search:focus-within { border-color: var(--focus-ring); }
+.search input, .search button { border: none; background: transparent; height: var(--sidebar-heading-h); }
+.search input { flex: 1; min-width: 0; padding-inline: var(--space-2); color: var(--text); }
+.search input::placeholder { color: var(--text-3); }
+.search button { display: grid; place-items: center; cursor: pointer; }
 
 .brand {
   display: flex;
@@ -85,3 +115,59 @@
   cursor: col-resize;
   user-select: none;
 }
+.footer {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  justify-items: start;
+  flex: none;
+  margin-top: auto;
+  padding: var(--space-2);
+  gap: var(--space-1);
+  border-top: var(--border-w) solid var(--border);
+}
+.footer button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  color: var(--text-2);
+  background: transparent;
+  height: var(--row-h);
+  cursor: pointer;
+}
+.footer button:hover { color: var(--text); background: var(--raised); }
+.footer .harness {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  min-width: 0;
+  height: var(--top-h);
+  padding-inline: var(--space-2);
+  text-align: left;
+  color: var(--text);
+}
+.harness:disabled {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-2);
+}
+.harness::before {
+  content: "";
+  flex: none;
+  width: var(--sidebar-mark);
+  height: var(--sidebar-mark);
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.harness[data-tb-state="connected"]::before { background: var(--text); }
+.harness[data-tb-state="connecting"]::before { background: transparent; border: var(--border-w) solid var(--text-2); }
+.harness[data-tb-state="disconnected"]::before { background: var(--fail); }
+.identity { min-width: 0; }
+.identity span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider { color: var(--text-2); font-size: var(--fs-small); }
+.hiddenWord { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

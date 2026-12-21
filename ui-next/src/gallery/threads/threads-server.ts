@@ -120,6 +120,11 @@ export class ThreadsServer {
   #submissions = 0;
   #turns = 100;
   #compactions = 0;
+  readonly #compactFailures = new Map<string, string>();
+
+  failNextCompact(threadId: string, reason: string): void {
+    this.#compactFailures.set(threadId, reason);
+  }
 
   /** deliver: hands a frame to the window, as the socket hands it to the timeline adapter. */
   constructor(threadIds: readonly string[], names: (threadId: string) => string, deliver: (message: ServerMessage) => void) {
@@ -226,6 +231,11 @@ export class ThreadsServer {
       case "thread/compact/start":
         return this.#later(threadId, () => {
           if (!thread) throw new RpcAnswerError(method, { code: -32602, message: `This server has no thread ${threadId}.` });
+          const failure = this.#compactFailures.get(threadId);
+          if (failure) {
+            this.#compactFailures.delete(threadId);
+            throw new RpcAnswerError(method, { code: -32603, message: failure });
+          }
           this.#compactions += 1;
           return { compaction: { id: `compaction-${String(this.#compactions)}` } };
         });

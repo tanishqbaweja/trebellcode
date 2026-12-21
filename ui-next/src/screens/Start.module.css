@@ -1,0 +1,116 @@
+/* Centre the whole group, not just its heading. In a short window the group scrolls inside the main column. The shell's size
+   container gives the chips their height limit even though the group itself is only as tall as its contents. */
+.home {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  --composer-max: calc(4 * var(--composer-chips-max));
+}
+
+.start {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-block: auto;
+  padding-block: var(--space-5);
+}
+
+.lane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(var(--lane-w), calc(100% - 2 * var(--lane-margin)));
+  margin-inline: auto;
+  color: var(--text-2);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  margin: 0;
+  color: var(--text);
+  font: var(--fw-title) var(--fs-title) / var(--lh-title) var(--font-title);
+  text-wrap: balance;
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.picker > button {
+  max-width: 100%;
+  font-size: var(--fs-ui);
+}
+
+.label {
+  margin-inline-end: var(--space-1);
+  color: var(--text-3);
+}
+
+.name,
+.option,
+.option > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.option > span {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.caret {
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.actions > input,
+.actions > button,
+.action {
+  min-width: 0;
+  min-height: var(--row-h);
+  padding-inline: var(--space-3);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--card);
+  color: var(--text);
+}
+
+.actions > input {
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.actions > button:enabled,
+.action {
+  cursor: pointer;
+}
+
+.actions > button:enabled:hover,
+.action:hover {
+  background: var(--raised);
+}
+
+.actions > button:disabled {
+  color: var(--text-3);
+}

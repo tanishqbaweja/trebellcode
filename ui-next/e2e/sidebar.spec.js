@@ -111,7 +111,10 @@ test("SIDEBAR-LIST-01 d: of 1,000 threads in Active at most 100 rows are drawn, 
   const feed=standInFeed(Array.from({length:1000},(_,index)=>feedRecord(`th-${String(index).padStart(4,"0")}`,{activityAtMs:now-index*1_000})));
   await agentStandIn(page,{answer:feedAnswers(feed)});
   await page.goto("/next/");
+  let appearanceMode;
+  await page.route(/\/api\/settings$/,route=>route.fulfill({json:{appearanceMode}}));
   for(const mode of ["dark","light"]){
+    appearanceMode=mode;
     await page.evaluate(mode=>localStorage.setItem("trebell-next:appearance",JSON.stringify({mode,theme:"default"})),mode);
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-tb-theme",mode);
@@ -316,11 +319,11 @@ test("SIDEBAR-MENU-01 a, b, e: a row's menu offers the items of the thread's sec
     await expect(hook(page,"sidebar.menu")).toHaveCount(0);
     return items;
   };
-  // Snooze, Fork thread, Archive and Delete come with their dialogs, toasts and flows in the sidebar's next part (U1-12b).
-  expect(await itemsOf("th-pinned")).toEqual(["unpin","settle","copyId"]);
-  expect(await itemsOf("th-a")).toEqual(["pin","settle","copyId"]);
-  expect(await itemsOf("th-snoozed")).toEqual(["pin","wake","settle","copyId"]);
-  expect(await itemsOf("th-settled")).toEqual(["pin","unsettle","copyId"]);
+  // Native offers all seven actions, with the reverse action for the thread's own section.
+  expect(await itemsOf("th-pinned")).toEqual(["unpin","snooze","settle","fork","copyId","archive","delete"]);
+  expect(await itemsOf("th-a")).toEqual(["pin","snooze","settle","fork","copyId","archive","delete"]);
+  expect(await itemsOf("th-snoozed")).toEqual(["pin","wake","settle","fork","copyId","archive","delete"]);
+  expect(await itemsOf("th-settled")).toEqual(["pin","snooze","unsettle","fork","copyId","archive","delete"]);
   expect(await itemsOf("th-claude")).toEqual(["copyId"]);
   // COMPONENT-MENU-01 a: one row's menu is open at a time.
   await row(page,"th-a").click({button:"right"});
@@ -348,6 +351,8 @@ test("SIDEBAR-MENU-01 c, d, f, SIDEBAR-KEYS-01 c: a double click and a held Ente
   await page.keyboard.press("Shift+F10");
   await expect(menuItem(page,"pin")).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(menuItem(page,"snooze")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(menuItem(page,"settle")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(hook(page,"sidebar.menu")).toHaveCount(0);
@@ -365,6 +370,8 @@ test("SIDEBAR-MENU-01 c, d, f, SIDEBAR-KEYS-01 c: a double click and a held Ente
   // d: with the keyboard on Settle, Enter held settles the thread once, and nothing that takes the keyboard after it runs.
   await row(page,"th-b").focus();
   await page.keyboard.press("Shift+F10");
+  await page.keyboard.press("ArrowDown");
+  await expect(menuItem(page,"snooze")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menuItem(page,"settle")).toBeFocused();
   await page.keyboard.down("Enter");

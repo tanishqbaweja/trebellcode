@@ -207,3 +207,20 @@ test("a send that fails before its turn stops the compaction it was running", as
   const { store } = await play(sequence);
   assert.deepEqual(compactions(store), ["send-sub-5 stopped"]);
 });
+
+test("LAYOUT-LOADING-01: opening errors belong to their own thread and the next read clears just that reason", async () => {
+  const fail = (id: string) => ({ method: "thread/resume", params: { threadId: id }, error: { code: -32603, message: `Not open: ${id}` } });
+  const { store, player } = await play([
+    ...OPEN.slice(0, 2),
+    { at: 2, show: "second" },
+    { at: 3, answer: fail("second") },
+    { at: 4, answer: fail(THREAD) },
+    { at: 5, show: "second" },
+    { at: 6, show: "second" },
+    { at: 7, answer: { method: "thread/resume", result: { thread: { ...idle, id: "second" } } } },
+    { at: 8, answer: { method: "thread/turns/list", result: { data: [], nextCursor: null } } },
+  ]);
+  assert.deepEqual(store.getState().sync.openFailures, { [THREAD]: `Not open: ${THREAD}` });
+  assert.equal(store.getState().sync.byThread["second"], "current");
+  assert.deepEqual(methods(player), ["thread/resume", "thread/resume", "thread/resume", "thread/turns/list"]);
+});

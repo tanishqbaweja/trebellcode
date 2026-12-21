@@ -1,6 +1,14 @@
 import { giveBackEndedDrafts } from "../composer/sent-drafts";
 import { pageComposerSession, type ComposerSession } from "../composer/session";
+import { composerSendId } from "../composer/turn-state";
 import { trebellStore } from "../store/store";
+import { prepareNewDraft } from "./draft-send";
+import { currentDraftRequest, watchNewDraft } from "./new-draft";
+import { togglePalette } from "../palette/Palette";
+import { appSidebarSource } from "../sidebar/app-source";
+
+/** Both composers offer page commands independently of whether the model list has answered. */
+export const appComposerCommands = { newChat: () => appSidebarSource().newThread(), commandPalette: togglePalette };
 
 // The app's composers' session (COMPOSER-DRAFT-01): one for the page, made the first time it is asked for, so each thread's composer, and
 // the start screen's, finds there its draft, its files on their way and the Stop it sent, as it left them (DECISIONS, U1-10 build
@@ -13,8 +21,17 @@ let started = false;
 
 /** The app's composers' session, made the first time it is asked for. */
 export function appComposerSession(): ComposerSession {
-  session ??= pageComposerSession();
-  return session;
+  if (session) return session;
+  const composer = pageComposerSession();
+  // The shell can accept New thread before the first composer loads. Park the saved Home before drawing its replacement.
+  const request = currentDraftRequest();
+  if (request.number > 0) prepareNewDraft(composer, { number: 0 }, request);
+  watchNewDraft((previous, next, state) => {
+    // A send still waiting for its thread owns the handoff, including any picks made since the press.
+    if (composerSendId(state, null) === null) prepareNewDraft(composer, previous, next);
+  });
+  session = composer;
+  return composer;
 }
 
 /** Starts the app's composers' session, once: its drafts persisted, and the drafts of the sends that end before their turn given back. */

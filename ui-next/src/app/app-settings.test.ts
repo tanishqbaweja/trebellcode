@@ -10,18 +10,22 @@ interface Call {
   readonly url: string;
   readonly method: string;
   readonly body: unknown;
+  readonly changed: unknown;
   answer(status: number, value: unknown): void;
+  interrupt(): void;
 }
 
 /** A stand-in for the server: each request waits until the test answers it. */
 function server(): { readonly fetch: Fetch; readonly calls: Call[] } {
   const calls: Call[] = [];
   const fetch: Fetch = (url, init) =>
-    new Promise(resolve => {
+    new Promise((resolve, reject) => {
       calls.push({
+        interrupt: () => reject(new TypeError("Reply interrupted")),
         url,
         method: init?.method ?? "GET",
         body: init?.body === undefined ? undefined : (JSON.parse(init.body) as unknown),
+        changed: JSON.parse(decodeURIComponent(init?.headers?.["x-trebell-model-picks"] ?? "null")) as unknown,
         answer: (status, value) => resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(value) }),
       });
     });
@@ -30,6 +34,15 @@ function server(): { readonly fetch: Fetch; readonly calls: Call[] } {
 const settled = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
 
 const SAVED = { modelReasoningEfforts: { "native:openai:gpt-5.6": "low", "native:anthropic:claude-opus-5": "max" }, modelServiceTiers: { "native:openai:gpt-6-luna": "fast" }, defaultPermissionMode: "auto", defaultModel: "gpt-5.6", appearance: "dark" };
+
+test("COMPOSER-FOLLOW-01: the app reads Steer from the saved settings", async () => {
+  const { fetch, calls } = server();
+  const source = createSettingsSource(fetch);
+  const read = source.read();
+  calls[0]?.answer(200, { ...SAVED, followUpMode: "steer" });
+  await read;
+  assert.equal(source.get().followUpMode, "steer");
+});
 
 test("WIRE-COEXIST-02: the settings are read once, with the Thinking levels and Speeds saved for each model and the default model and access level", async () => {
   const { fetch, calls } = server();
@@ -91,6 +104,93 @@ test("COMPOSER-EFFORT-01 d: Default clears the model's saved level, Standard its
   await settled();
   assert.equal(calls.length, 3, "the third pick was saved with the first, so nothing is left to save");
   assert.deepEqual(source.get().tiers, {});
+});
+
+test("COMPOSER-PICKS-01: a late save acknowledges only its own picks, never a queued reset or a change of access", async () => {
+  const { fetch, calls } = server();
+  const source = createSettingsSource(fetch);
+  const read = source.read();
+  calls[0]?.answer(200, SAVED);
+  await read;
+  source.saveThinking("openai", "gpt-5.6", "high");
+  await settled();
+  source.saveSpeed("openai", "gpt-6-luna", null);
+  source.saveThinking("openai", "gpt-5.6", null);
+  const late = { ...SAVED, defaultPermissionMode: "full", modelReasoningEfforts: { ...SAVED.modelReasoningEfforts, "native:openai:gpt-5.6": "high" }, modelServiceTiers: {} };
+  calls[1]?.answer(200, late);
+  await settled();
+  assert.equal(source.get().defaultAccess, "auto");
+  assert.deepEqual(source.get().efforts, { "native:anthropic:claude-opus-5": "max" });
+  assert.deepEqual(source.get().tiers, {});
+  assert.deepEqual(calls[1]?.changed, ["native:openai:gpt-5.6"]);
+  assert.deepEqual(calls[2]?.changed, ["native:openai:gpt-6-luna"]);
+  assert.deepEqual(calls[2]?.body, { modelServiceTiers: {} });
+  calls[2]?.answer(200, late);
+  await settled();
+  assert.deepEqual(calls[3]?.changed, ["native:openai:gpt-5.6"]);
+  assert.deepEqual(calls[3]?.body, { modelReasoningEfforts: { "native:anthropic:claude-opus-5": "max" } });
+  calls[3]?.answer(200, { ...late, modelReasoningEfforts: { "native:anthropic:claude-opus-5": "max" } });
+  await settled();
+  assert.deepEqual(source.get().tiers, {});
+  assert.equal(source.get().defaultAccess, "auto");
+});
+
+test("COMPOSER-PICKS-01: an interrupted reply keeps the pick on this page without replaying it over another window's reset", async () => {
+  const { fetch, calls } = server();
+  const source = createSettingsSource(fetch);
+  const first = "native:openai:gpt-5.6", second = "native:openai:gpt-6-luna";
+  const read = source.read();
+  calls[0]?.answer(200, SAVED);
+  await read;
+  source.saveThinking("openai", "gpt-5.6", "high");
+  await settled();
+  assert.deepEqual(calls[1]?.changed, [first]);
+  // The server saved High and then another window reset it. Only the reply to this page was lost.
+  source.saveThinking("openai", "gpt-6-luna", "medium");
+  calls[1]?.interrupt();
+  await settled();
+  assert.deepEqual(calls[2]?.changed, [second]);
+  calls[2]?.answer(200, { modelReasoningEfforts: { [second]: "medium" }, defaultPermissionMode: "full" });
+  await settled();
+  assert.deepEqual(source.get().efforts, { [first]: "high", [second]: "medium" });
+  assert.equal(source.get().defaultAccess, "auto");
+  source.saveThinking("openai", "gpt-5.6", "high");
+  await settled();
+  assert.deepEqual(calls[3]?.changed, [first], "an explicit new selection may save the same value again");
+  calls[3]?.answer(200, { modelReasoningEfforts: { [first]: "high", [second]: "medium" } });
+  await settled();
+  assert.equal(calls.length, 4);
+});
+
+test("COMPOSER-EFFORT-01: a reset while the settings load still reaches the server if the old read also shows Standard", async () => {
+  const { fetch, calls } = server();
+  const source = createSettingsSource(fetch);
+  const read = source.read();
+  source.saveSpeed("openai", "gpt-6-luna", null);
+  calls[0]?.answer(200, { ...SAVED, modelServiceTiers: {} });
+  await read;
+  await settled();
+  assert.deepEqual(calls[1]?.body, { modelServiceTiers: {} });
+  assert.deepEqual(calls[1]?.changed, ["native:openai:gpt-6-luna"]);
+});
+
+test("COMPOSER-EFFORT-01: selecting Fast again during a delayed response is a new pick, not an acknowledgement", async () => {
+  const { fetch, calls } = server();
+  const source = createSettingsSource(fetch);
+  const read = source.read();
+  calls[0]?.answer(200, { ...SAVED, modelServiceTiers: {} });
+  await read;
+  source.saveSpeed("openai", "gpt-6-luna", "fast");
+  await settled();
+  source.saveSpeed("openai", "gpt-6-luna", null);
+  source.saveSpeed("openai", "gpt-6-luna", "fast");
+  calls[1]?.answer(200, SAVED);
+  await settled();
+  assert.deepEqual(calls[2]?.body, { modelServiceTiers: SAVED.modelServiceTiers });
+  calls[2]?.answer(200, SAVED);
+  await settled();
+  assert.equal(calls.length, 3);
+  assert.deepEqual(source.get().tiers, SAVED.modelServiceTiers);
 });
 
 test("COMPOSER-PICKS-01: with the settings unreadable a pick still shows and goes with the page's sends, and nothing is written over settings the page never read", async () => {

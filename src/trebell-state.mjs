@@ -335,6 +335,25 @@ export class TrebellStateStore {
     if(Object.prototype.hasOwnProperty.call(next,"worktreeCleanup")||resetKeys.includes("worktreeCleanup"))mirror.worktreeCleanup=next.worktreeCleanup??null;
     return {project:this.touchProject(path,mirror),...this.projectSettings(path,environmentId)};
   }
+  // Only an explicit list of changed models narrows a save. Apply it to the current map without a read between requests.
+  // A named model absent from the posted map means Default or Standard. All other entries belong to their own edits.
+  updateModelPicks(patch,keys){
+    const record=value=>value&&typeof value==="object"&&!Array.isArray(value);
+    const names=record(patch)?Object.keys(patch):[],name=names[0];
+    const normalize=name==="modelReasoningEfforts"?normalizeRuntimeReasoningEffort:name==="modelServiceTiers"?normalizeRuntimeModelServiceTier:null;
+    if(names.length!==1||!normalize||!record(patch[name])||!Array.isArray(keys)||!keys.length||keys.length>500)throw new Error("Invalid model settings patch");
+    const next={...this.state.settings[name]};
+    for(const key of keys){
+      if(typeof key!=="string"||key.length>500||!/^native:[^:]*:.+$/.test(key))throw new Error("Invalid model key");
+      if(!Object.hasOwn(patch[name],key)){delete next[key];continue}
+      const value=patch[name][key];
+      if(typeof value!=="string"||!normalize("native",value))throw new Error("Invalid model choice");
+      next[key]=value;
+    }
+    // A scoped save cannot use the whole-map trim to discard a choice outside the batch.
+    if(Object.keys(next).length>500)throw new Error("A model settings map can hold at most 500 choices");
+    return this.updateSettings({[name]:next});
+  }
   updateSettings(patch={}){
     if("remoteAccessToken" in patch){patch={...patch};delete patch.remoteAccessToken}
     if("remoteAccessEnabled" in patch){patch={...patch};delete patch.remoteAccessEnabled}

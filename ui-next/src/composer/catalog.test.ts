@@ -34,6 +34,14 @@ test("COMPOSER-SEND-01: Trebell Native's list is ready with its models' names; a
   assert.equal(nativeModelsOf({ ...CATALOG, defaultModel: "gone" }, true).defaultModel, null, "a default the list does not offer is none");
 });
 
+test("PRIN-NATIVE-01: a listed model cannot enable Send when the selected Native catalog says it is not ready", () => {
+  const unavailable = nativeModelsOf({ ...CATALOG, ready: false, error: "Provider is not ready" }, true);
+  assert.deepEqual(unavailable.state, { state: "failed", reason: "Provider is not ready" });
+  assert.deepEqual(unavailable.models, []);
+  assert.equal(unavailable.defaultModel, null);
+  assert.equal(nativeModelsOf({ ...CATALOG, ready: false }, true).state.state, "empty");
+});
+
 test("COMPOSER-MODEL-01: the list names the provider Trebell Native calls, keeps each model's row of the provider's catalog, names a model as the provider does, and comes newest first", () => {
   const anthropic = nativeModelsOf(
     {

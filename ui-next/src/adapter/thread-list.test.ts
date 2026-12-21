@@ -100,6 +100,22 @@ function listing(answer: (method: string, params: Record<string, unknown>) => un
 
 const TIMELINE = ["timeline", "streamIdentity", "segments", "phases", "itemRead"];
 
+test("SIDEBAR-LIST-01: a page of distinct hidden threads still advances the fallback list", async () => {
+  const { adapter, sent, store } = listing((method, params) => {
+    assert.equal(method, "thread/list");
+    const start = Number(params["cursor"] ?? 0);
+    return {
+      data: Array.from({ length: start === 400 ? 1 : 200 }, (_, i) => stored(`row-${start + i}`, { ephemeral: start === 200, updatedAt: 500 - start - i })),
+      nextCursor: start < 400 ? String(start + 200) : null,
+    };
+  });
+  adapter.connected(TIMELINE);
+  await settle();
+  assert.deepEqual(sent.map(request => request.params["cursor"] ?? null), [null, "200", "400"]);
+  assert.deepEqual(store.getState().threads.order, [...Array.from({ length: 200 }, (_, i) => `row-${i}`), "row-400"]);
+  assert.equal(store.getState().threadList.failed, false);
+});
+
 test("SIDEBAR-LIST-01 e: without the feed the app's window reads every page of thread/list once, each thread once, and stops at a cursor it read", async () => {
   const pages: Record<string, { data: unknown[]; nextCursor: string | null }> = {
     first: { data: Array.from({ length: 200 }, (_, index) => stored(`th-${String(index)}`, { updatedAt: 1_765_350_000 - index })), nextCursor: "c-2" },
@@ -289,6 +305,77 @@ test("SIDEBAR-EMPTY-01: Retry's read of the list holds no frame of the window: t
   await settle();
   assert.deepEqual(store.getState().threads.order, ["th-new", "th-a", "th-b"]);
   assert.deepEqual(store.getState().threadList, { listed: true, reading: false, failed: false, reason: null });
+});
+
+test("SIDEBAR-LIST-01: the feed and thread/list reach the last of 10,001 threads on launch and reconnect", async () => {
+  const template = listedRecord(listedThreadOf(stored("first"))!, 1);
+  for (const feed of [true, false]) {
+    const features = feed ? [...TIMELINE, "threadFeed"] : TIMELINE;
+    const { adapter, store, sent } = listing((method, params) => {
+      assert.equal(method, feed ? "trebell/threads/list" : "thread/list");
+      assert.equal(params["limit"], 200);
+      const at = Number(params["cursor"] ?? 0);
+      const data = Array.from({ length: Math.min(200, 10_001 - at) }, (_, index) => {
+        const id = `list-${at + index}`;
+        return feed ? { ...template, id, activityAtMs: 1_765_000_000_000 - at - index } : stored(id, { updatedAt: 1_765_000_000 - at - index });
+      });
+      const nextCursor = at + 200 < 10_001 ? String(at + 200) : null;
+      if (!feed) return { data, nextCursor };
+      // The last page overlaps a record of the first, but the first copy is newer.
+      const threads = nextCursor === null ? [...data, { ...template, id: "list-0", title: "Old title", seq: 0 }] : data;
+      return { threads, nextCursor, seq: 1 };
+    });
+    for (const seq of [2, 3]) {
+      adapter.connected(features);
+      if (feed) adapter.receive({ method: "trebell/threads/changed", params: { threads: [{ ...template, id: "list-10000", seq, activityAtMs: 1, title: `Changed ${seq}` }], removed: [], seq } });
+      await settle();
+      assert.equal(sent.length, 51);
+      assert.equal(store.getState().threads.order.length, 10_001);
+      assert.equal(store.getState().threads.order.at(-1), "list-10000");
+      if (feed) {
+        assert.equal(store.getState().feed.records["list-0"]?.title, template.title);
+        assert.equal(store.getState().feed.records["list-10000"]?.title, `Changed ${seq}`);
+      }
+      assert.deepEqual(store.getState().threadList, { listed: true, reading: false, failed: false, reason: null });
+      adapter.dropped();
+      sent.length = 0;
+    }
+  }
+});
+
+test("WIRE-FEED-01: an invalid continuation or pages making no progress cannot replace the last complete list", async () => {
+  const saved = listedRecord(listedThreadOf(stored("saved"))!, 1);
+  for (const cursor of [42, "", "  ", "no-progress"]) {
+    let reads = 0;
+    const { adapter, store } = listing(() => {
+      reads += 1;
+      if (reads === 1) return { threads: [saved], seq: 1, nextCursor: null };
+      if (reads > 5) throw new Error("The client kept reading without progress");
+      return { threads: [{ ...saved, id: "partial" }], seq: 2, nextCursor: cursor === "no-progress" ? `next-${reads}` : cursor };
+    });
+    adapter.connected([...TIMELINE, "threadFeed"]);
+    await settle();
+    adapter.dropped();
+    adapter.connected([...TIMELINE, "threadFeed"]);
+    adapter.receive({ method: "trebell/threads/changed", params: { threads: [{ ...saved, id: "later", seq: 3, activityAtMs: 1 }], removed: [], seq: 3 } });
+    await settle();
+    assert.ok(reads <= 5);
+    assert.equal(store.getState().threadList.failed, true);
+    assert.deepEqual(store.getState().threads.order, ["saved", "later"]);
+  }
+});
+
+test("WIRE-RESYNC-02: a late list page from a dropped generation does not ask the new socket for its continuation", async () => {
+  let release!: (value: unknown) => void;
+  const late = new Promise<unknown>(resolve => { release = resolve; });
+  const { adapter, sent, store } = listing(() => sent.length === 1 ? late : { threads: [], nextCursor: null, seq: 2 });
+  adapter.connected([...TIMELINE, "threadFeed"]);
+  adapter.dropped();
+  adapter.connected([...TIMELINE, "threadFeed"]);
+  release({ threads: [listedRecord(listedThreadOf(stored("stale"))!, 1)], nextCursor: "old", seq: 1 });
+  await settle();
+  assert.deepEqual(sent.map(request => request.params), [{ limit: 200 }, { limit: 200 }]);
+  assert.deepEqual(store.getState().threads.order, []);
 });
 
 test("SIDEBAR-LIST-01: the feed's read stops at a cursor it has already read, and Retry's read of the feed holds only the feed's own frames", async () => {

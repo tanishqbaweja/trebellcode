@@ -30,6 +30,9 @@ const asRecord = (value: unknown): Record<string, unknown> | null => (value !== 
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
 const seconds = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
+/** A General chat can have a working folder without belonging to a project. */
+export const isProjectless = (providerMeta: unknown): boolean => asRecord(providerMeta)?.["projectless"] === true;
+
 /** The stored thread's last-update time in ms: thread/list gives seconds, as the store keeps them. */
 function updatedAtMs(thread: Record<string, unknown>): number {
   const at = seconds(thread["updatedAt"]) ?? seconds(thread["createdAt"]) ?? 0;
@@ -58,7 +61,7 @@ export function listedThreadOf(value: unknown): ListedThread | null {
     preview: text(thread["preview"]),
     cwd: text(thread["cwd"]),
     environmentId: text(meta?.["environmentId"]),
-    projectless: meta?.["projectless"] === true,
+    projectless: isProjectless(meta),
     sectionName: text(section?.["name"]) ?? text(section?.["id"]),
     archived: thread["archived"] === true,
     parentThreadId: text(meta?.["parentThreadId"]),

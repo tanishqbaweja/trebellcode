@@ -36,3 +36,4 @@
 .item:focus-visible {
   outline-offset: calc(-1 * var(--focus-w));
 }
+.item kbd { margin-left: auto; padding-left: var(--space-4); color: var(--text-3); font: inherit; font-size: var(--fs-small); }

@@ -1,4 +1,17 @@
-import { isAccessLevel, type AccessLevel, type SavedLevels } from "./choices";
+import { modelOptionKey } from "../../../src/model-options.mjs";
+import type { SubmitParams } from "../protocol/wire";
+
+// The shell can read and save choices without loading the rules for drawing a particular model's pickers.
+export type AccessLevel = SubmitParams["permissionMode"];
+export const ACCESS_LEVELS: readonly AccessLevel[] = Object.freeze(["supervised", "edits", "auto", "full", "read-only"]);
+export const isAccessLevel = (value: unknown): value is AccessLevel => typeof value === "string" && (ACCESS_LEVELS as readonly string[]).includes(value);
+
+/** Thinking and Speed use the same key as the classic UI: native:<provider>:<model>. */
+export const savedKey = (provider: string | null, model: string): string => modelOptionKey("native", provider, model);
+export interface SavedLevels {
+  readonly efforts: Readonly<Record<string, string>>;
+  readonly tiers: Readonly<Record<string, string>>;
+}
 
 // What the composer reads and writes of Trebell's settings (WIRE-COEXIST-02): the Thinking level and the Speed kept for each model, in
 // the shape the classic writes and reads them (modelReasoningEfforts and modelServiceTiers, one entry per harness, provider and model),
@@ -10,6 +23,7 @@ export interface SavedPicks extends SavedLevels {
   readonly state: "loading" | "ready" | "failed";
   readonly defaultModel: string | null;
   readonly defaultAccess: AccessLevel | null;
+  readonly followUpMode?: "queue" | "steer";
 }
 
 /** Where the composer reads its saved picks from, and keeps a Thinking level or a Speed picked for a model. */
@@ -42,6 +56,7 @@ export function savedPicksOf(settings: unknown): SavedPicks {
     efforts: savedMap(body["modelReasoningEfforts"]),
     tiers: savedMap(body["modelServiceTiers"]),
     defaultModel,
+    ...(body["followUpMode"] === "steer" || body["followUpMode"] === "queue" ? { followUpMode: body["followUpMode"] } : {}),
     defaultAccess: isAccessLevel(body["defaultPermissionMode"]) ? body["defaultPermissionMode"] : null,
   };
 }

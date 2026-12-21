@@ -18,6 +18,11 @@ contextBridge.exposeInMainWorld("trebellDesktop", {
     return () => ipcRenderer.removeListener("window:maximized",listener);
   },
   platform: process.platform,
+  ui: {
+    choice: () => invoke("desktop:ui:choice"),
+    useClassic: () => ipcRenderer.send("desktop:ui:use-classic"),
+    drawn: () => ipcRenderer.send("desktop:ui:drawn"),
+  },
   pickDirectory: () => invoke("workspace:pickDirectory"),
   pickFiles: () => invoke("workspace:pickFiles"),
   openIn: {

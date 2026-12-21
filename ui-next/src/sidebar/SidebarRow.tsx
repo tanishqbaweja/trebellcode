@@ -1,6 +1,9 @@
 import { DotsThreeIcon } from "@phosphor-icons/react/dist/csr/DotsThree";
 import { memo, useId, useMemo, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { pendingFirstMessage } from "../app/new-draft";
+import { useProjectName } from "../app/projects";
 import { useReadAhead } from "../conversation/read-ahead";
+import { useRegionDraw } from "../perf";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import { selectFeedRecord, useTrebellStore } from "../store/store";
 import { t } from "../strings/strings";
@@ -33,6 +36,7 @@ const endKey = (shown: Shown): string => ("data" in shown ? `d:${shown.data}` : 
  * "General chat", the harness, and the date and time of the thread's last activity, or of its wake.
  */
 function RowLines({ record, state }: { readonly record: ThreadFeedRecord; readonly state: ReturnType<typeof rowState> }): ReactNode {
+  const projectName = useProjectName(record.project);
   const word = stateWord(state);
   const snoozed = record.section.kind === "snoozed" && record.snoozedUntil !== null;
   return (
@@ -40,7 +44,7 @@ function RowLines({ record, state }: { readonly record: ThreadFeedRecord; readon
       {word ? <TipLine>{t(word)}</TipLine> : null}
       {state === "failed" && record.lastError?.message ? <TipLine data>{record.lastError.message}</TipLine> : null}
       {record.title ? <TipLine data>{record.title}</TipLine> : <TipLine>{t("sidebar.row.untitled")}</TipLine>}
-      {record.project ? <TipLine data>{folderName(record.project.path)}</TipLine> : <TipLine>{t("sidebar.row.general")}</TipLine>}
+      {record.project ? <TipLine data>{projectName ?? folderName(record.project.path)}</TipLine> : <TipLine>{t("sidebar.row.general")}</TipLine>}
       <TipLine>
         <ShownText shown={harnessName(record.harness)} />
       </TipLine>
@@ -60,6 +64,7 @@ export interface SidebarRowProps {
   readonly top: number;
   readonly index: number;
   readonly current: boolean;
+  readonly tabStop: boolean;
   /** Whether a working mark may pulse: the window is visible and the person has not asked for reduced motion. */
   readonly canPulse: boolean;
   readonly menuOpen: boolean;
@@ -75,9 +80,12 @@ export interface SidebarRowProps {
  * (SIDEBAR-OPEN-01), and the pointer resting on the row reads it ahead (CONV-HISTORY-02). The menu button shows at its end while the
  * pointer is on the row or the keyboard is in it.
  */
-export const SidebarRow = memo(function SidebarRow({ source, threadId, top, index, current, canPulse, menuOpen, menuId, onMenu }: SidebarRowProps) {
+export const SidebarRow = memo(function SidebarRow({ source, threadId, top, index, tabStop, current, canPulse, menuOpen, menuId, onMenu }: SidebarRowProps) {
+  useRegionDraw("sidebarRenders");
   const select = useMemo(() => selectFeedRecord(threadId), [threadId]);
-  const record = useTrebellStore(source.store, select);
+  const row = useTrebellStore(source.store, select);
+  const message = useTrebellStore(source.store, state => pendingFirstMessage(state, threadId));
+  const record = row && message ? { ...row, title: message } : row;
   const descriptionId = useId();
   const readAhead = useReadAhead(record ? source.readAhead(record) : null);
   const { handlers, tip } = useTooltip(() => (record ? <RowLines record={record} state={rowState(record)} /> : null));
@@ -115,6 +123,7 @@ export const SidebarRow = memo(function SidebarRow({ source, threadId, top, inde
         data-tb-thread-id={record.id}
         data-tb-state={state}
         data-tb-entry={index}
+        tabIndex={tabStop ? 0 : -1}
         aria-current={current ? "page" : undefined}
         aria-describedby={descriptionId}
         onClick={() => source.openThread(record.id)}

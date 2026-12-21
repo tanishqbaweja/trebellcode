@@ -5,7 +5,7 @@ import { localStore, nextKey, readJson, writeNextJson, type StorageLike } from "
 // before the stylesheets load, so the first frame is already in it; this module keeps following the browser's preference while the
 // mode is system. The mode is cached in the new UI's own key; the classic's key (trebell-appearance-v1) only seeds it, once, while the
 // new UI has none, and is never written (WIRE-COEXIST-01). The settings' appearance, which wins once it answers (PRIN-LOOK-01), comes
-// with the settings item.
+// from the same read as the composer picks.
 
 export type AppearanceMode = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
@@ -59,14 +59,40 @@ export function applyTheme(root: HTMLElement, theme: ResolvedTheme): void {
   if (switching) requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute("data-theme-switching")));
 }
 
+let mode: AppearanceMode = "system";
+let picked = false;
+let saves = Promise.resolve();
+
+function change(next: AppearanceMode): void {
+  mode = next;
+  writeNextJson(localStore(), "appearance", { mode, theme: "default" });
+  applyTheme(document.documentElement, resolveTheme(mode, window.matchMedia("(prefers-color-scheme: dark)").matches));
+}
+
+/** A choice made before the read finished is newer than the answer. The first frame itself never waits on the server. */
+export function applySettingsMode(next: unknown): void {
+  if (!picked && isMode(next)) change(next);
+}
+
+/** Only the shared mode changes. Keep the person's theme, shortcuts and the rest of their settings intact. */
+export function cycleAppearance(): void {
+  picked = true;
+  const appearanceMode = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  change(appearanceMode);
+  saves = saves.then(async () => {
+    const response = await fetch("/api/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ appearanceMode }) });
+    if (!response.ok) throw new Error(String(response.status));
+  }).catch((error: unknown) => console.warn("Could not save the appearance", error));
+}
+
 /** Applies the starting appearance and, while its mode is system, follows the browser's preference. Returns the way to stop. */
 export function startAppearance(): () => void {
   const root = document.documentElement;
-  const { mode } = startingAppearance(localStore());
+  mode = startingAppearance(localStore()).mode;
   const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   const apply = (): void => applyTheme(root, resolveTheme(mode, media ? media.matches : null));
   apply();
-  if (mode !== "system" || !media) return () => {};
+  if (!media) return () => {};
   media.addEventListener("change", apply);
   return () => media.removeEventListener("change", apply);
 }

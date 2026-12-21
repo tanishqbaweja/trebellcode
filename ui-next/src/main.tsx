@@ -11,11 +11,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { AppErrorBoundary } from "./app/AppErrorBoundary";
+import { reportFirstFrame } from "./app/desktop-ui";
+import { startWorkspace } from "./app/Startup";
 import { loadThreadScreen } from "./app/thread-screen";
 import { startAppearance } from "./appearance/appearance";
 import { loadMarkdown } from "./markdown/load";
 import { startRouter } from "./router/router";
-import { startConnection } from "./socket/connection";
 import { t } from "./strings/strings";
 
 document.title = t("app.name");
@@ -28,6 +29,8 @@ loadThreadScreen().catch((error: unknown) => console.error("A thread's screen co
 
 const container = document.getElementById("root");
 if (container) {
+  reportFirstFrame(container);
+  void startWorkspace();
   createRoot(container).render(
     <StrictMode>
       <AppErrorBoundary>
@@ -36,5 +39,3 @@ if (container) {
     </StrictMode>,
   );
 }
-
-startConnection();

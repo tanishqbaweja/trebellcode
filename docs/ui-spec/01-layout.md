@@ -4,6 +4,8 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 **Changelog.**
 
+- 2026-12-21 (M1 integration): LAYOUT-ERROR-02 distinguishes a slow harness from an unreachable server. LAYOUT-NOTICES-01 covers a later setup read failing without losing the draft.
+
 - 2026-12-14 (R1-4): LAYOUT-START-01's project picker says it is loading the projects until they come, and that it could not load them, with the reason and Retry, when the read fails; it shows the no-projects state only for a list it has read. Reason: LEDGER-PROJ-9, which 02-sidebar's coverage table gives to this item.
 - First written for `spec-M1-1`.
 
@@ -151,12 +153,14 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - A notice goes away by itself once its cause ends (the connection is back, a key is added).
   - Only a notice with no end of its own can be dismissed, and it stays dismissed while the page is open.
   - Notices are ordered: the connection first, then the server's version, then setup.
+  - A failed refresh of the active harness or provider shows its own notice with Retry. It blocks a new message but leaves the loaded thread and draft in place.
   - The conversation keeps the row being read in its place when the lane changes.
 - **Checks:**
   - a. Given an open thread, when the socket drops, then within 1 s the lane shows the connection notice, and it goes once the socket is back.
   - b. Given three notices, then two show and a third line reads "1 more".
   - c. Given the person reading a row mid-thread, when a notice arrives, then that row stays where it was on screen.
-- **Test hooks:** `data-tb="notices"`; `data-tb="notice"` with `data-tb-kind="connection|server-version|native-key|harness-not-ready|mcp-sign-in|update"`; `data-tb="notices.more"`.
+  - d. Given a reconnected socket and no valid setup answer, then the notice offers Retry. Once a fresh setup succeeds the notice goes and the unsent draft is still there.
+- **Test hooks:** `data-tb="notices"`; `data-tb="notice"` with `data-tb-kind="connection|server-version|setup-unconfirmed|native-key|harness-not-ready|mcp-sign-in|update"`; `data-tb="notice.setupRetry"`; `data-tb="notices.more"`.
 - **Sources:** `src/gui-server.mjs:1486-1517`; LEDGER-REC-1, LEDGER-REC-5.
 
 ### LAYOUT-LANE-01 The conversation lane
@@ -374,14 +378,17 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 - **Milestone:** M1.
 - **What the person sees:** when Trebell's server cannot read its local state, the new UI says so instead of showing an empty workspace: "Trebell Code could not load its local state", the server's reason (which names the file and what to do), "Retry" and "Back to classic", in the error screen's look. When the server does not answer at all, it says "Trebell's server is not answering", with "Retry".
-- **States:** shown / retrying / recovered (the shell shows).
+- **States:** checking / waiting for a slow harness / failed / retrying / recovered (the shell shows).
 - **Data:** the new UI starts from `GET /api/bootstrap` and `GET /api/state` as the classic does; the state route answers 503 with `code:"STATE_FILE_UNREADABLE"` and the reason when the state cannot be read (`src/gui-server.mjs:2342-2345`).
 - **Rules:**
   - The workspace never shows with empty or made-up data in place of what could not load (LEDGER-REC-4).
   - Retry asks again, and shows the shell once the answers come.
+  - Read state and setup together. On workspace routes start independent project, settings and model reads alongside them. Only the successful attempt can publish those answers or open the socket. Discard an unused model read when the harness changes.
+  - If the state is valid but setup is still pending at 8 s, show Checking the active harness with Retry and Back to classic. Check `GET /api/health` once: a healthy server can finish the original startup without a second press. If the state never answers or the server is down, show the failure instead.
 - **Checks:**
   - a. Given the state route answering 503 with `STATE_FILE_UNREADABLE`, when `/next/` opens, then the startup failure shows the server's reason, and no sidebar and no composer show.
   - b. Given the same, when the state can be read again and the person presses Retry, then the shell shows.
   - c. Given no answer from the server, then the page says the server is not answering, with Retry.
-- **Test hooks:** `data-tb="startup.failure"` with `data-tb-kind="state|no-server"`, `data-tb="startup.retry"`.
+  - d. Given a valid state and a slow but healthy harness, then the waiting screen counts as the first desktop frame. No blank workspace or socket opens. A late success opens the requested route once, unless Retry already replaced the attempt.
+- **Test hooks:** `data-tb="startup.failure"` with `data-tb-kind="state|no-server"`, `data-tb="startup.waiting"`, `data-tb="startup.retry"`.
 - **Sources:** `src/gui-server.mjs:2342-2345`; `ui/src/App.jsx:5491-5502`; LEDGER-REC-4.

@@ -1,10 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { keyLabel, keyMatches, startCommands, type KeyPress } from "./commands";
+import { commandOf, keyLabel, keyMatches, setCommandRules, startCommands, type KeyPress } from "./commands";
 
 // The window's commands of the surfaces built so far (KEYS-TABLE-01) and how a key press finds its command (KEYS-MATCH-01).
 
 const press = (key: string, patch: Partial<KeyPress> = {}): KeyPress => ({ key, code: `Key${key.toUpperCase()}`, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...patch });
+
+test("COMPOSER-QUEUE-01: Ctrl+Shift+Enter means Send now in a running or held queue, never behind a dialog", () => {
+  const key = press("Enter", { ctrlKey: true, shiftKey: true });
+  assert.equal(commandOf(key, { threadOpen: true, queueHeld: true }), "steerQueued");
+  assert.equal(commandOf(key, { threadOpen: true, running: true, textInputFocus: true }), "steerQueued");
+  assert.equal(commandOf(key, { threadOpen: true, running: true, modalOpen: true }), null);
+  assert.equal(commandOf(key, { threadOpen: true }), null);
+});
+
+test("PALETTE-OPEN-01: the palette follows the person's key, including the older search setting", () => {
+  const ctrl = { ctrlKey: true };
+  try {
+    assert.equal(commandOf(press("k", ctrl)), "commandPalette");
+    setCommandRules({ keyboardShortcuts: { search: "Ctrl+Alt+K" } });
+    assert.equal(commandOf(press("k", ctrl)), null);
+    assert.equal(commandOf(press("k", { ...ctrl, altKey: true }), { modalOpen: true }), "commandPalette");
+  } finally {
+    setCommandRules({});
+  }
+});
+
+test("SIDEBAR-SEARCH-01: Search threads uses Mod+Shift+F outside dialogs", () => {
+  const key = press("F", { metaKey: true, shiftKey: true });
+  assert.equal(commandOf(key), "projectSearch");
+  assert.equal(commandOf(key, { modalOpen: true }), null);
+});
 
 test("KEYS-MATCH-01: a press runs a key's command only with the key's modifiers exactly, and Mod is Ctrl or Cmd, never both", () => {
   assert.equal(keyMatches("Ctrl+B", press("b", { ctrlKey: true })), true);
@@ -115,4 +141,29 @@ test("PERF-P3, PRIN-KEYS-01: a key typed with no Ctrl, Cmd or Alt runs nothing a
   listener()?.(typed as unknown as KeyboardEvent);
   assert.equal(reads.includes("key") || reads.includes("code"), false, `the key typed was compared: ${reads.join(", ")}`);
   assert.deepEqual(reads.filter((name, index) => reads.indexOf(name) !== index), [], `a modifier was read again for each command: ${reads.join(", ")}`);
+});
+
+test("KEYS-MATCH-01: exact modifiers apply to the panel and the shifted bracket opens the next thread", () => {
+  assert.equal(keyMatches("Mod+Shift+]", press("}", { ctrlKey: true, shiftKey: true })), true);
+  assert.equal(keyMatches("Mod+Shift+[", press("{", { metaKey: true, shiftKey: true })), true);
+  assert.equal(keyMatches("Mod+Shift+]", press("}", { ctrlKey: true, metaKey: true, shiftKey: true })), false);
+});
+
+test("KEYS-TABLE-01: a held Next follows focus into the composer, but a new press there is the field's", () => {
+  const target = new EventTarget();
+  let opens = 0;
+  const stop = startCommands({ threadNext: () => { opens++; } }, target, () => ({ threadOpen: true, textInputFocus: opens > 0 }));
+  const key = (type: "keydown" | "keyup", repeat = false) => target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), {
+    ...press("}", { code: "BracketRight", ctrlKey: true, shiftKey: true }), repeat,
+  }));
+  key("keydown");
+  assert.equal(opens, 1);
+  key("keydown", true);
+  key("keydown", true);
+  assert.equal(opens, 3);
+  key("keyup");
+  assert.equal(key("keydown", true), true);
+  assert.equal(key("keydown"), true);
+  assert.equal(opens, 3);
+  stop();
 });

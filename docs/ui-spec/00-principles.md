@@ -4,6 +4,8 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
+- 2026-12-21 (M1 integration): PRIN-NATIVE-01 distinguishes a listed thread from the active harness. A catalog may outlive the selection that produced it.
+
 - 2026-12-17 (R1-5): PRIN-VOICE-02: money below a cent reads "Under $0.01" where it stands alone, as `strings.md` writes `format.money.underCent` by the strings check's rules. Reason: R1-5's review, finding 2.
 - 2026-12-16 (R1-5): PRIN-VOICE-02: a duration below a second reads "Under 1s" where it stands alone (a step's tooltip, an opened step's facts) and "under 1s" inside a sentence ("Finished in under 1s"), and check b names both forms; an age under a minute reads "Now". Reason: U1-7's repair and U1-12a: every string starts as a sentence does (`strings.md`, How to read it), so the form that stands alone starts with a capital, and a fold line under a second is a whole sentence of its own.
 - 2026-12-13 (R1-3): PRIN-CALM-01: a turn folds by itself once, when it ends, or, for a stopped turn, when the thread's next message is sent; the person's own press folds or opens a turn at any time, also while it runs. Reason: 03-conversation's fold line (CONV-FOLD-01), where a stopped turn stays itemised while it is the thread's newest and a running turn's work can be folded by the person, as the classic's cards can.
@@ -22,12 +24,14 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - Native is first in every list of harnesses, models and setup steps.
   - Native is named "Trebell Native", and each harness by the name the classic UI gives it (`ui/src/App.jsx:391`).
   - The new UI never changes the active harness by itself, only on the person's press.
+  - A model list cannot confirm a selection. A Native thread opened while a different harness is active keeps its own draft and offers Switch to Trebell Native. Send stays off until the server confirms the switch. A refresh during selection must be applied before enabling the composer.
   - What the new UI sends for a Native turn is what the classic UI sends for the same input (the shared parameter modules of S1-4a and S1-4b; `tests/native-one-config-parity.test.mjs` keeps the benchmark runner's requests unchanged).
 - **Checks:**
   - a. Given Codex is the active harness, when `/next/` opens, then the conversation lane says the new UI runs Trebell Native threads in this version, shows "Switch to Trebell Native" and "Back to classic", and shows no composer.
   - b. Given that screen, when the person presses "Switch to Trebell Native", then the server is asked once to make Native the active harness, and the start screen shows once it is.
   - c. Given Native is active and `providerReady` is false, when `/next/` opens, then the notices lane shows the missing key notice.
   - d. Given a Claude Code thread in the sidebar in M1, when the person picks it, then the lane names Claude Code and offers "Back to classic", and no `thread/resume` is sent for it.
+  - e. Given providers A and B offering the same model id, if the active provider changes to B during a drop, Enter while the new setup is being read sends nothing. After the read, the next message uses B. A failed read offers Retry, not A.
 - **Test hooks:** `data-tb="harness.notNative"`, `data-tb="harness.switchNative"`, `data-tb="harness.otherThread"`, `data-tb="notice"` with `data-tb-kind="native-key"`.
 - **Sources:** `src/gui-server.mjs:1486-1517`; `src/trebell-state.mjs:53`; `src/runtime-capabilities.mjs:35-37`; LAYOUT-EMPTY-01; LAYOUT-NOTICES-01.
 

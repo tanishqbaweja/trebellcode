@@ -12,6 +12,9 @@
    drawer's place (no room while it is closed); a conversation takes the scroller's row with its composer. It is a size container, its
    size the grid's and never its content's, so the composer's chips measure their height cap against it (--composer-chips-max). */
 .main {
+  /* Keep the main column in its flexible track when the sidebar hides or leaves the grid to open over a narrow window. */
+  grid-column: 2;
+  grid-row: 1;
   display: grid;
   grid-template-rows: var(--top-h) auto minmax(0, 1fr) auto auto;
   min-width: 0;

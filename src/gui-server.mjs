@@ -2466,6 +2466,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(req.method==="POST"){
         try{
           const patch=await readJsonBody(req);
+          // A composer can have an older map than another window. Validate this narrow save before any other settings side effects.
+          const changedModels=req.headers["x-trebell-model-picks"];
+          if(changedModels!==undefined)return json(res,200,state.updateModelPicks(patch,JSON.parse(decodeURIComponent(changedModels))));
           if(Object.prototype.hasOwnProperty.call(patch,"remoteAccessToken"))delete patch.remoteAccessToken;
           if(Object.prototype.hasOwnProperty.call(patch,"remoteAccessEnabled"))delete patch.remoteAccessEnabled;
           if(Object.prototype.hasOwnProperty.call(patch,"remoteAccessPort"))delete patch.remoteAccessPort;

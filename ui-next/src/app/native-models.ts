@@ -1,48 +1,59 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
+import { create } from "zustand";
 import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/catalog";
+import { discardStartupModels, workspaceFetch } from "./startup-reads";
 
-// Trebell Native's models for the app's composers (COMPOSER-SEND-01, COMPOSER-MODEL-01): the list the server answers GET /api/models
-// with, read once for the page as the first thread's composer draws. A list that failed to load, or gave none to use, is read again the
-// next time a thread opens, so a key or a harness set meanwhile is taken without a reload. Until the first answer the composer reads the
-// models as loading.
+// A ready catalog belongs to one harness and provider. A failed read can be tried again when another composer opens.
+const useCatalog = create(() => ({
+  models: LOADING_MODELS, revision: 0, reading: false, available: true, provider: null as string | null, mismatched: false,
+}));
 
-let current: NativeModels = LOADING_MODELS;
-let reading = false;
-const listeners = new Set<() => void>();
-
-function set(next: NativeModels): void {
-  current = next;
-  for (const listener of [...listeners]) listener();
+// Check the parsed provider, including the one named only in metadata. A list with no provider of its own uses the confirmed one.
+function forProvider(models: NativeModels, provider: string | null): NativeModels | null {
+  if (!provider || models.provider === provider) return models;
+  return models.provider ? null : { ...models, provider };
 }
 
-/** Reads the list, unless one is on its way or the list read last is ready. */
-export function readNativeModels(): void {
-  if (reading || current.state.state === "ready") return;
-  reading = true;
-  void (async () => {
-    try {
-      const response = await fetch("/api/models", { headers: { accept: "application/json" } });
-      const body: unknown = await response.json().catch(() => null);
-      set(nativeModelsOf(body, response.ok));
-    } catch (error) {
-      set({ state: { state: "failed", reason: error instanceof Error && error.message ? error.message : null }, provider: null, models: [], defaultModel: null });
-    } finally {
-      reading = false;
-    }
-  })();
+/** A selection carries its own catalog. A read started before it must not replace it, even if it answers last. */
+export function resetNativeModels(available: boolean, catalog?: unknown, provider: string | null = null): void {
+  discardStartupModels();
+  const inline = available && catalog ? forProvider(nativeModelsOf(catalog, true), provider) : null;
+  const models = available ? inline ?? LOADING_MODELS : nativeModelsOf(null, true);
+  useCatalog.setState(state => ({ models, available, provider, revision: state.revision + 1, reading: false, mismatched: false }));
 }
 
-const subscribe = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
-const read = (): NativeModels => current;
+/** A thread's first list may beat bootstrap. Keep a matching read, and retry a rejected list once on the next refresh. */
+export function confirmNativeProvider(provider: string | null): void {
+  const state = useCatalog.getState();
+  const models = forProvider(state.models, provider);
+  if (state.mismatched || !models) resetNativeModels(state.available, undefined, provider);
+  else if (state.provider !== provider) useCatalog.setState({ provider, models });
+}
 
-/**
- * Trebell Native's models as last read, for the composer of the thread open: read as it draws, and read again as each other thread opens
- * in it while the list read last is not ready (the screen stays drawn as a row or Back and Forward open another thread).
- */
+async function readNativeModels(): Promise<void> {
+  const source = useCatalog.getState();
+  if (source.reading || !source.available || source.models.state.state === "ready") return;
+  useCatalog.setState({ reading: true });
+  let models: NativeModels;
+  try {
+    const response = await workspaceFetch("/api/models", { headers: { accept: "application/json" } });
+    models = nativeModelsOf(await response.json().catch(() => null), response.ok);
+  } catch (error) {
+    models = nativeModelsOf({ error: error instanceof Error ? error.message : null }, false);
+  }
+  const current = useCatalog.getState();
+  if (source.revision !== current.revision) return;
+  const scoped = forProvider(models, current.provider);
+  useCatalog.setState({ models: scoped ?? nativeModelsOf(null, true), reading: false, mismatched: scoped === null });
+}
+
+/** The palette can follow a composer's pending catalog without starting a read of its own. */
+export function useModelsReady(): boolean {
+  return useCatalog(state => state.models.state.state === "ready");
+}
+
 export function useNativeModels(threadId: string): NativeModels {
-  useEffect(() => readNativeModels(), [threadId]);
-  return useSyncExternalStore(subscribe, read, read);
+  const revision = useCatalog(state => state.revision);
+  useEffect(() => { void readNativeModels(); }, [threadId, revision]);
+  return useCatalog(state => state.models);
 }

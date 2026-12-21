@@ -113,6 +113,21 @@ test("WIRE-SUBMIT-01 k, WIRE-SUBMIT-05 (DECISIONS, R1-5 repair question 3): a se
   assert.equal(brief(threadDraftKey("th-c")).text, "");
 });
 
+test("COMPOSER-FOLLOW-01: a steer found inside the resumed turn is not returned as an unanswered draft", () => {
+  const { store, drafts } = setUp();
+  const key = threadDraftKey("th-a");
+  change(store, state => withSendStarted(state, sendOf("c-2", "th-a", "steer")));
+  drafts.setText(key, "Write a test too");
+  change(store, state => withTurnRecord(state, "th-a", { id: "tu-1", status: "inProgress", items: [] }));
+  change(store, state => withItems(state, "th-a", "tu-1", [
+    { type: "userMessage", id: "user-1", clientId: "c-1", content: [{ type: "text", text: "Read the parser" }] },
+    { type: "userMessage", id: "steer-1", clientId: "c-2", content: [{ type: "text", text: DRAFT.text }] },
+  ], "insert"));
+  change(store, state => withSendUnanswered(state, "c-2"));
+  assert.equal(drafts.get(key).text, "Write a test too");
+  assert.equal(drafts.get(key).files.length, 0);
+});
+
 test("COMPOSER-SENT-01: a send whose turn started, and one still on its way, give nothing back", () => {
   const { store, brief } = setUp();
   change(store, state => withSendStarted(state, sendOf("c-1", "th-a")));

@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 // same build, and asks that server for the relay itself: the variable is given to each server in that server's own environment, not in
 // this run's.
 
+// Do not pass a caller's account directory to the port helper, build, workers or mock server.
+delete process.env.CLAUDE_CONFIG_DIR;
 const repoRoot=fileURLToPath(new URL("../",import.meta.url));
 const hostedBaseUrl=String(process.env.TREBELL_E2E_BASE_URL||"").trim();
 const workerProcess=process.env.TEST_WORKER_INDEX!=null;
@@ -31,13 +33,14 @@ const runHome=String(process.env.TREBELL_NEXT_E2E_HOME||"").trim()||join(tmpdir(
 const givenDist=String(process.env.TREBELL_UI_NEXT_DIST||"").trim();
 if(hostedBaseUrl&&!givenDist)throw new Error("A run on a server started elsewhere (TREBELL_E2E_BASE_URL) needs TREBELL_UI_NEXT_DIST, the folder that server serves /next/ from, to build the new UI into.");
 const nextDist=givenDist||join(runHome,"ui-next-dist");
-const homes=Object.fromEntries(["trebell","codex-home","claude-config","user","appdata","localappdata"].map(name=>[name,join(runHome,"server",name)]));
+const homes=Object.fromEntries(["trebell","codex-home","user","appdata","localappdata"].map(name=>[name,join(runHome,"server",name)]));
 if(process.platform==="win32"&&process.env.COMSPEC)process.env.COMSPEC=process.env.COMSPEC.trim();
 if(!workerProcess){
   rmSync(runHome,{recursive:true,force:true,maxRetries:50,retryDelay:100});
   for(const dir of Object.values(homes))mkdirSync(dir,{recursive:true});
   const viteBin=fileURLToPath(new URL("../node_modules/vite/bin/vite.js",import.meta.url));
-  execFileSync(process.execPath,[viteBin,"build","--config",fileURLToPath(new URL("./vite.config.ts",import.meta.url)),"--outDir",nextDist,"--emptyOutDir"],{cwd:repoRoot,env:process.env,stdio:"inherit",windowsHide:true});
+  // Perf mode builds the same optimized app with the render and parse counters that the browser checks read.
+  execFileSync(process.execPath,[viteBin,"build","--mode","perf","--config",fileURLToPath(new URL("./vite.config.ts",import.meta.url)),"--outDir",nextDist,"--emptyOutDir"],{cwd:repoRoot,env:process.env,stdio:"inherit",windowsHide:true});
   process.env.TREBELL_NEXT_E2E_HOME=runHome;
   process.env.TREBELL_UI_NEXT_DIST=nextDist;
 }
@@ -67,7 +70,6 @@ export default defineConfig({
       TREBELL_HOME:homes.trebell,
       TREBELL_UI_NEXT_DIST:nextDist,
       CODEX_HOME:homes["codex-home"],
-      CLAUDE_CONFIG_DIR:homes["claude-config"],
       USERPROFILE:homes.user,
       HOME:homes.user,
       APPDATA:homes.appdata,

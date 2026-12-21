@@ -31,6 +31,7 @@ export interface ComposerStatus {
   readonly turn: "none" | "running" | "stopping";
   readonly followUpMode: "queue" | "steer";
   readonly switching: boolean;
+  readonly setupBlock?: "checking" | "unconfirmed" | "inactive" | null;
   readonly models: ModelsState;
   /** The composer's thread: read, opening, or failed to open (thread-picks.ts); a new draft's is read, as it has none to read. */
   readonly thread: "read" | "opening" | "failed";
@@ -44,7 +45,7 @@ export interface DraftMeasure {
   readonly uploading: number;
 }
 
-export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "switching" | "opening" | "open-failed" | "models-loading" | "no-models";
+export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "switching" | "opening" | "open-failed" | "models-loading" | "no-models" | NonNullable<ComposerStatus["setupBlock"]>;
 export type SendMode = "send" | "queue" | "steer";
 
 /** The button: Stop, which has no reason to be off, or Send (Queue, Steer) in its state with the reason it is off. */
@@ -67,6 +68,7 @@ export function composerButton(status: ComposerStatus, draft: DraftMeasure, stop
   if (draft.length > MAX_DRAFT_CHARS) return off("too-long");
   if (draft.uploading > 0) return off("uploading");
   if (status.switching) return off("switching");
+  if (status.setupBlock) return off(status.setupBlock);
   if (status.thread === "opening") return off("opening");
   if (status.thread === "failed") return off("open-failed");
   if (mode === "send" && status.models.state === "loading") return off("models-loading");
@@ -89,6 +91,12 @@ export function sendReasonText(reason: SendReason, over: number, harness: string
       return t("composer.off.uploading");
     case "switching":
       return t("composer.off.switching");
+    case "checking":
+      return t("startup.waiting");
+    case "unconfirmed":
+      return t("notice.setupUnconfirmed");
+    case "inactive":
+      return t("harness.switchNative");
     case "opening":
       return t("composer.off.opening");
     case "open-failed":

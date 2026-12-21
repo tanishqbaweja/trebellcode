@@ -6,7 +6,9 @@ In M1 the new UI answers Trebell Native's approvals, the questions and approvals
 
 Lines in this chapter's data and sources lines are as of `land-218` at `d6177073`.
 
-**Changelog.** None yet: first written for `spec-M1-3` (R1-4).
+**Changelog.**
+
+- 2026-12-21 (M1 integration): REQUEST-QUESTION-01 keeps the card available before the upload helper loads, and keeps the most recent picker error visible.
 
 ```
 | (o) Working 0:41    Trebell Native, GPT-5.6, Supervised          |
@@ -110,6 +112,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A question that takes only its own options (`allowCustomAnswer` false) shows no field and no Attach files, and answers with the option picked.
   - A question marked not required may be left without an answer.
   - Files go with their own question's answer only: up to 100 files across the card, a file refused for its size is named while the files taken stay, and a remove takes only its own file.
+  - A question can be answered immediately without files. Picking files blocks Submit from the start of loading the file helper through upload. New text stays with that question. An earlier upload or removal never clears a later picker error.
   - Escape with the keyboard in the card is its Cancel (REQUEST-ANSWER-01).
 - **Checks:**
   - a. Given a question with options "node --test" and "vitest", when the person picks "node --test" and presses Submit, then the answer is `{"answers":{"q1":{"answers":["node --test"]}}}`.
@@ -117,6 +120,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given a question that takes only its options, then the card shows no field and no Attach files.
   - d. Given a Word document attached to an answer, then it is named with the file its text was extracted to.
   - e. Given a double click on Submit, then one answer is sent, and the next question's card answers nothing.
+  - f. Given a file picked while the upload helper loads, cancelling the question prevents any upload from starting. The next question gets neither its files nor its answer.
 - **Test hooks:** `data-tb="request.question"` with `data-tb-request-id`; `data-tb="question.option"` with `aria-pressed`; `data-tb="question.own"`; `data-tb="question.attach"`; `data-tb="question.file"`; `data-tb="question.submit"`; `data-tb="question.cancel"`.
 - **Sources:** `ui/src/components/QuestionModal.jsx:29-104`; `ui/src/App.jsx:3232`, `:4977-4978`; `src/agent-relay.mjs:3082-3090`; WIRE-REQUEST-01; LEDGER-REQ-1, LEDGER-REQ-3, LEDGER-REQ-4, LEDGER-REQ-10, LEDGER-REQ-12.
 

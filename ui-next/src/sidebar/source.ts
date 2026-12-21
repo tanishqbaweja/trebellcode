@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { NewDraftChoice } from "../app/new-draft";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import type { TrebellStore } from "../store/store";
 import type { AgeClock } from "./age-clock";
@@ -20,7 +21,7 @@ export interface SidebarSource {
   /** The pointer rests on a thread's row: its thread is read ahead of its open (CONV-HISTORY-02); null when nothing is read for it. */
   readAhead(record: ThreadFeedRecord): (() => void) | null;
   /** New thread: a new draft on the start screen, which creates nothing on the server (SIDEBAR-NEW-01). */
-  newThread(): void;
+  newThread(target?: NewDraftChoice): void;
   /** Reads the list again from its first page (SIDEBAR-EMPTY-01's Retry). */
   retryList(): void;
   /** Whether a row's menu offers an action for this thread now. */

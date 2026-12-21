@@ -50,9 +50,8 @@ export interface TurnRecord {
 export type ItemRecord = TimelineItem & { readonly threadId: string; readonly turnId: string };
 
 /**
- * When an item started and when it completed, as its item/started and item/completed frames said (server times in ms). Only those
- * frames give them: neither a read nor a resume gives a running step's start, so an item the window holds from a read alone has none,
- * and a window that drops and reconnects keeps the times it had (CONV-STEP-01).
+ * Server times in ms from an item's start and completion frames. An open item read or resume can supply a missed start.
+ * A window that drops and reconnects keeps the times it had (CONV-STEP-01).
  */
 export interface ItemTimes {
   readonly startedAtMs: number | null;
@@ -93,6 +92,8 @@ export interface SubmissionRecord {
  */
 export interface SendRecord {
   readonly clientMessageId: string;
+  /** The draft left behind by New thread while this send still waits for its thread. This key stays in the window. */
+  readonly previousDraft?: string | null;
   /** The thread it goes to: the target's, or for a new thread the one its submission's thread step names, until then null. */
   readonly threadId: string | null;
   readonly draft: SubmitDraft;

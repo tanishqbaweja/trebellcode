@@ -1,0 +1,264 @@
+import { createStore } from "zustand/vanilla";
+import type { TimelineAdapter } from "../adapter/timeline-adapter";
+import { METHOD_NOT_FOUND, type AgentSocket, type RpcServerRequest } from "../socket/agent-socket";
+import { itemKey, turnItems, type TrebellState, type TrebellStore } from "../store/store";
+import { t } from "../strings/strings";
+import { approvalOf, fields, questionsOf, text, type Prompt } from "./answers";
+import { QuestionSheet, validateFiles, type ValidateFiles } from "./question-sheet";
+
+const FORM_REFUSAL = "The new UI of Trebell Code cannot show forms yet, so this form was not filled in.";
+
+type Wire = Pick<AgentSocket, "answer" | "refuse">;
+type Finish = (request: RpcServerRequest, result: unknown, line: string) => boolean;
+type Press = { readonly decision: string } | "submit" | "cancel";
+interface Sending {
+  readonly busy: boolean;
+  readonly retry: { readonly press: Press; readonly reason: string } | null;
+}
+
+// The person can leave a thread and return while a check is on its way. The press belongs to the request that took it, not the
+// visible row, nor even a request of the same id asked again. A reconnect gives the person another press, never an automatic answer.
+export class RequestSession {
+  readonly prompt: Prompt;
+  readonly sheet: QuestionSheet | null;
+  readonly sending = createStore<Sending>(() => ({ busy: false, retry: null }));
+  readonly #finish: Finish;
+  readonly #environment: () => string | null;
+  readonly #validate: ValidateFiles;
+  #attempt = new AbortController();
+  request: RpcServerRequest | null;
+
+  constructor(request: RpcServerRequest, prompt: Prompt, environment: () => string | null, validate: ValidateFiles, finish: Finish) {
+    this.request = request;
+    this.prompt = prompt;
+    this.sheet = prompt.kind === "question" ? new QuestionSheet(prompt.questions) : null;
+    this.#environment = environment;
+    this.#validate = validate;
+    this.#finish = finish;
+  }
+
+  dropped(): void {
+    this.request = null;
+    // A file check started on the old connection cannot authorize a send on the next one, even if its HTTP reply never comes.
+    if (this.sending.getState().busy) {
+      this.#attempt.abort();
+      this.#attempt = new AbortController();
+      this.sending.setState({ busy: false, retry: { press: "submit", reason: t("sidebar.harness.disconnected") } });
+    }
+  }
+
+  close(): void {
+    this.request = null;
+    this.#attempt.abort();
+    this.sheet?.close();
+  }
+
+  async answer(press: Press): Promise<void> {
+    const { signal } = this.#attempt;
+    if (signal.aborted || this.sending.getState().busy) return;
+    const request = this.request;
+    const failed = (reason: string): void => this.sending.setState({ busy: false, retry: { press, reason } });
+    let result: unknown;
+    let line: string;
+    if (typeof press === "object" && this.prompt.kind === "approval") {
+      const offered = this.prompt.options.find(option => option.decision === press.decision);
+      if (!offered) return;
+      result = { decision: offered.decision };
+      line = offered.answered;
+    } else if (press === "cancel" && this.sheet) {
+      result = { answers: {} };
+      line = t("request.answered.cancelled");
+    } else if (press === "submit" && this.sheet && this.sheet.complete && !this.sheet.uploading) {
+      this.sending.setState({ busy: true });
+      try {
+        if (request) result = await this.sheet.result(this.#validate, this.#environment(), signal);
+      } catch (error) {
+        if (!signal.aborted) failed(error instanceof Error && error.message ? error.message : t("error.noMessage"));
+        return;
+      }
+      line = t("request.answered.question");
+    } else return;
+    if (signal.aborted) return;
+    if (!request || request !== this.request || !this.#finish(request, result, line)) failed(t("sidebar.harness.disconnected"));
+  }
+}
+
+interface Place {
+  readonly threadId: string;
+  readonly turnId: string | null;
+  readonly after: string | null;
+  readonly id: string;
+  readonly kind: "question" | "approval" | "form";
+}
+export type RequestCard = Place & (
+  | { readonly state: "waiting"; readonly session: RequestSession }
+  | { readonly state: "answered" | "refused" | "moved" | "settled"; readonly line: string }
+);
+
+// A cached turn can have ended while the socket was down. Until the read catches up, trust only ids the request itself named.
+function placeOf(state: TrebellState, place: Place, finished = false): Place {
+  const { threadId, turnId, after } = place;
+  const sync = state.sync.byThread[threadId];
+  if (sync === "reading" || sync === "outOfDate") return place;
+  const key = state.turns.byThread[threadId]?.at(-1);
+  if (!key) return place;
+  const turn = state.turns.byKey[key];
+  if (!turn || (turnId && turnId !== turn.id)) return place;
+  const items = turnItems(state, key);
+  // A quick answer can let the turn finish before the resume. Only a matching step can put the line in a finished turn.
+  if (finished && after) {
+    if (!items.byKey[itemKey(threadId, turn.id, after)]) return place;
+  } else if (turn.status !== "inProgress") return place;
+  const last = items.keys.at(-1);
+  return { ...place, turnId: turn.id, after: after || (last && items.byKey[last]?.id) || null };
+}
+
+interface Held {
+  readonly place: Place;
+  readonly session: RequestSession;
+  readonly signature: string;
+}
+
+// The adapter owns pending requests and its working line. The window also keeps the place and eventual line of each card. Only a
+// waiting card holds its live request and private answers. A drop clears the adapter's socket-bound requests, not these cards.
+export class RequestInbox {
+  readonly #store: TrebellStore;
+  readonly #adapter: TimelineAdapter;
+  readonly #wire: Wire;
+  readonly #validate: ValidateFiles;
+  readonly #held = new Map<string, Held>();
+  readonly #seen = new Set<string>();
+  readonly #moved = new Map<string, Place>();
+  readonly #unplaced = new Map<string, Place>();
+  readonly #unsubscribe: () => void;
+
+  constructor(store: TrebellStore, adapter: TimelineAdapter, wire: Wire, validate = validateFiles) {
+    this.#store = store;
+    this.#adapter = adapter;
+    this.#wire = wire;
+    this.#validate = validate;
+    this.#unsubscribe = store.subscribe((state, previous) => {
+      if (state.requests !== previous.requests) {
+        for (const [id, held] of this.#held) {
+          if (held.session.request && !Object.hasOwn(state.requests.byId, id)) this.#end(held.place, "settled", t("request.settled"));
+        }
+      }
+      if (state.feed !== previous.feed || state.threadList.reading !== previous.threadList.reading) {
+        for (const place of this.#moved.values()) {
+          if (state.feed.records[place.threadId]?.pending === place.kind) {
+            if (state.requestCards[place.threadId]?.some(card => card.id === place.id && card.state !== "moved")) this.#put({ ...place, state: "moved", line: t("request.moved") });
+          } else if (!state.threadList.reading) this.#end(place, "settled", t("request.settled"));
+        }
+      }
+      if (state.turns !== previous.turns || state.sync !== previous.sync) {
+        for (const place of this.#unplaced.values()) this.#locate(state, place);
+      }
+    });
+  }
+
+  receive(request: RpcServerRequest): boolean {
+    const { method } = request;
+    const params = fields(request.params);
+    const threadId = text(params.threadId);
+    const form = method === "mcpServer/elicitation/request";
+    if (!threadId && !form) return false;
+    const prompt = method === "item/tool/requestApproval" ? approvalOf(params) : method === "item/tool/requestUserInput" ? questionsOf(params) : null;
+    if (!form && !prompt) return false;
+    const id = String(request.id);
+    if (this.#seen.has(id)) return true;
+    if (!this.#adapter.serverRequest(request)) return false;
+    this.#seen.add(id);
+    const old = this.#held.get(id);
+    const signature = JSON.stringify([method, params]);
+    if (old && old.signature === signature) {
+      old.session.request = request;
+      return true;
+    }
+    // A changed prompt never inherits an earlier choice, even if a restarted relay uses the same id.
+    if (old) this.#end(old.place, "settled", t("request.settled"));
+    this.#moved.delete(id);
+    const state = this.#store.getState();
+    const place = placeOf(state, {
+      threadId, id, kind: prompt?.kind ?? "form",
+      turnId: text(params.turnId) || null,
+      after: text(fields(params.toolCall).toolCallId) || text(params.itemId) || null,
+    });
+    this.#unplaced.delete(id);
+    if (threadId && !place.turnId && state.sync.byThread[threadId] !== "current" && (state.feed.records[threadId]?.harness ?? "native") === "native") {
+      const deferred = this.#adapter.deferRequestPlace(threadId, () => this.#locate(this.#store.getState(), place));
+      if (!deferred) this.#unplaced.set(id, place);
+    }
+    if (!prompt) {
+      // Older relays sometimes give only an ACP session id. Refuse the form, but never guess a thread for its warning.
+      if (this.#wire.refuse(request, METHOD_NOT_FOUND, FORM_REFUSAL) && threadId) this.#end(place, "refused", t("request.form.refused", { server: text(params.serverName) }));
+      this.#adapter.finishRequest(request.id, threadId || null);
+      return true;
+    }
+    const environment = () => {
+      const state = this.#store.getState();
+      return state.feed.records[threadId]?.project?.environmentId ?? (text(fields(state.threads.byId[threadId]?.providerMeta).environmentId) || null);
+    };
+    const session = new RequestSession(request, prompt, environment, this.#validate, (asked, result, line) => {
+      if (!this.#wire.answer(asked, result)) return false;
+      this.#end(place, "answered", line);
+      this.#adapter.finishRequest(asked.id, threadId);
+      return true;
+    });
+    this.#held.set(id, { place, session, signature });
+    this.#put({ ...place, state: "waiting", session });
+    return true;
+  }
+
+  dropped(): void {
+    this.#seen.clear();
+    for (const held of this.#held.values()) held.session.dropped();
+  }
+
+  // On initialized the relay re-asks everything this socket owns before it answers any read. Only then can absence mean handover.
+  firstAnswer(): void {
+    for (const { place, session } of this.#held.values()) {
+      if (session.request) continue;
+      const state = this.#store.getState();
+      const moved = state.feed.records[place.threadId]?.pending === place.kind;
+      this.#end(place, moved ? "moved" : "settled", t(moved ? "request.moved" : "request.settled"));
+      // The first read can be the resume, before the feed brings a pending mark the old connection missed.
+      if (moved || state.threadList.reading) this.#moved.set(place.id, place);
+    }
+  }
+
+  dispose(): void {
+    this.#unsubscribe();
+    for (const held of this.#held.values()) held.session.close();
+    this.#held.clear();
+  }
+
+  #end(place: Place, state: Exclude<RequestCard["state"], "waiting">, line: string): void {
+    this.#held.get(place.id)?.session.close();
+    this.#held.delete(place.id);
+    this.#moved.delete(place.id);
+    this.#put({ ...place, state, line });
+  }
+
+  // An initialized request may predate the resume that names its turn. Pin it once, never to the next turn after an idle read.
+  #locate(state: TrebellState, place: Place): void {
+    const { threadId, id } = place;
+    const now = placeOf(state, place, !this.#held.has(id));
+    if (!now.turnId && state.sync.byThread[threadId] !== "current") {
+      this.#unplaced.set(id, place);
+      return;
+    }
+    this.#unplaced.delete(id);
+    const card = state.requestCards[threadId]?.find(item => item.id === id);
+    if (card && now.turnId) this.#put({ ...card, ...now });
+  }
+
+  #put(card: RequestCard): void {
+    this.#store.setState(({ requestCards }) => {
+      const cards = [...(requestCards[card.threadId] ?? [])];
+      const index = cards.findIndex(item => item.id === card.id);
+      const old = cards[index];
+      cards[index < 0 ? cards.length : index] = old?.turnId && !card.turnId && card.state !== "waiting" ? { ...card, turnId: old.turnId, after: old.after } : card;
+      return { requestCards: { ...requestCards, [card.threadId]: cards } };
+    });
+  }
+}

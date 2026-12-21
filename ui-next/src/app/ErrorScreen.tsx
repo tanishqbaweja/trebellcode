@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { TrebellMark } from "../brand/TrebellMark";
 import { BUILD_ID } from "../build-info";
 import { t } from "../strings/strings";
+import { backToClassic } from "./desktop-ui";
 import { describeError, errorReport, pageAddress, platformName } from "./error-report";
 import styles from "./ErrorScreen.module.css";
 
@@ -74,8 +75,7 @@ export function ErrorScreen({ error, occurredAt, serverVersion }: ErrorScreenPro
           {message || t("error.noMessage")}
         </p>
         <div className={styles.actions}>
-          {/* The desktop app's way back, which also makes the classic UI the window's choice, comes with S1-14; a tab goes to /. */}
-          <button type="button" className={styles.primary} data-tb="error.backToClassic" autoFocus onClick={() => window.location.assign("/")}>
+          <button type="button" className={styles.primary} data-tb="error.backToClassic" data-tb-action="backToClassic" autoFocus onClick={backToClassic}>
             {t("action.backToClassic")}
           </button>
           <button type="button" className={styles.button} data-tb="error.copy" data-tb-state={copy} onClick={() => void copyReport()}>

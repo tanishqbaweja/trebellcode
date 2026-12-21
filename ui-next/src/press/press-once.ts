@@ -18,7 +18,7 @@ export function ignorePressRest(keyboard: boolean): void {
   release?.();
   const types = keyboard ? KEYS : MOUSE;
   const hold = (event: Event): void => {
-    const rest = keyboard ? event instanceof KeyboardEvent && event.repeat && (event.key === "Enter" || event.key === " ") : event instanceof MouseEvent && event.detail > 1;
+    const rest = keyboard ? event instanceof KeyboardEvent && event.repeat && (event.key === "Enter" || event.key === " " || event.key === "Escape") : event instanceof MouseEvent && event.detail > 1;
     if (rest) {
       event.preventDefault();
       event.stopPropagation();

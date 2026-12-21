@@ -8,6 +8,10 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-21 (M1 integration): CONV-HISTORY-01, CONV-REPLACED-01 and CONV-REPLY-01 cover long disconnects, keeping a reading position through a fold, and leaving an answer open overnight.
+
+- 2026-12-21 (R1-6): CONV-REASON-01, CONV-STEP-01 and CONV-SYNC-03 now cover live Native reasoning and the original start time of an open tool on a fresh page. A reconnect must neither invent a clock nor reset one already shown.
+
 - 2026-12-17 (R1-5): CONV-REPLACED-01's data line says, as WIRE-SEGMENT-02's rule now does, that a window whose hello switched `segments` on never gets `item/agentMessage/reset`, not every timeline window: a window that takes the timeline without `segments` gets the classic text frames. CONV-HISTORY-02 marks `emit`'s lines as of `86814b1f` in its data line and gives them in its sources. Reason: R1-5's review, findings 1 and 5.
 - 2026-12-16 (R1-5): CONV-HISTORY-02: the relay sends every thread's frames to every window; with the cache full of other threads, a frame of a thread the cache does not hold is dropped and that thread is read whole when it opens, and a thread only touched by frames is dropped before any thread the window opened (checks e and f). The lines it gains, `emit`'s and the store's cache's, are as of `land-218` at `86814b1f`, each marked so; the lines it had stay as of `5262daff`, as the chapter's are. Reason: U1-9's question 3.
 - 2026-12-16 (R1-5): CONV-SCROLL-01: where "a fold never stops following" meets "opening or closing a fold keeps the pressed row in its place", following wins at the thread's end: the end stays in view, and the pressed row is held in its place while the person reads earlier rows (check f). Reason: U1-9's question 4.
@@ -124,7 +128,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Milestone:** M1 (Trebell Native where its provider returns reasoning: Anthropic's thinking), M2 (every harness that sends its reasoning).
 - **What the person sees:** where the model's provider gives its reasoning, a quiet line in the turn where the reasoning happened, labelled "Reasoning", with one line of the thought beside it: while the reasoning streams, its latest line as it is written; once done, its first line. The line shows plain words (no Markdown marks). Pressed, it opens to the whole thought as Markdown, with each single line break kept; while still streaming, the opened thought grows. With Trebell Native on OpenAI today no reasoning text comes back, so no reasoning line shows; the turn's live tool line (CONV-LIVE-02) says what the turn does meanwhile.
 - **States:** streaming (its latest line) / done (its first line) / open / no text (no row at all).
-- **Data:** the `reasoning` item, its `summary` and `content` parts joined (WIRE-SHAPE-02; the classic's join, `ui/src/reasoning-text.js:1-6`); its deltas, `item/reasoning/textDelta` with `contentIndex` and `offset` (WIRE-STREAM-02, S1-7b for Native's Anthropic thinking); Native passes on no reasoning today (`src/provider-manager.mjs:465`); the one plain line, latest while streaming and first once done (`reasoningPreview`, `ui/src/reasoning-text.js:8-15`); the opened thought's Markdown keeps single line breaks and raw HTML lines (`ui/src/components/ReasoningRow.jsx:22-24`).
+- **Data:** the `reasoning` item, its `summary` and `content` parts joined (WIRE-SHAPE-02; the classic's join, `ui/src/reasoning-text.js:1-6`); its deltas, `item/reasoning/textDelta` with `contentIndex` and `offset` (WIRE-STREAM-02, S1-7b for Native's Anthropic thinking); Native forwards the reasoning text its provider supplies to windows that take `segments` (`src/native-agent-session.mjs`, `agent_reasoning_delta`; `handleNativeReasoning` in `src/agent-relay.mjs`); the one plain line, latest while streaming and first once done (`reasoningPreview`, `ui/src/reasoning-text.js:8-15`); the opened thought's Markdown keeps single line breaks and raw HTML lines (`ui/src/components/ReasoningRow.jsx:22-24`).
 - **Rules:**
   - A reasoning item with no words has no row; one whose words arrive later shows from its first word.
   - The one line leaves out the marks a heading, list item or quote opens with, code ticks and emphasis marks, and keeps a link's or image's words (the classic's rule, carried over with its tests).
@@ -143,19 +147,19 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Milestone:** M1 (Trebell Native's tools), M2 (every harness's).
 - **What the person sees:** each tool call is one line in the turn, from the moment it starts: a mark of its kind (a command, a file change, a read, a search, an MCP tool, one of Trebell's tools), what it does in plain words, and its status (CONV-STEP-03). Its words name what it did: "Read src/parser.mjs", "Looked for slugify in src", "npm test", "Edited src/parser.mjs". A change that has not gone through names what it attempts ("Write w3.txt", "Edit src/parser.mjs") and takes the past tense ("Wrote w3.txt") only once done. While a step runs, its clock counts beside it from the step's start; a step that was already running when the window opened its thread (or when the page loaded) has no start the window was given, so it reads running with no clock until it ends. Once done, its duration shows in its tooltip when the server reported one. A running command shows the last 6 lines of its output under its line as the output grows (CONV-LIVE-03).
 - **States:** the step's status (CONV-STEP-03); its clock running / no clock (its start not known); closed / opened (CONV-STEP-02).
-- **Data:** the tool items: in M1, Native's tools as `dynamicToolCall` by `namespace` and `tool` (every Native call carries its namespace, `src/native-agent-session.mjs:720`, `:732`, which the relay makes a `dynamicToolCall`, `src/agent-relay.mjs:324`); from M2 also `commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`, `imageView`, `imageGeneration` (WIRE-SHAPE-02); their start and end (`item/started` with `startedAtMs`, `item/completed` with `completedAtMs`, `src/agent-relay.mjs:2125-2145`), a better name or status in place (`item/tool/progress`), a command's `durationMs`; the start is on the `item/started` frame alone: the stored item has none (`writeToolItem`, `src/agent-relay.mjs:2129`), so neither a read nor a resume gives a running step's start; the classic's naming of a call from its tool and arguments, Native's own first (`dynamicToolLabel`, `ui/src/tool-activity.js:1-139`), and of every kind (`activityRow`, `ui/src/activity-item.js:23-56`), carried over with their tests.
+- **Data:** the tool items: in M1, Native's tools as `dynamicToolCall` by `namespace` and `tool` (every Native call carries its namespace, `src/native-agent-session.mjs:720`, `:732`, which the relay makes a `dynamicToolCall`, `src/agent-relay.mjs:324`); from M2 also `commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`, `imageView`, `imageGeneration` (WIRE-SHAPE-02); their start and end (`item/started` with `startedAtMs`, `item/completed` with `completedAtMs`, `src/agent-relay.mjs:2125-2145`), a better name or status in place (`item/tool/progress`), a command's `durationMs`; a resume or `trebell/item/read` can also give the original start of an open item (`liveTurnFor` and `readItem` in `src/agent-relay.mjs`); the classic's naming of a call from its tool and arguments, Native's own first (`dynamicToolLabel`, `ui/src/tool-activity.js:1-139`), and of every kind (`activityRow`, `ui/src/activity-item.js:23-56`), carried over with their tests.
 - **Rules:**
   - A step's words come from the classic's naming rules, unchanged: the file a read names, a search's text, then its file pattern, then its folder by its last part ("Looked through the files" when it names none), a command's line, a tool nothing names by "{namespace} / {tool}", and an MCP tool by "{server} / {tool}". Missing arguments never invent a name.
   - An edit or a write that failed, was declined or did not run keeps its attempted name ("Write w3.txt"); only one that went through names a change ("Wrote w3.txt").
   - A step takes a better name or status from `item/tool/progress` in place, on the same row.
   - One line per step: words that do not fit end with an ellipsis and show whole in the tooltip.
-  - A step's clock counts only from the `startedAtMs` of its own `item/started`, through the hello's clock offset; a step whose `item/started` this window did not get shows no clock, never one counted from the thread's open, the page's load or the turn's start (PRIN-LIVE-01). A window that drops and reconnects keeps the starts it already had (CONV-SYNC-02).
+  - A step's clock counts from its own `startedAtMs`, through the hello's clock offset. Take the first start from `item/started`, or fill it in from an open item on a resume or `trebell/item/read`. A revision, output replacement or reconnect cannot reset it. A step with no known start shows no clock, never one counted from the page, thread or turn opening (PRIN-LIVE-01).
 - **Checks:**
   - a. Given Native's calls `read_source` with `src/parser.mjs`, `search_code` with `slugify` in `src`, `run` of `npm test` and `write_file` of `w3.txt`, then their steps read "Read src/parser.mjs", "Looked for slugify in src", "npm test" and, once done, "Wrote w3.txt".
   - b. Given a write waiting on its approval, then its step reads "Write w3.txt" with the status "waiting for approval"; once allowed and done, "Wrote w3.txt" and done.
   - c. Given a running command, then its line shows a clock counting from the item's `startedAtMs`, and its latest output lines under it.
   - d. Given a search whose arguments name no text, file pattern or folder, then it reads "Looked through the files".
-  - e. Given a Native command whose `item/started` came before the page loaded, when the thread opens while it runs, then its row reads running with no `data-tb="step.clock"`, and once it ends its status shows.
+  - e. Given a Native command started before the page loaded, when the thread opens while it runs, the clock counts from the start supplied on the open item. With no start the row still reads running, without `data-tb="step.clock"`. In both cases the end gives its final status.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind` (the item's kind), `data-tb-state` (its status, CONV-STEP-03); `data-tb="step.label"`; `data-tb="step.clock"` with `data-tb-clock` (absent when the start is not known); `data-tb="step.tail"` (a running command's last lines).
 - **Sources:** `ui/src/tool-activity.js:1-139`; `ui/src/activity-item.js:23-56`; `src/agent-relay.mjs:324`, `:2125-2145`; `src/native-agent-session.mjs:720`, `:732`; LEDGER-CONV-23, LEDGER-CONV-25, LEDGER-CONV-42, LEDGER-CONV-151, LEDGER-CONV-174, LEDGER-CONV-227, LEDGER-CONV-228, LEDGER-CONV-229, LEDGER-CONV-230, LEDGER-CONV-231, LEDGER-CONV-232, LEDGER-CONV-233.
 
@@ -340,11 +344,13 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - The fold replaces the segment's row in place, at the same key; rows after it do not move up or down by more than the row's own change of height.
   - The replacing text follows as its own segment (WIRE-SEGMENT-03), so the answer reads below the replaced attempt.
   - A replaced attempt is never copied with the reply, never the answer and never counted as a step.
+  - If replacement removes the control holding the keyboard, focus its fold button. Otherwise leave the keyboard alone. An expanded attempt counts at its open height when restoring a reading position.
 - **Checks:**
   - a. Given a scripted call that streams "The offsets are counted from" and is then sent again, then its row becomes "Replaced attempt" with the restart's reason, and the call sent again streams into a new row below it.
   - b. Given a final segment replaced by the loop's own reply, then the segment folds as a replaced attempt and the loop's reply shows below it as the answer, live and after a reload.
   - c. Given a Native turn whose commentary "I'll read the parser first." came before a tool call, then that text stays in view after the call, not folded.
   - d. Given the person steering a streaming Native turn, then the cut text folds with the steer's reason and the steered call streams from its first character.
+  - e. Given the view partway down an expanded attempt, when the person opens another thread and returns, then the same part of the attempt is in view.
 - **Test hooks:** `data-tb="turn.replaced"` with `data-tb-reason="restart|steer|rejected|replaced"` and `aria-expanded`.
 - **Sources:** `src/agent-relay.mjs:2066-2069`; `src/native-agent-session.mjs:583-606`, `:926-928`; WIRE-SEGMENT-02, WIRE-SEGMENT-03; LEDGER-CONV-15, LEDGER-CONV-17.
 
@@ -513,6 +519,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** `thread/resume` with `liveTurn` (WIRE-RESUME-01, S1-8; the relay's resume, `src/agent-relay.mjs:2373-2393`, which today adds only the merged reply so far, `trebellLiveReply`, `:2388`); its pages (WIRE-HISTORY-01); the adapter marks a thread out of date and does not read it again by itself, so the conversation asks for the read when it shows that thread (U1-5).
 - **Rules:**
   - A thread shows its running turn the way it showed live (PRIN-LIVE-01).
+  - An open step can recover its original start and its output independently. The next output goes on from the displayed text, not from when the thread reopened.
   - Whenever the shown thread's copy turns out of date (a held piece that still does not fit after its read), the thread is read again at once, so no gap or notice of it stays.
   - A thread kept in the cache shows its cached rows at once and catches up from the read in place (CONV-HISTORY-02).
 - **Checks:**
@@ -520,6 +527,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - b. Given a turn running a command, when the person opens another thread while the command runs and comes back, then the same items show in the same order, with the text and output so far.
   - c. Given the shown thread marked out of date while its turn runs, then the window reads the thread again within one frame, and its rows match the server's.
   - d. Given a segment replaced while its thread was not shown, when the thread shows, then that segment shows folded as a replaced attempt.
+  - e. Given a Native command still printing, when a fresh window opens it, the line shows its last six lines and original clock. Opening the step shows every retained line once; Stop keeps the partial output. See `ui-next/e2e/live-command.spec.js`.
 - **Test hooks:** `data-tb="lane.opening"` (LAYOUT-LOADING-01); `data-tb="turn.item"`.
 - **Sources:** `src/agent-relay.mjs:2373-2393`; WIRE-RESUME-01; PRIN-LIVE-01; LEDGER-CONV-17, LEDGER-CONV-19, LEDGER-CONV-30, LEDGER-CONV-44.
 
@@ -585,6 +593,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - a. Given a finished turn whose final reply is "The offsets now count from the start of the line.", when the person presses Copy, then the clipboard holds that text and the button reads "Copied" for 1.5 s.
   - b. Given a turn that ended today, then its time reads as a time of day in the person's locale, and its tooltip as the full date and time.
   - c. Given a running turn, then no reply actions show.
+  - d. Given an answer left in view through local midnight, then its time gains the date without waiting for new text. Its full tooltip is unchanged.
 - **Test hooks:** `data-tb="reply.actions"`; `data-tb="reply.copy"` with `data-tb-state="idle|copied|refused"`; `data-tb="reply.time"` with `datetime`.
 - **Sources:** `ui/src/clipboard.js:1-20`; `src/agent-thread-store.mjs:341-348`; LEDGER-CONV-189.
 
@@ -712,11 +721,13 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A page landing above keeps the row being read in place in every frame, while a turn runs below too and in the virtual list.
   - A failed page keeps the conversation as it was; Retry asks for the same page once, and the keyboard stays on the line.
   - A cursor the server no longer knows makes the window read the thread again from its resume (WIRE-HISTORY-01).
+  - A repeated cursor or pages that add no new turns cannot cause an endless read. Recover from an expired cursor once per automatic walk, then offer a manual Retry. After a drop, read back through missed turns to the last known one. Preserve the cursor for still older pages.
 - **Checks:**
   - a. Given a thread of 45 turns, when it opens and the person scrolls to its start, then three pages load, each turn once, in order, and the line goes.
   - b. Given the person reading the top turn of the loaded turns, when the next page lands above, then that turn stays at the same place on screen in every frame.
   - c. Given a page that fails, then the line says so with the reason and Retry, in view, and Retry loads it.
   - d. Given the keyboard on "Load earlier messages", when the person presses Enter and the page lands, then the keyboard is still on the line, now above the page.
+  - e. Given more than one page of missed turns and a failed continuation, Retry must place all recovered turns in server order, including a completion delivered while a newer live turn was being read.
 - **Test hooks:** `data-tb="history.more"` with `data-tb-state="idle|loading|failed"`; `data-tb="history.loadEarlier"`; `data-tb="history.retry"`.
 - **Sources:** `ui/src/App.jsx:706`; `ui/src/thread-scroll.js:50-102`; `src/agent-relay.mjs:2394-2398`; WIRE-HISTORY-01; LEDGER-CONV-8, LEDGER-CONV-9, LEDGER-CONV-27, LEDGER-CONV-46, LEDGER-CONV-215, LEDGER-CONV-224, LEDGER-CONV-236, LEDGER-CONV-237, LEDGER-CONV-248.
 

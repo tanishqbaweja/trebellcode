@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { ACCESS_NAMES, nameOf, PROVIDER_NAMES } from "../format/names";
-import { commandKey } from "../keys/commands";
+import { useCommandKey } from "../keys/commands";
 import { TipKey, TipLine, useTooltip } from "../sidebar/Tooltip";
 import { t, type StringId } from "../strings/strings";
 import type { NativeModels } from "./catalog";
@@ -75,7 +75,7 @@ export function ModelPicker({ models, choice, harness, asking, open, onOpen, onP
   // The harness and the model; a question while none is chosen; the harness alone while the list is not read, or the thread not yet,
   // and no model is known.
   const words = choice.id !== null && choice.label !== null ? t("composer.model.label", { harness, model: choice.label }) : off === null && choice.source !== "opening" ? t("composer.model.choose") : harness;
-  const key = commandKey("modelPicker");
+  const key = useCommandKey("modelPicker");
   const tip = useTooltip(() => (
     <>
       <TipLine>{words}</TipLine>
@@ -175,9 +175,10 @@ export interface SpeedPickerProps extends PickerState {
 
 export function SpeedPicker({ choice, open, onOpen, onPick }: SpeedPickerProps) {
   const options: PickerOption[] = [
-    { value: "", checked: choice.tier === "", data: { "data-tb-speed": "standard" }, children: <span>{t("composer.speed.standard")}</span> },
+    { value: "", checked: choice.tier === "", hook: "composer.speed.option", data: { "data-tb-speed": "standard" }, children: <span>{t("composer.speed.standard")}</span> },
     ...choice.tiers.map(tier => ({
       value: tier,
+      hook: "composer.speed.option",
       checked: choice.tier === tier,
       data: { "data-tb-speed": tier },
       children: (
@@ -216,7 +217,9 @@ export interface AccessPickerProps extends PickerState {
 const accessWords = (access: AccessLevel): string => t(nameOf(ACCESS_NAMES, access) ?? "access.supervised");
 
 export function AccessPicker({ access, open, onOpen, onPick }: AccessPickerProps) {
-  const options: PickerOption[] = ACCESS_LEVELS.map(level => ({ value: level, checked: level === access, data: { "data-tb-access": level }, children: <span>{accessWords(level)}</span> }));
+  const options: PickerOption[] = ACCESS_LEVELS.map(level => ({
+    value: level, checked: level === access, hook: "composer.access.option", data: { "data-tb-access": level }, children: <span>{accessWords(level)}</span>,
+  }));
   return (
     <Picker
       hook="composer.access"

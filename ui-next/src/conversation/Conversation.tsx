@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown";
+import { pressOnce } from "../press/press-once";
 import type { FollowMode } from "../list/follow";
 import { AT_END, type ViewPlace } from "../list/place";
 import { VirtualList, type AnchorRequest, type VirtualListHandle } from "../list/VirtualList";
+import { countParse, countRow } from "../perf";
 import type { HistoryRecord } from "../store/records";
 import { selectHistory, turnItems, useTrebellStore, type KeptPlace, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
@@ -37,6 +39,8 @@ export interface ConversationProps {
   readonly onParse?: ((length: number) => void) | null;
   /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
   readonly onForceStop?: ((turnId: string) => void) | null;
+  /** Both the lane and composer retry through the same read of the requested thread. */
+  readonly onRetryOpen?: (threadId: string) => void;
   /** Loads the next page of the thread's earlier turns (CONV-HISTORY-01), where whoever shows the conversation reads them. */
   readonly onReadEarlier?: (() => void) | null;
 }
@@ -49,7 +53,7 @@ export const SENT_GAP_PX = 16;
 const OPENING_MS = 200;
 // The rows the new-content button counts (CONV-SCROLL-02): messages, text, reasoning, steps, notices, errors and end lines, and an item
 // of a kind the window does not know. A turn's line, the live tool line, a group line and a divider are not items that start.
-const COUNTED: ReadonlySet<string> = new Set(["message", "text", "reasoning", "step", "notice", "sendNotice", "end", "unknown"]);
+const COUNTED: ReadonlySet<string> = new Set(["message", "text", "reasoning", "step", "notice", "sendNotice", "request", "end", "unknown"]);
 
 const keyOf = (row: ConversationRow): string => row.key;
 const kindOf = (row: ConversationRow): string => row.kind;
@@ -75,7 +79,7 @@ interface Opening {
   readonly lists: number;
 }
 
-function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = null, onParse = null, onForceStop = null, onReadEarlier = null }: ConversationProps) {
+function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = countRow, onParse = countParse, onForceStop = null, onRetryOpen, onReadEarlier = null }: ConversationProps) {
   // The selector keeps what it worked out last, so each conversation has its own, made once for its thread.
   const select = useMemo(() => threadRowsSelector(threadId), [threadId]);
   const rows = useTrebellStore(store, select);
@@ -183,7 +187,8 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = n
 
   // A thread the store holds nothing of: nothing for 200 ms, then the opening line until its first page comes.
   const sync = useTrebellStore(store, state => state.sync.byThread[threadId] ?? null);
-  const empty = rows.length === 0 && sync !== "current";
+  const reason = useTrebellStore(store, state => state.sync.openFailures?.[threadId]);
+  const empty = rows.length === 0 && sync !== "current" && reason === undefined;
   const [late, setLate] = useState(false);
   useEffect(() => {
     if (!empty) return;
@@ -197,6 +202,12 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = n
   return (
     <ConversationScopeContext value={scope}>
       <section className={styles.conversation} data-tb="conv" data-tb-thread-id={threadId}>
+        {reason !== undefined && onRetryOpen && (
+          <div className={styles.opening} role="alert" data-tb="lane.openFailed">
+            {t("lane.openFailed")}{" "}<span data-tb-data="">{reason}</span>{" "}
+            <button type="button" className={styles.reload} data-tb="lane.retry" onClick={pressOnce(() => onRetryOpen(threadId))}>{t("action.retry")}</button>
+          </div>
+        )}
         {empty && late && (
           <p className={styles.opening} data-tb="lane.opening">
             {t("lane.opening")}

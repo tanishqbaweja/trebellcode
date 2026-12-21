@@ -103,10 +103,10 @@ test("a fresh connection sends initialize, trebell/hello and initialized, each a
   assert.ok(hello.at>=connection.answeredAt.get(initialize.id),"the hello waits for initialize's answer");
   assert.ok(initialized.at>=connection.answeredAt.get(hello.id),"initialized waits for the hello's answer");
   assert.equal(initialized.id,undefined,"initialized is a notification");
-  assert.deepEqual(hello.params,{protocol:1,accepts:[...HELLO_FEATURES],answers:[...ANSWERED_REQUESTS]});
+  // A bare socket without the app's handlers still advertises nothing. The app names the four requests it can answer.
+  assert.deepEqual(hello.params,{protocol:1,accepts:[...HELLO_FEATURES],answers:[]});
   assert.deepEqual(HELLO_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
-  // The window answers none of the server's requests yet, so its hello names none (R1-4 adds the cards' methods).
-  assert.deepEqual(ANSWERED_REQUESTS,[]);
+  assert.deepEqual(ANSWERED_REQUESTS,["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request","item/tool/call"]);
   assert.deepEqual(changes.map(change=>change.status).filter(Boolean),["connecting","initializing","hello","ready"]);
   assert.deepEqual({hello:state.hello,protocol:state.protocol,features:state.features,attempt:state.attempt,error:state.error},{hello:"noHello",protocol:null,features:[],attempt:0,error:null});
   assert.equal(socket.ready,true);

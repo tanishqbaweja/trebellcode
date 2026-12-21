@@ -6,7 +6,9 @@ This part holds the parts of M1. Later chapters add theirs.
 
 Lines in this chapter's data and sources lines are as of `land-218` at `d6177073`.
 
-**Changelog.** None yet: first written for `spec-M1-3` (R1-4).
+**Changelog.**
+
+- 2026-12-21 (R1-6): COMPONENT-MENU-01 records which control receives the keyboard when a picker closes. A pointer press must not be undone by a later focus restoration.
 
 ## Rules for every part
 
@@ -64,12 +66,13 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **States:** closed / open.
 - **Data:** the classic's row menu (`ui/src/components/ThreadSidebar.jsx:74-90`, `:124-142`) and its model picker's keys (`ui/src/App.jsx:1148-1160`).
 - **Rules:**
-  - Closing gives the keyboard back to the button it opened from (KEYS-LAYER-01), except after a pick that moves it on (a model picked gives it to the text box, COMPOSER-MODEL-01).
+  - Escape, Tab, Ctrl+Shift+M on the model picker and a pick that does not move on give the keyboard back to the opener (KEYS-LAYER-01). A model pick moves to the text box (COMPOSER-MODEL-01). A press outside leaves the keyboard where the press put it.
   - A menu that grows past the window's height scrolls inside itself, the highlighted entry kept in view.
 - **Checks:**
   - a. Given a row's menu open, when the person opens another row's menu, then the first closes.
   - b. Given the access picker open on Supervised, then the keyboard is on Supervised; ArrowDown and Enter pick Auto-accept edits and close it.
   - c. Given a menu open on the last row above the sidebar's footer, then the whole menu is inside the window.
+  - d. Given an open picker, when the person presses the text box, the picker closes without changing the pick and the text box keeps the keyboard.
 - **Test hooks:** `data-tb-layer="menu|picker"` on the open menu; `aria-expanded` on its button.
 - **Sources:** `ui/src/components/ThreadSidebar.jsx:74-90`, `:124-142`; `ui/src/App.jsx:1148-1160`; LEDGER-COMP-31.
 

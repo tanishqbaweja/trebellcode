@@ -35,6 +35,7 @@ const storage=page=>page.evaluate(()=>({
 test("WIRE-COEXIST-01 b, LAYOUT-LOADING-01 a: on a first run the classic's light seeds the new UI's own key, its first frame is light, and the classic's key is read once and never written",async({page})=>{
   const classic=JSON.stringify({mode:"light",theme:"dark"});
   await withStorage(page,{[CLASSIC]:classic});
+  await page.route(/\/api\/settings$/,route=>route.fulfill({json:{}}));
   await recordFirstFrame(page);
   await page.goto("/next/");
   expect(await firstFrame(page)).toEqual({theme:"light",canvas:CANVAS.light});
@@ -56,6 +57,7 @@ test("WIRE-COEXIST-01 b, LAYOUT-LOADING-01 a: on a first run the classic's light
 test("PRIN-LOOK-01 c: the new UI's own key wins over the classic's for the first frame",async({page})=>{
   await withStorage(page,{[OWN]:JSON.stringify({mode:"dark",theme:"default"}),[CLASSIC]:JSON.stringify({mode:"light",theme:"dark"})});
   await page.emulateMedia({colorScheme:"light"});
+  await page.route(/\/api\/settings$/,route=>route.fulfill({json:{}}));
   await recordFirstFrame(page);
   await page.goto("/next/");
   expect(await firstFrame(page)).toEqual({theme:"dark",canvas:CANVAS.dark});
@@ -67,6 +69,7 @@ test("U1-1 appearance: with neither key the first frame follows the browser's li
   for(const colorScheme of ["light","dark"]){
     await withStorage(page,{});
     await page.emulateMedia({colorScheme});
+    await page.route(/\/api\/settings$/,route=>route.fulfill({json:{}}));
     await recordFirstFrame(page);
     await page.goto("/next/");
     expect(await firstFrame(page)).toEqual({theme:colorScheme,canvas:CANVAS[colorScheme]});
@@ -107,4 +110,47 @@ test("WIRE-COEXIST-01 a: a session of the new UI leaves every key that is not it
   const written=[...Object.keys(held.local).filter(key=>!(key in local)),...Object.keys(held.session).filter(key=>!(key in session))];
   expect(written.length).toBeGreaterThan(0);
   for(const key of written)expect(key).toMatch(/^trebell-next:/);
+});
+
+test("PRIN-LOOK-01 c, WIRE-COEXIST-02 c: first paint uses the cache, then settings win, and switching mode sends only the shared key the classic reads",async({page})=>{
+  const before=await (await page.request.get("/api/settings")).json();
+  const patches=[];let release;
+  const waiting=new Promise(resolve=>{release=resolve});
+  try{
+    await page.request.post("/api/settings",{data:{appearanceMode:"dark"}});
+    await withStorage(page,{[OWN]:JSON.stringify({mode:"light",theme:"default"}),[CLASSIC]:"{}"});await recordFirstFrame(page);
+    await page.route(/\/api\/settings$/,async route=>{
+      if(route.request().method()==="GET")await waiting;else patches.push(route.request().postDataJSON());
+      await route.fallback();
+    });
+    await page.goto("/next/");expect(await firstFrame(page)).toEqual({theme:"light",canvas:CANVAS.light});
+    await expect(hook(page,"layout.shell")).toBeVisible();release();
+    await expect(page.locator("html")).toHaveAttribute("data-tb-theme","dark");expect(JSON.parse((await storage(page)).local[OWN]).mode).toBe("dark");
+    await page.keyboard.press("Control+Alt+Shift+a");await expect(page.locator("html")).toHaveAttribute("data-tb-theme","light");
+    await expect.poll(async()=> (await (await page.request.get("/api/settings")).json()).appearanceMode).toBe("light");
+    expect(patches).toEqual([{appearanceMode:"light"}]);expect((await storage(page)).local[CLASSIC]).toBe("{}");
+    await page.goto("/");await expect(page.locator("html")).toHaveAttribute("data-mode","light");
+  }finally{release();await page.request.post("/api/settings",{data:{appearanceMode:before.appearanceMode}})}
+});
+
+test("WIRE-COEXIST-01 a: opening, sending, resizing and switching mode preserve all other local and session keys byte for byte",async({page})=>{
+  const {agentStandIn,feedRecord,storedThread,WITH_FEED}=await import("./agent-stand-in.js");
+  const {routeNativeModels}=await import("./relay-bridge.js");
+  const local={[CLASSIC]:'{ "mode" : "light" }',"trebell-layout-v1":"{ }","trebell-last-model:native":"saved","unrelated":"other app"};
+  const session={"trebell-window-key":"first","trebell-navigation-v1":"[]"};
+  await withStorage(page,local,session);await routeNativeModels(page);
+  await page.route(/\/api\/settings$/,route=>route.fulfill({json:{appearanceMode:"dark"}}));
+  const socket=await agentStandIn(page,{features:[...WITH_FEED,"submit"],answer:method=>{
+    if(method==="trebell/threads/list")return {threads:[feedRecord("test")],seq:1,nextCursor:null};
+    if(method==="thread/resume")return {thread:storedThread("test",{model:"gpt-5.6",providerMeta:{permissionProfile:"supervised",modelProvider:"agentrouter"}})};
+    if(method==="thread/turns/list")return {data:[],nextCursor:null};
+    if(method==="trebell/turn/submit")return {submissionId:"one"};
+  }});
+  await page.goto("/next/thread/test");await hook(page,"composer.input").fill("Draft");await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");
+  await hook(page,"composer.input").press("Enter");await expect.poll(()=>socket.sent("trebell/turn/submit").length).toBe(1);
+  await page.locator('[data-tb-pane="sidebar"]').press("ArrowRight");await hook(page,"header.panelToggle").click();
+  await page.keyboard.press("Control+Alt+Shift+a");await expect(page.locator("html")).toHaveAttribute("data-tb-theme","light");
+  const after=await storage(page);const rest=entries=>Object.fromEntries(Object.entries(entries).filter(([key])=>!key.startsWith("trebell-next:")));
+  expect(rest(after.local)).toEqual(local);expect(rest(after.session)).toEqual(session);expect(JSON.parse(after.local[OWN])).toEqual({mode:"light",theme:"default"});
+  expect(JSON.parse(after.local["trebell-next:layout"]).sidebarWidth).toBe(280);expect(JSON.parse(after.session["trebell-next:panel"])).toMatchObject({state:"docked",tab:"overview"});
 });

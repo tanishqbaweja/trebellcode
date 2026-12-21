@@ -57,6 +57,9 @@ test("LAYOUT-PANEL-01, LAYOUT-EMPTY-01 a, LAYOUT-LANE-01 b: the right panel open
   await expect(panel).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded","true");
   await expect(panel.locator('[data-tb="empty"][data-tb-kind="panel-no-thread"]')).toBeVisible();
+  // The panel can open before the catalog answers. Measure the finished non-Native layout, not the draft it replaces.
+  await expect(hook(page,"harness.notNative")).toBeVisible();
+  await expect(hook(page,"layout.composer")).toHaveAttribute("data-tb-state","docked");
   const [sidebar,header,notices,lane,composer,docked]=await Promise.all(["layout.sidebar","layout.header","layout.notices","layout.lane","layout.composer","layout.panel"].map(name=>box(hook(page,name))));
   const rem=await page.evaluate(()=>parseFloat(getComputedStyle(document.documentElement).fontSize));
   expect(docked.width).toBe(440);
@@ -117,9 +120,15 @@ test("U1-1 router: a link to a route shows it in place, and Back shows the scree
 
 test("U1-1 gallery: the gallery's code loads only when the gallery opens, never with the app",async({page})=>{
   const scripts=[];
-  page.on("request",request=>{if(request.resourceType()==="script")scripts.push(new URL(request.url()).pathname)});
+  const pending=new Set();
+  page.on("request",request=>{
+    if(request.resourceType()==="script")scripts.push(new URL(request.url()).pathname);
+    if(request.resourceType()==="fetch")pending.add(request);
+  });
+  for(const event of ["requestfinished","requestfailed"])page.on(event,request=>pending.delete(request));
   await page.goto("/next/");
   await expect(hook(page,"home")).toBeVisible();
+  await expect.poll(()=>Array.from(pending,request=>new URL(request.url()).pathname)).toEqual([]);
   await page.waitForLoadState("networkidle");
   expect(scripts.length).toBeGreaterThan(0);
   expect(scripts.filter(path=>/gallery/i.test(path)),"no gallery code with the app").toEqual([]);
@@ -148,8 +157,8 @@ test("WIRE-SOCKET-01 b: the page opens the agent socket on its own origin, sends
   expect(first.url).toBe(baseURL.replace(/^http/,"ws")+"/api/agent/ws");
   expect(first.messages.map(message=>message.method)).toEqual(["initialize","trebell/hello","initialized"]);
   expect(first.messages[0].params.clientInfo).toEqual({name:"trebell-code-next",title:"Trebell Code",version});
-  // The hello names no request the window answers yet, so the server gives it none (R1-4 adds the cards' methods).
-  expect(first.messages[1].params).toEqual({protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],answers:[]});
+  // The app handles approvals, questions and tool calls and gives a form an explicit refusal.
+  expect(first.messages[1].params).toEqual({protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],answers:["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request","item/tool/call"]});
   // A drop is seen in the store, and the page connects again and says hello again.
   await page.evaluate(()=>{
     window.__connection=[];const shellElement=document.querySelector('[data-tb="layout.shell"]');

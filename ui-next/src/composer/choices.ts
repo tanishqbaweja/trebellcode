@@ -1,7 +1,8 @@
-import { modelReasoningEffortKey, reasoningEffortPicker, supportedReasoningEfforts } from "../../../src/model-reasoning-effort.mjs";
+import { reasoningEffortPicker, supportedReasoningEfforts } from "../../../src/model-reasoning-effort.mjs";
 import { configuredModelServiceTier, supportedModelServiceTiers } from "../../../src/model-service-tier.mjs";
-import type { SubmitParams } from "../protocol/wire";
 import type { NativeModel, NativeModels } from "./catalog";
+import type { AccessLevel, SavedLevels } from "./saved-picks";
+export { ACCESS_LEVELS, isAccessLevel, savedKey, type AccessLevel, type SavedLevels } from "./saved-picks";
 
 // What the composer's pickers show, and so what a send goes with (COMPOSER-PICKS-01, COMPOSER-MODEL-01, COMPOSER-EFFORT-01,
 // COMPOSER-ACCESS-01): the model, its Thinking level and its Speed, and the access level. A pick of the person's own comes first, and no
@@ -15,11 +16,6 @@ import type { NativeModel, NativeModels } from "./catalog";
 // names no default model with several to choose from, have no model: the composer asks for one. Thinking and Speed are kept for each model
 // in the settings (saved-picks.ts) and read here with the shared modules, as the classic reads them, so a send goes with the level the
 // turn would run at: Default sends none, and a saved level the model no longer offers reads, and runs, as the model's default.
-
-/** An access level, as the submit names it (WIRE-SUBMIT-01). */
-export type AccessLevel = SubmitParams["permissionMode"];
-export const ACCESS_LEVELS: readonly AccessLevel[] = Object.freeze(["supervised", "edits", "auto", "full", "read-only"]);
-export const isAccessLevel = (value: unknown): value is AccessLevel => typeof value === "string" && (ACCESS_LEVELS as readonly string[]).includes(value);
 
 /**
  * Where the shown model comes from: the person's pick, the thread's own, the landing, none to land on, the thread's own one gone, or
@@ -69,15 +65,6 @@ export function modelChoice({ catalog, picked, thread, last, fallback, opening =
   const landed = offered(last) ?? offered(fallback) ?? offered(catalog.defaultModel) ?? (catalog.models.length === 1 ? catalog.models[0] : undefined);
   return landed ? { id: landed.id, label: landed.label, source: "landed" } : { id: null, label: null, source: "none" };
 }
-
-/** The Thinking levels and Speeds saved for each model, in the classic's shape: one entry per harness, provider and model. */
-export interface SavedLevels {
-  readonly efforts: Readonly<Record<string, string>>;
-  readonly tiers: Readonly<Record<string, string>>;
-}
-
-/** The key a model's saved Thinking level and Speed go under: native:<provider>:<model>, as the classic writes them. */
-export const savedKey = (provider: string | null, model: string): string => modelReasoningEffortKey("native", provider, model);
 
 /** Thinking for the shown model. */
 export interface ThinkingChoice {

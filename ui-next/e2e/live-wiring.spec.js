@@ -169,6 +169,7 @@ test("PRIN-NATIVE-01 (DECISIONS, U1-11 review): a thread the list leaves out is 
 
 test("COMPOSER-SEND-01 (DECISIONS, U1-11 review): Trebell Native's model list that failed to load is read again as another thread opens from the sidebar, and Send is ready once the list names a model; a list that is ready is not read again",async({page})=>{
   let reads=0;
+  await routeNativeModels(page);
   await page.route(/\/api\/models$/,route=>{
     reads+=1;
     if(reads>1)return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(NATIVE_CATALOG)});
@@ -219,7 +220,10 @@ test("WIRE-SUBMIT-01 (DECISIONS, S1-10a repair question): each send's client id 
 
 test("WIRE-SUBMIT-01 j, WIRE-RESYNC-02: a submit the drop left unanswered is sent again after the reconnect under the same client id, and the conversation shows the one turn it started",async({page})=>{
   let submits=0;
-  const socket=await openThread(page,threadAnswers({"trebell/turn/submit":()=>(++submits===1?new Promise(()=>{}):{submissionId:"sub-9"})}));
+  const socket=await openThread(page,threadAnswers({
+    "trebell/turn/submit":()=>(++submits===1?new Promise(()=>{}):{submissionId:"sub-9"}),
+    "trebell/submission/read":({submissionId})=>({submissionId,threadId:THREAD,state:"running",steps:[]}),
+  }));
   await send(page,"Fix the offsets");
   await expect.poll(()=>socket.sent("trebell/turn/submit").length).toBe(1);
   await expect(sending(page)).toHaveCount(1);
@@ -230,6 +234,7 @@ test("WIRE-SUBMIT-01 j, WIRE-RESYNC-02: a submit the drop left unanswered is sen
   // The reconnect read the thread again before it sent the submit again.
   const methods=socket.sent().map(request=>request.method);
   expect(methods.lastIndexOf("thread/resume")).toBeLessThan(methods.lastIndexOf("trebell/turn/submit"));
+  await expect.poll(()=>socket.sent("trebell/submission/read").map(request=>request.params)).toEqual([{submissionId:"sub-9"}]);
   await expect(sending(page),"the message waits through the drop").toHaveCount(1);
   const clientId=first.params.clientMessageId,at=Date.now();
   const message={type:"userMessage",id:"user-tu-9",clientId,content:[{type:"text",text:"Fix the offsets"}]};

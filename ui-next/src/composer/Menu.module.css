@@ -1,0 +1,110 @@
+.menu {
+  position: absolute;
+  z-index: 20;
+  inset-inline-start: 0;
+  bottom: calc(100% + var(--space-2));
+  width: min(100%, 26rem);
+  max-height: min(17rem, calc(30cqh - var(--space-4)));
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+
+/* On Home the project picker sits above the draft. It must stay clickable while a file search is open. */
+[data-tb="layout.composer"][data-tb-state="centred"] .menu {
+  top: calc(100% + var(--space-2));
+  bottom: auto;
+  max-height: clamp(calc(2 * var(--row-h)), 30cqh - var(--space-7), 17rem);
+}
+
+.option {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--row-h);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.option:hover {
+  background: var(--hl);
+}
+
+.option[aria-selected="true"] {
+  background: var(--raised);
+}
+
+.detail {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  padding: var(--space-2);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.status button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.dialog {
+  width: min(25rem, calc(100% - var(--space-6)));
+  margin: auto;
+  padding: var(--space-4);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--canvas) 60%, transparent);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.actions button,
+.actions a {
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.actions a {
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+  text-decoration: none;
+}

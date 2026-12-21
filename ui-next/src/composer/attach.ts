@@ -1,6 +1,7 @@
-import { newFileId, type DraftFile, type DraftNote, type DraftStore, type NoteLine } from "./drafts";
+import { mentionFailure, newFileId, type Draft, type DraftFile, type DraftNote, type DraftStore, type NoteLine } from "./drafts";
 import { fileKind, limitOver } from "./files";
 import { MAX_FILES } from "./limits";
+import { displayPath, sameProject, type ComposerProject, type MentionPick } from "./mentions";
 
 // Attaching files to a draft (COMPOSER-ATTACH-01) and the long paste (COMPOSER-PASTE-01). Each file is checked at once, before anything
 // is read: a folder, and a file over its limit (10 MB for an image, 50 MB for any other), is refused by its name and leaves no chip; a
@@ -44,7 +45,7 @@ export type TextUpload = { readonly name: string; readonly text: string };
 export interface Uploader {
   blob(file: BlobUpload, signal: AbortSignal): Promise<StoredFile>;
   text(file: TextUpload, signal: AbortSignal): Promise<StoredFile>;
-  importPath?(path: string, signal: AbortSignal): Promise<StoredFile>;
+  importPath?(path: string, signal: AbortSignal, environmentId?: string | null): Promise<StoredFile>;
 }
 
 /** Where a paste went in: the selection it replaces, and the draft as it was when the person pasted. */
@@ -73,6 +74,17 @@ const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).p
 // The images the server keeps by their type (src/gui-server.mjs), named by their extension for a file the desktop's picker gave by path.
 const IMAGE_TYPES: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", svg: "image/svg+xml" };
 const typeOfPath = (name: string): string => IMAGE_TYPES[name.slice(name.lastIndexOf(".") + 1).toLowerCase()] ?? "";
+
+// A desktop attachment is local. The same spelling in another environment is not the same file.
+function desktopFile(draft: Draft, project: ComposerProject, path: string): DraftFile | undefined {
+  if (project.environmentId) return undefined;
+  const local = path.replace(/\\/g, "/");
+  return draft.files.find(item => !item.mention && item.path?.replace(/\\/g, "/") === local);
+}
+
+function withContext(draft: Draft, path: string) {
+  return draft.chips.some(chip => chip.path === path) ? draft.chips : [...draft.chips, { type: "mention" as const, path }];
+}
 
 export class Attacher {
   readonly #drafts: DraftStore;
@@ -132,11 +144,104 @@ export class Attacher {
     return this.#all(taken.map(({ path, file }) => this.#send(key, file, signal => importPath(path, signal))));
   }
 
+  /** Import a picked path once. The chip reserves its place and file limit immediately, and losing it cancels this request alone. */
+  async mention(key: string, pick: MentionPick): Promise<void> {
+    const { file, project } = pick;
+    const held = this.#drafts.get(key);
+    if (!held.text.startsWith(`@${displayPath(file.relativePath)}`, pick.start)) return;
+    const known = held.files.find(item => item.origin?.filePath === file.path && sameProject(project, item.origin));
+    if (known) {
+      const pending = known.pending;
+      if (pending && !pending.some(other => other.start === pick.start)) {
+        this.#drafts.update(key, draft => ({ ...draft, files: draft.files.map(item => item === known ? { ...item, pending: [...pending, pick] } : item) }));
+      }
+      return;
+    }
+    const origin = { ...project, filePath: file.path };
+    const mention = file.relativePath;
+    const failures = held.mentionFailure?.all ?? [];
+    const retrying = (other: MentionPick) => sameProject(project, other.project) && file.path === other.file.path;
+    const remaining = mentionFailure(failures.filter(issue => !retrying(issue.pick)));
+    const desktop = desktopFile(held, project, file.path);
+    if (desktop) {
+      this.#drafts.update(key, draft => ({
+        ...draft, mentionFailure: remaining, chips: withContext(draft, mention),
+        files: draft.files.map(item => item === desktop ? { ...item, mention, origin: { ...origin, desktop: true } } : item),
+      }));
+      return;
+    }
+    if (held.files.length >= MAX_FILES) {
+      this.#begin(key, [], { kind: "attach", lines: [{ id: "composer.attach.leftOut", values: { count: 1 } }] });
+      return;
+    }
+    const others = failures.flatMap(issue => retrying(issue.pick) && issue.pick.start !== pick.start ? [issue.pick] : []);
+    const entry: DraftFile = { ...this.#pathFile(file.path), state: "attaching", mention, origin, pending: [pick, ...others] };
+    const controller = new AbortController();
+    this.#uploads.set(entry.id, controller);
+    this.#drafts.update(key, draft => ({ ...draft, files: [...draft.files, entry], mentionFailure: remaining }));
+    const current = () => this.#drafts.get(key).files.find(item => item.id === entry.id)?.pending;
+    const unsubscribe = this.#drafts.subscribe(key, () => {
+      if (!current()) controller.abort();
+    });
+    let stored: StoredFile;
+    try {
+      if (!this.#upload.importPath) throw new Error("");
+      stored = await this.#upload.importPath(file.path, controller.signal, project.environmentId);
+    } catch (error) {
+      const pending = current();
+      if (!pending || controller.signal.aborted) return;
+      const reason = reasonOf(error);
+      this.#drafts.update(key, draft => ({
+        ...draft, files: draft.files.filter(item => item.id !== entry.id),
+        mentionFailure: mentionFailure([...(draft.mentionFailure?.all ?? []), ...pending.map(pick => ({ pick, reason }))]),
+      }));
+      return;
+    } finally {
+      unsubscribe();
+      this.#uploads.delete(entry.id);
+    }
+    if (!current() || controller.signal.aborted) return;
+    this.#drafts.update(key, draft => {
+      // The server can resolve two different input paths to one file. Record which slot it satisfied, not just the smaller count.
+      const duplicate = desktopFile(draft, project, stored.path);
+      const files = draft.files.flatMap((item): DraftFile[] => {
+        if (item.id === entry.id) return duplicate ? [] : [{ ...item, pending: undefined, state: "attached", path: stored.path, size: stored.size, mime: stored.mime || item.mime }];
+        if (item === duplicate) return [{ ...item, mention, origin: { ...origin, desktop: true }, mergedFrom: entry.id }];
+        return [item];
+      });
+      return { ...draft, files, chips: withContext(draft, mention) };
+    });
+  }
+
+  /** The start screen can change project without changing its draft key. Never accept an old project's answer or offer its retry. */
+  changeProject(key: string, project: ComposerProject | null): void {
+    this.#drafts.update(key, draft => {
+      const stale = (file: DraftFile) => file.origin && !sameProject(project, file.origin);
+      const failures = draft.mentionFailure?.all ?? [];
+      const kept = failures.filter(issue => sameProject(project, issue.pick.project));
+      if (!draft.files.some(stale) && failures.length === kept.length) return draft;
+      const removed = new Set<string>();
+      const files = draft.files.flatMap(file => {
+        if (!stale(file)) return [file];
+        if (file.mention) removed.add(file.mention);
+        return file.origin?.desktop ? [{ ...file, origin: undefined, mention: undefined, mergedFrom: undefined }] : [];
+      });
+      const chips = draft.chips.filter(chip => !removed.has(chip.path) || files.some(file => file.state === "attached" && file.mention === chip.path));
+      return { ...draft, files, chips, mentionFailure: mentionFailure(kept) };
+    });
+  }
+
   /** Takes a file off the draft under key, stopping its upload if it is on its way. */
   remove(key: string, fileId: string): void {
     this.#uploads.get(fileId)?.abort();
     this.#uploads.delete(fileId);
-    this.#drafts.update(key, draft => (draft.files.some(file => file.id === fileId) ? { ...draft, files: draft.files.filter(file => file.id !== fileId) } : draft));
+    this.#drafts.update(key, draft => {
+      const removed = draft.files.find(file => file.id === fileId);
+      if (!removed) return draft;
+      const files = draft.files.filter(file => file.id !== fileId);
+      const clear = removed.mention && !files.some(file => file.state === "attached" && file.mention === removed.mention);
+      return { ...draft, files, chips: clear ? draft.chips.filter(chip => chip.path !== removed.mention) : draft.chips };
+    });
   }
 
   /**
@@ -151,7 +256,7 @@ export class Attacher {
     }
     const file: DraftFile = { id: newFileId(), state: "uploading", name: PASTE_NAME, kind: "pasted", path: null, mime: "text/plain", size: new TextEncoder().encode(text).length };
     this.#begin(key, [file], null);
-    return this.#send(key, file, signal => this.#upload.text({ name: PASTE_NAME, text }, signal), error => this.#putBack(key, text, at, reasonOf(error)));
+    return this.#send(key, file, signal => this.#upload.text({ name: PASTE_NAME, text }, signal), (error, owner) => this.#putBack(owner, text, at, reasonOf(error)));
   }
 
   // The chips of the files taken, shown as uploading, and this attach's note in place of the last one's.
@@ -184,7 +289,7 @@ export class Attacher {
    * named in the note line with why (or handed to failed, for a paste). A chip removed meanwhile stops it, before its file is read when
    * it still waits its turn, and nothing more is said of it.
    */
-  async #send(key: string, file: DraftFile, upload: (signal: AbortSignal) => Promise<StoredFile>, failed?: (error: unknown) => void): Promise<void> {
+  async #send(key: string, file: DraftFile, upload: (signal: AbortSignal) => Promise<StoredFile>, failed?: (error: unknown, owner: string) => void): Promise<void> {
     const controller = new AbortController();
     this.#uploads.set(file.id, controller);
     const before = this.#line;
@@ -197,16 +302,17 @@ export class Attacher {
       if (controller.signal.aborted) return;
       const stored = await upload(controller.signal);
       if (controller.signal.aborted) return;
-      this.#drafts.update(key, draft =>
+      this.#drafts.update(this.#drafts.fileOwner(key, file.id), draft =>
         draft.files.some(held => held.id === file.id)
           ? { ...draft, files: draft.files.map(held => (held.id === file.id ? { ...held, state: "attached", path: stored.path, size: stored.size, mime: stored.mime || held.mime } : held)) }
           : draft,
       );
     } catch (error) {
       if (controller.signal.aborted) return;
-      this.#drop(key, file.id);
-      if (failed) failed(error);
-      else this.#say(key, error instanceof Unreadable ? line("composer.attach.unreadable", file.name, error.reason) : line("composer.attach.failed", file.name, reasonOf(error)));
+      const owner = this.#drafts.fileOwner(key, file.id);
+      this.#drop(owner, file.id);
+      if (failed) failed(error, owner);
+      else this.#say(owner, error instanceof Unreadable ? line("composer.attach.unreadable", file.name, error.reason) : line("composer.attach.failed", file.name, reasonOf(error)));
     } finally {
       if (this.#uploads.get(file.id) === controller) this.#uploads.delete(file.id);
       ended();

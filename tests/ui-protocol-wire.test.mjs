@@ -141,3 +141,18 @@ test("a person's message that a stopped turn never took in carries the server's 
   assert.deepEqual(issues({id:13,result:page},"server","thread/turns/list"),[]);
   assert.ok(issues(frame("item/completed",{threadId:"th-41",turnId:"tu-8",item:{...steered,notSent:true},completedAtMs:5})).some(line=>/notSent/.test(line)),"a flag is not the server's sentence");
 });
+
+test("WIRE-COEXIST-02: a Thinking or Speed request carries exactly one map in the classic shape, including on reset",()=>{
+  for(const [name,entries] of [
+    ["modelReasoningEfforts",{"native:openai:gpt-6-luna":"high","opencode::demo":"Variant-A"}],
+    ["modelServiceTiers",{"native:openai:gpt-6-luna":"fast","codex:openai:other":"priority"}],
+  ]){
+    for(const saved of [entries,{}])assert.deepEqual(wire.settingsPatch.parse({[name]:saved}),{[name]:saved});
+    for(const saved of [null,[],"fast",{"":"high"},{"native::model":[]},{"native::model":""}]){
+      assert.equal(wire.settingsPatch.safeParse({[name]:saved}).success,false);
+    }
+    assert.equal(wire.settingsPatch.safeParse({[name]:entries,defaultPermissionMode:"full"}).success,false);
+  }
+  assert.equal(wire.settingsPatch.safeParse({modelReasoningEfforts:{},modelServiceTiers:{}}).success,false);
+  assert.equal(wire.settingsPatch.safeParse({agentRuntime:"native"}).success,false);
+});

@@ -1,0 +1,103 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { pressOnce } from "../press/press-once";
+import { appTimeline } from "../socket/connection";
+import { useTrebell } from "../store/store";
+import { t } from "../strings/strings";
+import { Composer, type ComposerProps } from "./Composer";
+import { queueFor, type NativeQueue } from "./native-queue";
+import { Picker } from "./Picker";
+import { queuedDraft, type QueuedMessage } from "./queue-input";
+import { bindSendNow } from "./turn-commands";
+import { composerTurn } from "./turn-state";
+import styles from "./Queue.module.css";
+
+/** ThreadScreen keys this by thread. The normal composer keeps its session throughout an edit, including any uploads still coming in. */
+export function ThreadComposer(props: ComposerProps & { readonly threadId: string }) {
+  const { threadId, session } = props;
+  const [queue] = useState(() => queueFor(threadId, session));
+  const { items, busy, sending, readError, note, edit, ready } = useStore(queue.view);
+  const current = useTrebell(state => state.connection.status === "ready" && !state.sync.holdingFrames && state.sync.byThread[threadId] === "current" &&
+    state.connection.features.includes("submit") && (state.feed.records[threadId]?.harness === "native" || composerTurn(state, threadId) !== "none"));
+  const environment = props.project?.environmentId ?? null;
+  const stopping = useTrebell(state => composerTurn(state, threadId) === "stopping");
+  // The list names a claimed row, even if another window chose a later one. The feed can arrive before that list.
+  const claimed = items.find(item => item.starting);
+  const starting = useTrebell(state => state.feed.records[threadId]?.run === "starting" && composerTurn(state, threadId) === "none");
+  const waiting = useTrebell(state => {
+    const key = state.turns.byThread[threadId]?.at(-1);
+    const status = key && state.turns.byKey[key]?.status;
+    return status === "cancelled" || status === "failed";
+  });
+  useEffect(() => {
+    const adapter = appTimeline();
+    return current && adapter ? queue.watch(adapter, environment) : undefined;
+  }, [current, queue, environment]);
+  const off = !current || !ready || !!busy || !!claimed || starting || props.switching || !!props.setupBlock;
+  const first = items[0];
+  useLayoutEffect(() => {
+    if (!first) return undefined;
+    return bindSendNow(threadId, () => { if (!off && !stopping) queue.sendNow(first); });
+  }, [threadId, first, queue, off, stopping]);
+  const previous = useRef(edit?.session);
+  useLayoutEffect(() => {
+    if (previous.current === edit?.session) return;
+    previous.current = edit?.session;
+    if (document.activeElement === document.body && !document.querySelector("[data-tb-layer]")) {
+      document.querySelector<HTMLTextAreaElement>('[data-tb="composer.input"]')?.focus({ preventScroll: true });
+    }
+  }, [edit]);
+  const changed = queue.changed();
+  return (
+    <>
+      {(items.length > 0 || note || changed || readError) && (
+        <div className={styles.queue} data-tb="queue" data-tb-state={waiting ? "waiting" : "following"}>
+          {waiting && items.length > 0 && <p>{t("queue.waiting")}</p>}
+          {items.length > 0 && (
+            <ol aria-label={t("queue.label")}>
+              {items.map((item, at) => {
+                const editing = item.id === edit?.original.id;
+                const onWay = (sending && busy === item.id) || (claimed ? claimed === item : starting && !waiting && at === 0);
+                const draft = queuedDraft(item);
+                return (
+                  <li key={item.id} data-tb="queue.item" data-tb-queue-id={item.id} data-tb-state={onWay ? "sending" : editing ? "editing" : "waiting"}>
+                    <span className={styles.text} data-tb-data="" title={draft.text} dir="auto">{draft.text}</span>
+                    {draft.attachments.length > 0 && <span>{t("queue.files", { count: draft.attachments.length })}</span>}
+                    <button type="button" disabled={off || editing || stopping || (!draft.text.trim() && !draft.attachments.length)} data-tb="queue.sendNow" onClick={pressOnce(() => queue.sendNow(item))}>
+                      {t(onWay ? "queue.sending" : "queue.sendNow")}
+                    </button>
+                    <button type="button" disabled={off || !!edit} data-tb="queue.edit" onClick={pressOnce(() => queue.edit(item))}>{t("queue.edit")}</button>
+                    <button type="button" disabled={off || editing} data-tb="queue.remove" onClick={pressOnce(() => queue.remove(item))}>{t("queue.remove")}</button>
+                    {items.length > 1 && <Move queue={queue} item={item} up={at > 0} down={at < items.length - 1} off={off || editing} />}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {readError && <p role="alert">{t("queue.readFailed")} <span data-tb-data="">{readError}</span>{" "}
+            <button type="button" disabled={!current} onClick={pressOnce(() => void queue.refresh())}>{t("action.retry")}</button>
+          </p>}
+          {changed && <p role="status">{t("queue.changed")}</p>}
+          {note && <p role="status" data-tb="composer.note" data-tb-kind="queue"><span data-tb-data="">{note}</span></p>}
+        </div>
+      )}
+      <Composer key={edit ? "editing" : "draft"} {...props} editing={edit ? {
+        session: edit.session, busy: !!busy, ready: !off, changed,
+        save: draft => queue.save(draft), cancel: () => queue.cancel(),
+      } : undefined} />
+    </>
+  );
+}
+
+function Move({ queue, item, up, down, off }: { queue: NativeQueue; item: QueuedMessage; up: boolean; down: boolean; off: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Picker hook="queue.menu" listName={t("queue.move")} open={open} onOpen={setOpen} off={off ? t("queue.move") : null}
+      options={[
+        ...(up ? [{ value: "up", checked: false, hook: "queue.up", children: t("queue.up") }] : []),
+        ...(down ? [{ value: "down", checked: false, hook: "queue.down", children: t("queue.down") }] : []),
+      ]}
+      onPick={value => { if (!off) queue.move(item, value === "up" ? -1 : 1); return false; }}
+    >{t("queue.move")}</Picker>
+  );
+}

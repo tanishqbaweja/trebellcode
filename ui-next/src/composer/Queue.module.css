@@ -1,0 +1,59 @@
+.queue {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--lane-w) + 2 * var(--space-4));
+  max-height: 22%;
+  margin: 0 auto;
+  padding: var(--space-1) var(--space-4);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.queue ol,
+.queue p {
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.queue li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--row-h);
+  border-top: var(--border-w) solid var(--border);
+  white-space: nowrap;
+}
+
+.text {
+  flex: 1;
+  min-width: 2em;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.queue button {
+  flex: none;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.queue button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.queue button:disabled,
+.queue button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}

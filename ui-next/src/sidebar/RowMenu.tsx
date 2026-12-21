@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { useCommandKey } from "../keys/commands";
+import { watchMenu } from "../keys/focus";
 import { pressOnce } from "../press/press-once";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import { t, type StringId } from "../strings/strings";
@@ -18,14 +20,14 @@ import type { MenuAction } from "./source";
 const LABELS: Readonly<Record<MenuAction, StringId | null>> = {
   pin: "sidebar.menu.pin",
   unpin: "sidebar.menu.unpin",
-  snooze: null,
+  snooze: "sidebar.menu.snooze",
   wake: "sidebar.menu.wake",
   settle: "sidebar.menu.settle",
   unsettle: "sidebar.menu.unsettle",
-  fork: null,
+  fork: "sidebar.menu.fork",
   copyId: "sidebar.menu.copyId",
-  archive: null,
-  delete: null,
+  archive: "sidebar.menu.archive",
+  delete: "sidebar.menu.delete",
 };
 
 /** Where a menu opens: the box it opens from (its button, or the row) or the point a right click pressed. */
@@ -47,6 +49,8 @@ export interface RowMenuProps {
 }
 
 export function RowMenu({ id, record, actions, anchor, onPick, onClose }: RowMenuProps) {
+  const pin = useCommandKey("threadPin");
+  const settle = useCommandKey("threadSettle");
   const menu = useRef<HTMLDivElement | null>(null);
   const latestClose = useRef(onClose);
   latestClose.current = onClose;
@@ -66,16 +70,10 @@ export function RowMenu({ id, record, actions, anchor, onPick, onClose }: RowMen
   }, [anchor]);
 
   // A press outside closes it, and the keyboard stays where that press put it. A press on the button that controls it is that button's.
-  useEffect(() => {
-    const pressed = (event: PointerEvent): void => {
-      const target = event.target;
-      if (target instanceof Node && menu.current?.contains(target)) return;
-      if (target instanceof Element && target.closest(`[aria-controls="${CSS.escape(id)}"]`)) return;
-      latestClose.current(false);
-    };
-    document.addEventListener("pointerdown", pressed, true);
-    return () => document.removeEventListener("pointerdown", pressed, true);
-  }, [id]);
+  useEffect(() => watchMenu(
+    target => !!menu.current?.contains(target) || !!target.closest(`[aria-controls="${CSS.escape(id)}"]`),
+    () => latestClose.current(false),
+  ), [id]);
 
   const move = (event: KeyboardEvent<HTMLDivElement>): void => {
     const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
@@ -119,6 +117,8 @@ export function RowMenu({ id, record, actions, anchor, onPick, onClose }: RowMen
       {actions.map(action => {
         const label = LABELS[action];
         if (label === null) return null;
+        const command = action === "pin" || action === "unpin" ? "threadPin" : action === "settle" || action === "unsettle" ? "threadSettle" : null;
+        const key = command === "threadPin" ? pin : command === "threadSettle" ? settle : null;
         return (
           <button
             key={action}
@@ -128,9 +128,10 @@ export function RowMenu({ id, record, actions, anchor, onPick, onClose }: RowMen
             className={styles.item}
             data-tb="sidebar.menu.item"
             data-tb-action={action}
+            data-tb-shortcut={command ?? undefined}
             onClick={pressOnce(() => onPick(action))}
           >
-            {t(label)}
+            {t(label)}{key && <kbd data-tb-data="">{key}</kbd>}
           </button>
         );
       })}

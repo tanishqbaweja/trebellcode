@@ -84,13 +84,13 @@ export function sidebarColumn(windowWidth: number, storedWidth: number): { reado
 }
 
 /**
- * The width a handle's key takes the sidebar to from the width it shows, or null for a key the handle does not use: the arrow keys move
+ * The width a handle's key takes its pane to from the width it shows, or null for a key the handle does not use: the arrow keys move
  * it 16 px, 64 px with Shift, Home and End take it to its smallest and largest.
  */
-export function keyedWidth(key: string, shift: boolean, shown: number, windowWidth: number): number | null {
-  const [min] = SIZE_LIMITS.sidebarWidth;
-  const max = sidebarMaximum(windowWidth);
-  const step = shift ? KEY_STEP_LARGE : KEY_STEP;
+export function keyedWidth(key: string, shift: boolean, shown: number, windowWidth: number, panelMaximum?: number): number | null {
+  const [min] = panelMaximum === undefined ? SIZE_LIMITS.sidebarWidth : SIZE_LIMITS.rightPanelWidth;
+  const max = panelMaximum ?? sidebarMaximum(windowWidth);
+  const step = (panelMaximum === undefined ? 1 : -1) * (shift ? KEY_STEP_LARGE : KEY_STEP);
   const target = key === "ArrowRight" ? shown + step : key === "ArrowLeft" ? shown - step : key === "Home" ? min : key === "End" ? max : null;
   return target === null ? null : Math.max(min, Math.min(max, target));
 }
@@ -99,11 +99,12 @@ export function keyedWidth(key: string, shift: boolean, shown: number, windowWid
 export const pullHides = (fromLeftEdge: number): boolean => fromLeftEdge < SIZE_LIMITS.sidebarWidth[0] / 2;
 
 /**
- * The width a pull gives the sidebar: the width it showed as the pull started, moved by the pointer, within its limits in this window.
+ * The right panel grows to the left, the sidebar to the right. Both stop at their limits in this window.
  */
-export function pulledWidth(startWidth: number, moved: number, windowWidth: number): number {
-  const [min] = SIZE_LIMITS.sidebarWidth;
-  return Math.max(min, Math.min(sidebarMaximum(windowWidth), Math.round(startWidth + moved)));
+export function pulledWidth(startWidth: number, moved: number, windowWidth: number, panelMaximum?: number): number {
+  const [min] = panelMaximum === undefined ? SIZE_LIMITS.sidebarWidth : SIZE_LIMITS.rightPanelWidth;
+  const next = panelMaximum === undefined ? startWidth + moved : startWidth - moved;
+  return Math.max(min, Math.min(panelMaximum ?? sidebarMaximum(windowWidth), Math.round(next)));
 }
 
 /**

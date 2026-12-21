@@ -1,7 +1,7 @@
 import { isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { ItemRecord } from "../store/records";
 import { itemAt, type TrebellState } from "../store/store";
-import type { ConversationRow } from "./rows";
+import { isAnswer, type ConversationRow } from "./rows";
 import { commandOutput, isCommand, lastLines } from "./step-details";
 import { stepStatus, type ToolItem } from "./steps";
 import { textBlocks } from "./text-blocks";
@@ -47,6 +47,8 @@ const BUBBLE_PAD_PX = 16;
 const MARK_PX = 24;
 // The model's text: 4 px above and below inside the row.
 const TEXT_PAD_PX = 8;
+// The finished answer's 24 px action strip takes the place of the row and text's two bottom paddings.
+const REPLY_EXTRA_PX = 16;
 
 /**
  * The lane's width in a list this wide (its scrolling element, less a scrollbar): the reading width, or the list less the rows' padding
@@ -241,7 +243,7 @@ const textOf = (item: ItemRecord | undefined): string => {
  * A row's estimated height in px, from its kind and its length, as the store holds its item when the row comes into the list, with its
  * words wrapped at the lane's width (laneWidth; the reading width when none is given).
  */
-export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "items" | "turns" | "sends">, lanePx = LANE_PX): number {
+export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "items" | "turns" | "sends" | "view">, lanePx = LANE_PX): number {
   switch (row.kind) {
     case "message": {
       // The server's copy of the message, or before it the send as the person sent it.
@@ -253,8 +255,15 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       return ROW_PAD_PX + BUBBLE_PAD_PX + text + (files > 0 ? 4 + files * SMALL_LINE_PX : 0) + (row.steered ? 4 + SMALL_LINE_PX : 0);
     }
     case "text": {
-      const text = Math.max(TEXT_LINE_PX, textHeight(textOf(itemAt(state, row.turnKey, row.itemKey)), lanePx));
-      return ROW_PAD_PX + TEXT_PAD_PX + text + (row.restartCut ? 4 + SMALL_LINE_PX : 0);
+      const item = itemAt(state, row.turnKey, row.itemKey);
+      if (item?.type === "textSegment" && item.superseded) {
+        // On reopening the saved scroll offset can be far inside the attempt, before the list has measured any rows.
+        const open = state.view.byThread[item.threadId]?.choices[row.key];
+        return ROW_PAD_PX + 8 + UI_LINE_PX + (open ? TEXT_PAD_PX + textHeight(textOf(item), lanePx) : 0);
+      }
+      const text = Math.max(TEXT_LINE_PX, textHeight(textOf(item), lanePx));
+      const actions = item && isAnswer(item) && state.turns.byKey[row.turnKey]?.status !== "inProgress";
+      return ROW_PAD_PX + TEXT_PAD_PX + text + (row.restartCut ? 4 + SMALL_LINE_PX : 0) + (actions ? REPLY_EXTRA_PX : 0);
     }
     case "end": {
       const message = state.turns.byKey[row.turnKey]?.error?.message ?? "";
@@ -269,6 +278,8 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       const tail = running ? lastLines(commandOutput(item), TAIL_LINES) : "";
       return ROW_PAD_PX + 8 + UI_LINE_PX + (tail ? 4 + tail.split("\n").length * CODE_LINE_PX : 0);
     }
+    case "request":
+      return ROW_PAD_PX + (row.card.state === "waiting" ? (row.card.kind === "approval" ? 7 : 11) * UI_LINE_PX : 8 + UI_LINE_PX);
     case "turnLine":
     case "live":
     case "group":

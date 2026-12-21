@@ -253,6 +253,7 @@ test("COMPOSER-EFFORT-01 a: GPT-6 Luna with nothing saved reads Max, marked as i
   await expect(speedPicker(page)).toHaveText("Speed Standard");
   await openPicker(page,speedPicker(page));
   expect(await offered(page,"data-tb-speed")).toEqual([["standard","true"],["fast","false"]]);
+  for(const speed of ["standard","fast"])await expect(speedOption(page,speed)).toHaveAttribute("data-tb","composer.speed.option");
   await expect(speedOption(page,"fast")).toHaveAccessibleName("Fast Faster answers, at a higher price");
   await speedOption(page,"fast").click();
   await expect(speedPicker(page)).toHaveAttribute("data-tb-speed","fast");
@@ -312,7 +313,10 @@ test("COMPOSER-ACCESS-01: the access level offers Supervised, Auto-accept edits,
   await expect(list(page)).toHaveAttribute("aria-label","Access");
   expect(await offered(page,"data-tb-access")).toEqual([["supervised","true"],["edits","false"],["auto","false"],["full","false"],["read-only","false"]]);
   const names=["Supervised","Auto-accept edits","Auto","Full access","Read only"];
-  for(const [index,level] of ["supervised","edits","auto","full","read-only"].entries())await expect(accessOption(page,level)).toHaveAccessibleName(names[index]);
+  for(const [index,level] of ["supervised","edits","auto","full","read-only"].entries()){
+    await expect(accessOption(page,level)).toHaveAccessibleName(names[index]);
+    await expect(accessOption(page,level)).toHaveAttribute("data-tb","composer.access.option");
+  }
   await accessOption(page,"edits").click();
   await expect(accessPicker(page)).toHaveAttribute("data-tb-access","edits");
   await expect(accessPicker(page)).toHaveAccessibleName("Access Auto-accept edits");

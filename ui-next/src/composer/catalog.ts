@@ -47,7 +47,7 @@ export function nativeModelsOf(answer: unknown, ok: boolean): NativeModels {
   const none = (state: ModelsState["state"]): NativeModels => ({ state: { state, reason }, provider, models: [], defaultModel: null });
   if (!ok) return none("failed");
   const listed = Array.isArray(body["models"]) ? body["models"].filter((id): id is string => typeof id === "string" && id !== "") : [];
-  if (body["agentRuntime"] !== "native" || listed.length === 0) return none(reason === null ? "empty" : "failed");
+  if (body["agentRuntime"] !== "native" || body["ready"] === false || listed.length === 0) return none(reason === null ? "empty" : "failed");
   const rows = Array.isArray(metadata["models"]) ? metadata["models"].filter(isRecord) : [];
   const rowOf = (id: string): Readonly<Record<string, unknown>> => rows.find(row => row["id"] === id) ?? NO_ROW;
   const models = newestFirst(listed, rows as readonly CatalogRow[]).map(id => {

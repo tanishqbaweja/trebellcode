@@ -14,7 +14,8 @@ import { captureCueLifetime, captureCuePage } from "./capture-cue.mjs";
 import { listEditors, startEditor } from "./editor-discovery.mjs";
 import { createUpdaterController } from "./updater-controller.mjs";
 import { decodePowerShellJsonBase64, decodePowerShellStderr } from "./powershell-output.mjs";
-import { loadDesktopPrefsFile, saveDesktopPrefsChange } from "./desktop-prefs.mjs";
+import { desktopUiForLaunch, loadDesktopPrefsFile, saveDesktopPrefsChange } from "./desktop-prefs.mjs";
+import { watchClassicCommit, watchFirstFrame } from "./ui-start.mjs";
 import { guardAgentBrowserSession } from "./agent-browser-permissions.mjs";
 import { externalUrl, isAppUrl } from "./navigation-policy.mjs";
 import { clearGpuCachesOnElectronChange } from "./gpu-caches.mjs";
@@ -26,6 +27,8 @@ const explicitTrebellHome=String(process.env.TREBELL_HOME||"").trim();
 if(explicitTrebellHome)app.setPath("userData",join(explicitTrebellHome,"desktop"));
 
 let windowRef=null;
+let uiChoice=null;
+let uiStart=null;
 let gui=null;
 // The login shell's PATH and JAVA_HOME being read into process.env as the app starts (login-shell-environment.mjs), and the GUI
 // server's start while it is on its way: the window's start and a Dock click can both ask for it before it is up.
@@ -859,6 +862,25 @@ function createWindow(){
   return windowStart;
 }
 
+// A startup failure and a person's way back both load the root in this window, without asking the broken page to do it.
+// Only the person's choice is kept for the next launch.
+function loadClassic(win){
+  const contents=liveWindowWebContents(win);
+  if(quitting||!gui||!contents)return;
+  const server=gui;
+  const current=()=>!quitting&&win===windowRef&&server===gui;
+  function failed(error){if(!win.isDestroyed())console.error("Could not load the classic UI:",error)}
+  const watch=watchClassicCommit(contents,()=>win.loadURL(server.url).catch(failed),current);
+  // Replacing the blocked renderer can reject the first request even as the retry succeeds.
+  win.loadURL(server.url).catch(error=>{if(!watch?.replacing)failed(error)});
+}
+function useClassic(){
+  uiStart?.stop();
+  uiChoice="classic";
+  saveDesktopPrefs({ui:uiChoice});
+  loadClassic(windowRef);
+}
+
 async function openWindow(){
   configureBundledRuntime();
   try{ process.chdir(app.getPath("home")); }catch{}
@@ -913,12 +935,22 @@ async function openWindow(){
   windowRef.on("close",(event)=>{
     if(backgroundEnabled&&!quitting){event.preventDefault();windowRef?.hide();ensureTray()}
   });
-  windowRef.on("closed",()=>{windowRef=null;});
+  windowRef.on("closed",()=>{uiStart?.stop();uiStart=null;windowRef=null;});
+  // Apply the launch switches only once. Reopening from the Dock after Back to classic must not apply --next-ui again.
+  uiChoice??=desktopUiForLaunch(desktopPrefsPath(),process.argv,process.env);
+  const win=windowRef,contents=win.webContents;
+  if(uiChoice==="next"){
+    uiStart=watchFirstFrame(contents,reason=>{
+      console.error("Loading the classic UI for this start only because the new UI did not start:",reason);
+      loadClassic(win);
+    },process.env.TREBELL_UI_WATCHDOG_MS);
+    await win.loadURL(new URL("/next/",gui.url).href).catch(uiStart.loadFailed);
+    return;
+  }
   // The window can be closed while it loads, now that it shows on its first paint: Electron then rejects its load, which is no failed
   // start. The quit that close starts is the shutdown's own (window-all-closed), and a second one from the start's failure path would
   // go through at once, while the cleanup was still closing the GUI server.
-  const contents=windowRef.webContents;
-  await windowRef.loadURL(gui.url).catch(error=>{if(!contents.isDestroyed())throw error});
+  await win.loadURL(gui.url).catch(error=>{if(!contents.isDestroyed())throw error});
 }
 
 // The bridge answers only the app's own pages (defence in depth next to the window's navigation guard): a call from any other
@@ -940,7 +972,9 @@ if(!lock){
   // Electron starts (at most two seconds, macOS and Linux only), and the harness CLIs are looked for on it.
   loginShellRead=hydrateLoginShellEnvironment(process.env,{log:message=>console.warn(message)}).catch(error=>console.warn("Trebell could not read PATH from the login shell:",error));
   // A second launch brings the window back, also from the tray (close to tray, or a --background start), as the tray's Show does.
-  app.on("second-instance",()=>{
+  app.on("second-instance",(_event,argv)=>{
+    // Even a window whose page has stopped answering can be brought back by a launch with --classic-ui.
+    if(argv?.includes("--classic-ui")&&uiChoice!=="classic")useClassic();
     if(windowRef){
       if(windowRef.isMinimized()) windowRef.restore();
       windowRef.show();
@@ -955,6 +989,10 @@ if(!lock){
   });
   listen("window:close",()=>windowRef?.close());
   handle("window:maximized",()=>Boolean(windowRef?.isMaximized()));
+  handle("desktop:ui:choice",()=>uiChoice);
+  // An embedded frame cannot stand in for the window's first frame or choose a different UI for it.
+  listen("desktop:ui:drawn",event=>{if(event.senderFrame===windowRef?.webContents.mainFrame)uiStart?.stop()});
+  listen("desktop:ui:use-classic",event=>{if(event.senderFrame===windowRef?.webContents.mainFrame)useClassic()});
   handle("desktop:background:get",()=>({enabled:backgroundEnabled,...backgroundLoginSettings()}));
   handle("desktop:background:set",(_event,value)=>({enabled:setBackgroundEnabled(value)}));
   handle("desktop:update:get",()=>configureUpdater());

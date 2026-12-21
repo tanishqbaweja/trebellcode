@@ -1,7 +1,11 @@
 import { TimelineAdapter } from "../adapter/timeline-adapter";
 import { VERSION } from "../build-info";
 import { followShownThread } from "../conversation/follow-shown-thread";
+import { RequestInbox } from "../requests/inbox";
+import { windowTools } from "../requests/window-tools";
+import { followAttention } from "../shell/attention";
 import { trebellStore } from "../store/store";
+import { readBootstrap } from "./bootstrap";
 import { AgentSocket, ANSWERED_REQUESTS, HELLO_FEATURES, RpcUnansweredError } from "./agent-socket";
 
 // The app's connection to Trebell's server: the agent socket, opened on the page's own origin whatever the active harness is (M1,
@@ -15,32 +19,21 @@ export function agentSocketUrl(location: Pick<Location, "protocol" | "host">): s
   return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/agent/ws`;
 }
 
-async function readServerVersion(): Promise<void> {
-  try {
-    const response = await fetch("/api/bootstrap", { headers: { accept: "application/json" } });
-    if (!response.ok) return;
-    const version = ((await response.json()) as { version?: unknown } | null)?.version;
-    // A hello the server answers names the version too and takes its place; this one only fills the place until then.
-    if (typeof version === "string" && trebellStore.getState().connection.serverVersion === null) trebellStore.getState().patchConnection({ serverVersion: version });
-  } catch {
-    // A server that does not answer leaves the version unknown; the error screen's report says so.
-  }
-}
-
 // The app's timeline adapter while the connection runs: the sidebar opens threads, reads them ahead and moves them through it.
 let appAdapter: TimelineAdapter | null = null;
 
 /** The app's timeline adapter, once the connection has started; null before and after. */
 export const appTimeline = (): TimelineAdapter | null => appAdapter;
 
-/** Starts the connection and returns the way to stop it. */
+/** Startup already read the setup. Refresh it only on focus or a reconnect. */
 export function startConnection(): () => void {
-  void readServerVersion();
+  window.addEventListener("focus", readBootstrap);
+  let connected = false;
   // The development build checks every frame against the wire contract and logs what does not match. The production build reads
   // import.meta.env.DEV as false and drops the check, so it carries neither the contract's schemas nor zod.
   const check = import.meta.env.DEV ? (message: unknown, method: string | null) => void import("../protocol/dev-check").then(module => module.checkFrame(message, method)) : undefined;
   let socket: AgentSocket | null = null;
-  // Until the server gives the feed (S1-11), the app lists the threads from thread/list and the status events, for its sidebar.
+  // Use thread/list only when the server did not switch on the feed.
   const adapter = new TimelineAdapter({
     store: trebellStore,
     transport: { request: (method, params) => socket?.request(method, params) ?? Promise.reject(new RpcUnansweredError(method, "closed")) },
@@ -54,23 +47,42 @@ export function startConnection(): () => void {
     url: agentSocketUrl(window.location),
     clientVersion: VERSION,
     accepts: HELLO_FEATURES,
-    // The window answers none of the server's requests yet (the approval, question and form cards and the app's tools come with the
-    // requests chapter, R1-4), so its hello names none and the server gives it none: each goes to a window that answers it, or waits
-    // for one. Should one come all the same, the socket refuses it at once with -32601 (WW-REQ-10), so none waits on this window, where
-    // nobody could answer it. The development build checks each first, as it checks every frame.
     answers: ANSWERED_REQUESTS,
-    onServerRequest: check ? request => (check(request, null), false) : undefined,
+    onServerRequest: request => {
+      if (inbox.receive(request)) return true;
+      check?.(request, null);
+      return tools.receive(request, trebellStore.getState().connection.features.includes("toolAccess"));
+    },
+    onFirstAnswer: () => inbox.firstAnswer(),
     // The answers to the socket's own initialize and hello, which decide the features, are checked as they come too.
     check,
     onChange: patch => {
+      // Mark the previous provider unconfirmed before a ready socket can wake a composer.
+      if (patch.status === "ready" && connected) void readBootstrap();
       trebellStore.getState().patchConnection(patch);
-      if (patch.status === "ready") adapter.connected(patch.features ?? []);
-      else if (patch.status === "dropped" || patch.status === "stopped") adapter.dropped();
+      if (patch.status === "ready") {
+        connected = true;
+        adapter.connected(patch.features ?? []);
+      }
+      else if (patch.status === "dropped" || patch.status === "stopped") {
+        tools.dropped();
+        inbox.dropped();
+        adapter.dropped();
+      }
     },
-    onNotification: message => adapter.receive(message),
+    onNotification: message => {
+      if (message.method === "serverRequest/resolved") tools.resolved(message.params);
+      adapter.receive(message);
+    },
   });
+  const inbox = new RequestInbox(trebellStore, adapter, socket);
+  const tools = windowTools(socket);
+  const stopAttention = followAttention(trebellStore);
   socket.start();
   return () => {
+    stopAttention();
+    inbox.dispose();
+    window.removeEventListener("focus", readBootstrap);
     stopFollowing();
     socket?.stop();
     adapter.dispose();

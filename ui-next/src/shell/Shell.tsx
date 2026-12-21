@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import type { ConnectionStatus, PanelState } from "../store/store";
 import { t } from "../strings/strings";
+import { Notices } from "./Notices";
+import { useWindowWidth } from "../sidebar/layout";
+import { NARROW_NARROW } from "./sizes";
 import { Header } from "./Header";
 import { RightPanel } from "./RightPanel";
 import styles from "./Shell.module.css";
@@ -27,21 +30,23 @@ export interface ShellProps {
  * lane's whole region with its own scroller, its scrollbar at the main column's edge, and docks its composer under it in that region.
  */
 export function Shell({ panel, connection, onTogglePanel, screen = "page", children }: ShellProps) {
+  const narrow = useWindowWidth() <= NARROW_NARROW;
+  const overlay = panel !== "closed" && narrow;
   return (
     <div className={styles.shell} data-tb="layout.shell" data-tb-connection={connection}>
       <Sidebar />
-      <div className={styles.main}>
+      <div className={styles.main} inert={overlay || panel === "maximized"}>
         <Header panel={panel} onTogglePanel={onTogglePanel} />
         {/* The notices lane takes no room while it has no notice (LAYOUT-NOTICES-01). */}
-        <div className={styles.notices} data-tb="layout.notices" />
+        <div className={styles.notices} data-tb="layout.notices"><Notices /></div>
         {screen === "conversation" ? (
-          <div className={styles.conversation} data-tb-area="conversation" aria-label={t("lane.label")} role="region">
+          <div className={styles.conversation} data-tb-area="conversation" tabIndex={-1} aria-label={t("lane.label")} role="region">
             {children}
           </div>
         ) : (
           <>
             {/* The lane's scroller spans the main column, so its scrollbar sits at the column's edge and a wheel beside the lane scrolls it. */}
-            <div className={styles.scroller} data-tb-area="conversation" aria-label={t("lane.label")} role="region">
+            <div className={styles.scroller} data-tb-area="conversation" tabIndex={-1} aria-label={t("lane.label")} role="region">
               <div className={styles.lane} data-tb="layout.lane" data-tb-width="reading">
                 {children}
               </div>
@@ -56,7 +61,7 @@ export function Shell({ panel, connection, onTogglePanel, screen = "page", child
             drawer and its button come (M4). */}
         <div className={styles.terminal} data-tb="layout.terminal" data-tb-state="closed" data-tb-area="terminal" hidden />
       </div>
-      <RightPanel state={panel} />
+      <RightPanel state={overlay ? "overlay" : panel} onClose={onTogglePanel} />
     </div>
   );
 }

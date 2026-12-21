@@ -1,10 +1,11 @@
-import { Component, createContext, memo, use, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { ArrowsInLineVerticalIcon } from "@phosphor-icons/react/dist/csr/ArrowsInLineVertical";
 import { ArrowsLeftRightIcon } from "@phosphor-icons/react/dist/csr/ArrowsLeftRight";
 import { BrainIcon } from "@phosphor-icons/react/dist/csr/Brain";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
+import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy";
 import { FileIcon } from "@phosphor-icons/react/dist/csr/File";
 import { FilePlusIcon } from "@phosphor-icons/react/dist/csr/FilePlus";
 import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText";
@@ -21,9 +22,14 @@ import { WrenchIcon } from "@phosphor-icons/react/dist/csr/Wrench";
 import { attachmentName } from "../../../src/attachment-line.mjs";
 import { clockText, durationText } from "../format/durations";
 import { formatTokens } from "../format/tokens";
+import { writeClipboardText } from "../markdown/clipboard";
 import { useMarkdown } from "../markdown/load";
+import { pressOnce } from "../press/press-once";
 import { isContextItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
-import type { SubmitDraft, UserMessageItem } from "../protocol/wire";
+import type { SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
+import { RequestView } from "../requests/RequestView";
+import type { RequestRow } from "../requests/rows";
+import { fullDateTime } from "../sidebar/rows";
 import type { ItemRecord, SendRecord } from "../store/records";
 import { itemAt, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
@@ -72,7 +78,7 @@ function useItem(tKey: string | null, key: string | null): ItemRecord | null {
   return useTrebellStore(store, state => (tKey === null || key === null ? null : (itemAt(state, tKey, key) ?? null)));
 }
 
-/** Whether the person opened a row of the thread's conversation: a step or a thought. */
+/** Whether the person opened a step, a thought or a replaced attempt in this thread. */
 function useOpened(key: string): boolean {
   const { store, threadId } = useScope();
   return useTrebellStore(store, state => selectChoices(threadId)(state)[key] === true);
@@ -138,6 +144,8 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
       return <NoticeRowView row={row} />;
     case "sendNotice":
       return <SendNoticeRowView row={row} />;
+    case "request":
+      return <RequestRowView row={row} />;
     case "end":
       return <EndRowView row={row} />;
     case "live":
@@ -147,6 +155,12 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
     case "unknown":
       return <UnknownRowView row={row} />;
   }
+}
+
+/** RequestView also draws standalone cards outside the conversation. Only the row in the list counts here. */
+function RequestRowView({ row }: { readonly row: RequestRow }) {
+  useDraw(row.key);
+  return <RequestView row={row} />;
 }
 
 interface BoundaryProps {
@@ -199,9 +213,8 @@ function itemHooks(row: { readonly key: string; readonly turnId: string | null }
 /** The lane of a row of a turn's work: the rail of the running turn runs down its left (CONV-LIVE-03). */
 const workLane = (running: boolean, ...classes: (string | undefined)[]): string => [styles.lane, running ? styles.rail : "", ...classes].filter(Boolean).join(" ");
 
-// Every clock of the page reads the time at one shared tick, four times a second, so clocks whose seconds turn in the same quarter second
-// draw in one commit: a turn's working line and the live tool line of its first call count from starts a few ms apart, and while a reply
-// streams they add one commit a second between them, not two (PERF-P2).
+// Every clock of the page reads the time at one shared tick, four times a second. Clocks whose seconds turn together share a commit,
+// and a call's clock can keep its own start without adding a second commit during a reply (PERF-P2).
 const clockTicks = new Set<() => void>();
 let clockTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -258,6 +271,28 @@ function Clock({ from, rowKey, hook, label }: { readonly from: number; readonly 
       {clockText(seconds * 1000)}
     </span>
   );
+}
+
+/**
+ * The call starts at a different time from the turn. Only its digits change as it answers, so the shared tick updates one text node
+ * instead of scheduling a second React drawing while the reply streams (CONV-LIVE-02, PERF-P1). React owns the empty span around it.
+ */
+function CallClock({ from }: { readonly from: number }) {
+  const { store } = useScope();
+  const offset = useTrebellStore(store, state => state.connection.clockOffsetMs ?? 0);
+  const cell = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!cell.current) return;
+    const digits = document.createTextNode("");
+    cell.current.replaceChildren(digits);
+    const tick = (): void => {
+      const next = clockText(Date.now() + offset - from);
+      if (digits.data !== next) digits.data = next;
+    };
+    tick();
+    return onClockTick(tick);
+  }, [from, offset]);
+  return <span ref={cell} className={styles.clock} data-tb-clock={from} data-tb-data="" />;
 }
 
 /**
@@ -430,8 +465,98 @@ function TurnLineView({ row }: { readonly row: TurnLineRow }) {
 
 /** The phase a text row shows: an open segment's is not known yet, and a turn's reply as one text is its final text. */
 function textPhase(item: ItemRecord | null, row: TextRow): "open" | "commentary" | "final" {
-  if (item && isSegmentItem(item)) return item.phase ?? "open";
+  if (item && isSegmentItem(item)) return item.superseded ? "commentary" : item.phase ?? "open";
   return row.restartCut ? "commentary" : "final";
+}
+
+const REPLACED_REASONS: Readonly<Record<SupersededMark["reason"], StringId>> = {
+  restart: "conv.replaced.restart",
+  steer: "conv.replaced.steer",
+  rejected: "conv.replaced.rejected",
+  replaced: "conv.replaced.replaced",
+};
+
+/** The segment keeps its key and its place. Its old Markdown need not draw until the person opens it (CONV-REPLACED-01). */
+function ReplacedAttempt({ rowKey, reason, children }: { readonly rowKey: string; readonly reason: SupersededMark["reason"]; readonly children: ReactNode }) {
+  const { store, threadId } = useScope();
+  const open = useOpened(rowKey);
+  const Caret = open ? CaretDownIcon : CaretRightIcon;
+  const why = t(REPLACED_REASONS[reason]);
+  return (
+    <>
+      <button
+        type="button"
+        className={styles.toggle}
+        data-tb="turn.replaced"
+        data-tb-reason={reason}
+        aria-expanded={open}
+        aria-label={t(open ? "conv.replaced.hide" : "conv.replaced.show")}
+        aria-description={why}
+        onClick={pressOnce(() => store.getState().choose(threadId, rowKey, !open))}
+      >
+        <Caret className={styles.mark} aria-hidden="true" focusable="false" />
+        <span className={styles.reasoningLabel}>{t("conv.replaced")}</span>
+        <OneLine text={why} />
+      </button>
+      {open && children}
+    </>
+  );
+}
+
+/** Copy takes the answer's source, never the rendered blocks or the rest of the turn (CONV-REPLY-01). */
+function ReplyCopy({ text }: { readonly text: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "refused">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(0);
+  useEffect(() => () => {
+    latest.current++;
+    if (timer.current !== null) clearTimeout(timer.current);
+  }, []);
+  const copy = async (): Promise<void> => {
+    const press = ++latest.current;
+    const copied = await writeClipboardText(text).catch(() => false);
+    if (press !== latest.current) return;
+    if (timer.current !== null) clearTimeout(timer.current);
+    setState(copied ? "copied" : "refused");
+    if (copied) timer.current = setTimeout(() => setState("idle"), 1_500);
+  };
+  const Mark = state === "copied" ? CheckIcon : state === "refused" ? WarningIcon : CopyIcon;
+  return (
+    <button type="button" className={styles.replyCopy} data-tb="reply.copy" data-tb-state={state}
+      aria-label={state === "idle" ? t("conv.reply.copyName") : undefined} aria-live="polite" onClick={pressOnce(() => void copy())}>
+      <Mark className={styles.mark} aria-hidden="true" focusable="false" />
+      {t(state === "copied" ? "conv.reply.copied" : state === "refused" ? "conv.reply.copyFailed" : "conv.reply.copy")}
+    </button>
+  );
+}
+
+/** Only a finished answer reads the turn's end. Older turns can lack it, in which case Copy still works. */
+function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: string }) {
+  const { store } = useScope();
+  const end = useTrebellStore(store, state => state.turns.byKey[row.turnKey]?.completedAt ?? null);
+  const offset = useTrebellStore(store, state => state.connection.clockOffsetMs ?? 0);
+  const at = end === null ? null : new Date(end * 1000);
+  const full = at && fullDateTime(at.getTime());
+  const [now, setNow] = useState(Date.now);
+  const today = at?.toDateString() === new Date(now + offset).toDateString();
+  // Only a visible answer from today needs a wakeup. Use local midnight, not 24 hours after the reply or a polling clock.
+  useEffect(() => {
+    if (!today) return;
+    const midnight = new Date(now + offset);
+    midnight.setHours(24, 0, 0, 0);
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, midnight.getTime() - offset - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [today, now, offset]);
+  return (
+    <div className={`${styles.lane} ${styles.facts} ${styles.replyActions}`} data-tb="reply.actions" data-tb-turn-id={row.turnId}>
+      <ReplyCopy text={text} />
+      {at && full && (
+        <time className={styles.oneLine} data-tb="reply.time" data-tb-data="" dateTime={at.toISOString()} title={full}>
+          {today ? new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(at) : full}
+        </time>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -450,18 +575,39 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const text = item && isTextItem(item) ? item.text : "";
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
   const answer = item !== null && isAnswer(item);
+  const actions = answer && !running;
+  const replaced = item && isSegmentItem(item) ? item.superseded : null;
+  const wrap = useRef<HTMLDivElement>(null);
+  const lostFocus = useRef(false);
+  // Read focus at removal, not when a live update starts. A person who moved to the draft keeps the keyboard there.
+  const trackText = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return undefined;
+    return () => { lostFocus.current = node.contains(document.activeElement); };
+  }, []);
+  useLayoutEffect(() => {
+    if (replaced && lostFocus.current && document.hasFocus() && document.activeElement === document.body) {
+      wrap.current?.querySelector<HTMLButtonElement>('[data-tb="turn.replaced"]')?.focus({ preventScroll: true });
+    }
+    lostFocus.current = false;
+  }, [replaced]);
+  const body = (
+    <div ref={trackText} className={styles.text} dir="auto" data-tb-data="">
+      {markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />}
+    </div>
+  );
   return (
-    <div className={styles.row} {...itemHooks(row, item, item?.type ?? "textSegment")} data-tb-phase={textPhase(item, row)}>
-      <div className={workLane(running, answer ? styles.answer : styles.commentary)}>
-        {row.restartCut && (
-          <p className={styles.note} data-tb="text.restartCut">
-            {t("conv.text.restartCut")}
-          </p>
-        )}
-        <div className={styles.text} dir="auto" data-tb-data="">
-          {markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />}
+    <div ref={wrap} className={actions ? styles.reply : undefined}>
+      <div className={styles.row} {...itemHooks(row, item, item?.type ?? "textSegment")} data-tb-phase={textPhase(item, row)}>
+        <div className={workLane(running, answer ? styles.answer : styles.commentary)}>
+          {row.restartCut && (
+            <p className={styles.note} data-tb="text.restartCut">
+              {t("conv.text.restartCut")}
+            </p>
+          )}
+          {replaced ? <ReplacedAttempt rowKey={row.key} reason={replaced.reason}>{body}</ReplacedAttempt> : body}
         </div>
       </div>
+      {actions && <ReplyActions row={row} text={text} />}
     </div>
   );
 }
@@ -819,10 +965,10 @@ function LiveLineView({ row }: { readonly row: LiveRow }) {
         ) : (
           <OneLine text={many ? t("conv.live.steps", { step: line.words, count: line.more }) : line.words} data={line.data && !many} />
         )}
-        {line.clockFrom !== null && <Clock from={line.clockFrom} rowKey={row.key} />}
+        {line.clockFrom !== null && <CallClock from={line.clockFrom} />}
         {line.stepStatus !== null && <StepStatusView status={line.stepStatus} durationMs={null} />}
         {line.state === "unanswered" && onForceStop && (
-          <button type="button" className={styles.reload} data-tb="turn.forceStop" onClick={() => onForceStop(row.turnId)}>
+          <button type="button" className={styles.reload} data-tb="turn.forceStop" onClick={pressOnce(() => onForceStop(row.turnId))}>
             {t("conv.forceStop")}
           </button>
         )}

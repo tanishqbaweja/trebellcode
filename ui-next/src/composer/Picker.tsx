@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
+import { watchMenu } from "../keys/focus";
 import { pressOnce } from "../press/press-once";
 import type { TooltipHandlers } from "../sidebar/Tooltip";
 import styles from "./Picker.module.css";
@@ -50,9 +51,6 @@ export interface PickerProps {
   readonly shortcut?: string;
 }
 
-// The open list of the window, which a list that opens closes first.
-let openList: { readonly close: () => void } | null = null;
-
 const GAP = 4;
 const EDGE = 8;
 
@@ -101,17 +99,6 @@ export function Picker(props: PickerProps) {
     if (lost && !pressedOutside.current) button.current?.focus();
   }, [open]);
 
-  // One list open at a time: this one closes the one open before it.
-  useEffect(() => {
-    if (!open) return;
-    const self = { close: () => latestOpen.current(false) };
-    if (openList !== null && openList !== self) openList.close();
-    openList = self;
-    return () => {
-      if (openList === self) openList = null;
-    };
-  }, [open]);
-
   // Placed as it opens, with the keyboard on its checked option, or its first, in view however far down the list it is.
   useLayoutEffect(() => {
     const element = list.current;
@@ -126,14 +113,10 @@ export function Picker(props: PickerProps) {
   // A press outside closes it, and the keyboard stays where that press put it. A press on its own button is the button's, which closes it.
   useEffect(() => {
     if (!open) return;
-    const pressed = (event: PointerEvent): void => {
-      const target = event.target;
-      if (target instanceof Node && (list.current?.contains(target) || button.current?.contains(target))) return;
+    return watchMenu(target => !!list.current?.contains(target) || !!button.current?.contains(target), () => {
       pressedOutside.current = true;
       latestOpen.current(false);
-    };
-    document.addEventListener("pointerdown", pressed, true);
-    return () => document.removeEventListener("pointerdown", pressed, true);
+    });
   }, [open]);
 
   const close = (): void => {

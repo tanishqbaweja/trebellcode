@@ -1,14 +1,14 @@
-import { savedKey } from "../composer/choices";
-import { LOADING_PICKS, savedPicksOf, withSaved, type SavedPicks, type SavedPicksSource } from "../composer/saved-picks";
+import { workspaceFetch } from "./startup-reads";
+import { applySettingsMode } from "../appearance/appearance";
+import { setCommandRules } from "../keys/commands";
+import { LOADING_PICKS, savedKey, savedMap, savedPicksOf, withSaved, type SavedPicks, type SavedPicksSource } from "../composer/saved-picks";
 
-// The settings the app's composers read and write (WIRE-COEXIST-02, COMPOSER-EFFORT-01): GET /api/settings, read once for the page as the
-// first thread's composer draws, and, for a Thinking level or a Speed picked, POST /api/settings with the whole of the one key the pick
-// changes, modelReasoningEfforts or modelServiceTiers, in the shape the classic writes and reads: a patch replaces each key it names whole.
-// A pick shows at once and stays the person's: neither the read nor a save answered after it takes it back (COMPOSER-PICKS-01). Saves go
-// one at a time, each after the read, so a save never writes over the levels saved for other models, which the page had not read; when
-// the settings cannot be read, a pick still goes with this page's sends, and is not saved.
+// Thinking and Speed saves still post one map in the classic shape (WIRE-COEXIST-02). Only the model keys in the header
+// are edits. This lets the server apply them to its latest map, including a reset whose entry is absent from the body.
+// Within a page, saves wait for the initial read and go one at a time. Pending picks always win over a late answer.
 
 type Kind = "efforts" | "tiers";
+type Change = { readonly value: string | null; submitted: boolean };
 const KEYS: Readonly<Record<Kind, string>> = { efforts: "modelReasoningEfforts", tiers: "modelServiceTiers" };
 
 /** How the source reaches the server: the page's fetch, or a test's. */
@@ -20,16 +20,31 @@ export interface SettingsSource extends SavedPicksSource {
 }
 
 /** What a map reads with the picks not yet saved over it. */
-function withPending(map: Readonly<Record<string, string>>, picks: ReadonlyMap<string, string | null>): Readonly<Record<string, string>> {
+function withPending(map: Readonly<Record<string, string>>, picks: ReadonlyMap<string, Change>): Readonly<Record<string, string>> {
   let next = map;
-  for (const [key, value] of picks) next = withSaved(next, key, value);
+  for (const [key, pick] of picks) next = withSaved(next, key, pick.value);
   return next;
 }
 
-export function createSettingsSource(fetchSettings: Fetch): SettingsSource {
+// Keep the header small even after many picks offline. Each pick has queued a save, so the next takes the remaining keys.
+// A lost reply does not mean the server missed the edit. Never replay it over another window's later choice.
+function takeBatch(pending: ReadonlyMap<string, Change>): Map<string, Change> {
+  const sent = new Map<string, Change>();
+  let size = 0;
+  for (const [key, pick] of pending) {
+    if (pick.submitted || key.length > 500) continue;
+    size += encodeURIComponent(JSON.stringify(key)).length + 3;
+    if (size > 6000) break;
+    pick.submitted = true;
+    sent.set(key, pick);
+  }
+  return sent;
+}
+
+export function createSettingsSource(fetchSettings: Fetch, onSettings?: (settings: Record<string, unknown>, initial: boolean) => void): SettingsSource {
   let read: SavedPicks = LOADING_PICKS;
   // The picks not yet saved, or whose save has not answered: each model's key with its value, null for Default or Standard.
-  const pending: Record<Kind, Map<string, string | null>> = { efforts: new Map(), tiers: new Map() };
+  const pending: Record<Kind, Map<string, Change>> = { efforts: new Map(), tiers: new Map() };
   let shown: SavedPicks = LOADING_PICKS;
   let reading: Promise<void> | null = null;
   let saves: Promise<void> = Promise.resolve();
@@ -39,21 +54,16 @@ export function createSettingsSource(fetchSettings: Fetch): SettingsSource {
     shown = { ...read, efforts: withPending(read.efforts, pending.efforts), tiers: withPending(read.tiers, pending.tiers) };
     for (const listener of [...listeners]) listener();
   };
-  // The settings the server answered with: a pick they hold is saved, and one they do not hold yet still shows.
-  const adopt = (settings: unknown): void => {
-    read = savedPicksOf(settings);
-    for (const kind of ["efforts", "tiers"] as const) {
-      for (const [key, value] of [...pending[kind]]) if ((read[kind][key] ?? null) === value) pending[kind].delete(key);
-    }
-    update();
-  };
   const readSettings = (): Promise<void> => {
     if (read.state === "ready") return Promise.resolve();
     reading ??= (async () => {
       try {
         const response = await fetchSettings("/api/settings", { headers: { accept: "application/json" } });
         if (!response.ok) throw new Error(`GET /api/settings answered ${String(response.status)}`);
-        adopt(await response.json());
+        const data: unknown = await response.json();
+        read = savedPicksOf(data);
+        if (data && typeof data === "object") onSettings?.(data as Record<string, unknown>, true);
+        update();
       } catch {
         // The settings could not be read: nothing reads as saved, and a send does not wait for them. A later pick reads them again.
         read = { ...LOADING_PICKS, state: "failed" };
@@ -66,20 +76,32 @@ export function createSettingsSource(fetchSettings: Fetch): SettingsSource {
   };
   // A pick shows at once, and is saved after the saves before it, once the settings are read.
   const keep = (kind: Kind, provider: string | null, model: string, value: string | null): void => {
-    pending[kind].set(savedKey(provider, model), value);
+    pending[kind].set(savedKey(provider, model), { value, submitted: false });
     update();
     saves = saves.then(async () => {
       await readSettings();
       if (read.state !== "ready" || pending[kind].size === 0) return;
       try {
-        const body = JSON.stringify({ [KEYS[kind]]: withPending(read[kind], pending[kind]) });
-        const response = await fetchSettings("/api/settings", { method: "POST", headers: { "content-type": "application/json" }, body });
+        const sent = takeBatch(pending[kind]);
+        if (!sent.size) return;
+        const body = JSON.stringify({ [KEYS[kind]]: withPending(read[kind], sent) });
+        const headers = { "content-type": "application/json", "x-trebell-model-picks": encodeURIComponent(JSON.stringify([...sent.keys()])) };
+        const response = await fetchSettings("/api/settings", { method: "POST", headers, body });
         if (!response.ok) return;
         const answer: unknown = await response.json();
-        // An answer that holds the key the save named is the settings as saved; any other leaves the picks to show as they are.
-        if (answer !== null && typeof answer === "object" && KEYS[kind] in answer) adopt(answer);
+        const map = answer && typeof answer === "object" ? (answer as Record<string, unknown>)[KEYS[kind]] : null;
+        if (!map || typeof map !== "object" || Array.isArray(map)) return;
+        // This answer is not a new read of the default access level or the other picker. Even picking the same value
+        // again while this save travels is a separate edit that another window might not yet have seen.
+        const saved = savedMap(map);
+        read = { ...read, [kind]: saved };
+        for (const [key, pick] of sent) {
+          if (pending[kind].get(key) === pick && (saved[key] ?? null) === pick.value) pending[kind].delete(key);
+        }
+        onSettings?.(answer as Record<string, unknown>, false);
+        update();
       } catch {
-        // A save that fails leaves the pick to this page's sends; the next pick saves it with its own.
+        // The pick still applies to this page's sends. Only a new selection can submit it again.
       }
     });
   };
@@ -98,8 +120,25 @@ export function createSettingsSource(fetchSettings: Fetch): SettingsSource {
   };
 }
 
-/** The app's saved picks, read and written through the server's settings. */
-export const appSavedPicks: SettingsSource = createSettingsSource((url, init) => fetch(url, init));
+/** Do not notify until the settings read tells us the person has not turned notifications off. */
+export let notificationSettings = { enabled: false, sound: false };
 
-/** Reads the app's settings, as the first thread's composer draws. */
+/** The app's saved picks, read and written through the server's settings. */
+export const appSavedPicks: SettingsSource = createSettingsSource(workspaceFetch, (settings, initial) => {
+  // A pick save answers with the shared settings too. A missing field on a save cannot undo a choice to mute notices.
+  notificationSettings = {
+    enabled: initial || "notifications" in settings ? settings["notifications"] !== false : notificationSettings.enabled,
+    sound: initial || "notificationSound" in settings ? settings["notificationSound"] === true : notificationSettings.sound,
+  };
+  if (!initial) return;
+  applySettingsMode(settings["appearanceMode"]);
+  setCommandRules(settings);
+  const duration = settings["panelAnimationMs"];
+  if (typeof duration === "number") panelAnimationMs = Math.max(0, Math.min(400, duration));
+});
+
+/** The composer's move to the dock uses the panel timing from the same settings read, at once by default. */
+export let panelAnimationMs = 0;
+
+/** Reads the app's settings, as the shell opens. */
 export const readAppSettings = (): Promise<void> => appSavedPicks.read();

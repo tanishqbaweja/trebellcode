@@ -6,7 +6,9 @@ In M1 the table holds the commands of the M1 surfaces, with the classic's defaul
 
 Lines in this chapter's data and sources lines are as of `land-218` at `d6177073`.
 
-**Changelog.** None yet: first written for `spec-M1-3` (R1-4).
+**Changelog.**
+
+- 2026-12-21 (R1-6): KEYS-TABLE-01 makes an early Stop specific to a live turn. KEYS-LAYER-01 distinguishes a click outside a picker from returning to its opener, so focus does not jump away from the next task.
 
 ## The table
 
@@ -41,7 +43,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The new UI reads the person's rules as the classic does, and never writes them in M1 (WIRE-COEXIST-02).
   - A command whose surface is not built in the new UI yet does nothing, and its key passes on as if it had no rule.
-  - A thread command acts on the thread the header names: the one asked for last, also while it opens (SIDEBAR-OPEN-01). Stop, Settle and Pin act on that thread at once, from its feed record, where the classic ignores them until the open ends (LEDGER-THREAD-25, restated); previous and next step from it, as in the classic.
+  - A thread command acts on the thread the header names: the one asked for last, also while it opens (SIDEBAR-OPEN-01). Settle and Pin act at once from its feed record. An early Stop during an explicit Native open uses the working record's `activeTurnId` once. A hover, a stale record during reconnect or a record without that id cannot authorise an interrupt: wait for a confirmed target, never guess or stop by thread alone (LEDGER-THREAD-25, restated). Previous and next step from the shown thread.
   - A held key runs its command once; only `threadPrevious` and `threadNext` go on while held.
   - The key names read as the platform has them: Ctrl, Shift, Alt, and ⌘ for Mod on macOS.
 - **Checks:**
@@ -50,6 +52,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given thread B being opened from A, when the person presses Ctrl+Shift+S, then B is settled, not A.
   - d. Given Ctrl+N held for 1 s, then one new draft opens.
   - e. Given M1, when the person presses Ctrl+Shift+T (the terminal's key), then nothing happens.
+  - f. Given B opening from A with B's working turn named, pressing Stop twice before B's resume answers sends one interrupt naming B and its turn. If B has moved to a later turn, that turn is not stopped.
 - **Test hooks:** `data-tb-shortcut` on each control that shows a key, holding its command's id (PRIN-KEYS-01).
 - **Sources:** `ui/src/keybindings.js:1-73`; `ui/src/App.jsx:3058-3156`; `src/trebell-state.mjs:48-49`; PRIN-KEYS-01; LEDGER-THREAD-25, LEDGER-THREAD-116, LEDGER-CONV-32.
 
@@ -82,6 +85,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - One Escape closes one layer: a held Escape, or a second one already on its way, never closes the layer under it.
   - Escape that a layer uses does nothing else: no command bound to Escape runs, and an Escape that answers a request does nothing more (REQUEST-ANSWER-01).
   - A layer that closes gives the keyboard back to the control that opened it, or to where the keyboard was when it opened by a key (LAYOUT-FOCUS-01).
+  - A press outside a picker instead leaves the keyboard where the press put it. Opening a new menu or navigating to a panel dismisses the superseded menu. Cancelling the palette without choosing an action restores the underlying control.
   - A rename names the thread it started on: while the rename field has the keyboard, no command changes which thread shows.
 - **Checks:**
   - a. Given the model picker open over the composer, when the person presses Escape, then the picker closes, the composer keeps its draft, and the keyboard is on the picker.

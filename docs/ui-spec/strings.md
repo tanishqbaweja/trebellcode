@@ -6,6 +6,12 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-21 (M1 integration): Record the setup checks and queue messages as shown by the integrated app.
+
+- 2026-12-21 (R1-6): Add the two reasons a send waits for its thread. A failed read has its own Retry rather than looking like an empty model list.
+
+- 2026-12-21 (U1-12b): added `sidebar.metaFailed` for a change that succeeded when the write for the classic UI did not. Reason: a failed copy of the change is not a refusal, and Undo stays available.
+
 - 2026-12-17 (U1-11): added `composer.sendUnknown`, the note a send shows when Trebell's server never answered its submit, sent again too, or no longer knows its submission after a reconnect: the draft is kept, back in its composer, and the note says the turn may still start, as the classic's send does (LEDGER-COMP-88). Removed `thread.title`, the scaffold's thread placeholder, as a thread's address now shows its conversation with its composer. Reason: DECISIONS, R1-5's repair question 3; U1-11, which draws a thread's screen.
 - 2026-12-17 (R1-5): seven strings the string module does not hold yet are written by the strings check's rules too, so the items that add them need not write them otherwise: the one forms of `notice.more`, `queue.label`, `queue.files`, `request.more` and `request.question.files` start with `{count}` ("{count} more", which reads "1 more"), `format.money.underCent` reads "Under $0.01", as PRIN-VOICE-02 now gives it, and `composer.option.default` reads "Default". How to read it names the two strings that start with a sign, `app.titleNeedsYou` and `keys.mod.mac`, which the check does not take as it stands. Reason: R1-5's review, finding 2.
 - 2026-12-16 (R1-5): strings written as the string module has them, by the strings check's rules, which "How to read it" now gives: a step's status words and a file change's kinds start with a capital ("Waiting for approval", "Added", "Moved to {path}"), `format.duration.underSecond` reads "Under 1s" and `format.age.now` "Now", and the one form of a count that starts with its number is written with `{count}` ("{count} step", which reads "1 step"), `conv.toEnd.new` and `conv.context.tokens` among them. Reason: U1-7, U1-9 and U1-12a, whose strings the check holds to these rules.
@@ -77,6 +83,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `notice.nativeKey` | Trebell Native has no API key to use. Add one in Settings before you send. | The missing key notice (PRIN-NATIVE-01) |
 | `notice.nativeKey.action` | Settings | Its action, which opens LAYOUT-MODAL-01's dialog in M1 and M2 |
 | `notice.harnessNotReady` | {harness} is not ready. | The harness notice, followed by the server's status in its own words |
+| `notice.setupUnconfirmed` | Could not confirm the active harness and provider. | Setup refresh failure, with Retry |
 | `notice.mcpSignIn` | {server} needs you to sign in. | An MCP server's sign-in notice (M3) |
 | `notice.mcpSignIn.action` | Sign in | Its action (M3) |
 | `notice.update` | An update of Trebell Code is ready. | The update notice (M3) |
@@ -165,6 +172,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 |---|---|---|
 | `startup.state` | Trebell Code could not load its local state | The startup failure when the state route answers 503, followed by the server's reason |
 | `startup.noServer` | Trebell's server is not answering | The startup failure when the server does not answer |
+| `startup.waiting` | Checking the active harness | A valid state with a slow setup response; also the composer's reason while it waits for setup |
 
 ## Names
 
@@ -497,6 +505,7 @@ A row's pull request chip (`#42`, `#42 +1`) is numbers drawn as data, with no st
 | `sidebar.fail.delete` | Could not delete “{title}”. | The same |
 | `sidebar.fail.copy` | Could not copy the ID of “{title}”. | The same, when the clipboard refuses |
 | `sidebar.fail.offline` | The connection to Trebell's server is down, so nothing was changed. | The same, for an action while the socket is down |
+| `sidebar.metaFailed` | The change to “{title}” was saved, but the classic UI may be out of date. | After a move, Archive or Undo succeeds but its metadata write fails, followed by the reason |
 | `sidebar.loading` | Loading threads | The list's placeholder (SIDEBAR-EMPTY-01) |
 | `sidebar.empty` | No threads yet. Send a message to start one. | An empty list |
 | `sidebar.loadFailed` | Could not load threads. | A first read that failed, followed by the reason and Retry |
@@ -526,6 +535,8 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.off.tooLong` | one: The message is 1 character over the limit of 200,000. Shorten it or attach it as a file.; other: The message is {count} characters over the limit of 200,000. Shorten it or attach it as a file. | The same, and the note line (COMPOSER-TEXT-01) |
 | `composer.off.uploading` | Waiting for the attached files to upload | Send's tooltip while it is off |
 | `composer.off.switching` | Switching the harness | The same |
+| `composer.off.opening` | Opening the thread | Send, Queue or Steer while reading the thread or refreshing permissions (COMPOSER-SEND-01) |
+| `composer.off.openFailed` | Could not open this thread. | The failed read, with `action.retry` (COMPOSER-SEND-01) |
 | `composer.off.modelsLoading` | Loading the models | The same |
 | `composer.off.noModels` | {harness} has no models to offer. | The note line, followed by the server's reason and Configure |
 | `composer.off.modelsFailed` | Could not load the models of {harness}. | The same, when the read fails |
@@ -584,19 +595,23 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.context.tip` | {used} of {window} tokens in the last request, {total} in this turn so far | Its tooltip |
 | `composer.context.tipNoWindow` | {used} tokens in the last request, {total} in this turn so far | The same, with no window known |
 | `composer.context.compact` | Compact the thread's context | Its tooltip's last line, and the meter's press |
-| `composer.editing` | Editing a queued message | The composer while a follow-up is edited (COMPOSER-QUEUE-01) |
-| `composer.editing.save` | Save | Its button; Cancel is `action.cancel` |
-| `queue.label` | one: {count} queued message; other: {count} queued messages | The queue's heading (COMPOSER-QUEUE-01) |
-| `queue.waiting` | These wait until you send one now or a later turn completes. | The queue after a turn was stopped or failed |
+| `queue.editing` | Editing a queued message | The composer while a follow-up is edited (COMPOSER-QUEUE-01) |
+| `queue.save` | Save | Its button; Cancel is `action.cancel` |
+| `queue.label` | Queued messages | The accessible name of the queue (COMPOSER-QUEUE-01) |
+| `queue.waiting` | These messages are waiting. Send one now or finish another turn to continue. | The queue after a turn was stopped or failed |
 | `queue.sendNow` | Send now | A queued follow-up's button |
 | `queue.edit` | Edit | The same |
 | `queue.remove` | Remove | The same |
-| `queue.moveUp` | Move up | Its menu |
-| `queue.moveDown` | Move down | The same |
+| `queue.move` | Move message | The menu for moving one message |
+| `queue.up` | Move up | Its menu |
+| `queue.down` | Move down | The same |
 | `queue.sending` | Sending | A follow-up on its way |
 | `queue.files` | one: {count} file; other: {count} files | A follow-up's files |
-| `queue.fileGone` | {file} is gone, so it was taken off this message. | The note line, after Send now found a file gone |
-| `queue.failed` | Could not send the queued message. | The note line, followed by the reason |
+| `queue.missing` | Not sent. Missing files: {files}. | Send now found one or more files missing |
+| `queue.failed` | Could not change the queue. | A change or a file check failed |
+| `queue.readFailed` | Could not read the queue. | A failed list read with Retry |
+| `queue.changed` | The queued message changed. Check the queue before trying again. | A conflicting edit in another window |
+| `queue.restore` | Keep as draft | The alternative to overwriting another edit |
 
 ## Requests (05-requests)
 

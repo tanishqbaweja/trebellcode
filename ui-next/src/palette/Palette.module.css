@@ -1,0 +1,25 @@
+.palette {
+  width: min(38rem, 94vw);
+  max-height: 86vh;
+  margin: 10vh auto auto;
+  padding: 0;
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--text);
+  overscroll-behavior: contain;
+}
+.palette::backdrop { background: color-mix(in srgb, var(--canvas) 65%, transparent); }
+.field {
+  display: block;
+  width: 100%;
+  height: var(--top-h);
+  padding-inline: var(--space-4);
+  border: 0;
+  border-bottom: var(--border-w) solid var(--border);
+  background: transparent;
+  font-size: var(--fs-conv);
+  outline-offset: calc(-1 * var(--focus-w));
+}
+.field::placeholder { color: var(--text-3); }
+.loading { padding: var(--space-4); color: var(--text-2); }

@@ -30,9 +30,18 @@ function storedLast(storage: StorageLike | null): Readonly<Record<string, string
   return Object.fromEntries(Object.entries(last).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""));
 }
 
+// Track the two picks separately. Picking a value again after Send is still a choice for the next message.
+interface PicksAt {
+  readonly value: DraftPicks;
+  readonly modelAt: number;
+  readonly accessAt: number;
+}
+const NONE: PicksAt = { value: NO_PICKS, modelAt: 0, accessAt: 0 };
+
 export class PickStore {
   readonly #storage: StorageLike | null;
-  readonly #picks = new Map<string, DraftPicks>();
+  readonly #picks = new Map<string, PicksAt>();
+  #revision = 0;
   readonly #listeners = new Map<string, Set<() => void>>();
   readonly #lastListeners = new Set<() => void>();
   #last: Readonly<Record<string, string>>;
@@ -45,7 +54,24 @@ export class PickStore {
 
   /** The picks under a draft's key, or NO_PICKS. */
   get(key: string): DraftPicks {
-    return this.#picks.get(key) ?? NO_PICKS;
+    return this.#picks.get(key)?.value ?? NO_PICKS;
+  }
+
+  get revision(): number {
+    return this.#revision;
+  }
+
+  /** Parking keeps every pick. At thread creation only picks made after Send compete with the thread's own newer picks. */
+  move(from: string, to: string, after = 0): void {
+    const source = this.#picks.get(from);
+    if (!source) return;
+    const held = this.#picks.get(to) ?? NONE;
+    const model = source.modelAt > Math.max(after, held.modelAt) ? source : held;
+    const access = source.accessAt > Math.max(after, held.accessAt) ? source : held;
+    this.clear(from);
+    if (model !== held || access !== held) {
+      this.#set(to, { model: model.value.model, access: access.value.access }, model.modelAt, access.accessAt);
+    }
   }
 
   /** Wakes listener whenever the picks under key change, and no others'; returns the way to stop. */
@@ -62,15 +88,23 @@ export class PickStore {
     };
   }
 
+  /** A new target must not carry a previous project's access override into a different folder. The last model is kept per harness. */
+  clear(key: string): void {
+    if (this.#picks.delete(key)) for (const listener of [...(this.#listeners.get(key) ?? [])]) listener();
+  }
+
   /** The person picked a model in the composer under key: it is that composer's, and the harness's last model. */
   pickModel(key: string, harness: string, model: string): void {
-    this.#set(key, { model });
+    const held = this.#picks.get(key) ?? NONE;
+    this.#set(key, { ...held.value, model }, ++this.#revision, held.accessAt);
     this.used(harness, model);
   }
 
   /** The person picked an access level in the composer under key. */
   pickAccess(key: string, access: AccessLevel): void {
-    if (isAccessLevel(access)) this.#set(key, { access });
+    if (!isAccessLevel(access)) return;
+    const held = this.#picks.get(key) ?? NONE;
+    this.#set(key, { ...held.value, access }, held.modelAt, ++this.#revision);
   }
 
   /** The last model the person picked or sent with for a harness, as this page or the browser last kept it. */
@@ -97,11 +131,11 @@ export class PickStore {
     if (changed) for (const listener of [...this.#lastListeners]) listener();
   }
 
-  #set(key: string, patch: Partial<DraftPicks>): void {
+  #set(key: string, next: DraftPicks, modelAt: number, accessAt: number): void {
     const held = this.get(key);
-    const next = { ...held, ...patch };
-    if (next.model === held.model && next.access === held.access) return;
-    this.#picks.set(key, next);
+    const same = next.model === held.model && next.access === held.access;
+    this.#picks.set(key, { value: same ? held : next, modelAt, accessAt });
+    if (same) return;
     for (const listener of [...(this.#listeners.get(key) ?? [])]) listener();
   }
 }

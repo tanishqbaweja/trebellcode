@@ -1,0 +1,191 @@
+import { useId, useLayoutEffect, useRef } from "react";
+import { useStore } from "zustand";
+import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
+import { XIcon } from "@phosphor-icons/react/dist/csr/X";
+import { desktopPicker, fileSource } from "../composer/browser-files";
+import { MAX_FILES } from "../composer/limits";
+import { pressOnce } from "../press/press-once";
+import { harnessName } from "../sidebar/rows";
+import { useTrebell } from "../store/store";
+import { t } from "../strings/strings";
+import type { Approval, Question } from "./answers";
+import type { RequestSession } from "./inbox";
+import { questionKey, requestPress } from "./press";
+import type { QuestionSheet } from "./question-sheet";
+import { requestRows, type RequestRow } from "./rows";
+import styles from "./RequestView.module.css";
+
+/** Cards are in the first load. A thread whose screen is still loading and a thread not opened in M1 need no conversation to answer. */
+export function ThreadRequests({ threadId, other = false }: { readonly threadId: string; readonly other?: boolean }) {
+  const cards = useTrebell(state => state.requestCards[threadId]);
+  const title = useTrebell(state => state.feed.records[threadId]?.title || state.threads.byId[threadId]?.name || t("sidebar.row.untitled"));
+  if (!cards?.length) return null;
+  return (
+    <div className={styles.stack}>
+      {requestRows(cards).map(row => <RequestView key={row.key} row={row} thread={other ? title : undefined} />)}
+    </div>
+  );
+}
+
+export function RequestView({ row, thread }: { readonly row: RequestRow; readonly thread?: string }) {
+  const { card, more } = row;
+  const wrap = useRef<HTMLDivElement>(null);
+  const focused = useRef(false);
+  // A question can finish after the person moved on. Return only the keyboard the card just lost, within its own thread.
+  useLayoutEffect(() => {
+    if (card.state === "waiting" || !focused.current || document.activeElement !== document.body || !document.hasFocus()) return;
+    const screen = wrap.current?.closest<HTMLElement>('[data-tb="thread"]');
+    if (card.state === "answered" && screen?.dataset.tbThreadId === card.threadId) {
+      screen.querySelector<HTMLTextAreaElement>('[data-tb="composer.input"]')?.focus({ preventScroll: true });
+    }
+    // Without a composer, Tab continues from the answered line.
+    if (document.activeElement === document.body) wrap.current?.focus({ preventScroll: true });
+  }, [card.state, card.threadId]);
+  return (
+    <div ref={wrap} className={styles.row} tabIndex={-1} data-tb="turn.request" data-tb-row-id={row.key} data-tb-request-id={card.id}
+      data-tb-kind={card.kind} data-tb-state={card.state} data-tb-turn-id={row.turnId ?? undefined}
+      onFocusCapture={() => { focused.current = true; }}
+      onBlurCapture={event => { if (event.relatedTarget) focused.current = event.currentTarget.contains(event.relatedTarget); }}>
+      {card.state === "waiting" ? (
+        <Waiting session={card.session} id={card.id} threadId={card.threadId} thread={thread} more={more} />
+      ) : card.state === "refused" ? (
+        <div className={styles.line} data-tb="turn.notice" data-tb-kind="form" data-tb-tone="warning" role="status">
+          <WarningIcon className={styles.warning} role="img" aria-label={t("conv.notice.warning")} focusable="false" />
+          <span>{card.line}</span>
+        </div>
+      ) : (
+        <p className={styles.line} role="status" data-tb={card.state === "moved" ? "request.moved" : undefined}>{card.line}</p>
+      )}
+    </div>
+  );
+}
+
+interface WaitingProps {
+  readonly session: RequestSession;
+  readonly id: string;
+  readonly threadId: string;
+  readonly thread?: string;
+  readonly more: number;
+}
+
+function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
+  const { busy, retry } = useStore(session.sending);
+  const runtime = useTrebell(state => state.feed.records[threadId]?.harness ?? state.threads.byId[threadId]?.runtime ?? "native");
+  const harness = harnessName(runtime);
+  const { prompt, sheet } = session;
+  const heading = useId();
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    // Show a failed send inside a long question without moving the conversation itself.
+    if (retry && card.current) card.current.scrollTop = card.current.scrollHeight;
+  }, [retry]);
+  const title = prompt.kind === "approval" ? prompt.title : t("request.question.title", { harness: "data" in harness ? harness.data : t(harness.id) });
+  const cancel = () => void session.answer("cancel");
+  return (
+    <section ref={card} className={styles.card} data-tb={sheet ? "request.question" : "request.approval"} data-tb-request-id={id}
+      aria-labelledby={heading} aria-busy={busy} onKeyDown={sheet ? event => questionKey(event, cancel) : undefined}>
+      <header className={styles.header}>
+        <h3 id={heading} data-tb-data="">{title}</h3>
+        {thread && <span data-tb="request.waitingIn">{t("request.waitingIn", { thread })}</span>}
+        {more > 0 && <span data-tb="request.more">{t("request.more", { count: more })}</span>}
+      </header>
+      {prompt.kind === "approval" && <ApprovalBody approval={prompt} session={session} />}
+      {sheet && <QuestionBody sheet={sheet} session={session} busy={busy} />}
+      {retry && (
+        <div className={styles.retry} data-tb="request.notSent" role="alert">
+          <span>{t("request.notSent")}</span><span data-tb-data="">{retry.reason}</span>
+          <button type="button" data-tb="request.sendAgain" disabled={busy} onClick={requestPress(() => void session.answer(retry.press))}>{t("request.sendAgain")}</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ApprovalBody({ approval, session }: { readonly approval: Approval; readonly session: RequestSession }) {
+  const { busy, retry } = useStore(session.sending);
+  const choice = typeof retry?.press === "object" ? retry.press.decision : null;
+  return (
+    <>
+      {approval.reason && <p className={styles.reason} data-tb-data="">{approval.reason}</p>}
+      {approval.command && <pre className={styles.code} data-tb="request.command" data-tb-data="" tabIndex={0}><code>{approval.command}</code></pre>}
+      {approval.files.length > 0 && <pre className={styles.code} data-tb="request.files" data-tb-data="" tabIndex={0}>{approval.files.join("\n")}</pre>}
+      {approval.options.map(option => option.warning && <p key={option.decision} className={styles.note} data-tb-data="">{option.label} {option.warning}</p>)}
+      <div className={styles.actions}>
+        {approval.options.map(({ decision, label }) => (
+          <button type="button" key={decision} className={decision === "accept" ? styles.main : undefined} data-tb="request.option" data-tb-decision={decision}
+            data-tb-data="" aria-pressed={choice === null ? undefined : choice === decision} disabled={busy} onClick={requestPress(() => void session.answer({ decision }))}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function QuestionBody({ sheet, session, busy }: { readonly sheet: QuestionSheet; readonly session: RequestSession; readonly busy: boolean }) {
+  const parts = useStore(sheet.parts);
+  const reason = sheet.uploading ? t("composer.off.uploading") : !sheet.complete ? t("request.question.needsAnswer") : undefined;
+  return (
+    <>
+      {sheet.questions.map((q, index) => {
+        const { selected, draft } = parts[index]!;
+        return (
+          <fieldset key={q.id} className={styles.part} disabled={busy}>
+            <legend data-tb-data="">{q.header && <small>{q.header}</small>}{q.question}</legend>
+            {q.options.map(option => (
+              <button type="button" key={option.value} className={styles.option} data-tb="question.option" aria-pressed={selected.includes(option.value)}
+                onClick={requestPress(() => sheet.choose(q, option.value))} data-tb-data="">
+                {option.label}{option.description && <small>{option.description}</small>}
+              </button>
+            ))}
+            {q.custom && (
+              <>
+                <input className={styles.own} data-tb="question.own" aria-label={t("request.question.own")} placeholder={t("request.question.own")}
+                  value={draft.text} onChange={event => sheet.write(q, event.target.value)} />
+                <div className={styles.files}>
+                  {draft.files.map(file => (
+                    <span className={styles.file} data-tb="question.file" key={file.id}>
+                      <span data-tb-data="">{file.name}</span>
+                      {file.state === "uploading" && <span>{t("composer.chip.uploading")}</span>}
+                      <button type="button" aria-label={t("composer.chip.remove", { name: file.name })} onClick={requestPress(() => sheet.remove(q, file.id))}>
+                        <XIcon aria-hidden="true" focusable="false" />
+                      </button>
+                    </span>
+                  ))}
+                  <Attach sheet={sheet} question={q} />
+                </div>
+              </>
+            )}
+            {draft.note && <div role="alert" className={styles.note}>
+              {draft.note.lines.map((line, i) => <p key={i}>{t(line.id, line.values)} {line.reason && <span data-tb-data="">{line.reason}</span>}</p>)}
+            </div>}
+          </fieldset>
+        );
+      })}
+      <div className={styles.actions}>
+        {sheet.count > 0 && <span>{t("request.question.files", { count: sheet.count })}</span>}
+        <button type="button" data-tb="question.cancel" disabled={busy} onClick={requestPress(() => void session.answer("cancel"))}>{t("action.cancel")}</button>
+        <button type="button" data-tb="question.submit" className={styles.main} disabled={busy || !!reason} title={reason}
+          onClick={requestPress(() => void session.answer("submit"))}>{t("request.question.submit")}</button>
+      </div>
+    </>
+  );
+}
+
+function Attach({ sheet, question }: { readonly sheet: QuestionSheet; readonly question: Question }) {
+  const input = useRef<HTMLInputElement>(null);
+  const pick = () => {
+    const desktop = desktopPicker();
+    if (desktop) void desktop().then(paths => sheet.attach(question, paths)).catch(error => sheet.pickerFailed(question, error));
+    else input.current?.click();
+  };
+  return (
+    <>
+      <input type="file" hidden multiple ref={input} onChange={event => {
+        void sheet.attach(question, Array.from(event.target.files ?? [], fileSource));
+        event.target.value = "";
+      }} />
+      <button type="button" data-tb="question.attach" disabled={sheet.count >= MAX_FILES} onClick={pressOnce(pick)}>{t("request.question.attach")}</button>
+    </>
+  );
+}

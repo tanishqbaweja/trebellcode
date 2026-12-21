@@ -73,8 +73,8 @@ function stored(value: unknown, mime = ""): StoredFile {
 export const serverUploader: Uploader = {
   blob: async (file, signal) => stored(await post("/api/attachments/blob", file, signal)),
   text: async (file, signal) => stored(await post("/api/attachments/text", file, signal)),
-  importPath: async (path, signal) => {
-    const answer = await post("/api/attachments/import", { paths: [path] }, signal);
+  importPath: async (path, signal, environmentId) => {
+    const answer = await post("/api/attachments/import", { paths: [path], ...(environmentId ? { environmentId } : {}) }, signal);
     return stored(isRecord(answer) && Array.isArray(answer["files"]) ? answer["files"][0] : null);
   },
 };

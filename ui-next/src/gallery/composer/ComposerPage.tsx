@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TimelineAdapter } from "../../adapter/timeline-adapter";
 import { nativeModelsOf, type NativeModels } from "../../composer/catalog";
 import { savedKey } from "../../composer/choices";
+import { useClassicSettings } from "../../composer/ClassicSettings";
 import { Composer, type ComposerSend, type ComposerStop, type SendPicks } from "../../composer/Composer";
 import { NEW_DRAFT_KEY, threadDraftKey } from "../../composer/drafts";
 import { LOADING_PICKS, savedPicksOf, withSaved, type SavedPicks, type SavedPicksSource } from "../../composer/saved-picks";
@@ -38,11 +39,12 @@ interface Place {
 
 /** The place the page opens on: the thread of 40 turns. */
 const FIRST: Place = { id: "th-forty", threadId: "th-forty", inProject: true, name: "Forty turns on the columns" };
+const START: Place = { id: "new", threadId: null, inProject: true, name: null };
 const PLACES: readonly Place[] = [
   FIRST,
   { id: "th-twenty", threadId: "th-twenty", inProject: true, name: "Twenty turns on the tabs" },
   { id: "th-general", threadId: "th-general", inProject: false, name: "How parsers count columns" },
-  { id: "new", threadId: null, inProject: true, name: null },
+  START,
 ];
 const THREAD_IDS = PLACES.flatMap(place => (place.threadId === null ? [] : [place.threadId]));
 const nameOf = (threadId: string): string => PLACES.find(place => place.threadId === threadId)?.name ?? threadId;
@@ -155,6 +157,9 @@ export interface ComposerDriver {
   failRead(threadId: string, reason: string): void;
   /** How often Configure was pressed. */
   configures(): number;
+  palettes(): number;
+  newProject(path: string): void;
+  failCompact(threadId: string, reason: string): void;
   /** Whether the harness is being switched. */
   switching(on: boolean): void;
   /** The setting for messages sent during a turn. */
@@ -231,6 +236,9 @@ const counts = (tokens: number) => ({ totalTokens: tokens, inputTokens: tokens, 
 
 export function ComposerGalleryPage() {
   const [session] = useState(startSession);
+  const settings = useClassicSettings();
+  const palettes = useRef(0);
+  const [newProject, setNewProject] = useState("H:/work/parser");
   const [shown, setShown] = useState<Place>(FIRST);
   // The list the page offers once ready, and the models as the composer sees them: that list, or a state with none to offer.
   const listed = useRef<NativeModels>(nativeModelsOf(CATALOG, true));
@@ -278,6 +286,9 @@ export function ComposerGalleryPage() {
       releaseReads: () => server.releaseReads(),
       failRead: (threadId, reason) => server.failNextRead(threadId, reason),
       configures: () => session.configures,
+      palettes: () => palettes.current,
+      newProject: setNewProject,
+      failCompact: (threadId, reason) => server.failNextCompact(threadId, reason),
       switching: on => setSwitching(on),
       followUp: mode => setFollowUpMode(mode),
       turn: threadId => {
@@ -313,11 +324,10 @@ export function ComposerGalleryPage() {
   const stop = (stopped: ComposerStop): void => {
     session.stops.push(stopped.threadId ?? stopped.draftKey);
   };
-  const compact = (threadId: string): void => {
-    session.adapter.compact(threadId);
-  };
+  const compact = (threadId: string): boolean => session.adapter.compact(threadId);
   const configure = (): void => {
     session.configures += 1;
+    settings.show();
   };
   // Retry reads the shown thread again, as the app's does: the window shows it already.
   const readThread = (threadId: string): void => {
@@ -351,6 +361,8 @@ export function ComposerGalleryPage() {
             threadId={threadId}
             place={threadId === null ? "centred" : "docked"}
             inProject={shown.inProject}
+            project={shown.inProject ? { path: threadId ? "H:/work/parser" : newProject, environmentId: null } : null}
+            commands={{ newChat: () => open(START), commandPalette: () => { palettes.current += 1; } }}
             harness={t("harness.native")}
             models={models}
             saved={session.settings}
@@ -363,6 +375,7 @@ export function ComposerGalleryPage() {
             onReadThread={readThread}
             onDraw={drawComposer}
           />
+          {settings.dialog}
         </div>
       </div>
     </main>

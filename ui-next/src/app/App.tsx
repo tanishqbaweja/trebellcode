@@ -1,14 +1,22 @@
 import { lazy, Suspense, useEffect } from "react";
-import { toggleModelPicker } from "../composer/model-picker-command";
-import { startCommands } from "../keys/commands";
+import { useStore } from "zustand";
+import { startWindowKeys } from "../keys/window-keys";
+import { Palette } from "../palette/Palette";
+import { togglePanel } from "../shell/panel";
+import { Feedback } from "../sidebar/Feedback";
+import { ThreadRequests } from "../requests/RequestView";
 import { useRoute } from "../router/router";
 import type { Route } from "../router/routes";
 import { Home } from "../screens/Home";
 import { Shell } from "../shell/Shell";
 import { appSidebarSource, startSeenMarks } from "../sidebar/app-source";
-import { toggleSidebar } from "../sidebar/layout";
+import { setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
-import { selectConnectionStatus, selectPanel, trebellStore, useTrebell } from "../store/store";
+import { selectConnectionStatus, selectPanel, useTrebell } from "../store/store";
+import { readAppSettings } from "./app-settings";
+import { DraftArrival } from "./draft-arrival";
+import { readProjects } from "./projects";
+import { Startup } from "./Startup";
 import { loadThreadScreen } from "./thread-screen";
 
 // The gallery is for development and tests: its code loads only when its address is opened, never with the app (PERF-BUDGET-01).
@@ -27,7 +35,7 @@ export function App() {
       </Suspense>
     );
   }
-  return <AppShell route={route} />;
+  return <Startup><AppShell route={route} /></Startup>;
 }
 
 /**
@@ -36,14 +44,14 @@ export function App() {
  * connection's state every few seconds.
  */
 function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "gallery" }> }) {
+  const native = useStore(setup, state => state.harness === "native");
   const panel = useTrebell(selectPanel);
   const connection = useTrebell(selectConnectionStatus);
-  const togglePanel = (): void => trebellStore.getState().setPanel(panel === "closed" ? "docked" : "closed");
-  // The window's commands of the surfaces built so far: New thread (Ctrl+N), the sidebar's Hide and show (Ctrl+B) and the shown composer's
-  // model picker (Mod+Shift+M); and the seen marks of the threads it shows (WIRE-FEED-04).
   useEffect(() => {
+    void readProjects();
+    void readAppSettings();
     const source = appSidebarSource();
-    const stopCommands = startCommands({ newChat: () => source.newThread(), sidebarToggle: () => toggleSidebar(source.store, window.innerWidth), modelPicker: toggleModelPicker });
+    const stopCommands = startWindowKeys(source);
     const stopSeen = startSeenMarks(source.store);
     return () => {
       stopCommands();
@@ -56,10 +64,13 @@ function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "
     if (!threadShown) appTimeline()?.showThread(null);
   }, [threadShown]);
   return (
-    <Shell panel={panel} connection={connection} onTogglePanel={togglePanel} screen={route.name === "thread" ? "conversation" : "page"}>
-      <Suspense fallback={null}>
+    <Shell panel={panel} connection={connection} onTogglePanel={togglePanel} screen={threadShown || native ? "conversation" : "page"}>
+      <Suspense fallback={route.name === "thread" ? <ThreadRequests threadId={route.threadId} /> : null}>
         {route.name === "thread" ? <ThreadScreen threadId={route.threadId} /> : <Home />}
+        {route.name === "thread" && <DraftArrival threadId={route.threadId} />}
       </Suspense>
+      <Feedback />
+      <Palette />
     </Shell>
   );
 }

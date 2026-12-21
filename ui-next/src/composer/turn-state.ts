@@ -63,11 +63,12 @@ function turnsByClientId(state: TrebellState, threadId: string): ReadonlySet<str
 export function composerSendId(state: TrebellState, threadId: string | null): string | null {
   let started: ReadonlySet<string> | null = null;
   for (const send of Object.values(state.sends.byClientId)) {
-    if (send.refused || send.unanswered) continue;
+    if (send.refused || send.unanswered || (threadId === null && send.previousDraft)) continue;
     const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
     if ((send.threadId ?? submission?.threadId ?? null) !== threadId) continue;
     if (submission?.state === "failed" || submission?.state === "unknown") continue;
-    if (submission?.state === "done" && submission.turnId === null) continue;
+    // A steer names the ongoing turn, not a new opening message. Its completed step is enough even in a thread left behind.
+    if (submission?.state === "done" && (submission.turnId === null || send.followUp === "steer")) continue;
     if (threadId !== null) {
       const turnId = submission?.turnId ?? null;
       if (turnId !== null && state.turns.byKey[turnKey(threadId, turnId)] !== undefined) continue;

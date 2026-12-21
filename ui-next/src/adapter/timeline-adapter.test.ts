@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { threadAccess } from "../composer/thread-picks";
+import { DraftStore, threadDraftKey } from "../composer/drafts";
+import { giveBackEndedDrafts } from "../composer/sent-drafts";
+import { composerSendId } from "../composer/turn-state";
 import { FramePlayer, type FrameSequence, type FrameStep } from "../player/frame-player";
 import {
   ALL_FEATURES,
@@ -22,7 +26,7 @@ import {
   TIMELINE_FEATURES,
   TU_7,
 } from "../player/sequences";
-import { createTrebellStore, itemAt, itemKey, selectItem, selectItemKeys, selectThreadOrder, selectTurn, selectTurnKeys, turnKey, type TrebellState, type TrebellStore } from "../store/store";
+import { createTrebellStore, itemAt, itemKey, itemTimesAt, selectItem, selectItemKeys, selectThreadOrder, selectTurn, selectTurnKeys, turnKey, type TrebellState, type TrebellStore } from "../store/store";
 import type { SubmitParams } from "../protocol/wire";
 import { RpcAnswerError, RpcUnansweredError } from "../socket/agent-socket";
 import { placeDelta } from "./offset-rule";
@@ -695,6 +699,36 @@ const RUNNING_COMMAND: FrameSequence = [
 ];
 const output = (store: TrebellStore): unknown => field(store.getState(), "tu-8", "call_b7", "aggregatedOutput");
 
+const commandTimes = (store: TrebellStore) => itemTimesAt(store.getState(), turnKey(THREAD, "tu-8"), itemKey(THREAD, "tu-8", "call_b7"));
+
+test("WIRE-RESUME-01: a window opened mid-command shows the command's own clock while output continues", async () => {
+  const item = { type: "dynamicToolCall", namespace: "trebell_terminal", tool: "run", id: "call_b7", status: "inProgress", startedAtMs: 1123, aggregatedOutput: "one\n" };
+  const liveTurn = { id: "tu-8", status: "inProgress", startedAtMs: 1000, items: [item] };
+  const thread = { id: THREAD, runtime: "native", status: { type: "active" } };
+  const played = await play([
+    ...RUNNING_COMMAND.slice(0, 2),
+    { at: 2, answer: { method: "thread/resume", result: { thread, liveTurn } } },
+    outputDelta(3, 4, "two\n"),
+  ]);
+  assert.equal(output(played.store), "one\ntwo\n");
+  assert.deepEqual(reads(played.player), []);
+  assert.deepEqual(commandTimes(played.store), { startedAtMs: 1123, completedAtMs: null });
+});
+
+test("WIRE-READ-01: recovering a missing command fills in its original start and never replaces a known time", async () => {
+  const read: FrameStep = { at: 5, answer: { method: "trebell/item/read", result: { open: true, turnStatus: "inProgress", item: command({ startedAtMs: 100, aggregatedOutput: "one\ntwo\n" }) } } };
+  for (const withStart of [false, true]) {
+    const played = await play([
+      ...RUNNING_COMMAND.slice(0, withStart ? 4 : 3),
+      outputDelta(4, 4, "two\n"),
+      read,
+      { at: 6, frame: { method: "item/completed", params: { threadId: THREAD, turnId: "tu-8", item: command({ status: "completed", aggregatedOutput: "one\ntwo\n" }), completedAtMs: 900 } } },
+    ]);
+    assert.deepEqual(reads(played.player), ["call_b7"]);
+    assert.deepEqual(commandTimes(played.store), { startedAtMs: withStart ? 1 : 100, completedAtMs: 900 });
+  }
+});
+
 test("a progress frame without output (null) keeps the output the window streamed, and the deltas after it go on from it with no read (WIRE-STREAM-02)", async () => {
   const seen: unknown[] = [];
   const played = await play([...RUNNING_COMMAND, progressOf(5, { aggregatedOutput: null, durationMs: 600 }), outputDelta(6, 20, "> node --test\n"), outputDelta(7, 34, "ok 14 tests\n")], (step, { store }) => {
@@ -858,7 +892,7 @@ test("WIRE-SUBMIT-01: the person's send is kept under its client id from the pre
  * A socket the test answers by hand, for what a sequence cannot play: each request waits until the test answers it, fails it as the
  * server's error, or as one with no answer (its socket closed, or its 60 s ran out).
  */
-function handSocket() {
+function handSocket(newestTurnsOnOpen = false) {
   interface Asked {
     readonly method: string;
     readonly params: unknown;
@@ -870,6 +904,7 @@ function handSocket() {
   const store = createTrebellStore();
   const adapter = new TimelineAdapter({
     store,
+    newestTurnsOnOpen,
     transport: {
       request: (method, params) =>
         new Promise((resolve, reject) => {
@@ -912,10 +947,176 @@ test("WIRE-SUBMIT-01 j, WIRE-RESYNC-02: a submit the drop left unanswered is sen
   submits[1]?.answer({ submissionId: "sub-2b07" });
   await settle();
   assert.equal(sendState(store, "c-20"), "answered sub-2b07");
+  assert.deepEqual(of("trebell/submission/read").map(request => request.params), [{ submissionId: "sub-2b07" }]);
+  of("trebell/submission/read")[0]?.unanswered("closed");
   adapter.dropped();
   adapter.connected(SUBMIT_FEATURES);
   assert.equal(of("trebell/turn/submit").length, 2, "an answered send is not sent again; its submission is read instead");
-  assert.deepEqual(of("trebell/submission/read").map(request => request.params), [{ submissionId: "sub-2b07" }]);
+  assert.deepEqual(of("trebell/submission/read").map(request => request.params), [{ submissionId: "sub-2b07" }, { submissionId: "sub-2b07" }]);
+  await settle();
+  assert.equal(store.getState().submissions.byId["sub-2b07"], undefined, "the previous socket's failure is not this read's outcome");
+});
+
+for (const outcome of ["queue", "steer", "refused", "newer phase"] as const) {
+  test(`WIRE-SUBMIT-05: a follow-up finished during a lost submit answer, ${outcome}`, async t => {
+    const { adapter, store, of } = handSocket();
+    const drafts = new DraftStore(null);
+    const key = threadDraftKey(THREAD);
+    t.after(giveBackEndedDrafts(store, drafts));
+    adapter.connected(SUBMIT_FEATURES);
+    const attachment = { name: "notes.txt", path: "H:/fixture/notes.txt", size: 5, mime: "text/plain" };
+    const draft = { ...submitted("follow").draft, attachments: [attachment] };
+    const followUp = outcome === "queue" ? "queue" : "steer";
+    adapter.submit({ ...submitted("follow"), draft, followUp });
+    of("trebell/turn/submit")[0]?.unanswered("closed");
+    adapter.dropped();
+    await settle();
+    drafts.setText(key, "Later");
+    drafts.setText(threadDraftKey("other"), "Another thread");
+    adapter.connected(SUBMIT_FEATURES);
+    of("trebell/turn/submit")[1]?.answer({ submissionId: "sub-retry" });
+    await settle();
+    const read = of("trebell/submission/read")[0];
+    const identity = { submissionId: "sub-retry", threadId: THREAD };
+    if (outcome === "newer phase") {
+      adapter.receive({ method: "trebell/submission/phase", params: { ...identity, step: "steer", state: "done", turnId: "live", atMs: 5 } });
+      read?.answer({ ...identity, steps: [], state: "running" });
+    } else if (outcome === "refused") {
+      read?.answer({ ...identity, state: "failed", reason: "refused", error: { code: "steer-refused", message: "Turn ended" }, draft, steps: [] });
+    } else {
+      read?.answer({ ...identity, state: "done", steps: [{ step: followUp, state: "done" }], ...(followUp === "steer" ? { turnId: "live" } : {}) });
+    }
+    await settle();
+    assert.equal(drafts.get(threadDraftKey("other")).text, "Another thread");
+    assert.equal(drafts.get(key).text, outcome === "refused" ? "Fix the offsets\n\nLater" : "Later");
+    assert.deepEqual(drafts.get(key).files.map(file => file.path), outcome === "refused" ? [attachment.path] : []);
+    assert.equal(composerSendId(store.getState(), THREAD), null);
+    assert.equal(store.getState().submissions.byId[identity.submissionId]?.state, outcome === "refused" ? "failed" : "done");
+    assert.deepEqual(of("trebell/submission/read").map(request => request.params), [{ submissionId: "sub-retry" }]);
+    assert.deepEqual(of("trebell/turn/submit")[1]?.params, of("trebell/turn/submit")[0]?.params);
+  });
+}
+
+for (const same of [true, false]) {
+  test(`WIRE-SUBMIT-03: Stop pressed before the lost submit answer waits for the ${same ? "matching" : "successor"} turn on resume`, async () => {
+    const { adapter, of } = handSocket();
+    const thread = { id: THREAD, runtime: "native" };
+    adapter.connected(SUBMIT_FEATURES);
+    adapter.showThread(THREAD);
+    of("thread/resume")[0]?.answer({ thread, liveTurn: null });
+    await settle();
+    adapter.submit(submitted("first"));
+    let released = 0;
+    adapter.cancelSend("first", () => { released++; });
+    of("trebell/turn/submit")[0]?.unanswered("closed");
+    adapter.dropped();
+    await settle();
+    adapter.connected(SUBMIT_FEATURES);
+    of("trebell/turn/submit")[1]?.answer({ submissionId: "s" });
+    await settle();
+    assert.deepEqual(of("trebell/submission/cancel").map(r => r.params), [{ submissionId: "s" }]);
+    of("trebell/submission/cancel")[0]?.answer({ cancelled: false, turnId: "original" });
+    await settle();
+    assert.equal(of("turn/interrupt").length, 0, "no confirmed turn yet");
+    const liveTurn = { id: same ? "original" : "next", status: "inProgress", items: [{ id: "user", type: "userMessage", clientId: same ? "first" : "other" }] };
+    of("thread/resume")[1]?.answer({ thread, liveTurn });
+    await settle();
+    of("trebell/submission/read")[0]?.answer({ submissionId: "s", threadId: THREAD, turnId: "original", state: "done", steps: [{ step: "turn", state: "done" }] });
+    await settle();
+    assert.deepEqual(of("turn/interrupt").map(r => r.params), same ? [{ threadId: THREAD, turnId: "original" }] : []);
+    assert.equal(released, same ? 0 : 1);
+  });
+}
+
+test("WIRE-RESYNC-02: a new submit cannot race the read of the shown thread's permissions", async () => {
+  const { adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.showThread(THREAD);
+  const thread = { id: THREAD, runtime: "native", providerMeta: { permissionProfile: "full" } };
+  of("thread/resume")[0]?.answer({ thread });
+  await settle();
+  adapter.dropped();
+  adapter.connected(SUBMIT_FEATURES);
+  const draft = submitted("after-drop");
+  assert.equal(adapter.submit(draft), false);
+  assert.equal(of("trebell/turn/submit").length, 0);
+  of("thread/resume")[1]?.answer({ thread: { ...thread, providerMeta: { permissionProfile: "read-only" } } });
+  await settle();
+  assert.equal(adapter.submit({ ...draft, permissionMode: "read-only" }), true);
+  assert.equal(of("trebell/turn/submit").length, 1);
+});
+
+test("WIRE-RESYNC-02: a second thread's own resume cannot authorize a submit ahead of the held frames", async () => {
+  const { adapter, of, store } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.showThread(THREAD);
+  const thread = { id: THREAD, runtime: "native", providerMeta: { permissionProfile: "supervised" } };
+  of("thread/resume")[0]!.answer({ thread });
+  await settle();
+  adapter.dropped();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.openThread(OTHER);
+  of("thread/resume")[2]!.answer({ thread: { ...thread, id: OTHER, providerMeta: { permissionProfile: "full" } } });
+  await settle();
+  assert.equal(threadAccess(store.getState(), OTHER), "full");
+  adapter.receive({ method: "turn/completed", params: { threadId: OTHER, turn: { id: "second", status: "completed", permissionProfile: "read-only", items: [] } } });
+  const target = { threadId: OTHER };
+  for (const followUp of [null, "queue", "steer"] as const) {
+    assert.equal(adapter.submit({ ...submitted(`hold-${followUp}`), target, permissionMode: "full", followUp }), false);
+  }
+  assert.equal(of("trebell/turn/submit").length, 0);
+  of("thread/resume")[1]!.answer({ thread });
+  await settle();
+  assert.equal(threadAccess(store.getState(), OTHER), "read-only");
+  assert.equal(adapter.submit({ ...submitted("confirmed"), target, permissionMode: "read-only" }), true);
+  assert.equal(of("trebell/turn/submit").length, 1);
+});
+
+test("WIRE-HISTORY-01: a page missing its cursor cannot authorize a new send or a stop on reconnect", async () => {
+  const { adapter, of, store } = handSocket();
+  const thread = { id: THREAD, runtime: "native" };
+  const liveTurn = { id: "previous", status: "inProgress", items: [] };
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.showThread(THREAD);
+  of("thread/resume")[0]!.answer({ thread, liveTurn });
+  await settle();
+  adapter.dropped();
+  adapter.connected(SUBMIT_FEATURES);
+  of("thread/resume")[1]!.answer({ thread, liveTurn: { ...liveTurn, id: "current" } });
+  await settle();
+  of("thread/turns/list")[0]!.answer({ data: [{ ...liveTurn, status: "completed" }] });
+  await settle();
+  assert.equal(store.getState().sync.byThread[THREAD], "outOfDate");
+  assert.notEqual(store.getState().sync.openFailures?.[THREAD], undefined);
+  assert.equal(adapter.interrupt(THREAD, "previous"), false);
+  assert.equal(adapter.interrupt(THREAD, "current"), false);
+  for (const followUp of [null, "queue", "steer"] as const) {
+    assert.equal(adapter.submit({ ...submitted(`not-ready-${followUp}`), followUp }), false);
+  }
+  assert.equal(of("trebell/turn/submit").length, 0);
+  assert.equal(of("turn/interrupt").length, 0);
+});
+
+test("CONV-STOP-01: a ready socket does not authorize Stop or Force stop of a stale cached turn", async () => {
+  const { adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.showThread(THREAD);
+  const thread = { id: THREAD, runtime: "native" };
+  const liveTurn = { id: "previous", status: "inProgress", items: [], phase: { kind: "stop-unanswered", startedAtMs: 15000 } };
+  of("thread/resume")[0]?.answer({ thread, liveTurn });
+  await settle();
+  adapter.dropped();
+  adapter.connected(SUBMIT_FEATURES);
+  assert.equal(adapter.interrupt(THREAD, "previous"), false);
+  assert.equal(adapter.forceStop(THREAD, "previous"), false);
+  of("thread/resume")[1]?.answer({ thread, liveTurn: { id: "current", status: "inProgress", items: [] } });
+  await settle();
+  of("thread/turns/list")[0]?.answer({ data: [{ ...liveTurn, status: "completed" }], nextCursor: null });
+  await settle();
+  assert.equal(adapter.interrupt(THREAD, "previous"), false);
+  assert.equal(adapter.interrupt(THREAD, "current"), true);
+  assert.deepEqual(of("turn/interrupt").map(r => r.params), [{ threadId: THREAD, turnId: "current" }]);
+  assert.equal(of("turn/forceStop").length, 0);
 });
 
 test("WIRE-SUBMIT-01 k, WIRE-SOCKET-01 c: a submit with no answer within its 60 s is sent again once at once; when that one has no answer either the send ends unanswered and is sent no third time, also when it was sent again after a reconnect", async () => {
@@ -1000,6 +1201,49 @@ test("WIRE-SUBMIT-03, CONV-STOP-01 c: Stop of a send on its way sends one trebel
   assert.equal(of("trebell/submission/cancel").length, 2);
 });
 
+test("WIRE-SUBMIT-03: a late cancel reply for an ended turn cannot interrupt the next turn in the thread", async () => {
+  const { adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.submit(submitted("c-late"));
+  of("trebell/turn/submit")[0]?.answer({ submissionId: "sub-first" });
+  await settle();
+  adapter.receive({ method: "trebell/submission/phase", params: { submissionId: "sub-first", step: "turn", state: "running", atMs: 1, threadId: THREAD } });
+  assert.equal(adapter.cancelSend("c-late"), true);
+  adapter.receive({ method: "turn/completed", params: { threadId: THREAD, turn: { id: "first", status: "completed", items: [] } } });
+  adapter.receive({ method: "turn/started", params: { threadId: THREAD, turn: { id: "next", status: "inProgress", items: [] } } });
+  of("trebell/submission/cancel")[0]?.answer({ cancelled: false, turnId: "first" });
+  await settle();
+  assert.equal(of("turn/interrupt").length, 0);
+});
+
+test("WIRE-PHASE-02: the interrupt answer can report an unanswered Stop, but never revives an ended turn", async () => {
+  const { store, adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  for (const turnId of ["first", "later"]) {
+    adapter.receive({ method: "trebell/turn/phase", params: { threadId: THREAD, turnId, phase: { kind: "stopping", startedAtMs: 5000 } } });
+    adapter.interrupt(THREAD, turnId);
+    if (turnId === "later") adapter.receive({ method: "turn/completed", params: { threadId: THREAD, turn: { id: turnId, status: "cancelled", items: [] } } });
+    of("turn/interrupt").at(-1)?.answer({ ok: true, unanswered: true });
+    await settle();
+    const turn = selectTurn(turnKey(THREAD, turnId))(store.getState());
+    assert.equal(turn?.phase?.kind ?? null, turnId === "first" ? "stop-unanswered" : null);
+    if (turnId === "first") assert.equal(turn?.stopStartedAtMs, 5000);
+  }
+});
+
+test("CONV-STOP-01: a second Force stop before the answer sends nothing, and a refusal permits a retry", async () => {
+  const { adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.receive({ method: "trebell/turn/phase", params: { threadId: THREAD, turnId: "tu-8", phase: { kind: "stop-unanswered", startedAtMs: 16000 } } });
+  assert.equal(adapter.forceStop(THREAD, "tu-8"), true);
+  assert.equal(adapter.forceStop(THREAD, "tu-8"), false);
+  assert.equal(of("turn/forceStop").length, 1);
+  of("turn/forceStop")[0]?.refuse(-32000, "Try again.");
+  await settle();
+  assert.equal(adapter.forceStop(THREAD, "tu-8"), true);
+  assert.equal(of("turn/forceStop").length, 2);
+});
+
 test("CONV-STOP-01, WIRE-PHASE-02: Stop of a running turn is one turn/interrupt and Force stop one turn/forceStop, each while the socket is ready; while it is down neither sends anything", async () => {
   const { adapter, of } = handSocket();
   adapter.connected(SUBMIT_FEATURES);
@@ -1015,6 +1259,34 @@ test("CONV-STOP-01, WIRE-PHASE-02: Stop of a running turn is one turn/interrupt 
   assert.equal(adapter.interrupt(THREAD, "tu-8"), false);
   assert.equal(adapter.forceStop(THREAD, "tu-8"), false);
   assert.equal(of("turn/interrupt").length + of("turn/forceStop").length, 2);
+});
+
+test("a draft shares its thread lookup, but only with callers on the same connection", async () => {
+  const { adapter, store, of } = handSocket();
+  const results: (string | null)[] = [];
+  adapter.connected(TIMELINE_FEATURES);
+  assert.equal(adapter.readThreadRecord(THREAD), true);
+  assert.equal(adapter.readThreadRecord(THREAD, reason => results.push(reason)), false);
+  adapter.dropped();
+  adapter.connected(TIMELINE_FEATURES);
+  assert.equal(adapter.readThreadRecord(THREAD, reason => results.push(reason)), true, "the new socket starts its own lookup");
+  of("thread/read")[0]?.answer({ thread: { id: THREAD, runtime: "native", cwd: "H:/work/old" } });
+  await settle();
+  assert.equal(store.getState().threads.byId[THREAD], undefined);
+  assert.deepEqual([...results], [], "no old destination or failure is delivered to the draft");
+  assert.equal(adapter.readThreadRecord(THREAD), false, "the stale answer did not retire the newer lookup");
+  of("thread/read")[1]?.refuse(-32603, "Folder unavailable");
+  await settle();
+  assert.deepEqual([...results], ["Folder unavailable"]);
+  assert.equal(store.getState().sync.openFailures?.[THREAD], "Folder unavailable");
+  assert.equal(adapter.readThreadRecord(THREAD), true);
+  assert.equal(store.getState().sync.openFailures?.[THREAD], undefined);
+  assert.equal(adapter.readThreadRecord(THREAD, reason => results.push(reason)), false);
+  of("thread/read")[2]?.answer({ thread: { id: THREAD, runtime: "native", cwd: "H:/work/new" } });
+  await settle();
+  assert.deepEqual(results, ["Folder unavailable", null]);
+  assert.equal(store.getState().threads.byId[THREAD]?.cwd, "H:/work/new");
+  assert.equal(of("thread/resume").length, 0);
 });
 
 test("PRIN-NATIVE-01 (DECISIONS, U1-11 review): a thread's own record is read alone, which starts nothing: one thread/read without its turns, its record kept with no resume, no page and no show, and no read while the socket is down or one of it is on its way", async () => {
@@ -1053,4 +1325,165 @@ test("PRIN-NATIVE-01 (DECISIONS, U1-11 review): a thread's own record is read al
   assert.equal(store.getState().threads.byId["th-gone"], undefined);
   assert.equal(adapter.readThreadRecord("th-gone"), false);
   assert.equal(of("thread/read").length, 4);
+});
+
+const stored = { id: THREAD, runtime: "native", status: { type: "idle" }, model: "demo", providerMeta: { permissionProfile: "supervised" } };
+const row = { id: THREAD, harness: "native", seq: 1, title: "Parser", activityAtMs: 12, section: { kind: "active", name: null } };
+
+test("KEYS-TABLE-01: an opening Stop uses one explicit feed turn and refuses stale, foreign and speculative reads", async () => {
+  const { adapter, of } = handSocket(true);
+  const working = { ...row, run: "working", activeTurnId: "one" };
+  adapter.connected(ALL_FEATURES);
+  of("trebell/threads/list")[0]!.answer({ threads: [working], seq: 1, nextCursor: null });
+  await settle();
+  adapter.readAhead(THREAD);
+  assert.equal(adapter.interruptOpening(THREAD), false, "hover alone is not an open");
+  adapter.openThread(THREAD);
+  assert.equal(adapter.interruptOpening("other"), false);
+  assert.equal(adapter.interruptOpening(THREAD), true);
+  assert.equal(adapter.interruptOpening(THREAD), false, "held shortcut does not repeat the interrupt");
+  assert.equal(adapter.forceStop(THREAD, "one"), false, "the feed does not authorize Force stop");
+  of("turn/interrupt")[0]!.answer({ ok: false });
+  await settle();
+  assert.equal(adapter.interruptOpening(THREAD), true, "a rejection releases the press");
+  adapter.dropped();
+  adapter.connected(ALL_FEATURES);
+  assert.equal(adapter.interruptOpening(THREAD), false, "the previous connection's feed may name the wrong turn");
+  assert.deepEqual(of("turn/interrupt").map(request => request.params), Array(2).fill({ threadId: THREAD, turnId: "one" }));
+  adapter.dispose();
+});
+
+test("COMPOSER-SEND-01: an earlier harness lookup cannot change the access level of a thread opened from the recovered feed", async () => {
+  const { store, adapter, of } = handSocket(true);
+  adapter.connected(ALL_FEATURES);
+  of("trebell/threads/list")[0]!.answer({ threads: [], seq: 0, nextCursor: null });
+  await settle();
+  assert.equal(adapter.readThreadRecord(THREAD), true);
+  adapter.receive({ method: "trebell/threads/changed", params: { threads: [row], removed: [], seq: 1 } });
+  adapter.openThread(THREAD);
+  of("thread/resume")[0]!.answer({ thread: stored });
+  await settle();
+  of("thread/turns/list")[0]!.answer({ data: [], nextCursor: null });
+  await settle();
+  assert.equal(threadAccess(store.getState(), THREAD), "supervised");
+  of("thread/read")[0]!.answer({ thread: { ...stored, providerMeta: { permissionProfile: "full" } } });
+  await settle();
+  assert.equal(threadAccess(store.getState(), THREAD), "supervised");
+});
+
+test("CONV-HISTORY-02: opening supersedes a hover page, even when that page arrives after the opened turn ended", async () => {
+  const { store, adapter, of } = handSocket(true);
+  adapter.connected(TIMELINE_FEATURES);
+  assert.equal(adapter.readAhead(THREAD), true);
+  adapter.openThread(THREAD);
+  of("thread/resume")[0]!.answer({ thread: stored });
+  await settle();
+  of("thread/turns/list")[1]!.answer({ data: [TU_7], nextCursor: null });
+  await settle();
+  const status = () => store.getState().turns.byKey[turnKey(THREAD, TU_7.id)]?.status;
+  assert.equal(status(), "completed");
+  of("thread/turns/list")[0]!.answer({ data: [{ ...TU_7, status: "inProgress" }], nextCursor: null });
+  await settle();
+  assert.equal(status(), "completed");
+});
+
+test("WIRE-RESYNC-02: a superseded hover no longer holds the opened thread's frames", async () => {
+  const { store, adapter, of } = handSocket();
+  adapter.connected(TIMELINE_FEATURES);
+  adapter.readAhead(THREAD);
+  adapter.openThread(THREAD);
+  adapter.receive({ method: "thread/name/updated", params: { threadId: THREAD, name: "New title" } });
+  of("thread/resume")[0]!.answer({ thread: stored });
+  await settle();
+  assert.equal(store.getState().threads.byId[THREAD]?.name, "New title");
+  of("thread/turns/list")[0]!.refuse(-32603, "Old page");
+  await settle();
+  assert.equal(store.getState().sync.byThread[THREAD], "current");
+});
+
+async function archiveAndUndo(socket: ReturnType<typeof handSocket>) {
+  const { adapter, of } = socket;
+  const removal = adapter.removeThread(THREAD, "archive");
+  of("thread/archive")[0]!.answer({ thread: { ...stored, archived: true } });
+  await removal;
+  assert.equal(socket.store.getState().feed.records[THREAD], undefined);
+  const undo = adapter.unarchive(THREAD);
+  of("thread/unarchive")[0]!.answer({ thread: stored });
+  await undo;
+}
+
+test("SIDEBAR-ARCHIVE-01: Archive and Undo between two changed frames restore the row even when the feed has no change to send", async () => {
+  const socket = handSocket();
+  const { adapter, store, of } = socket;
+  adapter.connected(ALL_FEATURES);
+  of("trebell/threads/list")[0]!.answer({ threads: [row], seq: 1, nextCursor: null });
+  await settle();
+  await archiveAndUndo(socket);
+  assert.deepEqual(store.getState().threads.order, [THREAD]);
+  assert.deepEqual(store.getState().feed.records[THREAD], row);
+});
+
+test("SIDEBAR-ARCHIVE-01: reopening after Undo has its own resume, its own held frames and no error from the old open", async () => {
+  const socket = handSocket();
+  const { adapter, store, of } = socket;
+  adapter.connected(TIMELINE_FEATURES);
+  adapter.openThread(THREAD);
+  await archiveAndUndo(socket);
+  adapter.openThread(THREAD);
+  of("thread/resume")[0]!.refuse(-32603, "Before archive");
+  await settle();
+  assert.equal(of("thread/resume").length, 2);
+  assert.equal(store.getState().sync.openFailures?.[THREAD], undefined);
+  adapter.showThread(null);
+  adapter.openThread(THREAD);
+  assert.equal(of("thread/resume").length, 2, "the new read is still pending");
+  adapter.receive({ method: "thread/name/updated", params: { threadId: THREAD, name: "After archive" } });
+  of("thread/resume")[1]!.answer({ thread: stored });
+  await settle();
+  assert.equal(store.getState().threads.byId[THREAD]?.name, "After archive");
+  assert.equal(store.getState().sync.byThread[THREAD], "current");
+});
+
+test("SIDEBAR-ARCHIVE-01: an old successful resume cannot read a page or keep holding frames after a fresh open", async () => {
+  const socket = handSocket(true);
+  const { adapter, store, of } = socket;
+  adapter.connected(TIMELINE_FEATURES);
+  adapter.openThread(THREAD);
+  await archiveAndUndo(socket);
+  adapter.openThread(THREAD);
+  assert.equal(of("thread/resume").length, 2);
+  of("thread/resume")[1]!.answer({ thread: stored });
+  await settle();
+  of("thread/turns/list")[0]!.answer({ data: [], nextCursor: null });
+  await settle();
+  adapter.receive({ method: "thread/name/updated", params: { threadId: THREAD, name: "Current" } });
+  assert.equal(store.getState().threads.byId[THREAD]?.name, "Current");
+  of("thread/resume")[0]!.answer({ thread: { ...stored, name: "Old" } });
+  await settle();
+  assert.equal(of("thread/turns/list").length, 1);
+  assert.equal(store.getState().threads.byId[THREAD]?.name, "Current");
+});
+
+test("SIDEBAR-ARCHIVE-01: a page from before Archive cannot answer a fresh request for the same cursor after Undo", async () => {
+  const socket = handSocket(true);
+  const { adapter, store, of } = socket;
+  adapter.connected(TIMELINE_FEATURES);
+  const openAndAsk = async () => {
+    adapter.openThread(THREAD);
+    of("thread/resume").at(-1)!.answer({ thread: stored });
+    await settle();
+    of("thread/turns/list").at(-1)!.answer({ data: [TU_7], nextCursor: "older" });
+    await settle();
+    assert.equal(adapter.readEarlier(THREAD), true);
+    return of("thread/turns/list").at(-1)!;
+  };
+  const old = await openAndAsk();
+  await archiveAndUndo(socket);
+  const fresh = await openAndAsk();
+  old.refuse(-32603, "Old error");
+  await settle();
+  assert.deepEqual(store.getState().history.byThread[THREAD], { cursor: "older", state: "loading", reason: null });
+  fresh.answer({ data: [{ ...TU_7, id: "tu-6" }], nextCursor: null });
+  await settle();
+  assert.deepEqual(store.getState().turns.byThread[THREAD], [turnKey(THREAD, "tu-6"), turnKey(THREAD, TU_7.id)]);
 });

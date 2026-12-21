@@ -31,3 +31,8 @@
 .handle:focus-visible {
   outline: none;
 }
+
+.handle[data-tb-pane="panel"] {
+  right: auto;
+  left: calc(-1 * var(--space-1));
+}
