@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { WebSocket } from "ws";
+import { nextHello, openWindow } from "./fixtures/next-window.mjs";
 import { AcpAgentSession, acpApprovalOptions, acpClientCapabilities, acpCommandsFromAvailable, acpDecisionOption, acpFileSlice, acpModeAgents, acpPermissionChoice, acpSlashCommandPrompt, grokCompletionFailure, grokPromptError, grokQuestionResponse, GROK_PLAN_FEEDBACK, GROK_ALLOWANCE_USED_UP } from "../src/acp-agent-session.mjs";
 import { acpRequestError } from "../src/acp-client.mjs";
 import { HarnessSessionLostError } from "../src/harness-session-lost.mjs";
@@ -854,6 +855,32 @@ async function relayHarness(t,kind,fx,{runtimeManager=scenarioRuntimeManager(kin
   });
   return {ws,rpc,next,threadStore};
 }
+
+test("An ACP form keeps the relay's thread when classic closes, even if the harness gives another id",async t=>{
+  const method="mcpServer/elicitation/request",params={sessionId:"$sessionId",message:"Which board?",requestedSchema:{type:"object"}};
+  const steps=[params,{...params,threadId:"not-the-owner"}].map(params=>({request:{method:"session/elicitation",params}}));
+  const fx=await scenario(t,{...GROK,prompts:[{steps}]});
+  const {ws,rpc,next}=await relayHarness(t,"grok",fx);
+  await rpc("initialize",{clientInfo:{name:"trebell-code",title:"Trebell Code",version:"test"},capabilities:{experimentalApi:true}});
+  ws.send(JSON.stringify({method:"initialized",params:{}}));
+  const {thread}=await rpc("thread/start",{cwd:fx.root});
+  const waiting=next(message=>message.method===method);
+  await rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"pick a board"}]});
+  const asked=await waiting;
+  const other=await openWindow(ws.url,nextHello([method]));
+  onCleanup(t,()=>other.close());
+  assert.deepEqual(other.asked,[]);
+  ws.close();
+  assert.ok(await until(()=>other.asked.length===1));
+  assert.deepEqual(other.asked[0],asked);
+  assert.equal(asked.params.serverName,"Grok Build");
+  assert.equal(asked.params.threadId,thread.id);
+  other.reply(asked.id,{action:"cancel"});
+  assert.ok(await until(()=>other.asked.length===2));
+  assert.equal(other.asked[1].params.threadId,thread.id);
+  other.reply(other.asked[1].id,{action:"cancel"});
+  await other.waitFor(frame=>frame.method==="turn/completed"&&frame.params.threadId===thread.id);
+});
 
 test("Stop withdraws an ACP harness's waiting approval card and answers the harness as cancelled",async t=>{
   const fx=await scenario(t,{...GROK,prompts:[{steps:[{request:{method:"session/request_permission",params:{sessionId:"$sessionId",toolCall:{toolCallId:"t1",title:"Run tests",kind:"execute",rawInput:{command:"npm test"}},options:[{optionId:"once",kind:"allow_once"},{optionId:"no",kind:"reject_once"}]}}},{hang:true}]}]});

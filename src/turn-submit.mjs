@@ -129,7 +129,7 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
   const refuse=(record,code,message)=>fail(record,{reason:"refused",code,message});
   function done(record){if(record.state==="running")ended(record,"done")}
   // A Stop pressed for the submission before its turn existed: nothing more is done (WIRE-SUBMIT-03).
-  const cancelled=record=>fail(record,{reason:"cancelled",code:"cancelled",message:"Stop was pressed before the turn started, so the message was not sent."});
+  const cancelled=record=>fail(record,{reason:"cancelled",code:"cancelled",message:"Stop was pressed before the turn started."});
   // A cancel ends the wait at once, even if the step's service is still busy.
   async function untilCancelled(record,promise){
     const {signal}=record.abort;

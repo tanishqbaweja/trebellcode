@@ -211,6 +211,9 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",startingTit
     const {id,thread,meta}=entry,after=seenAfter(id);
     if(thread){
       const projectless=meta.projectless===true||thread.providerMeta.projectless===true,cwd=text(thread.cwd);
+      const running=run(thread);
+      // The window may receive Stop before the thread opens. Name only an actual running turn, never a pending send.
+      const activeTurnId=thread.runtime==="native"&&running==="working"&&end?.status==="inProgress"?text(end.id):null;
       return {
         id,harness:text(thread.runtime)||"external",
         runtimeInstanceId:text(thread.runtimeInstanceId)||text(thread.providerMeta.runtimeInstanceId)||text(meta.runtimeInstanceId),
@@ -219,7 +222,7 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",startingTit
         section:feedSection(thread.section?.name||thread.section?.id,projectless),
         snoozedUntil:meta.snoozedUntil||null,archived:thread.archived===true,
         parentThreadId:text(thread.parentThreadId)||text(meta.parentThreadId)||text(meta.delegation?.parentThreadId),
-        run:run(thread),pending:pending(id),
+        run:running,...(activeTurnId?{activeTurnId}:{}),pending:pending(id),
         lastError:feedLastError(end),unseen:feedUnseen(end,after,()=>threads.turnEndMs(id,end.id)),attention:feedAttention(id,end,asks.get(id)||null),
         activityAtMs:entry.activityAtMs,pullRequests:feedPullRequests(meta),seq:sent.get(id)?.seq??0,
       };

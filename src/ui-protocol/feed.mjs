@@ -29,6 +29,8 @@ export const threadRecord=z.object({
   archived:z.boolean(),
   parentThreadId:id.nullable(),
   run:runState,
+  // A working Native thread can be interrupted safely before its history reaches the window.
+  activeTurnId:id.optional(),
   pending:pendingKind.nullable(),
   lastError:z.object({message:z.string(),atMs:z.number()}).nullable(),
   unseen:unseenKind.nullable(),

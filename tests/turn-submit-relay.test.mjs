@@ -398,6 +398,99 @@ test("params that cannot be read are refused at once and nothing starts; an unkn
   assert.deepEqual(next.frames.filter(frame=>String(frame.method).startsWith("trebell/submission/")),[]);
 });
 
+test("WIRE-COEXIST-03: a classic queue start is claimed before model lookup and keeps follow-ups added meanwhile",async t=>{
+  const first=gate(),release=gate(),claimed=gate(),ready=gate();let starts=0;
+  const relay=await relayOf(t,{options:{nativeModelContextWindow:async()=>{
+    if(++starts===1){first.open();await release.opened}
+    else if(starts===2){claimed.open();await ready.opened}
+    return null;
+  }}});
+  const classic=await relay.open(null),next=await relay.open();
+  const {thread}=await classic.request("thread/start",{cwd:relay.project.project.path,model:"gpt-5.6",modelProvider:"agentrouter",permissionProfile:"supervised"});
+  const threadId=thread.id,input=text=>[{type:"text",text,textElements:[]}];
+  const starting=classic.request("turn/start",{threadId,input:input("First")});
+  try{
+    await first.opened;
+    const {queuedSubmission}=await classic.request("thread/queue/add",{threadId,clientUserMessageId:"trebell-queue-classic",input:input("Once")});
+    release.open();await starting;await claimed.opened;
+    const target={threadId,queuedSubmissionId:queuedSubmission.id};
+    const feed=await next.request("trebell/threads/list",{limit:100});
+    assert.equal(feed.threads.find(record=>record.id===threadId).run,"starting");
+    assert.equal((await next.request("thread/queue/list",{threadId})).data[0].starting,true);
+    assert.deepEqual((await classic.request("thread/queue/list",{threadId})).data,[queuedSubmission]);
+    await assert.rejects(next.request("thread/queue/start",target),/active or pending turn/);
+    await assert.rejects(classic.request("turn/start",{threadId,input:input("Competing start")}),/active or pending turn/);
+    await assert.rejects(next.request("thread/queue/delete",target),/already starting/);
+    await assert.rejects(classic.request("thread/queue/update",{...target,input:input("Too late")}),/already starting/);
+    await classic.request("thread/queue/add",{threadId,input:input("After")});
+    ready.open();
+    const sent=await next.waitFor(frame=>frame.method==="turn/started"&&userMessage(frame.params.turn)?.content[0].text==="After");
+    await turnEnd(next,sent.params.turn.id);
+    const turns=relay.threadStore.get(threadId).turns;
+    assert.deepEqual(turns.map(turn=>userMessage(turn).content[0].text),["First","Once","After"]);
+    const message=await next.waitFor(frame=>frame.method==="item/completed"&&frame.params.turnId===turns[1].id&&frame.params.item.type==="userMessage");
+    assert.equal(message.params.item.clientId,userMessage(turns[1]).clientId,"the classic message uses its stored identity in the new window too");
+    assert.equal(starts,3);
+  }finally{release.open();ready.open()}
+});
+
+test("CONV-STOP-01: a stale interrupt cannot cancel the queued successor or mark it stopping",async t=>{
+  const relay=await relayOn(t),next=await relay.open();
+  const reached=gate(),held=gate(),later=gate(),finish=gate();
+  relay.script.push(heldCall(reached,held),heldCall(later,finish));
+  const first=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"original",target:relay.project}))).submissionId);
+  await reached.opened;
+  const {threadId,turnId}=first.params;
+  await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"next",target:{threadId},followUp:"queue"}))).submissionId);
+  held.open();await later.opened;
+  try{
+    const second=relay.harness.threadStore.get(threadId).turns[1];
+    assert.notEqual(second.id,turnId);
+    const result=await next.request("turn/interrupt",{threadId,turnId});
+    assert.equal(relay.harness.threadStore.get(threadId).turns[1].status,"inProgress");
+    assert.equal(result.ok,false);
+    assert.ok(!next.frames.some(frame=>frame.method==="trebell/turn/phase"&&frame.params.turnId===second.id&&frame.params.phase.kind==="stopping"));
+    finish.open();assert.equal((await turnEnd(next,second.id)).params.turn.status,"completed");
+  }finally{finish.open()}
+});
+
+test("COMPOSER-QUEUE-01: a stale window cannot overwrite, start or delete a changed input before the notice arrives",async t=>{
+  const relay=await relayOn(t),classic=await relay.open(null),next=await relay.open();
+  const threadId=relay.harness.seedThread("Edits").id;
+  const input=[{type:"text",text:"Before"}],changed=[{type:"text",text:"After"},{type:"mention",path:"latest.txt"}];
+  const {queuedSubmission}=await classic.request("thread/queue/add",{threadId,input});
+  const target={threadId,queuedSubmissionId:queuedSubmission.id};
+  await classic.request("thread/queue/update",{...target,input:changed});
+  for(const method of ["thread/queue/update","thread/queue/delete","thread/queue/start"]){
+    await assert.rejects(next.request(method,{...target,input,expectedInput:input}),/changed/);
+  }
+  assert.deepEqual((await next.request("thread/queue/list",{threadId})).data[0].input,changed);
+});
+
+test("COMPOSER-QUEUE-01: only the deleting window may restore an unsteered submit, once, with the stored identity",async t=>{
+  const relay=await relayOn(t),next=await relay.open(),other=await relay.open(),classic=await relay.open(null);
+  const reached=gate(),held=gate();relay.script.push(heldCall(reached,held));
+  const first=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"opening",target:relay.project}))).submissionId);
+  await reached.opened;
+  const {threadId,turnId}=first.params;
+  await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"follow",target:{threadId},text:"Keep me",followUp:"queue"}))).submissionId);
+  const [row]=(await next.request("thread/queue/list",{threadId})).data;
+  const transfer={threadId,fromQueuedSubmissionId:row.id,input:row.input,clientUserMessageId:row.clientUserMessageId};
+  await next.request("thread/queue/delete",{threadId,queuedSubmissionId:row.id,forSteer:true});
+  await classic.request("turn/interrupt",{threadId,turnId});await turnEnd(next,turnId);
+  await assert.rejects(next.request("turn/steer",{...transfer,expectedTurnId:turnId}),/no active turn/);
+  await assert.rejects(other.request("thread/queue/add",transfer),/no longer available/);
+  await assert.rejects(next.request("thread/queue/add",{...transfer,threadId:relay.harness.seedThread("Other").id}),/no longer available/);
+  const {queuedSubmission}=await next.request("thread/queue/add",{...transfer,clientMessageId:"wrong"});
+  assert.equal(queuedSubmission.clientMessageId,"follow");
+  assert.equal(queuedSubmission.clientUserMessageId,row.clientUserMessageId);
+  await assert.rejects(next.request("thread/queue/add",transfer),/no longer available/);
+  const {turn}=await next.request("thread/queue/start",{threadId,queuedSubmissionId:queuedSubmission.id});
+  const told=await next.waitFor(frame=>frame.method==="item/completed"&&frame.params.turnId===turn.id&&frame.params.item.type==="userMessage");
+  await turnEnd(next,turn.id);
+  assert.deepEqual([userMessage(turn).clientId,told.params.item.clientId,userMessage(relay.harness.threadStore.get(threadId).turns[1]).clientId],["follow","follow","follow"]);
+});
+
 // WIRE-SUBMIT-01 e and h, WIRE-SUBMIT-02's queue step, COMPOSER-QUEUE-01 a; S1-10a review, finding 5.
 test("a follow-up with followUp queue waits in Native's queue under its client id, and starts as a turn of its own, once, when the running turn completes, with no checkpoint, context or submission events of its own, a classic window told its message under the classic queue's own id",{timeout:60_000},async t=>{
   // The checkpoints made and the contexts asked for, each answered as the classic page's routes answer them.

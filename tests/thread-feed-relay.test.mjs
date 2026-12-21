@@ -135,12 +135,17 @@ test("WIRE-FEED-03 c, f: a running Native turn's record reads working, stopping 
   const {threadId,turnId}=await relay.start(next,"Read the parser",[async()=>{reached.open();await held.opened;return reply("Read it.")}]);
   await reached.opened;
   const working=await next.waitFor(frame=>recordIn(frame,threadId)?.run==="working");
+  // A thread can be stopped by its key before the resume answers. Never guess which turn a row represents.
+  assert.equal(recordIn(working,threadId).activeTurnId,turnId);
+  const listed=(await next.request("trebell/threads/list",{})).threads.find(record=>record.id===threadId);
+  assert.equal(listed.activeTurnId,turnId);
   const stopping=next.request("turn/interrupt",{threadId,turnId});
   const taken=await recordAfter(next,working.params.seq,threadId,record=>record.run==="stopping");
   held.open();await stopping;
   const ended=await recordAfter(next,taken.params.seq,threadId,record=>record.run==="idle");
   assert.deepEqual((({unseen,lastError,attention})=>({unseen,lastError,attention}))(recordIn(ended,threadId)),{unseen:null,lastError:null,attention:null});
   assert.equal(relay.threadStore.get(threadId).turns.at(-1).status,"cancelled");
+  assert.equal(recordIn(ended,threadId).activeTurnId,undefined);
   contract(next);
 });
 
