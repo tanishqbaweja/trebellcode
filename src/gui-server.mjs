@@ -682,7 +682,7 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
 // mockAgentRelay: a mock server attaches its agent relay too, with the mock Native provider, which reaches no network. The new UI's e2e
 // environment asks for it (TREBELL_GUI_MOCK_AGENT_RELAY=1, ui-next/playwright.config.mjs), as the new UI opens the agent socket on its
 // own origin and, with no relay, its handshake hung until the window gave it up. The classic UI's e2e server does not ask for it.
-export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,stopConfirmMs=15_000,retryStallMs=15*60_000,devOrigins=[],pathRefresh=false,mockAgentRelay=env.TREBELL_GUI_MOCK_AGENT_RELAY==="1"}={}){
+export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,stopConfirmMs=15_000,retryStallMs=15*60_000,devOrigins=[],mockAgentRelay=env.TREBELL_GUI_MOCK_AGENT_RELAY==="1",pathRefresh=false}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
   const fetchImpl=offlineE2E?offlineE2eFetch(fetchFn):fetchFn;
