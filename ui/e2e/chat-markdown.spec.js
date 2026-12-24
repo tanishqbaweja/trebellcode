@@ -503,3 +503,20 @@ test("a reply's chart whose content is slow says it is loading until the content
     await page.screenshot({path:join(shotsDir,"chat-visualization-arrived-light-1280x800.png"),animations:"disabled"});
   }finally{answerHead?.();sendContent?.();await harness.close()}
 });
+
+// The address of a picture tells its site what the agent wrote into it, so a reply that was tricked could send what it read by a picture
+// that loads as the reply shows. A web picture shows as a link to its address instead, and nothing is asked of its site.
+test("a reply's picture from the web shows as a link to its address, and nothing is asked of its site",async({page})=>{
+  const address="https://pictures.example/p.png?q=the%20parser%20counts%20from%20one",asked=[];
+  const thread={...fixtureThread("web-picture","Web picture fixture"),turns:[{id:"turn-1",status:"completed",items:[
+    {type:"userMessage",id:"user-1",content:[{type:"text",text:"Show the week."}]},{type:"agentMessage",id:"assistant-1",text:`The week:\n\n![Latency by day](${address})\n\nAnd ![the plan](docs/plan.png).`}]}]};
+  const harness=await startHarness(thread);
+  page.on("request",request=>{const url=new URL(request.url());if(url.hostname==="pictures.example"||url.pathname.endsWith("plan.png"))asked.push(request.url())});
+  try{
+    await openApp(page,{harness,thread});
+    const reply=page.locator(".assistant-message-text").last();await expect(reply).toContainText("The week:");
+    const link=reply.getByRole("link",{name:/Latency by day/});await expect(link).toHaveAttribute("href",address);await expect(link).toContainText(address);await expect(link).toHaveAttribute("rel","noopener noreferrer");
+    await expect(reply.locator("img")).toHaveCount(0);await expect(reply).toContainText("And the plan docs/plan.png.");await expect(reply.getByRole("link",{name:/docs\/plan/})).toHaveCount(0);
+    await page.waitForTimeout(500);expect(asked).toEqual([]);
+  }finally{await harness.close()}
+});

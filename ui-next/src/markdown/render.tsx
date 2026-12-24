@@ -1,21 +1,25 @@
 // The unit tests load this file through tsx, which compiles JSX by the repository's own settings, and the repository has no tsconfig at its
 // root: this gives it React's automatic runtime, which the app's build uses.
 /** @jsxRuntime automatic */
-import { Children, createContext, createElement, isValidElement, memo, use, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Children, createContext, createElement, isValidElement, memo, use, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy";
+import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image";
 import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { pressOnce } from "../press/press-once";
 import { t } from "../strings/strings";
 import { markdownStream, type RecordStep } from "./blocks";
 import { remarkSoftBreaks } from "./breaks";
 import { writeClipboardText } from "./clipboard";
 import { externalHref } from "./links";
+import { mayLoad, onPictures, showPicture, trustSite, webPicture, type WebPicture } from "./pictures";
 
 // The model's text drawn as Markdown (CONV-TEXT-01, CONV-TEXT-02, CONV-STREAM-01): GitHub-flavoured, raw HTML kept as text (the renderer
 // draws it as markup only with rehype-raw, which is not used), unsafe link protocols dropped by the renderer, a single line break kept
-// (breaks.ts), and a link only when it is an absolute web or mail link (links.ts). A streaming text is drawn block by block
+// (breaks.ts), and a link only when it is an absolute web or mail link (links.ts). A picture from the web waits for the person's press
+// (CONV-TEXT-04, pictures.ts), so no text of the model's asks anything of a site by itself. A streaming text is drawn block by block
 // (StreamingMarkdown): each block the stream has finished is parsed once and kept, and only the open tail after them is parsed again as
 // text arrives (blocks.ts, the classic window's splitter). A code block offers Copy once it is closed. Each block of the text (a
 // paragraph, a heading, a list, a quote, a table, a rule, a code block) that comes while the text streams fades in once, as its words
@@ -37,6 +41,9 @@ export interface MarkdownLook {
   readonly copy?: string | undefined;
   readonly refused?: string | undefined;
   readonly pre?: string | undefined;
+  /** The place of a picture from the web (md.picture): its mark, its address and the person's choices, or the picture itself. */
+  readonly picture?: string | undefined;
+  readonly pictureAddress?: string | undefined;
 }
 
 export const LookContext = createContext<MarkdownLook>({});
@@ -210,9 +217,74 @@ function BlockElement({ node, className, ...props }: ExtraProps & { readonly cla
   return createElement(node?.tagName ?? "div", { ...props, className: classNames(className, fades && look.fresh) });
 }
 
+/** A picture from the web once the person has let it load: on its way, there, or not to be had, which the person can ask for again. */
+function PictureView({ picture, name, title }: { readonly picture: WebPicture; readonly name: string; readonly title: string | undefined }) {
+  const look = use(LookContext);
+  const [state, setState] = useState<"loading" | "shown" | "failed">("loading");
+  const [tries, setTries] = useState(0);
+  return (
+    <span className={state === "shown" ? undefined : look.picture} tabIndex={-1} data-tb="md.picture" data-tb-state={state}>
+      {state !== "shown" && <PictureName picture={picture} name={name} />}
+      {state !== "shown" && <span role="status">{t(state === "loading" ? "conv.picture.loading" : "conv.picture.failed")}</span>}
+      {state === "failed"
+        ? <button type="button" data-tb="md.picture.show" onClick={pressOnce(() => { setTries(tries + 1); setState("loading"); })}>{t("conv.picture.show")}</button>
+        : <img key={tries} src={picture.href} alt={name} title={title || picture.href} hidden={state !== "shown"} referrerPolicy="no-referrer" onLoad={() => setState("shown")} onError={() => setState("failed")} />}
+    </span>
+  );
+}
+
+function PictureName({ picture, name }: { readonly picture: WebPicture; readonly name: string }) {
+  const look = use(LookContext);
+  return <span className={look.pictureAddress} data-tb-data=""><ImageIcon aria-hidden="true" focusable="false" />{name && `${name} `}{picture.href}</span>;
+}
+
+/**
+ * A picture in the text (CONV-TEXT-04). One from the web shows its address until the person lets it load. Any other address, as a path, is
+ * asked of nobody: its name reads as text, as a link to a path does.
+ */
+function MarkdownPicture({ src, alt, title }: ComponentProps<"img"> & ExtraProps) {
+  const look = use(LookContext);
+  const picture = useMemo(() => webPicture(typeof src === "string" ? src : null), [src]);
+  const loads = useSyncExternalStore(onPictures, () => picture !== null && mayLoad(picture), () => false);
+  const place = useRef<HTMLSpanElement>(null);
+  const pressed = useRef(false);
+  const name = alt ?? "";
+  // The button that was pressed goes with the choice. The keyboard stays where it was: on the picture.
+  useLayoutEffect(() => {
+    if (loads && pressed.current) (place.current?.firstElementChild as HTMLElement | null)?.focus({ preventScroll: true });
+    pressed.current = false;
+  }, [loads]);
+  if (!picture) return <span data-tb="md.pictureText" title={typeof src === "string" && src ? src : undefined}>{name || src}</span>;
+  // The picture can stand inside a link: a press for it is not the link's.
+  const choose = (choice: (picture: WebPicture) => void) => pressOnce<MouseEvent>(event => {
+    event.preventDefault();
+    pressed.current = true;
+    choice(picture);
+  });
+  return (
+    <span ref={place}>
+      {loads ? <PictureView picture={picture} name={name} title={title} /> : (
+        <span className={look.picture} data-tb="md.picture" data-tb-state="waiting">
+          <PictureName picture={picture} name={name} />
+          <button type="button" data-tb="md.picture.show" onClick={choose(showPicture)}>{t("conv.picture.show")}</button>
+          <button type="button" data-tb="md.picture.always" onClick={choose(trustSite)}>{t("conv.picture.always", { site: picture.site })}</button>
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** A link: one that opens, in a new tab that cannot reach back to the app, only when it is an absolute web or mail link (CONV-TEXT-01). */
-function MarkdownLink({ href, children }: ComponentProps<"a"> & ExtraProps) {
+function MarkdownLink({ href, children }: ComponentProps<"a"> & ExtraProps): ReactNode {
   const external = externalHref(href);
+  // A picture that is a link's face stands beside the link, which keeps its name: a button in a link would be two targets in one.
+  const parts = Children.toArray(children);
+  const pictures = parts.filter(part => isValidElement<{ alt?: string }>(part) && part.type === MarkdownPicture);
+  if (external && pictures.length) {
+    const words = parts.filter(part => !pictures.includes(part));
+    const names = pictures.map(part => (isValidElement<{ alt?: string }>(part) ? part.props.alt : "")).filter(Boolean).join(" ");
+    return <>{createElement(MarkdownLink, { href }, words.length ? words : names || external)} {pictures}</>;
+  }
   if (!external) {
     return (
       <span data-tb="md.linkText" title={href || undefined}>
@@ -230,6 +302,7 @@ function MarkdownLink({ href, children }: ComponentProps<"a"> & ExtraProps) {
 // Every kind of block the text can hold at its top level is drawn by a component of the renderer's own, which may fade it in.
 const COMPONENTS: Components = {
   a: MarkdownLink,
+  img: MarkdownPicture,
   pre: CodeBlock,
   p: BlockElement,
   h1: BlockElement,

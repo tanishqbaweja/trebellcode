@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-steps): The conversation's table names a picture from the web.
 - 2026-12-24 (S2-rows): The conversation's table names the plan's hooks, a harness's retry line, an opened read's path and a reply's chart; the model picker's, a model's own description.
 - 2026-12-22 (U2-consent): A permission question in a form card uses the existing Allow buttons.
 - 2026-12-22 (U2-3 review): COMPONENT-PRESS-01 keeps one held press from acting on a different send or turn.
@@ -143,6 +144,7 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | Person's message | A bubble with its files | CONV-MSG-01 | `turn.item`, `message.file`, `message.steered`, `message.notSent` |
 | Text | Commentary and the final reply, in Markdown | CONV-TEXT-01, CONV-TEXT-02, CONV-STREAM-01 | `turn.item`, `md.block`, `md.link`, `md.linkText`, `code.block`, `code.copy`, `text.restartCut` |
 | Chart card | A chart the reply names, in a frame of its own | CONV-TEXT-03 | `reply.chart` |
+| Picture from the web | Its address until the person's press, then the picture | CONV-TEXT-04 | `md.picture`, `md.picture.show`, `md.picture.always`, `md.pictureText` |
 | Reasoning line | The reasoning, one line, opened on a press | CONV-REASON-01 | `reasoning.line`, `reasoning.toggle`, `reasoning.text` |
 | Step | One tool step, opened on a press | CONV-STEP-01 to CONV-STEP-03 | `step.label`, `step.status`, `step.clock`, `step.toggle`, `step.body`, `step.command`, `step.path`, `step.output`, `step.tail`, `step.facts`, `step.change`, `step.diff`, `step.cut`, `step.why` |
 | Group | Steps grouped in an opened fold | CONV-GROUP-01 | `turn.group` |

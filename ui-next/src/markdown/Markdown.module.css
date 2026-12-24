@@ -118,6 +118,42 @@
   max-width: 100%;
 }
 
+/* A picture from the web before it shows (CONV-TEXT-04): its name and whole address on a quiet line that wraps, then what a press does. */
+.picture {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  max-width: 100%;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.pictureAddress {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.pictureAddress svg {
+  margin-right: var(--space-2);
+  vertical-align: -2px;
+}
+
+.picture button {
+  flex: none;
+  max-width: 100%;
+  padding: var(--space-1) 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 /* A code block (CONV-TEXT-02): its head over its code, on the code's own background. */
 .code {
   display: flex;

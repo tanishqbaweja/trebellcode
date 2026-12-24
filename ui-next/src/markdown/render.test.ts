@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { webPicture } from "./pictures";
 import { codeClosed, LookContext, MarkdownText, SourceContext, StreamingMarkdown, type BlockSource } from "./render";
 
 // The model's text drawn as Markdown (CONV-TEXT-01, CONV-TEXT-02, CONV-STREAM-01): links, raw HTML and code blocks, whose Copy shows once
@@ -89,4 +90,23 @@ test("CONV-TEXT-01 a and e: a web link opens in a new tab with no opener, a path
   assert.match(html, /<span data-tb="md\.linkText" title="src\/parser\.mjs">the parser<\/span>/);
   assert.match(html, /<p>Use &lt;b&gt;bold&lt;\/b&gt; here\.<\/p>/);
   assert.doesNotMatch(html, /<b>/);
+});
+
+test("CONV-TEXT-04: a picture from the web is drawn as its name and whole address with two choices, never as a picture; one in a link stands beside it, and a path reads as text", () => {
+  const address = "https://pictures.example/p.png?q=a%20secret", html = (text: string): string => renderToStaticMarkup(createElement(MarkdownText, { text }));
+  const waiting = html(`Look: ![Latency](${address})`);
+  assert.doesNotMatch(waiting, /<img/);
+  assert.match(waiting, /data-tb="md\.picture" data-tb-state="waiting"/);
+  assert.ok(waiting.includes(`Latency ${address}`), waiting);
+  assert.match(waiting, /Show picture<.*Always show pictures from pictures\.example</);
+  // The link holds its words alone, and the picture's own choices stand after it.
+  assert.match(html(`[![Build](${address})](https://ci.example/)`), /<a href="https:\/\/ci\.example\/"[^>]*>Build<\/a>.*data-tb="md\.picture"/);
+  assert.match(html(`[![](${address})](https://ci.example/)`), /<a [^>]*>https:\/\/ci\.example\/<\/a>/, "a link with no words of its own is named by where it goes");
+  assert.match(html("![the plan](docs/plan.png)"), /<span data-tb="md\.pictureText" title="docs\/plan\.png">the plan<\/span>/);
+});
+
+test("CONV-TEXT-04: only a full web address is a picture from the web, and its site is what the address begins with", () => {
+  assert.deepEqual(webPicture(" https://Pictures.example:8443/a.png "), { href: "https://pictures.example:8443/a.png", origin: "https://pictures.example:8443", site: "pictures.example:8443" });
+  assert.notEqual(webPicture("http://pictures.example/a.png")?.origin, webPicture("https://pictures.example/a.png")?.origin, "trust in a site says nothing of the same name without encryption");
+  for (const none of ["", null, undefined, "a.png", "/a.png", "//pictures.example/a.png", "C:\\shots\\a.png", "file:///a.png", "data:image/png;base64,AAAA", "javascript:alert(1)"]) assert.equal(webPicture(none), null, String(none));
 });

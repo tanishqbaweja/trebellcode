@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-24 (S2-steps): CONV-TEXT-04's for a picture from the web.
 - 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start. CONV-TEXT-03's for a reply's charts.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
@@ -378,6 +379,10 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 
 | Id | Text | Where it shows |
 |---|---|---|
+| `conv.picture.show` | Show picture | Loads one picture of the web in the model's text (CONV-TEXT-04) |
+| `conv.picture.always` | Always show pictures from {site} | The same, for every picture of its site from then on |
+| `conv.picture.loading` | Loading the picture | The same, until it has come |
+| `conv.picture.failed` | The picture could not be loaded. | The same, when its site did not give it |
 | `conv.chart.loading` | Loading the chart {file} | A reply's chart until its page has loaded (CONV-TEXT-03) |
 | `conv.chart.missing` | Chart not found: {file} | The same, whose file is gone |
 | `conv.chart.failed` | Could not show the chart {file} | The same, whose file cannot be read |

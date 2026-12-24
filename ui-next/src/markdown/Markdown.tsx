@@ -14,6 +14,8 @@ const LOOK: MarkdownLook = {
   copy: styles.copy,
   refused: styles.refused,
   pre: styles.pre,
+  picture: styles.picture,
+  pictureAddress: styles.pictureAddress,
 };
 
 /** A text as it streams, block by block, each finished block parsed once (CONV-STREAM-01). */

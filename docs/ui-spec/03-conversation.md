@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-steps): CONV-TEXT-04, new: a picture from the web in the model's text waits for the person's press.
 - 2026-12-24 (S2-codex): CONV-TEXT-01: a plan that a harness proposes in Plan mode is the turn's answer. CONV-LIVE-03: a connected tool's own words on how far it is show under its running step.
 - 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-TEXT-03, new: a chart in a reply. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
@@ -157,6 +158,29 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - d. Given a chart the server is slow to send, then the card reads "Loading the chart" and its name until the chart shows, at the same height.
 - **Test hooks:** `data-tb="reply.chart"` with `data-tb-state="loading|shown|missing|failed"`.
 - **Sources:** `ui/src/visualization-utils.js`; `src/gui-server.mjs:3509-3535`; LEDGER-CONV-53, LEDGER-CONV-262.
+
+### CONV-TEXT-04 A picture from the web
+
+- **Milestone:** M2.
+- **What the person sees:** where the model's text holds a picture from a web site, its name and its whole address stand in its place, with two choices: Show picture, and Always show pictures from that site. The first loads this picture. The second loads every picture of that site, from then on, in every thread. A picture on its way reads "Loading the picture", and one that cannot be had says so and can be asked for again.
+- **Why:** the address of a picture is a message to whoever runs its site. An agent tricked by a text it read can write what it knows into one, and a picture that loads by itself sends that before anyone has seen it.
+- **States:** waiting / loading / shown / failed.
+- **Data:** the picture's address and its name in the text (`![name](address)`); the sites the person trusts, kept in the browser as `trebell-next:pictures` (`{sites: ["https://example.com"]}`, WIRE-COEXIST-01).
+- **Rules:**
+  - Nothing is asked of a picture's site before the press: no picture, no preview, no icon. This holds in every text drawn as Markdown: replies, commentary, thoughts, plans and requests.
+  - A press shows one address, in this window until it is loaded again, wherever that address stands. Trust is for a site as its address begins (`https://example.com`), never for the sites under it or for the same name without encryption.
+  - The site is not told which page showed the picture.
+  - A picture in a link shows beside the link, which keeps the picture's name and its own target. A press for the picture never opens the link.
+  - An address that is not a full web address is no picture from the web: its name reads as text with the address in the tooltip, as a link's does (CONV-TEXT-01), and nothing is asked for it.
+  - The choice lasts while the reply goes on streaming. The keyboard stays with the picture when its button goes.
+- **Checks:**
+  - a. Given a reply and a thought with pictures from two sites, when the thread opens, then no request leaves for either site, and each picture's place shows its address.
+  - b. Given a press on Show picture, then one request goes, for that address, without a referrer, and the picture shows; the others still wait.
+  - c. Given a press on Always show pictures from `pictures.example`, then its pictures show, also after a reload, and those of another site wait.
+  - d. Given a picture shown while its reply streams, then it stays shown as text arrives and after the turn has ended, and was asked for once.
+  - e. Given a site that answers 404, then the place reads "The picture could not be loaded." with the address, and Show picture asks again.
+- **Test hooks:** `data-tb="md.picture"` with `data-tb-state="waiting|loading|shown|failed"`; `data-tb="md.picture.show"`, `data-tb="md.picture.always"`; `data-tb="md.pictureText"` on an address that is none of the web.
+- **Sources:** `ui-next/src/markdown/pictures.ts`; CONV-TEXT-01; WIRE-COEXIST-01.
 
 ### CONV-REASON-01 The reasoning line
 

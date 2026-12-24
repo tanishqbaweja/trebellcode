@@ -58,7 +58,10 @@ function CodeBlock({children,node}){
   </div>;
 }
 
-const COMPONENTS={a:MarkdownLink,pre:CodeBlock};
+// A picture from the web would tell its site, by its address alone, what a tricked agent wrote into it, as soon as the reply shows. Its
+// address shows as a link instead, which asks for nothing until the person opens it.
+const MarkdownPicture=({src,alt})=><MarkdownLink href={src}>{alt} {src}</MarkdownLink>;
+const COMPONENTS={a:MarkdownLink,pre:CodeBlock,img:MarkdownPicture};
 // A perf spec that sets window.__trebellPerf before the app loads gets the length of each text parsed here (perf-budgets.spec.js,
 // B16); nothing is kept otherwise.
 const perf=typeof window==="undefined"?null:window.__trebellPerf||null;
