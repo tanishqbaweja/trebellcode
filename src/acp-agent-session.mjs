@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, extname, join, resolve, relative, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { AcpClient, defaultAcpClientCapabilities } from "./acp-client.mjs";
-import { ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_SIGN_IN_NEEDED } from "./antigravity-auth.mjs";
+import { ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_SIGN_IN_NEEDED, forgetAntigravitySignIn } from "./antigravity-auth.mjs";
 import { acpStartFailure } from "./acp-start-exit.mjs";
 import { acpApplyValue, acpConfigSelect, acpReadOnlyMode, acpSetupWithConfigOptions, acpSetupWithValue } from "./acp-session-config.mjs";
 import { antigravityLevels, cursorEffortChange, cursorFastChange, cursorPickedChange, GROK_INITIALIZE_META } from "./acp-model-catalog.mjs";
@@ -732,7 +732,10 @@ export class AcpAgentSession{
       // A harness still signed out after its key method signed it in is not asked again.
       const methodId=error?.code===ACP_AUTH_REQUIRED&&!client.closed&&!this.keySignedIn?this.#signInMethod():null;
       // An Antigravity on Sign in that is not signed in signs in from Settings, never in the middle of a chat's start.
-      if(!methodId&&this.runtime==="antigravity"&&error?.code===ACP_AUTH_REQUIRED)throw Object.assign(new Error(ANTIGRAVITY_SIGN_IN_NEEDED),{code:error.code,cause:error});
+      if(!methodId&&this.runtime==="antigravity"&&error?.code===ACP_AUTH_REQUIRED){
+        if(this.authMethod!=="api-key"&&this.env?.GEMINI_HOME)await forgetAntigravitySignIn(this.env.GEMINI_HOME);
+        throw Object.assign(new Error(ANTIGRAVITY_SIGN_IN_NEEDED),{code:error.code,cause:error});
+      }
       if(!methodId)throw error;
       onStartup?.("authenticate");
       try{await client.authenticate(methodId)}
@@ -1075,7 +1078,9 @@ export class AcpAgentSession{
       return;
     }
     if(this.runtime==="antigravity"){
-      const target=requestedModel("antigravity",requested);
+      const asked=requestedModel("antigravity",requested),offers=id=>current.choices.some(choice=>choice.value===id);
+      // The server before Google's program had a model for each Thinking level ("gemini-3.8-flash-high"); the program lists the model alone.
+      const alone=asked?.replace(/-(?:low|medium|high)$/,""),target=asked&&!offers(asked)&&offers(alone)?alone:asked;
       if(!target){this.model=current.current;return}
       this.#refuseUnlisted(current.choices,target);
       try{this.sessionSetup=await acpApplyValue(this.client,this.sessionId,this.sessionSetup,"model",target)}

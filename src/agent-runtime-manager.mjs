@@ -13,8 +13,9 @@ import { redactSecretText, withoutSecretEnvironment } from "./secret-redactor.mj
 import { buildRuntimeEnvironment, isHarnessCredentialName, normalizeApprovedEnvironmentKeys, runtimeEnvironmentKeys, withPlacedHomeFolders } from "./runtime-environment.mjs";
 import { HARNESS_API_KEY, HARNESS_KEY_VARIABLES, HARNESS_SIGN_IN, harnessApiKeyProfileRefusal, harnessAuthMethod, harnessKeyEnvironment, harnessKeyMissingMessage, harnessRemoteKeyMessage, harnessTakesApiKey, normalizeHarnessAuthMethod } from "./harness-auth.mjs";
 import { MODEL_PROVIDERS, ProviderManager } from "./provider-manager.mjs";
+import { antigravityArgs, installedAntigravity } from "./antigravity-program.mjs";
 import { installAntigravityRuntime, readAntigravityInstall } from "./antigravity-runtime-installer.mjs";
-import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_READY, ANTIGRAVITY_SIGN_IN_NEEDED, ANTIGRAVITY_SIGNED_IN, antigravityEnvironment, antigravityHome, antigravityIpv6Failure, antigravitySignInState } from "./antigravity-auth.mjs";
+import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_READY, ANTIGRAVITY_SIGN_IN_NEEDED, ANTIGRAVITY_SIGNED_IN, antigravityEnvironment, antigravityHome, antigravityIpv6Failure, antigravitySignInState, forgetAntigravitySignIn } from "./antigravity-auth.mjs";
 import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./opencode-agent-session.mjs";
 import { resolveWindowsCommandShim, windowsCommandShimTarget } from "./windows-command-shim.mjs";
 import { commandOnPath } from "./command-on-path.mjs";
@@ -686,7 +687,7 @@ export class AgentRuntimeManager{
     if(instance?.binaryPath?.trim())return resolveWindowsCommandShim(remote?instance.binaryPath.trim():this.#namedBinary(instance),{platform:this.platform,env:this.env});
     if(remote)return def?.command||null;
     if(instance?.kind==="codex")return codexBin(this.env,this.platform,this.arch);
-    if(instance?.kind==="antigravity")return join(trebellHome(this.env),"agent-runtimes","antigravity","current",this.platform==="win32"?"agy_acp_server.exe":"agy_acp_server.par");
+    if(instance?.kind==="antigravity")return installedAntigravity(this.env,this.platform);
     const discovered=runtimeExecutableCandidates(instance?.kind,{env:this.env,platform:this.platform}).find(candidate=>existsSync(candidate));
     if(discovered)return resolveWindowsCommandShim(discovered,{platform:this.platform,env:this.env});
     // An OpenCode only PATH names (nvm-windows, another npm prefix) runs the opencode.exe behind npm's launcher itself,
@@ -1332,7 +1333,7 @@ export class AgentRuntimeManager{
     }
     if(instance.kind==="grok")return grokAgentLaunchArgs(permissionMode);
     if(instance.kind==="opencode")return [];
-    if(instance.kind==="antigravity")return this.platform==="linux"?["--uid="]:[];
+    if(instance.kind==="antigravity")return antigravityArgs(this.executable(instance),{home:antigravityHome(this.env),platform:this.platform});
     return [];
   }
   #probes=new Map();
@@ -1507,7 +1508,7 @@ export class AgentRuntimeManager{
         // on its row, until the Gemini key or Antigravity's method next changes.
         const moveNote=String(this.state?.settings?.()?.antigravityKeyNote||"").trim();
         if(this.authMethod(instance)===HARNESS_API_KEY)return {...base,available:true,authenticated:null,account:{authMethod:ANTIGRAVITY_API_KEY_METHOD,label:"Google Gemini API key"},message:moveNote?ANTIGRAVITY_KEY_READY+" "+moveNote:ANTIGRAVITY_KEY_READY};
-        const own=await antigravitySignInState({env:this.env});
+        const own=await antigravitySignInState({env:this.env,platform:this.platform});
         return {...base,available:own.signedIn,authenticated:own.signedIn?null:false,account:own.signedIn?{authMethod:own.method,label:"Antigravity sign-in"}:null,message:own.signedIn?ANTIGRAVITY_SIGNED_IN:ANTIGRAVITY_SIGN_IN_NEEDED};
       }
     }
@@ -1782,13 +1783,14 @@ export class AgentRuntimeManager{
     if(!this.#antigravityRefreshes.has(key)&&!this.processSpawner(instance,environmentId)){
       const refresh=(async()=>{
         // Only an Antigravity that can sign in starts: on an API key with a Gemini key, on Sign in once its own sign-in is in its home.
-        if(this.authMethod(instance)===HARNESS_API_KEY?!this.harnessKeys(instance).ready:!(await antigravitySignInState({env:this.env})).signedIn){this.#antigravityRefreshes.delete(key);return}
+        if(this.authMethod(instance)===HARNESS_API_KEY?!this.harnessKeys(instance).ready:!(await antigravitySignInState({env:this.env,platform:this.platform})).signedIn){this.#antigravityRefreshes.delete(key);return}
         const folder=await mkdtemp(join(tmpdir(),"trebell-antigravity-models-")),options=this.#acpProbeOptions(instance,environmentId);
         try{
           const {setup,more}=await withAcpProbe(options,(client,initialized)=>afterAntigravitySignIn(client,options.env,()=>acpProbeSession(client,initialized,{cwd:folder,timeoutMs:90_000,read:antigravityModelLevels})));
           this.rememberAcpSessionModels(instance,setup,{environmentId,levels:more||{}});
         }finally{await rm(folder,{recursive:true,force:true,maxRetries:10,retryDelay:200}).catch(()=>{})}
       })().catch(error=>{
+        if(error?.code===-32000)return forgetAntigravitySignIn(antigravityHome(this.env));
         const ipv6=antigravityIpv6Failure(error);if(!ipv6)return;
         // The open windows read the list again, as for a list a session reported, and their composer says why.
         this.#antigravityModelFailures.set(key,ipv6.message);
