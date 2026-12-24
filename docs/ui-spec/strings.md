@@ -8,7 +8,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
-- 2026-12-24 (M1-LEDGER): `queue.notSent`, for a queued message the server could not start, `queue.sendNow.off`, for a harness that takes no message into its turn, and `conv.stop.refused`, for a Stop the server refused.
+- 2026-12-24 (M1-LEDGER): `queue.notSent`, for a queued message the server could not start, `queue.sendNow.off`, for a harness that takes no message into its turn, `conv.stop.refused`, for a Stop the server refused, and `header.renameFailed` and `header.renameOffline`, for a rename that did not go.
 - 2026-12-22 (S2-1): CONV-LIVE-01 names the startup operation reported by the harness, without repeating process output or a sign-in address.
 - 2026-12-22 (U2-3): Record the deliberate relay reply, mode picker and reason a second turn cannot start.
 - 2026-12-22 (M2 integration): `conv.turn.metaNoModel` keeps a known access level visible when the harness does not name a model.
@@ -68,6 +68,8 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `header.newThread` | New thread | The header's title for a draft |
 | `header.rename` | Rename the thread | The header title's tooltip |
 | `header.titleInput` | Thread title | The rename field's name |
+| `header.renameFailed` | Could not rename the thread. | Beside the title, before the server's reason, when it refused a rename |
+| `header.renameOffline` | Could not rename the thread: the connection to Trebell's server is down. | The same for a rename made while the socket is down |
 | `header.panelShow` | Show the right panel | The header's panel button while the panel is closed |
 | `header.panelHide` | Hide the right panel | The header's panel button while the panel is open |
 | `header.terminal` | Terminal | The header's terminal button (M4) |

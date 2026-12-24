@@ -419,6 +419,30 @@ test("COMPOSER-SENT-01, CONV-MSG-01: a thread opened again while its send is on 
   }finally{setup.go();await harness.close()}
 });
 
+test("SIDEBAR-LIST-01 b, SIDEBAR-OPEN-01: an older thread opened keeps its place in the list and its age, on the server too: after a reload both read the same",async({page})=>{
+  const {harness}=await startScriptedRelay();
+  try{
+    // Last active 32, 22 and 12 minutes ago.
+    const now=Math.floor(Date.now()/1000),threads=["Refactor the payment flow","Tidy the changelog","Fix the sign-in"].map(name=>harness.seedThread(name,[{user:name,items:[{type:"agentMessage",id:"assistant-seed",text:"Done."}]}]));
+    threads.forEach((thread,index)=>harness.threadStore.update(thread.id,{updatedAt:now-1920+index*600},{touch:false}));
+    await bridgeToRelay(page,harness);
+    await routeNativeModels(page);
+    await page.goto("/next/");
+    const order=()=>hook(page,"sidebar.row").evaluateAll(rows=>rows.map(row=>[row.dataset.tbThreadId,row.querySelector('[data-tb="sidebar.row.age"]').textContent]));
+    const expected=[[threads[2].id,"12m"],[threads[1].id,"22m"],[threads[0].id,"32m"]];
+    await expect.poll(order).toEqual(expected);
+    const oldest=page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${threads[0].id}"]`);
+    for(const reloaded of [false,true]){
+      if(reloaded){await page.reload();await expect.poll(order).toEqual(expected)}
+      await oldest.click();
+      await expect(oldest).toHaveAttribute("aria-current","page");
+      await expect(page.locator('[data-tb="turn.item"][data-tb-phase="final"], [data-tb="turn.item"][data-tb-kind="agentMessage"]')).toHaveText("Done.");
+      await page.waitForTimeout(300);
+      expect(await order()).toEqual(expected);
+    }
+  }finally{await harness.close()}
+});
+
 test("COMPOSER-PICKS-01 b: after Trebell restarts a thread opens with its own model over the list's default, and its next turn runs on it",async({page})=>{
   const catalog={...NATIVE_CATALOG,models:["gpt-5.6","gpt-5"],defaultModel:"gpt-5.6",metadata:{provider:"agentrouter",models:[{id:"gpt-5.6",name:"GPT-5.6"},{id:"gpt-5",name:"GPT-5"}]}};
   const {harness,script}=await startScriptedRelay({submit:{models:async()=>catalog}});

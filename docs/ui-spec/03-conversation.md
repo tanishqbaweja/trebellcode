@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
+- 2026-12-24 (M1-LEDGER): CONV-SYNC-03: turns that end and begin while the thread opens show once, as they are (check f).
 - 2026-12-24 (M1-LEDGER): CONV-SCROLL-01: a view that follows the end shows it in the same frame also when a row comes above the last one (check g). CONV-ROWS-01: an item with no id has no row. CONV-STOP-01: a Stop the server refuses says why (check h).
 - 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
 - 2026-12-22 (U2-consent): CONV-REQ-01 keeps a permission-only question with the forms and names the scope of an Allow.
@@ -556,6 +557,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A thread shows its running turn the way it showed live (PRIN-LIVE-01).
   - An open step can recover its original start and its output independently. The next output goes on from the displayed text, not from when the thread reopened.
   - Whenever the shown thread's copy turns out of date (a held piece that still does not fit after its read), the thread is read again at once, so no gap or notice of it stays.
+  - What happens to the thread's turns while it opens shows once, as it is: a turn that ended meanwhile reads ended, with its measured time, and one that began runs, with every item it has. A turn that goes on under its id after a restart keeps the steps it had (LEDGER-THREAD-29).
   - A thread kept in the cache shows its cached rows at once and catches up from the read in place (CONV-HISTORY-02).
 - **Checks:**
   - a. Given a scripted Native turn half done, when a window opens its thread, then it shows every item so far in order, and then every later character once.
@@ -563,6 +565,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - c. Given the shown thread marked out of date while its turn runs, then the window reads the thread again within one frame, and its rows match the server's.
   - d. Given a segment replaced while its thread was not shown, when the thread shows, then that segment shows folded as a replaced attempt.
   - e. Given a Native command still printing, when a fresh window opens it, the line shows its last six lines and original clock. Opening the step shows every retained line once; Stop keeps the partial output. See `ui-next/e2e/live-command.spec.js`.
+  - f. Given a thread whose turn ends, whose next turn starts, whose queued message starts a turn, or whose cut turn starts again, each between the window's request and its answer, then each shows once as it is, and with no turn running the next message starts one.
 - **Test hooks:** `data-tb="lane.opening"` (LAYOUT-LOADING-01); `data-tb="turn.item"`.
 - **Sources:** `src/agent-relay.mjs:2373-2393`; WIRE-RESUME-01; PRIN-LIVE-01; LEDGER-CONV-17, LEDGER-CONV-19, LEDGER-CONV-30, LEDGER-CONV-44.
 

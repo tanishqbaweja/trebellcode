@@ -89,6 +89,8 @@ const STRINGS = {
   "header.newThread": "New thread",
   "header.rename": "Rename the thread",
   "header.titleInput": "Thread title",
+  "header.renameFailed": "Could not rename the thread.",
+  "header.renameOffline": "Could not rename the thread: the connection to Trebell's server is down.",
   "header.panelShow": "Show the right panel",
   "header.panelHide": "Hide the right panel",
   "window.minimize": "Minimize",

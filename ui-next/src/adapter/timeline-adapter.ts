@@ -1761,25 +1761,27 @@ export class TimelineAdapter {
         const resumed = answer as ResumeResult | null;
         if (resumed?.thread?.id !== threadId) return this.#openFailed(threadId);
         const state = this.#store.getState();
-        const live = resumed.liveTurn;
+        const page = turns || [];
+        // The page is read after the resume, so it can hold a turn that started in between: a queued one, or one that goes on under its id
+        // after a restart, whose earlier items no frame brings.
+        const live = resumed.liveTurn ?? page.find(turn => turn.status === "inProgress");
+        const liveItems = Array.isArray(live?.items) ? live.items : [];
         const liveKey = live ? turnKey(threadId, live.id) : null;
         if (live && liveKey) {
-          const keys = new Set([...(state.items.byThread[threadId]?.[liveKey]?.keys ?? []), ...live.items.map(item => itemKey(threadId, live.id, item.id))]);
+          const keys = new Set([...(state.items.byThread[threadId]?.[liveKey]?.keys ?? []), ...liveItems.map(item => itemKey(threadId, live.id, item.id))]);
           for (const key of keys) {
             this.#streams.delete(key);
             this.#dirty.delete(key);
           }
         }
-        // The page's turns that have ended, which the window does not hold as ended with every item yet; a running one is the resume's
-        // to give.
-        const page = turns || [];
+        // The page's turns that have ended, which the window does not hold as ended with every item yet.
         const ending = page.filter(turn => needsEnd(state, threadId, turn));
         const endingIds = new Set(ending.map(turn => turn.id));
         const compactedBefore = storedCompactionId(state.threads.byId[threadId]);
         this.#write(
           next => withThread(next, resumed.thread),
           next => (live ? withTurnRecord(next, threadId, live) : {}),
-          next => (live ? withItems(next, threadId, live.id, live.items, "replace", { order: "server", readStarts: true }) : {}),
+          next => (live ? withItems(next, threadId, live.id, liveItems, "replace", { order: "server", readStarts: true }) : {}),
           next => withTurnOrder(next, threadId, page.filter(turn => endingIds.has(turn.id) || next.turns.byKey[turnKey(threadId, turn.id)]).map(turn => turn.id)),
           ...ending.flatMap(turn => this.#endSteps(threadId, turn)),
           // Once the turns are written, so a compaction without a place yet takes it among them.

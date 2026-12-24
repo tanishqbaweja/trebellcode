@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (M1-LEDGER): SIDEBAR-LIST-01: the current thread's row comes into view as it is opened from elsewhere and as a search is cleared (check h). Reason: LEDGER-PERF-24.
 - 2026-12-24 (S2-sends): SIDEBAR-OPEN-01: a thread of any harness this window can send to opens with its composer, as a Native one does. SIDEBAR-FOOTER-01 names the app's default harness.
 - 2026-12-22 (U2-3): SIDEBAR-OPEN-01 keeps a Cursor thread passive until the person chooses Reply in Cursor.
 
@@ -87,6 +88,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The list reads every page of the feed once at start and again after each reconnect (WIRE-RESYNC-02), keeps each thread once by its id, keeps for each the record with the highest `seq`, and stops at a cursor it has already read.
   - A record that comes in a changed frame takes its place in the frame it comes in: a new section, a new title, a new status. A thread in `removed` leaves the list.
   - Only the rows within a view's height of the visible part are drawn. Rows are 32 px (PRIN-DENSITY-01) and headings have a height of their own, so the list knows its height before it draws, its scrollbar is true, and End reaches the last row.
+  - The current thread's row comes into view as its thread becomes the current one, wherever it was opened from (the palette, a key, an address), and as a search is cleared. The list moves no further than that takes and only then: a person who scrolls away stays there, and a folded section stays folded.
   - Which sections are folded is kept per window in `trebell-next:sidebar`; a section the person has not touched starts as the rule above says.
 - **Checks:**
   - a. Given a feed with pinned threads, General chats, project threads, threads in a section named "Release", snoozed threads and settled threads, then the sections read Pinned, General, Active, Release, Snoozed, Settled, each with its count, and each thread shows once.
@@ -96,6 +98,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - e. Given 450 threads read in pages of 200, then the list holds 450 threads, each once, and the heading reads "Threads" with 450.
   - f. Given Settled folded, when the person presses its heading, then its threads show; after a reload it is still open.
   - g. Given threads of Trebell Native, Claude Code and Codex, when Codex is the active harness, then all three show, each in its section.
+  - h. Given 1,000 threads, when the person opens the 500th from its address, the 800th from a search and then clears the search, and the 200th from the palette, then each time that row is in view; when they then scroll to the end and another thread's record changes, then the list stays there.
 - **Test hooks:** `data-tb="sidebar.list"`; `data-tb="sidebar.count"`; `data-tb="sidebar.section"` with `data-tb-section="pinned|general|active|named|snoozed|settled"`, `data-tb-section-name` for a named section and `aria-expanded`; `data-tb="sidebar.row"` (SIDEBAR-ROW-01).
 - **Sources:** `ui/src/thread-sidebar-groups.js:1-47`; `ui/src/sidebar-virtualization.js:10-39`; `ui/src/components/ThreadSidebar.jsx:286`, `:308-315`; `src/agent-thread-store.mjs:286-288`, `:351`; WIRE-FEED-01 to WIRE-FEED-03; PRIN-DENSITY-01; LEDGER-THREAD-4, LEDGER-THREAD-14, LEDGER-THREAD-15, LEDGER-THREAD-33, LEDGER-THREAD-76, LEDGER-THREAD-81, LEDGER-THREAD-91, LEDGER-THREAD-102, LEDGER-PERF-24, LEDGER-PERF-60.
 
@@ -483,6 +486,10 @@ Every row of `ledger.md` in the sidebar and threads area (THREAD) and in the pro
 | LEDGER-THREAD-123 | The server, unchanged by the new UI (WIRE-COEXIST-05) |
 | LEDGER-THREAD-125 | The server, unchanged by the new UI (WIRE-COEXIST-05) |
 | LEDGER-THREAD-127 | 15-wire (WIRE-COEXIST-05, WIRE-SHAPE-01: a timeline window's reads) |
+| LEDGER-THREAD-129 | 15-wire (WIRE-COEXIST-05, WIRE-SEGMENT-01: a window that takes the segments) |
+| LEDGER-THREAD-131 | 15-wire (WIRE-SUBMIT-01: the server keeps the thread's record) |
+| LEDGER-THREAD-132 | 15-wire (WIRE-SUBMIT-01) |
+| LEDGER-THREAD-133 | 15-wire (WIRE-SUBMIT-01) |
 | LEDGER-PROJ-1 | SIDEBAR-NEW-01 (a new draft never takes the place of a thread opened meanwhile) |
 | LEDGER-PROJ-2 | Waits for the Projects page, M4 (LAYOUT-SHELL-01) |
 | LEDGER-PROJ-3 | Waits for the Projects page, M4 |

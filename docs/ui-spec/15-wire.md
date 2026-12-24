@@ -10,7 +10,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 - 2026-12-24 (S2-plans): WIRE-PLAN-01: a turn keeps the plan or to-do list its harness gives, sent as `trebell/turn/plan` and read as the turn's `plan`. It replaces the `turnPlan` item planned for version 2: beside the items rather than among them, it changes nothing a classic window, the search or a model reads, so it needs no new version.
 - 2026-12-24 (S2-sends): WIRE-HELLO-01, WIRE-SUBMIT-01, WIRE-SUBMIT-02, WIRE-SUBMIT-05 and WIRE-COEXIST-02 let a window send to every harness it names: new threads, replies, queued messages and steering. Each thread runs in its own harness and profile, whichever harness the app has active. One grant, `harnessSends`, replaces the earlier Cursor, Grok Build and Antigravity ones, which no release had.
-- 2026-12-24 (M1-LEDGER): WIRE-COEXIST-03: a queued message the server could not start keeps why on its row (`notStarted`).
+- 2026-12-24 (M1-LEDGER): WIRE-COEXIST-03: a queued message the server could not start keeps why on its row (`notStarted`). WIRE-RESUME-01: a turn that began between a thread's resume and its page is the page's to give.
 - 2026-12-22 (U2-4): WIRE-SHAPE-02 carries the server's delivery note on a steered message, including a report after Force stop or on a later read.
 - 2026-12-22 (U2-consent): WIRE-REQUEST-01 gives the existing Claude Code permission question and the only answer that requests a session grant.
 - 2026-12-22 (S2-1): WIRE-PHASE-01, WIRE-SUBMIT-02 and WIRE-SUBMIT-05 report a real session start before a turn exists and let the returning sender rejoin it without another prompt.
@@ -465,6 +465,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - Determine the owner from the feed or, when missing, `thread/read` with `includeTurns:false`. Never send `thread/resume` for a non-Native thread. When this socket lists its owner in `relayThreads`, send `trebell/thread/view` with exactly `{threadId}`. The answer is the same snapshot as a paged resume, without starting, probing, signing in to or selecting a harness. No queue or turn starts. The read is not activity.
   - Without a negotiated list the method is unavailable (-32601). A missing thread, an owner outside the list or invalid params are refused (-32602). Do not replace a failed read with a resume. Retry uses the same read for the same thread.
   - Everything sent after the answer goes on from it: no item or character is missing, and no more is repeated than the offset rule drops. Hold the same frames, read the same newest and earlier pages, and repair gaps by the same item ids. Show an older merged reply as stored. A relay stretch with no text yet keeps its place for the next piece without drawing a blank card.
+  - The page is read after this answer. A turn it holds as running that the answer did not name began in between, or goes on after a restart: its work so far is the page's to give, as `liveTurn` would have given it.
   - Each open tool in `liveTurn` carries its original start as `startedAtMs` when known. The window can fill a missing clock from it. No time means no clock. For Native `run`, the output so far belongs to the same call and is shown only with `streamIdentity`.
   - A classic window's resume answers as today.
 - **Example:**

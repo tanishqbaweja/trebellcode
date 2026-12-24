@@ -115,6 +115,53 @@ test("SIDEBAR-FAIL-01: refused moves and clipboard writes leave the row, a faile
   refuse=false;await pick(page,"a","pin");await expect(toast(page)).toContainText("Thread pinned");await expect(failure).toHaveCount(0);
 });
 
+test("SIDEBAR-FAIL-01 b: with the connection down an Archive and a Pin say so and send nothing, and Delete says so before it asks; the row and the shown thread stay",async({page})=>{
+  const {socket}=await sidebar(page);const failure=hook(page,"sidebar.failure");
+  await expect(hook(page,"composer.input")).toBeVisible();
+  // The next socket opens and gets no answer, so the window stays without a connection.
+  await page.routeWebSocket(/\/api\/agent\/ws$/,ws=>{ws.onMessage(()=>{})});
+  await socket.sockets[0].close();
+  await expect(hook(page,"layout.shell")).not.toHaveAttribute("data-tb-connection","ready");
+  for(const action of ["archive","pin","delete"]){
+    await pick(page,"b",action);
+    await expect(failure).toHaveAttribute("data-tb-action",action);
+    await expect(failure).toHaveText("The connection to Trebell's server is down, so nothing was changed.");
+    await expect(hook(page,"dialog.delete")).toHaveCount(0);
+    await expect(row(page,"b")).toBeVisible();
+  }
+  await expect(toast(page)).toHaveCount(0);
+  await expect(current(page)).toHaveAttribute("data-tb-thread-id","a");
+  for(const method of ["thread/archive","thread/section/move","thread/delete"])expect(socket.sent(method),method).toEqual([]);
+});
+
+test("SIDEBAR-FAIL-01, SIDEBAR-DELETE-01: a Delete the server refuses names the thread with the reason, from the mouse and from the keyboard, keeps it listed and writes nothing in the shown thread",async({page})=>{
+  const {socket}=await sidebar(page,{refuse:method=>method==="thread/delete"});
+  await expect(hook(page,"composer.input")).toBeVisible();
+  const shown=()=>current(page).innerText();const before=await shown();
+  for(const press of [()=>hook(page,"dialog.confirm").click(),async()=>{await hook(page,"dialog.confirm").focus();await page.keyboard.press("Enter")}]){
+    await pick(page,"b","delete");await press();
+    await expect(hook(page,"sidebar.failure")).toContainText("Could not delete “Thread b”.");
+    await expect(hook(page,"sidebar.failure")).toContainText("Thread not found");
+    await expect(hook(page,"dialog.delete")).toHaveCount(0);
+    await expect(row(page,"b")).toBeVisible();
+    await expect(row(page,"b")).toBeFocused();
+  }
+  expect(socket.sent("thread/delete")).toHaveLength(2);
+  expect(await shown(),"nothing written in the shown thread").toBe(before);
+});
+
+test("SIDEBAR-UNDO-01: an Undo toast counts down from 5, and one that takes another's place starts at 5 again",async({page})=>{
+  await sidebar(page);
+  await pick(page,"b","pin");
+  await expect(toast(page)).toHaveAttribute("data-tb-remaining","5");
+  await expect(toast(page)).toHaveAttribute("data-tb-remaining","3",{timeout:4000});
+  await pick(page,"c","archive");
+  await expect(toast(page)).toContainText("Thread archived");
+  await expect(toast(page)).toHaveAttribute("data-tb-remaining","5");
+  await expect(toast(page)).toHaveAttribute("data-tb-remaining","4",{timeout:2000});
+  await expect(toast(page)).toHaveCount(0,{timeout:8000});
+});
+
 test("SIDEBAR-FORK-01: a double press forks once with the source model, provider, folder and access and opens the copy",async({page})=>{
   const {socket}=await sidebar(page);await pick(page,"b","fork",true);
   await expect(row(page,"copy")).toHaveAttribute("aria-current","page");await expect(hook(page,"sidebar.row").first()).toHaveAttribute("data-tb-thread-id","copy");
