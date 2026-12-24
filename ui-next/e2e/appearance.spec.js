@@ -133,6 +133,25 @@ test("PRIN-LOOK-01 c, WIRE-COEXIST-02 c: first paint uses the cache, then settin
   }finally{release();await page.request.post("/api/settings",{data:{appearanceMode:before.appearanceMode}})}
 });
 
+test("PRIN-LOOK-01 c: a mode the person switches to while Trebell is still starting stays once the settings answer with another, and is saved",async({page})=>{
+  const before=await (await page.request.get("/api/settings")).json(),answer=Promise.withResolvers();
+  try{
+    await withStorage(page,{[OWN]:JSON.stringify({mode:"dark",theme:"default"}),[CLASSIC]:"{}"});await recordFirstFrame(page);
+    await page.route(/\/api\/settings$/,async route=>{
+      if(route.request().method()!=="GET")return route.fallback();
+      await answer.promise;await route.fulfill({json:{...before,appearanceMode:"dark"}});
+    });
+    await page.goto("/next/");expect(await firstFrame(page)).toEqual({theme:"dark",canvas:CANVAS.dark});
+    await expect(hook(page,"layout.shell")).toBeVisible();
+    await page.keyboard.press("Control+Alt+Shift+a");await expect(page.locator("html")).toHaveAttribute("data-tb-theme","light");
+    const answered=page.waitForResponse(response=>response.url().endsWith("/api/settings")&&response.request().method()==="GET");
+    answer.resolve();await (await answered).finished();await page.waitForTimeout(200);
+    await expect(page.locator("html")).toHaveAttribute("data-tb-theme","light");
+    expect(JSON.parse((await storage(page)).local[OWN]).mode).toBe("light");
+    await expect.poll(async()=>(await (await page.request.get("/api/settings")).json()).appearanceMode).toBe("light");
+  }finally{answer.resolve();await page.request.post("/api/settings",{data:{appearanceMode:before.appearanceMode}})}
+});
+
 test("WIRE-COEXIST-01 a: opening, sending, resizing and switching mode preserve all other local and session keys byte for byte",async({page})=>{
   const {agentStandIn,feedRecord,storedThread,WITH_FEED}=await import("./agent-stand-in.js");
   const {routeNativeModels}=await import("./relay-bridge.js");

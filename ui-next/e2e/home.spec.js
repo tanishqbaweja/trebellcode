@@ -301,6 +301,7 @@ test("LAYOUT-START-01 e: wait for the list, show a failed read and Retry, and ke
     await page.route(/\/api\/projects$/,async route=>{
       reads++;
       if(reads===1){await first.at();return route.fulfill({status:503,json:{error:"Could not read this disk."}})}
+      if(reads===2)return route.fulfill({status:503,json:{error:"The disk is still away."}});
       await retry.at();
       return route.fulfill({json:{projects:[project(harness.repo)]}});
     });
@@ -314,6 +315,9 @@ test("LAYOUT-START-01 e: wait for the list, show a failed read and Retry, and ke
     await expect(hook(page,"start.projectsFailed")).toContainText("Could not read this disk.");
     await expect(hook(page,"start.openFolder")).toHaveCount(0);
     await input(page).press("Enter");
+    // A Retry that fails too says so again, with its own reason.
+    await hook(page,"start.projectsRetry").click();
+    await expect(hook(page,"start.projectsFailed")).toContainText("Could not load the projects. The disk is still away.");
     await hook(page,"start.projectsRetry").click();
     await expect(hook(page,"start.projectsLoading")).toBeVisible();
     await input(page).press("Enter");
@@ -322,7 +326,7 @@ test("LAYOUT-START-01 e: wait for the list, show a failed read and Retry, and ke
     await expect(access(page)).toHaveAttribute("data-tb-access","read-only");
     await expect(send(page)).toHaveAttribute("data-tb-state","ready");
     await expect(input(page)).toHaveValue("Never send to the wrong project");
-    expect(reads).toBe(2);
+    expect(reads).toBe(3);
     expect(submits(bridge)).toEqual([]);
   }finally{first.go();retry.go();await harness.close()}
 });
@@ -786,6 +790,29 @@ for(const general of [false,true])test(`COMPOSER-DRAFT-01: a second Home cannot 
   expect(submits(socket)[0].params).toMatchObject({target:general?{general:true}:{project:{path:remoteFolder.path,environmentId:"other"}},permissionMode:general?"full":"read-only",draft:{attachments:[{path:report.path}]}});
 });
 
+test("LAYOUT-START-01, WIRE-SUBMIT-04: a General chat that cannot start stays on Home with its draft and why, and a folder that cannot be opened says why and leaves the project that was picked",async({page})=>{
+  const socket=await openDraft(page);
+  await picker(page).click();await hook(page,"start.general").click();
+  await sendMessage(page,"Think this through");
+  await expect.poll(()=>submits(socket).length).toBe(1);
+  expect(submits(socket)[0].params.target).toEqual({general:true});
+  socket.frame("trebell/submission/failed",{submissionId:"s-1",threadId:null,reason:"error",error:{code:"error",message:"The General folder could not be made."},draft:submits(socket)[0].params.draft});
+  await expect(hook(page,"composer.note")).toContainText("The General folder could not be made.");
+  await expect(input(page)).toHaveValue("Think this through");
+  await expect(hook(page,"start")).toBeVisible();await expect(picker(page)).toContainText("General chat");
+  await expect(rows(page)).toHaveCount(0);
+  await choose(page,remoteFolder.id);
+  await page.route(/\/api\/projects$/,route=>route.request().method()==="POST"?route.fulfill({status:400,json:{error:"That folder does not exist."}}):route.fallback());
+  await picker(page).click();await hook(page,"start.openFolder").click();
+  const field=page.getByLabel("Folder path");
+  await field.fill("H:/gone");await field.press("Enter");
+  await expect(hook(page,"start").getByRole("alert").filter({hasText:"That folder does not exist."})).toBeVisible();
+  await field.press("Escape");
+  await expect(picker(page)).toContainText(remoteFolder.name);
+  await expect(input(page)).toHaveValue("Think this through");
+  expect(submits(socket)).toHaveLength(1);
+});
+
 test("COMPOSER-DRAFT-01: two windows that read an old draft keep their own folder changes with its files",async({page,context})=>{
   await page.addInitScript(({path,environmentId,file})=>{
     if(localStorage.getItem("trebell-next:drafts"))return;
@@ -930,6 +957,29 @@ for(const failed of [false,true])test(`SIDEBAR-NEW-01: the origin stays unresolv
     await expect.poll(()=>submits(socket).length).toBe(1);
     expect(submits(socket)[0].params).toMatchObject({target:{project:{path:restricted.path,environmentId:null}},permissionMode:"read-only"});
   }finally{listing.go();reading.go()}
+});
+
+test("SIDEBAR-NEW-01: the projects a new thread waits for, answering late, leave alone a thread the person opened meanwhile, and the draft starts in its project when it is asked for again",async({page})=>{
+  const projects=gate();
+  await draftSocket(page,[feedRecord("old")]);
+  await nativePage(page,[broad]);
+  await page.route(/\/api\/projects$/,async route=>{await projects.at();await route.fulfill({json:{projects:[restricted]}})});
+  try{
+    await page.goto("/next/");
+    await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+    await page.keyboard.press("Control+n");
+    await expect(hook(page,"start.projectsLoading")).toBeVisible();
+    await rows(page).click();
+    await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","old");
+    await input(page).fill("For this thread");
+    projects.go();await page.waitForTimeout(300);
+    await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","old");
+    await expect(hook(page,"start")).toHaveCount(0);
+    await expect(input(page)).toHaveValue("For this thread");await expect(input(page)).toBeFocused();
+    await page.keyboard.press("Control+n");
+    await expect(picker(page)).toContainText(restricted.name);
+    await expect(input(page)).toHaveValue("");
+  }finally{projects.go()}
 });
 
 test("SIDEBAR-NEW-01: a failed read already in flight offers a project choice that a late row cannot undo",async({page})=>{
