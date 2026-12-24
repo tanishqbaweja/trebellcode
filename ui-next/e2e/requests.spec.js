@@ -383,6 +383,45 @@ test("REQUEST-QUESTION-01: what the person wrote and attached to a question that
   expect(replies.at(-1).result).toEqual({answers:{q1:{answers:["vitest"]}}});await expect(input).toHaveValue("");
 });
 
+// A turn that runs, with a question among its steps as the server keeps it.
+const keptItem=(id,state,...questions)=>({type:"question",id,state,questions:questions.map(given=>({header:"",answered:state==="answered",picked:[],others:[],said:"",files:[],...given}))});
+const step=(id,command,status="completed")=>({type:"commandExecution",id,command,status,...(status==="completed"?{exitCode:0,aggregatedOutput:""}:{})});
+const liveTurn=(...items)=>({id:"t1",status:"inProgress",startedAt:Math.floor(Date.now()/1000)-41,items:[{type:"userMessage",id:"u1",content:[{type:"text",text:"Add a test."}]},...items]});
+const resumed=turn=>()=>({thread:{...storedThread("east"),status:{type:"active"}},liveTurn:{...turn,phase:{kind:"working",startedAtMs:Date.now()-41_000}},turnsBackwardsCursor:null,itemsBackwardsCursor:null});
+
+test("REQUEST-KEPT-01: an answered question stays where it was asked with the answer, its files and the other choices, also when the turn folds, and its card shows there while it waits",async({page})=>{
+  const words="Which runner?\n\n- `node --test` is there\n- vitest is faster",labels=["node --test","vitest","jest"],turn=liveTurn(step("c1","git status"),keptItem("ask-1","waiting",{question:words,others:labels}),step("c2","npm run build","inProgress"));
+  const {send,replies}=await openScript(page,{resume:resumed(turn)}),rows=()=>page.locator('[data-tb="conv"] [data-tb="step.label"], [data-tb="conv"] [data-tb="request.question"], [data-tb="conv"] [data-tb="asked.question"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.tb==="step.label"?node.textContent:node.dataset.tb));
+  const kept=page.locator('[data-tb="turn.request"][data-tb-state="kept"]'),change=(method,item)=>send({method,params:{threadId:"east",turnId:"t1",item,completedAtMs:Date.now()}});
+  // Another window can have its card. Here it only says that it waits.
+  await expect(kept).toContainText("Waiting for an answer");await expect(hook(kept,"asked.question").locator("code")).toHaveText("node --test");expect((await hook(kept,"asked.question").innerText()).split("\n")).toEqual(expect.arrayContaining(["Which runner?","- node --test is there","- vitest is faster"]));
+  send(ask("q",question,{turnId:"t1",itemId:"ask-1",questions:[{id:"q1",question:words,options:labels.map(label=>({label}))}]}));await expect(hook(page,"request.question")).toBeVisible();await expect(kept).toHaveCount(0);
+  expect(await rows()).toEqual(["git status","request.question","npm run build"]);
+  await hook(page,"question.option").nth(1).click();await hook(page,"question.own").fill("But keep the old one.");await hook(page,"question.submit").click();
+  await expect.poll(()=>replies.map(reply=>reply.result.answers)).toEqual([{q1:{answers:["vitest","But keep the old one."]}}]);await expect(card(page,"q")).toHaveText("Answered");await expect(kept).toHaveCount(0);
+  const answered=keptItem("ask-1","answered",{question:words,picked:["vitest"],others:["node --test","jest"],said:"But keep the old one.",files:["run.log"]});change("item/completed",answered);
+  await expect(hook(kept,"asked.answer")).toHaveText("You said: vitest\nBut keep the old one.");await expect(hook(kept,"asked.files")).toHaveText("Attached: run.log");await expect(hook(kept,"asked.others")).toHaveText("Other choices: node --test, jest");await expect(card(page,"q")).toHaveCount(0);
+  expect(await rows()).toEqual(["git status","asked.question","npm run build"]);
+  const unanswered=keptItem("ask-2","unanswered",{question:"The key?",secret:true}),secret=keptItem("ask-3","answered",{question:"The token?",secret:true});change("item/completed",unanswered);change("item/completed",secret);
+  await expect(hook(kept,"asked.answer")).toHaveText([/^You said: vitest/,"Not answered","You gave an answer that only the agent reads"]);
+  // The turn folds. What the person was asked and said stays in view.
+  send({method:"turn/completed",params:{threadId:"east",turn:{...turn,status:"completed",completedAt:Math.floor(Date.now()/1000),durationMs:41_000,items:[...turn.items.slice(0,2),answered,step("c2","npm run build"),unanswered,secret]}}});
+  await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","finished");await expect(hook(page,"step.label")).toHaveCount(0);await expect(kept).toHaveCount(3);await expect(kept.first()).toBeVisible();
+});
+
+test("REQUEST-OPEN-01: a question the agent goes on working beside stands in its place with the turn still working, and hides no question that does hold the turn",async({page})=>{
+  const turn=liveTurn(step("c1","git status"),keptItem("ask-1","waiting",{question:"Which folder?",others:["src","lib"]}),step("c2","npm run build","inProgress")),{send,replies}=await openScript(page,{resume:resumed(turn)});
+  const asks=(id,words,extra)=>ask(id,question,{turnId:"t1",...extra,questions:[{id:"q1",question:words,options:[{label:"src"},{label:"lib"}]}]});
+  send(asks("open","Which folder?",{itemId:"ask-1",trebellOptional:true}));await expect(hook(card(page,"open"),"request.open")).toHaveText("The work goes on meanwhile. Answer when you like.");
+  await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","working");await expect(hook(page,"turn.working")).toContainText("Working");
+  send(asks("holds","Which name?",{}));await expect(hook(page,"request.question")).toHaveCount(2);await expect(hook(card(page,"holds"),"request.open")).toHaveCount(0);await expect(hook(page,"request.more")).toHaveCount(0);await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","waiting");
+  await hook(card(page,"holds"),"question.option").first().click();await hook(card(page,"holds"),"question.submit").click();await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","working");
+  // It outlives its turn: the fold leaves it in view.
+  send({method:"turn/completed",params:{threadId:"east",turn:{...turn,status:"completed",completedAt:Math.floor(Date.now()/1000),durationMs:41_000,items:[...turn.items.slice(0,3),step("c2","npm run build")]}}});await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","finished");
+  await expect(card(page,"open")).toHaveAttribute("data-tb-state","waiting");await hook(card(page,"open"),"question.option").last().click();await hook(card(page,"open"),"question.submit").click();
+  await expect.poll(()=>replies.map(reply=>[reply.id,reply.result.answers.q1.answers])).toEqual([["holds",["src"]],["open",["lib"]]]);
+});
+
 test("REQUEST-ANSWER-01, KEYS-LAYER-01: Escape that answers the last question runs no shortcut bound to Escape, so the turn that asked goes on; an Escape of its own, outside a text field, is the shortcut's",async({page})=>{
   await page.route("**/api/settings",route=>route.fulfill({json:{keybindingRules:[{command:"threadStop",key:"Escape"}]}}));
   const turn={id:"asking",status:"inProgress",items:[{type:"userMessage",id:"user-asking",content:[{type:"text",text:"Release it"}]}]};

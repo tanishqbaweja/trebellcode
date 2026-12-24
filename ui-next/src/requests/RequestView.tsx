@@ -7,6 +7,7 @@ import { MAX_FILES } from "../composer/limits";
 import { inField } from "../keys/focus";
 import { pressOnce } from "../press/press-once";
 import { harnessName } from "../sidebar/rows";
+import type { QuestionItem } from "../protocol/wire";
 import { threadOwner, useTrebell } from "../store/store";
 import { t } from "../strings/strings";
 import type { Approval, Decision, FileChange, Question } from "./answers";
@@ -48,8 +49,8 @@ export function RequestView({ row, thread }: { readonly row: RequestRow; readonl
       data-tb-kind={card.kind} data-tb-state={card.state} data-tb-turn-id={row.turnId ?? undefined}
       onFocusCapture={() => { focused.current = true; }}
       onBlurCapture={event => { if (event.relatedTarget) focused.current = event.currentTarget.contains(event.relatedTarget); }}>
-      {card.state === "waiting" ? (
-        <Waiting session={card.session} id={card.id} threadId={card.threadId} thread={thread} more={more} />
+      {card.state === "kept" ? <Kept item={card.asked} /> : card.state === "waiting" ? (
+        <Waiting session={card.session} id={card.id} threadId={card.threadId} thread={thread} more={more} open={card.open === true && card.kind === "question"} />
       ) : card.state === "refused" ? (
         <div className={styles.line} data-tb="turn.notice" data-tb-kind="form" data-tb-tone="warning" role="status">
           <WarningIcon className={styles.warning} role="img" aria-label={t("conv.notice.warning")} focusable="false" />
@@ -102,9 +103,10 @@ interface WaitingProps {
   readonly threadId: string;
   readonly thread?: string;
   readonly more: number;
+  readonly open: boolean;
 }
 
-function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
+function Waiting({ session, id, threadId, thread, more, open }: WaitingProps) {
   const { busy, retry } = useStore(session.sending);
   const runtime = useTrebell(state => threadOwner(state, threadId));
   const harness = harnessName(runtime ?? "");
@@ -126,6 +128,7 @@ function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
       <header className={styles.header}>
         <h3 id={heading} data-tb-data="">{title}</h3>
         {thread && <span data-tb="request.waitingIn">{t("request.waitingIn", { thread })}</span>}
+        {open && <span data-tb="request.open">{t("request.question.open")}</span>}
         {more > 0 && <span data-tb="request.more">{t("request.more", { count: more })}</span>}
       </header>
       {prompt.kind === "approval" && <ApprovalBody approval={prompt} session={session} />}
@@ -304,6 +307,24 @@ function FormBody({ form, session, busy }: { readonly form: FormSheet; readonly 
 function Said({ text }: { readonly text: string }) {
   return text.split(/(\n?```[\s\S]*?(?:```\n?|$)|`[^`\n]+`)/).map((part, at) => at % 2 === 0 ? part : part.includes("```")
     ? <code key={at} className={styles.block}>{part.replace(/^\n?```(?:[^\n]*\n)?|\n?```\n?$/g, "")}</code> : <code key={at}>{part.slice(1, -1)}</code>);
+}
+
+/** What an agent asked and what the person answered, with the choices there were, as their thread keeps it (REQUEST-KEPT-01). */
+function Kept({ item }: { readonly item: QuestionItem }) {
+  return (
+    <div className={`${styles.line} ${styles.kept}`}>
+      {item.questions.map(({ question, header, answered, secret, picked, said, files, others }, at) => (
+        <div key={at} data-tb="asked.question">
+          <p className={styles.asked} data-tb-data=""><Said text={question || header} /></p>
+          <p data-tb="asked.answer">
+            {!answered ? t(item.state === "waiting" ? "request.asked.waiting" : "request.asked.none") : secret ? t("request.asked.secret") : t("request.asked.answer", { answer: [picked.join(", "), said].filter(Boolean).join("\n") || files.join(", ") })}
+          </p>
+          {files.length > 0 && (picked.length > 0 || said) && <small data-tb="asked.files">{t("request.asked.files", { files: files.join(", ") })}</small>}
+          {others.length > 0 && <small data-tb="asked.others">{t(answered ? "request.asked.others" : "request.asked.choices", { choices: others.join(", ") })}</small>}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 const partsOf = (card: Element): HTMLElement[] => [...card.querySelectorAll<HTMLElement>('[data-tb="question.part"]')];

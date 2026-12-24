@@ -93,7 +93,8 @@ test("WIRE-CODEX-02, REQUEST-APPROVAL-01, REQUEST-QUESTION-01: Codex's command, 
     await expect(approval).toContainText("docs asks you to open a page");await expect(approval).toContainText("Sign in to read the docs.");await expect(hook(page,"request.link")).toHaveAttribute("href",link);await expect(hook(page,"request.link")).toHaveAttribute("rel","noopener noreferrer");
     await approval.getByRole("button",{name:"I have done it"}).click();await expect(final(page)).toHaveText("All set.");
     expect((await w.answers()).map(entry=>entry.result)).toEqual([{decision:"accept"},{answers:{runner:{answers:["node --test"]},key:{answers:["npm_secret"]}}},{action:"accept",content:null,_meta:null}]);
-    await expect(hook(page,"turn.request")).toHaveCount(3);expect(await hook(page,"turn.request").allInnerTexts()).toEqual(["Allowed once","Answered","Answered: I have done it"]);
+    // The questions stay with their answers, the secret one without its own, in the order all three were asked.
+    await expect(hook(page,"turn.request")).toHaveText(["Allowed once",/^Which runner\?You said: node --testOther choices: vitestThe registry's key\?You gave an answer that only the agent reads$/,"Answered: I have done it"]);await expect(page.locator("body")).not.toContainText("npm_secret");
   });
 });
 
@@ -150,6 +151,15 @@ test("CONV-TEXT-01, CONV-LIVE-03, WIRE-CODEX-01: a plan Codex proposes streams i
     const step=item(page,"mcpToolCall"),plan=item(page,"plan");await expect(hook(step,"step.tail")).toHaveText("Reading page 2 of 4");await w.release("pages");
     const shown=async()=>{await expect(plan.locator("h2")).toHaveText("Fix the offsets");await expect(plan.locator("li")).toHaveCount(2);await expect(hook(page,"reply.actions")).toHaveCount(1);await expect(hook(page,"turn.end")).toHaveCount(0)};
     await shown();await page.reload();await shown();
+  });
+});
+
+test("REQUEST-OPEN-01, REQUEST-KEPT-01: a question Codex asks while it works on is answered into its turn, and the thread keeps both, also after a reload",async({page})=>{
+  await app(page,{steps:[{say:"I start with the parser.",phase:"commentary"},{say:"",phase:"commentary",questions:[{title:"Which folder should the test go to?",options:["src","tests"]}]},{wait:"go"},{say:"Done."}]},async w=>{
+    await draftInCodex(page,w,"Add a test");await input(page).press("Enter");await expect(hook(page,"request.open")).toBeVisible();await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","working");
+    await hook(page,"question.option").last().click();await hook(page,"question.submit").click();const kept=page.locator('[data-tb="turn.request"][data-tb-state="kept"]'),shown=async()=>{await expect(kept).toContainText("Which folder should the test go to?");await expect(hook(kept,"asked.answer")).toHaveText("You said: tests");await expect(hook(kept,"asked.others")).toHaveText("Other choices: src")};
+    await shown();await expect.poll(async()=>(await w.requests("turn/steer")).map(entry=>entry.params.input.map(part=>part.text))).toEqual([["Which folder should the test go to?\ntests"]]);
+    await w.release("go");await expect(final(page)).toHaveText("Done.");await shown();await page.reload();await shown();
   });
 });
 

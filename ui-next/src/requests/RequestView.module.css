@@ -23,6 +23,26 @@
   padding-block: var(--space-1);
   color: var(--text-2);
 }
+.kept {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.asked {
+  color: var(--text-2);
+  margin-bottom: var(--space-1);
+}
+.kept code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+.kept small {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
 .warning {
   flex: none;
   width: var(--ic);

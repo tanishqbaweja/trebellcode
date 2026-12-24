@@ -132,6 +132,8 @@ interface Place {
   readonly after: string | null;
   readonly id: string;
   readonly kind: "question" | "approval" | "form";
+  /** Its agent goes on working beside it, so nothing waits for its answer (REQUEST-OPEN-01). */
+  readonly open?: boolean;
 }
 export type RequestCard = Place & (
   | { readonly state: "waiting"; readonly session: RequestSession }
@@ -237,7 +239,7 @@ export class RequestInbox {
     this.#moved.delete(id);
     const state = this.#store.getState();
     const place = placeOf(state, {
-      threadId, id, kind: prompt?.kind ?? "form",
+      threadId, id, kind: prompt?.kind ?? "form", open: params.trebellOptional === true,
       turnId: text(params.turnId) || null,
       after: text(fields(params.toolCall).toolCallId) || text(params.itemId) || null,
     });

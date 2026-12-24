@@ -707,6 +707,14 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.answered.question` | Answered | The same, for a question or form |
 | `request.answered.cancelled` | Cancelled | The same, for a question or form cancelled |
 | `request.answered.declined` | Declined | The same, for a form declined |
+| `request.question.open` | The work goes on meanwhile. Answer when you like. | A question its agent goes on working beside (REQUEST-OPEN-01) |
+| `request.asked.answer` | You said: {answer} | Under a question the thread keeps (REQUEST-KEPT-01); answer: the choices picked, the person's own words, or the files alone |
+| `request.asked.secret` | You gave an answer that only the agent reads | The same, for a password or a key |
+| `request.asked.none` | Not answered | The same, for one left without an answer |
+| `request.asked.waiting` | Waiting for an answer | The same, while it waits in another window |
+| `request.asked.files` | Attached: {files} | Under the answer, the files that went with it |
+| `request.asked.others` | Other choices: {choices} | Under the answer, the choices not picked |
+| `request.asked.choices` | Choices: {choices} | Under a question without an answer, the choices there are |
 | `request.settled` | No longer waiting for an answer | A card the server settled without this window's answer |
 | `request.moved` | Waiting for an answer in another window | A card whose request the server gave to another window while this one's connection was down (REQUEST-ANSWER-01) |
 | `request.notSent` | Your answer was not sent. | A card whose answer did not go, followed by the reason |
