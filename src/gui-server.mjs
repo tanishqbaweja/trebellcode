@@ -20,6 +20,7 @@ import {
 } from "./workspace.mjs";
 import { spawn } from "node:child_process";
 import { codexBin, codexHome, packageRoot, trebellHome } from "./paths.mjs";
+import { createReleaseCheck } from "./release-notes.mjs";
 import { settingsSources } from "./settings-sources.mjs";
 import { createTurnTools, threadStartWithout } from "./tool-switches.mjs";
 import { stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.mjs";
@@ -712,6 +713,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const nextDist=String(env.TREBELL_UI_NEXT_DIST||"").trim()?resolve(String(env.TREBELL_UI_NEXT_DIST).trim()):resolve(packageRoot,"ui-next","dist");
   // The server keeps one sqlite connection for its state (closed in close()) instead of opening one per read or write.
   const state=new TrebellStateStore(env,{keepConnection:true});
+  const checkReleases=createReleaseCheck({current:TREBELL_VERSION,fetchImpl});
   // What Trebell looks at by itself, at the person's pace, and never while they want it to rest (SETTINGS-BACKGROUND-01).
   const background=createBackgroundChecks({settings:()=>state.settings(),log:(name,error)=>console.error(`Background check ${name}: ${safeLogText(error?.message||String(error))}`),...backgroundClock});
   // After the settings migration above: delete what retired model providers left under the Trebell home.
@@ -4099,16 +4101,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
     }
     if(url.pathname==="/api/update/check"){
-      try{
-        // Releases are published to their own repository (package.json build.publish), which the desktop updater reads too.
-        const response=await fetchImpl("https://api.github.com/repos/tanishqbaweja/trebellcode-releases/releases/latest",{headers:{"User-Agent":"Trebell-Code/"+TREBELL_VERSION},signal:AbortSignal.timeout(8000)});
-        const item=await response.json().catch(()=>({}));
-        if(!response.ok){
-          const detail=String(item?.message||"").trim();
-          return json(res,502,{current:TREBELL_VERSION,error:`GitHub release check failed (${response.status})${detail?": "+detail:""}`});
-        }
-        return json(res,200,{current:TREBELL_VERSION,latest:item.tag_name||null,url:item.html_url||null,name:item.name||null});
-      }catch(error){return json(res,502,{current:TREBELL_VERSION,error:"Could not reach GitHub releases: "+(error?.message||String(error))});}
+      try{return json(res,200,await checkReleases({fresh:url.searchParams.get("fresh")==="1"}))}
+      catch(error){return json(res,502,{current:TREBELL_VERSION,error:error?.answered?error.message:"Could not reach GitHub releases: "+(error?.message||String(error))})}
     }
     // The list holds the packages bundled into the new UI this server serves at /next/, from the notices its build wrote.
     if(url.pathname==="/api/licenses"&&req.method==="GET"){
