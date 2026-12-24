@@ -87,7 +87,7 @@ import { normalizeBrowserVerificationReceipt } from "./browser-verification-evid
 import { delegationContextValue, delegationGoalPatch, delegationPolicies } from "./delegation-state.mjs";
 import { executeDelegation } from "./delegation-executor.mjs";
 import { cleanupDelegationWorktree, createDelegationWorktree } from "./delegation-worktree.mjs";
-import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, isCodexToolCallApproval, resolveCodexApprovalByPolicy, withCodexFullAccessPolicy, workspaceFilePath } from "./codex-policy-adapter.mjs";
+import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, isCodexToolCallApproval, resolveCodexApprovalByPolicy, withCodexFullAccessPolicy, withCodexSupervision, workspaceFilePath } from "./codex-policy-adapter.mjs";
 import { allowsSession, approvalThreadId, createCodexSessionApprovals, sessionApprovalKind, sessionApprovalResult } from "./codex-session-approvals.mjs";
 import { CODEX_GOAL_CONTINUATION_GRACE_MS, createCodexGoalContinuations } from "./codex-goal-continuation.mjs";
 import { codexMessageAsTyped } from "./codex-goal-start.mjs";
@@ -2113,7 +2113,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // here, split last so that Codex, which cuts a long value's middle out, takes each value whole. Each request that names Full access
   // names it with the policy that still lets an app's, an MCP server's and the browser's prompts through (withCodexFullAccessPolicy).
   async function transformCodexClientMessage(message){
-    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(withCodexFullAccessPolicy(message))));
+    // The level is the one the message names, else the thread's: a check or a delegated task that the server starts goes on in it.
+    const {_trebellPermissionMode,threadId}=message?.params||{},level=_trebellPermissionMode||(threadId?state.threadMeta(String(threadId))?.permissionProfile:null)||"supervised";
+    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(withCodexSupervision(withCodexFullAccessPolicy(message),level))));
   }
   // The Codex turns each thread runs, as the relay sees them pass (turn/started, or a turn-start's answer, until turn/completed, or a
   // read of the thread that finds it idle), and the threads whose files Edit from here is restoring: the restore refuses a thread that

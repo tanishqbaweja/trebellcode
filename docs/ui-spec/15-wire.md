@@ -713,7 +713,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - Every connection that follows the thread is asked, a classic window too, and the first answer settles it. When Codex says it is settled, or the turn ends, the card goes.
   - A call of a window's tool goes to one window only: the one that sent the turn, else the first it reaches.
   - A device check without its proof is answered as cancelled, never as a yes.
-  - The access level of a message is its own. Codex cannot tell Auto-accept edits from Supervised, so the server keeps the level it was sent with and answers by that.
+  - The access level of a message is its own. Codex cannot tell Auto-accept edits from Supervised, so the server keeps the level it was sent with and answers by that. The message names it as `_trebellPermissionMode`, which stays with Trebell.
+  - Supervised asks before every command and every edit, whichever window sends: Codex is told `untrusted`, which lets only commands pass that it knows to read alone. Auto-accept edits is Codex's `on-request`: it edits and runs commands in the project's folder, and asks for what goes beyond. A message that names no level, on a thread that has none, is Supervised.
 - **Example:** none beyond WIRE-REQUEST-01's.
 - **Checks:**
   - a. Given an approval that waits as its window closes, when the next one opens, then it is asked the same under the same id, and its answer lets the command run.

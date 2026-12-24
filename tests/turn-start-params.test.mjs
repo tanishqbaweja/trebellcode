@@ -68,7 +68,7 @@ test("every access level runs its turn in its own approval policy and sandbox, a
   }
 });
 
-test("a Codex turn sends the effort and tier picked for its model, the effort also in its collaboration mode, and its files named in its text, and none of the relay's agent, model label, model provider or access level",()=>{
+test("a Codex turn sends the effort and tier picked for its model, the effort also in its collaboration mode, its files named in its text and its access level as Trebell's own param, and none of the relay's agent, model label, model provider or access level",()=>{
   const params=turnStartParams({
     threadId:"t",model:"gpt-5.6",provider:"openai",agentRuntime:"codex",cwd:"<repo>",permissionMode:"edits",providerAgent:"reviewer",
     settings:{modelReasoningEfforts:{"codex:openai:gpt-5.6":"high"},modelServiceTiers:{"codex:openai:gpt-5.6":"priority"}},metadata:CODEX_ROW,collaborationModes:CODEX_MODES,collaborationMode:"plan",
@@ -76,7 +76,8 @@ test("a Codex turn sends the effort and tier picked for its model, the effort al
     input:turnInput("codex","Review these.",["H:/a/spec.pdf","H:/a/diagram.PNG","H:/a/voice.mp3"],{displayName:path=>path.split("/").pop(),textPath:path=>/\.(pdf|PNG)$/.test(path)?path+".txt":null}),
     text:"Review these and commit them.",availability:{sourceControl:true,delegation:true},runtimeCapabilities:sharedRuntimeCapabilities("codex"),
   });
-  assert.deepEqual(Object.keys(params),["threadId","model","cwd","effort","serviceTier","collaborationMode","approvalPolicy","sandboxPolicy","input"]);
+  assert.deepEqual(Object.keys(params),["threadId","model","cwd","_trebellPermissionMode","effort","serviceTier","collaborationMode","approvalPolicy","sandboxPolicy","input"]);
+  assert.equal(params._trebellPermissionMode,"edits");
   assert.equal(params.effort,"high");assert.equal(params.serviceTier,"priority");
   assert.deepEqual(params.collaborationMode,{mode:"plan",settings:{model:"gpt-5.6",reasoning_effort:"high",developer_instructions:null}},"Codex gives the mode precedence over the effort");
   assert.deepEqual(params.input,[
@@ -84,7 +85,7 @@ test("a Codex turn sends the effort and tier picked for its model, the effort al
     {type:"localImage",path:"H:/a/diagram.PNG"},{type:"localAudio",path:"H:/a/voice.mp3"},
   ]);
   // A Codex turn with no choice of its own sends neither, and Codex keeps the thread's.
-  assert.deepEqual(Object.keys(turnStartParams({threadId:"t",model:"gpt-5.6",agentRuntime:"codex",cwd:"<repo>",input:[],text:""})),["threadId","model","cwd","approvalPolicy","sandboxPolicy","input"]);
+  assert.deepEqual(Object.keys(turnStartParams({threadId:"t",model:"gpt-5.6",agentRuntime:"codex",cwd:"<repo>",input:[],text:""})),["threadId","model","cwd","_trebellPermissionMode","approvalPolicy","sandboxPolicy","input"]);
 });
 
 test("a Codex turn on the thread the window has open keeps what Codex reported for it while it runs that model, and a custom model's effort and tier apply with nothing picked",()=>{
@@ -97,7 +98,7 @@ test("a Codex turn on the thread the window has open keeps what Codex reported f
   assert.deepEqual(choices(codex({settings,codexThread:{...thread,model:"gpt-6-sol"}})),["high","default","high"],"the thread's on another model do not apply");
   // Nothing picked: no effort or tier goes, and the mode keeps its own effort (Plan's medium).
   const bare=codex({collaborationMode:"plan"});
-  assert.deepEqual(Object.keys(bare),["threadId","model","cwd","collaborationMode","approvalPolicy","sandboxPolicy","input"]);
+  assert.deepEqual(Object.keys(bare),["threadId","model","cwd","_trebellPermissionMode","collaborationMode","approvalPolicy","sandboxPolicy","input"]);assert.equal(bare._trebellPermissionMode,"supervised");
   assert.equal(bare.collaborationMode.settings.reasoning_effort,"medium");
   // A custom model saved in Settings for Codex gives its own effort and tier; one saved for another harness does not.
   const custom={customModels:[{id:"house-model",runtime:"codex",effort:"xhigh",serviceTier:"flex"},{id:"other-model",runtime:"claude",effort:"high",serviceTier:"fast"}]};

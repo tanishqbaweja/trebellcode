@@ -57,7 +57,7 @@ test("WIRE-CODEX-01: opening a Codex thread that rests starts nothing: it is rea
 test("WIRE-CODEX-01, WIRE-RESUME-01: a turn another window started shows live from where it is, with every step so far, and goes on to the same end",slow,async t=>{
   const w=await world(t,{steps:[{say:"I look first.",phase:"commentary"},{run:"npm test",output:"ok 1\n",hold:"half"},{say:"All good."}]});
   const classic=await w.classic(),{result:{thread}}=await classic.rpc("thread/start",{cwd:w.cwd,model:"gpt-6-astra"});
-  await classic.rpc("turn/start",{threadId:thread.id,cwd:w.cwd,input:[{type:"text",text:"Test it"}],approvalPolicy:"on-request"});
+  await classic.rpc("turn/start",{threadId:thread.id,cwd:w.cwd,input:[{type:"text",text:"Test it"}],approvalPolicy:"on-request",sandboxPolicy:{type:"workspaceWrite"},_trebellPermissionMode:"edits"});
   await until(()=>classic.got.some(frame=>frame.method==="item/commandExecution/outputDelta"),"the command's output");
   const window=await w.open(),{liveTurn}=await window.request("trebell/thread/view",{threadId:thread.id});
   assert.deepEqual(liveTurn.items.map(item=>item.type).slice(0,2),["userMessage","textSegment"]);assert.equal(liveTurn.phase.kind,"working");
@@ -85,6 +85,22 @@ test("WIRE-CODEX-02: an approval waits for a window that can take it, whoever an
   assert.deepEqual((await w.ended(next,edit.turnId)).items.map(item=>item.status).filter(Boolean),["completed"]);assert.equal(next.asked.some(message=>message.params.turnId===edit.turnId),false);
   assert.equal((await next.request("trebell/thread/view",{threadId})).thread.providerMeta.permissionProfile,"edits");
   assert.deepEqual((await w.answers()).map(answer=>answer.result.decision),["accept","acceptForSession","acceptForSession","accept"]);clean(next,frameIssues);
+});
+
+test("WIRE-CODEX-02: Supervised asks before every command and edit of Codex's, from the new UI and from the classic, a message that names no level too, and Auto-accept edits goes on with both",slow,async t=>{
+  const steps=[{run:"rg offset",trusted:true,output:"1\n"},{run:"npm test",output:"ok\n"},{edit:"parser.js"},{say:"Done."}],w=await world(t,{steps}),window=await w.open();
+  const policies=async()=>(await w.requests("turn/start")).map(entry=>entry.params.approvalPolicy),decide=async decision=>{const request=await asked(window);window.reply(request.id,{decision});return request.params};
+  const sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent;
+  assert.equal((await decide("accept")).command,"npm test");assert.deepEqual((await decide("decline")).trebellFileChanges.map(file=>file.path),["parser.js"]);
+  assert.deepEqual((await w.ended(window,sent.turnId)).items.filter(item=>item.status).map(item=>[item.type,item.status]),[["commandExecution","completed"],["commandExecution","completed"],["fileChange","declined"]]);
+  const edits=await w.send(window,w.draft("m-2",{threadId},{permissionMode:"edits"}));await w.ended(window,edits.turnId);assert.deepEqual(await policies(),["untrusted","on-request"]);assert.equal(window.asked.length,2);
+  // The classic window names its level the same way, and a message with none is Supervised.
+  const classic=await w.classic();
+  for(const [at,level] of [{_trebellPermissionMode:"supervised"},{}].entries()){
+    const {result:{thread}}=await classic.rpc("thread/start",{cwd:w.cwd,model:"gpt-6-astra"});await classic.rpc("turn/start",{threadId:thread.id,cwd:w.cwd,input:[{type:"text",text:"Test it"}],approvalPolicy:"on-request",sandboxPolicy:{type:"workspaceWrite"},...level});
+    await until(()=>classic.asked.filter(request=>request.method==="item/commandExecution/requestApproval").length===at+1,"the classic to be asked");assert.equal((await w.requests("turn/start")).at(-1).params.approvalPolicy,"untrusted");
+  }
+  assert.equal(JSON.stringify(await w.requests()).includes("_trebell"),false);
 });
 
 test("WIRE-CODEX-02: Codex's questions, an MCP form and a request nobody answers before Stop reach the window's own cards, and Stop takes the open one down",slow,async t=>{

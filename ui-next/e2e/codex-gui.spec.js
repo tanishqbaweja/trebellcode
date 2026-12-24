@@ -32,9 +32,9 @@ test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread sho
     {plan:[["Run the tests","inProgress"],["Fix the offset","pending"]]},{run:"node --test",output:"offset: expected 0, got 1\n",hold:"tests"},
     {plan:[["Run the tests","completed"],["Fix the offset","inProgress"]]},{edit:"parser.js"},{plan:[["Run the tests","completed"],["Fix the offset","completed"]]},{usage:12_000},{say:answer},
   ]},async w=>{
-    await draftInCodex(page,w,"Fix the offset in parser.js");await input(page).press("Enter");await expect(page).toHaveURL(/\/next\/thread\/.+/);
+    await draftInCodex(page,w,"Fix the offset in parser.js");await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="edits"]').click();await input(page).press("Enter");await expect(page).toHaveURL(/\/next\/thread\/.+/);
     const live=async()=>{
-      await expect(item(page,"userMessage")).toHaveText("Fix the offset in parser.js");await expect(hook(page,"turn.meta")).toContainText("Codex, GPT-6-ASTRA, Supervised");
+      await expect(item(page,"userMessage")).toHaveText("Fix the offset in parser.js");await expect(hook(page,"turn.meta")).toContainText("Codex, GPT-6-ASTRA, Auto-accept edits");
       await expect(hook(page,"reasoning.line")).toContainText("Reading the parser");await expect(item(page,"textSegment","commentary")).toHaveText(words);
       await expect(hook(item(page,"commandExecution"),"step.tail")).toHaveText("offset: expected 0, got 1");await expect(hook(page,"plan.strip")).toContainText("Run the tests");
     };
@@ -44,7 +44,16 @@ test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread sho
     const order=await kinds();expect(order.filter(kind=>kind!=="reasoning")).toEqual(["userMessage","textSegment","commandExecution","fileChange","textSegment"]);
     await expect(hook(page,"turn.plan")).toContainText("2 of 2 done");await page.reload();await expect(final(page)).toHaveText("The offset starts at zero now.");await opened(page);expect(await kinds()).toEqual(order);
     await expect(page.locator('[data-tb="sidebar.row"]')).toContainText("Fix the offset in parser.js");
-    expect(w.sent("trebell/turn/submit")).toEqual([]);expect((await w.requests("turn/start")).length).toBe(1);
+    expect(w.sent("trebell/turn/submit")).toHaveLength(1);for(const method of ["thread/start","turn/start","thread/resume"])expect(w.sent(method),method).toEqual([]);expect((await w.requests("turn/start")).length).toBe(1);
+  });
+});
+
+test("REQUEST-APPROVAL-01: in Supervised Codex asks before its first command and its first edit, each with what it would do, and a yes for the session covers the next of its kind",async({page})=>{
+  await app(page,{steps:[{run:"npm test",output:"1 failed\n"},{run:"npm run lint",output:"ok\n"},{edit:"parser.js"},{say:"Fixed."}]},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","supervised");await input(page).press("Enter");
+    const card=hook(page,"request.approval");await expect(card).toContainText("Command needs approval");await expect(hook(page,"request.command")).toHaveText("npm test");await option(page,"acceptForSession").click();
+    await expect(card).toContainText("File changes need approval");await expect(hook(page,"request.files")).toHaveText("parser.js");await option(page,"accept").click();
+    await expect(final(page)).toHaveText("Fixed.");expect((await w.answers()).map(entry=>[entry.method,entry.result.decision])).toEqual([["item/commandExecution/requestApproval","acceptForSession"],["item/commandExecution/requestApproval","acceptForSession"],["item/fileChange/requestApproval","accept"]]);
   });
 });
 

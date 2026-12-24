@@ -98,6 +98,16 @@ export function withCodexFullAccessPolicy(message){
   return {...message,params:{...params,approvalPolicy:CODEX_FULL_ACCESS_APPROVAL_POLICY}};
 }
 
+// Supervised asks before each edit and each command. Codex's "on-request" does not: it edits the workspace's files and runs commands in its
+// sandbox without a word, and asks only for what the sandbox refuses, which is what Auto-accept edits stands for. Its "untrusted" asks
+// for everything but commands it knows only to read. level: the message's access level. It goes along as Trebell's own param, since
+// "untrusted" alone reads as Auto, whose requests Trebell answers by itself.
+export function withCodexSupervision(message,level){
+  const params=message?.params;
+  if(!params||params.approvalPolicy!=="on-request"||level!=="supervised"||/read/i.test(params.sandboxPolicy?.type||params.sandbox||""))return message;
+  return {...message,params:{...params,approvalPolicy:"untrusted",_trebellPermissionMode:level}};
+}
+
 // Codex's approval policy by the name Trebell reads an access level from (agentPermissionModeFromStart): a granular policy that asks
 // for nothing but those prompts is Full access's "never", and one that asks for more asks as "on-request" does.
 export function codexApprovalPolicyName(policy){

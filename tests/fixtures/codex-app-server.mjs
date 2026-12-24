@@ -66,13 +66,13 @@ async function step(thread,turn,given){
     completed({type:"reasoning",id,summary:given.think,content:[]});
   }else if(given.run){
     const id=newId("cmd"),entry={type:"commandExecution",id,command:given.run,cwd:thread.cwd,processId:null,source:"agent",commandActions:[],status:"inProgress",aggregatedOutput:null,exitCode:null,durationMs:null};started(entry);
-    if(given.ask){const answer=await ask(thread.id,"item/commandExecution/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),command:given.run,cwd:given.cwd||thread.cwd,reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
+    if(given.ask??(thread.policy==="untrusted"&&!given.trusted)){const answer=await ask(thread.id,"item/commandExecution/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),command:given.run,cwd:given.cwd||thread.cwd,reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
     await streamed(turn,given.output||"",delta=>send("item/commandExecution/outputDelta",{itemId:id,delta}));
     if(given.hold)await step(thread,turn,{wait:given.hold});
     completed({...entry,status:given.exit?"failed":"completed",aggregatedOutput:given.output||"",exitCode:given.exit||0,durationMs:12});
   }else if(given.edit){
     const id=newId("edit"),entry={type:"fileChange",id,status:"inProgress",changes:[{path:given.edit,kind:{type:"update",move_path:null},diff:"@@ -1 +1 @@\n-export const offset=1;\n+export const offset=0;"}]};started(entry);
-    if(given.ask){const answer=await ask(thread.id,"item/fileChange/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
+    if(given.ask??thread.policy==="untrusted"){const answer=await ask(thread.id,"item/fileChange/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
     completed({...entry,status:"completed"});
   }else if(given.plan)send("turn/plan/updated",{explanation:null,plan:given.plan.map(([words,status])=>({step:words,status}))});
   else if(given.request){const answer=await ask(thread.id,given.request,{turnId:turn.id,itemId:newId("call"),...given.params});if(turn.stop)throw new Stopped();if(given.then)await step(thread,turn,{say:given.then+JSON.stringify(answer),phase:given.phase})}
@@ -148,6 +148,8 @@ const METHODS={
     // A message to a turn that runs goes into it.
     if(live.turn){live.steer?.(params.input,params.clientUserMessageId);return {turn:turnView(live.turn)}}
     if(!thread.preview)thread.preview=text.slice(0,200);
+    // As Codex does, "untrusted" asks before an edit and before a command it does not know only to read (trusted), and any other does not.
+    if(params.approvalPolicy)thread.policy=params.approvalPolicy;
     const mode=params.collaborationMode;Object.assign(thread,{model:params.model||thread.model,effort:mode?.settings?.reasoning_effort??params.effort??thread.effort,mode:mode?.mode??thread.mode});if(params.serviceTier!==undefined&&params.serviceTier!==null)thread.serviceTier=params.serviceTier;
     const turn=begin(thread,params.input,params.clientUserMessageId,scriptFor(text));tell(thread.id,"thread/settings/updated",{threadSettings:{...settingsView(thread),effort:thread.effort??null}});
     return {turn:{...turnView(turn),startedAt:scenario.queued?null:secondsNow()}};

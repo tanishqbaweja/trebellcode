@@ -9,6 +9,14 @@ export const UNANSWERED_BUSY_APP_SERVER=`The Codex app-server for this thread di
 // The error of a routed app-server that did not answer in time (unanswered), which alone retires it.
 const unansweredError=()=>Object.assign(new Error(UNANSWERED_APP_SERVER),{unanswered:true});
 
+// Trebell's own params (_trebellThreadId, which routes the message, _trebellPermissionMode) are for the server's hooks, never for Codex.
+function forCodex(message){
+  const params=message?.params;
+  if(!params||typeof params!=="object"||Array.isArray(params)||!Object.keys(params).some(key=>key.startsWith("_trebell")))return message;
+  const {params:_,...rest}=message,kept=Object.fromEntries(Object.entries(params).filter(([key])=>!key.startsWith("_trebell")));
+  return Object.keys(kept).length?{...rest,params:kept}:rest;
+}
+
 export async function probeCodexReady(port, fetchImpl = fetch) {
   try {
     const response = await fetchImpl(`http://127.0.0.1:${port}/readyz`, {
@@ -309,7 +317,7 @@ export function attachCodexRelay(httpServer, {
         const transformed=await transformClientMessage(outbound,{request,primaryKey:context.primaryKey,resolveTarget:routeFor,internal:true});
         if(transformed)outbound=transformed;
       }
-      record.socket.send(JSON.stringify(outbound));
+      record.socket.send(JSON.stringify(forCodex(outbound)));
       return {answer:result};
     };
     const requestUpstream=async(method,params={},options={})=>(await sendUpstream(method,params,options)).answer;
@@ -349,14 +357,7 @@ export function attachCodexRelay(httpServer, {
       }
       const route=await routeFor(message);const record=await ensureUpstream(route);
       if(message?.method==="turn/start"&&message.params?.threadId)keepNewest(turnSenders,String(message.params.threadId),context,500);
-      // Trebell's own params (_trebellThreadId, which routes the message, _trebellPermissionMode) are for the hooks above, never for Codex.
-      let forwardedMessage=message,forwardedRaw=raw;
-      if(message?.params&&typeof message.params==="object"&&!Array.isArray(message.params)&&Object.keys(message.params).some(key=>key.startsWith("_trebell"))){
-        const params=Object.fromEntries(Object.entries(message.params).filter(([key])=>!key.startsWith("_trebell")));
-        forwardedMessage={...message};
-        if(Object.keys(params).length)forwardedMessage.params=params;else delete forwardedMessage.params;
-        forwardedRaw=JSON.stringify(forwardedMessage);
-      }
+      const forwardedMessage=forCodex(message),forwardedRaw=forwardedMessage===message?raw:JSON.stringify(forwardedMessage);
       if(message?.method==="initialize"){
         context.initializeParams=message.params||{};if(context.primaryKey===null)context.primaryKey=record.key;
       }
