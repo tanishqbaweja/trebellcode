@@ -23,7 +23,7 @@
   flex-direction: column;
   width: 100%;
   min-height: 0;
-  max-width: var(--lane-w);
+  max-width: var(--conv-w);
   margin: 0 auto;
   border: var(--border-w) solid var(--border);
   border-radius: var(--radius-card);
@@ -106,6 +106,7 @@
   outline: none;
   background: transparent;
   color: var(--text);
+  font-family: var(--font-conv);
   font-size: var(--fs-conv);
   line-height: var(--lh-ui);
   resize: none;

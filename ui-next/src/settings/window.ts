@@ -11,6 +11,8 @@ export interface OpenSettings {
   readonly section: string | null;
   /** The setting to bring into view and mark. count tells two ways to one setting apart. */
   readonly go: (Way & { readonly count: number }) | null;
+  /** While a theme is made Settings steps aside (SETTINGS-THEMES-01): what Escape does then. */
+  readonly aside?: () => void;
 }
 /** A way to a setting: with the keyboard in its control when focus is set, in Projects at the place whose key is given, and among the keys at the provider named. */
 export interface Way {
@@ -37,6 +39,8 @@ export function showSection(section: string | null, go: Way | null = null): void
   if (isSection(section)) writeNextJson(sessionStore(), "settings", { section });
   settingsWindow.setState({ open: { section, go: go && { ...go, count: ++ways } }, leaving: null });
 }
+/** Settings becomes a card at the window's edge, and the view behind it shows. escape: what Escape does there. */
+export const stepAside = (escape: () => void): void => settingsWindow.setState(({ open }) => ({ open: open && { ...open, aside: escape } }));
 /** Closes Settings and goes on with next. With a form half filled it asks before. */
 export function closeSettings(next: () => void = () => {}): void {
   if (halfFilled.size > 0) return settingsWindow.setState({ leaving: next });

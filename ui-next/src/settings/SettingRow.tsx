@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
 import { t, type StringValues } from "../strings/strings";
-import { Choice, Field, numberOf, Switch } from "./controls";
+import { Choice, Field, numberOf, Slider, Switch } from "./controls";
 import { useParts } from "./parts";
 import { hasOwn } from "./places";
 import { sameValue } from "./same-value";
@@ -21,19 +21,19 @@ const SAVING_MS = 200;
 
 const say = ({ id, values }: Words): string => t(id, values);
 /** Whether a control takes the row's whole width under the words. */
-const isWide = ({ control }: Setting): boolean => control.kind === "switches" || (control.kind === "text" && control.lines !== undefined) || (control.kind === "own" && control.wide === true);
+const isWide = ({ control }: Setting): boolean => control.kind === "switches" || (control.kind === "text" && control.lines !== undefined) || ((control.kind === "own" || control.kind === "part") && control.wide === true);
 
 /** A failed save, with the reason and a way to send it again. */
-export function SaveFailed({ failure, onRetry }: { readonly failure: Pick<Failure, "reason">; readonly onRetry: () => void }) {
+export function SaveFailed({ failure, onRetry }: { readonly failure: Pick<Failure, "reason" | "fails">; readonly onRetry: () => void }) {
   return (
     <p className={styles.failure} role="alert" data-tb="settings.error">
-      {t("settings.saveFailed")} <span data-tb-data="">{failure.reason}</span>{" "}
+      {failure.fails ? t(failure.fails.id, failure.fails.values) : t("settings.saveFailed")} <span data-tb-data="">{failure.reason}</span>{" "}
       <button type="button" data-tb="settings.retry" onClick={pressOnce(onRetry)}>{t("action.retry")}</button>
     </p>
   );
 }
 
-function Row({ setting, words, marked, state, reason, slow = false, failure = null, onRetry, back, children }: {
+function Row({ setting, words, marked, state, reason, slow = false, failure = null, onRetry, back, ask, children }: {
   readonly setting: Setting;
   /** What the ids of its words begin with. */
   readonly words: string;
@@ -45,6 +45,8 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
   readonly onRetry?: () => void;
   /** What brings back the value the setting came with, or the general one. */
   readonly back?: ReactNode;
+  /** The question about the value that was picked. */
+  readonly ask?: ReactNode;
   readonly children: ReactNode;
 }) {
   const { id, name, about, control, takes, project } = setting;
@@ -69,6 +71,7 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
         {back}
       </div>
       {failure && onRetry && <SaveFailed failure={failure} onRetry={onRetry} />}
+      {ask}
       {Below && <div className={styles.below}><Below /></div>}
       {project && !isOwn(setting) && <Differ setting={setting} keys={project} />}
     </div>
@@ -102,6 +105,8 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   const since = useStore(values.store, state => state.saving[id] ?? null);
   const failure = useStore(values.store, state => state.failed[id] ?? null);
   const [slow, setSlow] = useState(false);
+  const { Ask } = useParts(id);
+  const [asked, setAsked] = useState<{ readonly value: SettingValue } | null>(null);
   useEffect(() => values.show(id), [values, id]);
   useEffect(() => {
     if (since === null) return;
@@ -114,9 +119,20 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   const value = shown === null ? came : setting.read(shown);
   const reason = shown === null ? null : (setting.off?.(shown) ?? null);
   const off = shown === null || reason !== null;
-  const change = (next: SettingValue): void => {
-    if (shown !== null && !sameValue(next, value)) values.save(id, changeHere(setting, next, place !== null, shown), name, named);
+  const save = (next: SettingValue): void => {
+    if (shown !== null) values.save(id, changeHere(setting, next, place !== null, shown), name, named);
   };
+  const change = (next: SettingValue): void => {
+    const same = sameValue(next, value);
+    if (Ask) setAsked(same ? null : { value: next });
+    else if (!same) save(next);
+  };
+  const ask = Ask && asked && (
+    <Ask key={String(asked.value)} value={asked.value} onAnswer={yes => {
+      setAsked(null);
+      if (yes) save(asked.value);
+    }} />
+  );
   // In a project what is its own can be taken away, and here what is not as it came can be put back.
   const hasIts = place !== null && project !== undefined && hasOwn(own ?? undefined, project);
   const changed = shown !== null && (place ? hasIts : isChanged(setting, shown));
@@ -126,10 +142,13 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   const back = !changed || off ? null : place ? (
     <button type="button" className={styles.back} data-tb="settings.useGeneral" aria-describedby={`${words}n`} onClick={pressOnce(() => values.save(id, takenAway(project ?? []), name, named))}>{t("settings.from.useGeneral")}</button>
   ) : (
-    <button type="button" className={styles.back} data-tb="settings.putBack" aria-describedby={`${words}n`} title={t("settings.putBack.tip", { value: valueWords(setting, came) })} onClick={pressOnce(() => change(came))}>{t("action.putBack")}</button>
+    <button type="button" className={styles.back} data-tb="settings.putBack" aria-describedby={`${words}n`} title={t("settings.putBack.tip", { value: valueWords(setting, came, shown ?? {}) })} onClick={pressOnce(() => change(came))}>{t("action.putBack")}</button>
   );
   return (
-    <Row setting={setting} words={words} marked={marked} state={state} reason={reason} slow={slow} failure={failure} onRetry={() => values.retry(id)} back={back}>
+    <Row setting={setting} words={words} marked={marked} state={state} reason={reason} slow={slow} failure={failure} onRetry={() => values.retry(id)} back={back} ask={ask}>
+      {control.kind === "slider" && (
+        <Slider {...shared} control={control} value={value as number} onLand={() => values.land(id)} onMove={next => { if (shown !== null) values.move(id, changeHere(setting, next, place !== null, shown), name, named); }} />
+      )}
       {control.kind === "part" && Pick && <Pick {...shared} value={value} onChange={change} />}
       {control.kind === "choice" && <Choice {...shared} control={control} value={value as string} name={t(name, named)} onChange={change} />}
       {control.kind === "switch" && <Switch {...shared} on={value === true} onChange={change} />}
@@ -151,13 +170,16 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   );
 }
 
+const never = (): null => null;
+
 function OwnRow({ setting, marked }: { readonly setting: OwnSetting; readonly marked: boolean }) {
   const words = useId();
-  const changed = useSettings(settings => isChanged(setting, settings));
-  const { Own } = useParts(setting.id);
+  const settings = useSettings(shown => shown);
+  const { Own, useOff = never } = useParts(setting.id);
+  const reason = useOff() ?? setting.off?.(settings) ?? null;
   return (
-    <Row setting={setting} words={words} marked={marked} state={changed ? "changed" : "as-came"} reason={null}>
-      {Own && <Own labelledBy={`${words}n`} describedBy={setting.about && `${words}a`} />}
+    <Row setting={setting} words={words} marked={marked} state={reason ? "off" : isChanged(setting, settings) ? "changed" : "as-came"} reason={reason}>
+      {Own && <Own labelledBy={`${words}n`} describedBy={[setting.about && `${words}a`, reason && `${words}r`].filter(Boolean).join(" ") || undefined} off={reason !== null} />}
     </Row>
   );
 }

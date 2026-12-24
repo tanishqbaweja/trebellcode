@@ -487,6 +487,7 @@ const STRINGS = {
   "conv.fold.failedUnderSecondNoSteps": "Failed in under 1s",
   "conv.fold.show": "Show the turn's work",
   "conv.fold.hide": "Hide the turn's work",
+  "conv.steps.removed": { one: "Its {count} step was deleted on {date} to save space.", other: "Its {count} steps were deleted on {date} to save space." },
 
   "composer.connecting": "Connecting",
   "composer.send": "Send",
@@ -839,9 +840,12 @@ const STRINGS = {
   "action.test.doing": "Testing",
   "action.back": "Back",
   "action.open": "Open",
+  "action.delete": "Delete",
+  "action.copy": "Copy",
   "action.putBack": "Put back",
   "modal.close": "Close",
   "notice.saveFailed": "Could not save “{setting}”.",
+  "notice.jobFailed": "Not finished: {job}.",
   "conv.visibility.label": "Steps shown",
   "conv.visibility.all": "All steps",
   "conv.visibility.hideFinished": "Hide finished steps",
@@ -853,6 +857,10 @@ const STRINGS = {
   ...CONNECTIONS_STRINGS,
   ...HARNESSES_STRINGS,
   ...PROVIDERS_STRINGS,
+  "action.edit": "Edit",
+  "action.copied": "Copied",
+  "action.add": "Add",
+  "action.add.doing": "Adding",
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

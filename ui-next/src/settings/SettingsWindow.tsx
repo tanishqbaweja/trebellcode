@@ -23,6 +23,7 @@ const Section = lazyPart(async () => ({ default: (await body()).SectionBody }));
 const Results = lazyPart(async () => ({ default: (await body()).RailResults }));
 const Foot = lazyPart(async () => ({ default: (await body()).ChangedFoot }));
 const Leave = lazyPart(async () => ({ default: (await body()).Leave }));
+const Beside = lazyPart(async () => ({ default: (await body()).Beside }));
 
 /** A section only passed on the way to another opens nothing. */
 const REST_MS = 120;
@@ -49,7 +50,8 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
   // A narrow window that was at its rail and grew has room for the section again.
   const showing = open.section ?? (narrow ? null : lastSection());
   const section = [...SECTIONS, CHANGED].find(each => each.id === showing) ?? null;
-  const showsRail = !narrow || showing === null;
+  const aside = open.aside !== undefined;
+  const showsRail = !aside && (!narrow || showing === null);
   const searching = query.trim().length >= 2;
   const aimed = useRef(open.go !== null);
   useLayoutEffect(() => {
@@ -64,6 +66,12 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
     if (open.section !== null || back.current === null) return;
     rail.current?.querySelector<HTMLElement>(`[data-tb-section="${back.current}"]`)?.focus();
     back.current = null;
+  }, [open.section]);
+  // A way in one section that leads to another as a whole went with it: the keyboard goes on from that section's name, or in a narrow window from Back.
+  useLayoutEffect(() => {
+    if (open.section === null || open.go !== null || document.activeElement !== document.body) return;
+    dialog.current!.querySelector<HTMLElement>(narrow ? '[data-tb="settings.back"]' : `[data-tb-section="${open.section}"]`)?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Once as the section changes.
   }, [open.section]);
 
   const rest = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -82,7 +90,8 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
   /** Takes the words of the search away, or else Settings itself (KEYS-LAYER-01). */
   const escape = (): void => {
     ignorePressRest(true);
-    if (query === "") closeSettings();
+    if (open.aside) open.aside();
+    else if (query === "") closeSettings();
     else {
       search("");
       toSearch();
@@ -95,7 +104,7 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
       // The page's own find would look behind this window too.
       event.preventDefault();
       event.stopPropagation();
-      toSearch();
+      if (!aside) toSearch();
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -127,10 +136,10 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
   // A press that began inside the window and ended outside it is a selection, not a wish to close.
   const outside = useRef(false);
   return (
-    <dialog ref={dialog} className={styles.window} data-tb="modal.settings" data-tb-layer="dialog" data-tb-state={state} aria-label={t("sidebar.settings")}
+    <dialog ref={dialog} className={aside ? `${styles.window} ${styles.beside}` : styles.window} data-tb="modal.settings" data-tb-layer="dialog" data-tb-state={aside ? "aside" : state} aria-label={t("sidebar.settings")}
       onKeyDown={keys} onCancel={event => { event.preventDefault(); if (event.target === event.currentTarget) escape(); }}
       onPointerDown={(event: PointerEvent) => { outside.current = event.target === event.currentTarget; }}
-      onClick={event => { if (outside.current && event.target === event.currentTarget) pressOnce(() => closeSettings())(event); }}>
+      onClick={event => { if (outside.current && event.target === event.currentTarget && !aside) pressOnce(() => closeSettings())(event); }}>
       <div className={styles.frame}>
         <div ref={rail} className={styles.rail} hidden={!showsRail}>
           <div className={styles.search}>
@@ -162,16 +171,17 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
             <a href="/" data-tb="settings.classic" data-tb-action="backToClassic" onClick={pressOnce(event => backToClassic(event))}>{t("dialog.classicSettings.open")}</a>
           </p>
         </div>
-        <div className={styles.page} hidden={section === null}>
+        {aside && <Suspense fallback={null}><Beside /></Suspense>}
+        <div className={styles.page} hidden={section === null || aside}>
           <header className={styles.head}>
             {narrow && <button type="button" className={styles.back} data-tb="settings.back" onClick={pressOnce(() => { back.current = open.section; showSection(null); })}><CaretLeftIcon aria-hidden="true" focusable="false" />{t("action.back")}</button>}
             <h2>{section && t(section.name)}</h2>
             <div id="tb-settings-aside" className={styles.aside} />
             <p>{section && t(section.about)}</p>
           </header>
-          {section && shown && <Suspense fallback={null}><Section key={section.id} section={section.id} go={open.go} onReady={onReady} /></Suspense>}
+          {section && shown && !aside && <Suspense fallback={null}><Section key={section.id} section={section.id} go={open.go} onReady={onReady} /></Suspense>}
         </div>
-        <button type="button" className={styles.close} data-tb="modal.close" aria-label={t("modal.close")} title={t("modal.close")} onClick={pressOnce(() => closeSettings())}><XIcon aria-hidden="true" focusable="false" /></button>
+        <button type="button" hidden={aside} className={styles.close} data-tb="modal.close" aria-label={t("modal.close")} title={t("modal.close")} onClick={pressOnce(() => closeSettings())}><XIcon aria-hidden="true" focusable="false" /></button>
         <Suspense fallback={null}>{leaving && <Leave />}</Suspense>
       </div>
     </dialog>

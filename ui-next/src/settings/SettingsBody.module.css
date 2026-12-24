@@ -96,15 +96,27 @@
   justify-self: stretch;
 }
 
+.below:empty {
+  display: none;
+}
+
 .quiet {
   color: var(--text-2);
 }
 
+/* When a section's answer was read, and Refresh. */
 .read {
   display: flex;
-  gap: var(--space-3);
+  align-items: baseline;
+  gap: var(--space-4);
   color: var(--text-3);
   font-size: var(--fs-small);
+}
+
+.read button[aria-disabled] {
+  color: var(--text-3);
+  text-decoration: none;
+  cursor: default;
 }
 
 /* What a section says beside its name, where no window stands around it. */
@@ -343,6 +355,63 @@
 .segments button[aria-checked="true"] {
   background: var(--raised);
   color: var(--text);
+}
+
+/* The number stands beside its line, in a width that holds every one of them. */
+.slider {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.slider input {
+  width: 9rem;
+  height: 20px;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+}
+
+.slider input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.slider input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  background: var(--text);
+}
+
+.slider input::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.slider input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--text);
+}
+
+.slid {
+  min-width: 6.5rem;
+  color: var(--text);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
 .control .picker {

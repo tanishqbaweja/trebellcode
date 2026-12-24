@@ -1,9 +1,11 @@
 import { createContext, useContext, type ComponentType } from "react";
+import { LOOK_PARTS } from "./appearance/parts";
 import { GENERAL_PARTS } from "./general/lines";
 import { GIT_PARTS } from "./git/style";
 import { MODELS_PARTS } from "./models/Models";
 import { PROJECTS_PARTS } from "./projects/Projects";
-import type { SettingValue } from "./table";
+import { STORAGE_PARTS } from "./storage/Storage";
+import type { SettingValue, Words } from "./table";
 
 // What a setting's row draws that the table (table.ts) does not say, by the setting's id. Each section keeps its own, put together here.
 
@@ -11,12 +13,16 @@ export interface OwnControl {
   /** The ids of the words that name it and say what it does. */
   readonly labelledBy: string;
   readonly describedBy?: string | undefined;
+  /** Whether it cannot be used now: its value is not read yet, or the row says why. */
+  readonly off: boolean;
+}
+export interface Asked {
+  readonly value: SettingValue;
+  readonly onAnswer: (yes: boolean) => void;
 }
 /** The control of a setting's value that has its own. It shows the value and says what was picked; the row saves it. */
 export interface PickControl extends OwnControl {
   readonly value: SettingValue;
-  /** Not read yet, or ruled out by something else. */
-  readonly off: boolean;
   readonly onChange: (value: SettingValue) => void;
 }
 export interface Parts {
@@ -26,9 +32,14 @@ export interface Parts {
   readonly Below?: ComponentType;
   /** The control of a setting that has its own. */
   readonly Own?: ComponentType<OwnControl>;
+  /** The control of a setting that is one value and has its own way to show and pick it. */
   readonly Pick?: ComponentType<PickControl>;
+  /** Why such a control is off, where that depends on more than the settings. A hook. */
+  readonly useOff?: () => Words | null;
+  /** What asks before a picked value is saved, where saving it does what cannot be undone. For a value that needs no question it answers yes by itself. */
+  readonly Ask?: ComponentType<Asked>;
 }
-export const PARTS: Readonly<Record<string, Parts>> = { ...MODELS_PARTS, ...GIT_PARTS, ...GENERAL_PARTS, ...PROJECTS_PARTS };
+export const PARTS: Readonly<Record<string, Parts>> = { ...MODELS_PARTS, ...GIT_PARTS, ...GENERAL_PARTS, ...LOOK_PARTS, ...PROJECTS_PARTS, ...STORAGE_PARTS };
 export const PartsContext = createContext(PARTS);
 const NONE: Parts = {};
 export const useParts = (setting: string): Parts => useContext(PartsContext)[setting] ?? NONE;

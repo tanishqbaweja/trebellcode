@@ -1691,7 +1691,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Example:**
 
   ```
-  trebell-next:appearance = {"mode":"light","theme":"default"}
+  trebell-next:appearance = {"mode":"system","dark":{"theme":"midnight","tokens":{"canvas":"#06070d","text":"#e9eaf0"}},"light":{"theme":"trebell","tokens":{}},"type":{"fs-code":"14px"},"density":"compact","width":"reading"}
   trebell-next:layout = {"sidebarWidth":304,"rightPanelWidth":440,"terminalHeight":330}
   ```
 

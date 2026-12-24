@@ -1,0 +1,289 @@
+/* A theme in small: its sidebar beside its background, two lines of text and the accent. */
+.sample {
+  display: inline-grid;
+  flex: none;
+  grid-template-columns: 9px 1fr 8px;
+  grid-template-rows: 1fr 1fr;
+  gap: 3px 4px;
+  width: 38px;
+  height: 22px;
+  padding: 0 4px 0 0;
+  overflow: hidden;
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--canvas);
+}
+
+.sampleSide {
+  grid-row: 1 / -1;
+  border-inline-end: var(--border-w) solid var(--border);
+  background: var(--sidebar);
+}
+
+.sampleText,
+.sampleQuiet {
+  align-self: end;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--text);
+}
+
+.sampleQuiet {
+  grid-row: 2;
+  grid-column: 2;
+  align-self: start;
+  width: 70%;
+  background: var(--text-3);
+}
+
+.sampleAccent {
+  grid-row: 1 / -1;
+  grid-column: 3;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.theme {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.theme > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.theme small {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.fonts {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Where a font shows, the font and its size on one line, and a line in it under them. */
+.fonts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  padding-block: var(--space-2);
+}
+
+.fonts li + li {
+  border-top: var(--border-w) solid var(--border);
+}
+
+.fonts p {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fonts p[role="status"] {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The field stays over the fonts as they scroll. */
+.fontList {
+  width: 20rem;
+  padding: 0;
+}
+
+.fontList input {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-bottom: var(--border-w) solid var(--border);
+  border-radius: 0;
+  background: var(--card);
+  color: var(--text);
+}
+
+.fontList input:focus-visible {
+  outline-offset: calc(-1 * var(--focus-w));
+}
+
+.fontList p {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.fontList .refused {
+  color: var(--text);
+}
+
+.fontList ul {
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+}
+
+/* Each name stands in its own font, which is only read from the disk once its line comes near. */
+.fontList li {
+  height: 30px;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-ctl);
+  line-height: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-height: 30px;
+}
+
+.fontList li:hover,
+.fontList li[aria-selected="true"] {
+  background: var(--raised);
+}
+
+.fontList li[data-tb-checked] {
+  font-weight: var(--fw-strong);
+}
+
+/* The person's themes: a row each, and what more can be had under them. */
+.own {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  border-radius: var(--radius-ctl);
+}
+
+.own[data-tb-over] {
+  outline: var(--focus-w) dashed var(--border-strong);
+  outline-offset: var(--space-2);
+}
+
+.own ul,
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: calc(100% + 2 * var(--space-2));
+  min-height: 36px;
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.entry:hover {
+  background: var(--raised);
+}
+
+.entry > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.entry small {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-1) 0 var(--space-3) calc(38px + var(--space-3));
+}
+
+.files li {
+  padding-block: var(--space-1);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.files button,
+.unusable {
+  margin-inline-end: var(--space-3);
+}
+
+.files label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ways button {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ways button:hover,
+.ways [data-tb-marked] button {
+  background: var(--raised);
+}
+
+.folder {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+}
+
+.path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.folderTheme {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+}
+
+.folderTheme > button {
+  margin-inline-start: auto;
+}
+
+.unusable {
+  padding-block: var(--space-1);
+  color: var(--text-2);
+}

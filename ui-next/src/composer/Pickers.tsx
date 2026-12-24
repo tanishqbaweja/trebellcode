@@ -150,7 +150,7 @@ export function ModelPicker({ models, others = [], onRead, keyless = null, choic
       listName={harness}
       group={provider === null ? null : { name: t(provider), heading: <>{t(provider)}{none !== null && <span className={styles.note}>{none}</span>}</> }}
       options={options}
-      after={lines.length > 0 ? { options: lines } : null}
+      after={lines.length > 0 ? [{ options: lines }] : undefined}
       open={open}
       start={asking ? "first" : "checked"}
       onOpen={onOpen}

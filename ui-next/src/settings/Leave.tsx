@@ -8,13 +8,20 @@ export function Leave() {
   return (
     <Question hook="dialog.leave" heading={t("settings.leave")} confirm={t("settings.leave.leave")} cancel={t("settings.leave.keep")}
       onCancel={() => {
+        if (settingsWindow.getState().open?.aside) return settingsWindow.setState({ leaving: null });
         const way = [...halfFilled.values()].at(-1)?.();
         if (way) showSection(sectionOf(way.setting), way);
         else settingsWindow.setState({ leaving: null });
       }}
       onConfirm={() => {
+        const { open, leaving } = settingsWindow.getState();
+        // A form that stands aside goes alone, back to where it was opened.
+        if (open?.aside) {
+          settingsWindow.setState({ leaving: null });
+          return leaving?.();
+        }
         halfFilled.clear();
-        closeSettings(settingsWindow.getState().leaving ?? undefined);
+        closeSettings(leaving ?? undefined);
       }}>
       <p>{t("settings.leave.about")}</p>
     </Question>

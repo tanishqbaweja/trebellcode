@@ -57,7 +57,7 @@ function ProviderPick({ value, off, labelledBy, describedBy, onChange }: PickCon
   return (
     <Picker hook="settings.control" look={body.picker} labelledBy={`${labelledBy} ${labelledBy}v`} describedBy={describedBy} listName={t("models.provider")} open={open} onOpen={setOpen} off={off || rows === null ? "" : null}
       options={all.filter(row => row.official).map(option)}
-      after={{ name: t("models.provider.others"), heading: <>{t("models.provider.others")}<small className={body.means}>{t("models.provider.others.about")}</small></>, options: all.filter(row => !row.official).map(option) }}
+      after={[{ name: t("models.provider.others"), heading: <>{t("models.provider.others")}<small className={body.means}>{t("models.provider.others.about")}</small></>, options: all.filter(row => !row.official).map(option) }]}
       onPick={next => { onChange(next); return false; }}>
       <span id={`${labelledBy}v`} data-tb-data="">{rows?.find(row => row.id === value)?.name ?? providerName(String(value))}</span>
       <CaretDownIcon aria-hidden="true" focusable="false" />
@@ -111,12 +111,12 @@ function Stops({ row }: { readonly row: ProviderRow }) {
   );
 }
 
-function ProviderKey({ row, labelledBy, describedBy }: OwnControl & { readonly row: ProviderRow }) {
+function ProviderKey({ row, labelledBy, describedBy, off }: OwnControl & { readonly row: ProviderRow }) {
   const unreadable = useStore(providersRead, state => state.unreadable);
   const provider = providerName(row.id);
   return (
     <Key id={row.id} service={provider} held={heldOf(row, unreadable)} way={wayTo(row.id)} name={() => ({ id: "harnesses.key", values: { provider } })} data={{ "data-tb-provider": row.id }}
-      labelledBy={labelledBy} describedBy={describedBy} onSave={key => saveKey(row.id, key)} onTest={() => testKey(row.id)} onRemove={() => removeKey(row.id)}
+      labelledBy={labelledBy} describedBy={describedBy} off={off} onSave={key => saveKey(row.id, key)} onTest={() => testKey(row.id)} onRemove={() => removeKey(row.id)}
       question={{ heading: t("models.key.remove", { provider }), children: <Stops row={row} /> }} />
   );
 }
@@ -179,7 +179,7 @@ function OtherKey({ row }: { readonly row: ProviderRow }) {
     <li className={styles.other} data-tb-setting="models.key" data-tb-provider={row.id} data-tb-marked={marked || undefined}>
       <p id={words}>{t("harnesses.key", { provider: providerName(row.id) })}</p>
       <UsedBy row={row} />
-      <ProviderKey row={row} labelledBy={words} />
+      <ProviderKey row={row} labelledBy={words} off={false} />
       {listed && <ModelsLine row={row} />}
     </li>
   );

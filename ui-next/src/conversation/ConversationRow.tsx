@@ -47,7 +47,7 @@ import { harnessOf, liveLine, providerName, reasoningDone, sendLine, textDone, W
 import { planProgress, PlanSteps } from "./Plan";
 import { planIsLong } from "./proposed-plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
-import type { ChangesRow, ChoiceRow, CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
+import type { ChangesRow, ChoiceRow, CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, StepsRemovedRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer, rowKey } from "./rows";
 import { commandFacts, isCommand, runningTail } from "./step-details";
 import { LineCounts, StepBody } from "./StepBody";
@@ -158,6 +158,8 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
       return <GroupRowView row={row} />;
     case "changes":
       return <ChangesRowView row={row} />;
+    case "stepsRemoved":
+      return <StepsRemovedRowView row={row} />;
     case "plan":
       return <PlanRowView row={row} />;
     case "retry":
@@ -181,6 +183,17 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
     case "unknown":
       return <UnknownRowView row={row} />;
   }
+}
+
+/** That the turn's steps were deleted, and when (CONV-FOLD-01). */
+function StepsRemovedRowView({ row }: { readonly row: StepsRemovedRow }) {
+  useDraw(row.key);
+  const times = useTimes();
+  return (
+    <div className={styles.row} data-tb-row-id={row.key} data-tb="turn.stepsRemoved" data-tb-count={row.count} data-tb-turn-id={row.turnId}>
+      <p className={`${styles.lane} ${styles.quiet}`}>{t("conv.steps.removed", { count: row.count, date: times.date(row.atMs, Date.now()) })}</p>
+    </div>
+  );
 }
 
 /**

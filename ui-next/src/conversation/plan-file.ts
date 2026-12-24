@@ -1,3 +1,5 @@
+import { saveFile } from "../app/save-file";
+
 // Where a proposed plan goes as a file (CONV-PROPOSAL-01): to the person's own folder, or into the thread's project.
 
 const FOLDER = "plans";
@@ -5,15 +7,7 @@ const MOST_NAMES = 50;
 const ended = (text: string): string => (text.endsWith("\n") ? text : `${text}\n`);
 
 /** Gives the plan to the browser as a file to keep, wherever the person keeps such files. */
-export function saveAsFile(file: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([ended(text)], { type: "text/markdown;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = file;
-  link.click();
-  // The browser reads the address after the press, so it is not taken back in the same moment.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
+export const saveAsFile = (file: string, text: string): void => saveFile(file, ended(text), "text/markdown");
 
 interface Place {
   readonly root: string;

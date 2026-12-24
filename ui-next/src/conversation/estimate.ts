@@ -337,6 +337,7 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
     case "group":
     case "reasoning":
     case "sendNotice":
+    case "stepsRemoved":
     case "unknown":
       // A turn's line, the live tool line, a group line, a closed thought, a notice and a step line are one line whatever their length.
       return ROW_PAD_PX + 8 + UI_LINE_PX;

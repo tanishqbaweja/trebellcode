@@ -3,6 +3,7 @@ import type { ConnectionStatus, PanelState } from "../store/store";
 import { t } from "../strings/strings";
 import { Notices } from "./Notices";
 import { useWindowWidth } from "../sidebar/layout";
+import { useLaneWidth } from "./lane";
 import { NARROW_NARROW } from "./sizes";
 import { Header } from "./Header";
 import { RightPanel } from "./RightPanel";
@@ -31,6 +32,7 @@ export interface ShellProps {
  */
 export function Shell({ panel, connection, onTogglePanel, screen = "page", children }: ShellProps) {
   const narrow = useWindowWidth() <= NARROW_NARROW;
+  const width = useLaneWidth();
   const overlay = panel !== "closed" && narrow;
   return (
     <div className={styles.shell} data-tb="layout.shell" data-tb-connection={connection}>
@@ -47,7 +49,7 @@ export function Shell({ panel, connection, onTogglePanel, screen = "page", child
           <>
             {/* The lane's scroller spans the main column, so its scrollbar sits at the column's edge and a wheel beside the lane scrolls it. */}
             <div className={styles.scroller} data-tb-area="conversation" tabIndex={-1} aria-label={t("lane.label")} role="region">
-              <div className={styles.lane} data-tb="layout.lane" data-tb-width="reading">
+              <div className={styles.lane} data-tb="layout.lane" data-tb-width={width}>
                 {children}
               </div>
             </div>

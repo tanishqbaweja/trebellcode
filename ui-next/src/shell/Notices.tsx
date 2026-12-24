@@ -5,6 +5,7 @@ import { useShownHarness } from "../app/shown-harness";
 import { HarnessAbout } from "../harness/about";
 import { notReady, useStatus } from "../harness/status";
 import { pressOnce } from "../press/press-once";
+import { JOB_KINDS, jobs } from "../settings/job/jobs";
 import { openProvider, openSettings } from "../settings/open";
 import { unsaid } from "../settings/values";
 import { harnessWords } from "../sidebar/rows";
@@ -14,12 +15,12 @@ import { t } from "../strings/strings";
 import styles from "./Notices.module.css";
 
 interface Notice {
-  kind: "connection" | "server-version" | "native-key" | "harness-not-ready" | "setup-unconfirmed" | "save-failed";
+  kind: "connection" | "server-version" | "native-key" | "harness-not-ready" | "setup-unconfirmed" | "save-failed" | "job-failed";
   /** Which one, where there can be several of a kind, and what tells it from the others. */
   setting?: string;
   key?: string;
   words: string;
-  detail?: string;
+  detail?: string | undefined;
   /** What goes on after the words, in the app's own. */
   about?: ReactNode;
   actions?: ReactNode;
@@ -40,6 +41,7 @@ export function Notices() {
   const troubled = says !== null || (!ready && known?.state !== "ready" && known?.state !== "off");
   // A setting whose row is on screen says there how its save went.
   const failed = useStore(unsaid);
+  const failedJobs = useStore(jobs, state => state.unsaid);
   const [waited, setWaited] = useState(false);
   const [connected, setConnected] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
@@ -75,8 +77,15 @@ export function Notices() {
     ...(says ? { about: <HarnessAbout status={says} harness={harnessWords(harness)} /> } : { detail }),
     actions: <button type="button" onClick={pressOnce(() => openSettings(`harnesses.${harness}`))}>{t("sidebar.settings")}</button> });
   for (const [key, { id, place, provider, failure }] of Object.entries(failed)) {
-    lines.push({ kind: "save-failed", setting: id, key, words: t("notice.saveFailed", { setting: t(failure.name, failure.named) }), detail: failure.reason,
+    lines.push({ kind: "save-failed", setting: id, key, words: failure.fails ? t(failure.fails.id, failure.fails.values) : t("notice.saveFailed", { setting: t(failure.name, failure.named) }), detail: failure.reason,
       actions: <button type="button" onClick={pressOnce(() => openSettings(id, place, provider))}>{t("action.open")}</button> });
+  }
+  for (const [key, { kind, target, error }] of Object.entries(failedJobs)) {
+    const job = JOB_KINDS[kind];
+    if (!job) continue;
+    const name = job.name(target), setting = job.setting(target);
+    lines.push({ kind: "job-failed", setting, key, words: t("notice.jobFailed", { job: t(name.id, name.values) }), detail: error?.message,
+      actions: <button type="button" onClick={pressOnce(() => openSettings(setting))}>{t("action.open")}</button> });
   }
   return (
     <div className={styles.lane} data-tb="notices" role="status">

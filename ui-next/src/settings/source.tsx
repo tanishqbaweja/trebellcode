@@ -95,7 +95,7 @@ function DifferItem({ setting, place, own, onFollow }: PlaceValues & { readonly 
   return (
     <li data-tb="settings.differItem" data-tb-project={place.kind === "project" ? place.id : undefined} data-tb-environment={place.kind === "system" ? place.id : undefined}>
       <button type="button" className={styles.link} onClick={pressOnce(() => showSection("projects", { setting: row, focus: true, place: placeKey(place) }))}>{place.name}</button>
-      <span>{valueWords(setting, setting.read(effective))}</span>
+      <span>{valueWords(setting, setting.read(effective), effective)}</span>
       <button type="button" className={styles.back} data-tb="settings.useGeneral" onClick={pressOnce(onFollow)}>{t("settings.from.useGeneral")}</button>
       {failure && <span className={styles.failure} role="alert">{t("settings.saveFailed")} <span data-tb-data="">{failure.reason}</span></span>}
     </li>

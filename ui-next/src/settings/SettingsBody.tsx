@@ -5,6 +5,9 @@ import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
 import { NARROW_NARROW } from "../shell/sizes";
 import { t } from "../strings/strings";
+import { Library } from "./appearance/Library";
+import { library } from "./appearance/making";
+import { FolderRead } from "./appearance/ThemePick";
 import { Changed } from "./changed/Changed";
 import { focusControl } from "./focus";
 import { MarkedContext, markOf } from "./marked";
@@ -14,6 +17,7 @@ import { Projects } from "./projects/Projects";
 import { usePicked } from "./projects/place";
 import type { PlaceKey } from "./places";
 import { Harnesses } from "./harnesses/Harnesses";
+import { Held, Untouched } from "./storage/Storage";
 import { findSettings } from "./search";
 import { CHANGED, sectionOf, SECTIONS } from "./sections";
 import { SettingRow } from "./SettingRow";
@@ -76,31 +80,35 @@ function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (row: s
 
 export function SectionBody({ section, go, onReady }: { readonly section: string; readonly go: OpenSettings["go"]; readonly onReady: () => void }) {
   const settings = useMemo(() => SETTINGS.filter(setting => sectionOf(setting.id) === section), [section]);
+  // The search among other people's themes stands in its section's place.
+  const searches = useStore(library, state => state.open) && section === "appearance";
   useEffect(onReady, [onReady]);
-  return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} Head={HEADS[section]} List={LISTS[section]} />;
+  if (searches) return <Library />;
+  return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} {...OWN[section]} />;
 }
 /** What a list of a section's own is given: the row that is marked, and the way that led here. */
 export interface ListProps {
   readonly marked: string | null;
   readonly go: Way | null;
 }
-/** What a section says over its settings: how its own read stands. */
-const HEADS: Readonly<Record<string, ComponentType>> = { models: ModelsHead };
-/** The lists that some sections hold between their settings and the fold. */
-const LISTS: Readonly<Record<string, ComponentType<ListProps>>> = { harnesses: Harnesses, projects: Projects };
+/** What a section draws beside its settings: over them, between them and the fold, and as its last line. */
+interface OwnOfSection {
+  readonly Above?: ComponentType;
+  readonly List?: ComponentType<ListProps>;
+  readonly Last?: ComponentType;
+}
+const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, storage: { Above: Held, Last: Untouched } };
 
 /** A section's settings in their order, the fold last. */
-export function SettingsList({ section, settings: all, go, Head, List }: {
+export function SettingsList({ section, settings: all, go, Above, List, Last }: OwnOfSection & {
   readonly section: string;
   readonly settings: readonly Setting[];
   readonly go: OpenSettings["go"];
-  readonly Head?: ComponentType | undefined;
-  readonly List?: ComponentType<ListProps> | undefined;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const values = useSettings(shown => shown);
-  // A harness's own settings stand in its row.
-  const settings = present(all, values).filter(setting => setting.of === undefined);
+  // A harness's own settings stand in its row, and some others in the row of the setting they belong to.
+  const settings = present(all, values).filter(setting => setting.of === undefined && setting.within === undefined);
   const more = settings.filter(setting => setting.place === "more");
   const failed = useStore(settingsValues.store, state => state.failed);
   const changed = more.filter(setting => isChanged(setting, values)).length;
@@ -140,7 +148,7 @@ export function SettingsList({ section, settings: all, go, Head, List }: {
   return (
     <MarkedContext.Provider value={marked}>
     <div ref={list} className={styles.rows} data-tb-page={section}>
-      {Head && <Head />}
+      {Above && <Above />}
       {rows(settings.filter(setting => setting.place === "first"))}
       {List && <List marked={marked} go={go} />}
       {more.length > 0 && (
@@ -155,6 +163,7 @@ export function SettingsList({ section, settings: all, go, Head, List }: {
           {unfolded && rows(more)}
         </>
       )}
+      {Last && <Last />}
     </div>
     </MarkedContext.Provider>
   );
@@ -162,6 +171,7 @@ export function SettingsList({ section, settings: all, go, Head, List }: {
 
 export { ChangedFoot } from "./changed/Changed";
 export { Leave } from "./Leave";
+export { Editor as Beside } from "./appearance/Editor";
 
 export function RailResults({ query, index, onIndex, enter, onEntered }: {
   readonly query: string;

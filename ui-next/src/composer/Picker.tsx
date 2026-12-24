@@ -56,7 +56,7 @@ export interface PickerProps {
   readonly group?: { readonly name: string; readonly heading: ReactNode } | null;
   readonly options: readonly PickerOption[];
   /** More options after those. */
-  readonly after?: PickerGroup | null;
+  readonly after?: readonly PickerGroup[];
   /** The options are things to do, none of which is the one picked now, so no place is kept for a check. */
   readonly actions?: boolean;
   readonly open: boolean;
@@ -81,7 +81,7 @@ const GAP = 4;
 const EDGE = 8;
 
 /** Places the list under its button, or over it where the window has more room above, whole inside the window, scrolling inside. */
-function place(list: HTMLElement, button: HTMLElement): void {
+export function place(list: HTMLElement, button: HTMLElement): void {
   const at = button.getBoundingClientRect(), scrolled = list.scrollTop;
   list.style.maxHeight = "";
   const natural = list.getBoundingClientRect().height;
@@ -102,7 +102,7 @@ function place(list: HTMLElement, button: HTMLElement): void {
 const optionsIn = (list: HTMLElement | null): HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
 
 export function Picker(props: PickerProps) {
-  const { hook, data, children, listName, group = null, options, after = null, actions = false, open, start = "checked", onOpen, onPick, off = null, tip = null, shortcut, look, labelledBy, describedBy } = props;
+  const { hook, data, children, listName, group = null, options, after = [], actions = false, open, start = "checked", onOpen, onPick, off = null, tip = null, shortcut, look, labelledBy, describedBy } = props;
   const button = useRef<HTMLButtonElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
   const listId = `picker-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -137,7 +137,7 @@ export function Picker(props: PickerProps) {
     first?.scrollIntoView({ block: "nearest" });
   }, [open, start]);
   // A list that grew or shrank under an option that opens more of it is placed again.
-  const all = after === null ? options : [...options, ...after.options];
+  const all = [options, ...after.map(more => more.options)].flat();
   useLayoutEffect(() => { if (open && list.current && button.current) place(list.current, button.current); }, [open, all.length]);
 
   // A press outside closes it, and the keyboard stays where that press put it. A press on its own button is the button's, which closes it.
@@ -261,12 +261,12 @@ export function Picker(props: PickerProps) {
                 {draw(options)}
               </div>
             )}
-            {after && (
-              <div className={styles.after} role={after.name === undefined ? undefined : "group"} aria-label={after.name}>
-                {after.heading !== undefined && <div className={styles.heading} aria-hidden="true">{after.heading}</div>}
-                {draw(after.options)}
+            {after.map((more, at) => (
+              <div key={more.name ?? at} className={styles.after} role={more.name === undefined ? undefined : "group"} aria-label={more.name}>
+                {more.heading !== undefined && <div className={styles.heading} aria-hidden="true">{more.heading}</div>}
+                {draw(more.options)}
               </div>
-            )}
+            ))}
           </div>,
           // Under a window that is modal the rest of the page takes no press.
           button.current?.closest("dialog") ?? document.body,

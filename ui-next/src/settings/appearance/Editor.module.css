@@ -1,0 +1,184 @@
+/* The card a theme is made in: its fields scroll, and what ends it stands under them. */
+.card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.card h2 {
+  padding: var(--space-4) var(--space-4) var(--space-2);
+  font: var(--fw-title) var(--fs-title) / var(--lh-title) var(--font-title);
+}
+
+.fields {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  overflow-y: auto;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.field > span:first-child {
+  flex: none;
+  color: var(--text-2);
+}
+
+.field > button {
+  height: 32px;
+  border: var(--border-w) solid var(--border);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+
+.field input,
+.colours input[type="text"] {
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.field input {
+  flex: 1;
+  max-width: 13rem;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.colours {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.colours li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px 7rem;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+}
+
+.colours li > span {
+  color: var(--text-2);
+}
+
+.colours input[type="text"] {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+
+.colours [aria-invalid] {
+  border-color: var(--fail);
+}
+
+.colours p {
+  grid-column: 1 / -1;
+  color: var(--text);
+  font-size: var(--fs-small);
+}
+
+.swatch {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.swatch::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+
+.swatch::-webkit-color-swatch {
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+}
+
+.point,
+.buttons button {
+  align-self: flex-start;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.point:hover,
+.point[aria-pressed="true"],
+.buttons button:hover {
+  background: var(--raised);
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-w) solid var(--border);
+}
+
+.buttons button[type="submit"] {
+  border-color: var(--primary-bg);
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+}
+
+.buttons button[aria-disabled] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* It lies over the view and under the card itself. */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  cursor: crosshair;
+}
+
+.outline {
+  position: fixed;
+  outline: var(--focus-w) solid var(--text);
+  outline-offset: -1px;
+  pointer-events: none;
+}
+
+.outline span {
+  position: absolute;
+  inset: auto auto 100% -1px;
+  padding: 2px var(--space-2);
+  background: var(--text);
+  color: var(--canvas);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.outline .under {
+  inset: 100% auto auto -1px;
+}
