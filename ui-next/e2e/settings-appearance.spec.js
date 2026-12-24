@@ -148,7 +148,7 @@ test("SETTINGS-LIBRARY-01 a to d: the library is asked once its search is open, 
 
 // A thread of many turns, each with prose, code and a table wider than a reading column.
 const START=Date.now()-3_600_000;
-const reply=at=>`Turn ${at}. ${"The offsets now count from the start of the line, so a quote inside a quote closes where it should. ".repeat(4)}\n\n\`\`\`js\nreturn index - start${at};\n\`\`\`\n\n| One | Two | Three | Four | Five | Six |\n|---|---|---|---|---|---|\n| ${"a longer cell of words | ".repeat(6)}`;
+const reply=at=>`Turn ${at}. ${"The offsets now count from the start of the line, so a quote inside a quote closes where it should. ".repeat(4)}\n\n\`\`\`js\nreturn index - start${at};\n\`\`\`\n\n| One | Two | Three | Four | Five |\n|---|---|---|---|---|\n| ${"offsets_from_the_line_start | ".repeat(5)}`;
 const turns=Array.from({length:24},(_,at)=>({id:`tu-${at}`,status:"completed",startedAt:START/1000+at*60,startedAtMs:START+at*60_000,completedAt:START/1000+at*60+10,durationMs:10_000,error:null,model:"gpt-5.6",itemsView:"full",items:[
   {type:"userMessage",id:`user-${at}`,clientId:null,content:[{type:"text",text:`Question ${at}`}]},{type:"textSegment",id:`text-${at}`,text:reply(at),phase:"final",superseded:null,reply:{itemId:`text-${at}`,offset:0}}]}));
 const withThread=async page=>{
@@ -202,6 +202,6 @@ test("SETTINGS-MOTION-01 a to c, SETTINGS-TYPE-01 d: a slider moves with the han
     await panels.scrollIntoViewIfNeeded();const box=await panels.boundingBox(),x=ms=>box.x+8+(box.width-16)*ms/400;await page.mouse.move(x(0),box.y+box.height/2);await page.mouse.down();for(let ms=25;ms<=200;ms+=25)await page.mouse.move(x(ms),box.y+box.height/2);await expect(value("look.panels")).toHaveText("200 ms");expect(posts).toEqual([]);await page.mouse.up();
     await expect.poll(()=>posts).toEqual([{panelAnimationMs:200}]);expect(await token(page,"panel-animation-ms")).toBe("200ms");
     await panels.focus();await page.keyboard.press("End");await page.keyboard.press("Escape");await expect(modal(page)).toHaveCount(0);await expect.poll(async()=>(await saved()).panelAnimationMs).toBe(400);
-    await page.emulateMedia({reducedMotion:"reduce"});await openAppearance(page);await expect(hook(page,"settings.still")).toHaveText("This computer asks for less motion, so panels open at once.");expect(await token(page,"panel-animation-ms")).toBe("0ms");
+    await page.emulateMedia({reducedMotion:"reduce"});await openAppearance(page);await hook(page,"settings.more").click();await expect(hook(page,"settings.still")).toHaveText("This computer asks for less motion, so panels open at once.");expect(await token(page,"panel-animation-ms")).toBe("0ms");
   });
 });
