@@ -10,7 +10,7 @@ import { t, type StringId } from "../../strings/strings";
 import { focusControl } from "../focus";
 import type { OwnControl } from "../parts";
 import { startJob, toJob } from "./actions";
-import { JOB_KINDS, jobKey, jobRuns, jobs, showJob } from "./jobs";
+import { jobKey, jobRuns, jobs, kindOf, showJob, type ShownKind } from "./jobs";
 import body from "../SettingsBody.module.css";
 import styles from "./Job.module.css";
 
@@ -21,7 +21,7 @@ import styles from "./Job.module.css";
 const CLOCK_FROM_MS = 10_000;
 
 interface Which {
-  readonly kind: string;
+  readonly kind: ShownKind;
   readonly target?: Job["target"];
 }
 const useJob = (key: string): Job | null => useStore(jobs, state => state.known[key] ?? null);
@@ -35,7 +35,7 @@ export function JobButton({ kind, target = null, words, begin, off, describedBy 
   const job = useJob(key);
   const [asked, setAsked] = useState(false);
   const busy = asked || jobRuns(job);
-  const name = JOB_KINDS[kind]!.name(target);
+  const name = kindOf(kind).name(target);
   const press = (): void => {
     if (busy || off) return;
     setAsked(true);
@@ -116,7 +116,7 @@ export function JobLine({ kind, target = null, done, failed }: Which & {
   if (refused !== null) return <p className={body.failure} role="alert" data-tb="job" data-tb-job={kind} data-tb-state="failed" data-tb-data="">{refused}</p>;
   if (job === null) return null;
   const { state, step, percent, needs, error, result } = job;
-  const name = JOB_KINDS[kind]!.name(target);
+  const name = kindOf(kind).name(target);
   if (state === "failed") return <p className={body.failure} role="alert" data-tb="job" data-tb-job={kind} data-tb-state={state}>{error && (failed?.(error) ?? <span data-tb-data="">{error.message}</span>)}</p>;
   return (
     <div className={styles.job} data-tb="job" data-tb-job={kind} data-tb-state={state}>

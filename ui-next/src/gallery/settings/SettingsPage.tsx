@@ -13,7 +13,7 @@ import { settingsValues } from "../../settings/values";
 import { t } from "../../strings/strings";
 import styles from "../Gallery.module.css";
 import { SAMPLE_LIST, SAMPLE_STATES } from "./harness-samples";
-import { drawSampleStorage, SAMPLE_JOBS } from "./storage-samples";
+import { drawSampleStorage, SAMPLE_JOBS, SAMPLE_KIND } from "./storage-samples";
 
 // The gallery's page of Settings: a sample setting for each kind of control and each way a row can stand (SETTINGS-ROW-01), then every
 // section as its window shows it, and the results of a search. The samples are saved like any setting, so a test answers /api/settings.
@@ -74,7 +74,7 @@ export function SettingsGalleryPage() {
         </section>
       ))}
       <ul className={styles.list} data-tb="gallery.jobs">
-        {SAMPLE_JOBS.map(({ id, kind, target }) => <li key={id}><JobLine kind={kind} target={target} done={() => t("settings.storage.shrink.done", { size: formatSize(712_376_320) })} /></li>)}
+        {SAMPLE_JOBS.map(({ id, target }) => <li key={id}><JobLine kind={SAMPLE_KIND} target={target} done={() => t("settings.storage.shrink.done", { size: formatSize(712_376_320) })} /></li>)}
       </ul>
       <ul data-tb="gallery.harnessStates">
         {SAMPLE_STATES.map(status => (

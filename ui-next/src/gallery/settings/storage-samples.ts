@@ -9,8 +9,9 @@ export const SAMPLE_HELD: Held = {
   usage: { records: 4211, firstAtMs: 1_751_328_000_000 }, ruled: true, stepsWait: false,
 };
 const MINUTE = 60_000;
-const job = (server: string, more: Partial<Job>): Job => ({
-  id: `job-${server}`, kind: "mcp.signIn", target: server, state: "running", step: null, percent: null, startedAtMs: Date.now(), endedAtMs: null, canCancel: true, needs: null, result: null, error: null, ...more,
+export const SAMPLE_KIND = "storage.shrink";
+const job = (sample: string, more: Partial<Job>): Job => ({
+  id: `job-${sample}`, kind: SAMPLE_KIND, target: sample, state: "running", step: null, percent: null, startedAtMs: Date.now(), endedAtMs: null, canCancel: true, needs: null, result: null, error: null, ...more,
 });
 const ended = { startedAtMs: Date.now() - MINUTE, endedAtMs: Date.now(), canCancel: false } as const;
 /** A job in each state, told apart by what it is about. */

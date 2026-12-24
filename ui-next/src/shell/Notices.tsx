@@ -5,7 +5,7 @@ import { useShownHarness } from "../app/shown-harness";
 import { HarnessAbout } from "../harness/about";
 import { notReady, useStatus } from "../harness/status";
 import { pressOnce } from "../press/press-once";
-import { JOB_KINDS, jobs } from "../settings/job/jobs";
+import { jobs, kindOf } from "../settings/job/jobs";
 import { openSettings } from "../settings/open";
 import { unsaid } from "../settings/values";
 import { harnessWords } from "../sidebar/rows";
@@ -78,7 +78,7 @@ export function Notices() {
       actions: <button type="button" onClick={pressOnce(() => openSettings(id, place))}>{t("action.open")}</button> });
   }
   for (const [key, { kind, target, error }] of Object.entries(failedJobs)) {
-    const job = JOB_KINDS[kind];
+    const job = kindOf(kind);
     if (!job) continue;
     const name = job.name(target), setting = job.setting(target);
     lines.push({ kind: "job-failed", setting, key, words: t("notice.jobFailed", { job: t(name.id, name.values) }), detail: error?.message,
