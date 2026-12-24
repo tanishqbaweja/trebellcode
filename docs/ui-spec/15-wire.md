@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-claude): WIRE-SHAPE-02: `waits` on a message sent into a turn of Claude Code or Trebell Native, until the model has it.
 - 2026-12-24 (S2-claude): WIRE-CLAUDE-01: what a running Claude Code is told, a picked model, level and speed.
 - 2026-12-24 (M3-spec): What step 3 sends, all of it for windows that take the new features alone. New items: WIRE-USAGE-02, WIRE-JOB-01, WIRE-HARNESS-01 and WIRE-CONNECT-01, with the features `usage`, `jobs`, `harnesses`, `addedHarnesses` and `connections` in WIRE-HELLO-01; their examples stand as lists until the contract has their schemas. WIRE-SHAPE-01: which limit ended a turn, `stepsRemoved` on a turn, `broughtIn` on a thread and `cut` on a message. WIRE-SHAPE-02: `without` on a notice. WIRE-RESUME-01: what the thread goes without. WIRE-USAGE-01: what the turn and the thread cost. WIRE-CODEX-01: Codex's own list waits for the person's yes. WIRE-SUBMIT-01: a new thread's own switches; a harness that is switched off takes no new thread; a thread of Trebell Native keeps its provider. WIRE-SUBMIT-02 and WIRE-SUBMIT-04: the step `worktree` also makes a removed worktree again, and `worktree-failed` when it cannot. WIRE-COEXIST-01: the keys of Settings, Usage and the update notice, and the last model of Trebell Native kept for each provider. WIRE-COEXIST-02: a patch of `nextUi` is merged one key deep, a save that cannot be written changes nothing, and which shared keys Settings writes and how; `mcpServers` is a view. Reason: 09-settings (S3-10 to S3-19), 10-usage and 11-welcome (S3-2, S3-70 to S3-81), 17-harnesses (S3-20 to S3-36), 18-connections (S3-40 to S3-53) and 19-providers (S3-60 to S3-67).
 - 2026-12-24 (S2-flow): WIRE-SEGMENT-01: a stretch that is a plan the harness proposes says so (check f).
@@ -238,7 +239,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
   | Kind | What it is | Fields the new UI reads |
   |---|---|---|
-  | `userMessage` | The person's message | `content` (text, and `localImage`, `localAudio` or `mention` paths), `clientId`, `notSent` |
+  | `userMessage` | The person's message | `content` (text, and `localImage`, `localAudio` or `mention` paths), `clientId`, `notSent`, `waits` (true while its harness has a message sent into the turn and has not read it; only from a harness that says when, never in a turn that ended) |
   | `textSegment` | One stretch of the model's text (new), which only a window with `segments` reads | `phase`, `text`, `reply`, `superseded`, `plan` (WIRE-SEGMENT-01) |
   | `agentMessage` | The turn's reply as one text (for turns stored before segments, and Codex's messages from M2); a window without `segments` reads it for every turn that has a reply (WIRE-SEGMENT-03) | `text`, `phase` |
   | `reasoning` | The model's reasoning | `summary`, `content` |
@@ -270,6 +271,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A window with `segments` gets of a read the file it read (`file`), in place of the answer it stands in: its text without a harness's line numbers and markup, the number of its first line where it is known, and what the harness said of the read (`readFile`, `src/step-file.mjs`).
   - A command's output reaches every window while it runs, whichever harness runs it. Claude Code sends none of it: it writes it to a file in its temporary folder and names the command's task once it has run for about three seconds (`task_started`), and the server reads that file as it grows (`followClaudeCommand`, `src/claude-command-output.mjs`), where Claude Code runs on this machine. OpenCode keeps it in the running call's metadata.
   - A Claude Code edit keeps its file and change with its call from the start (`claudeEditChanges`), by the tool's own result once it went through, so a classic window names its file too.
+  - `waits` belongs to the timeline's form of a message alone. The relay takes it off with a second `item/completed` once Claude Code's frames list the message, or Trebell Native's loop hands it to the model (`native.steering.applied`), and it is stored nowhere. A classic window gets one `item/completed` for the message, without it.
   - The text of a `userMessage` is the person's own words as stored, with secrets redacted by the server (`src/agent-thread-store.mjs:302`).
   - `item/notSent {threadId, turnId, itemId, notSent}` names a steered message and gives the server's sentence. It can arrive after the item's completion or the turn's own end. A later read can also supply the missing sentence. An older completion cannot erase it, or change another turn's message that has the same item id (`itemNotSent` in `src/ui-protocol/stream.mjs`).
 - **Example:**

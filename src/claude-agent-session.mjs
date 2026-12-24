@@ -875,6 +875,8 @@ export class ClaudeAgentSession{
     turn.onDelivered=null;try{notify()}catch{}
   }
 
+  // Whether the Claude Code that runs says which messages it has read: an older one's frames do not.
+  get saysWhatItRead(){return this.live?.echoes===true}
   // Mid-turn input: a "now" priority user message the running turn takes up at once. messageId: the uuid the message goes under, which
   // a stopped turn's notTaken names it by (a fresh one when it has no UUID's form).
   async steer(parts,{messageId=null}={}){
@@ -1640,8 +1642,9 @@ export class ClaudeAgentSession{
     }
     // Claude Code says how much a compaction kept a moment after it succeeded, and goes on. One it says nothing more of went through too.
     if(root&&turn.compactionDone){turn.compactionDone=false;if(turn.compactionId)this.#compactionStep(live,{status:"completed"})}
-    // The messages the turn took in so far, as its frames list them (a steered one among them once Claude Code folds it in).
-    if(root)for(const uuid of echoedUuids(message))turn.taken.add(uuid);
+    // The messages the turn took in so far, as its frames list them (a steered one among them once Claude Code folds it in, which its
+    // item then says).
+    if(root)for(const uuid of echoedUuids(message)){if(turn.taken.has(uuid))continue;turn.taken.add(uuid);if(turn.steerIds.has(uuid))this.#emit({sessionUpdate:"user_message_read",messageId:uuid})}
     if(type==="stream_event"){if(root)this.#streamEvent(live,turn,message.event||{});return}
     if(type==="assistant"){
       const blocks=Array.isArray(message.message?.content)?message.message.content:[];
