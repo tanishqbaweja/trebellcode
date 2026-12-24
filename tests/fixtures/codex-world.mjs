@@ -25,13 +25,15 @@ const lines=async path=>(existsSync(path)?await readFile(path,"utf8"):"").split(
  * pieces of text), configWarning (what it warns of in its settings) and the ways the stand-in can misbehave. A step is one of {say, phase}, {think: [parts]}, {run: command, output, ask},
  * {edit: path, ask}, {plan: [[words, status]]}, {propose: a plan in words}, {refuse: a command its own reviewer refuses, why}, {mcp: server, tool, progress: [words], output, hold}, {request, params, then}, {retry}, {fail}, {usage}, {tell, params}, {wait: name}, {stopped: true: the turn ends as one a hook stopped does}, {die}.
  * settings: Trebell's. programs: what the other harnesses' programs answer (harness-programs.mjs); none of them is there. options: more of createGuiServer's. cleanup: runs a function once the test ends.
+ * npm: the stand-in lies where npm puts Codex; its version is scenario.version (0.179.0 without one).
  */
-export async function codexWorld(cleanup,scenario={},{settings={},programs={},options={}}={}){
+export async function codexWorld(cleanup,scenario={},{settings={},programs={},options={},npm=false}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-codex-world-")),cwd=join(root,"parser"),home=join(root,"home");
   for(const folder of [cwd,join(root,"codex-home")])await mkdir(folder,{recursive:true});
   await writeFile(join(cwd,"parser.js"),"export const offset=1;\n");
   const script=next=>writeFile(join(root,"scenario.json"),JSON.stringify(next));await script(scenario);
-  const bin=join(root,process.platform==="win32"?"fake-codex.cmd":"fake-codex");
+  const windows=process.platform==="win32",bin=npm?join(root,"npm",...(windows?["codex.cmd"]:["lib","node_modules","@openai","codex","bin","codex"])):join(root,windows?"fake-codex.cmd":"fake-codex");
+  if(npm){const folder=join(root,"npm",...(windows?[]:["lib"]),"node_modules","@openai","codex");await mkdir(join(folder,"bin"),{recursive:true});await writeFile(join(folder,"package.json"),JSON.stringify({name:"@openai/codex",version:"0.179.0"}))}
   await writeFile(bin,process.platform==="win32"?`@"${process.execPath}" "${SERVER}" "${root}" %*\r\n`:`#!/bin/sh\nexec "${process.execPath}" "${SERVER}" "${root}" "$@"\n`,{mode:0o755});
   const others=harnessPrograms(programs,[bin]);
   const env={...process.env,TREBELL_HOME:home,CODEX_HOME:join(root,"codex-home"),TREBELL_CODEX_BIN:bin,TREBELL_GUI_MOCK:"",TREBELL_E2E_OFFLINE:"",TREBELL_HISTORY_DISABLE_CLAUDE:"1"};

@@ -58,6 +58,7 @@ import { WorktreeCleanupService } from "./worktree-cleanup.mjs";
 import { StorageCleanupService } from "./storage-cleanup-service.mjs";
 import { Jobs, answerJobs } from "./jobs.mjs";
 import { startStorageJob } from "./storage-jobs.mjs";
+import { createHarnessJobs } from "./harness-jobs.mjs";
 import { ThreadDatabase } from "./thread-database.mjs";
 import { ensureDocumentText, extractedDocumentText } from "./document-text.mjs";
 import { sweepAutoPullProjects } from "./auto-pull-service.mjs";
@@ -1423,6 +1424,28 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     await Promise.all([...codexAppServers.keys()].filter(key=>!key.startsWith("git-text:")&&ids.has(String(codexAppServers.get(key)?.runtimeInstanceId||""))).map(key=>releaseCodexServerKey(key)));
     if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null;if(agentRuntimes.activeRuntime()==="codex")await catalogUnlessHeld(catalogAppServer())}
   }
+  // What runs in harness profiles of this computer, for an install, update or removal of their program (harness-jobs.mjs). A Codex app-server
+  // that serves a thread stops with its last turn (codexHeldReleases); the catalog's goes only at the last, as it would start again at once.
+  const profileIds=instances=>new Set(instances.map(({id})=>String(id)));
+  const codexServersOf=ids=>[...codexAppServers].filter(([key,server])=>!key.startsWith("git-text:")&&ids.has(String(server?.runtimeInstanceId||""))).map(([key])=>key);
+  const harnessUse={
+    async rest(instances){
+      const ids=profileIds(instances);await agentRelay?.closeRuntimeSessions?.(null,{instanceIds:[...ids],working:"goes-on"});
+      await Promise.all(codexServersOf(ids).filter(key=>codexAppServers.get(key)!==appServer).map(key=>releaseCodexServerKey(key)));
+    },
+    async release(instances){await harnessUse.rest(instances);await renewCodexProfileServers([...profileIds(instances)])},
+    working(instances){
+      const ids=profileIds(instances),keys=new Set(codexServersOf(ids));
+      return (agentRelay?.atWorkIn?.([...ids]).length??0)+[...codexThreadServerKeys].filter(([threadId,key])=>keys.has(key)&&codexRunningTurns.has(threadId)).length;
+    },
+    async changed(instances){
+      const [{kind}]=instances;for(const key of [...harnessCatalogs.keys()])if(JSON.parse(key)[0]===kind)harnessCatalogs.delete(key);
+      agentRuntimes.forgetProbes(instances.map(({id})=>id));
+      if(kind==="codex")await renewCodexProfileServers([...profileIds(instances)]);
+      for(const instance of instances){if(kind==="claude")agentRuntimes.dropClaudeCapabilities(instance,{environmentId:null});agentRuntimes.modelsChanged(instance)}
+    },
+  };
+  const harnessJobs=createHarnessJobs({jobs,runtimes:agentRuntimes,use:harnessUse});
   // A thread's app-server the relay found hung (its connection never opened, or it never answered its initialize, in time: codex-relay
   // retireTarget) leaves the pool and stops. It stayed there while its process lived and answered /readyz, so every request for its
   // threads went to it and failed until Trebell restarted; the next one starts a fresh app-server. The catalog's has its own restart.
@@ -2687,6 +2710,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(req.method==="POST"){
         try{
           const body=await readJsonBody(req);
+          if(body.job===true)return json(res,202,harnessJobs.start(body));
           if(body.action==="select"){
             const previousRuntime=agentRuntimes.activeRuntime();
             const previousInstanceId=agentRuntimes.activeInstance().id;

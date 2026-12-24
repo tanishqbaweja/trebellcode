@@ -17,7 +17,8 @@ import { buildRuntimeEnvironment, isHarnessCredentialName, normalizeApprovedEnvi
 import { HARNESS_API_KEY, HARNESS_KEY_VARIABLES, HARNESS_SIGN_IN, harnessApiKeyProfileRefusal, harnessAuthMethod, harnessKeyEnvironment, harnessKeyMissingMessage, harnessRemoteKeyMessage, harnessTakesApiKey, normalizeHarnessAuthMethod } from "./harness-auth.mjs";
 import { MODEL_PROVIDERS, ProviderManager } from "./provider-manager.mjs";
 import { antigravityArgs, installedAntigravity, isAntigravityServer } from "./antigravity-program.mjs";
-import { installAntigravityRuntime, readAntigravityInstall } from "./antigravity-runtime-installer.mjs";
+import { antigravityCopy, installAntigravityRuntime, readAntigravityInstall, removeAntigravityCopy } from "./antigravity-runtime-installer.mjs";
+import { InstallFailure, toolFailure } from "./harness-install-failure.mjs";
 import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_READY, ANTIGRAVITY_SIGN_IN_NEEDED, ANTIGRAVITY_SIGNED_IN, antigravityEnvironment, antigravityHome, antigravityIpv6Failure, antigravitySignInState, forgetAntigravitySignIn } from "./antigravity-auth.mjs";
 import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./opencode-agent-session.mjs";
 import { resolveWindowsCommandShim, windowsCommandShimTarget } from "./windows-command-shim.mjs";
@@ -98,6 +99,8 @@ const INSTALLABLE_PACKAGES=Object.freeze({
   // in place.
   opencode:"opencode-ai",
 });
+// Those the new UI does not install with npm: Google's program is downloaded, Meta's own installer runs, and Cursor's page shows how.
+const INSTALLED_BY=Object.freeze({antigravity:"download",muse:"installer",cursor:"page"});
 // The harnesses Trebell updates through whatever installed the binary a profile runs, or says how to.
 const UPDATABLE=new Set(["codex","claude","opencode","grok"]);
 // Those whose npm package needs no version, so one in npm's prefix whose install never finished can be installed there again
@@ -307,6 +310,11 @@ export function parseMuseVersion(output){return museVersionIn(stripAnsi(output))
 // Meta's own installers for Muse Code (https://dev.meta.ai/docs/muse-code): Trebell does not install it.
 export function museInstallCommand(platform=process.platform){
   return platform==="win32"?"irm https://dev.meta.ai/install.ps1 | iex":"curl -fsSL https://dev.meta.ai/install.sh | sh";
+}
+// The same installer as Trebell runs it for a job. A script that could not be read whole is not run.
+function museInstaller(platform){
+  return platform==="win32"?{command:"powershell.exe",args:["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-Command",museInstallCommand(platform)]}
+    :{command:"sh",args:["-c",`script=$(curl -fsSL https://dev.meta.ai/install.sh) && printf '%s\\n' "$script" | sh`]};
 }
 export function parseOpenCodeAuthList(output){
   const value=stripAnsi(output);
@@ -950,13 +958,46 @@ export class AgentRuntimeManager{
       const error=new Error((RUNTIMES[target.runtime]?.name||target.runtime)+" is already being installed or updated. Wait for it to finish first.");
       error.code="install-running";error.installId=running.id;throw error;
     }
+    return await this.#closed(target.runtime,id,()=>this.#install(target,environmentId,instanceId));
+  }
+  // Runs a change of this harness's program while no start of it gets through (harnessStart). One that gives null changed nothing and is not told of.
+  async #closed(runtime,id,run){
     const entry={id:String(id||"")||randomUUID(),startedAt:Date.now(),done:null};
-    entry.done=this.#install(target,environmentId,instanceId);this.#installing.set(target.runtime,entry);
+    entry.done=run();this.#installing.set(runtime,entry);
     try{
-      const value=await entry.done;this.#installEnded.set(target.runtime,{id:entry.id,ok:true,error:null,endedAt:Date.now()});return value;
+      const value=await entry.done;if(value!==null)this.#installEnded.set(runtime,{id:entry.id,ok:true,error:null,endedAt:Date.now()});return value;
     }catch(error){
-      this.#installEnded.set(target.runtime,{id:entry.id,ok:false,error:String(error?.message||error),endedAt:Date.now()});throw error;
-    }finally{this.#installing.delete(target.runtime)}
+      this.#installEnded.set(runtime,{id:entry.id,ok:false,error:String(error?.message||error),endedAt:Date.now()});throw error;
+    }finally{this.#installing.delete(runtime)}
+  }
+  /**
+   * install() for a job (harness-jobs.mjs): the program one profile of this computer runs, with each step told to act, which can end it while nothing
+   * was changed yet. version: the release to put in place, else the newest. quiet: where a program that runs cannot be replaced (Windows), done(act)
+   * waits until no thread works in it and free() closes the rest once no start gets through, and says whether nothing works in it then.
+   */
+  async installFor(instance,{version=null,act,quiet=null}){
+    const {kind}=instance;
+    if(kind==="antigravity")return await this.#installAntigravity(instance,{act,swap:run=>this.#whenFree(kind,{act,quiet},run)});
+    return await this.#whenFree(kind,{act,quiet},()=>this.#install({runtime:kind},null,instance.id,{act,version}));
+  }
+  /** Takes away the copy of a harness that Trebell Code downloaded itself, for a job. */
+  async removeCopy(instance,{act,quiet=null}){
+    if(instance.kind!=="antigravity")throw new Error(`Trebell Code keeps no copy of ${RUNTIMES[instance.kind].name} of its own.`);
+    await this.#whenFree(instance.kind,{act,quiet},async()=>{act.stoppable(false);act.step("Removing");await removeAntigravityCopy({env:this.env,platform:this.platform});return {}});
+    return await this.probe(instance,{environmentId:null,fresh:true,refresh:true});
+  }
+  async #whenFree(runtime,{act,quiet},run){
+    for(;;){
+      if(this.#installing.has(runtime))await act.wait(`Waiting for ${RUNTIMES[runtime].name}`,this.untilInstalled(runtime));
+      await quiet?.done(act);act.signal.throwIfAborted();
+      // A classic window can have started one of its own meanwhile.
+      if(this.#installing.has(runtime))continue;
+      const done=await this.#closed(runtime,null,async()=>{
+        await this.#startsEnded(runtime);act.signal.throwIfAborted();
+        return !quiet||await quiet.free()?{value:await run()}:null;
+      });
+      if(done)return done.value;
+    }
   }
   // The installs on their way ({runtime,id,startedAt}) and how the last one of each harness ended ({runtime,id,ok,error,endedAt}).
   installs(){
@@ -1005,35 +1046,46 @@ export class AgentRuntimeManager{
     entry.ended||=new Promise(resolve=>{entry.end=resolve});
     let timer=null;await Promise.race([entry.ended,new Promise(resolve=>{timer=setTimeout(resolve,START_WAIT_MS)})]);clearTimeout(timer);
   }
-  async #install(target,environmentId,instanceId=null){
-    await this.#startsEnded(target.runtime);
+  async #installAntigravity(instance,{act=null,swap}={}){
+    // The new runtime's start check launches it with the profile's own environment, as its sessions are (its home and key aside).
+    const installed=await installAntigravityRuntime({env:this.env,fetchImpl:this.fetchImpl,platform:this.platform,arch:this.arch,launchEnv:this.childEnv(instance,{key:false}),act,swap});
+    const status=await this.probe(instance,{environmentId:null,fresh:true,refresh:true});
+    return {ok:true,runtime:"antigravity",managed:"acp-registry",targetVersion:installed.version,status};
+  }
+  // act, version: a job's (installFor). Its plan is the new UI's (installPlan, next).
+  async #install(target,environmentId,instanceId=null,{act=null,version=null}={}){
+    if(!act)await this.#startsEnded(target.runtime);
     if(target.runtime==="antigravity"){
       if(this.activeEnvironment(environmentId))throw new Error("Trebell Code installs Antigravity on this computer only. Choose Local machine in Environments to install it.");
-      const instance=this.instances().find(item=>item.kind==="antigravity"&&item.id==="antigravity-default")||defaultInstance("antigravity");
-      // The new runtime's start check launches it with the profile's own environment, as its sessions are (its home and key aside).
-      const installed=await installAntigravityRuntime({env:this.env,fetchImpl:this.fetchImpl,platform:this.platform,arch:this.arch,launchEnv:this.childEnv(instance,{key:false})});
-      const status=await this.probe(instance,{environmentId:null,fresh:true,refresh:true});
-      return {ok:true,runtime:"antigravity",managed:"acp-registry",targetVersion:installed.version,status};
+      return await this.#installAntigravity(this.instances().find(item=>item.kind==="antigravity"&&item.id==="antigravity-default")||defaultInstance("antigravity"));
     }
-    const plan=await this.installPlan(target.runtime,{environmentId,instanceId}),def=RUNTIMES[target.runtime];
+    const plan=await this.installPlan(target.runtime,{environmentId,instanceId,next:Boolean(act),version}),def=RUNTIMES[target.runtime];
     const result={runtime:target.runtime,packageName:plan.packageName,method:plan.method,targetVersion:plan.targetVersion,...(plan.compatibility?{compatibility:plan.compatibility}:{})};
-    if(plan.installedVersion&&plan.targetVersion&&releaseOrder(target.runtime,plan.installedVersion,plan.targetVersion)>=0)return {ok:true,...result,status:await this.probe(plan.instance,{environmentId,fresh:true,refresh:true}),output:`${def.name} ${plan.installedVersion} is already the newest ${target.runtime==="opencode"?`OpenCode ${parsedSemver(plan.installedVersion).major}.x`:def.name} release.`};
+    if(!version&&plan.installedVersion&&plan.targetVersion&&releaseOrder(target.runtime,plan.installedVersion,plan.targetVersion)>=0)return {ok:true,...result,status:await this.probe(plan.instance,{environmentId,fresh:true,refresh:true}),version:plan.installedVersion,output:`${def.name} ${plan.installedVersion} is already the newest ${target.runtime==="opencode"?`OpenCode ${parsedSemver(plan.installedVersion).major}.x`:def.name} release.`};
     // An updater can download a few hundred MB (Claude Code's native binary): 300 MB at 5 Mbit/s takes 8 minutes, so it gets 10.
     // Meta's launcher downloads the whole muse-bin before it answers, bounding each request of its own, so it gets half an hour.
-    const minutes=target.runtime==="muse"?30:10,ran=await this.#runCommand(plan.command,plan.args,{timeoutMs:minutes*60_000,environmentId,env:plan.env||null});
+    const minutes=target.runtime==="muse"?30:10,tool=plan.tool||"npm";
+    act?.stoppable(false);act?.step(`${plan.installedVersion?"Updating":"Installing"} with ${tool}`);
+    let ran=await this.#runCommand(plan.command,plan.args,{timeoutMs:minutes*60_000,environmentId,env:plan.env||null});
+    // Meta's installer puts its launcher in place, and that fetches Muse Code as it runs with its update on.
+    if(ran.ok&&plan.method==="installer")ran=await this.#fetchMuse(plan.instance,minutes);
     if(!ran.ok){
       // An updater stopped when its time ran out is said as such (Meta's launcher then leaves its staging file in its folder).
-      if(ran.error==="probe timed out"||ran.error==="command timed out")throw new Error(`The ${plan.installedVersion?"update":"install"} did not finish within ${minutes} minutes, so Trebell Code stopped it.${target.runtime==="muse"&&plan.binary?` Meta's launcher may have left a partial download (a .muse-update file) in ${dirname(plan.binary)}, which can be deleted.`:""}`);
-      throw new Error((ran.stderr||ran.stdout||ran.error||(`Could not ${plan.installedVersion?"update":"install"} ${def.name}`)).trim().slice(-2000));
+      if(ran.error==="probe timed out"||ran.error==="command timed out")throw new InstallFailure("too-long",`The ${plan.installedVersion?"update":"install"} did not finish within ${minutes} minutes, so Trebell Code stopped it.${target.runtime==="muse"&&plan.binary?` Meta's launcher may have left a partial download (a .muse-update file) in ${dirname(plan.binary)}, which can be deleted.`:""}`,{facts:{minutes}});
+      throw toolFailure(tool,ran,(ran.stderr||ran.stdout||ran.error||(`Could not ${plan.installedVersion?"update":"install"} ${def.name}`)).trim().slice(-2000));
     }
+    act?.step("Checking that it starts");
+    // A first install can have made the folder its program is in.
+    if(act&&!plan.installedVersion)await this.#readPathAgain();
     // The binary this profile runs must start and report what was installed, a pinned version or, after the harness's own updater,
     // another version than before: an update that left it where it was is said, not shown as ready.
     const status=await this.probe(plan.instance,{environmentId,fresh:true,refresh:true}),running=target.runtime==="muse"?parseMuseVersion(status.version):parsedSemver(status.version)?.raw||null;
     const where=status.binary||plan.binary||def.command,named=plan.targetVersion&&plan.pinned?`${def.name} ${plan.targetVersion}`:def.name;
-    if(!status.installed||!running){const said=String(status.message||"no answer").trim();throw new Error(`${named} was installed, but the ${def.name} this profile runs (${where}) did not start: ${/[.!?…]$/.test(said)?said:said+"."}`)}
-    if(plan.pinned&&plan.targetVersion&&running!==plan.targetVersion)throw new Error(`${named} was installed, but the ${def.name} this profile runs (${where}) still reports ${running}.`);
-    if(!plan.pinned&&plan.installedVersion&&running===plan.installedVersion)throw new Error(`\`${[String(plan.command).split(/[\\/]/).pop(),...plan.args].join(" ")}\` finished, but the ${def.name} this profile runs (${where}) still reports ${running}.`);
-    return {ok:true,...result,status,output:(ran.stdout||ran.stderr||"").trim().slice(-2000)};
+    if(!status.installed||!running){const said=String(status.message||"no answer").trim();throw new InstallFailure("did-not-start",`${named} was installed, but the ${def.name} this profile runs (${where}) did not start: ${/[.!?…]$/.test(said)?said:said+"."}`,{said:act&&this.knownStatus(plan.instance).said||said})}
+    const moved={facts:{version:running,path:where}};
+    if(plan.pinned&&plan.targetVersion&&running!==plan.targetVersion)throw new InstallFailure("unmoved",`${named} was installed, but the ${def.name} this profile runs (${where}) still reports ${running}.`,moved);
+    if(!plan.pinned&&plan.installedVersion&&running===plan.installedVersion)throw new InstallFailure("unmoved",`\`${[String(plan.command).split(/[\\/]/).pop(),...plan.args].join(" ")}\` finished, but the ${def.name} this profile runs (${where}) still reports ${running}.`,moved);
+    return {ok:true,...result,status,version:running,output:(ran.stdout||ran.stderr||"").trim().slice(-2000)};
   }
   // The profile an install or update is for: the one asked for, else the harness's default profile.
   #installInstance(kind,instanceId=null){
@@ -1041,8 +1093,10 @@ export class AgentRuntimeManager{
     return instances.find(item=>item.kind===kind&&instanceId&&item.id===instanceId)||instances.find(item=>item.kind===kind&&item.id===kind+"-default")||instances.find(item=>item.kind===kind)||defaultInstance(kind);
   }
   async #npmReady(environmentId){
-    const npm=await this.#runCommand("npm",["--version"],{timeoutMs:8000,environmentId});
-    if(!npm.ok)throw new Error("npm is required to install this harness in the selected environment. Install Node.js/npm there first.");
+    const asked=()=>this.#runCommand("npm",["--version"],{timeoutMs:8000,environmentId});let npm=await asked();
+    // Node.js can have been put here since Trebell Code started.
+    if(!npm.ok&&(await this.#readPathAgain())?.length)npm=await asked();
+    if(!npm.ok)throw new InstallFailure("no-npm","npm is required to install this harness in the selected environment. Install Node.js/npm there first.");
   }
   // The newest release npm installs where it runs (`npm view`), in range when one is given.
   async #npmRelease(packageName,{environmentId,range=null}){
@@ -1055,7 +1109,9 @@ export class AgentRuntimeManager{
   // runs (harnessInstallOwner): npm into its own prefix, or its own updater, to the newest release of its own line (an OpenCode 1.x
   // stays 1.x and a 2.x 2.x, the newest below 3.0.0). An install no updater is proven for, a version Trebell cannot read, a host's
   // OpenCode 2.x and a host's Grok Build are refused, saying how to update them. An SSH or WSL host's harness is npm's there.
-  async installPlan(kind,{environmentId=undefined,instanceId=null}={}){
+  // next: a job's plan, which has what the new UI adds (HARNESS-INSTALL-01): a first Grok Build from npm and a first Muse Code from Meta's own
+  // installer, or from the launcher it left behind. version: the release to install in place of the newest. tool: what runs, by its name.
+  async installPlan(kind,{environmentId=undefined,instanceId=null,next=false,version=null}={}){
     const runtime=normalizeAgentRuntime(kind),def=RUNTIMES[runtime],instance=this.#installInstance(runtime,instanceId),remote=Boolean(this.processSpawner(instance,environmentId));
     if(runtime==="muse"&&remote)throw new Error(MUSE_LOCAL_ONLY);
     const checked=await this.#run(instance,["--version"],{timeoutMs:versionCheckTimeoutMs(runtime),environmentId});
@@ -1071,16 +1127,18 @@ export class AgentRuntimeManager{
       const packageName=npmPackageFor(runtime,null),args=npmInstallArgs(packageName,recorded,broken.prefix);await this.#npmReady(environmentId);
       return {instance,method:"npm",binary:broken.real,installedVersion:null,targetVersion:recorded,packageName,pinned:true,command:"npm",args,shown:shownCommand("npm",args,this.platform)};
     }
+    if(next&&runtime==="muse"&&failure==="exit"&&MUSE_UNFINISHED_INSTALL.test(stripAnsi(`${checked.stderr||""}\n${checked.stdout||""}`))&&this.#museLauncher(instance).updates)return this.#museUpdatePlan(instance,null);
     if((failure&&failure!=="missing")||(checked.ok&&!installed)){
       const reason=failure==="spawn"?runtimeProbeFailure(def,checked):failure==="timeout"?`\`${def.command} --version\` did not answer within ${versionCheckTimeoutMs(runtime)/1000} seconds.`:failure?`\`${def.command} --version\` ${versionCheckEnded(checked)}`:`\`${def.command} --version\` printed no version: ${said.slice(0,200)}`;
       throw new Error(`Trebell Code could not read the version of the ${def.name} it would update: ${/[.!?…]$/.test(reason)?reason:reason+"."} Nothing was installed.`);
     }
     if(!installed){
-      const packageName=INSTALLABLE_PACKAGES[runtime];
+      if(next&&runtime==="muse")return {instance,method:"installer",binary:null,installedVersion:null,targetVersion:null,packageName:null,pinned:false,...museInstaller(this.platform),tool:"Meta's installer",shown:museInstallCommand(this.platform)};
+      const packageName=next?npmPackageFor(runtime,null):INSTALLABLE_PACKAGES[runtime];
       if(!packageName)throw new Error(`${def.name} is not installed, and Trebell Code only updates it: install it, then refresh.`);
       await this.#npmReady(environmentId);
-      let targetVersion=null,compatibility=null;
-      if(runtime==="opencode"){targetVersion=await this.#npmRelease(packageName,{environmentId});compatibility=openCodeReleaseToPin(targetVersion)}
+      let targetVersion=version,compatibility=null;
+      if(runtime==="opencode"){targetVersion??=await this.#npmRelease(packageName,{environmentId});compatibility=openCodeReleaseToPin(targetVersion)}
       const args=npmInstallArgs(packageName,targetVersion);
       return {instance,method:"npm",binary:null,installedVersion:null,targetVersion,packageName,...(compatibility?{compatibility}:{}),pinned:Boolean(targetVersion),command:"npm",args,shown:shownCommand("npm",args,remote?"linux":this.platform)};
     }
@@ -1093,7 +1151,7 @@ export class AgentRuntimeManager{
     const holder=owner.method==="npm"&&owner.prefix&&runtime==="opencode"?openCodeCommandHolder(owner.prefix,{platform:this.platform,packageName}):null;
     if(holder)throw new Error(openCodeHolderRefusal(owner.prefix,holder,packageName,line,this.platform));
     let targetVersion;
-    if(owner.method==="npm"){await this.#npmReady(environmentId);targetVersion=await this.#npmRelease(packageName,{environmentId,range:packageName==="@opencode/cli"?supportedLineRange("opencode",2):null})}
+    if(owner.method==="npm"){await this.#npmReady(environmentId);targetVersion=version??await this.#npmRelease(packageName,{environmentId,range:packageName==="@opencode/cli"?supportedLineRange("opencode",2):null})}
     else{
       const release=this.#updaterRead(instance,packageName,line);targetVersion=await this.#latestRelease(release.key,{fresh:true,read:release.read});
       if(!targetVersion)throw new Error(`Trebell Code could not read the newest ${def.name} release from ${release.from}. Nothing was installed.`);
@@ -1105,7 +1163,7 @@ export class AgentRuntimeManager{
     }
     // The harness's own updater runs as the profile runs it, Codex's with CODEX_HOME at the shared home whose standalone tree it keeps.
     const step=owner.method==="npm"?{command:"npm",args:npmInstallArgs(packageName,targetVersion,owner.prefix),pinned:true}
-      :{command:owner.binary,args:runtime==="opencode"?["upgrade",targetVersion]:owner.args,env:{...this.childEnv(instance,{key:false}),...(owner.env||{})},pinned:runtime==="opencode"};
+      :{command:owner.binary,args:runtime==="opencode"?["upgrade",targetVersion]:owner.args,env:{...this.childEnv(instance,{key:false}),...(owner.env||{})},pinned:runtime==="opencode",tool:def.name};
     return {instance,method:owner.method,binary:owner.real,installedVersion:installed,targetVersion,packageName,...(compatibility?{compatibility}:{}),...step,shown:shownCommand(step.command,step.args,remote?"linux":this.platform)};
   }
   // Muse Code's update, from installed, the version the profile's Muse Code answered: Meta's launcher, run with its
@@ -1117,7 +1175,13 @@ export class AgentRuntimeManager{
     if(!PUBLISHED_MUSE_CHANNELS.includes(channel))throw new Error(`This Muse Code runs on the channel ${channel} (MUSE_CHANNEL), which Meta does not publish: Meta's launcher runs only on muse-stable or muse-canary. Nothing was installed.`);
     const targetVersion=await this.#latestRelease(museChannelUrl(channel),{fresh:true,read:()=>latestMuseRelease(this.fetchImpl,channel)});
     if(!targetVersion)throw new Error(`Trebell Code could not read the newest Muse Code release from ${museChannelUrl(channel)}. Nothing was installed.`);
-    return {instance,method:"launcher",binary:launcher.real,installedVersion:installed,targetVersion,packageName:null,pinned:false,command:launcher.binary,args:["--version"],env:museUpdateEnvironment(env),shown:museUpdateText(launcher.binary,env,this.platform)};
+    return {instance,method:"launcher",binary:launcher.real,installedVersion:installed,targetVersion,packageName:null,pinned:false,command:launcher.binary,args:["--version"],env:museUpdateEnvironment(env),tool:"Meta's launcher",shown:museUpdateText(launcher.binary,env,this.platform)};
+  }
+  // What Meta's installer put in place runs once with its update on, which fetches the newest Muse Code.
+  async #fetchMuse(instance,minutes){
+    const {binary}=this.#museLauncher(instance);
+    if(!binary)throw new InstallFailure("did-not-start","Meta's installer ended, but Trebell Code cannot find the Muse Code it put in place.");
+    return await this.#runCommand(binary,["--version"],{timeoutMs:minutes*60_000,environmentId:null,env:museUpdateEnvironment(this.childEnv(instance,{key:false}))});
   }
   // The Muse Code a local profile runs (the file it names, else the one Trebell starts, else muse on PATH), its real path, and whether
   // it is Meta's launcher, which updates it (isMuseLauncher).
@@ -1396,9 +1460,14 @@ export class AgentRuntimeManager{
   #here(environmentId){const place=this.activeEnvironment(environmentId);return !place||place.type==="local"}
   #learn(instance,environmentId,value){
     if(!value||instance?.id==null||!this.#here(environmentId))return;
-    this.#known.set(instance.id,{value,profile:JSON.stringify(instance),at:this.now(),update:this.#known.get(instance.id)?.update??null});
+    const held=this.#known.get(instance.id);
+    this.#known.set(instance.id,{value,profile:JSON.stringify(instance),at:this.now(),update:held?.update??null,copy:held?.copy??null});
     this.#tell({status:this.knownStatus(instance)});
   }
+  // The slow action on its way for a profile's program: install, update or remove (harness-jobs.mjs).
+  #work=new Map();
+  /** Says that such an action has begun for these profiles, or with null that it has ended. */
+  setWork(instances,work){for(const instance of instances)if((this.#work.get(instance.id)??null)!==work){if(work)this.#work.set(instance.id,work);else this.#work.delete(instance.id);this.#tell({status:this.knownStatus(instance)})}}
   /** Whether a harness is switched off for this computer, or this profile of it is. */
   harnessOff(instance){return instance.enabled===false||(this.state?.settings?.()?.harnessesOff??[]).includes(instance.kind)}
   /** What is known of a profile now, with its state (harness-state.mjs). An answer about a profile that has changed since is none. */
@@ -1412,10 +1481,10 @@ export class AgentRuntimeManager{
     const value=entry&&this.#keyGate(instance,structuredClone(entry.value),null);
     const folder=[instance.homePath,instance.shadowHomePath].some(path=>path&&localHomePath(path,{platform:this.platform}).error);
     const {message=null,found,...status}=value||{id:instance.id,kind:instance.kind,name,available:false,installed:null,version:null,account:null};
-    const read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance)});
+    const work=this.#work.get(instance.id)??null,read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance),work:work&&"installing"});
     // What became of an older key stands alone, without what the server says before it.
     const detail=read.note==="old-key"?found.keyNote:message;
-    return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:entry.update}:{})};
+    return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:entry.update}:{}),...(entry?.copy?{copy:entry.copy}:{}),...(read.state==="installing"?{work}:{})};
   }
   // Checks a profile where its answer is due: a harness's own older than KNOWN_REUSE_MS, any on a refresh. One that is switched off is asked
   // only by name. The version is read again on a refresh alone, and its newest release where the last answer is gone (#updateAdvisory).
@@ -1429,11 +1498,14 @@ export class AgentRuntimeManager{
       let status=await this.probe(instance,{environmentId:null,fresh:true,refresh});
       // A server that is still starting is waited out, so that its answer changes the state with nobody asking again.
       if(status.serverStarting)status=await this.probe(instance,{environmentId:null,fresh:true,starting:true});
+      if(instance.kind==="antigravity")await this.#learnCopy(instance);
       void this.#learnUpdate(instance,status);
     })().catch(error=>{this.#learn(instance,null,{id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,version:null,account:null,message:String(error?.message||error),found:{version:"spawn",said:error?.message}})})
       .finally(()=>{this.#checks.delete(instance.id);this.#tell({status:this.knownStatus(instance)})});
     this.#checks.set(instance.id,check);return check;
   }
+  // The copy of its program that Trebell Code downloaded itself, with the room it takes.
+  async #learnCopy(instance){const copy=await antigravityCopy({env:this.env}),entry=this.#known.get(instance.id);if(entry)entry.copy=copy}
   // The newest release beside the version a check read: what is known of it now, then its answer once it comes.
   async #learnUpdate(instance,status){
     for(const waitMs of [0,60_000]){
@@ -1445,17 +1517,45 @@ export class AgentRuntimeManager{
   }
   /** What is known of a profile that runs on this computer now, or null for one that runs in another environment. */
   statusHere(instance,environmentId){return instance&&this.#here(environmentId)?this.knownStatus(instance):null}
+  // Every profile, the harnesses as they are listed. The profile a harness runs in by itself stands before its others.
+  #inOrder(){
+    const all=this.instances(),settings=this.state?.settings?.()||{},own=new Set(Object.keys(RUNTIMES).map(harness=>harnessProfile({instances:all,settings,harness})?.id??`${harness}-default`)),listed=Object.keys(RUNTIMES);
+    return [...all].sort((a,b)=>listed.indexOf(a.kind)-listed.indexOf(b.kind)||Number(own.has(b.id))-Number(own.has(a.id)));
+  }
   /** What is known of every harness of this computer, at once. The checks that are due go on behind it, and refresh makes each of them due. */
   known({refresh=false}={}){
-    // The profile a harness runs in by itself stands before its others.
-    const all=this.instances(),settings=this.state?.settings?.()||{},own=new Set(Object.keys(RUNTIMES).map(harness=>harnessProfile({instances:all,settings,harness})?.id??`${harness}-default`));
-    const instances=[...all.filter(item=>own.has(item.id)),...all.filter(item=>!own.has(item.id))];
+    const instances=this.#inOrder();
     if(refresh)for(const instance of instances)if(!this.harnessOff(instance))this.#startReleaseRead(instance);
     const checks=instances.map(instance=>this.#check(instance,{refresh}));
     // One installed since Trebell started is on the PATH its installer wrote: those the checks did not find are looked for again there.
     if(refresh)void Promise.all([this.#readPathAgain(),...checks]).then(([added])=>{if(added?.length)for(const instance of instances)if(this.#known.get(instance.id)?.value?.installed===false)this.#check(instance,{refresh:true})}).catch(()=>{});
-    return {definitions:this.definitions().map(def=>({...this.#definition(def),off:(this.state?.settings?.()?.harnessesOff??[]).includes(def.id),settings:harnessRows(def.id)})),instances:instances.map(instance=>this.#shownInstance(instance)),statuses:instances.map(instance=>this.knownStatus(instance))};
+    return {definitions:this.definitions().map(def=>({...this.#definition(def),...this.installWay(def.id),off:(this.state?.settings?.()?.harnessesOff??[]).includes(def.id),settings:harnessRows(def.id)})),instances:instances.map(instance=>this.#shownInstance(instance)),statuses:instances.map(instance=>this.knownStatus(instance))};
   }
+  /** Whether a profile's program was there when it was last checked, or can be found where none has looked yet. One whose install never finished is not. */
+  isHere(instance){const value=this.#known.get(instance.id)?.value;return value?harnessState(value).state!=="not-installed":Boolean(this.#program(instance).found)}
+  // The program a profile runs on this computer: found, its real path, or the command it looks for where there is none.
+  #program(instance){
+    const command=this.#namedBinary(instance)||this.executable(instance)||RUNTIMES[instance.kind].command,found=command?commandOnPath(command,{env:this.childEnv(instance),platform:this.platform}):null;
+    let real=found||String(command);if(found)try{real=(this.platform==="win32"?realpathSync.native:realpathSync)(found)}catch{}
+    return {found:found&&real,name:this.platform==="win32"?real.toLowerCase():real};
+  }
+  /** The profiles of this computer on the same program as this one, itself among them: one install or update is that of all of them. */
+  onSameProgram(instance){const {name}=this.#program(instance);return this.instances().filter(item=>item.kind===instance.kind&&(item.id===instance.id||this.#program(item).name===name))}
+  /** The profiles with a newer version that Trebell Code can put in place, one for each program and in the list's order. Update all takes these. */
+  toUpdate(){
+    const programs=new Set();
+    return this.#inOrder().filter(instance=>{
+      const {update}=this.knownStatus(instance);if(this.harnessOff(instance)||!update?.newer||!update.canUpdate)return false;
+      const key=JSON.stringify([instance.kind,this.#program(instance).name]);if(programs.has(key))return false;
+      programs.add(key);return true;
+    });
+  }
+  /** Asks profiles again whose program has just changed, once a check from before that has ended. One that is switched off is asked by name alone. */
+  async askAfresh(instances,named){
+    await Promise.all(instances.filter(item=>item.id===named||!this.harnessOff(item)).map(async instance=>{await this.#checks.get(instance.id);await this.#check(instance,{refresh:true,asked:true})}));
+  }
+  /** Tells the windows that the models of a harness may be others now. */
+  modelsChanged(instance){for(const listener of [...this.#modelListeners]){try{listener({runtime:instance.kind,instanceId:instance.id,environmentId:null})}catch{}}}
   /** Asks one harness again, whether it is switched off or not, and answers with what is known of it then. */
   async checkAgain(instanceId){
     const instance=this.instances().find(item=>item.id===String(instanceId||""));if(!instance)throw new Error("Runtime profile was not found");
@@ -1988,6 +2088,16 @@ export class AgentRuntimeManager{
     // signIn: how the profile signs in, and for each provider whose key it can run on whether Trebell has one (never the key).
     return {...safe,environmentKeys:Object.keys(environment||{}),approvedEnvironmentKeys:normalizeApprovedEnvironmentKeys(instance.approvedEnvironmentKeys),...(harnessTakesApiKey(instance.kind)?{signIn:this.authSummary(instance)}:{})};
   }
+  /** How the new UI installs a harness that is not here (HARNESS-INSTALL-01): with what, the command that runs, the host a download comes from, or the page to open. */
+  installWay(kind){
+    const packageName=npmPackageFor(kind,null),installWith=INSTALLED_BY[kind]??(packageName?"npm":null);
+    return {installWith,installPage:kind==="cursor"?"https://cursor.com/cli":null,installHost:installWith==="download"?"storage.googleapis.com":null,
+      installCommand:installWith==="npm"?shownCommand("npm",npmInstallArgs(packageName),this.platform):installWith==="installer"?museInstallCommand(this.platform):null};
+  }
+  /** A harness's name. */
+  nameOf(kind){return RUNTIMES[kind]?.name??String(kind)}
+  /** What installs or updates a harness, by its name. by: the update's (S3-23), or how it is installed. */
+  toolName(kind,by){return {npm:"npm",installer:"Meta's installer",launcher:"Meta's launcher"}[by]??RUNTIMES[kind].name}
   #definition(def){
     // What a new install runs; an update says its own command in its status's update.
     const installCommand=def.id==="muse"?museInstallCommand(this.platform):INSTALLABLE_PACKAGES[def.id]?shownCommand("npm",npmInstallArgs(INSTALLABLE_PACKAGES[def.id]),this.platform)+(def.id==="opencode"?" (OpenCode 1.x)":""):null;

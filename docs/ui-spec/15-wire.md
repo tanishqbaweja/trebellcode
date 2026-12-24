@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S3-9): WIRE-HARNESS-01: a status names the slow action of its program (`work`) and Trebell Code's own copy of it (`copy`). WIRE-JOB-01: a job that one press started with others names its place among them (`batch`).
 - 2026-12-25 (S3-1): WIRE-COEXIST-02: `POST /api/shortcuts` is built (S3-14), and no window sends the whole list of shortcuts any more. The stored look (`trebell-next:appearance`) holds what each mode shows over the look's own colours.
 - 2026-12-25 (S3-4): WIRE-HARNESS-01: Trebell Native's status is told as its provider, that one's key or the provider's last word on it changes, and a window that asked for such a change itself goes by the answer.
 - 2026-12-25 (S3-3): WIRE-JOB-01: built, with its schemas (`src/ui-protocol/jobs.mjs`).
@@ -918,6 +919,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   ```
   ← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"running","step":"Giving back empty space","percent":42,"startedAtMs":1766550000000,"endedAtMs":null,"canCancel":true,"needs":null,"result":null,"error":null}}}
   ← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"done","step":null,"percent":100,"startedAtMs":1766550000000,"endedAtMs":1766550042000,"canCancel":false,"needs":null,"result":{"bytes":712376320},"error":null}}}
+  ← {"method":"trebell/job/changed","params":{"job":{"id":"job-83","kind":"harness.update","target":{"harness":"claude","profile":"claude-default"},"state":"waiting","step":"Waiting for Codex","percent":null,"startedAtMs":1766550050000,"endedAtMs":null,"canCancel":true,"batch":{"id":"4e1c","number":2,"all":2},"needs":null,"result":null,"error":null}}}
   ```
 
 - **Checks:**
@@ -933,7 +935,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Milestone:** M3.
 - **What is sent, and when:** with `harnesses` on, `trebell/harness/changed` with a `status` each time a check of a harness or profile of this computer ends, and each time what the server knows of one changes: its slow action, its account, its newest version, its key. With `{"list":true}` when the list itself changed: a harness or profile added, changed or removed, or one switched off or on, whoever did it. And `trebell/codex/said` with what Codex says by itself of its own features, each with the profile it comes from.
 - **States:** none of its own.
-- **Data:** a status as `GET /api/agent-runtimes?as=known` gives it (S3-20, S3-30), with `usedUp` beside it (S3-62, PROVIDER-FALLBACK-01); of Codex's own messages the ones HARNESS-CODEX-01 and HARNESS-SANDBOX-01 name, as Codex sends them (S3-34).
+- **Data:** a status as `GET /api/agent-runtimes?as=known` gives it (S3-20, S3-30; `work` and `copy`: HARNESS-INSTALL-01), with `usedUp` beside it (S3-62, PROVIDER-FALLBACK-01); of Codex's own messages the ones HARNESS-CODEX-01 and HARNESS-SANDBOX-01 name, as Codex sends them (S3-34).
 - **Rules:**
   - The window keeps, for each profile, the status with the later `checkedAtMs`: an answer to a read that was sent before never undoes a newer one.
   - After `{"list":true}` the window reads the list again when it shows it, and at the latest when it needs it next. After a reconnect it reads it once.
@@ -944,6 +946,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
   ```
   ← {"method":"trebell/harness/changed","params":{"status":{"id":"claude-default","kind":"claude","state":"signed-out","why":null,"note":null,"checking":false,"checkedAtMs":1766550004000,"available":false}}}
+  ← {"method":"trebell/harness/changed","params":{"status":{"id":"codex-default","kind":"codex","state":"installing","work":"update","why":null,"note":null,"checking":false,"checkedAtMs":1766550004000,"available":true,"version":"0.181.0"}}}
   ← {"method":"trebell/harness/changed","params":{"list":true}}
   ```
 

@@ -18,6 +18,8 @@ export const job=z.object({
   /** The step in the server's words, and how far it is, from 0 to 100, or null while that is not known. */
   step:z.string().nullable(),percent:z.number().min(0).max(100).nullable(),
   startedAtMs:z.number(),endedAtMs:z.number().nullable(),canCancel:z.boolean(),
+  /** Which of how many it is, for one of several started with one press (HARNESS-UPDATE-01). */
+  batch:z.object({id:z.string().min(1),number:z.int().positive(),all:z.int().positive()}).optional(),
   /** What it waits for the person to do: a page to open, whether it takes a code from it, and a code to type on it. Only in needs-you. */
   needs:z.object({open:z.string().nullable(),paste:z.boolean(),show:z.string().nullable()}).nullable(),
   /** At the end: what came of it, as its action's chapter says, or why it failed. */

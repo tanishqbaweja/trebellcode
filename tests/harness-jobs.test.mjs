@@ -1,0 +1,93 @@
+// Installing and updating the harnesses of a computer as jobs (docs/ui-spec/17-harnesses.md HARNESS-INSTALL-01, HARNESS-UPDATE-01, S3-22, S3-24): what each
+// job says, how it ends and why, one at a time where two write to the same place, and a program changed only while nothing runs it. The computer
+// is the test's own (fixtures/harness-computer.mjs).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { failed, harnessComputer, missing, said, until } from "./fixtures/harness-computer.mjs";
+import { frameIssues, harnessStatus, job as jobSchema } from "../src/ui-protocol/index.mjs";
+
+const slow={timeout:60_000},ends=job=>[job.state,job.error?.code??null,job.result?.version??null];
+const held=()=>Promise.withResolvers();
+
+test("HARNESS-INSTALL-01 a: without npm an install says that Node.js is missing and changes nothing, and once Node.js is there the next press installs, with no restart",slow,async t=>{
+  const w=await harnessComputer(t,{npm:false,newest:{codex:"0.183.0"}});await w.checked("codex");assert.equal(w.status("codex").state,"not-installed");
+  const none=await w.end(w.press("codex"));assert.deepEqual([none.kind,...ends(none)],["harness.install","failed","no-npm",null]);assert.deepEqual([w.installed(),w.status("codex").state],[[],"not-installed"]);
+  // The next look at PATH finds the folder that Node.js came in.
+  w.path=async()=>{if(w.npm)return [];w.npm=true;return [join(w.root,"nodejs")]};
+  const done=await w.end(w.press("codex"));assert.deepEqual(ends(done),["done",null,"0.183.0"]);assert.deepEqual(w.installed(),["@openai/codex"]);assert.equal(w.status("codex").version.trim(),"0.183.0");
+});
+
+test("HARNESS-INSTALL-01 e, SETTINGS-JOB-01 d: a second press gives the job that runs, every profile on the program reads Installing meanwhile, and each frame is what the contract says",slow,async t=>{
+  const w=await harnessComputer(t,{newest:{grok:"1.0.41"},instances:[{id:"grok-work",kind:"grok",displayName:"Work",enabled:true,environment:{}}]}),gate=held(),states=[];w.npmFails=()=>gate.promise;
+  w.manager.watchHarnesses(({status})=>{if(status?.kind==="grok")states.push([status.id,status.state,status.work])});await w.checked("grok");states.length=0;
+  const first=w.press("grok");assert.deepEqual([first.kind,first.target,first.state,first.step,first.canCancel],["harness.install",{harness:"grok",profile:"grok-default"},"running","Installing with npm",true]);assert.equal(w.press("grok").id,first.id);
+  assert.deepEqual(states,[["grok-work","installing","install"],["grok-default","installing","install"]].sort((a,b)=>states.findIndex(([id])=>id===a[0])-states.findIndex(([id])=>id===b[0])));
+  await until(()=>w.installed().length,"npm");assert.equal(w.job(first.id).canCancel,false,"npm runs to its end");assert.throws(()=>w.jobs.cancel(first.id),error=>error.code==="cannot-cancel");
+  gate.resolve();const done=await w.end(first);assert.deepEqual(ends(done),["done",null,"1.0.41"]);assert.deepEqual(w.installed(),["@xai-official/grok"],"a first Grok Build comes from npm");
+  for(const id of ["grok-default","grok-work"]){const status=w.manager.knownStatus(w.manager.instances().find(item=>item.id===id));assert.deepEqual([status.state,status.work,status.version.trim()],["ready",undefined,"1.0.41"]);assert.equal(harnessStatus.safeParse(status).success,true)}
+  for(const job of w.told){assert.equal(jobSchema.safeParse(job).success,true,JSON.stringify(job));assert.deepEqual(frameIssues({method:"trebell/job/changed",params:{job}},{from:"server"}),[])}
+});
+
+test("HARNESS-INSTALL-01: what runs npm waits for the npm before it and says for which harness, and one that waits can be cancelled at once",slow,async t=>{
+  const w=await harnessComputer(t,{here:{claude:"2.1.330"},newest:{codex:"0.183.0",claude:"2.1.331",grok:"1.0.41"}}),gate=held();await w.checked("codex","claude","grok");w.npmFails=kind=>kind==="codex"?gate.promise:null;
+  const codex=w.press("codex"),claude=w.press("claude"),grok=w.press("grok");assert.deepEqual([claude,grok].map(job=>[job.kind,job.state,job.step]),[["harness.update","waiting","Waiting for Codex"],["harness.install","waiting","Waiting for Claude Code"]]);
+  await until(()=>w.installed().length,"npm");w.jobs.cancel(claude.id);assert.deepEqual(ends(await w.end(claude)),["cancelled",null,null]);assert.equal(w.job(codex.id).endedAtMs,null);assert.equal(w.status("claude").state,"ready");
+  gate.resolve();assert.deepEqual(ends(await w.end(codex)),["done",null,"0.183.0"]);assert.deepEqual(ends(await w.end(grok)),["done",null,"1.0.41"]);assert.deepEqual(w.installed(),["@openai/codex","@xai-official/grok"]);assert.equal(await w.version("claude"),"2.1.330");
+});
+
+test("HARNESS-INSTALL-01 f: an npm that fails says so with its own words, and neither the job nor a status holds the sign-in it printed",slow,async t=>{
+  const w=await harnessComputer(t,{newest:{codex:"0.183.0"}}),token="npm_abcdefghijklmnopqrstuvwxyz0123456789";await w.checked("codex");
+  const cases=[["npm error code E401\nnpm error 401 Unauthorized - GET https://ada:hunter2secret@npm.example.com/"+token+"/@openai%2fcodex\nnpm error //npm.example.com/:_authToken="+token,"tool-failed",/^401 Unauthorized - GET https:\/\/npm\.example\.com /],
+    ["npm error code ENOTFOUND\nnpm error network request to https://registry.npmjs.org/@openai%2fcodex failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org","offline",/^network request to https:\/\/registry\.npmjs\.org\/@openai%2fcodex/],
+    ["npm error code EBADPLATFORM\nnpm error notsup Unsupported platform","not-for-here",/Unsupported platform/],["npm error code EBUSY\nnpm error EBUSY: resource busy or locked, rename","in-use",/busy or locked/]];
+  for(const [text,code,words] of cases){w.npmFails=()=>failed(text);const job=await w.end(w.press("codex"));assert.deepEqual([job.state,job.error.code,job.error.facts],["failed",code,{tool:"npm"}]);assert.match(job.error.message,words)}
+  assert.doesNotMatch(JSON.stringify([w.told,w.status("codex"),w.manager.installs()]),new RegExp(token+"|hunter2secret"));
+  w.npmFails=()=>({ok:false,code:null,error:"probe timed out",stdout:"",stderr:""});assert.deepEqual((({code,facts})=>[code,facts])((await w.end(w.press("codex"))).error),["too-long",{minutes:10}]);
+});
+
+test("HARNESS-INSTALL-01 c and LEDGER-HARN-7: a Claude Code whose install never finished is put there again at the release npm recorded and reads Ready, and a Grok Build that fails on its settings is no install's to mend",slow,async t=>{
+  let broken=true;const w=await harnessComputer(t,{here:{claude:"2.1.308",grok:"1.0.41"},newest:{claude:"2.1.330"},answers:{claude:args=>args[0]==="--version"&&broken?failed("Error: claude native binary not installed.\n"):null,grok:args=>args[0]==="--version"?failed("Error: ~/.grok/config.toml: expected `=` at line 3\n"):null}});
+  await w.checked("claude","grok");assert.deepEqual([w.status("claude").state,w.status("claude").why],["not-installed","unfinished"]);assert.deepEqual([w.status("grok").state,w.status("grok").why,w.status("grok").said],["not-answering","ended","Error: ~/.grok/config.toml: expected `=` at line 3"]);
+  w.npmFails=()=>{broken=false;return null};const job=w.press("claude");assert.equal(job.kind,"harness.install");assert.deepEqual(ends(await w.end(job)),["done",null,"2.1.308"]);assert.deepEqual(w.installed(),["@anthropic-ai/claude-code@2.1.308"]);assert.equal(w.status("claude").state,"ready");
+  broken=true;w.npmFails=()=>null;const still=await w.end(w.press("claude"));assert.deepEqual([still.state,still.error.code],["failed","did-not-start"]);assert.match(still.error.message,/claude native binary not installed/);
+});
+
+test("HARNESS-UPDATE-01 b and P-196: Update all updates every harness with a newer version one after the other, a failure of one stops no other, and one that is switched off or up to date is left alone",slow,async t=>{
+  const w=await harnessComputer(t,{here:{codex:"0.181.0",claude:"2.1.330",grok:"1.0.41",opencode:"1.18.32"},newest:{codex:"0.183.0",claude:"2.1.331",grok:"1.0.42",opencode:"1.18.32"}});await w.checked("codex","claude","grok","opencode");
+  let running=0,most=0;w.npmFails=async kind=>{running++;most=Math.max(most,running);await new Promise(resolve=>setTimeout(resolve,20));running--;return kind==="claude"?failed("npm error Cannot read properties of null"):null};
+  const {jobs}=w.harnesses.start({action:"update-all"});assert.deepEqual(jobs.map(job=>[job.target.harness,job.state,job.step,job.batch.number,job.batch.all]),[["codex","running","Updating with npm",1,3],["claude","waiting","Waiting for Codex",2,3],["grok","waiting","Waiting for Claude Code",3,3]]);
+  assert.equal(new Set(jobs.map(({batch})=>batch.id)).size,1);const over=[];for(const job of jobs)over.push(ends(await w.end(job)));assert.deepEqual(over,[["done",null,"0.183.0"],["failed","tool-failed",null],["done",null,"1.0.42"]]);
+  assert.deepEqual([most,w.installed()],[1,["@openai/codex@0.183.0","@anthropic-ai/claude-code@2.1.331","@xai-official/grok@1.0.42"]]);assert.deepEqual(w.harnesses.start({action:"update-all"}).jobs.map(job=>job.target.harness),["claude"]);
+  w.settings.harnessesOff=[...w.settings.harnessesOff,"claude"];await until(()=>w.jobs.list().every(job=>job.endedAtMs),"the last");assert.deepEqual(w.harnesses.start({action:"update-all"}),{jobs:[]});
+});
+
+test("HARNESS-UPDATE-01 e: an update that leaves the version where it was says so with the program's path, and Update stays",slow,async t=>{
+  const w=await harnessComputer(t,{here:{claude:"2.1.330"},newest:{claude:"2.1.331"},answers:{claude:args=>args[0]==="--version"?said("2.1.330 (Claude Code)\n"):null}});await w.checked("claude");
+  const job=await w.end(w.press("claude"));assert.deepEqual([job.state,job.error.code,job.error.facts.version],["failed","unmoved","2.1.330"]);assert.ok(job.error.facts.path.startsWith(w.prefix)||job.error.facts.path.includes("claude"),job.error.facts.path);assert.equal(w.status("claude").update.canUpdate,true);
+});
+
+test("HARNESS-UPDATE-01 c, P-293: where a program that runs cannot be replaced the update waits for the turns and says for how many, a turn that begins at the last moment is waited for too, and a cancelled one changes nothing",slow,async t=>{
+  const w=await harnessComputer(t,{quiet:true,here:{claude:"2.1.330"},newest:{claude:"2.1.331"}});await w.checked("claude");w.working=2;
+  const job=w.press("claude");await until(()=>w.job(job.id).state==="waiting","the wait");assert.deepEqual([w.job(job.id).step,w.job(job.id).canCancel,w.installed()],["Waiting for 2 turns to end",true,[]]);
+  // A message sent meanwhile still starts the program that is there.
+  (await w.manager.harnessStart("claude"))();w.working=1;await until(()=>w.job(job.id).step==="Waiting for 1 turn to end","the second wait");
+  let looked=0;const free=w.used.push.bind(w.used);w.used.push=entry=>{if(entry[0]==="release"&&looked++===0)w.working=1;return free(entry)};w.working=0;
+  await until(()=>looked===1&&w.job(job.id).state==="waiting","a turn that began at the last moment");assert.deepEqual(w.installed(),[]);w.working=0;assert.deepEqual(ends(await w.end(job)),["done",null,"2.1.331"]);
+  assert.deepEqual(w.used.filter(([what])=>what==="changed"),[["changed","claude-default"]]);w.newest.claude="2.1.332";await w.manager.checkAgain("claude-default");w.working=1;
+  const other=w.press("claude");await until(()=>w.job(other.id).state==="waiting","the wait");w.jobs.cancel(other.id);assert.equal((await w.end(other)).state,"cancelled");assert.equal(await w.version("claude"),"2.1.331");
+});
+
+test("HARNESS-INSTALL-01: a first Muse Code comes from Meta's own installer, then runs once with its updates on, and one its launcher never fetched is fetched by the launcher",slow,async t=>{
+  const w=await harnessComputer(t,{settings:{harnessesOff:[]}});let asked=null;const installer=args=>{asked=args.join(" ");return failed("curl: (6) Could not resolve host: dev.meta.ai\nThe remote name could not be resolved")};w.answers.powershell=installer;w.answers.sh=installer;w.answers.muse=()=>missing("muse");
+  await w.checked("muse");const job=w.press("muse");assert.deepEqual([job.kind,job.step],["harness.install","Installing with Meta's installer"]);const end=await w.end(job);assert.deepEqual([end.state,end.error.code],["failed","offline"]);assert.match(asked,/https:\/\/dev\.meta\.ai\/install\.(?:ps1|sh)/);
+  w.answers.powershell=w.answers.sh=()=>said("Installed.\n");assert.deepEqual(ends(await w.end(w.press("muse"))),["failed","did-not-start",null]);
+});
+
+test("HARNESS-INSTALL-01: a harness that is not there by its name, one in another environment and another action are refused, and an install a classic window started is waited for",slow,async t=>{
+  const w=await harnessComputer(t,{here:{claude:"2.1.330"},newest:{claude:"2.1.331"}}),gate=held();await w.checked("claude");
+  assert.throws(()=>w.harnesses.start({action:"install",runtime:"claude",instanceId:"nobody"}),/no such harness/);assert.throws(()=>w.harnesses.start({action:"install",runtime:"native"}),/no such harness/);
+  assert.throws(()=>w.harnesses.start({action:"install",runtime:"claude",environmentId:"wsl"}),/on this computer alone/);assert.throws(()=>w.harnesses.start({action:"dance"}),/installed, updated or removed/);
+  w.npmFails=()=>gate.promise;const classic=w.manager.install("claude",{environmentId:null,id:"window-1"});await until(()=>w.installed().length,"npm");const job=w.press("claude");await until(()=>w.job(job.id).step==="Waiting for Claude Code","the wait");
+  gate.resolve();await classic;assert.deepEqual(ends(await w.end(job)),["done",null,"2.1.331"]);assert.equal(w.installed().length,1,"the newest is there already");
+});

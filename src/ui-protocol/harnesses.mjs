@@ -16,5 +16,9 @@ export const harnessStatus=z.object({
   /** The limit a check ran out of; what the program printed or its provider said; a sentence of the server's for a why the window does not know. */
   seconds:z.number().positive().optional(),said:z.string().nullable().optional(),detail:z.string().nullable().optional(),
   checking:z.boolean(),checkedAtMs:z.number().nullable(),available:z.boolean(),version:z.string().nullable().optional(),
+  /** While its state is installing: which slow action of its program is on its way. */
+  work:z.enum(["install","update","remove"]).optional(),
+  /** The copy of the program that Trebell Code downloaded itself. */
+  copy:z.object({version:z.string().min(1),bytes:z.number()}).optional(),
 });
 export const harnessChanged=z.union([z.object({status:harnessStatus}),z.object({list:z.literal(true)})]);
