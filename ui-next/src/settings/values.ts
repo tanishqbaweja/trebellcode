@@ -80,6 +80,8 @@ const thenAlso = (first: Making, next: Making): Making => {
 export interface Unsaid {
   readonly id: string;
   readonly place: string | null;
+  /** Which provider's key it is about, among the keys of the others. */
+  readonly provider?: string | null;
   readonly failure: Failure;
 }
 export const unsaid = createStore<Readonly<Record<string, Unsaid>>>(() => ({}));
@@ -223,10 +225,17 @@ export async function askSettings(fetchSettings: Fetch, url: string, body?: unkn
   if (!response.ok) throw new Error(isRecord(answer) && typeof answer["error"] === "string" ? answer["error"] : String(response.status));
   return answer;
 }
+/** The settings whose change goes through a route of its own, by their key. A section that has one names it as its code loads. */
+export const savers: Record<string, (value: unknown) => Promise<void>> = {};
 export const createSettingsValues = (fetchSettings: Fetch, now?: () => number, onSaved?: (patch: Patch) => void): SettingsSource =>
   createValues({
     read: () => askSettings(fetchSettings, "/api/settings"),
     write: async patch => {
+      const [own, value] = Object.entries(patch).find(([key]) => Object.hasOwn(savers, key)) ?? [];
+      if (own !== undefined) {
+        await savers[own]!(value);
+        return undefined;
+      }
       const answer = await askSettings(fetchSettings, "/api/settings", patch);
       onSaved?.(patch);
       return answer;

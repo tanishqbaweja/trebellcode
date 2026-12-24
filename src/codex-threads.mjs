@@ -281,7 +281,12 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   async function load(threadId,{onStartup=null}={}){
     if(closing)throw fault("Trebell is shutting down.");
     const held=follows.get(threadId);
-    if(held&&!held.closed){held.usedAt=now();await held.ready;return held}
+    if(held&&!held.closed){
+      held.usedAt=now();await held.ready;
+      // Its app-server was let go as its last turn ended, for one with another key, and is about to stop: the thread loads on the next one.
+      if(held.closed||held.timeline.running()!==null||loaded(threadId))return held;
+      held.window.close();
+    }
     onStartup?.(runs(threadId)?"resume":"launch");
     const made=open();begin(made,threadId);
     made.ready=(async()=>{

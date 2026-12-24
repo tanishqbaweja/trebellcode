@@ -15,6 +15,7 @@
 
 import { CONNECTIONS_STRINGS } from "./connections";
 import { HARNESSES_STRINGS } from "./harnesses";
+import { PROVIDERS_STRINGS } from "./providers";
 import { SETTINGS_STRINGS } from "./settings";
 
 export interface Plural {
@@ -805,6 +806,8 @@ const STRINGS = {
   "gallery.settings.with": "Only there while the switch is on",
   "gallery.settings.own": "A control of its own",
   "gallery.settings.press": "Press",
+  "gallery.settings.key": "A key",
+  "gallery.settings.service": "A service",
   "gallery.conversation.reload": "Open it again after a reload",
   "gallery.conversation.sequence.liveTurn": "A Native turn with its context, a warning, a steered message and its reply",
   "gallery.conversation.sequence.storedTurns": "A thread opened again: imported replies, a reply a restart cut off and an unknown step",
@@ -829,7 +832,12 @@ const STRINGS = {
   "gallery.conversation.sequence.markdownFirst": "The first reply after a load, in Markdown",
   "gallery.conversation.sequence.markdownResync": "A missing piece of a Markdown reply, read again",
   "gallery.conversation.sequence.markdownKinds": "A reply in Markdown with a heading, a list, a table, links and a code block",
+  "action.save": "Save",
   "action.save.doing": "Saving",
+  "action.remove": "Remove",
+  "action.replace": "Replace",
+  "action.test": "Test",
+  "action.test.doing": "Testing",
   "action.back": "Back",
   "action.open": "Open",
   "action.delete": "Delete",
@@ -848,6 +856,7 @@ const STRINGS = {
   ...SETTINGS_STRINGS,
   ...CONNECTIONS_STRINGS,
   ...HARNESSES_STRINGS,
+  ...PROVIDERS_STRINGS,
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

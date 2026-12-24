@@ -103,6 +103,28 @@
   visibility: visible;
 }
 
+/* More options after the first ones, and what an option that opens more of the list has under it. */
+.after {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: var(--border-w) solid var(--border);
+}
+
+.fold {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
+  color: var(--text-2);
+}
+
+.under {
+  padding-inline-start: var(--space-5);
+}
+
 .words {
   display: flex;
   flex: 1;

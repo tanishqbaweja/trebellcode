@@ -434,7 +434,7 @@ test("LAYOUT-NOTICES-01: both version answers, setup notices folded in order, Se
   await expect(notices.first()).toContainText("older");await expect(notices.nth(1)).toContainText("Trebell Native has no API key");
   await expect(hook(page,"notices.more")).toHaveText("1 more");await hook(page,"notices.more").click();await expect(notices).toHaveCount(3);
   await expect(notices.last()).toContainText("Needs setup");await notices.nth(1).getByRole("button",{name:"Settings",exact:true}).click();
-  await expect(hook(page,"dialog.classicSettings")).toBeVisible();await page.keyboard.press("Escape");await expect(hook(page,"dialog.classicSettings")).toHaveCount(0);
+  await expect(hook(page,"modal.settings").getByRole("heading",{name:"Models"})).toBeVisible();await page.keyboard.press("Escape");await expect(hook(page,"modal.settings")).toHaveCount(0);
   ready=true;await page.evaluate(()=>window.dispatchEvent(new Event("focus")));await expect(notices).toHaveCount(1);
   code=-32602;await page.reload();await expect(notices.first()).toContainText("newer");await expect(notices.getByRole("button",{name:"Reload",exact:true})).toBeVisible();
   await expect(notices.getByRole("link",{name:"Back to classic",exact:true})).toHaveAttribute("href","/");

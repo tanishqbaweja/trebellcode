@@ -53,8 +53,9 @@ test("COMPOSER-SLASH-01 on Home: a new draft offers New but not Compact, and Mod
   await expect(page.locator('[data-tb-command="compact"]')).toHaveCount(0);
   await input(page).fill("/model");
   await input(page).press("Enter");
-  await expect(hook(page,"dialog.classicSettings")).toBeVisible();
-  await hook(page,"dialog.cancel").click();
+  await expect(hook(page,"modal.settings").getByRole("heading",{name:"Models"})).toBeVisible();
+  await expect(page.locator('[data-tb="settings.row"][data-tb-setting="models.provider"]')).toHaveAttribute("data-tb-marked","true");
+  await page.keyboard.press("Escape");
   await expect(input(page)).toBeFocused();
   await input(page).fill("/new");
   await input(page).press("Enter");

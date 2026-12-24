@@ -5,8 +5,9 @@ import { discardStartupModels, NATIVE_MODELS, workspaceFetch } from "./startup-r
 
 // Trebell Native's catalog, whichever harness the app has active. A ready one belongs to one provider. A failed read can be tried again
 // when another composer opens.
-const useCatalog = create(() => ({
-  models: LOADING_MODELS, revision: 0, reading: false, available: true, provider: null as string | null, mismatched: false,
+// revision tells a read that began before a change that it brings nothing; resets, that a composer has to read the list.
+export const useCatalog = create(() => ({
+  models: LOADING_MODELS, revision: 0, resets: 0, reading: false, available: true, provider: null as string | null, mismatched: false,
 }));
 
 // Check the parsed provider, including the one named only in metadata. A list with no provider of its own uses the confirmed one.
@@ -19,6 +20,12 @@ function forProvider(models: NativeModels, provider: string | null): NativeModel
 export function resetNativeModels(available: boolean, provider: string | null): void {
   discardStartupModels();
   const models = available ? LOADING_MODELS : nativeModelsOf(null, true);
+  useCatalog.setState(state => ({ models, available, provider, revision: state.revision + 1, resets: state.resets + 1, reading: false, mismatched: false }));
+}
+
+/** The list of the provider picked in Settings, as the answer to a pick, a key or a test gives it. available: that provider has a key. */
+export function takeNativeModels(models: NativeModels, provider: string, available = true): void {
+  discardStartupModels();
   useCatalog.setState(state => ({ models, available, provider, revision: state.revision + 1, reading: false, mismatched: false }));
 }
 
@@ -49,7 +56,7 @@ async function readNativeModels(): Promise<void> {
 
 /** The list for a composer. A new draft that goes to another harness reads none until the person picks Trebell Native for it. */
 export function useNativeModels(key: string, wanted = true): NativeModels {
-  const revision = useCatalog(state => state.revision);
-  useEffect(() => { if (wanted) void readNativeModels(); }, [key, revision, wanted]);
+  const resets = useCatalog(state => state.resets);
+  useEffect(() => { if (wanted) void readNativeModels(); }, [key, resets, wanted]);
   return useCatalog(state => state.models);
 }

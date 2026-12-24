@@ -11,6 +11,7 @@ export interface SectionPlace {
 /** The sections Settings has so far, in the rail's order. */
 export const SECTIONS: readonly SectionPlace[] = [
   { id: "harnesses", heading: "settings.heading.agents", name: "settings.section.harnesses", about: "settings.section.harnesses.about" },
+  { id: "models", heading: "settings.heading.agents", name: "settings.section.models", about: "settings.section.models.about" },
   { id: "git", heading: "settings.heading.agents", name: "settings.section.git", about: "settings.section.git.about" },
   { id: "access", heading: "settings.heading.agents", name: "settings.section.access", about: "settings.section.access.about" },
   { id: "general", heading: "settings.heading.app", name: "settings.section.general", about: "settings.section.general.about" },

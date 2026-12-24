@@ -3,6 +3,7 @@ import { ACCESS } from "./access/table";
 import { GENERAL } from "./general/table";
 import { GIT } from "./git/table";
 import { HARNESSES, HARNESSES_OF_A_PROJECT } from "./harnesses/table";
+import { MODELS } from "./models/table";
 import { PROJECTS } from "./projects/table";
 import { sameValue } from "./same-value";
 import { STORAGE } from "./storage/table";
@@ -34,7 +35,9 @@ export type Control =
   /** A whole number typed in a field, brought within its limits. empty: the field may be empty, and one under min is empty too. */
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly wrong: StringId; readonly empty?: StringId; readonly unit?: StringId }
   /** A text typed in a field. lines: it has several, and takes the row's whole width under the words. most: how many letters it takes. */
-  | { readonly kind: "text"; readonly placeholder?: StringId; readonly lines?: number; readonly most?: number };
+  | { readonly kind: "text"; readonly placeholder?: StringId; readonly lines?: number; readonly most?: number }
+  /** One value, picked with a control that parts.tsx gives (Pick), such as a list that says more of each value than its name. */
+  | { readonly kind: "part" };
 /** A choice's or a text's value, a switch's state, which of several switches are on, or a number, null for none. */
 export type SettingValue = string | boolean | number | null | Readonly<Record<string, boolean>>;
 
@@ -50,6 +53,8 @@ interface Described {
   readonly name: StringId;
   /** What the name holds. */
   readonly named?: StringValues;
+  /** What its name and its sentence hold where that is by another setting, such as the provider whose key it is. */
+  readonly namedBy?: (settings: Settings) => StringValues;
   readonly about?: StringId;
   /** The harness it belongs to, in whose row it stands. Its id names that too: harnesses.codex is the row, harnesses.codex.use a setting in it. */
   readonly of?: string;
@@ -68,6 +73,8 @@ interface Described {
 }
 /** A setting that is one value among the app's settings. */
 export interface ValueSetting extends Described {
+  /** The person's own, such as whose models they use: it never counts as changed, and nothing puts it back. */
+  readonly theirs?: boolean;
   readonly control: Control;
   readonly came: SettingValue;
   readonly read: (settings: Settings) => SettingValue;
@@ -84,17 +91,21 @@ export interface OwnSetting extends Described {
 }
 export type Setting = ValueSetting | OwnSetting;
 
-export const SETTINGS: readonly Setting[] = [...HARNESSES, ...GIT, ...ACCESS, ...GENERAL, ...PROJECTS, ...STORAGE];
+export const SETTINGS: readonly Setting[] = [...HARNESSES, ...MODELS, ...GIT, ...ACCESS, ...GENERAL, ...PROJECTS, ...STORAGE];
 /** What Projects shows for a place. The switches of the harnesses are one setting there, since a place has its own list of them or none. */
 export const PROJECT_SETTINGS: readonly Setting[] = [HARNESSES_OF_A_PROJECT, ...SETTINGS.filter(setting => setting.project && !setting.of)];
 
-/** A setting's name as it reads. */
-export const nameOf = ({ name, named }: Pick<Setting, "name" | "named">): string => t(name, named);
 /** What its row goes by on screen: a harness's setting by its part of the row, which reads alike for each harness. */
 export const rowName = ({ id, of }: Pick<Setting, "id" | "of">): string => (of !== undefined && id !== `harnesses.${of}` ? `harness.${id.slice(`harnesses.${of}.`.length)}` : id);
 
+/** What a setting's name and its sentence hold now. */
+export const heldBy = ({ named, namedBy }: Setting, settings: Settings): StringValues | undefined => namedBy?.(settings) ?? named;
+/** A setting's name as it reads now. */
+export const nameNow = (setting: Setting, settings: Settings): string => t(setting.name, heldBy(setting, settings));
+/** The name of one that holds nothing of another setting. */
+export const nameOf = ({ name, named }: Pick<Setting, "name" | "named">): string => t(name, named);
 export const isOwn = (setting: Setting): setting is OwnSetting => setting.control.kind === "own";
 /** Whether a setting is not as it came. */
-export const isChanged = (setting: Setting, settings: Settings): boolean => (isOwn(setting) ? (setting.changed?.(settings) ?? false) : !sameValue(setting.read(settings), setting.came));
+export const isChanged = (setting: Setting, settings: Settings): boolean => (isOwn(setting) ? (setting.changed?.(settings) ?? false) : !setting.theirs && !sameValue(setting.read(settings), setting.came));
 /** The settings that are there now, of some. */
 export const present = (settings: readonly Setting[], values: Settings): readonly Setting[] => settings.filter(setting => setting.shows?.(values) !== false);

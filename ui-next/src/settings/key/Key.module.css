@@ -1,0 +1,44 @@
+/* A key's line and its field, each with its buttons behind it. */
+.key {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+
+.line button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.field {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 28rem;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.save {
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.save:hover:not([aria-disabled="true"]) {
+  border-color: var(--text-2);
+}
