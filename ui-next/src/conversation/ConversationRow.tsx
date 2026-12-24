@@ -5,7 +5,6 @@ import { BrainIcon } from "@phosphor-icons/react/dist/csr/Brain";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
-import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy";
 import { FileIcon } from "@phosphor-icons/react/dist/csr/File";
 import { FilePlusIcon } from "@phosphor-icons/react/dist/csr/FilePlus";
 import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText";
@@ -22,11 +21,11 @@ import { WrenchIcon } from "@phosphor-icons/react/dist/csr/Wrench";
 import { attachmentName } from "../../../src/attachment-line.mjs";
 import { clockText, durationText } from "../format/durations";
 import { formatTokens } from "../format/tokens";
-import { writeClipboardText } from "../markdown/clipboard";
 import { recordFolder } from "../app/new-draft";
 import { useMarkdown } from "../markdown/load";
 import { ChartCard } from "./ChartCard";
 import { chartName, replyParts } from "./charts";
+import { CopyButton } from "./CopyButton";
 import { pressOnce } from "../press/press-once";
 import { isContextItem, isNoticeItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
@@ -591,33 +590,6 @@ function ReplacedAttempt({ rowKey, reason, children }: { readonly rowKey: string
   );
 }
 
-/** Copy takes the answer's source, never the rendered blocks or the rest of the turn (CONV-REPLY-01). */
-function ReplyCopy({ text }: { readonly text: string }) {
-  const [state, setState] = useState<"idle" | "copied" | "refused">("idle");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef(0);
-  useEffect(() => () => {
-    latest.current++;
-    if (timer.current !== null) clearTimeout(timer.current);
-  }, []);
-  const copy = async (): Promise<void> => {
-    const press = ++latest.current;
-    const copied = await writeClipboardText(text).catch(() => false);
-    if (press !== latest.current) return;
-    if (timer.current !== null) clearTimeout(timer.current);
-    setState(copied ? "copied" : "refused");
-    if (copied) timer.current = setTimeout(() => setState("idle"), 1_500);
-  };
-  const Mark = state === "copied" ? CheckIcon : state === "refused" ? WarningIcon : CopyIcon;
-  return (
-    <button type="button" className={styles.replyCopy} data-tb="reply.copy" data-tb-state={state}
-      aria-label={state === "idle" ? t("conv.reply.copyName") : undefined} aria-live="polite" onClick={pressOnce(() => void copy())}>
-      <Mark className={styles.mark} aria-hidden="true" focusable="false" />
-      {t(state === "copied" ? "conv.reply.copied" : state === "refused" ? "conv.reply.copyFailed" : "conv.reply.copy")}
-    </button>
-  );
-}
-
 /** Only a finished answer reads the turn's end. Older turns can lack it, in which case Copy still works. */
 function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: string }) {
   const { store } = useScope();
@@ -637,7 +609,7 @@ function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: str
   }, [today, now, offset]);
   return (
     <div className={`${styles.lane} ${styles.facts} ${styles.replyActions}`} data-tb="reply.actions" data-tb-turn-id={row.turnId}>
-      <ReplyCopy text={text} />
+      <CopyButton text={text} name={t("conv.reply.copyName")} hook="reply.copy" />
       {at && full && (
         <time className={styles.oneLine} data-tb="reply.time" data-tb-data="" dateTime={at.toISOString()} title={full}>
           {today ? new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(at) : full}

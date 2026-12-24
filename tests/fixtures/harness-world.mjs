@@ -33,7 +33,7 @@ const textOf=parts=>(Array.isArray(parts)?parts:[{type:"text",text:String(parts?
 // what is started in the scripted agent's place (launch, asked at each start for its args and env). modeArgs: the harness takes its access
 // level as it is launched, as Cursor does, so another level starts it again.
 const STANDS={
-  async claude(t,{hold,turn=null,control={},init=null}){
+  async claude(t,{hold,turn=null,control={},init=null,env=null}){
     const gate=Promise.withResolvers(),got=[];
     const {sdk,calls}=scriptedClaudeSdk({control,init,turn:async frame=>{
       const {message,emit}=frame,at=got.push(textOf(message.message.content));
@@ -44,7 +44,7 @@ const STANDS={
       emit({type:"assistant",uuid:`answer-${at}`,parent_tool_use_id:null,message:{id:`msg-${at}`,model:"claude-test",content:[{type:"text",text:"Checked."}]}});
       emit(claudeResult(message));
     }});
-    return {model:"claude-test",sent:async()=>got,release:()=>gate.resolve(),relay:{claudeSdk:sdk},manager:{executable:()=>"claude"},session:ClaudeAgentSession,calls};
+    return {model:"claude-test",sent:async()=>got,release:()=>gate.resolve(),relay:{claudeSdk:sdk},manager:{executable:()=>"claude",...(env?{childEnv:()=>env}:{})},session:ClaudeAgentSession,calls};
   },
   async opencode(t,{hold,onPrompt=null,version=1,server={},cwd}){
     const gate=Promise.withResolvers(),got=[];

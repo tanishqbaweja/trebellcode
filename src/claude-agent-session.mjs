@@ -8,6 +8,7 @@ import { stripVTControlCharacters } from "node:util";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { bmpToPng } from "./bmp-image.mjs";
 import { claudeCapabilities, claudeModelCatalog, claudeSlashCommands } from "./claude-capabilities.mjs";
+import { claudeCommandResult, followClaudeCommand } from "./claude-command-output.mjs";
 import { documentTextPath, isDocumentTextPath } from "./document-text.mjs";
 import { fileUriPath } from "./file-uri.mjs";
 import { NativeAttachedFiles } from "./native-attached-files.mjs";
@@ -184,6 +185,8 @@ export function claudeSubagentReport(structured,text){
   lines.splice(frame,1);
   return lines.map(line=>line.startsWith(HAND_BACK_INDENT)?line.slice(HAND_BACK_INDENT.length):line).join("\n");
 }
+// What Claude Code puts around the words of a call it could not run, for the model.
+const TOOL_ERROR=/^<tool_use_error>([\s\S]*)<\/tool_use_error>$/;
 // A tool result's content as text: a string as it is, the text blocks of a list one per line, anything else as JSON.
 function toolResultText(content){
   if(content===null||content===undefined)return "";
@@ -767,6 +770,8 @@ export class ClaudeAgentSession{
     // wakeupCalls: the ScheduleWakeup calls without a result yet, by id, with their input (#toolResult notes when each fires);
     // subagentCalls: the Agent and Task calls without a result yet, whose rows show the subagent's report (claudeSubagentReport).
     this.wakeupCalls=new Map();this.subagentCalls=new Set();
+    // The commands whose output is read as they run (#followCommand), by their call's id, with what ends that.
+    this.commandOutputs=new Map();
     // contextWindows: Claude Code's window for each model it ran (getContextUsage), asked once. meter: what the context meter last
     // showed (the total, its cost and the context, with the turns the total and the cost are of), and request the latest root
     // request's usage as its stream reports it.
@@ -1243,6 +1248,7 @@ export class ClaudeAgentSession{
     // Its background tasks end with it, each row in the turn it started in.
     for(const [id,task] of live.backgroundTasks)this.#taskRow(live,id,task,"failed");
     live.backgroundTasks=new Map();clearTimeout(live.treeTimer);live.treeTimer=null;
+    for(const id of [...this.commandOutputs.keys()])this.#commandEnded(id);
     if(this.live===live)this.live=null;
     const turn=this.turn;
     if(turn&&turn.live===live&&!turn.settled){turn.queryError=failure;this.#finishTurn(turn)}
@@ -1426,11 +1432,19 @@ export class ClaudeAgentSession{
   }
   // The file an edit is for, by its place in the project, with what it asks for or, once it went through, what it did.
   #editChanges(input,structured=null){return claudeEditChanges(input,structured,path=>this.#shownFile(path))}
+  // A command of the turn that has run for a while is a task of Claude Code's own (task_started), whose output is read as it comes. Where
+  // Claude Code runs elsewhere, its files are out of reach, and the output shows once the command is done.
+  #followCommand({task_id:taskId,tool_use_id:id,task_type:kind,is_backgrounded:behind,session_id:sessionId}){
+    const tool=this.tools.get(id);if(this.spawnProcess||tool?.kind!=="execute"||behind===true||!String(kind||"").startsWith("local_")||this.commandOutputs.has(id))return;
+    this.commandOutputs.set(id,followClaudeCommand({env:this.env,sessionId:sessionId||this.sessionId,taskId,onOutput:output=>{tool.printed=output;this.#toolRuns(id,tool)}}));
+  }
+  #commandEnded(id){this.commandOutputs.get(id)?.();this.commandOutputs.delete(id)}
+  #toolRuns(id,{printed,...tool}){this.#emit({sessionUpdate:"tool_call_update",toolCallId:id,...tool,status:"in_progress",...(printed===undefined?{}:{rawOutput:printed})})}
   // structured: the tool's structured result (tool_use_result); meta: Claude Code's notes on the message's results (tool_result_meta).
   #toolResult(block,live=null,{structured,meta}={}){
     if(!block?.tool_use_id)return;
     live?.foregroundSubagents.delete(block.tool_use_id);
-    const tool=this.tools.get(block.tool_use_id)||{title:"Tool",kind:"other",rawInput:{}};this.tools.delete(block.tool_use_id);
+    const {printed,...tool}=this.tools.get(block.tool_use_id)||{title:"Tool",kind:"other",rawInput:{}};this.tools.delete(block.tool_use_id);this.#commandEnded(block.tool_use_id);
     if(tool.kind==="execute")this.#workEnded(live||this.live);
     const notAllowed=this.refusedCalls.get(block.tool_use_id);this.refusedCalls.delete(block.tool_use_id);
     // Claude Code's own word on why a call did not run (tool_result_meta's non_execution_kind); a call a message sent into the turn
@@ -1439,9 +1453,10 @@ export class ClaudeAgentSession{
     const stopped=Boolean(block.is_error)&&CUT_OFF_KINDS.has(unrun);
     // A TodoWrite that failed shows, as the call it is, once it ends. A subagent's row opens to its report as written (textOutput).
     const todo=this.todoCalls.delete(block.tool_use_id),subagent=this.subagentCalls.delete(block.tool_use_id);
-    const output=subagent?claudeSubagentReport(structured,toolResultText(block.content)):toolResultText(block.content);
+    const said=toolResultText(block.content).replace(TOOL_ERROR,"$1"),run=tool.kind==="execute"?claudeCommandResult(said,structured,printed):null;
+    const {output,...ended}=run??{output:subagent?claudeSubagentReport(structured,said):said};
     if(tool.changes&&!block.is_error)tool.changes=this.#editChanges(tool.rawInput,structured)??tool.changes;
-    if(!todo||(block.is_error&&!stopped))this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:output,...(subagent?{textOutput:true}:{}),...(stopped?{stopped:true}:{}),...(notAllowed&&block.is_error?{notAllowed}:{})});
+    if(!todo||(block.is_error&&!stopped))this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:output,...ended,...(subagent?{textOutput:true}:{}),...(stopped?{stopped:true}:{}),...(notAllowed&&block.is_error?{notAllowed}:{})});
     const ran=!block.is_error&&!unrun;
     // A wake-up Claude scheduled is kept by the process it scheduled it in (#scheduleIdle), until it fires; one that ended the loop
     // instead (stop) leaves none.
@@ -1515,6 +1530,7 @@ export class ClaudeAgentSession{
     if(type==="system"&&subtype==="ui_panes"){this.#paneAsksForInput(live,message);return}
     if(type==="system"&&subtype==="api_retry"){this.#apiRetry(live,message);return}
     if(type==="system"&&subtype==="background_tasks_changed"){this.#backgroundTasks(live,message);return}
+    if(type==="system"&&subtype==="task_started"){this.#followCommand(message);return}
     // A background task's end (its task_notification: completed, failed or stopped), which wakes Claude to report it.
     if(type==="system"&&subtype==="task_notification"){if(TASK_ENDS.has(message.status)&&!message.ambient&&!message.skip_transcript)this.#workEnds(live);return}
     // An MCP server confirmed that what a link it asked the person to open was for is done (#elicitation's url mode), as an ACP
@@ -1524,7 +1540,7 @@ export class ClaudeAgentSession{
     if(type==="tool_progress"){
       const id=message.tool_use_id||message.toolUseID||message.uuid,tool=this.tools.get(id);
       if(tool?.kind==="execute"&&!live.closed&&!live.stopped&&Date.now()-live.treeListedAt>=CLAUDE_TREE_REFRESH_MS)this.#listWork(live);
-      this.#emit({sessionUpdate:"tool_call_update",toolCallId:id,title:tool?.title||message.tool_name||"Tool",kind:tool?.kind||toolKind(message.tool_name),status:"in_progress",rawOutput:message});
+      this.#toolRuns(id,tool??{title:message.tool_name||"Tool",kind:toolKind(message.tool_name)});
       return;
     }
     if(!["assistant","stream_event","user","result"].includes(type))return;

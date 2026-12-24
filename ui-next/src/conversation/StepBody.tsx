@@ -2,8 +2,9 @@ import { Code } from "../code/Code";
 import { durationText } from "../format/durations";
 import { externalHref } from "../markdown/links";
 import { t, type StringId } from "../strings/strings";
+import { CopyButton } from "./CopyButton";
 import { dataOf, dataRows } from "./data-rows";
-import { commandFacts, commandLanguage, commandOutput, cutEnd, cutStart, fileChangeRows, givenData, isCommand, pageOf, readPath, refusalText, resultData, searchHits, toolText, type ChangeKind, type DiffLine } from "./step-details";
+import { commandFacts, commandLanguage, commandOutput, cutEnd, cutStart, fileChangeRows, givenData, isCommand, outputNote, pageOf, readPath, refusalText, resultData, searchHits, toolText, type ChangeKind, type DiffLine } from "./step-details";
 import { shownPath, type StepStatus, type ToolItem } from "./steps";
 import styles from "./Conversation.module.css";
 
@@ -95,6 +96,7 @@ function Why({ why }: { readonly why: string | null }) {
 function CommandBody({ item, why }: { readonly item: ToolItem; readonly why: string | null }) {
   const facts = commandFacts(item);
   const output = cutEnd(commandOutput(item));
+  const note = outputNote(item);
   return (
     <>
       {facts.line && <Code text={facts.line} file={commandLanguage(facts.line)} className={styles.output} hook="step.command" />}
@@ -114,6 +116,20 @@ function CommandBody({ item, why }: { readonly item: ToolItem; readonly why: str
         <pre className={styles.output} data-tb="step.output" data-tb-data="">
           {output.text}
         </pre>
+      )}
+      {note && (
+        <p className={styles.facts} data-tb="step.log">
+          {note.shortened && <span>{t("conv.step.outputCut")}</span>}
+          {note.logPath && (
+            <>
+              <span>{t("conv.step.outputLog")}</span>
+              <span className={styles.errorText} data-tb-data="">
+                {note.logPath}
+              </span>
+              <CopyButton text={note.logPath} name={t("conv.step.copyPath")} hook="step.copyPath" />
+            </>
+          )}
+        </p>
       )}
       <Why why={why} />
     </>

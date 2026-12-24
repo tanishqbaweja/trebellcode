@@ -91,6 +91,13 @@ export function commandFacts(item: ToolItem): CommandFacts {
   return { line, exitCode: exitCodeOf(output), cwd: text(given?.["cwd"]).trim(), durationMs: typeof duration === "number" && duration >= 0 ? duration : null };
 }
 
+/** What a command's harness left out of its output: whether it did, and the file that holds all of it, or null when there is neither. */
+export function outputNote(item: ToolItem): { readonly shortened: boolean; readonly logPath: string } | null {
+  const shortened = item["outputCut"] === true;
+  const logPath = text(item["logPath"]);
+  return shortened || logPath ? { shortened, logPath } : null;
+}
+
 /** A command's output so far: what streamed into the item, else what Native's run gave as its end. */
 export function commandOutput(item: ToolItem): string {
   if (typeof item["aggregatedOutput"] === "string") return item["aggregatedOutput"];

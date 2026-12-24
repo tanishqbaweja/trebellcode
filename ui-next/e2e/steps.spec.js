@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { claudeResult } from "../../tests/fixtures/scripted-claude-sdk.mjs";
 import { onHarness, say, update } from "./harness-page.js";
@@ -164,4 +165,46 @@ test("CONV-STEP-02, CONV-PLAN-01, WIRE-PLAN-01: an Antigravity edit that failed 
       await expect(hook(page,"plan.toggle")).toHaveCount(1);
     }
   });
+});
+
+test("CONV-LIVE-03, CONV-STEP-02 i: a Claude Code command prints line by line while it runs, says its exit code once it failed, and one whose output Claude Code shortened says so and gives the path of all of it, to copy",async({page,context},info)=>{
+  const tmp=info.outputPath("claude-tmp"),session="dcf9e001-f642-415e-9753-e257048c69a2",folder=join(tmp,"claude","parser",session,"tasks"),file=join(folder,"bepk1dayn.output"),LOG="H:\\home\\projects\\parser\\tool-results\\b2.txt",second=Promise.withResolvers(),end=Promise.withResolvers();
+  await mkdir(folder,{recursive:true});await writeFile(file,"");await context.grantPermissions(["clipboard-read","clipboard-write"]);
+  await onHarness(page,"claude",{env:{CLAUDE_CODE_TMPDIR:tmp},turn:async({message,emit})=>{
+    emit(calls(["c1","Bash",{command:"npm test",description:"Run the tests"}]));
+    emit({type:"system",subtype:"task_started",task_id:"bepk1dayn",tool_use_id:"c1",description:"Run the tests",is_backgrounded:false,task_type:"local_bash",uuid:randomUUID(),session_id:session});
+    await appendFile(file,"one passing\n");await second.promise;emit({type:"tool_progress",tool_use_id:"c1",tool_name:"Bash",parent_tool_use_id:null,elapsed_time_seconds:30,uuid:randomUUID(),session_id:session});await appendFile(file,"two passing\n");await end.promise;
+    emit(answers("c1","Exit code 1\none passing\ntwo passing\n1 failing","Error: Exit code 1\none passing\ntwo passing\n1 failing",{is_error:true}));
+    emit(calls(["c2","Bash",{command:"node rows.js",description:"Print the rows"}]));emit(answers("c2",`<persisted-output>\nOutput too large (227.4KB). Full output saved to: ${LOG}\n\nPreview (first 2KB):\nrow 0\n...\n</persisted-output>`,{stdout:"row 0\nrow 1",stderr:"",interrupted:false,persistedOutputPath:LOG,persistedOutputSize:232890}));
+    reply(emit,message,"One fails.");
+  }},async({thread,open,say:type,rows,ended,unfold,reload})=>{
+    await open(thread());await type("Run the tests");const step=rows.step("Run the tests"),tail=hook(step,"step.tail");
+    await expect(tail).toHaveText("one passing");second.resolve();await expect(tail).toHaveText("one passing\ntwo passing");await expect(step).toHaveAttribute("data-tb-state","running");end.resolve();await ended("finished");
+    for(const again of [false,true]){
+      if(again)await reload();
+      await unfold();await expect(step).toHaveAttribute("data-tb-state","failed");await opened(rows,"Run the tests");await expect(hook(step,"step.facts")).toHaveText("Exit code 1");await expect(hook(step,"step.output")).toHaveText("one passing\ntwo passing\n1 failing");await expect(hook(step,"step.log")).toHaveCount(0);
+      const rowsStep=await opened(rows,"Print the rows");await expect(hook(rowsStep,"step.output")).toHaveText("row 0\nrow 1");await expect(hook(rowsStep,"step.log")).toHaveText(`Output shortenedWhole output:${LOG}Copy`);
+      await hook(rowsStep,"step.copyPath").click();await expect(hook(rowsStep,"step.copyPath")).toHaveAttribute("data-tb-state","copied");expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(LOG);
+    }
+  });
+});
+
+test("CONV-LIVE-03, CONV-STEP-02 i: an OpenCode command prints while it runs, in both OpenCode versions, and gives the path of an output OpenCode shortened",async({page})=>{
+  const LOG="/home/ada/.local/share/opencode/tool-output/tool_1";
+  for(const version of [1,2]){
+    const second=Promise.withResolvers(),end=Promise.withResolvers(),metadata={output:"one\ntwo\nthree",exit:0,truncated:true,outputPath:LOG},input={command:"npm test",description:"Run the tests"};
+    await onHarness(page,"opencode",{version,onPrompt:async({sessionID,emit,part})=>{
+      const one=state=>part({type:"tool",tool:"bash",callID:"b",state:{input,time:{start:1,end:2},title:"Run the tests",...state}}),two=(type,data)=>emit({type:`session.tool.${type}`,data:{sessionID,assistantMessageID:"msg_a1",id:"b",...data}});
+      const prints=output=>version===1?one({status:"running",metadata:{output,description:input.description}}):two("progress",{metadata:{output}});
+      if(version===2){two("input.started",{name:"shell"});two("called",{input,executed:false})}
+      prints("one\n");await second.promise;prints("one\ntwo\n");await end.promise;
+      const answer="one\ntwo\nthree\n\n...truncated...\n\nThe tool call succeeded but the output was truncated.";
+      if(version===1){one({status:"completed",output:answer,metadata});return "They pass."}
+      two("success",{content:[{type:"text",text:answer}],metadata,executed:true});emit({type:"session.text.started",data:{sessionID,assistantMessageID:"msg_a1",ordinal:0}});emit({type:"session.text.delta",data:{sessionID,assistantMessageID:"msg_a1",ordinal:0,delta:"They pass."}});emit({type:"session.execution.succeeded",data:{sessionID}});
+    }},async({thread,open,say:type,rows,ended,unfold})=>{
+      await open(thread());await type("Run the tests");const step=rows.step("Run the tests"),tail=hook(step,"step.tail");
+      await expect(tail).toHaveText("one");second.resolve();await expect(tail).toHaveText("one\ntwo");end.resolve();await ended("finished");
+      await unfold();await opened(rows,"Run the tests");await expect(hook(step,"step.output")).toHaveText("one\ntwo\nthree");await expect(hook(step,"step.log")).toContainText(LOG);
+    });
+  }
 });

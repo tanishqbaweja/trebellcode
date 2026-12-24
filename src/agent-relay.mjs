@@ -366,7 +366,9 @@ function acpToolItem(update,newId=randomUUID){
   if(update.namespace)return {type:"dynamicToolCall",id,namespace:String(update.namespace),tool:String(update.tool||update.title||update.kind||"tool"),arguments:update.rawInput??{},status,contentItems:update.content||null,success:update.status==="completed"?true:update.status==="failed"?false:null,durationMs:null,locations,rawOutput:update.rawOutput};
   // ACP sessions merge each tool update into the tool's last state and normalize its output (acp-tool-state.mjs): aggregatedOutput and
   // exitCode for commands, changes with paths and text for diffs.
-  if(update.kind==="execute")return {type:"commandExecution",id,command:update.title||"Command",cwd:"",processId:null,source:"agent",status,commandActions:[],aggregatedOutput:typeof update.rawOutput==="string"?update.rawOutput:typeof update.aggregatedOutput==="string"?update.aggregatedOutput:null,exitCode:Number.isInteger(update.exitCode)?update.exitCode:null,durationMs:null,rawInput:update.rawInput,locations};
+  if(update.kind==="execute")return {type:"commandExecution",id,command:update.title||"Command",cwd:"",processId:null,source:"agent",status,commandActions:[],aggregatedOutput:typeof update.rawOutput==="string"?update.rawOutput:typeof update.aggregatedOutput==="string"?update.aggregatedOutput:null,exitCode:Number.isInteger(update.exitCode)?update.exitCode:null,durationMs:null,rawInput:update.rawInput,locations,
+    // The harness shortened what the command printed, and this file holds all of it.
+    ...(update.outputCut===true?{outputCut:true}:{}),...(typeof update.logPath==="string"&&update.logPath?{logPath:update.logPath}:{})};
   if(update.kind==="edit"||update.kind==="delete"||update.kind==="move"){
     const changes=Array.isArray(update.changes)&&update.changes.length?update.changes:locations.map(location=>({path:location.path||location.uri||"",kind:update.kind}));
     // A file change whose locations were all left out names no file: it shows as the call it is, by its title.

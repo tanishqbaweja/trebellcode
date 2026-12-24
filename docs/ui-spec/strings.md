@@ -324,6 +324,9 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.step.show` | Show the step's details | A step's name while closed (CONV-STEP-02) |
 | `conv.step.hide` | Hide the step's details | The same while open |
 | `conv.step.exitCode` | Exit code {code} | An opened command's facts |
+| `conv.step.outputCut` | Output shortened | Under the output of a command whose harness kept only a part of it |
+| `conv.step.outputLog` | Whole output: | Before the path of the file that holds all of it |
+| `conv.step.copyPath` | Copy the path of the whole output | The name of the Copy after that path |
 | `conv.step.cutAfter` | one: {count} more line not shown; other: {count} more lines not shown | Under the start of a long text or diff, cut |
 | `conv.step.cutBefore` | one: {count} earlier line not shown; other: {count} earlier lines not shown | Above the end of a long command output, cut |
 | `conv.step.created` | Created {file} | A change that made its file |

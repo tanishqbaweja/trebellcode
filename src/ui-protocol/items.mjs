@@ -61,6 +61,8 @@ export const commandExecutionItem=z.object({
   status:toolStatus,
   aggregatedOutput:nullableString.optional(),
   exitCode:z.int().nullable().optional(),
+  // The harness shortened the output (outputCut), and the file that holds all of it, where it names one.
+  outputCut:z.boolean().optional(),logPath:z.string().optional(),
   durationMs:z.number().nonnegative().nullable().optional(),
 });
 // A file's change (src/step-changes.mjs): what happened to the file (add, update, delete or move), its diff, or a new or deleted file's

@@ -780,6 +780,17 @@ export function openCodeQuestionText(questions,answers=null,note=""){
 export function openCodeExitCode(tool,metadata){
   return toolKind(tool)==="execute"&&Number.isInteger(metadata?.exit)?metadata.exit:null;
 }
+// What a command of OpenCode's has printed so far, which it keeps in the call's metadata (output) while the command runs, or null for a call
+// that says none of it yet; and once it is done, whether OpenCode shortened its output, with the file that holds all of it, in which case
+// the output is read there too, since the call's own then ends in words for the model.
+export function openCodeRunOutput(tool,metadata){
+  return toolKind(tool)==="execute"&&typeof metadata?.output==="string"?metadata.output:null;
+}
+export function openCodeCutOutput(tool,metadata){
+  if(toolKind(tool)!=="execute"||metadata?.truncated!==true)return {};
+  const output=openCodeRunOutput(tool,metadata);
+  return {...(output===null?{}:{rawOutput:output}),outputCut:true,...(typeof metadata.outputPath==="string"&&metadata.outputPath?{logPath:metadata.outputPath}:{})};
+}
 function toolKind(tool){
   const id=String(tool||"").toLowerCase();
   if(id==="bash"||id==="shell")return "execute";
@@ -1314,10 +1325,10 @@ export class OpenCodeAgentSession{
         // A read's row opens to what it read, and a question's to what was asked and answered (textOutput), not to the item's JSON.
         const state=part.state||{},input=state.input||{},read=part.tool==="read",question=part.tool==="question"&&Array.isArray(input.questions);
         const answers=Array.isArray(state.metadata?.answers)?state.metadata.answers:null;
-        const output=read?unwrapOpenCodeRead(state.output):question?openCodeQuestionText(input.questions,answers,state.status==="error"?state.error:answers?"":state.output):state.output;
+        const output=read?unwrapOpenCodeRead(state.output):question?openCodeQuestionText(input.questions,answers,state.status==="error"?state.error:answers?"":state.output):state.output??(status==="in_progress"?openCodeRunOutput(part.tool,state.metadata):null);
         const notAllowed=status==="failed"?this.refusedCalls.get(String(part.callID||"")):undefined,exitCode=openCodeExitCode(part.tool,state.metadata);
         const changes=openCodeChanges(part.tool,input,status==="completed"?state.metadata:null);
-        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode}),...(changes?{changes}:{})};
+        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode}),...(changes?{changes}:{}),...(status==="completed"?openCodeCutOutput(part.tool,state.metadata):{})};
         this.onUpdate?.({sessionId:this.sessionId,update});
         // The task tool names the subagent's session once it has created it.
         if(part.tool==="task"&&part.state?.metadata?.sessionId)await this.#applyChildRules(part.state.metadata.sessionId);
