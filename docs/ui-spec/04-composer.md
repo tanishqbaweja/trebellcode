@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-claude): COMPOSER-EFFORT-01: Claude Code's levels over a limit are off with whose limit it is (check e), None turns its thinking off (check f), and Ultracode is a switch (check g). COMPOSER-ACCESS-01: Auto says when the model has none (check f).
 - 2026-12-24 (S2-claude): COMPOSER-HARNESS-03: a switch that would end Claude Code's background work asks first (check c).
 - 2026-12-24 (S2-claude): COMPOSER-FOLLOW-01: a message sent into a Claude Code turn no longer cuts off the command that runs (check g).
 - 2026-12-24 (S2-claude): COMPOSER-HARNESS-01: a model, level or speed picked while Claude Code works reaches the turn that runs, and no longer costs its background work (check f).
@@ -287,13 +288,19 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Thinking and Speed are kept apart: picking Fast never changes Thinking, and picking Max never changes Speed.
   - Default sends no level (`thinking` null), so the turn runs at the provider's own level, as the classic's Default does (PRIN-NATIVE-01); picking it clears the model's saved level.
   - A model with a measured level shows that level with nothing saved and offers no Default; every other model offers Default first.
+  - Claude Code's settings can limit a model's level (`maxEffortLevel`, for all models or one), and a higher one would quietly run at the limit. The levels over it stand in the list with whose settings stop there, "Your organization's Claude Code settings stop at High.", and cannot be picked; one saved before shows and goes as the limit.
+  - None on a Claude Code model is an answer without thinking first, for a quick, small question. Only the models that can do that offer it, by Claude Code's documentation: those before Opus 5.5, Sonnet 5.5 and Haiku 5.5, and no Fable model.
+  - Ultracode, on Claude Code's models with Extra high, is a switch among the model's own options and no level: Claude Code plans a large task and spreads it over many agents by itself, at whatever level Thinking has.
   - The levels' names are strings of the UI, one for each level Trebell Native has (`composer.thinking.level.*` in `strings.md`), since the server sends their ids only. A level with no string of its own (another harness's, M2) reads as its id comes from the server.
 - **Checks:**
   - a. Given GPT-6 Luna on OpenAI and nothing saved for it, then Thinking reads Max, marked as its default, and offers None, Low, Medium, High, Extra high and Max, with no Default; picking Fast keeps Max.
   - b. Given Fast picked, when the person sends, then the submit has `speed` `fast` and `thinking` as picked; after a reload both are still picked.
   - c. Given a model with no levels, then no Thinking picker shows.
+  - e. Given Claude Code settings of an organization with `maxEffortLevel` `high` and Max saved for the model, then Thinking reads High, Extra high and Max are off with the reason, and the message goes with High.
+  - f. Given a Claude Code thread on Claude Opus 5, when the person picks None and sends, then Claude Code runs the message with its thinking turned off; given High again, then it thinks again, in the same Claude Code. Given Claude Opus 5.5, then None is not offered.
+  - g. Given Ultracode turned on for a Claude Code model, then the next message runs with it at the level Thinking has, and turned off, without it.
   - d. Given GPT-5.6 on OpenAI and nothing saved for it, then Thinking reads Default and offers Default, then Low, Medium, High and Extra high, and a send carries `thinking` null; given High picked and then Default, the model's saved level is cleared and the next send carries `thinking` null again.
-- **Test hooks:** `data-tb="composer.thinking"` with `data-tb-level` (the level's id, empty for Default); `data-tb="composer.thinking.option"` with `data-tb-level` and `aria-checked`; `data-tb="composer.speed"` with `data-tb-speed`; `data-tb="composer.speed.option"` with `data-tb-speed` and `aria-checked`.
+- **Test hooks:** `data-tb="composer.thinking"` with `data-tb-level` (the level's id, empty for Default); `data-tb="composer.thinking.option"` with `data-tb-level`, `aria-checked` and, over the limit, `aria-disabled`; `data-tb="composer.thinking.why"`; `data-tb="composer.speed"` with `data-tb-speed`; `data-tb="composer.speed.option"` with `data-tb-speed` and `aria-checked`.
 - **Sources:** `src/model-reasoning-effort.mjs:38-96`; `src/native-configuration.mjs:61-63`; `src/codex-model-catalog.mjs:41-57`; `src/model-service-tier.mjs:110-144`; `ui/src/App.jsx:1243`, `:5273-5286`; PRIN-NATIVE-01; LEDGER-COMP-29, LEDGER-COMP-32, LEDGER-COMP-33, LEDGER-COMP-153, LEDGER-COMP-154.
 
 ### COMPOSER-ACCESS-01 The access level
@@ -306,6 +313,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The level the agent works at is the thread's own, never what a window's composer shows: a thread running in the background keeps its own level whatever another composer picks (PRIN-THIN-01).
   - Auto-accept edits is sent as itself, never turned into Supervised.
+  - Some of Claude Code's models have no Auto, and Claude Code then asks for every step. Where it says which have it, Auto's place in the list says so for the others, "Claude Code asks for every step with this model." Auto can be picked and sent all the same.
   - A level is off only where the harness said so. Limits that cannot be read turn nothing off, and a turn that its harness refuses says so itself. The reason names whose settings they are, an administrator's before the person's own.
   - The limits are asked for as a composer shows, and again as the person comes back to the window, since such a setting is changed somewhere else.
   - Only a new draft starts from a default. An existing thread needs its own record or a turn naming its access level. An item or phase alone does not count. If the record names no recognised level, use Supervised, never the global or project default. A local pick still wins for the next send.
@@ -313,6 +321,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - a. Given a Native thread at Supervised, when the person picks Auto-accept edits and sends, then the submit has `permissionMode` `edits`, the turn's meta reads "Auto-accept edits", and a write in that turn shows no approval card.
   - b. Given a thread that last ran at Full access, when it opens, then the picker reads Full access.
   - d. Given a project whose Claude Code settings turn Full access off, then in its threads the picker shows it as off with "This project's Claude Code settings turn Full access off.", a press on it changes nothing, and a thread at Full access sends nothing until another level is picked.
+  - f. Given a Claude Code model that Claude Code does not mark as having Auto while it marks another, then the line stands under Auto, and Send stays as it was; given a Claude Code that marks none, then no line shows.
   - e. Given the setting taken away in an editor, when the person comes back to the window, then the note goes and Send is on.
   - c. Given a cached Full access thread whose latest turn now says Read only, on reconnect Enter sends nothing until the resume and the new history have arrived. The next submit uses Read only unless the person picked another level.
 - **Test hooks:** `data-tb="composer.access"` with `data-tb-access="supervised|edits|auto|full|read-only"`; `data-tb="composer.access.option"` with `data-tb-access`, `aria-checked` and, for a level that is off, `aria-disabled`; `data-tb="composer.access.why"` for its reason; `data-tb="composer.note"` with `data-tb-kind="level-off"`.

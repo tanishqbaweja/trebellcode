@@ -572,6 +572,7 @@ const STRINGS = {
   "composer.speed.standard": "Standard",
   "composer.speed.fast": "Fast",
   "composer.speed.fastNote": "Faster answers, at a higher price",
+  "composer.access.autoAsks": "{harness} asks for every step with this model.",
   "composer.access": "Access",
   "composer.workspace.thisFolder": "This folder",
   "composer.context": "Context",

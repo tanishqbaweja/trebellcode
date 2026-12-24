@@ -19,7 +19,7 @@ const option=(page,name)=>page.getByRole("menuitemradio",{name,exact:true});
 const focusWindow=page=>page.evaluate(()=>window.dispatchEvent(new Event("focus")));
 
 async function watch(page,{harness="cursor",setup=()=>active,grants=()=>senders,readers=()=>harnesses,models=({harness:asked})=>listOf(asked),read=thread=>thread,feed={},accepts=features,
-  live=null,history=[],queue=()=>[],settings={},choices=[{harness:"native",profiles:[]},...harnesses.map(kind=>({harness:kind,profiles:profilesOf(kind)}))],answer=()=>undefined,path=`/next/thread/${threadId}`,projects=[],limits=()=>({})}={}){
+  live=null,history=[],queue=()=>[],settings={},choices=[{harness:"native",profiles:[]},...harnesses.map(kind=>({harness:kind,profiles:profilesOf(kind)}))],answer=()=>undefined,path=`/next/thread/${threadId}`,projects=[],limits=()=>({}),efforts={}}={}){
   const key=`${harness}:openai:${model}`,profile=harness+"-default";
   const saved={modelProvider:"openai",defaultPermissionMode:"full",followUpMode:"steer",modelReasoningEfforts:{[key]:"high",[`native:openai:${model}`]:"low"},modelServiceTiers:{[key]:"fast"},
     modelOptionValues:{[key]:{context:"1m",thinking:"false"}},...settings};
@@ -42,7 +42,7 @@ async function watch(page,{harness="cursor",setup=()=>active,grants=()=>senders,
     requests.push(`${request.method()} ${at}`);
     if(at==="/api/bootstrap")return route.fulfill({json:await setup()});
     if(at==="/api/state")return route.fulfill({json:{projects,settings:saved}});
-    if(at==="/api/access-limits")return route.fulfill({json:{limits:limits(Object.fromEntries(url.searchParams))}});
+    if(at==="/api/access-limits")return route.fulfill({json:{limits:limits(Object.fromEntries(url.searchParams)),efforts}});
     if(at==="/api/harnesses")return route.fulfill({json:{harnesses:choices}});
     if(at==="/api/models"){const asked=Object.fromEntries(url.searchParams);lists.push(asked);return route.fulfill({json:await models(asked)})}
     if(at==="/api/settings"){
@@ -445,6 +445,18 @@ test("COMPOSER-HARNESS-03, LEDGER-COMP-91: a Claude Code thread goes on in anoth
 // ---- A new thread
 const home={path:"/next/",projects:[{id:"parser",name:"Parser tools",path:"H:/work/parser",environmentId:null,effectiveSettings:{}}]};
 const picker=page=>hook(page,"start.harnessPicker"),starts=(page,harness,profile)=>page.locator(`[data-tb="start.harness"][data-tb-harness="${harness}"]${profile?`[data-tb-profile="${profile}"]`:""}`);
+test("COMPOSER-EFFORT-01 e, f, g, COMPOSER-ACCESS-01 f: Claude Code's levels over a limit say whose it is, None and Ultracode go with the message, and Auto says that the model asks for every step and is sent all the same",async({page})=>{
+  const why="Your organization's Claude Code settings stop at High.",row={id:model,name:"Parser Fast",reasoningEfforts:["none","high","xhigh","max"],asksInAuto:true,modelOptions:[{id:"ultracode",label:"Ultracode",type:"boolean",defaultValue:"false"}]};
+  const {socket}=await watch(page,{harness:"claude",efforts:{[model]:{max:"high",why}},settings:{modelReasoningEfforts:{[`claude:openai:${model}`]:"max"},modelOptionValues:{[`claude:openai:${model}`]:{}},modelServiceTiers:{}},models:({harness})=>listOf(harness,{metadata:{agentRuntime:harness,provider:harness,models:[row,{id:"simple",name:"Simple",reasoningEfforts:["high"]}]}})});
+  await composing(page,"claude");const thinking=hook(page,"composer.thinking"),level=name=>page.locator(`[data-tb="composer.thinking.option"][data-tb-level="${name}"]`);await expect(thinking).toHaveAttribute("data-tb-level","high");
+  await thinking.click();await expect(hook(page,"composer.thinking.why")).toHaveText([why,why]);for(const [name,off] of [["none",null],["high",null],["xhigh","true"],["max","true"]])off?await expect(level(name)).toHaveAttribute("aria-disabled",off):await expect(level(name)).not.toHaveAttribute("aria-disabled");
+  await level("max").click({force:true});await expect(thinking).toHaveAttribute("data-tb-level","high");await level("none").click();await expect(thinking).toHaveText("Thinking None");
+  await page.locator('[data-tb="composer.modelOption"][data-tb-option="ultracode"]').click();await option(page,"On").click();
+  await hook(page,"composer.access").click();await expect(hook(page,"composer.access.autoNote")).toHaveText("Claude Code asks for every step with this model.");await page.locator('[data-tb="composer.access.option"][data-tb-access="auto"]').click();await expect(hook(page,"composer.note")).toHaveCount(0);
+  await input(page).fill("Which year is it?");await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");expect(await sentOnce(socket)).toMatchObject({thinking:"none",modelOptions:{ultracode:"true"},permissionMode:"auto"});
+  await hook(page,"composer.model").click();await page.locator('[data-tb="composer.model.option"][data-tb-model="simple"]').click();await hook(page,"composer.access").click();await expect(hook(page,"composer.access.option").first()).toBeVisible();await expect(hook(page,"composer.access.autoNote")).toHaveCount(0);
+});
+
 test("COMPOSER-ACCESS-01: a new thread asks for the levels of the harness, the account and the folder it would start in",async({page})=>{
   const asked=[],full="This project's Claude Code settings turn Full access off.",note=page.locator('[data-tb="composer.note"][data-tb-kind="level-off"]');
   await watch(page,{...home,harness:"claude",choices:[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts}],limits:query=>{asked.push(query);return {full}}});

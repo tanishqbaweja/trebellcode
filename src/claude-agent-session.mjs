@@ -75,8 +75,10 @@ function mcpBoundMs(servers,startMs){
 const isOwnServer=server=>server?.type==="sdk";
 export const CLAUDE_MCP_REGISTRATION_TIMED_OUT="Claude Code did not finish starting this thread's MCP servers. Send the message again; if it keeps happening, check the MCP servers in Settings.";
 // What a running Claude Code can be told, of what its query was opened with (#queryKey), and how long it has to take each.
-const TOLD_LIVE=new Set(["model","effort","fast"]);
+const TOLD_LIVE=new Set(["model","effort","fast","ultracode"]);
 const TELL_BOUND_MS=8_000;
+// The level that asks for no thinking at all, which is no effort of Claude Code's but its thinking turned off.
+const NO_THINKING="none",levelOf=effort=>effort===NO_THINKING?null:effort??null;
 function onlyTold(key,wanted){
   const now=JSON.parse(key),next=JSON.parse(wanted),differs=name=>JSON.stringify(now[name])!==JSON.stringify(next[name]);
   return key!==wanted&&[...new Set([...Object.keys(now),...Object.keys(next)])].every(name=>TOLD_LIVE.has(name)||!differs(name));
@@ -778,7 +780,7 @@ export class ClaudeAgentSession{
     this.helperSharesRuntime=!this.spawnProcess&&String(this.env.CLAUDE_CONFIG_DIR||"")===String(process.env.CLAUDE_CONFIG_DIR||"");
     // said: the latest note on the model that answers and on the speed (#say).
     this.said=new Map();
-    this.sessionId=null;this.model=null;this.reasoningEffort=null;this.serviceTier=null;this.collaborationMode="default";this.agent=null;
+    this.sessionId=null;this.model=null;this.reasoningEffort=null;this.serviceTier=null;this.ultracode=false;this.collaborationMode="default";this.agent=null;
     // opening: the prompt opening its process, which Stop and close mark stopped.
     this.closed=false;this.startedOnce=false;this.persistedTurns=persistedTurns;this.opening=null;
     // A fork or rewind that has not run yet: the first query resumes the source at the cursor into this session's new id.
@@ -958,7 +960,10 @@ export class ClaudeAgentSession{
 
   async setModel(model){if((model||null)!==this.model)this.said.delete("model");this.model=model||null;return {modelId:this.model}}
   setPermissionMode(mode){this.permissionMode=normalizePermissionMode(mode);return this.permissionMode}
-  setReasoningEffort(effort){const value=String(effort||"").trim().toLowerCase();this.reasoningEffort=CLAUDE_EFFORTS.has(value)?value:null;return this.reasoningEffort}
+  // One of Claude Code's levels, or "none" for an answer without thinking first (NO_THINKING).
+  setReasoningEffort(effort){const value=String(effort||"").trim().toLowerCase();this.reasoningEffort=CLAUDE_EFFORTS.has(value)||value===NO_THINKING?value:null;return this.reasoningEffort}
+  // What a model has besides its level and its speed: Ultracode, on or off.
+  setModelOptions(options){this.ultracode=options?.ultracode==="true";return {ultracode:this.ultracode}}
   setServiceTier(tier){const next=String(tier||"").trim().toLowerCase()==="fast"?"fast":null;if(next!==this.serviceTier)this.said.delete("speed");this.serviceTier=next;return this.serviceTier}
   setCollaborationMode(mode){this.collaborationMode=mode==="plan"?"plan":"default";return this.collaborationMode}
   /**
@@ -1003,8 +1008,10 @@ export class ClaudeAgentSession{
         // Auto needs a model that has it: one the last model had no Auto for comes back with this one.
         if(next.permissionMode==="auto"&&live.permissionMode!=="auto")await withTimeout(live.query.setPermissionMode("auto"),TELL_BOUND_MS).then(()=>{live.permissionMode=live.openedPermissionMode="auto"},()=>{});
       }
-      const settings={...(differs("effort")?{effortLevel:next.effort}:{}),...(differs("fast")?{fastMode:next.fast||null}:{})};
-      if(Object.keys(settings).length){await withTimeout(live.query.applyFlagSettings(settings),TELL_BOUND_MS);took("effort","fast")}
+      if((now.effort===NO_THINKING)!==(next.effort===NO_THINKING))await withTimeout(next.effort===NO_THINKING?live.query.setMaxThinkingTokens(0):live.query.setMaxThinkingTokens(null,"summarized"),TELL_BOUND_MS);
+      const settings={...(levelOf(now.effort)!==levelOf(next.effort)?{effortLevel:levelOf(next.effort)}:{}),...(differs("fast")?{fastMode:next.fast||null}:{}),...(differs("ultracode")?{ultracode:next.ultracode||null}:{})};
+      if(Object.keys(settings).length)await withTimeout(live.query.applyFlagSettings(settings),TELL_BOUND_MS);
+      took("effort","fast","ultracode");
       return true;
     }catch{return false}
   }
@@ -1149,7 +1156,7 @@ export class ClaudeAgentSession{
   #queryKey(){
     return JSON.stringify({
       ...claudeQueryPolicy(this.permissionMode,this.collaborationMode),
-      model:sdkModel(this.model)||null,effort:this.reasoningEffort,fast:this.serviceTier==="fast",agent:this.agent||null,
+      model:sdkModel(this.model)||null,effort:this.reasoningEffort,fast:this.serviceTier==="fast",ultracode:this.ultracode,agent:this.agent||null,
       sessionId:this.sessionId,fork:this.pendingFork?.resumeSessionAt||null,
     });
   }
@@ -1195,6 +1202,7 @@ export class ClaudeAgentSession{
     const settings={
       showThinkingSummaries:true,
       ...(this.serviceTier==="fast"?{fastMode:true}:{}),
+      ...(this.ultracode?{ultracode:true}:{}),
       ...(this.autoCompactWindow?{autoCompactWindow:this.autoCompactWindow}:{}),
       ...(allowRules.length?{permissions:{allow:allowRules}}:{}),
     };
@@ -1219,8 +1227,8 @@ export class ClaudeAgentSession{
       // the env values the person set for them, where other local users can read them, and Claude Code exits at startup on that flag
       // next to an administrator's managed-mcp.json. They go over stdin once it runs (#sendMcpServers).
       ...(this.agent?{agent:this.agent}:{}),
-      ...(this.reasoningEffort?{effort:this.reasoningEffort}:{}),
-      thinking:{type:"adaptive",display:"summarized"},
+      ...(levelOf(this.reasoningEffort)?{effort:this.reasoningEffort}:{}),
+      thinking:this.reasoningEffort===NO_THINKING?{type:"disabled"}:{type:"adaptive",display:"summarized"},
       // Claude Code draws a sketch beside the choices of its questions only for an app that shows them, as Trebell's question card does.
       toolConfig:{askUserQuestion:{previewFormat:"markdown"}},
       settings,

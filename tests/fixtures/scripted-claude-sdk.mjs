@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 // it was told another model (call.model), and
 // turn({message,index,options,emit,signal,call}) runs for each user message in turn, a "now" message at once as Claude Code takes a
 // steer into the running turn; signal aborts once the query closes (Stop, close). init adds to the init frame (or is a function of
-// the options); control answers the Query's control requests by name (setMcpServers, setPermissionMode, setModel, applyFlagSettings,
+// the options); control answers the Query's control requests by name (setMcpServers, setPermissionMode, setModel, applyFlagSettings, setMaxThinkingTokens,
 // backgroundTasks, and getContextUsage, which a Query without control.getContextUsage lacks, as an older SDK does), and
 // control.return(call) is what the Query's return() waits on (the SDK waits there for the CLI to exit). Each call logs its inputs and
 // control requests in order; call.emit sends a frame of its own and call.end(error) ends the stream, as a CLI that exits. With spawn,
@@ -44,6 +44,7 @@ export function scriptedClaudeSdk({turn=({message,emit})=>emit(claudeResult(mess
       // The model it goes on with, which it reports with the next message.
       async setModel(model){const given=await answer("setModel",[model],undefined);Object.assign(call,{model,moved:true});return given},
       async applyFlagSettings(settings){return answer("applyFlagSettings",[settings],undefined)},
+      async setMaxThinkingTokens(tokens,...display){return answer("setMaxThinkingTokens",[tokens,...display],undefined)},
       async setMcpServers(servers){return answer("setMcpServers",[servers],{added:Object.keys(servers),removed:[],errors:{}})},
       async backgroundTasks(toolUseId){return answer("backgroundTasks",[toolUseId],true)},
       initializationResult:async()=>({commands:[],agents:[],models:[]}),

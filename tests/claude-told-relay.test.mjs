@@ -53,6 +53,13 @@ test("COMPOSER-HARNESS-03: a classic window is told what a switch of profile wou
   await assert.rejects(set(window),/Switching the profile ends it\.$/);assert.equal(own(),w.profile);await set(classic);assert.deepEqual([own(),w.stand.calls[0].closed],["claude-other",true]);
 });
 
+test("COMPOSER-EFFORT-01 f, g: a message sent with None and Ultracode runs so in Claude Code, and the next one without them runs without",slow,async t=>{
+  const options=[{id:"ultracode",label:"Ultracode",type:"boolean",defaultValue:"false"}],w=await harnessWorld(t,"claude",{services:{models:()=>({agentRuntime:"claude",ready:true,models:["claude-test"],metadata:{agentRuntime:"claude",provider:"claude",models:[{id:"claude-test",name:"Test",provider:"claude",supportedReasoningEfforts:["none","high"],modelOptions:options}]}})}});
+  const window=await w.open(asking([w.kind])),first=await w.send(window,w.draft("m-1",w.project,{thinking:"none",modelOptions:{ultracode:"true"}}));await w.ended(window,first.turnId);const {options:launched}=w.stand.calls[0];assert.deepEqual([launched.thinking,launched.settings.ultracode],[{type:"disabled"},true]);
+  const next=await w.send(window,w.draft("m-2",{threadId:first.threadId},{thinking:"high",modelOptions:{}}));await w.ended(window,next.turnId);
+  assert.deepEqual([w.stand.calls.length,w.stand.calls[0].log.filter(([name])=>["setMaxThinkingTokens","applyFlagSettings"].includes(name))],[1,[["setMaxThinkingTokens",null,"summarized"],["applyFlagSettings",{effortLevel:"high",ultracode:null}]]]);
+});
+
 test("WIRE-CLAUDE-01: a harness that takes no pick on its way answers that the turn goes on as it is, and its thread keeps its model",slow,async t=>{
   const w=await harnessWorld(t,"opencode",{hold:true}),window=await w.open(asking([w.kind])),{threadId,turnId}=await w.send(window,w.draft("m-1",w.project)),before=w.store.get(threadId).model;
   const answer=await window.request("thread/settings/update",{threadId,...pick});assert.equal(answer.changed,false);assert.equal(w.store.get(threadId).model,before);w.stand.release();await w.ended(window,turnId);

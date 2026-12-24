@@ -88,3 +88,11 @@ test("Claude model catalog keeps Claude Code's rows, efforts and fast mode, with
   assert.deepEqual(catalog.metadata[1],{id:"fable",name:"Fable",provider:"claude",agent:"Claude Code",resolvedModel:"claude-fable-5-1",supportedReasoningEfforts:["low"],supportsFastMode:false});
   assert.deepEqual(claudeModelCatalog(null),{models:[],metadata:[],preferred:null});
 });
+
+test("COMPOSER-EFFORT-01 f, g, COMPOSER-ACCESS-01 f: a Claude model's row offers None where its thinking can be turned off and Ultracode beside Extra high, and says that Auto asks only in a list that marks Auto at all",()=>{
+  const rows=models=>claudeModelCatalog({models}).metadata,row=(value,more={})=>({value,supportedEffortLevels:["high","xhigh"],...more}),none=id=>rows([row("x",{resolvedModel:id})])[0].supportedReasoningEfforts[0]==="none";
+  for(const id of ["claude-opus-5","claude-sonnet-5","claude-haiku-4-5","claude-haiku-4-5-20251001","us.anthropic.claude-opus-4-8-v1:0"])assert.equal(none(id),true,id);
+  for(const id of ["claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5","claude-fable-5","claude-fable-5-1","claude-opus-6","claude-sonnet-10","opus","default","gpt-6"])assert.equal(none(id),false,id);
+  assert.deepEqual(rows([row("a"),row("b",{supportedEffortLevels:["high"]})]).map(({modelOptions})=>modelOptions?.map(({id,type})=>[id,type])),[[["ultracode","boolean"]],undefined]);
+  assert.deepEqual(rows([row("a",{supportsAutoMode:true}),row("b"),row("c",{supportsAutoMode:false})]).map(({asksInAuto})=>asksInAuto),[undefined,true,true]);assert.deepEqual(rows([row("a"),row("b",{supportsAutoMode:false})]).map(({asksInAuto})=>asksInAuto),[undefined,undefined]);
+});

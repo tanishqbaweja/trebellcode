@@ -6,7 +6,7 @@ import { CLAUDE_BACKGROUND_WORK_BLOCKS_CHANGE, ClaudeAgentSession } from "../src
 import { claudeResult, scriptedClaudeSdk } from "./fixtures/scripted-claude-sdk.mjs";
 
 const say=text=>[{type:"text",text}],until=async check=>{for(let i=0;i<400&&!check();i++)await new Promise(resolve=>setTimeout(resolve,5));assert.ok(check())};
-const told=call=>call.log.filter(([name])=>["setModel","applyFlagSettings","setPermissionMode"].includes(name));
+const told=call=>call.log.filter(([name])=>["setModel","applyFlagSettings","setPermissionMode","setMaxThinkingTokens"].includes(name));
 const refused=async()=>{throw new Error("Unsupported control request subtype")};
 function session(t,{sdk},options={}){
   const updates=[],claude=new ClaudeAgentSession({cwd:"/repo",sdk,onUpdate:params=>updates.push(params.update),...options});t.after(()=>claude.close());
@@ -67,4 +67,19 @@ test("WIRE-CLAUDE-01: a pick a running Claude Code does not take leaves the turn
   assert.deepEqual(await Promise.all([other.goOnWith({model:"sonnet",modelLabel:"Sonnet"}),other.goOnWith({model:"haiku",modelLabel:"Haiku"})]),[true,true]);
   assert.deepEqual(told(slow.calls[0]).map(([,model])=>model),["sonnet","haiku"]);assert.equal(other.model,"haiku");assert.deepEqual(other.notices(),["Sonnet","Haiku"].map(name=>`From here on Claude Code works with ${name}.`));
   gate.resolve();await Promise.all([running,second]);
+});
+
+test("COMPOSER-EFFORT-01 f: None turns Claude Code's thinking off, as it starts and while it runs, and another level turns it on again in the same Claude Code",async t=>{
+  const fake=scriptedClaudeSdk(),claude=session(t,fake);await claude.start({model:"claude-opus-5"});claude.setReasoningEffort("none");await claude.prompt(say("Which year is it?"));
+  assert.deepEqual([fake.calls[0].options.thinking,fake.calls[0].options.effort],[{type:"disabled"},undefined]);
+  claude.setReasoningEffort("high");await claude.prompt(say("Plan it"));claude.setReasoningEffort("none");await claude.prompt(say("Now quick"));claude.setReasoningEffort(null);await claude.prompt(say("As you like"));
+  assert.deepEqual(told(fake.calls[0]),[["setMaxThinkingTokens",null,"summarized"],["applyFlagSettings",{effortLevel:"high"}],["setMaxThinkingTokens",0],["applyFlagSettings",{effortLevel:null}],["setMaxThinkingTokens",null,"summarized"]]);assert.equal(fake.calls.length,1);
+  const plain=scriptedClaudeSdk(),other=session(t,plain);await other.start();await other.prompt(say("hi"));assert.deepEqual(plain.calls[0].options.thinking,{type:"adaptive",display:"summarized"});
+});
+
+test("COMPOSER-EFFORT-01 g: Ultracode is on from Claude Code's start or while it runs, whatever the level, and off again",async t=>{
+  const fake=scriptedClaudeSdk(),claude=session(t,fake);await claude.start();claude.setReasoningEffort("medium");claude.setModelOptions({ultracode:"true"});await claude.prompt(say("Port the parser"));
+  assert.deepEqual([fake.calls[0].options.settings.ultracode,fake.calls[0].options.effort],[true,"medium"]);claude.setModelOptions(undefined);await claude.prompt(say("Thanks"));claude.setModelOptions({ultracode:"true"});await claude.prompt(say("The rest too"));
+  assert.deepEqual(told(fake.calls[0]),[["applyFlagSettings",{ultracode:null}],["applyFlagSettings",{ultracode:true}]]);assert.equal(fake.calls.length,1);
+  const plain=scriptedClaudeSdk(),other=session(t,plain);await other.start();await other.prompt(say("hi"));assert.equal(Object.hasOwn(plain.calls[0].options.settings,"ultracode"),false,"nothing is said of it until it is picked");
 });

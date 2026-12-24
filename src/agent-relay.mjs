@@ -3984,6 +3984,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(!checkSelection)applyCollaborationMode(thread,session,params);
         if(Object.prototype.hasOwnProperty.call(params,"reasoningEffort"))session.setReasoningEffort(params.reasoningEffort);
         if(Object.prototype.hasOwnProperty.call(params,"serviceTier"))session.setServiceTier(params.serviceTier);
+        session.setModelOptions(params.modelOptions);
       }
       // OpenCode runs each turn with the thread's permission mode (its session rules) and the composer's reasoning level (its model's
       // variant).

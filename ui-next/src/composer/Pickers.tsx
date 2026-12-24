@@ -113,9 +113,10 @@ export interface ThinkingPickerProps extends PickerState {
 }
 
 export function ThinkingPicker({ choice, open, onOpen, onPick }: ThinkingPickerProps) {
-  const option = (level: string, children: ReactNode): PickerOption => ({
+  const option = (level: string, children: ReactNode, off = false): PickerOption => ({
     value: level,
     checked: choice.level === level,
+    off,
     hook: "composer.thinking.option",
     data: { "data-tb-level": level },
     children,
@@ -135,10 +136,14 @@ export function ThinkingPicker({ choice, open, onOpen, onPick }: ThinkingPickerP
     ...choice.levels.map(level =>
       option(
         level,
-        <span className={styles.line}>
-          <span>{named(LEVEL_NAMES, level)}</span>
-          {level === choice.measured && <span className={styles.tag}>{t("composer.option.default")}</span>}
-        </span>,
+        <>
+          <span className={styles.line}>
+            <span>{named(LEVEL_NAMES, level)}</span>
+            {level === choice.measured && <span className={styles.tag}>{t("composer.option.default")}</span>}
+          </span>
+          {choice.over?.includes(level) && <span className={styles.note} data-tb="composer.thinking.why" data-tb-data="">{choice.why}</span>}
+        </>,
+        choice.over?.includes(level),
       ),
     ),
   ];
@@ -206,6 +211,8 @@ export function SpeedPicker({ choice, open, onOpen, onPick }: SpeedPickerProps) 
 export interface AccessPickerProps extends PickerState {
   /** The levels the harness will not run at, each with why. */
   readonly limits?: AccessLimits;
+  /** What the shown model does at Auto, where that is not Auto. */
+  readonly autoNote?: string | null;
   readonly access: AccessLevel;
   readonly onPick: (access: AccessLevel) => void;
 }
@@ -213,10 +220,10 @@ export interface AccessPickerProps extends PickerState {
 /** The access level's name. */
 const accessWords = (access: AccessLevel): string => t(nameOf(ACCESS_NAMES, access) ?? "access.supervised");
 
-export function AccessPicker({ access, limits, open, onOpen, onPick }: AccessPickerProps) {
+export function AccessPicker({ access, limits, autoNote, open, onOpen, onPick }: AccessPickerProps) {
   const options: PickerOption[] = ACCESS_LEVELS.map(level => ({
     value: level, checked: level === access, hook: "composer.access.option", data: { "data-tb-access": level }, off: limits?.[level] !== undefined,
-    children: <><span>{accessWords(level)}</span>{limits?.[level] && <span className={styles.note} data-tb="composer.access.why" data-tb-data="">{limits[level]}</span>}</>,
+    children: <><span>{accessWords(level)}</span>{limits?.[level] && <span className={styles.note} data-tb="composer.access.why" data-tb-data="">{limits[level]}</span>}{level === "auto" && !limits?.auto && autoNote && <span className={styles.note} data-tb="composer.access.autoNote">{autoNote}</span>}</>,
   }));
   return (
     <Picker

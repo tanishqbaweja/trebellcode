@@ -198,7 +198,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(asked.speed)tiers[key]=asked.speed;else delete tiers[key];
     const picks={...saved,modelReasoningEfforts:efforts,modelServiceTiers:tiers};
     // Only the options the model offers survive turnStartParams. An empty pick must not revive another window's choices.
-    if(asked.harness==="cursor"||asked.harness==="codex")picks.modelOptionValues={[key]:asked.modelOptions};
+    if(["cursor","codex","claude"].includes(asked.harness))picks.modelOptionValues={[key]:asked.modelOptions};
     return picks;
   }
   const draftPaths=draft=>draft.attachments.map(file=>file.path);

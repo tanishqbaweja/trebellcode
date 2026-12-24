@@ -164,9 +164,9 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `composer.profile.running` | Stop the running turn before switching the profile | Why the picker is off; it names the account until then |
 | `composer.profile.switching` | Checking the profile | The same, while the server checks the picked one; it names the account until then |
 | `composer.profile.failed` | Could not switch to {profile}. | The note line, followed by the reason |
-| `composer.profile.endsWork` | Claude Code still runs {work} in the background. Switching to {profile} ends it. / Claude Code still runs {count} things in the background: {work}. Switching to {profile} ends them. | The question before a switch that would end background work; work: each by its name |
-| `composer.profile.endWork` | Switch and end it / Switch and end them | Its yes |
-| `composer.profile.keepWork` | Keep it running / Keep them running | Its no, which has the keyboard |
+| `composer.profile.endsWork` | one: Claude Code still runs {work} in the background. Switching to {profile} ends it.; other: Claude Code still runs {count} things in the background: {work}. Switching to {profile} ends them. | The question before a switch that would end background work; work: each by its name |
+| `composer.profile.endWork` | one: Switch and end it; other: Switch and end them | Its yes |
+| `composer.profile.keepWork` | one: Keep it running; other: Keep them running | Its no, which has the keyboard |
 | `harness.otherThread` | This thread runs on {harness}, so it opens in the classic UI. | The lane for a thread of another harness, with Back to classic |
 | `panel.noThread` | Open a thread to see its details here | The right panel with no thread open |
 | `lane.opening` | Opening thread | The lane while a thread not in the cache opens, from 200 ms |
@@ -819,6 +819,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.speed.fast` | Fast | The same |
 | `composer.speed.fastNote` | Faster answers, at a higher price | Under Fast |
 | `composer.access` | Access | The access level picker's name (COMPOSER-ACCESS-01); its options are `access.*` |
+| `composer.access.autoAsks` | {harness} asks for every step with this model. | Under Auto in its list, for a model without Auto (COMPOSER-ACCESS-01) |
 | `composer.workspace.thisFolder` | This folder | The footer's workspace in a project |
 | `composer.context` | Context | The context meter's name (COMPOSER-CONTEXT-01) |
 | `composer.context.tip` | {used} of {window} tokens in the last request, {total} in this turn so far | Its tooltip |
