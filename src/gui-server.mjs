@@ -89,6 +89,7 @@ import { executeDelegation } from "./delegation-executor.mjs";
 import { cleanupDelegationWorktree, createDelegationWorktree } from "./delegation-worktree.mjs";
 import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, createCodexRequestForms, isCodexToolCallApproval, POLICY_ALLOW, resolveCodexApprovalByPolicy, withCodexAuto, withCodexFullAccessPolicy, withCodexReviewer, withCodexSupervision, workspaceFilePath } from "./codex-policy-adapter.mjs";
 import { codexErrorAnswer } from "./codex-errors.mjs";
+import { codexAccessLimits, readClaudeAccessLimits } from "./access-limits.mjs";
 import { allowsSession, approvalThreadId, createCodexSessionApprovals, sessionApprovalKind, sessionApprovalResult } from "./codex-session-approvals.mjs";
 import { CODEX_GOAL_CONTINUATION_GRACE_MS, createCodexGoalContinuations } from "./codex-goal-continuation.mjs";
 import { codexMessageAsTyped } from "./codex-goal-start.mjs";
@@ -2394,6 +2395,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const instance=HARNESS_SENDERS.includes(harness)?harnessProfile({instances:agentRuntimes.instances(),settings:state.settings(),harness,requested:profile}):null;
     return instance?{harness,provider:null,instance}:null;
   }
+  async function harnessAccessLimits({harness,profile=null,cwd=null}){
+    const destination=["claude","codex"].includes(harness)?harnessDestination({harness,profile}):null;if(!destination?.instance||mock)return {};
+    if(harness==="claude")return readClaudeAccessLimits({cwd:cwd&&existsSync(cwd)?cwd:null,env:agentRuntimes.childEnv(destination.instance)});
+    return codexAccessLimits((await codexRead(null,"configRequirements/read",{},{instanceId:destination.instance.id}))?.requirements);
+  }
   // The lists of those destinations, kept as the active harness's is (submitCatalog), the ones used last of them.
   const harnessCatalogs=new Map(),destinationKey=({harness,provider,instance})=>JSON.stringify([harness,provider,instance?.id??null]);
   function harnessCatalog(destination){
@@ -3931,6 +3937,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }catch(error){return json(res,400,{error:error.message,...(error.missingPaths?{missing:error.missingPaths,...(error.missingIn?{missingIn:error.missingIn}:{})}:{})});}
     }
     if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:mock?HARNESS_SENDERS.filter(harness=>harness!=="codex"):HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings(),compatible:item=>agentRuntimes.compatibleInstanceIds(item)})});
+    // The access levels a harness will not run at for a profile in a folder, each with why. What cannot be read limits nothing: a turn that
+    // its harness refuses says so itself.
+    if(url.pathname==="/api/access-limits"&&req.method==="GET"){
+      const query=url.searchParams;return json(res,200,{limits:await harnessAccessLimits({harness:query.get("harness"),profile:query.get("profile"),cwd:query.get("cwd")}).catch(()=>({}))});
+    }
     if(url.pathname==="/api/models"){
       // harness, with its profile or Native's provider, asks for that one's own list. Without it the list is the active harness's.
       const harness=url.searchParams.get("harness");

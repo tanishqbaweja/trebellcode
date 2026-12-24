@@ -45,6 +45,9 @@ test("REQUEST-LEVEL-01, WIRE-CODEX-02: a Codex that takes no \"untrusted\" is as
   assert.deepEqual(forms.forTarget(turn,at).params,{threadId:"t",approvalPolicy:"on-request",sandboxPolicy:{type:"readOnly"}});assert.equal(forms.forTarget(turn,other),turn);
   // A thread that starts under another policy than the one asked for says the same, without an error.
   assert.equal(forms.again(start,{result:{thread:{},approvalPolicy:"untrusted"}},other),null);assert.equal(forms.forTarget(turn,other),turn);
+  // A refusal that names the setting in words of its own is one too, as an organization's rules give it. One about something else is not.
+  for(const [at,message] of ["invalid value for `approval_policy`: `UnlessTrusted` is not in the allowed set","invalid value for `sandbox_mode`: `WorkspaceWrite` is not in the allowed set"].entries()){const ruled={targetUrl:`ws://ruled-${at}`},next=forms.again(turn,{error:{code:-32600,message}},ruled);assert.deepEqual([next.params.approvalPolicy,next.params.sandboxPolicy],["on-request",{type:"readOnly"}]);assert.equal(forms.again(next,{error:{code:-32600,message}},ruled),null)}
+  assert.equal(forms.again(turn,{error:{code:-32000,message:"The usage limit has been reached"}},other),null);assert.equal(forms.forTarget(turn,other),turn);
   assert.equal(forms.again(start,{result:{thread:{},approvalPolicy:"on-request"}},other),null);assert.equal(forms.forTarget(turn,other).params.approvalPolicy,"on-request");
 });
 

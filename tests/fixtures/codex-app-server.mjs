@@ -33,10 +33,14 @@ const sections=shelf("sections.json"),codexProjects=shelf("projects.json");
 const threadView=(thread,turns=[])=>({id:thread.id,name:thread.name??null,preview:thread.preview||"",cwd:thread.cwd,model:thread.model,modelProvider:"openai",createdAt:thread.createdAt,updatedAt:thread.updatedAt,ephemeral:false,source:"appServer",cliVersion:"0.179.0",sessionId:thread.id,projectId:null,section:thread.section??null,
   parentThreadId:thread.parentThreadId??null,section:thread.section??null,projectId:thread.projectId??null,historyMode:"paginated",status:loaded.has(thread.id)?loaded.get(thread.id).turn?{type:"active",activeFlags:[]}:{type:"idle"}:{type:"notLoaded"},turns});
 const settingsView=thread=>({model:thread.model,modelProvider:"openai",reasoningEffort:thread.effort??null,serviceTier:thread.serviceTier??null,collaborationMode:{mode:thread.mode||"default",settings:{model:thread.model,reasoning_effort:thread.effort??null,developer_instructions:null}},approvalPolicy:scenario.otherPolicy??thread.policy??"on-request",approvalsReviewer:thread.reviewer??"user",cwd:thread.cwd,sandbox:{type:thread.sandbox??"workspaceWrite"}});
-// What a thread's turns run with. scenario.noUntrusted: this Codex takes no "untrusted"; noReviewer: the account has no reviewer model.
+// What a thread's turns run with. scenario.noUntrusted: this Codex takes no "untrusted"; noReviewer: the account has no reviewer model;
+// requirements: an organization's rules, which refuse what they leave out.
 const SANDBOXES={"read-only":"readOnly","workspace-write":"workspaceWrite","danger-full-access":"dangerFullAccess"};
 function told(thread,params){
   if(scenario.noUntrusted&&params.approvalPolicy==="untrusted")throw refuse("Invalid request: unknown variant `untrusted`, expected one of `on-request`, `never`, `granular`");
+  const {allowedSandboxModes:modes,allowedApprovalPolicies:policies}=scenario.requirements??{},mode=Object.keys(SANDBOXES).find(name=>name===params.sandbox||SANDBOXES[name]===params.sandboxPolicy?.type);
+  if(modes&&mode&&!modes.includes(mode))throw refuse(`invalid value for \`sandbox_mode\`: \`${mode}\` is not in the allowed set`);
+  if(policies&&typeof params.approvalPolicy==="string"&&!policies.includes(params.approvalPolicy))throw refuse(`invalid value for \`approval_policy\`: \`${params.approvalPolicy}\` is not in the allowed set`);
   if(params.approvalPolicy)thread.policy=params.approvalPolicy;if(params.approvalsReviewer)thread.reviewer=scenario.noReviewer?"user":params.approvalsReviewer;
   const sandbox=params.sandboxPolicy?.type??SANDBOXES[params.sandbox];if(sandbox)thread.sandbox=sandbox;return thread;
 }
@@ -144,7 +148,7 @@ const running=id=>{const live=loaded.get(id);if(!live)throw refuse(`thread not f
 const METHODS={
   initialize:()=>({userAgent:"fake-codex/0.179.0",codexHome:process.env.CODEX_HOME||""}),
   "account/read":()=>({account:{type:"chatgpt",email:"person@example.com",planType:"pro"},requiresOpenaiAuth:true}),
-  "config/read":()=>({config:{service_tier:scenario.serviceTier??null}}),
+  "config/read":()=>({config:{service_tier:scenario.serviceTier??null}}),"configRequirements/read":()=>({requirements:scenario.requirements??null}),
   "model/list":()=>({data:(scenario.models||[["gpt-6-astra",["low","medium","high"],"medium"],["gpt-5.6-sol",["low","medium"],"low"]]).map(([id,efforts,level],index)=>({id,model:id,displayName:id.toUpperCase(),description:"A test model",hidden:false,isDefault:index===0,supportedReasoningEfforts:efforts.map(reasoningEffort=>({reasoningEffort,description:""})),defaultReasoningEffort:level,serviceTiers:[{id:"priority",name:"Fast",description:"Quicker"}],inputModalities:["text","image"]})),nextCursor:null}),
   "collaborationMode/list":()=>{if(scenario.modesFail)throw refuse(scenario.modesFail,-32603);return {data:[{mode:"default",name:"Default",model:null,reasoning_effort:null},{mode:"plan",name:"Plan",model:null,reasoning_effort:"medium"}]}},
   "skills/list":()=>({data:[]}),"threadSection/list":()=>{if(scenario.sectionsFail)throw refuse(scenario.sectionsFail,-32603);return {data:sections.read(),nextCursor:null}},

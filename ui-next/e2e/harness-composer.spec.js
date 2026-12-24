@@ -19,7 +19,7 @@ const option=(page,name)=>page.getByRole("menuitemradio",{name,exact:true});
 const focusWindow=page=>page.evaluate(()=>window.dispatchEvent(new Event("focus")));
 
 async function watch(page,{harness="cursor",setup=()=>active,grants=()=>senders,readers=()=>harnesses,models=({harness:asked})=>listOf(asked),read=thread=>thread,feed={},accepts=features,
-  live=null,history=[],queue=()=>[],settings={},choices=[{harness:"native",profiles:[]},...harnesses.map(kind=>({harness:kind,profiles:profilesOf(kind)}))],answer=()=>undefined,path=`/next/thread/${threadId}`,projects=[]}={}){
+  live=null,history=[],queue=()=>[],settings={},choices=[{harness:"native",profiles:[]},...harnesses.map(kind=>({harness:kind,profiles:profilesOf(kind)}))],answer=()=>undefined,path=`/next/thread/${threadId}`,projects=[],limits=()=>({})}={}){
   const key=`${harness}:openai:${model}`,profile=harness+"-default";
   const saved={modelProvider:"openai",defaultPermissionMode:"full",followUpMode:"steer",modelReasoningEfforts:{[key]:"high",[`native:openai:${model}`]:"low"},modelServiceTiers:{[key]:"fast"},
     modelOptionValues:{[key]:{context:"1m",thinking:"false"}},...settings};
@@ -42,6 +42,7 @@ async function watch(page,{harness="cursor",setup=()=>active,grants=()=>senders,
     requests.push(`${request.method()} ${at}`);
     if(at==="/api/bootstrap")return route.fulfill({json:await setup()});
     if(at==="/api/state")return route.fulfill({json:{projects,settings:saved}});
+    if(at==="/api/access-limits")return route.fulfill({json:{limits:limits(Object.fromEntries(url.searchParams))}});
     if(at==="/api/harnesses")return route.fulfill({json:{harnesses:choices}});
     if(at==="/api/models"){const asked=Object.fromEntries(url.searchParams);lists.push(asked);return route.fulfill({json:await models(asked)})}
     if(at==="/api/settings"){
@@ -177,6 +178,19 @@ test("WIRE-RESYNC-02: the composer keeps its draft and the keyboard through a dr
   enabled=true;await socket.sockets.at(-1).close();
   await expect(input(page)).toHaveValue("Do not lose this");
   expect(socket.sent(submit)).toEqual([]);expect(socket.sent("turn/interrupt")).toEqual([]);noSideEffects();
+});
+
+test("COMPOSER-ACCESS-01: a level the harness will not run at says why and cannot be picked, and a thread left on it sends only once another one is",async({page})=>{
+  const asked=[],full="Your organization's Claude Code settings turn Full access off.",auto="This project's Claude Code settings turn Auto off.";let given={full,auto};
+  const {socket}=await watch(page,{harness:"claude",read:thread=>({...thread,providerMeta:{...thread.providerMeta,permissionProfile:"full"}}),limits:query=>{asked.push(query);return given}});
+  const access=hook(page,"composer.access"),level=name=>page.locator(`[data-tb="composer.access.option"][data-tb-access="${name}"]`),note=page.locator('[data-tb="composer.note"][data-tb-kind="level-off"]');
+  await expect(access).toHaveAttribute("data-tb-access","full");await expect(note).toHaveText(`${full} Pick another access level to send.`);expect(asked[0]).toEqual({harness:"claude",profile:"claude-default",cwd:"H:/work/parser"});
+  await input(page).fill("Go on");await expect(send(page)).toHaveAttribute("data-tb-state","off");await input(page).press("Enter");expect(socket.sent(submit)).toEqual([]);
+  // The setting is changed in an editor, and the person comes back.
+  given={};await focusWindow(page);await expect(note).toHaveCount(0);await expect(send(page)).toHaveAttribute("data-tb-state","ready");given={full,auto};await focusWindow(page);await expect(note).toHaveCount(1);
+  await access.click();await expect(hook(page,"composer.access.why")).toHaveText([auto,full]);await expect(level("auto")).toHaveAttribute("aria-disabled","true");for(const press of [()=>level("auto").click({force:true}),()=>level("auto").press("Enter")])await press();await expect(level("auto")).toBeVisible();await expect(access).toHaveAttribute("data-tb-access","full");
+  await level("supervised").click();await expect(note).toHaveCount(0);await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
+  await expect.poll(()=>socket.sent(submit).map(({params})=>params.permissionMode)).toEqual(["supervised"]);
 });
 
 test("PRIN-NATIVE-01: what the app's own harness does holds up no other thread: a check that waits, fails or names another one leaves Send as it was",async({page})=>{
@@ -396,6 +410,12 @@ test("COMPOSER-HARNESS-03, LEDGER-COMP-91: a Claude Code thread goes on in anoth
 // ---- A new thread
 const home={path:"/next/",projects:[{id:"parser",name:"Parser tools",path:"H:/work/parser",environmentId:null,effectiveSettings:{}}]};
 const picker=page=>hook(page,"start.harnessPicker"),starts=(page,harness,profile)=>page.locator(`[data-tb="start.harness"][data-tb-harness="${harness}"]${profile?`[data-tb-profile="${profile}"]`:""}`);
+test("COMPOSER-ACCESS-01: a new thread asks for the levels of the harness, the account and the folder it would start in",async({page})=>{
+  const asked=[],full="This project's Claude Code settings turn Full access off.",note=page.locator('[data-tb="composer.note"][data-tb-kind="level-off"]');
+  await watch(page,{...home,harness:"claude",choices:[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts}],limits:query=>{asked.push(query);return {full}}});
+  await expect(picker(page)).toContainText("Trebell Native");await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","full");await expect(note).toHaveCount(0);expect(asked).toEqual([]);
+  await picker(page).click();await starts(page,"claude","work").click();await expect(note).toHaveText(`${full} Pick another access level to send.`);expect(asked).toEqual([{harness:"claude",profile:"work",cwd:"H:/work/parser"}]);
+});
 test("COMPOSER-HARNESS-02, PRIN-NATIVE-01: a new thread starts in the harness and account picked for it, which the next one remembers, and the app's own harness stays as it was",async({page})=>{
   const choices=[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts},{harness:"opencode",profiles:profilesOf("opencode")}];
   const {socket,lists,requests,noSideEffects}=await watch(page,{...home,harness:"claude",choices});

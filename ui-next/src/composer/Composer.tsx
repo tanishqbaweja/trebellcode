@@ -16,7 +16,7 @@ import { useTrebellStore, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { desktopPicker, droppedSources, fileSource, holdsFiles } from "./browser-files";
 import type { NativeModel, NativeModels } from "./catalog";
-import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, type AccessLevel } from "./choices";
+import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, type AccessLevel, type AccessLimits } from "./choices";
 import { contextReading, contextShown, contextTip } from "./context-meter";
 import type { Draft, DraftFile, NoteLine } from "./drafts";
 import type { FileKind } from "./files";
@@ -123,6 +123,8 @@ export interface ComposerProps {
   readonly relay?: { readonly runtime: ComposerRuntime; readonly plans: boolean; readonly steers: boolean; readonly stopsCompaction?: boolean };
   /** Keeps a level or speed picked in a Codex thread as the thread's own, which Codex goes on with; a model too while its turn runs. */
   readonly onLevels?: (levels: ThreadLevels) => void;
+  /** The access levels the harness will not run at, each with why. */
+  readonly limits?: AccessLimits;
   /** The current harness's catalog. */
   readonly models: NativeModels;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
@@ -300,7 +302,7 @@ export function Composer(props: ComposerProps) {
   const attaching = draft.files.find(file => file.state === "attaching");
   const uploading = draft.files.reduce((count, file) => file.state === "uploading" ? count + 1 : count, 0);
   const button = composerButton(
-    { connected, sending, sendingMode: sendMode, turn, compacting: compaction !== null, followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
+    { connected, sending, sendingMode: sendMode, turn, compacting: compaction !== null, followUpMode, setupBlock: props.setupBlock, models: modelsState, levelOff: props.limits?.[access] !== undefined, thread: threadState },
     // The command that runs stays in the text box until it ends, and is no message.
     { length: draft.text.length, blank: !/\S/.test(draft.text) || (compaction !== null && draft.text.trim() === commandToken("compact")), files: draft.files.length, uploading },
     stopPressed,
@@ -495,7 +497,8 @@ export function Composer(props: ComposerProps) {
   };
 
   const refused = stopRefused && stopKeys.includes(stopRefused.key) ? stopRefused.reason : null;
-  const notes = overBy > 0 || openFailed || modelsNote || modelGone || draft.note !== null || (stopNote && !connected) || refused !== null;
+  const levelOff = threadState === "read" ? props.limits?.[access] : undefined;
+  const notes = overBy > 0 || openFailed || modelsNote || modelGone || levelOff !== undefined || draft.note !== null || (stopNote && !connected) || refused !== null;
   return (
     <div className={styles.dock} data-tb="layout.composer" data-tb-state={place}>
       <div
@@ -555,6 +558,11 @@ export function Composer(props: ComposerProps) {
                 <NoteText lines={[{ id: "composer.model.gone", values: { model: model.label ?? "" } }]} />
               </p>
             )}
+            {levelOff !== undefined && (
+              <p data-tb="composer.note" data-tb-kind="level-off">
+                <span data-tb-data="">{levelOff}</span> {t("composer.off.level")}
+              </p>
+            )}
             {draft.note !== null && (
               <p data-tb="composer.note" data-tb-kind={draft.note.kind}>
                 <NoteText lines={draft.note.lines} />
@@ -601,7 +609,7 @@ export function Composer(props: ComposerProps) {
             {props.relay && <HarnessOptions runtime={runtime} mode={mode} onMode={value => owner.picks.pickMode(draftKey, value)} agents={agents} agent={agent} onAgent={value => owner.picks.pickAgent(draftKey, value)}
               model={shownModel} provider={provider} source={savedSource} saved={saved} open={openPicker} show={setOpenPicker} />}
             {props.pickers}
-            <AccessPicker access={access} open={openPicker === "access"} onOpen={openPickerOf("access")} onPick={level => session.picks.pickAccess(draftKey, level)} />
+            <AccessPicker access={access} limits={props.limits} open={openPicker === "access"} onOpen={openPickerOf("access")} onPick={level => session.picks.pickAccess(draftKey, level)} />
             {inProject && (
               <span className={styles.workspace} data-tb="composer.workspace">
                 {t("composer.workspace.thisFolder")}

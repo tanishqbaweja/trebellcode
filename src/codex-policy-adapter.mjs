@@ -126,9 +126,9 @@ export function withCodexAuto(message,level){
 }
 
 // ---- What an app-server does not take
-// OpenAI keeps "untrusted" for projects marked untrusted, so a Codex may refuse it on the wire one day. What it names in its place is
-// "on-request" in the read-only sandbox: each edit and each command that writes or needs the network still asks, and only commands that
-// read run without a word.
+// OpenAI keeps "untrusted" for projects marked untrusted, so a Codex may refuse it on the wire one day, and an organization's rules can
+// leave out that policy or the sandbox that goes with it. What OpenAI names in its place is "on-request" in the read-only sandbox: each edit
+// and each command that writes or needs the network still asks, and only commands that read run without a word.
 function withoutUntrusted(message){
   const params=message?.params;if(params?.approvalPolicy!=="untrusted")return message;
   return {...message,params:{...params,approvalPolicy:"on-request",...(params.sandbox?{sandbox:"read-only"}:{}),...(params.sandboxPolicy?{sandboxPolicy:{type:"readOnly"}}:{})}};
@@ -149,7 +149,8 @@ export function createCodexRequestForms(){
     again(request,answer,{targetUrl}){
       const {approvalPolicy,approvalsReviewer}=request?.params??{},error=answer?.error,result=answer?.result,said=error?`${error.message??""} ${JSON.stringify(error.data??"")}`:"";
       const starts=["thread/start","thread/resume","thread/fork"].includes(request?.method)&&result;
-      if(approvalPolicy==="untrusted"&&(/untrusted/i.test(said)||starts&&result.approvalPolicy!==undefined&&result.approvalPolicy!=="untrusted"))note("untrusted",targetUrl);
+      // It can name the policy by a word of its own, so the setting it speaks of counts too: the other form only asks more.
+      if(approvalPolicy==="untrusted"&&(/untrusted|approval[_ ]?polic|sandbox[_ ]?(?:mode|polic)/i.test(said)||starts&&result.approvalPolicy!==undefined&&result.approvalPolicy!=="untrusted"))note("untrusted",targetUrl);
       if(approvalsReviewer==="auto_review"&&(/auto_review|approvals?_?\s?reviewer/i.test(said)||starts&&result.approvalsReviewer!=="auto_review"))note("reviewer",targetUrl);
       if(!error)return null;
       const next=forTarget(request,{targetUrl});return next===request?null:next;

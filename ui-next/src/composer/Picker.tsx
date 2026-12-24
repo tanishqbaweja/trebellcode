@@ -19,6 +19,8 @@ import styles from "./Picker.module.css";
 export interface PickerOption {
   readonly value: string;
   readonly checked: boolean;
+  /** It cannot be picked now. What it shows says why, and the keyboard still reaches it. */
+  readonly off?: boolean;
   /** Its data-tb hook where its item names one (composer.model.option), and its other data-tb attributes. */
   readonly hook?: string;
   readonly data?: Readonly<Record<string, string>>;
@@ -163,11 +165,14 @@ export function Picker(props: PickerProps) {
       type="button"
       role="menuitemradio"
       aria-checked={option.checked}
+      aria-disabled={option.off || undefined}
       tabIndex={-1}
       className={styles.option}
       data-tb={option.hook}
       {...option.data}
-      onClick={pressOnce(() => pick(option.value))}
+      onClick={pressOnce(() => {
+        if (!option.off) pick(option.value);
+      })}
     >
       <CheckIcon className={styles.check} aria-hidden="true" focusable="false" />
       <span className={styles.words}>{option.children}</span>

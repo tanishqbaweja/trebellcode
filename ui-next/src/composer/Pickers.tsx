@@ -5,7 +5,7 @@ import { useCommandKey } from "../keys/commands";
 import { TipKey, TipLine, useTooltip } from "../sidebar/Tooltip";
 import { t, type StringId } from "../strings/strings";
 import type { NativeModels } from "./catalog";
-import { ACCESS_LEVELS, type AccessLevel, type ModelChoice, type SpeedChoice, type ThinkingChoice } from "./choices";
+import { ACCESS_LEVELS, type AccessLevel, type AccessLimits, type ModelChoice, type SpeedChoice, type ThinkingChoice } from "./choices";
 import { Picker, type PickerOption } from "./Picker";
 import styles from "./Picker.module.css";
 
@@ -216,6 +216,8 @@ export function SpeedPicker({ choice, open, onOpen, onPick }: SpeedPickerProps) 
 }
 
 export interface AccessPickerProps extends PickerState {
+  /** The levels the harness will not run at, each with why. */
+  readonly limits?: AccessLimits;
   readonly access: AccessLevel;
   readonly onPick: (access: AccessLevel) => void;
 }
@@ -223,9 +225,10 @@ export interface AccessPickerProps extends PickerState {
 /** The access level's name. */
 const accessWords = (access: AccessLevel): string => t(nameOf(ACCESS_NAMES, access) ?? "access.supervised");
 
-export function AccessPicker({ access, open, onOpen, onPick }: AccessPickerProps) {
+export function AccessPicker({ access, limits, open, onOpen, onPick }: AccessPickerProps) {
   const options: PickerOption[] = ACCESS_LEVELS.map(level => ({
-    value: level, checked: level === access, hook: "composer.access.option", data: { "data-tb-access": level }, children: <span>{accessWords(level)}</span>,
+    value: level, checked: level === access, hook: "composer.access.option", data: { "data-tb-access": level }, off: limits?.[level] !== undefined,
+    children: <><span>{accessWords(level)}</span>{limits?.[level] && <span className={styles.note} data-tb="composer.access.why" data-tb-data="">{limits[level]}</span>}</>,
   }));
   return (
     <Picker

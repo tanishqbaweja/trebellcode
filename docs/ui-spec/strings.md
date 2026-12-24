@@ -583,6 +583,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.off.tooLong` | one: The message is 1 character over the limit of 200,000. Shorten it or attach it as a file.; other: The message is {count} characters over the limit of 200,000. Shorten it or attach it as a file. | The same, and the note line (COMPOSER-TEXT-01) |
 | `composer.off.uploading` | Waiting for the attached files to upload | Send's tooltip while it is off |
 | `composer.off.opening` | Opening the thread | Send, Queue or Steer while reading the thread or refreshing permissions (COMPOSER-SEND-01) |
+| `composer.off.level` | Pick another access level to send. | The same, while the harness will not run at the level shown; after the server's reason in the note line (COMPOSER-ACCESS-01) |
 | `composer.off.openFailed` | Could not open this thread. | The failed read, with `action.retry` (COMPOSER-SEND-01) |
 | `composer.off.modelsLoading` | Loading the models | The same |
 | `composer.off.noModels` | {harness} has no models to offer. | The note line, followed by the server's reason and Configure |

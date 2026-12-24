@@ -7,6 +7,7 @@ import { draftProject, locationOf } from "../app/draft-project";
 import { followDraftSend, restorePrevious, usePreviousDraft } from "../app/draft-send";
 import { startOf, useChoicesRead, useHarnessChoices } from "../app/harness-choices";
 import { useSendsTo } from "../app/shown-harness";
+import { useAccessLimits } from "../app/access-limits";
 import { useHarnessModels } from "../app/harness-models";
 import { lazyPart } from "../app/lazy-part";
 import { useNativeModels } from "../app/native-models";
@@ -96,6 +97,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
     else session.drafts.setHomeTarget("choose");
   }, [target, restored, projects, request, session]);
   const project = useMemo(() => projects.state === "ready" && (target === null || isFolder(target)) ? draftProject(projects.projects, target) : undefined, [projects, target]);
+  const limits = useAccessLimits(runsIn.harness, runsIn.profile, project?.path ?? null);
   const scope = useProjectPicks(appSavedPicks, request, project, opening);
   const focus = (): void => start.current?.querySelector("textarea")?.focus({ preventScroll: true });
   useLayoutEffect(() => {
@@ -179,6 +181,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
           commands={appComposerCommands}
           harness={harnessWords(runsIn.harness)}
           relay={relayOf(runsIn.harness)}
+          limits={limits}
           models={native ? nativeModels : harnessModels}
           saved={scope.saved}
           setupBlock={native ? setupBlock : null}

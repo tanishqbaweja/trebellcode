@@ -424,6 +424,7 @@ const STRINGS = {
   },
   "composer.off.uploading": "Waiting for the attached files to upload",
   "composer.off.opening": "Opening the thread",
+  "composer.off.level": "Pick another access level to send.",
   "composer.off.openFailed": "Could not open this thread.",
   "composer.off.modelsLoading": "Loading the models",
   "composer.off.noModels": "{harness} has no models to offer.",

@@ -134,6 +134,9 @@ export function speedChoice(saved: SavedLevels, provider: string | null, model: 
 }
 
 /** What the access level is chosen from. */
+/** The access levels a harness will not run at, each with why, in the server's words. */
+export type AccessLimits = Readonly<Partial<Record<AccessLevel, string>>>;
+
 export interface AccessInputs {
   /** The person's own pick for this composer. */
   readonly picked: AccessLevel | null;

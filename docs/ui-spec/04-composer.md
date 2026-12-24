@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): COMPOSER-ACCESS-01: a level that Claude Code's settings or an organization's Codex rules turn off shows as off with whose settings do it, and a thread on it sends once another one is picked.
 - 2026-12-24 (S2-codex): COMPOSER-HARNESS-02: Codex as the app's default counts once the first run is done, since every fresh install names it (check d).
 - 2026-12-24 (S2-codex): COMPOSER-HARNESS-01 takes Codex in: its thread's own level and speed, which Codex keeps, and its speeds by Codex's names.
 - 2026-12-24 (S2-rows): COMPOSER-MODEL-01: what a harness says of a model shows under its name. COMPOSER-SLASH-01: a command's description takes one line, whole in its tooltip. COMPOSER-CONTEXT-01: a thread opened again shows its newest reading at once. COMPOSER-QUEUE-01: a queued message whose start failed says why until it goes, and a note about a message goes with it.
@@ -286,18 +287,23 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 - **Milestone:** M1.
 - **What the person sees:** the access level picker offers Supervised, Auto-accept edits, Auto, Full access and Read only. A new draft starts at the default access level; a thread shows the level its last turn ran at. A pick applies to the thread from its next message on: that turn, and everything its agent asks or does, run at the new level. In Auto-accept edits, Trebell Native writes files without an approval card.
-- **States:** one of the five levels.
-- **Data:** the levels and their names (`access.*` in `strings.md`; `permissionModeLabel`, `ui/src/turn-outcome.js:7-11`); the default (`defaultPermissionMode`, `src/trebell-state.mjs:27`); a thread's level, its last turn's `permissionProfile` (WIRE-SHAPE-01), which Native's session takes again at each turn (`src/agent-relay.mjs:2746`); the level goes to the submit as `permissionMode` (WIRE-SUBMIT-01), whose server turns it into the thread's policy with the shared modules (`permissionPreset`, `src/thread-start-params.mjs:24`).
+  A level the harness will not run at, because the person's own settings, a project's or an administrator's turn it off, stands in the list with the reason under it and cannot be picked: "Your organization's Codex rules turn Full access off." A thread or a draft on such a level says the reason in the note line, with "Pick another access level to send.", and Send is off until another one is picked.
+- **States:** one of the five levels; for each, the harness runs at it, or it does not, and why.
+- **Data:** the levels a harness will not run at, for its profile and the thread's folder (`GET /api/access-limits`, `src/access-limits.mjs`). Claude Code's settings turn Full access off (`permissions.disableBypassPermissionsMode`) and Auto (`disableAutoMode`, also under `permissions`); its own SDK reads them from every place Claude Code takes them. An organization's rules for Codex (`configRequirements/read`) list what is allowed: a level is off when the sandbox, the approval policy or the reviewer it needs is not in them (REQUEST-LEVEL-01). The levels and their names (`access.*` in `strings.md`; `permissionModeLabel`, `ui/src/turn-outcome.js:7-11`); the default (`defaultPermissionMode`, `src/trebell-state.mjs:27`); a thread's level, its last turn's `permissionProfile` (WIRE-SHAPE-01), which Native's session takes again at each turn (`src/agent-relay.mjs:2746`); the level goes to the submit as `permissionMode` (WIRE-SUBMIT-01), whose server turns it into the thread's policy with the shared modules (`permissionPreset`, `src/thread-start-params.mjs:24`).
 - **Rules:**
   - The level the agent works at is the thread's own, never what a window's composer shows: a thread running in the background keeps its own level whatever another composer picks (PRIN-THIN-01).
   - Auto-accept edits is sent as itself, never turned into Supervised.
+  - A level is off only where the harness said so. Limits that cannot be read turn nothing off, and a turn that its harness refuses says so itself. The reason names whose settings they are, an administrator's before the person's own.
+  - The limits are asked for as a composer shows, and again as the person comes back to the window, since such a setting is changed somewhere else.
   - Only a new draft starts from a default. An existing thread needs its own record or a turn naming its access level. An item or phase alone does not count. If the record names no recognised level, use Supervised, never the global or project default. A local pick still wins for the next send.
 - **Checks:**
   - a. Given a Native thread at Supervised, when the person picks Auto-accept edits and sends, then the submit has `permissionMode` `edits`, the turn's meta reads "Auto-accept edits", and a write in that turn shows no approval card.
   - b. Given a thread that last ran at Full access, when it opens, then the picker reads Full access.
+  - d. Given a project whose Claude Code settings turn Full access off, then in its threads the picker shows it as off with "This project's Claude Code settings turn Full access off.", a press on it changes nothing, and a thread at Full access sends nothing until another level is picked.
+  - e. Given the setting taken away in an editor, when the person comes back to the window, then the note goes and Send is on.
   - c. Given a cached Full access thread whose latest turn now says Read only, on reconnect Enter sends nothing until the resume and the new history have arrived. The next submit uses Read only unless the person picked another level.
-- **Test hooks:** `data-tb="composer.access"` with `data-tb-access="supervised|edits|auto|full|read-only"`; `data-tb="composer.access.option"` with `data-tb-access` and `aria-checked`.
-- **Sources:** `ui/src/App.jsx:1242`; `ui/src/turn-outcome.js:7-11`; `src/agent-relay.mjs:2746`; `src/thread-start-params.mjs:24`; LEDGER-COMP-22, LEDGER-COMP-30, LEDGER-COMP-150.
+- **Test hooks:** `data-tb="composer.access"` with `data-tb-access="supervised|edits|auto|full|read-only"`; `data-tb="composer.access.option"` with `data-tb-access`, `aria-checked` and, for a level that is off, `aria-disabled`; `data-tb="composer.access.why"` for its reason; `data-tb="composer.note"` with `data-tb-kind="level-off"`.
+- **Sources:** `ui/src/App.jsx:1242`; `ui/src/turn-outcome.js:7-11`; `src/access-limits.mjs`; `ui-next/src/app/access-limits.ts`; `src/agent-relay.mjs:2746`; `src/thread-start-params.mjs:24`; LEDGER-COMP-22, LEDGER-COMP-30, LEDGER-COMP-150.
 
 ## Every harness
 

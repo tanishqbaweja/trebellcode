@@ -45,6 +45,15 @@ test("REQUEST-LEVEL-01, WIRE-CODEX-02: a Codex that refuses \"untrusted\" is ask
   assert.equal((await window.request("trebell/thread/view",{threadId})).thread.providerMeta.permissionProfile,"edits");assert.deepEqual((await forms(w,"turn/start")).length,2);clean(window,frameIssues);
 });
 
+test("COMPOSER-ACCESS-01, REQUEST-LEVEL-01: an organization's Codex rules turn off the levels they leave no way for, and Supervised goes on in the sandbox they allow",slow,async t=>{
+  const w=await world(t,{requirements:{allowedSandboxModes:["read-only"]},steps:[{run:"npm test"},{say:"Done."}]}),limits=query=>w.api("/api/access-limits?"+query),window=await w.open();
+  assert.deepEqual(await limits("harness=codex"),{limits:{auto:"Your organization's Codex rules turn Auto off.",full:"Your organization's Codex rules turn Full access off."}});
+  // Another harness has none of Codex's rules, and one that cannot be asked limits nothing.
+  for(const query of ["harness=native","harness=grok","harness=codex&profile=gone",""])assert.deepEqual(await limits(query),{limits:{}},query);
+  const first=await w.send(window,w.draft("m-1",w.project)),card=await asked(window);assert.equal(card.params.command,"npm test");window.reply(card.id,{decision:"accept"});await w.ended(window,first.turnId);
+  assert.deepEqual([await forms(w,"thread/start"),await forms(w,"turn/start")],[[["untrusted","workspace-write","user"],["on-request","read-only","user"]],[["on-request","readOnly","user"]]]);clean(window,frameIssues);
+});
+
 test("REQUEST-LEVEL-01, WIRE-CODEX-02: the classic window's thread starts and asks on a Codex that refuses \"untrusted\", or that starts it under another policy, and keeps its own access level",slow,async t=>{
   const w=await world(t,{noUntrusted:true,steps}),classic=await w.classic(),{level,ended}=await classicTurn(w,classic,"supervised");assert.equal(level,"supervised");
   for(const method of ["commandExecution","fileChange","commandExecution"]){const request=await until(()=>classic.asked.find(entry=>entry.method===`item/${method}/requestApproval`&&!entry.seen),"the classic to be asked");request.seen=true;classic.reply(request.id,{decision:"accept"})}
