@@ -755,7 +755,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     let anyOpened=false,unanswered=0;
     for(let tried=0;!this.closed&&(tried<STREAM_FOLLOW.tries||this.#serverLives&&unanswered<STREAM_FOLLOW.tries);tried++){
       // The turn waits with what it has, and says so once a moment's break has grown longer.
-      if(tried===STREAM_FOLLOW.tries&&this.activePrompt&&!this.activePrompt.ended){this.activePrompt.saidAway=true;this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",willRetry:true,message:RECONNECTING}})}
+      if(tried===STREAM_FOLLOW.tries&&this.activePrompt&&!this.activePrompt.ended){this.activePrompt.saidAway=true;this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",willRetry:true,connection:true,message:RECONNECTING}})}
       this.reconnecting=true;
       if(tried>0){await after(STREAM_FOLLOW.spacingMs);if(this.closed)break}
       let release=()=>{};

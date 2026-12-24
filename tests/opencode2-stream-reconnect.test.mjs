@@ -147,12 +147,12 @@ test("WIRE-OPENCODE-01 f, CONV-RETRY-01 f: while the server Trebell started runs
   t.mock.timers.enable({apis:["setTimeout"]});
   let away=true;const kept=[{id:"msg_a1",type:"assistant",content:[{type:"text",text:"The parser is fixed"}]},{id:"msg_user",type:"user"}];
   const fake=fakeOpenCode2Client({overrides:{"event.subscribe":(_options,count)=>count>0&&away?refuse():null,"session.active":async()=>RUNNING,"message.list":async()=>({data:kept})}}),{session,updates}=await startedSession(t,fake);
-  const shown=()=>updates.filter(update=>update.sessionUpdate==="agent_message_chunk").map(update=>update.content.text).join(""),waits=()=>updates.filter(update=>update.sessionUpdate==="runtime_error").map(update=>[update.willRetry,update.message]);
+  const shown=()=>updates.filter(update=>update.sessionUpdate==="agent_message_chunk").map(update=>update.content.text).join(""),waits=()=>updates.filter(update=>update.sessionUpdate==="runtime_error").map(update=>[update.willRetry,update.connection,update.message]);
   try{
     session.server.child={};const turn=running(session);await eventually(()=>fake.called("session.prompt").length===1);
     fake.emit({type:"session.text.delta",data:{sessionID:"ses_main",assistantMessageID:"msg_a1",ordinal:0,delta:"The parser "}});await eventually(()=>shown()==="The parser ");
     fake.breakStreams();await pass(t,9);assert.deepEqual(waits(),[],"a moment's break is not worth a word");await pass(t,60);
-    assert.deepEqual([turn.value,shown(),waits()],["running","The parser ",[[true,"Trebell lost its connection to OpenCode and keeps trying. OpenCode still runs, and what it did meanwhile comes once it is back."]]]);
+    assert.deepEqual([turn.value,shown(),waits()],["running","The parser ",[[true,true,"Trebell lost its connection to OpenCode and keeps trying. OpenCode still runs, and what it did meanwhile comes once it is back."]]]);
     away=false;await pass(t,6);assert.equal(shown(),"The parser is fixed");
     fake.emit({type:"session.text.ended",data:{sessionID:"ses_main",assistantMessageID:"msg_a1",ordinal:0,text:"The parser is fixed."}});kept[0].content[0].text="The parser is fixed.";fake.emit({type:"session.execution.succeeded",data:{sessionID:"ses_main"}});
     await eventually(()=>turn.value!=="running");assert.deepEqual([turn.value,shown(),fake.called("session.interrupt").length],["end_turn","The parser is fixed.",0]);

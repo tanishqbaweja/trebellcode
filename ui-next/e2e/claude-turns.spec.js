@@ -250,15 +250,17 @@ test("CONV-HISTORY-03, WIRE-CLAUDE-02: messages sent in a terminal show under th
   const record=claudeRecord();
   await onHarness(page,"claude",record.options,async w=>{
     await record.keep(w);const {rows}=w,id=w.thread();await w.open(id);await w.say("Fix the offsets");await w.ended("finished");await rows.input.fill("Still being written");
+    // As the person goes to a terminal and comes back: the thread they look at is not marked unseen for it.
+    await page.waitForTimeout(1_100);const row=page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${id}"]`);await expect(row).toHaveAttribute("data-tb-state","idle");
     await record.write(w.store.get(id).providerSessionId,[["user","And the docs?"],["assistant","The docs are done."],["user","Now the tests"],["assistant","The tests pass."]]);
     await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
     for(const again of [false,true]){
       if(again)await w.reload();
       await expect(rows.messages).toHaveText([/Fix the offsets/,/And the docs\?/,/Now the tests/]);await expect(rows.answer).toHaveText(["Done 1.","The docs are done.","The tests pass."]);
-      await expect(rows.notice).toHaveText(["This message and the one after it were sent in Claude Code, outside Trebell Code."]);await expect(rows.input).toContainText("Still being written");
+      await expect(row).toHaveAttribute("data-tb-state","idle");await expect(rows.notice).toHaveText(["This message and the one after it were sent in Claude Code, outside Trebell Code."]);await expect(rows.input).toContainText("Still being written");
     }
     // The next message goes on from all of it, and a name given there is the thread's.
-    await rows.input.fill("");await w.say("Thanks");await w.ended("finished");await expect(rows.answer.last()).toHaveText("Done 2.");await expect(rows.answer).toHaveCount(4);
+    await rows.input.fill("");await w.say("Thanks");await w.ended("finished");await expect(rows.answer.last()).toHaveText("Done 2.");expect(w.turns(id).map(turn=>turn.id.startsWith("outside-"))).toEqual([false,true,true,false]);
     await record.name(w.store.get(id).providerSessionId,"Offsets and docs");await page.evaluate(()=>window.dispatchEvent(new Event("focus")));await expect(hook(page,"header.title")).toHaveText("Offsets and docs");
   });
 });

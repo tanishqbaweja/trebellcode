@@ -240,7 +240,7 @@ test("CONV-RETRY-01 f, WIRE-OPENCODE-01 f: an OpenCode 2 turn whose connection i
   await onHarness(page,"opencode",v2({timers:{3000:300},server:{heartbeatMs:0,routes:{"GET /api/event":events}},onPrompt:({sessionID,reply})=>{started(tell,sessionID);more(tell,sessionID,"The parser ");reply(ANSWER,"msg_a1")}}),async({thread,open,say,rows,ended,reload,stand})=>{
     await open(thread());await say("Fix the parser");await expect(rows.text).toHaveText("The parser");
     away=true;for(const res of listening)res.destroy();
-    await expect(rows.retry).toHaveAttribute("data-tb-state","running",{timeout:20_000});await expect(rows.retry).toContainText(WAITS);await expect(rows.text).toHaveText("The parser");await expect(rows.stop).toBeEnabled();
+    await expect(rows.retry).toHaveAttribute("data-tb-state","running",{timeout:20_000});await expect(rows.retry).toContainText(WAITS);await expect(rows.live).toContainText("Waiting for the connection to OpenCode");await expect(rows.text).toHaveText("The parser");await expect(rows.stop).toBeEnabled();
     away=false;await expect(rows.text).toHaveText(ANSWER,{timeout:20_000});tell({type:"session.text.ended",data:{sessionID:"ses_main",assistantMessageID:"msg_a1",ordinal:0,text:ANSWER}});stand.fake.active.delete("ses_main");succeeded(tell,"ses_main");await ended("finished");
     for(const again of [false,true]){if(again)await reload();await expect(rows.answer).toHaveText(ANSWER);await expect(rows.error).toHaveCount(0)}
   });

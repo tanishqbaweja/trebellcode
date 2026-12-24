@@ -518,7 +518,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - c. Given the same waits, then no step reads failed and the rail has no tick for them.
   - d. Given (M2) an OpenCode 2 turn whose request OpenCode sends again in 30 s, then the turn shows the retry with what OpenCode says and the live tool line a clock counting down, also in a window that opens the thread meanwhile; once OpenCode answers the line reads recovered, live and after a reload.
   - e. Given a Codex turn whose model has no room, then the turn shows the wait with its clock and Stop, goes on by itself, and has no error line, live and after a reload.
-  - f. Given an OpenCode 2 turn whose connection has been away for more than ten seconds, then its retry line says that Trebell keeps trying, with no clock, and reads recovered once the connection is back.
+  - f. Given an OpenCode 2 turn whose connection has been away for more than ten seconds, then its retry line says that Trebell keeps trying, with no clock, the live tool line reads "Waiting for the connection to OpenCode", and the retry reads recovered once the connection is back.
 - **Test hooks:** `data-tb="turn.live"` with `data-tb-state="retry"` and `data-tb-reason="rate-limit|network|server|provider"`; `data-tb-clock` on the countdown; (M2) `data-tb="turn.retry"` with `data-tb-state="running|recovered|stopped"`, `data-tb="retry.toggle"` and `data-tb="retry.message"`.
 - **Sources:** `src/native-agent-loop.mjs:2258`; `src/agent-relay.mjs:878-904`, `:1580-1584`, `:1729-1741`, `:2203-2206`; `ui/src/activity-item.js:78-102`; WIRE-PHASE-01; WIRE-RETRY-01; LEDGER-CONV-11, LEDGER-CONV-12, LEDGER-CONV-41, LEDGER-CONV-79, LEDGER-CONV-86, LEDGER-CONV-161, LEDGER-CONV-181, LEDGER-CONV-258.
 

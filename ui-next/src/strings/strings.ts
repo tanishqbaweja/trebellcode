@@ -439,6 +439,7 @@ const STRINGS = {
   "conv.live.answering": "{model} is answering",
   "conv.live.helpers": { one: "Waiting for {count} helper", other: "Waiting for {count} helpers" },
   "conv.live.retry": "Waiting to send the request again",
+  "conv.live.connection": "Waiting for the connection to {harness}",
   "conv.live.servers": { one: "Starting the MCP server {names}", other: "Starting the MCP servers {names}" },
   "conv.live.steps": { one: "{step} and 1 more", other: "{step} and {count} more" },
   "conv.turn.meta": "{harness}, {model}, {access}",

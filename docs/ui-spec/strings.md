@@ -576,6 +576,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
 | `conv.live.helpers` | one: Waiting for {count} helper; other: Waiting for {count} helpers | The same while nothing is open but the helpers the model gave work to |
 | `conv.live.retry` | Waiting to send the request again | The live tool line while a harness waits to send its own request again (CONV-RETRY-01) |
+| `conv.live.connection` | Waiting for the connection to {harness} | The same while the harness runs and its connection is away (CONV-RETRY-01) |
 | `conv.live.servers` | one: Starting the MCP server {names}; other: Starting the MCP servers {names} | The live tool line while a turn has done nothing yet and its harness still starts these |
 | `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |
 | `conv.turn.meta` | {harness}, {model}, {access} | The right side of the working and fold lines |

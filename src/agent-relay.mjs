@@ -2324,11 +2324,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // turn went on is another. retrying: the one still running, by thread, so a chunk of a reply looks nothing up. What a classic window gets
   // of them stays the error frame alone (its live retry row).
   const retrying=new Map();
-  function keepRetry(threadId,turnId,{message,retryAtMs=null}){
+  function keepRetry(threadId,turnId,{message,retryAtMs=null,connection=false}){
     const id=String(threadId),turn=peekThread(id)?.turns?.find(entry=>entry?.id===turnId);if(!turn)return;
     const at=now(),kept=Array.isArray(turn.retries)?turn.retries:[],held=retrying.get(id),running=held?.turnId===turnId?kept.find(entry=>entry.id===held.id):null;
     const retry={id:running?.id??`retry-${kept.length?Number(kept.at(-1).id.slice("retry-".length))+1:1}`,message,state:"running",
-      afterItemId:running?running.afterItemId:liveTurnFor(PLAN_READER,id,turnId)?.items.at(-1)?.id??null,startedAtMs:running?.startedAtMs??at,updatedAtMs:at,retryAtMs:Number.isFinite(retryAtMs)&&retryAtMs>at?Math.round(retryAtMs):null};
+      afterItemId:running?running.afterItemId:liveTurnFor(PLAN_READER,id,turnId)?.items.at(-1)?.id??null,startedAtMs:running?.startedAtMs??at,updatedAtMs:at,retryAtMs:Number.isFinite(retryAtMs)&&retryAtMs>at?Math.round(retryAtMs):null,...(connection?{connection:true}:{})};
     writeRetry(id,turnId,kept,retry);retrying.set(id,{turnId,id:retry.id});
   }
   // One that got through is recovered, and one its turn ended with stopped, or recovered where the turn completed.
@@ -3193,9 +3193,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const message=redactSecretText(String(update.message||"Retrying the turn's request."),{environment:threadStore.env});
       emit("error",{threadId,turnId,willRetry:true,message});
       if(turnId&&lastTurn.status==="inProgress"){
-        watchRetry(threadId,turnId,update.message,update.retryDelayMs);
+        // A turn that waits for its harness's connection waits as long as the harness runs, which the harness's session watches.
+        const connection=update.connection===true;if(!connection)watchRetry(threadId,turnId,update.message,update.retryDelayMs);
         // When it goes again: the harness's own time for it (beside the update, retryAtMs), or its delay from now.
-        keepRetry(threadId,turnId,{message,retryAtMs:Number(params.retryAtMs)||(Number(update.retryDelayMs)>0?now()+Number(update.retryDelayMs):null)});
+        keepRetry(threadId,turnId,{message,retryAtMs:Number(params.retryAtMs)||(Number(update.retryDelayMs)>0?now()+Number(update.retryDelayMs):null),connection});
       }
     }else if(type==="runtime_error"){
       // A dead ACP process leaves the thread: the next turn starts the harness again and resumes the conversation, and its open

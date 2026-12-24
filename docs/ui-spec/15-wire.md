@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S2-claude): WIRE-RETRY-01: `connection`, a wait for the harness's connection.
 - 2026-12-25 (S2-claude): New: WIRE-OPENCODE-01, what OpenCode does by itself is a turn of its own, its work in the background goes on as a running step, its commands run, and a turn outlasts a lost connection.
 - 2026-12-25 (S2-claude): New: WIRE-CLAUDE-02, a Claude Code conversation the person goes on with in a terminal: its name and its new messages.
 - 2026-12-24 (S2-claude): WIRE-SHAPE-02: `waits` on a message sent into a turn of Claude Code or Trebell Native, until the model has it.
@@ -779,7 +780,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **States:** none / running / recovered (the harness went on with the turn) / stopped (the turn ended first).
 - **Data:** the harness's own notice (`runtime_error` with `willRetry`, `keepRetry` in `src/agent-relay.mjs`); its first work on the turn after it, which the retry watch hears too (`heardFrom`); the turn's end (`finishTurn`).
 - **Rules:**
-  - `message` is what the harness says, without secrets. `retryAtMs` is when it sends the request again, or null where it does not say.
+  - `message` is what the harness says, without secrets. `retryAtMs` is when it sends the request again, or null where it does not say. `connection` `true` says that the turn waits for the connection to its harness, which runs on, and that nothing is sent again (WIRE-OPENCODE-01).
   - A second notice of the same wait changes the retry that runs. One that comes after the turn went on is a retry of its own, after the item that had started last by then (`afterItemId`).
   - A turn keeps the latest 50. A window keeps, of each, the copy with the later `updatedAtMs`.
   - A classic window gets its `error` frame with `willRetry` as before, and no read or frame of it carries `retries`. Trebell Native's waits stay phases (WIRE-PHASE-01).

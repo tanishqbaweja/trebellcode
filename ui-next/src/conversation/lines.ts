@@ -325,7 +325,7 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
     return { ...EMPTY_LIVE, state: "retry", words: "", provider, reason: work.reason, attempt: work.attempt, maxAttempts: work.maxAttempts, retryAtMs: work.retryAtMs, pulsing };
   }
   const retry = runningRetry(turn);
-  if (retry) return { ...EMPTY_LIVE, state: "retry", words: t("conv.live.retry"), retryAtMs: retry.retryAtMs, pulsing };
+  if (retry) return { ...EMPTY_LIVE, state: "retry", words: retry.connection ? t("conv.live.connection", { harness: harnessOf(state, threadId) }) : t("conv.live.retry"), retryAtMs: retry.retryAtMs, pulsing };
   const { times } = turnItems(state, turnKey(threadId, turn.id));
   const owner = threadOwner(state, threadId);
   if (work?.kind === "working" || (!work && owner !== null && owner !== "native")) {
