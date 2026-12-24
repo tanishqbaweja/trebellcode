@@ -45,8 +45,9 @@ const nativeUsable = (state: Pick<Setup, "needsKey" | "harness" | "ready">): boo
 /** Recheck at dispatch too, in case the provider changed between render and the press. */
 export function canSendNative(provider: string | null): boolean {
   const state = setup.getState();
-  // A thread or a draft on another provider than the one picked stands on that one's own list, which only a key opens.
-  return !nativeSendBlock(state) && (nativeUsable(state) || (provider !== null && provider !== state.provider));
+  if (nativeSendBlock(state)) return false;
+  // A thread or a draft on another provider than the one picked goes by that one's own key.
+  return provider === null || state.provider === null || provider === state.provider ? nativeUsable(state) : state.providers?.find(row => row.id === provider)?.hasKey !== false;
 }
 let generation = 0;
 

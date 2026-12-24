@@ -53,6 +53,10 @@
   overscroll-behavior: contain;
 }
 
+.heading .note {
+  display: block;
+}
+
 .heading {
   padding: var(--space-1) var(--space-2);
   color: var(--text-3);

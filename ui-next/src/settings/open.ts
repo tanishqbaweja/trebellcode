@@ -1,5 +1,6 @@
 import { NARROW_NARROW } from "../shell/sizes";
 import { feedback } from "../sidebar/actions";
+import { setup } from "../socket/bootstrap";
 import { sectionOf } from "./sections";
 import { isSection, lastSection, showSection } from "./window";
 
@@ -16,4 +17,10 @@ export function openSettings(setting?: string, place: string | null = null, prov
   else if (place !== null) showSection("projects", { setting, focus: true, place });
   else if (isSection(sectionOf(setting))) showSection(sectionOf(setting), { setting, focus: true, provider });
   else openClassic();
+}
+/** Opens Settings where a provider of Trebell Native is set up, the one picked there unless another is given: at its key while none works, else at the pick. */
+export function openProvider(id: string | null = null): void {
+  const { provider: picked, providers, needsKey } = setup.getState(), provider = id ?? picked;
+  const works = provider === picked && !needsKey && providers?.find(row => row.id === provider)?.test?.ok !== false;
+  openSettings(works ? "models.provider" : "models.key", null, provider === picked ? null : provider);
 }

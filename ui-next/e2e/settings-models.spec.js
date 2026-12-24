@@ -157,6 +157,16 @@ test("PROVIDER-KEY-01, WIRE-HARNESS-01: a provider picked and a key saved in ano
   },{secrets:{anthropic:"anthropic-good"}});
 });
 
+test("PROVIDER-CHOOSE-01 g, LEDGER-NATIVE-10: among the harnesses Trebell Native is part of Trebell Code, names the provider it calls and how that one's key stands, and leads to it",async({page})=>{
+  await app(page,async({start,provider,standIn})=>{
+    await start();await page.keyboard.press("Control+,");await page.locator('[data-tb="settings.section"][data-tb-section="harnesses"]').click();const native=page.locator('[data-tb-setting="harnesses.native"]');
+    await expect(hook(page,"harness.row").first()).toHaveAttribute("data-tb-harness","native");await expect(hook(native,"harness.row")).toHaveAttribute("data-tb-state","ready");await expect(native).toContainText("Anthropic API");await hook(native,"harness.row").click();
+    await expect(native).toContainText("Trebell Native is part of Trebell Code. It calls Anthropic API.");await expect(hook(native,"harness.profile")).toHaveCount(0);await expect(native).not.toContainText("Sign in");
+    standIn.answers.anthropic=()=>standIn.json({error:{message:"This key was revoked."}},401);await provider({provider:"anthropic",test:true});await expect(hook(native,"harness.row")).toHaveAttribute("data-tb-state","key-refused");await expect(native).toContainText("This key was revoked.");
+    await hook(native,"harness.main").click();await expect(row(page,"models.provider")).toHaveAttribute("data-tb-marked","true");await expect(pick(page)).toBeFocused();await state(key(page,"anthropic"),"refused");await expect(key(page,"anthropic")).toContainText("Anthropic refused this key. This key was revoked.");
+  },{settings:{modelProvider:"anthropic"},secrets:{anthropic:"anthropic-good"}});
+});
+
 test("SETTINGS-ERROR-01: until the providers were read nothing says so but one line after a moment, and a read that fails says why with Retry",async({page})=>{
   await app(page,async({start})=>{
     let fail=true;await page.route("**/api/providers",async route=>{if(!fail)return route.continue();await new Promise(resolve=>setTimeout(resolve,400));return route.fulfill({status:500,json:{error:"Out of memory."}})});

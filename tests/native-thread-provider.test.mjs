@@ -18,7 +18,9 @@ test("PROVIDER-CHOOSE-01 c, WIRE-SUBMIT-01: a message to a thread that names no 
   assert.deepEqual([w.standIn.of("anthropic","turn").length,w.standIn.of("xai","turn").length],[2,0]);
   const fresh=await w.send(window,"three",w.project,{model:"grok-4.7",provider:null});assert.equal(fresh.error,undefined,JSON.stringify(fresh.error));await w.ended(window,fresh.turnId);assert.equal(w.standIn.of("xai","turn").length,1);
   const moved=await w.send(window,"four",{threadId},{model:"grok-4.7",provider:"xai"});assert.equal(moved.error,undefined,JSON.stringify(moved.error));await w.ended(window,moved.turnId);
-  const {thread}=await window.request("thread/read",{threadId,includeTurns:false});assert.equal(thread.providerMeta.modelProvider,"xai");assert.deepEqual([w.standIn.of("anthropic","turn").length,w.standIn.of("xai","turn").length],[2,2]);
+  const {thread}=await window.request("thread/read",{threadId,includeTurns:false});assert.equal(thread.providerMeta.modelProvider,"xai");
+  // Every window hears of it once, as the thread changed to it.
+  assert.deepEqual(window.frames.filter(({method,params})=>method==="thread/providerMetadata/updated"&&params.type==="modelProvider").map(({params})=>[params.threadId,params.update]),[[threadId,"xai"]]);assert.deepEqual([w.standIn.of("anthropic","turn").length,w.standIn.of("xai","turn").length],[2,2]);
 });
 
 test("PRIN-NATIVE-01: a thread on another provider than the one picked sends that provider, byte for byte, what it sends while that provider is picked",{timeout:120_000},async t=>{

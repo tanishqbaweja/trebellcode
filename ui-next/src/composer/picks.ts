@@ -11,11 +11,14 @@ import type { ComposerRuntime } from "./saved-picks";
 //
 // The last model the person picked or sent with, for each harness, and the harness last picked for a new thread are kept in the browser
 // under the new UI's own key, trebell-next:composer, and a new draft starts from them after a reload, where the list offers them (the classic keeps its own,
-// trebell-last-model:<harness>, which the new UI never writes, WIRE-COEXIST-01).
+// trebell-last-model:<harness>, which the new UI never writes, WIRE-COEXIST-01). Trebell Native's are kept for each provider it calls, with
+// the provider used last, where a new draft of Trebell Native goes until another one is picked in Settings (PROVIDER-START-01).
 
 /** What the person picked in one composer; null for what they did not pick. */
 export interface DraftPicks {
   readonly model: string | null;
+  /** Trebell Native's provider, whose model that is. Left out while none was picked. */
+  readonly provider?: string;
   readonly access: AccessLevel | null;
   /** How the harness works on the message, where it has the two (Claude Code, Cursor); left out while not picked. */
   readonly mode?: TurnMode;
@@ -29,6 +32,12 @@ export type TurnMode = "default" | "plan";
 export interface StartIn {
   readonly harness: ComposerRuntime;
   readonly profile: string | null;
+}
+
+/** The provider of Trebell Native a model is used with, and the one that is picked in Settings then. */
+export interface NativeUse {
+  readonly provider: string;
+  readonly picked: string;
 }
 
 /** No pick: one object, so a composer with none draws from the same one. */
@@ -45,7 +54,7 @@ function storedLast(storage: StorageLike | null): Readonly<Record<string, string
 }
 
 // Track each pick separately. Picking a value again after Send is still a choice for the next message.
-const FIELDS = ["model", "access", "mode", "agent", "startIn"] as const;
+const FIELDS = ["model", "provider", "access", "mode", "agent", "startIn"] as const;
 type Field = (typeof FIELDS)[number];
 interface PicksAt {
   readonly value: DraftPicks;
@@ -60,6 +69,12 @@ function storedStart(storage: StorageLike | null): StartIn | null {
   return { harness: start["harness"] as ComposerRuntime, profile: typeof start["profile"] === "string" && start["profile"] ? start["profile"] : null };
 }
 
+function storedNative(storage: StorageLike | null): NativeUse | null {
+  const kept = readJson(storage, KEY);
+  const use = isRecord(kept) ? kept["lastNative"] : null;
+  return isRecord(use) && typeof use["provider"] === "string" && typeof use["picked"] === "string" ? { provider: use["provider"], picked: use["picked"] } : null;
+}
+
 export class PickStore {
   readonly #storage: StorageLike | null;
   readonly #picks = new Map<string, PicksAt>();
@@ -68,12 +83,14 @@ export class PickStore {
   readonly #lastListeners = new Set<() => void>();
   #last: Readonly<Record<string, string>>;
   #lastStart: StartIn | null;
+  #lastNative: NativeUse | null;
 
   /** storage: the browser's local storage, or null where there is none. */
   constructor(storage: StorageLike | null) {
     this.#storage = storage;
     this.#last = storedLast(storage);
     this.#lastStart = storedStart(storage);
+    this.#lastNative = storedNative(storage);
   }
 
   /** The picks under a draft's key, or NO_PICKS. */
@@ -117,10 +134,10 @@ export class PickStore {
     if (this.#picks.delete(key)) for (const listener of [...(this.#listeners.get(key) ?? [])]) listener();
   }
 
-  /** The person picked a model in the composer under key: it is that composer's, and the harness's last model. */
-  pickModel(key: string, harness: string, model: string): void {
-    this.#pick(key, { model });
-    this.used(harness, model);
+  /** The person picked a model in the composer under key: it is that composer's, and the harness's last model. native: Trebell Native's provider it is of. */
+  pickModel(key: string, harness: string, model: string, native: NativeUse | null = null): void {
+    this.#pick(key, native ? { model, provider: native.provider } : { model });
+    this.used(harness, model, native);
   }
 
   /** The person picked an access level in the composer under key. */
@@ -132,7 +149,7 @@ export class PickStore {
   pickStart(key: string, startIn: StartIn): void {
     const held = this.#picks.get(key) ?? NONE;
     const at = ++this.#revision;
-    this.#set(key, { model: null, access: held.value.access, startIn }, { ...held.at, model: at, mode: at, agent: at, startIn: at });
+    this.#set(key, { model: null, access: held.value.access, startIn }, { ...held.at, model: at, provider: at, mode: at, agent: at, startIn: at });
     this.#lastStart = startIn;
     const stored = readJson(this.#storage, KEY);
     writeNextJson(this.#storage, "composer", { ...(isRecord(stored) ? stored : {}), lastStart: startIn });
@@ -157,9 +174,15 @@ export class PickStore {
     this.#set(key, { ...held.value, ...pick }, { ...held.at, ...Object.fromEntries(Object.keys(pick).map(field => [field, at])) });
   }
 
-  /** The last model the person picked or sent with for a harness, as this page or the browser last kept it. */
-  lastModel(harness: string): string | null {
-    return this.#last[harness] ?? null;
+  /** The last model the person picked or sent with for a harness, as this page or the browser last kept it; for Trebell Native with the provider given. */
+  lastModel(harness: string, native: NativeUse | null = null): string | null {
+    if (!native) return this.#last[harness] ?? null;
+    // One kept before the providers had models of their own is that of the provider picked in Settings.
+    return this.#last[`${harness}:${native.provider}`] ?? (native.provider === native.picked ? (this.#last[harness] ?? null) : null);
+  }
+  /** Whose models a new draft of Trebell Native has: those of the provider used last, or of the one picked in Settings since. */
+  nativeStart(picked: string | null): string | null {
+    return this.#lastNative !== null && this.#lastNative.picked === picked ? this.#lastNative.provider : picked;
   }
 
   /** Wakes listener whenever a harness's last model changes; returns the way to stop. */
@@ -171,13 +194,18 @@ export class PickStore {
   }
 
   /** A model the person picked or sent with: the harness's last model, kept in the browser with what another window kept for the others. */
-  used(harness: string, model: string): void {
+  used(harness: string, model: string, native: NativeUse | null = null): void {
     if (model === "") return;
-    const changed = this.#last[harness] !== model;
+    const name = native ? `${harness}:${native.provider}` : harness, was = this.#lastNative;
+    const sameUse = native === null || (was?.provider === native.provider && was.picked === native.picked);
+    const changed = this.#last[name] !== model || !sameUse;
     const stored = readJson(this.#storage, KEY);
-    const kept = storedLast(this.#storage);
-    this.#last = { ...this.#last, ...kept, [harness]: model };
-    if (kept[harness] !== model) writeNextJson(this.#storage, "composer", { ...(isRecord(stored) ? stored : {}), lastModel: { ...kept, [harness]: model } });
+    const kept = storedLast(this.#storage), use = storedNative(this.#storage);
+    this.#last = { ...this.#last, ...kept, [name]: model };
+    if (native) this.#lastNative = native;
+    if (kept[name] !== model || (native && (use?.provider !== native.provider || use.picked !== native.picked))) {
+      writeNextJson(this.#storage, "composer", { ...(isRecord(stored) ? stored : {}), lastModel: { ...kept, [name]: model }, ...(native ? { lastNative: native } : {}) });
+    }
     if (changed) for (const listener of [...this.#lastListeners]) listener();
   }
 

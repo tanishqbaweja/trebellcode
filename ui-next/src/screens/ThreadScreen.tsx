@@ -4,7 +4,7 @@ import { isProjectless } from "../adapter/thread-list";
 import { appComposerCommands, appComposerSession, startAppComposer } from "../app/app-composer";
 import { recordFolder } from "../app/new-draft";
 import { appSavedPicks, readAppSettings } from "../app/app-settings";
-import { useNativeModels } from "../app/native-models";
+import { useNativeComposer } from "../app/native-composer";
 import type { ComposerRuntime } from "../composer/saved-picks";
 import { ThreadComposer } from "../composer/ThreadComposer";
 import { threadDraftKey } from "../composer/drafts";
@@ -12,7 +12,7 @@ import { composerSendId } from "../composer/turn-state";
 import { Conversation } from "../conversation/Conversation";
 import { ThreadRequests } from "../requests/RequestView";
 import { ClassicLink, EmptyState } from "../shell/EmptyState";
-import { openSettings } from "../settings/open";
+import { openProvider } from "../settings/open";
 import { harnessWords } from "../sidebar/rows";
 import { canSendNative, nativeSendBlock, setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
@@ -116,7 +116,6 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
     void readAppSettings();
   }, []);
   useComposerFocus(threadId);
-  const models = useNativeModels(threadId);
   const setupBlock = useStore(setup, nativeSendBlock);
   const inProject = useTrebell(state => inProjectOf(state, threadId));
   // A stopped first send can leave a real thread with no turns. Wait for its history before showing the heading, and never
@@ -136,6 +135,7 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
   });
   const session = appComposerSession();
   const draftKey = threadDraftKey(threadId);
+  const { models, native: side } = useNativeComposer(session, draftKey, threadId);
 
   const { send, stop, compact, carryOn } = threadActions(threadId, session, "native", sent => canSendNative(sent.picks.provider));
   // Retry, once the thread's read failed, reads the thread the window shows again. A thread whose harness is not known yet is not shown,
@@ -176,6 +176,7 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
         commands={appComposerCommands}
         harness={t("harness.native")}
         models={models}
+        native={side}
         saved={appSavedPicks}
         setupBlock={setupBlock}
         followUpMode="queue"
@@ -183,7 +184,7 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
         onStop={stop}
         onContinue={native ? carryOn : null}
         onCompact={native ? compact : null}
-        onConfigure={() => openSettings("models.provider")}
+        onConfigure={() => openProvider(side.provider)}
         waitingForHarness={!native}
         onReadThread={readThread}
       />

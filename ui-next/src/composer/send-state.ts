@@ -94,8 +94,11 @@ export function composerButton(status: ComposerStatus, draft: DraftMeasure, stop
   return { kind: "send", mode, state: "ready", reason: null };
 }
 
-/** Why Send is off, as its tooltip says it: over, how many characters the draft is over its limit; harness, the harness's name. */
-export function sendReasonText(reason: SendReason, over: number, harness: string, models: ModelsState): string {
+/**
+ * Why Send is off, as its tooltip says it: over, how many characters the draft is over its limit; harness, the harness's name; keyless, the
+ * provider the composer runs on, where that has no key.
+ */
+export function sendReasonText(reason: SendReason, over: number, harness: string, models: ModelsState, keyless: string | null = null): string {
   switch (reason) {
     case "connecting":
       return t("composer.off.connecting");
@@ -120,6 +123,7 @@ export function sendReasonText(reason: SendReason, over: number, harness: string
     case "models-loading":
       return t("composer.off.modelsLoading");
     case "no-models":
+      if (keyless !== null) return t("models.noKey", { provider: keyless });
       return models.state === "failed" ? t("composer.off.modelsFailed", { harness }) : t("composer.off.noModels", { harness });
   }
 }

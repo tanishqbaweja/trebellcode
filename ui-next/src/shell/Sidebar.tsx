@@ -10,7 +10,7 @@ import { useRegionDraw } from "../perf";
 import { pressOnce } from "../press/press-once";
 import { HarnessTip } from "../harness/about";
 import { useStatus } from "../harness/status";
-import { openClassic, openSettings } from "../settings/open";
+import { openClassic, openProvider, openSettings } from "../settings/open";
 import { clearFailure } from "../sidebar/actions";
 import { FailureLine } from "../sidebar/Feedback";
 import { appSidebarSource } from "../sidebar/app-source";
@@ -56,7 +56,7 @@ const CONNECTION_WORDS = {
 export function HarnessButton() {
   const source = useSidebarSource(appSidebarSource);
   const socket = useTrebellStore(source.store, selectConnectionStatus);
-  const { harness, profile, status, provider, providerName, needsKey, ...told } = useStore(setup);
+  const { harness, profile, status, provider, providerName, ...told } = useStore(setup);
   // What is known of the harness now counts over what the app's start said of it.
   const known = useStatus(profile), knows = known !== null && known.state !== "checking";
   const ready = knows ? known.state === "ready" : told.ready, starting = knows ? known.state === "starting" : told.starting;
@@ -75,7 +75,7 @@ export function HarnessButton() {
   </>);
   return <>
     <button className={styles.harness} type="button" data-tb="sidebar.harness" data-tb-state={state} disabled={!harness} aria-haspopup="dialog"
-      onClick={pressOnce(() => openSettings(!native ? `harnesses.${harness}` : needsKey ? "models.key" : "models.provider"))} {...handlers}>
+      onClick={pressOnce(() => { if (native) openProvider(); else openSettings(`harnesses.${harness}`); })} {...handlers}>
       {label ? <>
         <span className={styles.identity}>
           <span data-tb-data={name && "data" in name ? "" : undefined}>{label}</span>

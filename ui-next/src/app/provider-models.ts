@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { create, useStore } from "zustand";
 import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/catalog";
 import { setup } from "../socket/bootstrap";
@@ -62,6 +62,14 @@ export function useListOf(provider: string): ListedModels {
   const native = useCatalog();
   const listed = useLists(state => state[provider]) ?? UNREAD;
   return picked ? { ...listed, models: native.models, reading: listed.reading || native.reading } : listed;
+}
+
+/** The other providers with a key, each with what the window has of its models: what a picker offers under the ones of the provider in use. */
+export function useOtherLists(rows: readonly { readonly id: string; readonly hasKey: boolean }[], inUse: string | null): readonly { readonly id: string; readonly models: NativeModels }[] {
+  const picked = useStore(setup, state => state.provider);
+  const native = useCatalog(state => state.models);
+  const lists = useLists();
+  return useMemo(() => rows.filter(({ id, hasKey }) => hasKey && id !== inUse).map(({ id }) => ({ id, models: id === picked ? native : (lists[id]?.models ?? LOADING_MODELS) })), [rows, inUse, picked, native, lists]);
 }
 
 /**

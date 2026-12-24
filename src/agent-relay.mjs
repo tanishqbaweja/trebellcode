@@ -4019,6 +4019,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A Muse Code message in a mode its held host cannot take (MuseAgentSession.modeRefusal) is refused before its mode is kept: the
       // thread keeps the mode the host runs, which Trebell's policy answers that work's approvals in.
       const heldMuse=sessions.get(thread.id),heldRefusal=heldMuse instanceof MuseAgentSession?heldMuse.modeRefusal(permissionPatch.permissionProfile||thread.providerMeta?.permissionProfile||"supervised"):null;if(heldRefusal)throw new Error(heldRefusal);
+      // Every window hears that the thread goes to another provider, whose models its composer then lists (PROVIDER-CHOOSE-01).
+      if(requestedProvider&&requestedProvider!==thread.providerMeta?.modelProvider)emit("thread/providerMetadata/updated",{threadId:thread.id,type:"modelProvider",update:requestedProvider});
       if(!checkSelection&&(Object.keys(permissionPatch).length||Object.keys(providerPatch).length))thread=threadStore.update(thread.id,{providerMeta:{...(thread.providerMeta||{}),...permissionPatch,...providerPatch}});
       if(thread.runtime==="native"&&Array.isArray(params.dynamicToolNamespaces)&&params.dynamicToolNamespaces.length)thread=(await ensureNativeToolNamespaces(thread,params.dynamicToolNamespaces)).thread;
       // Pass the requested launch permission without saving it until a submitted ACP start has passed its checks.

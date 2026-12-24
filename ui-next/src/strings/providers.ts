@@ -19,6 +19,7 @@ export const PROVIDERS_STRINGS = {
   "models.key.remove.harnesses": "No message goes to {names} until there is a key again.",
   "models.key.remove.texts": "No short texts are written until there is a key again.",
   "models.key.remove.variable": "The key from the variable {name} is used then.",
+  "models.noKey": "{provider} has no API key.",
   "models.list.count": { one: "{count} model with this key", other: "{count} models with this key" },
   "models.list.fixed": "{provider} offers one model here: {model}",
   "models.list.none": "This key lists no model an agent can work with.",
