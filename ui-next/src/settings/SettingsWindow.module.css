@@ -108,8 +108,11 @@
   color: var(--text);
 }
 
-.elsewhere {
+.foot {
   margin-top: auto;
+}
+
+.elsewhere {
   padding: var(--space-2);
   color: var(--text-3);
   font-size: var(--fs-small);

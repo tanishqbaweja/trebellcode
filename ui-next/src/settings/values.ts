@@ -1,14 +1,28 @@
 import { createStore, useStore } from "zustand";
 import type { StringId } from "../strings/strings";
 
-// The app's settings as this window shows them, and how a change of one is saved (SETTINGS-SAVE-01). A change shows at once, before the
-// server has it. Each setting has one request on its way at most: what is changed meanwhile goes after its answer, the last change only.
-// A save that fails puts the saved value back and is said once, in its row, or in a notice when that row is out of sight.
+// Settings as this window shows them, and how a change of one is saved (SETTINGS-SAVE-01): the app's own, and those of a place, a project or
+// a system, that has values of its own (places.ts). A change shows at once, before the server has it. Each setting has one request on its way
+// at most: what is changed meanwhile goes after its answer, the last change only. A save that fails puts the saved value back and is said
+// once, in its row, or in a notice when that row is out of sight.
 
 export type Settings = Readonly<Record<string, unknown>>;
-/** A change as it is posted: whole values by their key, and under nextUi the new UI's own, of which null takes one away. */
+/** A change as it is posted: whole values by their key, and under nextUi the new UI's own, of which null takes one away. Of a place's own values undefined takes one away. */
 export type Patch = Readonly<Record<string, unknown>>;
 export type Fetch = (url: string, init?: { readonly method?: string; readonly headers?: Record<string, string>; readonly body?: string }) => Promise<Pick<Response, "ok" | "status" | "json">>;
+
+/** A change of one setting, by its id. */
+export interface Change {
+  readonly id: string;
+  readonly patch: Patch;
+  /** The setting's name, for a notice. */
+  readonly name: StringId;
+}
+/** How settings are read, and a change of them is sent: it gives the settings as they are then held, or nothing where the answer does not say. */
+export interface Transport {
+  read?(): Promise<unknown>;
+  write(patch: Patch): Promise<unknown>;
+}
 
 export interface Failure {
   readonly patch: Patch;
@@ -39,13 +53,35 @@ export function withPatch(settings: Settings, patch: Patch): Settings {
   return { ...settings, ...rest, nextUi: Object.fromEntries(Object.entries({ ...nextUiOf(settings), ...nextUi }).filter(([, value]) => value !== null)) };
 }
 
+/** Several changes as one. */
+export const together = (patches: readonly Patch[]): Patch =>
+  patches.reduce((all, patch) => ({ ...all, ...patch, ...(isRecord(all["nextUi"]) && isRecord(patch["nextUi"]) ? { nextUi: { ...all["nextUi"], ...patch["nextUi"] } } : {}) }), {});
+
+/** The failed saves that no row on screen says, for the notices: the app's settings' and every place's, whose key stands before the setting's. */
+export interface Unsaid {
+  readonly id: string;
+  readonly place: string | null;
+  readonly failure: Failure;
+}
+export const unsaid = createStore<Readonly<Record<string, Unsaid>>>(() => ({}));
+function tellUnsaid(place: string | null, { failed, inView }: SettingsValues): void {
+  const before = unsaid.getState(), own = `${place ?? ""}/`;
+  const others = Object.entries(before).filter(([key]) => !key.startsWith(own));
+  const mine = Object.entries(failed).filter(([id]) => !inView[id]).map(([id, failure]) => [own + id, { id, place, failure }] as const);
+  if (mine.length > 0 || others.length < Object.keys(before).length) unsaid.setState(Object.fromEntries([...others, ...mine]), true);
+}
+
 const STALE_MS = 60_000;
 
-export function createSettingsValues(fetchSettings: Fetch, now: () => number = Date.now) {
+export type SettingsSource = ReturnType<typeof createValues>;
+/** place: the key of the place whose own values these are, or null for the app's. */
+export function createValues(transport: Transport, now: () => number = Date.now, place: string | null = null) {
   const store = createStore<SettingsValues>(() => ({ shown: null, saving: {}, failed: {}, inView: {} }));
+  store.subscribe((state, before) => { if (state.failed !== before.failed || state.inView !== before.inView) tellUnsaid(place, state); });
   let saved: Settings | null = null;
-  let changes: readonly { readonly id: string; readonly patch: Patch }[] = [];
-  const flights = new Map<string, { next: { readonly patch: Patch; readonly name: StringId } | null }>();
+  let changes: readonly Change[] = [];
+  // The settings with a request on its way, each with what goes after its answer.
+  const flights = new Map<string, Change | null>();
   // Counts the answers that hold every setting. A request that began before one of them landed brings nothing newer.
   let answers = 0;
   let readAt = 0;
@@ -77,53 +113,63 @@ export function createSettingsValues(fetchSettings: Fetch, now: () => number = D
     saved = withPatch(saved ?? {}, { ...own, ...(named ? { nextUi: named } : {}) });
   };
 
-  const run = async (id: string, first: { readonly patch: Patch; readonly name: StringId }): Promise<void> => {
-    const flight = flights.get(id)!;
-    for (let change: typeof first | null = first; change; ) {
-      const { patch, name }: typeof first = change;
-      const began = answers;
-      let reason: string | null = null;
-      try {
-        const response = await fetchSettings("/api/settings", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(patch) });
-        const answer: unknown = await response.json().catch(() => null);
-        if (!response.ok) throw new Error(isRecord(answer) && typeof answer["error"] === "string" ? answer["error"] : String(response.status));
-        accept(began, answer, patch);
-      } catch (error) {
-        reason = error instanceof Error ? error.message : String(error);
-      }
-      change = flight.next;
-      flight.next = null;
-      if (change) {
-        draw({ saving: { ...store.getState().saving, [id]: now() } });
-        continue;
-      }
-      flights.delete(id);
-      changes = changes.filter(each => each.id !== id);
-      const { saving, failed } = store.getState();
-      draw({ saving: without(saving, id), ...(reason === null ? {} : { failed: { ...failed, [id]: { patch, name, reason } } }) });
+  // One request for what was changed together. What was changed of one of them meanwhile goes after the answer, with what that did not take.
+  const run = async (sent: readonly Change[]): Promise<void> => {
+    const began = answers, patch = together(sent.map(change => change.patch));
+    let reason: string | null = null;
+    try {
+      accept(began, await transport.write(patch), patch);
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
     }
+    const again: Change[] = [], ended = new Map<string, Change>();
+    for (const change of sent) {
+      const next = flights.get(change.id);
+      if (next) {
+        flights.set(change.id, null);
+        again.push(reason === null ? next : { ...next, patch: together([change.patch, next.patch]) });
+      } else {
+        flights.delete(change.id);
+        ended.set(change.id, change);
+      }
+    }
+    changes = changes.filter(({ id }) => !ended.has(id));
+    const { saving, failed } = store.getState();
+    draw({
+      saving: { ...Object.fromEntries(Object.entries(saving).filter(([id]) => !ended.has(id))), ...Object.fromEntries(again.map(({ id }) => [id, now()])) },
+      ...(reason === null ? {} : { failed: { ...failed, ...Object.fromEntries([...ended].map(([id, change]) => [id, { patch: change.patch, name: change.name, reason }])) } }),
+    });
+    for (const change of again) void run([change]);
+  };
+
+  /** Saves several settings with one request. One of them with a request on its way goes after that. */
+  const saveAll = (all: readonly Change[]): void => {
+    const ids = new Set(all.map(({ id }) => id));
+    const drawn = (change: Change): Change => {
+      const before = changes.find(({ id }) => id === change.id);
+      return before ? { ...change, patch: together([before.patch, change.patch]) } : change;
+    };
+    changes = [...changes.filter(({ id }) => !ids.has(id)), ...all.map(drawn)];
+    const { saving, failed } = store.getState();
+    draw({ failed: Object.fromEntries(Object.entries(failed).filter(([id]) => !ids.has(id))), saving: { ...saving, ...Object.fromEntries(all.map(({ id }) => [id, saving[id] ?? now()])) } });
+    const free = all.filter(change => {
+      const next = flights.get(change.id);
+      flights.set(change.id, next === undefined ? null : next === null ? change : { ...change, patch: together([next.patch, change.patch]) });
+      return next === undefined;
+    });
+    if (free.length > 0) void run(free);
   };
 
   return {
     store,
     reading,
     /** Saves a change of the setting id. */
-    save(id: string, patch: Patch, name: StringId): void {
-      changes = [...changes.filter(each => each.id !== id), { id, patch }];
-      const { saving, failed } = store.getState();
-      draw({ failed: without(failed, id), saving: { ...saving, [id]: saving[id] ?? now() } });
-      const flight = flights.get(id);
-      if (flight) {
-        flight.next = { patch, name };
-        return;
-      }
-      flights.set(id, { next: null });
-      void run(id, { patch, name });
-    },
+    save: (id: string, patch: Patch, name: StringId): void => saveAll([{ id, patch, name }]),
+    saveAll,
     /** Sends once more what a failed save would have saved. */
     retry(id: string): void {
       const failure = store.getState().failed[id];
-      if (failure) this.save(id, failure.patch, failure.name);
+      if (failure) saveAll([{ id, patch: failure.patch, name: failure.name }]);
     },
     /** Tells that the setting's row is on screen, until the function it gives is called. */
     show(id: string): () => void {
@@ -132,17 +178,35 @@ export function createSettingsValues(fetchSettings: Fetch, now: () => number = D
     },
     /** Reads the settings again when they were read over a minute ago: another window may have changed them. */
     async refresh(): Promise<void> {
-      if (saved === null || now() - readAt <= STALE_MS) return;
+      if (saved === null || !transport.read || now() - readAt <= STALE_MS) return;
       readAt = now();
       const landed = reading();
-      const response = await fetchSettings("/api/settings", { headers: { accept: "application/json" } }).catch(() => null);
-      if (response?.ok) landed(await response.json().catch(() => null));
+      landed(await transport.read().catch(() => null));
     },
   };
 }
 
+/** Asks one of the settings' routes. It throws what the server says is wrong. */
+export async function askSettings(fetchSettings: Fetch, url: string, body?: unknown): Promise<unknown> {
+  const response = await fetchSettings(url, body === undefined ? { headers: { accept: "application/json" } } : { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+  const answer: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(isRecord(answer) && typeof answer["error"] === "string" ? answer["error"] : String(response.status));
+  return answer;
+}
+export const createSettingsValues = (fetchSettings: Fetch, now?: () => number, onSaved?: (patch: Patch) => void): SettingsSource =>
+  createValues({
+    read: () => askSettings(fetchSettings, "/api/settings"),
+    write: async patch => {
+      const answer = await askSettings(fetchSettings, "/api/settings", patch);
+      onSaved?.(patch);
+      return answer;
+    },
+  }, now);
+
+/** Who hears of a change of the app's settings once it is saved. */
+export const savedListeners = new Set<(patch: Patch) => void>();
 /** The app's settings. */
-export const settingsValues = createSettingsValues((url, init) => fetch(url, init));
+export const settingsValues = createSettingsValues((url, init) => fetch(url, init), undefined, patch => { for (const listener of savedListeners) listener(patch); });
 
 /** What the settings read as before they are read: always the same record, so a component that takes it whole is not drawn again for it. */
 const NONE: Settings = {};

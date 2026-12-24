@@ -11,7 +11,7 @@ import { NARROW_NARROW } from "../shell/sizes";
 import { useWindowWidth } from "../sidebar/layout";
 import { t } from "../strings/strings";
 import { closeSettings, lastSection, settingsWindow, showSection, type OpenSettings } from "./open";
-import { SECTIONS } from "./sections";
+import { CHANGED, SECTIONS } from "./sections";
 import styles from "./SettingsWindow.module.css";
 
 // Settings, a large window over the view (LAYOUT-MODAL-01, SETTINGS-WINDOW-01): the rail with the search and the sections, and the open
@@ -21,6 +21,7 @@ let loaded: Promise<typeof import("./SettingsBody")> | null = null;
 const body = () => (loaded ??= import("./SettingsBody"));
 const Section = lazyPart(async () => ({ default: (await body()).SectionBody }));
 const Results = lazyPart(async () => ({ default: (await body()).RailResults }));
+const Foot = lazyPart(async () => ({ default: (await body()).ChangedFoot }));
 
 /** A section only passed on the way to another opens nothing. */
 const REST_MS = 120;
@@ -46,7 +47,7 @@ function Frame({ open }: { readonly open: OpenSettings }) {
   const narrow = useWindowWidth() <= NARROW_NARROW;
   // A narrow window that was at its rail and grew has room for the section again.
   const showing = open.section ?? (narrow ? null : lastSection());
-  const section = SECTIONS.find(each => each.id === showing) ?? null;
+  const section = [...SECTIONS, CHANGED].find(each => each.id === showing) ?? null;
   const showsRail = !narrow || showing === null;
   const searching = query.trim().length >= 2;
   const aimed = useRef(open.go !== null);
@@ -77,6 +78,15 @@ function Frame({ open }: { readonly open: OpenSettings }) {
     field.current?.focus();
     field.current?.select();
   };
+  /** Takes the words of the search away, or else Settings itself (KEYS-LAYER-01). */
+  const escape = (): void => {
+    ignorePressRest(true);
+    if (query === "") closeSettings();
+    else {
+      search("");
+      toSearch();
+    }
+  };
   const keys = (event: KeyboardEvent<HTMLDialogElement>): void => {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
     const mod = event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey;
@@ -88,13 +98,7 @@ function Frame({ open }: { readonly open: OpenSettings }) {
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      if (event.repeat) return;
-      ignorePressRest(true);
-      if (query === "") closeSettings();
-      else {
-        search("");
-        toSearch();
-      }
+      if (!event.repeat) escape();
     }
   };
   const fieldKeys = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -123,7 +127,7 @@ function Frame({ open }: { readonly open: OpenSettings }) {
   const outside = useRef(false);
   return (
     <dialog ref={dialog} className={styles.window} data-tb="modal.settings" data-tb-layer="dialog" data-tb-state={state} aria-label={t("sidebar.settings")}
-      onKeyDown={keys} onCancel={event => event.preventDefault()}
+      onKeyDown={keys} onCancel={event => { event.preventDefault(); if (event.target === event.currentTarget) escape(); }}
       onPointerDown={(event: PointerEvent) => { outside.current = event.target === event.currentTarget; }}
       onClick={event => { if (outside.current && event.target === event.currentTarget) pressOnce(closeSettings)(event); }}>
       <div className={styles.frame}>
@@ -149,6 +153,9 @@ function Frame({ open }: { readonly open: OpenSettings }) {
               ))}
             </ul>
           )}
+          <div className={styles.foot}>
+            <Suspense fallback={null}><Foot open={showing === CHANGED.id} onOpen={() => { if (narrow) back.current = CHANGED.id; showSection(CHANGED.id); }} /></Suspense>
+          </div>
           <p className={styles.elsewhere}>
             {t("settings.elsewhere")}{" "}
             <a href="/" data-tb="settings.classic" data-tb-action="backToClassic" onClick={pressOnce(event => backToClassic(event))}>{t("dialog.classicSettings.open")}</a>

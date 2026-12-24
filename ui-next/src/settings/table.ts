@@ -1,15 +1,21 @@
-import type { ComponentType } from "react";
 import type { StringId, StringValues } from "../strings/strings";
+import { ACCESS } from "./access/table";
 import { GENERAL } from "./general/table";
+import { GIT } from "./git/table";
+import { PROJECTS } from "./projects/table";
+import { sameValue } from "./same-value";
 import type { Patch, Settings } from "./values";
 
-// The one table of the app's settings (SETTINGS-ROW-01). The sections and the search read it, so a setting that stands here is in both. Each
-// section keeps its settings in a table of its own, which is put together here.
+// The one table of the app's settings (SETTINGS-ROW-01). The sections, the search, What you changed and Projects read it, so a setting that
+// stands here is in all of them. Each section keeps its settings in a table of its own, which is put together here. What a row draws beside
+// its words and its control, or in the control's place, stands in parts.tsx by the setting's id.
 
 export interface Option {
   readonly value: string;
   readonly name: StringId;
   readonly values?: StringValues;
+  /** What it means, under its name in the picker. */
+  readonly about?: StringId;
 }
 export interface SwitchOf {
   readonly value: string;
@@ -24,8 +30,8 @@ export type Control =
   | { readonly kind: "switches"; readonly switches: readonly SwitchOf[] }
   /** A whole number typed in a field, brought within its limits. empty: the field may be empty, and one under min is empty too. */
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly wrong: StringId; readonly empty?: StringId; readonly unit?: StringId }
-  /** A text typed in a field. lines: it has several, and takes the row's whole width under the words. */
-  | { readonly kind: "text"; readonly placeholder?: StringId; readonly lines?: number };
+  /** A text typed in a field. lines: it has several, and takes the row's whole width under the words. most: how many letters it takes. */
+  | { readonly kind: "text"; readonly placeholder?: StringId; readonly lines?: number; readonly most?: number };
 /** A choice's or a text's value, a switch's state, which of several switches are on, or a number, null for none. */
 export type SettingValue = string | boolean | number | null | Readonly<Record<string, boolean>>;
 
@@ -39,13 +45,13 @@ interface Described {
   /** Its section and its name in it, for example general.clock. */
   readonly id: string;
   readonly name: StringId;
-  readonly about: StringId;
+  readonly about?: StringId;
   /** With the few settings most people make, or in the fold at the section's end (SETTINGS-FOLD-01). */
   readonly place: "first" | "more";
   /** When a change takes effect, where that is not at once. */
   readonly takes?: StringId;
-  /** What stands under the sentence and depends on more than the setting. */
-  readonly Line?: ComponentType;
+  /** The keys of the settings a project can have for itself here (SETTINGS-SOURCE-01). Without them the setting is this computer's alone. */
+  readonly project?: readonly string[];
   /** Whether it is there at all: one that another setting calls for, or that only the desktop app or one system has. The search asks it too. */
   readonly shows?: (settings: Settings) => boolean;
   /** Why it is off, by what rules it out and what would change that, or null while it works. It stays in its place, dimmed. */
@@ -60,25 +66,16 @@ export interface ValueSetting extends Described {
   readonly read: (settings: Settings) => SettingValue;
   readonly change: (value: SettingValue) => Patch;
 }
-export interface OwnControl {
-  /** The ids of the words that name it and say what it does. */
-  readonly labelledBy: string;
-  readonly describedBy: string;
-}
-/** A setting with a control of its own, such as a list, a key or an action's button, which keeps its value itself or has none. */
+/** A setting with a control of its own (parts.tsx), such as a list, a key or an action's button, which keeps its value itself or has none. */
 export interface OwnSetting extends Described {
   /** wide: it takes the row's whole width under the words. */
-  readonly control: { readonly kind: "own"; readonly Own: ComponentType<OwnControl>; readonly wide?: boolean };
+  readonly control: { readonly kind: "own"; readonly wide?: boolean };
   /** Whether it is not as it came, for what the fold counts. */
   readonly changed?: (settings: Settings) => boolean;
 }
 export type Setting = ValueSetting | OwnSetting;
 
-export const SETTINGS: readonly Setting[] = [...GENERAL];
-
-/** Whether two values of a setting are the same. */
-export const sameValue = (a: SettingValue, b: SettingValue): boolean =>
-  typeof a === "object" && typeof b === "object" && a !== null && b !== null ? Object.keys({ ...a, ...b }).every(key => (a[key] ?? false) === (b[key] ?? false)) : a === b;
+export const SETTINGS: readonly Setting[] = [...GIT, ...ACCESS, ...GENERAL, ...PROJECTS];
 
 export const isOwn = (setting: Setting): setting is OwnSetting => setting.control.kind === "own";
 /** Whether a setting is not as it came. */

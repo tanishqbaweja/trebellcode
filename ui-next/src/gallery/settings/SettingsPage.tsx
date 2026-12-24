@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 import { pressOnce } from "../../press/press-once";
-import { SECTIONS } from "../../settings/sections";
+import { CHANGED, SECTIONS } from "../../settings/sections";
 import { RailResults, SectionBody, SettingsList } from "../../settings/SettingsBody";
-import type { OwnControl, Setting } from "../../settings/table";
+import { PARTS, PartsContext, type OwnControl } from "../../settings/parts";
+import type { Setting } from "../../settings/table";
 import { settingsValues } from "../../settings/values";
 import { t } from "../../strings/strings";
 import styles from "../Gallery.module.css";
@@ -34,10 +35,11 @@ const SAMPLES: readonly Setting[] = [
     off: settings => (isOn(settings) ? null : { id: "gallery.settings.off.reason", values: { name: t("gallery.settings.switch") } }),
   },
   { id: "sample.with", name: "gallery.settings.with", about, place, words, came: false, control: { kind: "switch" }, read: settings => settings["sampleWith"] === true, change: value => ({ sampleWith: value }), shows: isOn },
-  { id: "sample.own", name: "gallery.settings.own", about, place: "more", words, control: { kind: "own", Own: Press }, changed: settings => settings["samplePressed"] === true },
+  { id: "sample.own", name: "gallery.settings.own", about, place: "more", words, control: { kind: "own" }, changed: settings => settings["samplePressed"] === true },
 ];
 
 const nothing = (): void => {};
+const SAMPLE_PARTS = { ...PARTS, "sample.own": { Own: Press } };
 
 export function SettingsGalleryPage() {
   useEffect(() => {
@@ -47,8 +49,8 @@ export function SettingsGalleryPage() {
   return (
     <main className={styles.page} data-tb="gallery.settings">
       <h1 className={styles.title}>{t("gallery.settings.about")}</h1>
-      <SettingsList section="sample" settings={SAMPLES} go={null} />
-      {SECTIONS.map(({ id, name }) => (
+      <PartsContext.Provider value={SAMPLE_PARTS}><SettingsList section="sample" settings={SAMPLES} go={null} /></PartsContext.Provider>
+      {[...SECTIONS, CHANGED].map(({ id, name }) => (
         <section key={id}>
           <h2>{t(name)}</h2>
           <SectionBody section={id} go={null} onReady={nothing} />

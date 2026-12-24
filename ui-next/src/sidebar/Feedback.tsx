@@ -1,11 +1,10 @@
-import { XIcon } from "@phosphor-icons/react/dist/csr/X";
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
 import { lazyPart } from "../app/lazy-part";
-import { showModalAtCaret } from "../keys/focus";
 import { pressOnce } from "../press/press-once";
+import { Question } from "../shell/Question";
 import { t } from "../strings/strings";
 import { DONE, feedback, finishDialog, titleOf, undoLast } from "./actions";
 import styles from "./Feedback.module.css";
@@ -55,47 +54,7 @@ function Toast() {
   );
 }
 
-/** A native modal dialog gives the app's card an inert backdrop, even when its opener was in a portal. */
-function Question({ hook, heading, confirm, disabled = false, onConfirm, children }: {
-  readonly hook: string; readonly heading: string; readonly confirm: string; readonly disabled?: boolean;
-  readonly onConfirm: () => void; readonly children?: ReactNode;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const cancel = (): void => finishDialog(false);
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    const close = showModalAtCaret(element);
-    element.querySelector<HTMLElement>('input:not([disabled]), [data-tb="dialog.cancel"]')?.focus();
-    return close;
-  }, []);
-  return (
-    <dialog ref={dialog} className={styles.dialog} aria-labelledby="tb-question" data-tb={hook} data-tb-layer="dialog"
-      onCancel={event => { event.preventDefault(); cancel(); }}
-      onKeyDown={event => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!event.repeat && !event.nativeEvent.isComposing) cancel();
-        }
-        if (event.key !== "Tab") return;
-        const controls = [...event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, input:enabled, select:enabled")];
-        if (document.activeElement === controls[event.shiftKey ? 0 : controls.length - 1]) {
-          event.preventDefault();
-          controls[event.shiftKey ? controls.length - 1 : 0]?.focus();
-        }
-      }}>
-      <div className={styles.heading}>
-        <h2 id="tb-question">{heading}</h2>
-        <button type="button" data-tb="dialog.close" aria-label={t("window.close")} onClick={pressOnce(cancel)}><XIcon aria-hidden="true" /></button>
-      </div>
-      {children}
-      <div className={styles.buttons}>
-        <button type="button" data-tb="dialog.cancel" onClick={pressOnce(cancel)}>{t("action.cancel")}</button>
-        <button type="button" data-tb="dialog.confirm" data-tb-action={hook === "dialog.classicSettings" ? "backToClassic" : undefined} disabled={disabled} onClick={pressOnce(onConfirm)}>{confirm}</button>
-      </div>
-    </dialog>
-  );
-}
+const cancel = (): void => finishDialog(false);
 
 /** The dialog opens at once. Its fields are code of their own, for a dialog seldom opened, and say so in their place when it cannot be had. */
 const SnoozeFields = lazyPart(async () => ({ default: (await import("./SnoozeFields")).SnoozeFields }));
@@ -105,7 +64,7 @@ function Snooze({ title }: { readonly title: string }) {
   const [wake, setWake] = useState<(() => number | null) | null>(null);
   return (
     <Question hook="dialog.snooze" heading={t("sidebar.snooze.heading", { title })} confirm={t("sidebar.snooze.confirm")} disabled={wake === null}
-      onConfirm={() => {
+      onCancel={cancel} onConfirm={() => {
         const at = wake?.() ?? null;
         if (at !== null) finishDialog(true, at);
       }}>
@@ -121,10 +80,10 @@ export function Feedback() {
     <>
       <Toast />
       {dialog?.kind === "snooze" && <Snooze title={titleOf(dialog.record)} />}
-      {dialog?.kind === "delete" && <Question hook="dialog.delete" heading={t("sidebar.delete.question", { title: titleOf(dialog.record) })} confirm={t("sidebar.delete.confirm")} onConfirm={() => finishDialog(true)} />}
-      {dialog?.kind === "unpin" && <Question hook="dialog.unpin" heading={t("sidebar.unpin.question", { title: titleOf(dialog.record) })} confirm={t("sidebar.menu.unpin")} onConfirm={() => finishDialog(true)} />}
-      {dialog?.kind === "archive" && <Question hook="dialog.archive" heading={t("sidebar.archive.question", { title: titleOf(dialog.record) })} confirm={t("sidebar.menu.archive")} onConfirm={() => finishDialog(true)} />}
-      {dialog?.kind === "classic" && <Question hook="dialog.classicSettings" heading={t("dialog.classicSettings")} confirm={t("dialog.classicSettings.open")} onConfirm={backToClassic} />}
+      {dialog?.kind === "delete" && <Question hook="dialog.delete" heading={t("sidebar.delete.question", { title: titleOf(dialog.record) })} confirm={t("sidebar.delete.confirm")} onCancel={cancel} onConfirm={() => finishDialog(true)} />}
+      {dialog?.kind === "unpin" && <Question hook="dialog.unpin" heading={t("sidebar.unpin.question", { title: titleOf(dialog.record) })} confirm={t("sidebar.menu.unpin")} onCancel={cancel} onConfirm={() => finishDialog(true)} />}
+      {dialog?.kind === "archive" && <Question hook="dialog.archive" heading={t("sidebar.archive.question", { title: titleOf(dialog.record) })} confirm={t("sidebar.menu.archive")} onCancel={cancel} onConfirm={() => finishDialog(true)} />}
+      {dialog?.kind === "classic" && <Question hook="dialog.classicSettings" heading={t("dialog.classicSettings")} confirm={t("dialog.classicSettings.open")} action="backToClassic" onCancel={cancel} onConfirm={backToClassic} />}
     </>,
     document.body,
   );

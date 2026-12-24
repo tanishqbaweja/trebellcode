@@ -124,7 +124,7 @@ export function Picker(props: PickerProps) {
     return watchMenu(target => !!list.current?.contains(target) || !!button.current?.contains(target), () => {
       pressedOutside.current = true;
       latestOpen.current(false);
-    });
+    }, button.current);
   }, [open]);
 
   const close = (): void => {

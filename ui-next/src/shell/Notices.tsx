@@ -4,7 +4,7 @@ import { backToClassic } from "../app/desktop-ui";
 import { useShownHarness } from "../app/shown-harness";
 import { pressOnce } from "../press/press-once";
 import { openSettings } from "../settings/open";
-import { settingsValues } from "../settings/values";
+import { unsaid } from "../settings/values";
 import { harnessWords } from "../sidebar/rows";
 import { readBootstrap, setup } from "../socket/bootstrap";
 import { useTrebell } from "../store/store";
@@ -13,8 +13,9 @@ import styles from "./Notices.module.css";
 
 interface Notice {
   kind: "connection" | "server-version" | "native-key" | "harness-not-ready" | "setup-unconfirmed" | "save-failed";
-  /** Which one, where there can be several of a kind. */
+  /** Which one, where there can be several of a kind, and what tells it from the others. */
   about?: string;
+  key?: string;
   words: string;
   detail?: string;
   actions?: ReactNode;
@@ -28,7 +29,7 @@ export function Notices() {
   // Words about the app's harness only trouble a person who writes to another one.
   const concerned = useShownHarness(state => state.harness === null || state.harness === harness);
   // A setting whose row is on screen says there how its save went.
-  const { failed, inView } = useStore(settingsValues.store);
+  const failed = useStore(unsaid);
   const [waited, setWaited] = useState(false);
   const [connected, setConnected] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
@@ -62,14 +63,14 @@ export function Notices() {
   if (concerned && needsKey && harness === "native") lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(() => openSettings("models.key"))}>{t("notice.nativeKey.action")}</button> });
   if (concerned && harness && !ready) lines.push({ kind: "harness-not-ready", words: t("notice.harnessNotReady", { harness: harnessWords(harness) }), detail,
     actions: <button type="button" onClick={pressOnce(() => openSettings(`harnesses.${harness}`))}>{t("sidebar.settings")}</button> });
-  for (const [id, { name, reason }] of Object.entries(failed)) {
-    if (!inView[id]) lines.push({ kind: "save-failed", about: id, words: t("notice.saveFailed", { setting: t(name) }), detail: reason,
-      actions: <button type="button" onClick={pressOnce(() => openSettings(id))}>{t("action.open")}</button> });
+  for (const [key, { id, place, failure }] of Object.entries(failed)) {
+    lines.push({ kind: "save-failed", about: id, key, words: t("notice.saveFailed", { setting: t(failure.name) }), detail: failure.reason,
+      actions: <button type="button" onClick={pressOnce(() => openSettings(id, place))}>{t("action.open")}</button> });
   }
   return (
     <div className={styles.lane} data-tb="notices" role="status">
       {(expanded ? lines : lines.slice(0, 2)).map(line => (
-        <div className={styles.line} data-tb="notice" data-tb-kind={line.kind} data-tb-setting={line.about} key={line.kind + (line.about ?? "")}>
+        <div className={styles.line} data-tb="notice" data-tb-kind={line.kind} data-tb-setting={line.about} key={line.kind + (line.key ?? "")}>
           <span title={line.words}>{line.words}{line.detail && <span data-tb-data="" title={line.detail}>{" "}{line.detail}</span>}</span>
           {line.actions}
         </div>

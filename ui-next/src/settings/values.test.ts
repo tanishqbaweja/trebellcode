@@ -110,3 +110,29 @@ test("SETTINGS-SAVE-01 d: a row on screen says its failure itself, one out of si
   await asked[0]!.answer({}, 500);
   assert.deepEqual([state().inView, state().failed["general.clock"]?.name], [{}, NAME]);
 });
+
+test("SETTINGS-CHANGED-01: several settings are put back with one request, and a failure is said of each", async () => {
+  const { values, asked, shown, state } = server();
+  values.reading()({ followUpMode: "steer", nextUi: { clock: "24h", openAt: "lastMessage" } });
+  const all = [{ id: "general.clock", patch: { nextUi: { clock: null } }, name: NAME }, { id: "general.openAt", patch: { nextUi: { openAt: null } }, name: NAME }, { id: "general.followUps", patch: { followUpMode: "queue" }, name: NAME }] as const;
+  values.saveAll(all);
+  assert.deepEqual([asked.map(({ body }) => body), shown()], [[{ followUpMode: "queue", nextUi: { clock: null, openAt: null } }], { followUpMode: "queue", nextUi: {} }]);
+  await asked[0]!.answer({ error: "disk is full" }, 500);
+  assert.deepEqual([shown(), Object.keys(state().failed)], [{ followUpMode: "steer", nextUi: { clock: "24h", openAt: "lastMessage" } }, all.map(({ id }) => id)]);
+  values.saveAll(all);
+  await asked[1]!.answer({ followUpMode: "queue", nextUi: {} });
+  assert.deepEqual([shown(), state().failed, state().saving], [{ followUpMode: "queue", nextUi: {} }, {}, {}]);
+});
+
+test("CONNECT-GIT-01: a setting of two parts loses neither when the second is changed while the first is on its way, also when the first fails", async () => {
+  for (const status of [200, 500]) {
+    const { values, asked, shown } = server();
+    values.reading()({ sourceControlTextStyle: "repository", sourceControlCustomInstructions: "" });
+    values.save("git.style", { sourceControlTextStyle: "custom" }, "git.style");
+    values.save("git.style", { sourceControlCustomInstructions: "Short titles." }, "git.style");
+    const both = { sourceControlTextStyle: "custom", sourceControlCustomInstructions: "Short titles." };
+    assert.deepEqual(shown(), both);
+    await asked[0]!.answer(status === 200 ? { sourceControlTextStyle: "custom", sourceControlCustomInstructions: "" } : { error: "Busy" }, status);
+    assert.deepEqual([asked[1]?.body, shown()], [status === 200 ? { sourceControlCustomInstructions: "Short titles." } : both, both]);
+  }
+});

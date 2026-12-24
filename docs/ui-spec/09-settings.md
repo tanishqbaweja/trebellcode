@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): SETTINGS-CHANGED-01, SETTINGS-SOURCE-01, SETTINGS-PROJECTS-01 and the access level of SETTINGS-ACCESS-01 are built. `GET /api/settings/sources` names every system too, as `systems`, so that Projects does not start the look for WSL and SSH that `/api/environments` does. "All as for all projects" has the words of its question. A project or a system is named in `openSettings` by its place, so a notice of a save that failed there leads to it.
 - 2026-12-24 (S3-1): the window and General are built. SETTINGS-WINDOW-01 says what stands there until step 3 has built every section. SETTINGS-ROW-01 says how a typed number is brought within its limits, and that a setting's control can be its own. SETTINGS-GENERAL-01: the server continues threads after a restart by itself (WIRE-COEXIST-04), so the line for a server that does not, its check and its string are gone.
 - First written for `spec-M3` (M3-spec).
 
@@ -234,7 +235,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 - **States:** nothing changed / {count} changed / asking / putting back / some could not be put back, each saying so in its row.
 - **Data:** the new UI's own settings come from its table (SETTINGS-ROW-01); the desktop's from its defaults (`desktop/snapshot-config.mjs:2-10`; background off); the server's from S3-11, a new route:
 
-  `GET /api/settings/sources` answers `defaults`, the value each of the server's settings came with; `environments`, each WSL system or linked computer that has values of its own; and `projects`, each project that has. A key that is no setting (`activeEnvironmentId`, `activeProjectId`, `agentRuntime`, `agentRuntimeInstanceId`, `environmentDefaults`, `onboardingComplete`) and the person's own answers (`chatAccess`) are not among them.
+  `GET /api/settings/sources` answers `defaults`, the value each of the server's settings came with; `systems`, every WSL system and linked computer in use, by id and name; `environments`, each of them that has values of its own; and `projects`, each project that has. A key that is no setting (`activeEnvironmentId`, `activeProjectId`, `agentRuntime`, `agentRuntimeInstanceId`, `environmentDefaults`, `onboardingComplete`) and the person's own answers (`chatAccess`) are not among them.
 - **Rules:**
   - A setting is changed when its value differs from how it came, not when it was once touched.
   - What the person filled is not a change and is never emptied by it: keys, sign-ins, profiles, servers, models, prices, themes, a budget, the answers about other harnesses' chats (WELCOME-ASK-01), the keys of project actions, and a project's own values, whose list is in Projects.
@@ -247,6 +248,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   ```
   → GET /api/settings/sources
   ← {"defaults":{"followUpMode":"queue","defaultPermissionMode":"supervised"},
+     "systems":[{"id":"wsl-ubuntu","name":"Ubuntu"}],
      "environments":[{"id":"wsl-ubuntu","name":"Ubuntu","overrides":{"autoPull":true}}],
      "projects":[{"id":"p-7","name":"parser","environmentId":null,"overrides":{"defaultPermissionMode":"full"}}]}
   ```
@@ -264,7 +266,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 - **Milestone:** M3.
 - **What the person sees:** a setting a project can have for itself says where its value comes from, in one of three lines: "As Trebell Code comes", "Set for this computer", or "Set for parser", which names the project, or the WSL system or linked computer whose defaults count there.
 
-  In its own section, the row adds how many places differ: "2 projects have their own", and in a line of its own "1 system has its own" for WSL systems and linked computers. A press opens them under the row: each project or system with its value, a press on its name to go to it in Projects, and "As for all projects", which takes its own value away. "All as for all projects" does so for every one and asks first. In Projects the same setting stands with the project's value and the same line (SETTINGS-PROJECTS-01).
+  In its own section, the row adds how many places differ: "2 projects have their own", and in a line of its own "1 system has its own" for WSL systems and linked computers. A press opens them under the row: each project or system with its value, a press on its name to go to it in Projects, and "As for all projects", which takes its own value away. "All as for all projects" does so for every one and asks first: "Let every project follow “{setting}” again?", with how many lose their own value. In Projects the same setting stands with the project's value and the same line (SETTINGS-PROJECTS-01).
 - **States:** as it came / set for this computer / set for a project or a system / places that differ: none, one or more, opened.
 - **Data:** `GET /api/settings/sources` (S3-11, SETTINGS-CHANGED-01); the order in which values count: the project's own, else its system's defaults, else this computer's (`projectSettings`, `src/trebell-state.mjs:302-312`; `environmentDefaults`, `:285-301`); taking one away, `POST /api/scoped-settings` with `resetKeys` (`:329`).
 - **Rules:**
@@ -275,7 +277,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - a. Given `defaultPermissionMode` untouched, then Access reads "As Trebell Code comes"; given it set to Auto, "Set for this computer"; given the project parser at Full access as well, the row adds "1 project has its own", which opens to parser with "Full access".
   - b. Given "As for all projects" pressed there, then one request goes with `resetKeys` `["defaultPermissionMode"]` and parser's id, and the line goes.
   - c. Given two projects that differ and "All as for all projects" confirmed, then both follow the general value.
-- **Test hooks:** `data-tb="settings.source"` with `data-tb-source="trebell|computer|place"`; `data-tb="settings.differ"` with `data-tb-count`; `data-tb="settings.differItem"` with `data-tb-project` or `data-tb-environment`; `data-tb="settings.useGeneral"`.
+- **Test hooks:** `data-tb="settings.source"` with `data-tb-source="trebell|computer|place"`; `data-tb="settings.differ"` with `data-tb-count`; `data-tb="settings.differItem"` with `data-tb-project` or `data-tb-environment`; `data-tb="settings.useGeneral"`, `data-tb="settings.useGeneralAll"` with `data-tb="dialog.useGeneralAll"`.
 - **Sources:** `src/trebell-state.mjs:285-338`; `src/gui-server.mjs:3019-3046`; `ui/src/components/ScopedSettingsCard.jsx:71-96`; LEDGER-SET-6, LEDGER-SET-50.
 
 ### SETTINGS-LIST-01 A list and its entries
@@ -928,7 +930,7 @@ The settings of this section, in this order:
 
   Below it stand `projects.find` (SETTINGS-CHATS-01) and `projects.mayRead` (WELCOME-ASK-01). Found by: project, folder, repository, per project, override, defaults, workspace.
 - **States:** projects loading / not loaded, with the reason and Retry / none yet / one picked / a system picked; per setting, its own or the general value.
-- **Data:** the projects (`GET /api/projects`, `src/gui-server.mjs:2933`; ordered by `lastOpenedAt`, `src/trebell-state.mjs:440`); the systems (`GET /api/environments`, `src/gui-server.mjs:2811`); one place's values, `GET /api/scoped-settings?projectId=` or `?environmentId=`, which answers `defaults`, `overrides` and `effective` (`src/gui-server.mjs:3019-3032`; for a system `overrides` is always empty, `:3030`, so what it has for itself comes from S3-11), and a change, `POST` with `projectId` or `environmentId`, `patch` and `resetKeys` (`:3033-3045`); how a project's older fields count (`src/trebell-state.mjs:302-312`).
+- **Data:** the projects (`GET /api/projects`, `src/gui-server.mjs:2933`; ordered by `lastOpenedAt`, `src/trebell-state.mjs:440`); the systems and what each place has for itself (`GET /api/settings/sources`, S3-11); a change, `POST` with `projectId` or `environmentId`, `patch` and `resetKeys` (`:3033-3045`); how a project's older fields count (`src/trebell-state.mjs:302-312`).
 - **Rules:**
   - A change reaches what follows it at once: a draft of that project that has not picked otherwise, the next message's tools, the next pull (LEDGER-SET-6).
   - "As for all projects" sends the setting's keys as `resetKeys`; for the three of Connections it sends `null` for their own entries of the map they share (CONNECT-SCOPE-01).

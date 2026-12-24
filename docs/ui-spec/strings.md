@@ -1057,6 +1057,8 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `settings.from.differSystem` | one: {count} system has its own; other: {count} systems have their own | The same, for WSL systems and linked computers |
 | `settings.from.useGeneral` | As for all projects | Takes one place's own value away; in Projects the heading over the settings that have none |
 | `settings.from.useGeneralAll` | All as for all projects | The same for every one |
+| `settings.from.useGeneralAll.question` | Let every project follow “{setting}” again? | Its question |
+| `settings.from.useGeneralAll.about` | one: {count} project or system loses its own value.; other: {count} projects and systems lose their own values. | Under it |
 | `settings.from.useGeneralAll.question` | one: Take {count} own value away?; other: Take {count} own values away? | Its question |
 | `settings.thisComputer` | This computer | Where a place is named |
 | `settings.key.none` | No key saved | A key's row (SETTINGS-KEY-01) |
@@ -1480,6 +1482,7 @@ The names and sentences of "Trebell Code may read the chats of" are 11-welcome's
 | `settings.projects.system` | All projects on {system} | An entry for a WSL system or a linked computer |
 | `settings.projects.own` | Its own way | The heading over the settings the project has for itself |
 | `settings.projects.none` | No projects yet. Open a folder, or find some below. | A computer with no projects |
+| `settings.projects.failed` | Could not read what your projects do their own way. | Under the picker, followed by the reason and Retry |
 | `settings.projects.find` | Find projects and chats | The setting's name |
 | `settings.projects.find.about` | Looks through the chats other harnesses keep here, for the folders you worked in. | Its sentence |
 | `settings.projects.find.look` | Look for them | Its button, also in Welcome |

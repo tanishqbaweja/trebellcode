@@ -19,7 +19,7 @@ export function findSettings(query: string, settings: readonly Setting[], sectio
     const name = plainWords(t(setting.name));
     if (name === words) return 0;
     if (name.startsWith(words)) return 1;
-    const places = [name, plainWords(setting.words), plainWords(t(setting.about)), plainWords(t(section.name))];
+    const places = [name, plainWords(setting.words), plainWords(setting.about ? t(setting.about) : ""), plainWords(t(section.name))];
     const at = places.findIndex(place => place.includes(words));
     if (at >= 0) return 2 + at;
     const all = places.join(" ");

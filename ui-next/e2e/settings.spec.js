@@ -7,6 +7,7 @@ import { hook } from "./helpers.js";
 const row=(page,id)=>page.locator(`[data-tb="settings.row"][data-tb-setting="${id}"]`);
 const modal=page=>hook(page,"modal.settings"),search=page=>hook(page,"settings.search"),input=page=>hook(page,"composer.input");
 const option=(within,value)=>within.locator(`[role="radio"][data-tb-value="${value}"],[role="switch"][data-tb-value="${value}"],[data-tb="settings.option"][data-tb-value="${value}"]`);
+const place=(page,id)=>page.locator(`[data-tb="settings.section"][data-tb-section="${id}"]`);
 const control=(page,id)=>row(page,id).locator('[data-tb="settings.control"]');
 
 async function app(page,run,{scenario={},settings={}}={}){
@@ -24,13 +25,14 @@ test("SETTINGS-WINDOW-01 a and b, LAYOUT-MODAL-01 a: Ctrl+, opens Settings over 
   await app(page,async({posts})=>{
     await input(page).fill("Half a thought");await input(page).evaluate(el=>el.setSelectionRange(4,4));
     await openSettings(page);await expect(search(page)).toBeFocused();
-    await expect(hook(page,"settings.section")).toHaveText(["General"]);await expect(hook(page,"settings.section")).toHaveAttribute("aria-current","true");
+    await expect(hook(page,"settings.section")).toHaveText(["Git","Access","General","Projects"]);await expect(place(page,"general")).toHaveAttribute("aria-current","true");await expect(modal(page).getByRole("heading",{level:3})).toHaveText(["Agents","The app","Your work"]);
     await expect(modal(page).getByRole("heading",{name:"General"})).toBeVisible();await expect(hook(page,"settings.row")).toHaveCount(6);
     // Nothing behind it takes a key: neither a command of the window nor a letter for the draft.
     await page.keyboard.press("Control+b");await expect(hook(page,"layout.sidebar")).toBeVisible();
     await page.keyboard.press("Escape");await expect(modal(page)).toHaveCount(0);await expect(input(page)).toBeFocused();
     expect(await input(page).evaluate(el=>[el.value,el.selectionStart])).toEqual(["Half a thought",4]);
-    await page.reload();await expect(input(page)).toBeVisible();await openSettings(page);await expect(modal(page).getByRole("heading",{name:"General"})).toBeVisible();
+    await openSettings(page);await place(page,"access").click();await page.keyboard.press("Escape");await openSettings(page);await expect(modal(page).getByRole("heading",{name:"Access"})).toBeVisible();
+    await page.reload();await expect(input(page)).toBeVisible();await openSettings(page);await expect(modal(page).getByRole("heading",{name:"Access"})).toBeVisible();await expect(search(page)).toBeFocused();await place(page,"general").click();
     await hook(page,"modal.close").click();await expect(modal(page)).toHaveCount(0);
     // A press beside the window closes it. A selection that only ends there does not.
     await openSettings(page);const box=await modal(page).boundingBox();
@@ -83,7 +85,7 @@ test("SETTINGS-SAVE-01 c: a slow save says so after a moment, shows the new valu
 test("SETTINGS-SEARCH-01, SETTINGS-FOLD-01: the search shows a setting while the keyboard stays in the field, opens the fold it is in, goes into it on Enter, and Escape takes one thing away at a time",async({page})=>{
   await app(page,async()=>{
     await openSettings(page);await expect(row(page,"general.compact")).toHaveCount(0);await expect(hook(page,"settings.more")).toHaveText("More");
-    await search(page).fill("c");await expect(hook(page,"settings.section")).toHaveCount(1);await search(page).fill("compact");
+    await search(page).fill("c");await expect(hook(page,"settings.section")).toHaveCount(4);await search(page).fill("compact");
     const result=hook(page,"settings.result");await expect(result.first()).toContainText("Compact long threads");await expect(result.first()).toHaveAttribute("aria-selected","true");
     await expect(row(page,"general.compact")).toBeInViewport();await expect(row(page,"general.compact")).toHaveAttribute("data-tb-marked","true");await expect(search(page)).toBeFocused();
     await expect(row(page,"general.compact")).not.toHaveAttribute("data-tb-marked","true",{timeout:4_000});await page.keyboard.press("Enter");await expect(control(page,"general.compact")).toBeFocused();
@@ -91,8 +93,8 @@ test("SETTINGS-SEARCH-01, SETTINGS-FOLD-01: the search shows a setting while the
     await search(page).fill("hours");await expect(result).toHaveCount(1);await search(page).fill("thread");await expect.poll(()=>result.count()).toBeGreaterThan(2);
     await page.keyboard.press("ArrowDown");await expect(result.nth(1)).toHaveAttribute("aria-selected","true");await expect(result.first()).toHaveAttribute("aria-selected","false");
     await search(page).fill("zzz");await expect(hook(page,"settings.noResult")).toHaveText("No setting matches “zzz”.");
-    await page.keyboard.press("Escape");await expect(search(page)).toHaveValue("");await expect(search(page)).toBeFocused();await expect(hook(page,"settings.section")).toHaveCount(1);
-    await page.keyboard.press("ArrowDown");await expect(hook(page,"settings.section")).toBeFocused();await page.keyboard.press("Escape");await expect(modal(page)).toHaveCount(0);
+    await page.keyboard.press("Escape");await expect(search(page)).toHaveValue("");await expect(search(page)).toBeFocused();await expect(hook(page,"settings.section")).toHaveCount(4);
+    await page.keyboard.press("ArrowDown");await expect(place(page,"git")).toBeFocused();await page.keyboard.press("Escape");await expect(modal(page)).toHaveCount(0);
   });
 });
 
@@ -169,8 +171,8 @@ test("SETTINGS-WINDOW-01 h: a narrow window shows the rail alone, then the secti
   await page.setViewportSize({width:860,height:700});
   await app(page,async()=>{
     await openSettingsNarrow(page);const box=await modal(page).boundingBox();expect([box.x,box.y,box.width,box.height]).toEqual([0,0,860,700]);
-    await expect(hook(page,"settings.row")).toHaveCount(0);await hook(page,"settings.section").click();await expect(row(page,"general.clock")).toBeVisible();await expect(search(page)).toBeHidden();
-    await hook(page,"settings.back").click();await expect(hook(page,"settings.section")).toBeFocused();await expect(hook(page,"settings.row")).toHaveCount(0);
+    await expect(hook(page,"settings.row")).toHaveCount(0);await place(page,"general").click();await expect(row(page,"general.clock")).toBeVisible();await expect(search(page)).toBeHidden();
+    await hook(page,"settings.back").click();await expect(place(page,"general")).toBeFocused();await expect(hook(page,"settings.row")).toHaveCount(0);
     await search(page).fill("clock");await page.keyboard.press("Enter");await expect(control(page,"general.clock")).toBeFocused();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth)).toBe(false);
   });

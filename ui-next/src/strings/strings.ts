@@ -13,6 +13,7 @@
 // reads in lower case inside it. A brand that starts in lower case keeps its maker's capitals (xAI): the strings check lists each such
 // string, the only ones that start so.
 
+import { CONNECTIONS_STRINGS } from "./connections";
 import { SETTINGS_STRINGS } from "./settings";
 
 export interface Plural {
@@ -815,6 +816,7 @@ const STRINGS = {
   "action.save.doing": "Saving",
   "action.back": "Back",
   "action.open": "Open",
+  "action.putBack": "Put back",
   "modal.close": "Close",
   "notice.saveFailed": "Could not save “{setting}”.",
   "conv.visibility.label": "Steps shown",
@@ -825,6 +827,7 @@ const STRINGS = {
   "sidebar.archive.question": "Archive “{title}”?",
   "sidebar.deleted": "Thread deleted",
   ...SETTINGS_STRINGS,
+  ...CONNECTIONS_STRINGS,
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

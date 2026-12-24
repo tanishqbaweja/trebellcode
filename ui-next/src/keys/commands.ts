@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { evaluateWhen, normalizeKeybindingRules, ruleRuns, shortcutMatches } from "../../../ui/src/keybindings.js";
+import { conditionNames, evaluateWhen, KEYBINDING_CONTEXTS, normalizeKeybindingRules, shortcutMatches } from "../../../ui/src/keybindings.js";
 
 // Share the classic's parser and defaults, but only bind commands whose surfaces exist here (KEYS-TABLE-01). Preparing the rules once
 // when the settings arrive keeps plain typing in a field away from the table, including the validation of a person's conditions.
@@ -84,12 +84,25 @@ interface Rule {
   readonly when: string;
 }
 
+/**
+ * Whether the app can tell when a rule holds. One whose condition cannot be read, or that names what the app does not know, runs nothing, or
+ * "!Always" would hold everywhere. What is wrong with it is Settings' to say, with words the first load goes without (PERF-BUDGET-01).
+ */
+function readable(when: string): boolean {
+  try {
+    evaluateWhen(when, {});
+  } catch {
+    return false;
+  }
+  return conditionNames(when).every((name: string | undefined) => name !== undefined && KEYBINDING_CONTEXTS.includes(name));
+}
+
 function prepare(settings: object): Rule[] {
   const rules: Rule[] = [];
   for (const rule of normalizeKeybindingRules(settings)) {
     const command = COMMANDS.find(id => id === rule.command);
     const parsed = parseKey(rule.key);
-    if (command && parsed && ruleRuns(rule)) rules.push({ ...rule, command, parsed });
+    if (command && parsed && readable(rule.when)) rules.push({ ...rule, command, parsed });
   }
   return rules.reverse();
 }

@@ -10,6 +10,13 @@ export interface SectionPlace {
 }
 /** The sections Settings has so far, in the rail's order. */
 export const SECTIONS: readonly SectionPlace[] = [
+  { id: "git", heading: "settings.heading.agents", name: "settings.section.git", about: "settings.section.git.about" },
+  { id: "access", heading: "settings.heading.agents", name: "settings.section.access", about: "settings.section.access.about" },
   { id: "general", heading: "settings.heading.app", name: "settings.section.general", about: "settings.section.general.about" },
+  { id: "projects", heading: "settings.heading.work", name: "settings.section.projects", about: "settings.section.projects.about" },
 ];
+/** What Settings shows the first time, until Harnesses is there. */
+export const FIRST_SECTION = "general";
+/** The list of what is not as it came, which the rail's foot opens in a section's place (SETTINGS-CHANGED-01). */
+export const CHANGED = { id: "changed", name: "settings.changed", about: "settings.changed.about" } as const satisfies Omit<SectionPlace, "heading">;
 export const sectionOf = (setting: string): string => setting.slice(0, setting.indexOf("."));

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ruleRuns } from "../../../ui/src/keybindings.js";
 import { commandOf, keyLabel, keyMatches, setCommandRules, startCommands, type KeyPress } from "./commands";
 
 // The window's commands of the surfaces built so far (KEYS-TABLE-01) and how a key press finds its command (KEYS-MATCH-01).
@@ -166,4 +167,24 @@ test("KEYS-TABLE-01: a held Next follows focus into the composer, but a new pres
   assert.equal(key("keydown"), true);
   assert.equal(opens, 3);
   stop();
+});
+
+test("KEYS-MATCH-01, PERF-BUDGET-01: a rule the classic's checks refuse, for its key or its condition, runs nothing here either, whatever is pressed", () => {
+  const refused = [["Ctlr+B", ""], ["Ctrl+Up", ""], ["Ctrl+", ""], ["Ctrl+Shift", ""], ["Shift+Control", ""], ["Mod+", ""], ["Hyper+B", ""], ["Ctrl+Del", ""], ["Ctrl+B", "!Always"], ["Ctrl+B", "threadOpen &&"], ["Ctrl+B", "(threadOpen"], ["Ctrl+B", "threadOpen = true"], ["Ctrl+B", "threadopen"], ["Ctrl+B", ")"]] as const;
+  const names = ["b", "B", "ArrowUp", "Delete", "Shift", "Control", "Alt", "Meta", "+"], flags = ["ctrlKey", "metaKey", "shiftKey", "altKey"] as const;
+  const presses = names.flatMap(name => Array.from({ length: 16 }, (_, bits) => press(name, Object.fromEntries(flags.map((flag, at) => [flag, Boolean(bits >> at & 1)])))));
+  try {
+    for (const [key, when] of refused) {
+      assert.equal(ruleRuns({ key, when }), false, `the classic refuses ${key} ${when}`);
+      setCommandRules({ keybindingRules: [{ command: "newChat", key, when }] });
+      for (const each of presses) assert.notEqual(commandOf(each, { threadOpen: true }), "newChat", `${key} ${when} at ${JSON.stringify(each)}`);
+    }
+    for (const [key, when] of [["Ctrl+B", "threadOpen && !running"], ["Alt+ArrowUp", ""]] as const) {
+      assert.equal(ruleRuns({ key, when }), true);
+      setCommandRules({ keybindingRules: [{ command: "newChat", key, when }, { command: "sidebarToggle", key: "", when: "" }] });
+      assert.ok(presses.some(each => commandOf(each, { threadOpen: true }) === "newChat"), key);
+    }
+  } finally {
+    setCommandRules({});
+  }
 });

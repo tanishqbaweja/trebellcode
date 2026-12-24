@@ -1,0 +1,31 @@
+.dialog {
+  width: min(26rem, 94vw);
+  max-height: 90vh;
+  padding: var(--space-5);
+  border: var(--border-w) solid var(--border-strong);
+  background: var(--card);
+  color: var(--text);
+  border-radius: var(--radius-card);
+  overflow-wrap: anywhere;
+}
+.dialog::backdrop { background: color-mix(in srgb, var(--canvas) 65%, transparent); }
+.heading, .buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.heading { justify-content: space-between; margin-bottom: var(--space-4); }
+.heading h2 { font: var(--fw-title) var(--fs-brand)/var(--lh-title) var(--font-title); }
+.heading svg { display: block; width: var(--ic); height: var(--ic); }
+.buttons { margin-top: var(--space-4); justify-content: flex-end; }
+.dialog button {
+  padding: var(--space-1) var(--space-2);
+  background: var(--raised);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  min-height: var(--row-h);
+  cursor: pointer;
+}
+.buttons button:last-child { background: var(--primary-bg); color: var(--primary-fg); }
+.dialog :disabled { opacity: 0.5; cursor: default; }
+.dialog button:hover:not(:disabled) { border-color: var(--text-2); }

@@ -1,13 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
 import { NARROW_NARROW } from "../shell/sizes";
 import { t } from "../strings/strings";
-import { showSection, type OpenSettings } from "./open";
+import { Changed } from "./changed/Changed";
+import { focusControl } from "./focus";
+import { showSection, type OpenSettings, type Way } from "./open";
+import { Projects } from "./projects/Projects";
+import { usePicked } from "./projects/place";
+import type { PlaceKey } from "./places";
 import { findSettings } from "./search";
-import { sectionOf, SECTIONS } from "./sections";
+import { CHANGED, sectionOf, SECTIONS } from "./sections";
 import { SettingRow } from "./SettingRow";
 import { isChanged, present, SETTINGS, type Setting } from "./table";
 import { settingsValues, useSettings } from "./values";
@@ -22,7 +27,8 @@ const REST_MS = 120;
 /** How long a setting keeps its place while something above it still loads (LEDGER-SET-14). */
 const HOLD_MS = 10_000;
 
-const rowOf = (within: HTMLElement | null, id: string): HTMLElement | null => within?.querySelector<HTMLElement>(`[data-tb-setting="${id}"]`) ?? null;
+/** The row a way leads to: in Projects the one of the place it names, which the section may still have to turn to. */
+const rowOf = (within: HTMLElement, { setting, place }: Way): HTMLElement | null => within.querySelector<HTMLElement>(`${place ? `[data-tb-place="${CSS.escape(place)}"] ` : ""}[data-tb-setting="${setting}"]`);
 
 /** Brings a setting into view: one taller than the view by its top, a shorter one in the middle. */
 function reveal(row: HTMLElement): void {
@@ -30,14 +36,45 @@ function reveal(row: HTMLElement): void {
   row.scrollIntoView({ block: page && row.offsetHeight > page.clientHeight ? "start" : "center" });
 }
 
+/** Brings a setting into view, marks it, and gives its control the keyboard when the way wants it there. */
+function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (setting: string | null) => void): () => void {
+  mark(row.dataset["tbSetting"]!);
+  reveal(row);
+  if (focus) focusControl(row);
+  const timer = setTimeout(() => mark(null), MARK_MS);
+  // What is read later and comes above it must not push it away, until the person moves the view or works in it.
+  const page = list.parentElement!;
+  const at = row.getBoundingClientRect().top;
+  const watcher = new ResizeObserver(() => { page.scrollTop += row.getBoundingClientRect().top - at; });
+  for (const child of list.children) watcher.observe(child);
+  const stop = (): void => {
+    watcher.disconnect();
+    for (const name of ["wheel", "pointerdown", "keydown"]) page.removeEventListener(name, stop);
+  };
+  for (const name of ["wheel", "pointerdown", "keydown"]) page.addEventListener(name, stop, { passive: true });
+  const held = setTimeout(stop, HOLD_MS);
+  return () => {
+    clearTimeout(timer);
+    clearTimeout(held);
+    stop();
+  };
+}
+
 export function SectionBody({ section, go, onReady }: { readonly section: string; readonly go: OpenSettings["go"]; readonly onReady: () => void }) {
   const settings = useMemo(() => SETTINGS.filter(setting => sectionOf(setting.id) === section), [section]);
   useEffect(onReady, [onReady]);
-  return <SettingsList section={section} settings={settings} go={go} />;
+  return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} Under={UNDER[section]} />;
 }
+/** What a section holds under its settings. */
+const UNDER: Readonly<Record<string, ComponentType<{ readonly marked: string | null }>>> = { projects: Projects };
 
 /** A section's settings in their order, the fold last. */
-export function SettingsList({ section, settings: all, go }: { readonly section: string; readonly settings: readonly Setting[]; readonly go: OpenSettings["go"] }) {
+export function SettingsList({ section, settings: all, go, Under }: {
+  readonly section: string;
+  readonly settings: readonly Setting[];
+  readonly go: OpenSettings["go"];
+  readonly Under?: ComponentType<{ readonly marked: string | null }> | undefined;
+}) {
   const list = useRef<HTMLDivElement>(null);
   const values = useSettings(shown => shown);
   const settings = present(all, values);
@@ -50,29 +87,27 @@ export function SettingsList({ section, settings: all, go }: { readonly section:
   const [marked, setMarked] = useState<string | null>(null);
 
   useLayoutEffect(() => {
-    const row = go && rowOf(list.current, go.setting);
-    if (!row) return;
+    if (!go || !list.current) return;
+    if (go.place) usePicked.setState({ key: go.place as PlaceKey });
     // The fold a way opened stays open until the section is left.
     if (wanted) setOpened(true);
-    setMarked(go.setting);
-    reveal(row);
-    if (go.focus) row.querySelector<HTMLElement>('[data-tb="settings.control"], button, input, textarea')?.focus({ preventScroll: true });
-    const timer = setTimeout(() => setMarked(null), MARK_MS);
-    // What is read later and comes above it must not push it away, until the person moves the view or works in it.
-    const page = list.current!.parentElement!;
-    const at = row.getBoundingClientRect().top;
-    const watcher = new ResizeObserver(() => { page.scrollTop += row.getBoundingClientRect().top - at; });
-    for (const child of list.current!.children) watcher.observe(child);
-    const stop = (): void => {
-      watcher.disconnect();
-      for (const name of ["wheel", "pointerdown", "keydown"]) page.removeEventListener(name, stop);
-    };
-    for (const name of ["wheel", "pointerdown", "keydown"]) page.addEventListener(name, stop, { passive: true });
-    const held = setTimeout(stop, HOLD_MS);
+    const within = list.current;
+    const row = rowOf(within, go);
+    if (row) return land(row, within, go.focus, setMarked);
+    // Its row comes with what the section still reads.
+    let leave = (): void => {};
+    const waits = new MutationObserver(() => {
+      const late = rowOf(within, go);
+      if (!late) return;
+      waits.disconnect();
+      leave = land(late, within, go.focus, setMarked);
+    });
+    waits.observe(within, { childList: true, subtree: true });
+    const held = setTimeout(() => waits.disconnect(), HOLD_MS);
     return () => {
-      clearTimeout(timer);
       clearTimeout(held);
-      stop();
+      waits.disconnect();
+      leave();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Once for each way into a setting.
   }, [go]);
@@ -94,9 +129,12 @@ export function SettingsList({ section, settings: all, go }: { readonly section:
           {unfolded && rows(more)}
         </>
       )}
+      {Under && <Under marked={marked} />}
     </div>
   );
 }
+
+export { ChangedFoot } from "./changed/Changed";
 
 export function RailResults({ query, index, onIndex, enter, onEntered }: {
   readonly query: string;
