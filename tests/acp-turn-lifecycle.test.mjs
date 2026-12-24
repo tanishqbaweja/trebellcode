@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AcpAgentSession } from "../src/acp-agent-session.mjs";
+import { AGY_PROGRAM } from "./fixtures/harness-world.mjs";
 import { acpRelay, acpSession, scriptedAcp, select } from "./fixtures/scripted-acp.mjs";
 
 const chunk=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}});
@@ -43,6 +44,7 @@ test("an Antigravity prompt that hears nothing for its limit fails and ends the 
     {update:{sessionUpdate:"tool_call_update",toolCallId:"build",status:"completed",rawOutput:"built"}},
     ask("deploy","npm run deploy"),
     chunk(" Built and deployed."),
+    {update:{sessionUpdate:"agent_thought_chunk",content:{type:"text",text:"Now the docs."}}},
   ]}]});
   let approve;const approval=new Promise(resolve=>{approve=resolve});
   const {session,updates}=acpSession(t,fx,{runtime:"antigravity",promptSilenceMs:SILENCE_MS,onPermission:()=>approval});
@@ -62,6 +64,25 @@ test("an Antigravity prompt that hears nothing for its limit fails and ends the 
   const said=updates.filter(update=>update.sessionUpdate==="agent_message_chunk").map(update=>update.content.text).join("");
   assert.equal(said,"Running the build. Built and deployed.","what Antigravity wrote before it went silent arrived");
   await assert.rejects(session.prompt([{type:"text",text:"again"}]),error=>error.code==="ACP_PROMPT_SILENT","a later prompt on the ended session is refused with why");
+});
+
+test("WIRE-ACP-01: a reply Antigravity finished but never ended is a finished turn after a third of that limit, Google's own program, which waits for its helpers in silence, gets all of it, and the next message starts Antigravity again",{timeout:60000},async t=>{
+  const heldFor=async initialize=>{
+    const fx=await scriptedAcp(t,{...ANTIGRAVITY,initialize,prompts:[{hang:true,steps:[chunk("All done."),{update:{sessionUpdate:"usage_update",used:1200,size:1_048_576}}]}]});
+    const {session}=acpSession(t,fx,{runtime:"antigravity",promptSilenceMs:SILENCE_MS});await session.start();
+    const startedAt=Date.now(),result=await session.prompt([{type:"text",text:"Finish"}]);assert.equal(result.stopReason,"end_turn");assert.equal(session.dead,true);
+    return Date.now()-startedAt;
+  };
+  const server=await heldFor(ANTIGRAVITY.initialize),program=await heldFor(AGY_PROGRAM);
+  assert.ok(server>=SILENCE_MS/3&&server<SILENCE_MS,`the server's reply is over after a third (${server} ms)`);assert.ok(program>=SILENCE_MS,`the program's after all of it (${program} ms)`);
+});
+
+test("WIRE-ACP-01: the time the computer slept is no silence of Antigravity's",{timeout:60000},async t=>{
+  const fx=await scriptedAcp(t,{...ANTIGRAVITY,prompts:[{steps:[{update:{sessionUpdate:"agent_thought_chunk",content:{type:"text",text:"Let me think."}}},{wait:SILENCE_MS*.6},chunk("Woken and done.")]}]});
+  const {session}=acpSession(t,fx,{runtime:"antigravity",promptSilenceMs:SILENCE_MS});await session.start();
+  const now=Date.now.bind(Date);let slept=0;t.mock.method(Date,"now",()=>now()+slept);
+  const prompt=session.prompt([{type:"text",text:"Think"}]);await new Promise(resolve=>setTimeout(resolve,SILENCE_MS*.2));slept=8*3_600_000;
+  assert.equal((await prompt).stopReason,"end_turn");assert.equal(session.dead,false);
 });
 
 test("only Antigravity's prompts have a silence limit unless one is given",()=>{

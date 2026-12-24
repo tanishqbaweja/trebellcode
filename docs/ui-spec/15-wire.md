@@ -10,6 +10,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 - 2026-12-24 (M3-spec): What step 3 sends, all of it for windows that take the new features alone. New items: WIRE-USAGE-02, WIRE-JOB-01, WIRE-HARNESS-01 and WIRE-CONNECT-01, with the features `usage`, `jobs`, `harnesses`, `addedHarnesses` and `connections` in WIRE-HELLO-01; their examples stand as lists until the contract has their schemas. WIRE-SHAPE-01: which limit ended a turn, `stepsRemoved` on a turn, `broughtIn` on a thread and `cut` on a message. WIRE-SHAPE-02: `without` on a notice. WIRE-RESUME-01: what the thread goes without. WIRE-USAGE-01: what the turn and the thread cost. WIRE-CODEX-01: Codex's own list waits for the person's yes. WIRE-SUBMIT-01: a new thread's own switches; a harness that is switched off takes no new thread; a thread of Trebell Native keeps its provider. WIRE-SUBMIT-02 and WIRE-SUBMIT-04: the step `worktree` also makes a removed worktree again, and `worktree-failed` when it cannot. WIRE-COEXIST-01: the keys of Settings, Usage and the update notice, and the last model of Trebell Native kept for each provider. WIRE-COEXIST-02: a patch of `nextUi` is merged one key deep, a save that cannot be written changes nothing, and which shared keys Settings writes and how; `mcpServers` is a view. Reason: 09-settings (S3-10 to S3-19), 10-usage and 11-welcome (S3-2, S3-70 to S3-81), 17-harnesses (S3-20 to S3-36), 18-connections (S3-40 to S3-53) and 19-providers (S3-60 to S3-67).
 - 2026-12-24 (S2-flow): WIRE-SEGMENT-01: a stretch that is a plan the harness proposes says so (check f).
+- 2026-12-24 (S2-acp2): WIRE-ACP-01: when a turn is over, and a conversation that grew too big. WIRE-LIMIT-01: what other harnesses say of a used-up allowance.
 - 2026-12-24 (S2-acp2): WIRE-ACP-01: going back and compacting.
 - 2026-12-24 (S2-acp2): WIRE-ACP-01: a turn's tokens.
 - 2026-12-24 (S2-acp2): WIRE-ACP-01, new: a message into a running turn of Grok Build or Antigravity.
@@ -755,6 +756,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - An allowance of the plan is used up (`usageLimitExceeded`, or retries that ran out on HTTP 429). The server asks that app-server for the account's limits (`account/rateLimits/read`, 3 s at most) and then gives the turn's end, whose `error` has `usageLimit` and, where Codex says it, `limit: {windowMins, resetsAtMs, more}`: the window of the allowance that resets last, when, and who could add credits (`self`, `owner` or null).
   - The model has no room, or got too many requests in a short time (`serverOverloaded`, `rateLimitExceeded`). The turn does not end: it gets a retry that runs (WIRE-RETRY-01) with `retryAtMs`, after 15 s, 30 s, 60 s and 120 s in a row. Then Codex goes on in a turn of its own that no message starts, as with Continue (WIRE-CONTINUE-01). The turn that waited completes as that one starts, with `wentOn: true`, no error, and its retry `recovered`.
   - Anything else, a limit on money too, fails the turn as before.
+  - A harness that speaks the Agent Client Protocol says it with that protocol's own error, "Quota exceeded" (`-32003`), whose `resetsAt` gives `limit` its `resetsAtMs`; Antigravity's program says it in words, which the turn shows, with `usageLimit` and no `limit`. Nothing waits or goes on by itself there.
 - **States:** a used-up allowance, known or not / waiting / gone on / given up.
 - **Data:** `src/codex-limits.mjs`; `hold` and `letGo` in `src/codex-timeline.mjs`; `waitToGoOn` and `goOn` in `src/codex-threads.mjs`; the turn's notes (`wentOn`, `limit`, `cancelled`), since Codex stores each of these turns as failed.
 - **Rules:**
@@ -768,6 +770,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given a model that never has room, then the turn fails with Codex's words after the last try.
   - c. Given a turn that waits, then Stop cancels it with no request to Codex, a steered message goes at once, and another model picked meanwhile takes over.
   - d. Given a used-up allowance, then the turn's error names its window and when it resets, live and in a later read, and has no `limit` where Codex cannot say.
+  - e. Given an Antigravity turn that ends with "Quota exceeded" and a time, then its error has `usageLimit` and that time, live and after a reload, and a classic window reads the words and `usageLimit` alone.
 - **Test hooks:** schema `usageLimit`; `tests/codex-threads-limits.test.mjs`, `tests/codex-limits.test.mjs`.
 - **Sources:** OpenAI's page on the app-server (errors, rate limits); CONV-LIMIT-01; CONV-RETRY-01.
 
@@ -822,18 +825,22 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 - **Milestone:** M2.
 - **What is sent, and when:** the three speak the Agent Client Protocol with the server, which gives the windows their turns in this chapter's shapes. What they can do differs, and the server goes by what the program that runs says of itself, so an older one keeps working.
-- **States:** a turn that runs / one its harness ended.
+- **States:** a turn that runs / one its harness ended / one it left open, ended by Trebell.
 - **Data:** `src/acp-agent-session.mjs`; `src/acp-usage.mjs`; `src/thread-history-handoff.mjs`. Google's own Antigravity program (`agy acp`) names itself "Antigravity ACP Server"; the server before it does not.
 - **Rules:**
   - **A message into the turn** (COMPOSER-FOLLOW-01) goes to Grok Build with its own call (`_x.ai/interject`), as text, its files named by their lines, and to Google's Antigravity program as a prompt sent while the first one runs. The turn then ends once the last of them is answered. Neither says when its model read the message, so it has no `waits`. Cursor takes none, and nor does the Antigravity server before Google's program: there the message is queued, whatever the window asked for.
   - **Tokens.** The server offers to hear of each model call (the protocol's `token_usage`). A turn's tokens are those of its calls together, else what came with its answer (Grok Build's `_meta.usage`), and count on the Usage page. `usage_update` says how full the context is, which is no count of the turn's tokens and never stands in for one the harness gave.
+  - **The end.** An Antigravity turn whose reply was written and that then says nothing for 5 minutes, with no tool open and nobody asked, is finished. Without a reply it has failed after 15 minutes, as before. Google's own program, whose helpers can work in silence, gets the 15 minutes in both cases. The time the computer slept counts for none of it. The next message starts Antigravity again.
+  - **A conversation that grew too big** to be sent (an attachment, a long thread) goes on in a fresh session that is handed what the thread says, with the same message, once.
   - **Going back** in a conversation, and compacting one where the harness has no command for it (Cursor), both go on in a fresh session: the thread is cut, or kept whole, and its next message starts that session with what it holds. The turn that carries it says so.
 - **Checks:**
   - a. Given a running Grok Build turn, then a message with a picture goes in as text that names the picture's file, and one that is a command comes back; given a running turn of Google's Antigravity program, then the turn ends once both messages are answered.
   - b. Given the Antigravity server before that program, then a message sent into its turn is in the queue and goes next.
   - c. Given counts of two model calls, or one with the answer, then the turn's record on the Usage page holds their sum, and the context meter reads the harness's own reading.
-- **Test hooks:** `tests/harness-steering.test.mjs`, `tests/acp-usage.test.mjs`, `tests/harness-fresh-session.test.mjs`.
-- **Sources:** the protocol's pages (agentclientprotocol.com: prompt turn, token usage); Google's page on its program's ACP server (antigravity.google/docs/ide/extensions/acp); Grok Build's own guide, which it installs (15-agent-mode, 14-headless-mode); LEDGER-CONV-169, LEDGER-CONV-170.
+  - d. Given a reply after which nothing comes, then the turn is finished after a third of the limit, and a computer that slept eight hours in between ends nothing.
+  - e. Given a prompt Antigravity refuses as too big, then the message is answered from a fresh session that was handed the thread, and one that is too big by itself fails with Antigravity's words.
+- **Test hooks:** `tests/harness-steering.test.mjs`, `tests/acp-usage.test.mjs`, `tests/acp-turn-lifecycle.test.mjs`, `tests/harness-fresh-session.test.mjs`.
+- **Sources:** the protocol's pages (agentclientprotocol.com: prompt turn, token usage, quotas and limits); Google's page on its program's ACP server (antigravity.google/docs/ide/extensions/acp); Grok Build's own guide, which it installs (15-agent-mode, 14-headless-mode); LEDGER-CONV-169, LEDGER-CONV-170, LEDGER-SET-8.
 
 ### WIRE-ACP-02 What goes to Antigravity
 

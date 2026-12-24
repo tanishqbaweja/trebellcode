@@ -52,6 +52,12 @@ const GROK_TASK_PROMPT_PREFIX="task-completed-";
 const GROK_RATE_LIMIT_CODE=-32003;
 // ACP's auth_required error: the harness is signed out.
 const ACP_AUTH_REQUIRED=-32000;
+// ACP's "Quota exceeded" error, Grok's code for its rate limit too: an allowance is used up, and data.resetsAt says until when, where the
+// harness knows. Antigravity's program says it in words.
+const ACP_QUOTA_EXCEEDED=-32003,ANTIGRAVITY_QUOTA=/\bquota\b|RESOURCE_EXHAUSTED/i;
+// Google's refusals of a request that holds more than it takes. Every message sends the conversation again, so once an attachment made it
+// that big, each one fails.
+const ANTIGRAVITY_TOO_BIG=/payload size exceeds|request (?:entity |body )?(?:is |was )?too large|input token count\b.{0,40}\bexceeds/i;
 // After Grok's prompt_complete, how long to wait for the session/prompt answer that carries the detail.
 const GROK_COMPLETION_GRACE_MS=3000;
 const GROK_STOP_WAIT_MS=15_000;
@@ -59,6 +65,10 @@ const GROK_STOP_WAIT_MS=15_000;
 // nothing for this long, while no tool call it started is open and nothing waits on the person, fails, and the next turn starts
 // Antigravity again. A long command or an approval card pauses the clock, so only real silence counts.
 const ANTIGRAVITY_PROMPT_SILENCE_MS=15*60_000;
+// Nor does it always say that a reply is over. Silence after the reply's words, with nothing open and no other step since, ends the turn as
+// finished, after a third of the limit: a model can take minutes over the call of a tool it still writes (a whole file). Google's own
+// program holds a turn open while its helpers work in the background, which can be as silent, so there the whole limit counts.
+const REPLY_SILENCE_SHARE=1/3;
 const spokenSpan=ms=>ms>=60_000?`${Math.round(ms/60_000)} minute${Math.round(ms/60_000)===1?"":"s"}`:`${Math.max(1,Math.round(ms/1000))} second${Math.max(1,Math.round(ms/1000))===1?"":"s"}`;
 // The id of Grok Build's one approval that lasts only for the session ("allow all edits this session"); its other always-allow
 // options are saved for the whole project.
@@ -590,6 +600,16 @@ export function grokPromptError(error,notice=null){
   return grokUsageLimitFailure(boundedDetail(saysMore?said:notice?.agentResult),error?.data);
 }
 
+// A failed prompt with what Trebell can tell of it: a used-up allowance as a usage limit, with when it resets, and a conversation too big to
+// be sent again as one the harness no longer has, so that the thread goes on in a fresh session (HarnessSessionLostError).
+function promptFailure(session,error){
+  const said=String(error?.message||"");
+  if(session.runtime==="antigravity"&&ANTIGRAVITY_TOO_BIG.test(said))return new HarnessSessionLostError(said,{harness:"antigravity",sessionId:session.sessionId,tooBig:true,cause:error});
+  if(error?.usageLimit!==true&&error?.code!==ACP_QUOTA_EXCEEDED&&!(session.runtime==="antigravity"&&ANTIGRAVITY_QUOTA.test(said)))return error;
+  const resetsAtMs=Date.parse(error.data?.resetsAt??"");
+  return Object.assign(error,{usageLimit:true,...(Number.isFinite(resetsAtMs)?{limit:{windowMins:null,resetsAtMs,more:null}}:{})});
+}
+
 // Why a thread's model cannot run on this sign-in, and what to do instead. Antigravity and Cursor list the models of the account
 // they are signed in with.
 function unlistedModelText(runtime,label,model){
@@ -727,6 +747,14 @@ export class AcpAgentSession{
     return setup;
   }
 
+  // A conversation the harness cannot go on with gives way to a fresh one in the same process, on the same model.
+  async startFresh(){
+    const setup=await this.#create(this.client,null);
+    this.sessionSetup={...setup,sessionId:this.sessionId};this.defaultMode=acpConfigSelect(this.sessionSetup,"mode").current;this.runtimeContextSent=false;
+    await this.#applyModel(this.model);
+    return {initialize:this.initializeResult,session:this.sessionSetup};
+  }
+
   // The method a signed-out harness signs in with, by how its profile signs in (Settings' choice), never by what its environment
   // holds: Grok its xAI key method on an API key (its launch then has XAI_API_KEY), else its cached `grok login`, only when its
   // initialize lists it. Antigravity its Gemini key method on an API key, listed or not: it signs in
@@ -801,7 +829,8 @@ export class AcpAgentSession{
       this.preparing=null;this.activePrompt=active;this.#showNotes();
       const compactions=this.compactions,silence=this.#watchSilence(active,this.client);
       try{
-        const answered=this.runtime==="grok"?await this.#grokPrompt(parts,active,messageId):await this.client.prompt(this.sessionId,parts,{messageId});
+        const asked=this.runtime==="grok"?this.#grokPrompt(parts,active,messageId):this.client.prompt(this.sessionId,parts,{messageId});
+        const answered=await (active.over?Promise.race([asked,active.over]):asked);
         const result=await this.#steeredEnd(active,answered);
         this.#promptTaken(active);this.#showNotes();
         // A /compact the harness finished (as the relay counts one: neither stopped nor refused) leaves it without the notes, so the
@@ -819,7 +848,7 @@ export class AcpAgentSession{
         if(active.cancelled&&(this.dead||!this.client||this.client.closed))return {stopReason:"cancelled"};
         // A prompt that went silent fails with why (#silenced), not with the stopped connection's words.
         if(active.silence)throw active.silence;
-        throw error;
+        throw promptFailure(this,error);
       }finally{
         silence?.stop();
         if(this.activePrompt===active)this.activePrompt=null;
@@ -832,19 +861,33 @@ export class AcpAgentSession{
 
   // The clock of a prompt that may go silent (promptSilenceMs): it runs from the prompt's last sign of work (an update for it, or a
   // request of the harness's), and stands still while a tool call the prompt started is open, while the harness waits on the person
-  // or on an answer from Trebell. Null when the session has no such limit.
+  // or on an answer from Trebell, and while the computer sleeps. Null when the session has no such limit.
   #watchSilence(active,client){
     const limit=this.promptSilenceMs;if(!limit)return null;
-    active.heardAt=Date.now();active.openTools=new Set();
+    let looked=active.heardAt=Date.now();active.openTools=new Set();
+    active.over=new Promise(resolve=>{active.finish=resolve});
+    const every=Math.max(50,Math.min(5000,Math.floor(limit/60))),reply=isAgyProgram(this.initializeResult)?limit:limit*REPLY_SILENCE_SHARE;
     const timer=setInterval(()=>{
       if(this.activePrompt!==active||this.client!==client||client.closed){clearInterval(timer);return}
-      if(active.openTools.size||this.userWaits.size||this.clientRequests>0){active.heardAt=Date.now();return}
-      if(Date.now()-active.heardAt<limit)return;
+      // A look that comes much later than it should was held up by a computer that slept, or was too busy to run anything.
+      const now=Date.now(),lost=now-looked-every;looked=now;if(lost>4*every)active.heardAt=Math.min(now,active.heardAt+lost);
+      if(active.openTools.size||this.userWaits.size||this.clientRequests>0){active.heardAt=now;return}
+      const silent=now-active.heardAt;
+      if(active.said&&silent>=reply){clearInterval(timer);this.#finishedUnsaid(active,client);return}
+      if(silent<limit)return;
       clearInterval(timer);this.#silenced(active,client);
-    },Math.max(100,Math.min(60_000,Math.floor(limit/4))));
+    },every);
     timer.unref?.();
     return {stop:()=>clearInterval(timer)};
   }
+  // A turn whose reply was finished though the harness never said so ends as one that did. The process still holds that prompt open, so it
+  // goes too, and the next message takes the conversation up again in a new one.
+  #finishedUnsaid(active,client){
+    this.dead=true;this.deadError=Object.assign(new Error(`${this.label} did not say that its last turn was over, so the next message starts it again.`),{code:"ACP_PROMPT_SILENT"});
+    active.finish({stopReason:"end_turn"});void client.stop().catch(()=>{});
+  }
+  // Whether the last thing the prompt did was to write words of its reply, for its clock. What a model's call took says nothing of that.
+  #watchReply(active,type){if(type!=="usage_update"&&type!=="token_usage")active.said=type==="agent_message_chunk"}
   // A prompt that heard nothing for the whole limit fails, and the process goes: the session is dead, so the next turn starts the
   // harness again (the relay's startSession) instead of sending to one that stopped answering.
   #silenced(active,client){
@@ -1160,7 +1203,7 @@ export class AcpAgentSession{
     if(this.activePrompt){this.activePrompt.writes=type==="agent_message_chunk";if(!this.activePrompt.writes&&!METADATA_UPDATES.has(type))this.#showNotes()}
     // Any update but session metadata while a prompt runs is the harness at work on it, so the prompt is in its conversation. It is
     // told before the update goes on, so the delivery is recorded ahead of the turn's first step.
-    if(this.activePrompt&&!METADATA_UPDATES.has(type)){this.#promptTaken(this.activePrompt);this.#heard()}
+    if(this.activePrompt&&!METADATA_UPDATES.has(type)){this.#promptTaken(this.activePrompt);this.#watchReply(this.activePrompt,type);this.#heard()}
     // A tool frame joins its call's state only once the relay has taken it: one the relay throws on is dropped whole (acp-client.mjs),
     // so the call's next updates do not bring its fields back and are not dropped for them.
     const tool=this.#toolState(update,type);

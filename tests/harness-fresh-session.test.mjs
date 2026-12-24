@@ -39,3 +39,18 @@ test("CONV-COMPACT-01, LEDGER-CONV-170: Google's Antigravity program compacts wi
   assert.deepEqual((await world.stand.fx.log()).filter(entry=>entry.method==="session/prompt").at(-1).params.prompt,[{type:"text",text:"/compact"}]);assert.equal((await handed()).length,0);
   assert.equal(world.store.get(threadId()).turns.at(-1).items.some(item=>item.type==="contextCompaction"&&item.status==="completed"),true);
 });
+
+test("WIRE-ACP-01: a conversation that grew too big for Antigravity to send goes on in a fresh session with the same message, once",{timeout:90_000},async t=>{
+  const big={code:-32603,message:"Request payload size exceeds the limit: 20971520 bytes."};
+  const {world,ask,threadId,handed}=await threadOf(t,"antigravity",["Look at this film."],{prompts:[{steps:[say("A cat.")]},{error:big},{steps:[say("Ten seconds.")]},{error:big},{error:big}]});
+  const went=await ask("How long is it?");assert.equal(went.status,"completed",JSON.stringify(went.error));assert.match(went.items.find(item=>item.type==="sessionHandoff").title,/^This conversation had grown too big for Antigravity to send, so it continues in a new session/);
+  assert.match((await handed())[0],/it had grown too big for Antigravity to send[\s\S]*Look at this film\./);assert.equal((await world.stand.fx.log()).filter(entry=>entry.method==="session/new").length,2);
+  const still=await ask("And in colour?");assert.equal(still.status,"failed","one whose own message is too big fails, and is not sent for ever");assert.match(still.error.message,/exceeds the limit/);assert.equal(world.store.get(threadId()).turns.length,3);
+});
+
+test("WIRE-LIMIT-01: a used-up allowance ends an Antigravity turn as a usage limit, with when it resets where the harness says so, and a classic window reads the words alone",{timeout:90_000},async t=>{
+  const at="2026-12-25T06:30:00Z",{turns,world,window,threadId}=await threadOf(t,"antigravity",["One.","Two."],{prompts:[{error:{code:-32003,message:"The 5-hour limit is reached.",data:{resetsAt:at}}},{error:{code:-32603,message:"Individual quota reached. Resets in 2h."}}]});
+  assert.deepEqual(turns.map(turn=>turn.error),[{message:"The 5-hour limit is reached.",usageLimit:true,limit:{windowMins:null,resetsAtMs:Date.parse(at),more:null}},{message:"Individual quota reached. Resets in 2h.",usageLimit:true}]);
+  assert.equal(window.frames.filter(frame=>frame.method==="error").some(frame=>"limit" in frame.params),false);
+  const classic=await world.relay.rpc("thread/resume",{threadId:threadId()});assert.deepEqual(classic.thread.turns.map(turn=>turn.error.limit),[undefined,undefined]);
+});

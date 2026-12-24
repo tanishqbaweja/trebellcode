@@ -1956,9 +1956,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // A fresh session took over a conversation its harness lost. The thread's earlier messages wait on the thread (a restart keeps
   // them waiting) for the first prompt that reaches the new session; a turn that fails before then leaves them waiting.
-  function beginHistoryHandoff(thread,{previousSessionId,sessionId,reason}){
+  function beginHistoryHandoff(thread,{previousSessionId,sessionId,reason,tooBig=false}){
     const meta=threadMetadata(thread.id)?.providerMeta||{};
-    threadStore.update(thread.id,{providerMeta:{...meta,historyHandoff:{status:"pending",runtime:thread.runtime,previousSessionId,sessionId,reason:diagnosticText(reason),at:now()}}});
+    threadStore.update(thread.id,{providerMeta:{...meta,historyHandoff:{status:"pending",runtime:thread.runtime,previousSessionId,sessionId,reason:diagnosticText(reason),...(tooBig?{tooBig}:{}),at:now()}}});
     recordResumeFallback(thread,{previousSessionId,sessionId,reason});
   }
   // The waiting handoff as the prompt's trebell.thread_history entry for turnId's prompt: the thread's earlier conversation, without
@@ -1995,17 +1995,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const item=sessionHandoffItem(turnId,handoff,history);
     if(threadStore.addItem(threadId,turnId,item))emit("item/completed",{threadId,turnId,item,completedAtMs:now()});
   }
-  // Claude Code says it has no conversation under the thread's id only when the turn's query opens, before any output: the same
-  // session starts a fresh conversation and the turn goes there once more, with the earlier messages handed over and whatever was
-  // steered into the turn meanwhile after its own message (the error's steered). The thread keeps each user message once, and the
-  // second send never sends again.
-  function claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId=null,delivered=null}){
-    if(!(session instanceof ClaudeAgentSession))return null;
+  // Claude Code says it has no conversation under the thread's id only when the turn's query opens, before any output, and Antigravity that
+  // the conversation is too big for its model only as the prompt goes: the same session starts a fresh conversation and the turn goes there
+  // once more, with the earlier messages handed over and whatever was steered into the turn meanwhile after its own message (the error's
+  // steered). The thread keeps each user message once, and the second send never sends again.
+  function lostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId=null,delivered=null}){
+    if(!(session instanceof ClaudeAgentSession||(session instanceof AcpAgentSession&&thread.runtime==="antigravity")))return null;
     return async error=>{
       const previousSessionId=error?.sessionId||session.sessionId||thread.providerSessionId||"",started=await session.startFresh(),sessionId=started.session.sessionId;
       const meta=threadMetadata(thread.id)?.providerMeta||{};
       threadStore.update(thread.id,{providerSessionId:sessionId,providerMeta:{...meta,setup:started.session}});
-      beginHistoryHandoff(thread,{previousSessionId,sessionId,reason:error?.message});
+      beginHistoryHandoff(thread,{previousSessionId,sessionId,reason:error?.message,tooBig:error?.tooBig===true});
       const pending=pendingHistoryHandoff(thread.id,turn.id,{excludeTurnId});
       const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{home:documentHome});
       return session.prompt([...prompt,...(Array.isArray(error?.steered)?error.steered:[]).flat()],{...promptOptions,messageId:newId(),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)});
@@ -2342,7 +2342,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const under=joining.get(turnId);if(!under)return null;
     let timer;return Promise.race([Promise.all(under),new Promise(resolve=>{timer=setTimeout(resolve,JOINING_WAIT_MS)})]).finally(()=>clearTimeout(timer));
   }
-  // resend: what sends the turn once more when the harness turned out not to have the conversation (claudeLostSessionResend);
+  // resend: what sends the turn once more when the harness turned out not to have the conversation (lostSessionResend);
   // that second send settles without one. generation: the relay's sessions the turn began in (a close or reset ends them).
   function settlePrompt({thread,turn,session,promptPromise,model=null,context=null,resend=null,generation=sessionGeneration}){
     // A turn is filed under the model that ran it where its result says (Claude Code's modelUsage: Plan mode with Haiku picked runs
@@ -2447,9 +2447,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // reported inside its stream has no HTTP status, so its type (code) says what happened, and the thread's provider is named.
       const streamed=session instanceof NativeAgentSession&&error&&!Number(error.status)?{provider:MODEL_PROVIDERS[threadMetadata(thread.id)?.providerMeta?.modelProvider||state?.settings?.().modelProvider]?.name||null,code:error.code,serverFailure:error.serverFailure}:null;
       // A turn a usage limit ended says so (usageLimit), kept with it and sent with its error, so the window holds the follow-ups queued
-      // behind it instead of sending each into the same limit.
-      const limit=error?.usageLimit===true?{usageLimit:true}:{};
-      const fail=said=>{const message=plainProviderFailure(said,said===error?.message?streamed:null),completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message,...limit}});emit("error",{threadId:thread.id,turnId:turn.id,message,...limit});emit("turn/completed",{threadId:thread.id,turn:completed})};
+      // behind it instead of sending each into the same limit. The turn also keeps when the limit resets (WIRE-LIMIT-01), where it is known.
+      const limit=error?.usageLimit===true?{usageLimit:true}:{},reset=limit.usageLimit&&error.limit?{limit:error.limit}:{};
+      const fail=said=>{const message=plainProviderFailure(said,said===error?.message?streamed:null),completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message,...limit,...reset}});emit("error",{threadId:thread.id,turnId:turn.id,message,...limit});emit("turn/completed",{threadId:thread.id,turn:completed})};
       // A turn its harness failed asks the harness again before it ends (harnessFailureMessage); one the person stopped did not fail.
       const harness=sessionHarnesses.get(session);
       if(stoppedTurns.get(session)===turn.id||!failedWhereItRuns(harness,error,generation,session))return fail(error.message);
@@ -2508,7 +2508,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const delivered=unsent?awaitDelivery(thread.id,turn.id):null;
     const promptOptions={messageId:newId(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
     if(checkSelection)promptOptions.checkSelection=checkSelection;
-    settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:unsent?turn.id:null,delivered})});
+    settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:lostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:unsent?turn.id:null,delivered})});
     return turn;
   }
   /**
@@ -4029,7 +4029,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         internal.signal?.throwIfAborted();
         return {turn:cancelled};
       }
-      settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:params.model||thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:turn.id,delivered})});
+      settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:params.model||thread.model||null,context,resend:lostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:turn.id,delivered})});
       return {turn};
     }
     if(method==="turn/interrupt"){
