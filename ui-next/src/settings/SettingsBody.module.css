@@ -96,8 +96,27 @@
   justify-self: stretch;
 }
 
+.below:empty {
+  display: none;
+}
+
 .quiet {
   color: var(--text-2);
+}
+
+/* When a section's answer was read, and Refresh. */
+.read {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.read button[aria-disabled] {
+  color: var(--text-3);
+  text-decoration: none;
+  cursor: default;
 }
 
 /* What a section says beside its name, where no window stands around it. */

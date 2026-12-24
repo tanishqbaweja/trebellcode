@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { formatSize } from "../../format/sizes";
 import { HarnessAbout, HarnessTip } from "../../harness/HarnessAbout";
 import { learnStatus } from "../../harness/status";
 import { pressOnce } from "../../press/press-once";
 import { harnessList } from "../../settings/harnesses/list";
+import { JobLine } from "../../settings/job/JobAction";
 import { CHANGED, SECTIONS } from "../../settings/sections";
 import { RailResults, SectionBody, SettingsList } from "../../settings/SettingsBody";
 import { PARTS, PartsContext, type OwnControl } from "../../settings/parts";
@@ -11,6 +13,7 @@ import { settingsValues } from "../../settings/values";
 import { t } from "../../strings/strings";
 import styles from "../Gallery.module.css";
 import { SAMPLE_LIST, SAMPLE_STATES } from "./harness-samples";
+import { drawSampleStorage, SAMPLE_JOBS } from "./storage-samples";
 
 // The gallery's page of Settings: a sample setting for each kind of control and each way a row can stand (SETTINGS-ROW-01), then every
 // section as its window shows it, and the results of a search. The samples are saved like any setting, so a test answers /api/settings.
@@ -55,6 +58,7 @@ function drawSampleHarnesses(): void {
 
 export function SettingsGalleryPage() {
   useState(drawSampleHarnesses);
+  useState(drawSampleStorage);
   useEffect(() => {
     const landed = settingsValues.reading();
     void fetch("/api/settings").then(async response => { if (response.ok) landed(await response.json()); }, nothing);
@@ -69,6 +73,9 @@ export function SettingsGalleryPage() {
           <SectionBody section={id} go={id === "harnesses" ? SAMPLE_WAY : null} onReady={nothing} />
         </section>
       ))}
+      <ul className={styles.list} data-tb="gallery.jobs">
+        {SAMPLE_JOBS.map(({ id, kind, target }) => <li key={id}><JobLine kind={kind} target={target} done={() => t("settings.storage.shrink.done", { size: formatSize(712_376_320) })} /></li>)}
+      </ul>
       <ul data-tb="gallery.harnessStates">
         {SAMPLE_STATES.map(status => (
           <li key={status.id} data-tb-state={status.id}>

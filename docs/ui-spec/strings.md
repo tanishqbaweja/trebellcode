@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-25 (S3-3): Storage: what could not all be cleaned is a sentence for each kind (`settings.storage.now.*.failed`) in the place of one with a gap for its name. `settings.storage.steps.days` is for a number of days that was not set in Settings. A size stands in brackets after its count, as in what was deleted: "1,840, 2.3 GB" read as one number. `settings.storage.shrink.noSpace` is gone, since no database is written anew as a whole.
 - 2026-12-24 (S3-1): the strings General and the Settings window use are in the UI's own module, `ui-next/src/strings/settings.ts`, which the string module takes in. `settings.elsewhere`, `start.folderFailed`, `start.restore` and the gallery's page of Settings are new here, `dialog.classicSettings` says what is still in the classic UI, `settings.general.continue.classic` is gone, and five counted strings write their two forms as the others do. A test holds every string of the module to this file.
 - 2026-12-24 (M3-spec): The strings of step 3: a section each for 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers, and what they add to the shared actions, the notices, the start screen, the right panel, the numbers, the conversation, the sidebar, the composer and the palette. `composer.profile`, `composer.profile.running` and `composer.profile.switching` name a profile, no longer an account. `conv.retry.recovered` and `conv.retry.stopped`, which stood here twice, stand once. Reason: the spec of step 3.
 - 2026-12-24 (S2-flow): `conv.proposal` and its nine, and `composer.carryOut` and its two, for a plan the agent proposes (CONV-PROPOSAL-01).
@@ -1524,18 +1525,18 @@ The name and sentence of Keep usage records are 10-usage's.
 | `settings.storage.reading` | Reading what is kept | The figures until they come |
 | `settings.storage.failed` | Could not read what is kept. | A read that failed, followed by the reason and Retry |
 | `settings.storage.failed.again` | Still could not read what is kept. | The same when it failed again |
-| `settings.storage.held.threads` | Threads: {count}, {size} | What is held |
+| `settings.storage.held.threads` | Threads: {count} ({size}) | What is held |
 | `settings.storage.held.threads.empty` | {size} of it is empty | After it |
-| `settings.storage.held.files` | Attached files: {count}, {size} | What is held |
+| `settings.storage.held.files` | Attached files: {count} ({size}) | What is held |
 | `settings.storage.held.terminals` | Text of closed terminals: {count} | The same |
 | `settings.storage.held.worktrees` | Worktrees: {count} | The same, with a way to Git |
-| `settings.storage.held.usage` | Usage records: {count}, since {date} | The same, with a way to Usage |
+| `settings.storage.held.usage` | Usage records: {count} since {date} | The same, with a way to Usage |
 | `settings.storage.held.usageNone` | Usage records: none yet | The same, before the first |
-| `settings.storage.shrink` | Give back empty space | The setting's name |
+| `settings.storage.shrink` | Give back empty space | The setting's name and its button |
 | `settings.storage.shrink.about` | Makes the thread database as small as what is in it. | Its sentence |
 | `settings.storage.shrink.nothing` | There is no empty space to give back. | Why it is off |
 | `settings.storage.shrink.done` | Gave back {size}. | Its end |
-| `settings.storage.now` | Clean up now | The setting's name |
+| `settings.storage.now` | Clean up now | The setting's name and its button |
 | `settings.storage.now.about` | Deletes by the rules below, and worktrees by the rules in Git. | Its sentence |
 | `settings.storage.now.noRule` | Set a rule first. | Why it is off, and why Remove unused worktrees now is |
 | `settings.storage.now.files` | one: Deleted {count} attached file ({size}).; other: Deleted {count} attached files ({size}). | Its end, a line for each that had something |
@@ -1543,7 +1544,9 @@ The name and sentence of Keep usage records are 10-usage's.
 | `settings.storage.now.worktrees` | one: Removed {count} worktree.; other: Removed {count} worktrees. | The same, and what came of Remove unused worktrees now |
 | `settings.storage.now.steps` | one: Deleted {count} old step.; other: Deleted {count} old steps. | The same |
 | `settings.storage.now.nothing` | There was nothing to delete. | The same |
-| `settings.storage.now.partFailed` | Could not clean up {what}. | The same, followed by the reason |
+| `settings.storage.now.files.failed` | Could not delete every attached file. | The same, followed by the reason |
+| `settings.storage.now.worktrees.failed` | Could not remove every worktree. | The same |
+| `settings.storage.now.steps.failed` | Could not delete every old step. | The same |
 | `settings.storage.files` | Delete attached files after | The setting's name |
 | `settings.storage.files.about` | Files a draft or a queued message still needs stay. | Its sentence |
 | `settings.storage.terminals` | Delete the text of closed terminals after | The setting's name |
@@ -1556,6 +1559,7 @@ The name and sentence of Keep usage records are 10-usage's.
 | `settings.storage.steps.4weeks` | After 4 weeks | A value |
 | `settings.storage.steps.8weeks` | After 8 weeks | The same |
 | `settings.storage.steps.halfYear` | After half a year | The same |
+| `settings.storage.steps.days` | one: After {count} day; other: After {count} days | The same, for a number of days that was not set here |
 | `settings.storage.steps.question` | one: Delete the old steps of {count} thread?; other: Delete the old steps of {count} threads? | The question when a time is picked that takes steps at once, with `action.delete` |
 | `settings.storage.steps.question.about` | They cannot be brought back. From then on others go once nobody used them for that long. | Under it |
 | `settings.storage.steps.waits` | It waits until the database is over 1 GB. It is {size} now. | Under it, while the database is smaller |

@@ -49,16 +49,22 @@ const without = <Value,>(record: Readonly<Record<string, Value>>, key: string): 
 /** The new UI's own values among the settings. */
 export const nextUiOf = (settings: Settings | null): Settings => (isRecord(settings?.["nextUi"]) ? settings["nextUi"] : {});
 
+/** The settings the server keeps several values of under one key. A change names its own value alone, and leaves the others as they are. */
+const SEVERAL: readonly string[] = ["storageCleanup"];
+/** What a change makes of those keys, over what they hold. */
+const joined = (settings: Settings, patch: Patch): Patch =>
+  Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, SEVERAL.includes(key) && isRecord(settings[key]) && isRecord(value) ? { ...settings[key], ...value } : value]));
+
 /** The settings with a change in them, as the server merges it. */
 export function withPatch(settings: Settings, patch: Patch): Settings {
-  const { nextUi, ...rest } = patch;
+  const { nextUi, ...rest } = joined(settings, patch);
   if (!isRecord(nextUi)) return { ...settings, ...rest };
   return { ...settings, ...rest, nextUi: Object.fromEntries(Object.entries({ ...nextUiOf(settings), ...nextUi }).filter(([, value]) => value !== null)) };
 }
 
 /** Several changes as one. */
 export const together = (patches: readonly Patch[]): Patch =>
-  patches.reduce((all, patch) => ({ ...all, ...patch, ...(isRecord(all["nextUi"]) && isRecord(patch["nextUi"]) ? { nextUi: { ...all["nextUi"], ...patch["nextUi"] } } : {}) }), {});
+  patches.reduce((all, patch) => ({ ...all, ...joined(all, patch), ...(isRecord(all["nextUi"]) && isRecord(patch["nextUi"]) ? { nextUi: { ...all["nextUi"], ...patch["nextUi"] } } : {}) }), {});
 
 const patchOn = (patch: Making, settings: Settings): Patch => (typeof patch === "function" ? patch(settings) : patch);
 /** One change after another as one. */
@@ -121,7 +127,10 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   const accept = (began: number, answer: unknown, patch: Patch): void => {
     if (began === answers && isRecord(answer)) return take(answer);
     const held = isRecord(answer) ? answer : withPatch(saved ?? {}, patch);
-    const own = Object.fromEntries(Object.keys(patch).filter(key => key !== "nextUi").map(key => [key, held[key]]));
+    const own = Object.fromEntries(Object.entries(patch).filter(([key]) => key !== "nextUi").map(([key, sent]) => {
+      const value = held[key];
+      return [key, SEVERAL.includes(key) && isRecord(value) && isRecord(sent) ? Object.fromEntries(Object.keys(sent).map(name => [name, value[name] ?? null])) : value];
+    }));
     const named = isRecord(patch["nextUi"]) ? Object.fromEntries(Object.keys(patch["nextUi"]).map(key => [key, nextUiOf(held)[key] ?? null])) : null;
     saved = withPatch(saved ?? {}, { ...own, ...(named ? { nextUi: named } : {}) });
   };

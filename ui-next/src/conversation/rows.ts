@@ -110,6 +110,15 @@ export interface GroupRow {
   readonly removed: number;
 }
 
+/** That the rule of Storage deleted the turn's steps (SETTINGS-STORAGE-01): the first line of its work, once the turn is opened (CONV-FOLD-01). */
+export interface StepsRemovedRow {
+  readonly kind: "stepsRemoved";
+  readonly key: string;
+  readonly turnId: string;
+  readonly count: number;
+  readonly atMs: number;
+}
+
 /** The plan or to-do list a harness keeps for its turn (CONV-PLAN-01), in the place where its first one came. */
 export interface PlanRow {
   readonly kind: "plan";
@@ -227,6 +236,7 @@ export type ConversationRow =
   | ReasoningRow
   | StepRow
   | GroupRow
+  | StepsRemovedRow
   | PlanRow
   | RetryRow
   | NoticeRow
@@ -426,7 +436,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   let message: MessageRow | null = null;
   // The turn's line takes its send's key also while the turn's message has not come.
   let clientId: string | null = place.sentAs;
-  let steps = 0;
+  // The line counts what the turn did, also once its steps were deleted.
+  let steps = turn.stepsRemoved?.count ?? 0;
   let failed = 0;
   // What the turn keeps beside its items, its plan and its retries, stands after the item that had started last as it came, or first in the
   // turn's work where nothing had.
@@ -435,6 +446,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   for (const item of items) {
     if (beside) work.push(...(beside.get(previous) ?? []));
     previous = item.id;
+    // A window open since before the steps were deleted may still hold them.
+    if (turn.stepsRemoved && (TOOL_KINDS.has(item.type) || item.type === "reasoning")) continue;
     const key = itemKey(threadId, turn.id, item.id);
     const own = rowKey("item", threadId, turn.id, item.id);
     if (item.type === "userMessage") {
@@ -521,7 +534,9 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   if (message) rows.push(message);
   if (!only || !ended) rows.push({ kind: "turnLine", key: lineKey, turnKey: tKey, turnId: turn.id, sendId: null, open, steps, failed });
   // The send's notices show first among the turn's own items, under its line, and stay in view when it folds.
-  rows.push(...place.notices, ...shown);
+  rows.push(...place.notices);
+  if (turn.stepsRemoved && open && !only) rows.push({ kind: "stepsRemoved", key: rowKey("stepsRemoved", threadId, turn.id), turnId: turn.id, ...turn.stepsRemoved });
+  rows.push(...shown);
   const end = turnEnd(turn, items);
   if (end) rows.push({ kind: "end", key: rowKey("end", threadId, turn.id), turnKey: tKey, turnId: turn.id, state: end });
   if (ended && !only && turn.changes?.files.length) rows.push({ kind: "changes", key: rowKey("changes", threadId, turn.id), turnKey: tKey, turnId: turn.id });

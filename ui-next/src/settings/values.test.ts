@@ -159,3 +159,20 @@ test("CONNECT-GIT-01: a setting of two parts loses neither when the second is ch
     assert.deepEqual([asked[1]?.body, shown()], [status === 200 ? { sourceControlCustomInstructions: "Short titles." } : both, both]);
   }
 });
+
+test("SETTINGS-STORAGE-01: rules that share one key lose nothing to each other, whichever answer comes first and when one fails, and a save carries its own alone", async () => {
+  const { values, asked, shown, state } = server();
+  values.reading()({ storageCleanup: { attachmentsAfterDays: null, terminalHistoryAfterDays: 7 } });
+  values.save("storage.files", { storageCleanup: { attachmentsAfterDays: 30 } }, "settings.storage.files");
+  values.save("storage.terminals", { storageCleanup: { terminalHistoryAfterDays: 14 } }, "settings.storage.terminals");
+  assert.deepEqual(asked.map(({ body }) => body), [{ storageCleanup: { attachmentsAfterDays: 30 } }, { storageCleanup: { terminalHistoryAfterDays: 14 } }]);
+  const both = { storageCleanup: { attachmentsAfterDays: 30, terminalHistoryAfterDays: 14 } };
+  assert.deepEqual(shown(), both);
+  await asked[1]!.answer(both);
+  await asked[0]!.answer({ storageCleanup: { attachmentsAfterDays: 30, terminalHistoryAfterDays: 7 } });
+  assert.deepEqual(shown(), both, "the first answer, given before the second rule was saved, came last");
+  values.save("storage.steps", { storageCleanup: { stepsAfterDays: 28 } }, "settings.storage.steps");
+  assert.deepEqual(shown(), { storageCleanup: { ...both.storageCleanup, stepsAfterDays: 28 } });
+  await asked[2]!.answer({ error: "Busy" }, 500);
+  assert.deepEqual([shown(), Object.keys(state().failed)], [both, ["storage.steps"]]);
+});

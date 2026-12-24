@@ -12,6 +12,7 @@ import { Projects } from "./projects/Projects";
 import { usePicked } from "./projects/place";
 import type { PlaceKey } from "./places";
 import { Harnesses } from "./harnesses/Harnesses";
+import { Held, Untouched } from "./storage/Storage";
 import { findSettings } from "./search";
 import { CHANGED, sectionOf, SECTIONS } from "./sections";
 import { SettingRow } from "./SettingRow";
@@ -68,22 +69,26 @@ function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (settin
 export function SectionBody({ section, go, onReady }: { readonly section: string; readonly go: OpenSettings["go"]; readonly onReady: () => void }) {
   const settings = useMemo(() => SETTINGS.filter(setting => sectionOf(setting.id) === section), [section]);
   useEffect(onReady, [onReady]);
-  return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} List={LISTS[section]} />;
+  return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} {...OWN[section]} />;
 }
 /** What a list of a section's own is given: the row that is marked, and the way that led here. */
 export interface ListProps {
   readonly marked: string | null;
   readonly go: Way | null;
 }
-/** The lists that some sections hold between their settings and the fold. */
-const LISTS: Readonly<Record<string, ComponentType<ListProps>>> = { harnesses: Harnesses, projects: Projects };
+/** What a section draws beside its settings: over them, between them and the fold, and as its last line. */
+interface OwnOfSection {
+  readonly Above?: ComponentType;
+  readonly List?: ComponentType<ListProps>;
+  readonly Last?: ComponentType;
+}
+const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, projects: { List: Projects }, storage: { Above: Held, Last: Untouched } };
 
 /** A section's settings in their order, the fold last. */
-export function SettingsList({ section, settings: all, go, List }: {
+export function SettingsList({ section, settings: all, go, Above, List, Last }: OwnOfSection & {
   readonly section: string;
   readonly settings: readonly Setting[];
   readonly go: OpenSettings["go"];
-  readonly List?: ComponentType<ListProps> | undefined;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const values = useSettings(shown => shown);
@@ -127,6 +132,7 @@ export function SettingsList({ section, settings: all, go, List }: {
   const Caret = unfolded ? CaretDownIcon : CaretRightIcon;
   return (
     <div ref={list} className={styles.rows} data-tb-page={section}>
+      {Above && <Above />}
       {rows(settings.filter(setting => setting.place === "first"))}
       {List && <List marked={marked} go={go} />}
       {more.length > 0 && (
@@ -141,6 +147,7 @@ export function SettingsList({ section, settings: all, go, List }: {
           {unfolded && rows(more)}
         </>
       )}
+      {Last && <Last />}
     </div>
   );
 }

@@ -5,6 +5,7 @@
 import type { z } from "zod";
 import type * as feed from "../../../src/ui-protocol/feed.mjs";
 import type * as items from "../../../src/ui-protocol/items.mjs";
+import type * as jobs from "../../../src/ui-protocol/jobs.mjs";
 import type * as requests from "../../../src/ui-protocol/requests.mjs";
 import type * as stream from "../../../src/ui-protocol/stream.mjs";
 import type * as submit from "../../../src/ui-protocol/submit.mjs";
@@ -59,6 +60,9 @@ export type ThreadFeedRecord = z.infer<typeof feed.threadRecord>;
 export type ThreadsListResult = z.infer<typeof feed.threadsListResult>;
 export type ThreadsChangedParams = z.infer<typeof feed.threadsChanged>;
 export type ThreadNameUpdatedParams = z.infer<typeof feed.threadNameUpdated>;
+
+/** A slow action the server runs (SETTINGS-JOB-01). */
+export type Job = z.infer<typeof jobs.job>;
 
 export type SubmissionPhaseParams = z.infer<typeof submit.submissionPhase>;
 export type SubmissionFailedParams = z.infer<typeof submit.submissionFailed>;

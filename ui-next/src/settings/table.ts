@@ -5,6 +5,7 @@ import { GIT } from "./git/table";
 import { HARNESSES, HARNESSES_OF_A_PROJECT } from "./harnesses/table";
 import { PROJECTS } from "./projects/table";
 import { sameValue } from "./same-value";
+import { STORAGE } from "./storage/table";
 import type { Making, Patch, Settings } from "./values";
 
 // The one table of the app's settings (SETTINGS-ROW-01). The sections, the search, What you changed and Projects read it, so a setting that
@@ -83,7 +84,7 @@ export interface OwnSetting extends Described {
 }
 export type Setting = ValueSetting | OwnSetting;
 
-export const SETTINGS: readonly Setting[] = [...HARNESSES, ...GIT, ...ACCESS, ...GENERAL, ...PROJECTS];
+export const SETTINGS: readonly Setting[] = [...HARNESSES, ...GIT, ...ACCESS, ...GENERAL, ...PROJECTS, ...STORAGE];
 /** What Projects shows for a place. The switches of the harnesses are one setting there, since a place has its own list of them or none. */
 export const PROJECT_SETTINGS: readonly Setting[] = [HARNESSES_OF_A_PROJECT, ...SETTINGS.filter(setting => setting.project && !setting.of)];
 

@@ -1,0 +1,59 @@
+/* A slow action's button, and the line that says how it goes. */
+.button {
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--raised);
+}
+
+.button[aria-disabled] {
+  background: none;
+  color: var(--text-3);
+  cursor: default;
+}
+
+.button[data-tb-busy] {
+  color: var(--text-2);
+}
+
+.job,
+.needs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+}
+
+.job {
+  color: var(--text-2);
+}
+
+.aloud {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.figure {
+  font-variant-numeric: tabular-nums;
+}
+
+.needs form {
+  justify-content: flex-start;
+}
+
+.show {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

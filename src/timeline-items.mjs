@@ -17,7 +17,7 @@ const noticeTone=item=>String(item.id).startsWith("usage-limit:")||["warning","e
 
 // Claude Code's to-do list as the relay stored it before a list was its turn's plan (WIRE-PLAN-01): a file change that names no file,
 // with the list as its input. A list is no step of its turn, unless the call failed, which then reads as the call it is.
-const isStoredList=item=>item.type==="fileChange"&&Array.isArray(item.rawInput?.todos)&&!item.changes?.length&&!item.rawInput.file_path&&!item.rawInput.notebook_path;
+export const isStoredList=item=>item.type==="fileChange"&&Array.isArray(item.rawInput?.todos)&&!item.changes?.length&&!item.rawInput.file_path&&!item.rawInput.notebook_path;
 
 // A step that changed files says which, with what happened to each and its lines (step-changes.mjs). One that went through needs nothing
 // else of its call: the texts it was made from stay with the stored item.
