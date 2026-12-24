@@ -8,6 +8,7 @@ import { acpStartFailure } from "./acp-start-exit.mjs";
 import { acpApplyValue, acpConfigSelect, acpReadOnlyMode, acpSetupWithConfigOptions, acpSetupWithValue } from "./acp-session-config.mjs";
 import { cursorEffortChange, cursorFastChange, cursorPickedChange, GROK_INITIALIZE_META } from "./acp-model-catalog.mjs";
 import { acpToolFrame, mergeAcpToolUpdate } from "./acp-tool-state.mjs";
+import { AcpTaskList } from "./acp-task-list.mjs";
 import { CursorLostBackendReply } from "./cursor-transport-failure.mjs";
 import { fileUriPath } from "./file-uri.mjs";
 import { acpApiKeyMethod } from "./harness-auth.mjs";
@@ -575,7 +576,7 @@ export class AcpAgentSession{
     this.label=runtimeHarnessLabel(runtime);
     this.dead=false;this.deadError=null;this.closing=false;this.starting=false;this.settingModel=false;this.loading=false;
     // preparing: the prompt being set up before it goes out, which Stop marks too (prompt).
-    this.activePrompt=null;this.preparing=null;this.wake=null;this.userWaits=new Set();this.tools=new Map();this.todos=new Map();
+    this.activePrompt=null;this.preparing=null;this.wake=null;this.userWaits=new Set();this.tools=new Map();this.todos=new Map();this.taskList=new AcpTaskList({runtime,cwd});
     this.reasoningEffort=null;this.grokEffort=null;this.grokEffortSet=false;this.defaultMode=null;
     this.serviceTier=undefined;this.modelOptions={};this.collaborationMode="default";
     this.grokCompletions=new Map();
@@ -1046,6 +1047,12 @@ export class AcpAgentSession{
     // (#watchSilence).
     const open=this.activePrompt?.openTools,status=tool?.merged?.status;
     if(open&&tool){if(status==null||status==="pending"||status==="in_progress")open.add(tool.id);else open.delete(tool.id)}
+    // A call that keeps the harness's task list is its turn's plan and no step, unless a step of it shows already.
+    const list=tool?this.taskList.take(tool.id,tool.merged):null;
+    if(list){
+      if(list.steps)this.#emitTodos(list.steps,false);
+      if(!list.shown){this.#keepTool(tool.id,tool.merged);return}
+    }
     this.onUpdate?.(tool?{...params,update:{...acpToolFrame(tool.merged),sessionUpdate:type}}:this.#decorate(params,update,type));
     if(tool)this.#keepTool(tool.id,tool.merged);
   }

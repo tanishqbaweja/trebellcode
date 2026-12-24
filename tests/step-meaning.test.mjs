@@ -37,6 +37,7 @@ test("CONV-STEP-01: the same for OpenCode, Cursor, Grok Build, Antigravity and M
   assert.equal(openCode("read",{filePath:"H:/work/src/a.js"}),undefined,"its title names the file already");
   assert.deepEqual(does("read_file",{target_file:"src/a.js"}),{act:"read",what:"src/a.js"});assert.deepEqual(does("run_terminal_command",{command:"ls"}),{act:"own",what:"Run terminal command"});
   assert.deepEqual(does("web_fetch",{prompt:"Summarise https://example.com/a?b=1 for me"}),{act:"page",what:"example.com/a?b=1",url:"https://example.com/a?b=1"});
+  assert.deepEqual(does("Run view_file?",{AbsolutePath:"/work/src/a.js"}),{act:"read",what:"/work/src/a.js"});assert.deepEqual(does("Run notify_user?",{}),{act:"own",what:"Notify user"},"Antigravity's own");
   assert.deepEqual(does("list_dir",{}),{act:"look"});assert.equal(does("Search the repo",{pattern:"x"}),undefined,"a title the harness wrote");
   const muse=museItemRow({kind:"subagent",itemId:"s",status:"completed",role:"Reviewer",objective:"Review it",result:{text:"Fine."}});
   assert.deepEqual(does(muse.title,muse.rawInput,{rawOutput:muse.rawOutput}),{act:"helper",what:"Reviewer"});

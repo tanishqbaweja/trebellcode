@@ -19,6 +19,8 @@ const capital=value=>value.slice(0,1).toUpperCase()+value.slice(1);
 // A name with what its harness adds to it after a colon (Muse Code's "web_search: slugs"): the name, then the rest.
 const NAMED=/^([A-Za-z][\w-]*)(?:: ([\s\S]+))?$/;
 const toolOf=title=>word(NAMED.exec(title)?.[1]??title);
+// Antigravity asks for its own tool by name: "Run view_file?".
+const nameOf=name=>text(name).replace(/^Run (\w+)\?$/,"$1");
 /** A tool's own name in words: "ListMcpResources" is "List mcp resources", "browser_navigate" "Browser navigate". A title stays as it came. */
 export function toolNameWords(title){
   const [,name,more]=NAMED.exec(title)??[];if(!name)return title;
@@ -62,7 +64,7 @@ function looked(tool,args){
  * count, text, files and folder say of what. Null when nothing here knows it.
  */
 export function callMeaning(name,given){
-  const title=text(name),tool=toolOf(title),args=record(parsed(given))??{};
+  const title=nameOf(name),tool=toolOf(title),args=record(parsed(given))??{};
   const act=(kind,what)=>what?{act:kind,what}:null;
   const subagent=/^subagent · (.+)$/i.exec(title);if(subagent)return act("helper",short(subagent[1]));
   // OpenCode titles a helper's step by its task; the others name the tool and give the task beside it.
@@ -89,7 +91,7 @@ export function callMeaning(name,given){
 
 /** The words a web search looked for, or null for a call that is none. */
 export function webSearchWords(name,given){
-  const title=text(name),named=WEB_SEARCH.has(toolOf(title));if(!named&&!WEB_SEARCH_TITLE.test(title))return null;
+  const title=nameOf(name),named=WEB_SEARCH.has(toolOf(title));if(!named&&!WEB_SEARCH_TITLE.test(title))return null;
   return firstOf(record(parsed(given))??{},["query","search_term","searchTerm","q"])||(named?text(NAMED.exec(title)?.[2]):title.replace(WEB_SEARCH_TITLE,"").trim());
 }
 
@@ -158,6 +160,8 @@ const NAMED_BY_WINDOW=words("trebell_terminal/run trebell_process/start trebell_
 
 /** A call as the timeline has it: what it does, what it answered, a web search with the pages it found, a connected service by its name. */
 export function stepCall(item){
+  // An edit that did not go through says why.
+  if(item.type==="fileChange")return item.status==="failed"?answered(item):item;
   if(item.type==="mcpToolCall")return item.server===REPOSITORY?{...item,type:"dynamicToolCall",namespace:"trebell_repo"}:answered(item);
   if(item.type!=="dynamicToolCall")return item;
   const namespace=text(item.namespace),tool=text(item.tool);
@@ -171,6 +175,6 @@ export function stepCall(item){
   const query=webSearchWords(tool,item.arguments);if(query!==null)return webSearch(item,query);
   const connected=CONNECTED.exec(tool);
   if(connected){const {namespace:_namespace,success:_success,...call}=item;return stepCall({...call,type:"mcpToolCall",server:connected[1],tool:connected[2]})}
-  const plain=toolNameWords(tool),does=callMeaning(tool,item.arguments)??(plain!==tool?{act:"own",what:plain}:null);
+  const plain=toolNameWords(nameOf(tool)),does=callMeaning(tool,item.arguments)??(plain!==tool?{act:"own",what:plain}:null);
   return answered(does?{...item,does}:item);
 }

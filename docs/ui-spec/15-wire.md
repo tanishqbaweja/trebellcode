@@ -8,7 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
-- 2026-12-24 (S2-steps): WIRE-SHAPE-02: a step that changed files gives each file's change in one shape for every harness, with its lines counted; a command says which part of its line matters and what it is for; a harness's own tool says what it does (`does`) and what it answered as text (`answer`), and a web search the pages it found (`results`).
+- 2026-12-24 (S2-steps): WIRE-SHAPE-02: a step that changed files gives each file's change in one shape for every harness, with its lines counted; a command says which part of its line matters and what it is for; a harness's own tool says what it does (`does`) and what it answered as text (`answer`), and a web search the pages it found (`results`). WIRE-PLAN-01: a task list an ACP harness keeps with a tool of its own is its turn's plan.
 - 2026-12-24 (S2-codex): Codex's threads come to the new UI on the agent socket, in the timeline every harness's come in: WIRE-CODEX-01 (reading and following them), WIRE-CODEX-02 (Codex's requests) and WIRE-CODEX-03 (sharing a thread with a classic window). WIRE-SOCKET-01 and WIRE-HELLO-02: the new UI never opens the Codex socket. WIRE-HELLO-01, WIRE-RESUME-01, WIRE-SUBMIT-01 and WIRE-COEXIST-03 take Codex in. WIRE-SHAPE-02: a running MCP call's `progress`. Reason: a second socket would have needed a second protocol, a second way to send and a second state machine in the window, while the server needs the thread's state to send anyway.
 - 2026-12-24 (S2-rows): WIRE-RETRY-01: a turn keeps the requests its harness sends again by itself, sent as `trebell/turn/retry` and read as the turn's `retries`. WIRE-SHAPE-02: the `notice` item, what a harness itself tells the person, which other windows get as the finished call it was; a to-do list an earlier build stored as a file change is no item; and `runsPastTurn`, work that goes on past its turn. WIRE-SHAPE-01: a usage limit's mark on a turn's error. WIRE-SUBMIT-01: a harness's thread takes a message after a failed turn. WIRE-SUBMIT-06: a window that opens a thread while a message is on its way to it reads that message and hears of the rest. WIRE-USAGE-01: the answer that opens a thread carries its newest reading. WIRE-SUBMIT-01: `thread/queue/list` says why a message's last start failed.
 - 2026-12-24 (S2-plans): WIRE-PLAN-01: a turn keeps the plan or to-do list its harness gives, sent as `trebell/turn/plan` and read as the turn's `plan`. It replaces the `turnPlan` item planned for version 2: beside the items rather than among them, it changes nothing a classic window, the search or a model reads, so it needs no new version.
@@ -216,7 +216,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `reasoning` | The model's reasoning | `summary`, `content` |
   | `plan` | A plan the harness wrote as an item of its turn (Codex's, M2) | `text` |
   | `commandExecution` | A command | `command`, `cwd`, `status`, `aggregatedOutput`, `exitCode`, `durationMs`; `line`, `main` and `purpose` where they say more |
-  | `fileChange` | An edit | `changes` (`path`, `kind`, `diff`, `movePath`, `added`, `removed`), `status` |
+  | `fileChange` | An edit | `changes` (`path`, `kind`, `diff`, `movePath`, `added`, `removed`), `status`; `answer`, why one that failed did not go through |
   | `mcpToolCall` | A tool of an MCP server | `server`, `tool`, `arguments`, `answer` or `result`, `status` |
   | `dynamicToolCall` | One of Trebell's tools, or a harness's own (`namespace` `agent`) | `namespace`, `tool`, `arguments`, `contentItems`, `success`, `status`; `changes` when it changed a file; `does` and `answer` |
   | `webSearch`, `imageView`, `imageGeneration` | A search, an image looked at or made | `query`, `status`, `results` (`title`, `url`, `snippet`) or `answer`; the image's path |
@@ -603,6 +603,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** the harness's own events, as the relay reads them (`acpPlanEvent`, `src/agent-relay.mjs`); the turn's record in the thread store (`updateTurn`, `src/agent-thread-store.mjs`).
 - **Rules:**
   - A revision replaces the whole plan. Its place is that of the turn's first one: `afterItemId` is the item that had started last by then, or null where none had, and `startedAtMs` stays the first one's.
+  - A list an ACP harness keeps with a tool of its own is its turn's plan as well: the `todos` such a call is given, and the checklist Antigravity writes as `task.md` in its own folder (`AcpTaskList`, `src/acp-task-list.mjs`). The call is no step of the turn, unless it failed.
   - The plan belongs to the turn that keeps it. Work a harness goes on with past its turn revises that turn's plan, not the newest one's.
   - Steps are in the harness's words and order, at most 200 of 4,000 characters, without secrets. A plan file is named, never read.
   - A classic window gets `turn/plan/updated` as before, and no read or frame of it carries `plan`. The turn's items are the same with a plan and without.

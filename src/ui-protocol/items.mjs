@@ -73,7 +73,8 @@ const fileChangeEntry=z.object({
   added:z.int().nonnegative().optional(),
   removed:z.int().nonnegative().optional(),
 });
-export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,startedAtMs,changes:z.array(fileChangeEntry),status:toolStatus});
+// answer: why a change that failed did not go through, in its harness's words.
+export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,startedAtMs,changes:z.array(fileChangeEntry),status:toolStatus,answer:z.string().optional()});
 export const mcpToolCallItem=z.object({
   type:z.literal("mcpToolCall"),id:itemId,server:z.string(),tool:z.string(),
   // answer: what it answered, as text (src/step-meaning.mjs); an answer that is data comes as its result.

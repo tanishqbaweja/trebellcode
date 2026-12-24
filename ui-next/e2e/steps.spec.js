@@ -145,3 +145,23 @@ test("CONV-STEP-01 f and g, WIRE-SHAPE-02: an OpenCode 2 patch names its files w
     ran.resolve();await ended("finished");await unfold();await expect(lines(rows.step("Edited 2 files"))).toHaveText("+3−1");await expect(hook(await opened(rows,"Edited 2 files"),"step.change")).toContainText(["src/a.jsChanged+2−1","notes.mdAdded+1"]);
   });
 });
+
+test("CONV-STEP-02, CONV-PLAN-01, WIRE-PLAN-01: an Antigravity edit that failed says why, a command whose output comes as plain text shows it as it runs, and its task list is the turn's plan, not a step",async({page})=>{
+  const said=text=>({type:"content",content:{type:"text",text}}),step=(id,fields)=>update({sessionUpdate:"tool_call",toolCallId:id,...fields}),more=(id,fields)=>update({sessionUpdate:"tool_call_update",toolCallId:id,...fields});
+  const todos=(...states)=>({rawInput:{todos:["Read the parser","Fix the offsets"].map((content,index)=>({content,status:states[index]}))}}),WHY="TargetContent was not found in src/parser.js.";
+  await onHarness(page,"antigravity",{prompts:[{steps:[
+    step("t1",{title:"Update tasks",kind:"other",status:"in_progress",...todos("in_progress","pending")}),more("t1",{status:"completed"}),
+    step("e",{title:"Run replace_file_content?",kind:"edit",status:"in_progress",content:[{type:"diff",path:"src/parser.js",oldText:"a",newText:"b"}]}),more("e",{status:"failed",content:[{type:"diff",path:"src/parser.js",oldText:"a",newText:"b"},said(WHY)]}),
+    step("c",{title:"npm test",kind:"execute",status:"in_progress",rawInput:{CommandLine:"npm test"},content:[said("one passing\n")]}),{waitForRelease:"tests"},more("c",{status:"completed",content:[said("one passing\ntwo passing\n")]}),
+    step("t2",{title:"Update tasks",kind:"other",status:"completed",...todos("completed","in_progress")}),say("The edit did not go through."),
+  ]}]},async({thread,open,say:type,rows,stand,ended,unfold,reload})=>{
+    await open(thread());await type("Fix the offsets");await expect(hook(rows.step("npm test"),"step.tail")).toHaveText("one passing");await expect(hook(page,"plan.step").first()).toHaveAttribute("data-tb-state","inProgress");
+    await stand.release("tests");await ended("finished");
+    for(const again of [false,true]){
+      if(again)await reload();
+      await unfold();await expect(hook(page,"step.label")).toHaveText(["Edit src/parser.js","npm test"]);const edit=await opened(rows,"Edit src/parser.js");await expect(edit).toHaveAttribute("data-tb-state","failed");await expect(hook(edit,"step.output")).toHaveText(WHY);
+      await expect(hook(await opened(rows,"npm test"),"step.output")).toHaveText("one passing\ntwo passing");
+      await expect(hook(page,"plan.toggle")).toHaveCount(1);
+    }
+  });
+});

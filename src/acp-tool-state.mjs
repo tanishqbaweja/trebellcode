@@ -92,12 +92,23 @@ function grokMcpFrame(frame){
   return unwrapped;
 }
 
-// Adds the normalized fields to a merged tool frame. Plain-string rawOutput is left to the relay.
+// What a call says as text of its content.
+function contentText(content){
+  const said=(Array.isArray(content)?content:[]).map(entry=>entry?.type==="content"&&entry.content?.type==="text"?entry.content.text:null).filter(text=>typeof text==="string"&&text);
+  return said.length?said.join("\n"):null;
+}
+// Why an edit failed, for one whose raw output says it in an object.
+const failureText=raw=>[raw?.error?.message,raw?.error,raw?.message].find(value=>typeof value==="string"&&value)??null;
+const CHANGES_FILES=new Set(["edit","delete","move"]);
+
+// Adds the normalized fields to a merged tool frame. Plain-string rawOutput is left to the relay. An agent need give no raw output: what a
+// command printed, and why an edit failed, can come as the text of the call's content alone (Antigravity's do).
 export function acpToolFrame(state){
   const merged=grokMcpFrame(state),frame={...merged};
   if(typeof merged.rawOutput!=="string"){
     const text=acpToolOutputText(merged.rawOutput);
-    if(text!=null)frame.aggregatedOutput=text.slice(0,OUTPUT_LIMIT);
+    const said=text??(merged.kind==="execute"?contentText(merged.content):null);if(said!=null)frame.aggregatedOutput=said.slice(0,OUTPUT_LIMIT);
+    if(merged.status==="failed"&&CHANGES_FILES.has(merged.kind)){const why=failureText(merged.rawOutput)??text??contentText(merged.content);if(why)frame.rawOutput=why.slice(0,OUTPUT_LIMIT)}
   }
   const exitCode=acpToolExitCode(merged.rawOutput);if(exitCode!=null)frame.exitCode=exitCode;
   const changes=acpDiffChanges(merged.content);if(changes.length)frame.changes=changes;

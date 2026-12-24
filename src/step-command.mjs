@@ -114,8 +114,8 @@ const record=value=>value!==null&&typeof value==="object"&&!Array.isArray(value)
 const inputOf=value=>{if(typeof value!=="string")return record(value);try{return record(JSON.parse(value))}catch{return null}};
 // A word of an argument list as it would stand in a line.
 const asWord=value=>/^[^\s"']+$/.test(value)?value:`"${value.replaceAll('"','\\"')}"`;
-// Words that say no more than that a command ran: a harness's own for one, or the name of the shell it ran in.
-const NO_PURPOSE=/^(?:run(?: a)? command|command|shell|terminal|execute)$/i;
+// Words that say no more than that a command ran: a harness's own for one ("Run run_command?"), or the name of the shell it ran in.
+const NO_PURPOSE=/^(?:run(?: a)? command|run \w+_\w+\??|command|shell|terminal|execute)$/i;
 const saysOnlyThatItRan=title=>NO_PURPOSE.test(title)||SHELLS.has(programName(title));
 
 /**
@@ -132,7 +132,7 @@ export function stepCommand(item){
     line=argv.map((word,index)=>index?asWord(word):word).join(" ");
   }else{
     const input=inputOf(item.rawInput),title=joined(item.command);
-    line=text(typeof item.rawInput==="string"&&!input?item.rawInput:"")||joined(input?.command)||joined(input?.cmd)||title;
+    line=text(typeof item.rawInput==="string"&&!input?item.rawInput:"")||joined(input?.command)||joined(input?.cmd)||joined(input?.CommandLine)||title;
     given=title;
     // A title that repeats the command or a part of it, as Cursor's and Grok Build's do, says nothing of what it is for.
     const bare=title.replaceAll("`","");

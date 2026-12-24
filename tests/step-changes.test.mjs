@@ -89,7 +89,7 @@ test("WIRE-SHAPE-02: the timeline's step holds its changes alone once it went th
   const edit=file([{path:"a.txt",kind:"update",oldText:"one\n",newText:"two\n"}],{rawInput:{path:"a.txt"},rawOutput:{ok:true}}),before=structuredClone(edit),read=timelineItem(edit);
   assert.deepEqual(read,{type:"fileChange",id:"call",status:"completed",changes:[{path:"a.txt",kind:"update",diff:"-one\n+two",added:1,removed:1}]});
   assert.deepEqual(edit,before);assert.deepEqual(timelineItem(read),read);assert.equal(knownTimelineItem.safeParse(read).success,true);
-  const failed=timelineItem({...edit,status:"failed",rawOutput:"Permission denied"});assert.equal(failed.rawOutput,"Permission denied","a failed one keeps why");
+  const failed=timelineItem({...edit,status:"failed",rawOutput:"Permission denied"});assert.deepEqual([failed.answer,failed.rawOutput],["Permission denied",undefined],"a failed one says why");
   const plain=file([],{rawInput:null});assert.equal(timelineItem(plain),plain);
   const written=timelineItem(native("write_file",{arguments:{path:"b.txt",content:"x\n"},rawOutput:{existedBefore:false}}));
   assert.deepEqual([written.arguments,written.changes],[{path:"b.txt",content:"x\n"},[{path:"b.txt",kind:"add",diff:"x\n",added:1,removed:0}]]);assert.deepEqual(timelineItem(written),written);

@@ -59,6 +59,7 @@ test("CONV-STEP-01, WIRE-SHAPE-02: a command's step says what ran, the part that
   assert.deepEqual(command("Execute `echo probe`",{variant:"Bash",command:"echo probe"}),{line:"echo probe"},"Grok Build's repeats it");
   assert.deepEqual(command("Execute `echo probe`",{variant:"Bash",command:"echo probe",description:"Probe the shell"}),{line:"echo probe",purpose:"Probe the shell"});
   assert.deepEqual(command(["pwsh.exe","-Command","npm test"],undefined),{main:"npm test"},"an argument list");
+  assert.deepEqual(command("Run run_command?",{CommandLine:"npm test",Cwd:"/work"}),{line:"npm test"},"Antigravity's name for its tool");
   assert.deepEqual(command("npm test",undefined),{});assert.equal(command("",undefined),null);
   const native=args=>stepCommand({type:"dynamicToolCall",id:"n",namespace:"trebell_terminal",tool:"run",arguments:args});
   assert.deepEqual(native({command:"pwsh",args:["-NoProfile","-Command","cd src; npm test"]}),{main:"npm test"});
