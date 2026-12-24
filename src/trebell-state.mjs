@@ -14,6 +14,7 @@ import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
 import { harnessTurnOptions } from "./turn-start-params.mjs";
 import { DEFAULT_MODEL_PROVIDER, normalizeProviderId } from "./provider-manager.mjs";
+import { keptSettings, SettingNotSaved } from "./new-settings.mjs";
 import { isRetiredProviderSelection, migrateLegacyProjectSettings, migrateLegacyProviderSettings, migrateLegacyQueueItems } from "./legacy-provider-migration.mjs";
 
 const DEFAULT_STATE = Object.freeze({
@@ -334,7 +335,8 @@ export class TrebellStateStore {
     if(Object.prototype.hasOwnProperty.call(next,"defaultWorkspaceMode")||resetKeys.includes("defaultWorkspaceMode"))mirror.workspaceMode=next.defaultWorkspaceMode??null;
     if(Object.prototype.hasOwnProperty.call(next,"worktreeSubmodules")||resetKeys.includes("worktreeSubmodules"))mirror.worktreeSubmodules=next.worktreeSubmodules??null;
     if(Object.prototype.hasOwnProperty.call(next,"worktreeCleanup")||resetKeys.includes("worktreeCleanup"))mirror.worktreeCleanup=next.worktreeCleanup??null;
-    return {project:this.touchProject(path,mirror),...this.projectSettings(path,environmentId)};
+    // A project whose settings change has not been opened by that: Home opens the one used last.
+    return {project:this.touchProject(path,mirror,{opened:false}),...this.projectSettings(path,environmentId)};
   }
   // Only an explicit list of changed models narrows a save. Apply it to the current map without a read between requests.
   // A named model absent from the posted map means Default or Standard. All other entries belong to their own edits.
@@ -382,6 +384,7 @@ export class TrebellStateStore {
     return this.updateSettings({[name]:next});
   }
   updateSettings(patch={}){
+    patch=keptSettings(patch,this.state.settings);
     if("remoteAccessToken" in patch){patch={...patch};delete patch.remoteAccessToken}
     if("remoteAccessEnabled" in patch){patch={...patch};delete patch.remoteAccessEnabled}
     if("remoteAccessPort" in patch){patch={...patch};delete patch.remoteAccessPort}
@@ -410,8 +413,9 @@ export class TrebellStateStore {
     }
     if("modelOptionValues" in patch)patch={...patch,modelOptionValues:normalizeModelOptionSettings(patch.modelOptionValues)};
     if("panelAnimationMs" in patch){const value=Math.round(Number(patch.panelAnimationMs)||0);patch={...patch,panelAnimationMs:Math.max(0,Math.min(400,value))}}
-    this.state.settings={...this.state.settings,...patch};
-    this.#save();
+    // What cannot be written is not kept either, or the server would work with values that are gone at its next start.
+    const held=this.state.settings;this.state.settings={...held,...patch};
+    try{this.#save()}catch(error){this.state.settings=held;throw new SettingNotSaved(error)}
     return this.settings();
   }
   environments(){ return clone(this.state.environments); }
@@ -447,7 +451,7 @@ export class TrebellStateStore {
     if(!project)throw new Error("Project was not found");
     project.cloneJob=normalizeCloneJob(cloneJob);this.#save();return clone(project);
   }
-  touchProject(path,patch={}){
+  touchProject(path,patch={},{opened=true}={}){
     // An image icon the app cannot show is refused before anything changes, instead of quietly taking away the icon the project had.
     if(patch.icon?.kind==="image"&&!acceptedIconImage(patch.icon.value))throw new Error("Project icon images must be png, jpeg, webp or gif images under 1.4 MB.");
     const now=Date.now();
@@ -462,7 +466,7 @@ export class TrebellStateStore {
     else if(!project.settingsOverrides||typeof project.settingsOverrides!=="object")project.settingsOverrides={};
     if("cloneJob" in patch)project.cloneJob=normalizeCloneJob(patch.cloneJob);
     project.environmentId=environmentId;
-    project.lastOpenedAt=now;
+    if(opened)project.lastOpenedAt=now;
     if("name" in patch&&patch.name!=null) project.name=String(patch.name);
     if("defaultModel" in patch){project.defaultModel=patch.defaultModel?String(patch.defaultModel):null;if(project.defaultModel)project.settingsOverrides.defaultModel=normalizeScopedSetting("defaultModel",project.defaultModel);else delete project.settingsOverrides.defaultModel}
     if("permissionMode" in patch){project.permissionMode=patch.permissionMode?String(patch.permissionMode):null;if(project.permissionMode)project.settingsOverrides.defaultPermissionMode=normalizeScopedSetting("defaultPermissionMode",project.permissionMode);else delete project.settingsOverrides.defaultPermissionMode}

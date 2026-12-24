@@ -2615,7 +2615,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           }
           if(runtimeSelection?.runtime==="codex"&&(previousAgentRuntime!=="codex"||previousAgentInstanceId!==runtimeSelection.instance.id))await restartAppServer({keepFollowed:true});
           return json(res,200,next);
-        }catch(error){return json(res,400,{error:error.message});}
+        }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(/^setting-/.test(error?.code)?{code:error.code}:{}),...(error?.setting?{setting:error.setting}:{})});}
       }
     }
     if(url.pathname==="/api/general-workspace"&&req.method==="POST"){
