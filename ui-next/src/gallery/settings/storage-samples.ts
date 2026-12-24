@@ -27,6 +27,6 @@ export const SAMPLE_JOBS: readonly Job[] = [
 
 /** Puts the samples where the section and the lines read. */
 export function drawSampleStorage(): void {
-  held.store.setState({ answer: SAMPLE_HELD, readAt: Date.now() });
+  held.store.setState({ answer: SAMPLE_HELD, readAtMs: Date.now() });
   for (const each of SAMPLE_JOBS) learnJob(each);
 }

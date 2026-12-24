@@ -1,5 +1,5 @@
-import { createStore } from "zustand/vanilla";
 import { nativeModelsOf } from "../composer/catalog";
+import { createReads } from "../settings/reads";
 import { nativeAsks, setup } from "../socket/bootstrap";
 import { appSavedPicks } from "./app-settings";
 import { takeNativeModels, useCatalog } from "./native-models";
@@ -35,34 +35,22 @@ export interface ProviderRow {
   readonly usedBy: { readonly native: boolean; readonly profiles: readonly string[]; readonly shortTexts: boolean; readonly threads: number };
 }
 
-/** What a read of the providers came to, beside the rows themselves (setup.providers). */
-interface Read {
-  readonly reading: boolean;
-  readonly readAtMs: number | null;
-  readonly failed: string | null;
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const providerRow = (id: string | null): ProviderRow | null => setup.getState().providers?.find(row => row.id === id) ?? null;
+
+/** What a read of the providers tells beside the rows themselves (setup.providers). */
+interface Providers {
   /** The file the keys are kept in cannot be read: the server's words, which name it and what to do. */
   readonly unreadable: string | null;
 }
-export const providersRead = createStore<Read>(() => ({ reading: false, readAtMs: null, failed: null, unreadable: null }));
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-export const providerRow = (id: string | null): ProviderRow | null => setup.getState().providers?.find(row => row.id === id) ?? null;
-
 /** Reads the providers with the state of their keys. The server knows them: no provider is asked. */
-export async function readProviders(): Promise<void> {
-  if (providersRead.getState().reading) return;
-  providersRead.setState({ reading: true });
-  try {
-    const response = await fetch("/api/providers", { cache: "no-store", headers: { accept: "application/json" } });
-    const answer: unknown = await response.json().catch(() => null);
-    if (!response.ok || !isRecord(answer) || !Array.isArray(answer["providers"])) throw new Error(isRecord(answer) && typeof answer["error"] === "string" ? answer["error"] : String(response.status));
-    setup.setState({ providers: answer["providers"] as ProviderRow[] });
-    providersRead.setState({ reading: false, readAtMs: Date.now(), failed: null, unreadable: typeof answer["keysUnreadable"] === "string" ? answer["keysUnreadable"] : null });
-  } catch (error) {
-    providersRead.setState({ reading: false, failed: words(error) });
-  }
-}
+export const providersRead = createReads<Providers>(async () => {
+  const response = await fetch("/api/providers", { cache: "no-store", headers: { accept: "application/json" } });
+  const answer: unknown = await response.json().catch(() => null);
+  if (!response.ok || !isRecord(answer) || !Array.isArray(answer["providers"])) throw new Error(isRecord(answer) && typeof answer["error"] === "string" ? answer["error"] : String(response.status));
+  setup.setState({ providers: answer["providers"] as ProviderRow[] });
+  return { unreadable: typeof answer["keysUnreadable"] === "string" ? answer["keysUnreadable"] : null };
+});
 
 /** Why a key was not kept, or a pick not made. */
 export class ProviderRefusal extends Error {

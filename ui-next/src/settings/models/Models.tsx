@@ -5,7 +5,7 @@ import { useStore } from "zustand";
 import { useKnownProfiles } from "../../app/harness-choices";
 import { useNativeModels } from "../../app/native-models";
 import { readProviderModels, useListOf } from "../../app/provider-models";
-import { pickProvider, providersRead, readProviders, removeKey, saveKey, testKey, type ProviderRow } from "../../app/providers";
+import { pickProvider, providersRead, removeKey, saveKey, testKey, type ProviderRow } from "../../app/providers";
 import { Picker, type PickerOption } from "../../composer/Picker";
 import { pressOnce } from "../../press/press-once";
 import { harnessWords } from "../../sidebar/rows";
@@ -15,7 +15,8 @@ import { Key, type HeldKey } from "../key/Key";
 import { MarkedContext, markOf } from "../marked";
 import { settingsWindow, type Way } from "../window";
 import type { OwnControl, Parts, PickControl } from "../parts";
-import { ReadState, useRead } from "../read";
+import { ReadState } from "../read";
+import { useReads } from "../reads";
 import { savers, settingsValues } from "../values";
 import { ModelsLine, openLists } from "./List";
 import { pickedProvider, providerName } from "./table";
@@ -112,7 +113,7 @@ function Stops({ row }: { readonly row: ProviderRow }) {
 }
 
 function ProviderKey({ row, labelledBy, describedBy, off }: OwnControl & { readonly row: ProviderRow }) {
-  const unreadable = useStore(providersRead, state => state.unreadable);
+  const unreadable = useStore(providersRead.store, state => state.answer?.unreadable ?? null);
   const provider = providerName(row.id);
   return (
     <Key id={row.id} service={provider} held={heldOf(row, unreadable)} way={wayTo(row.id)} name={() => ({ id: "harnesses.key", values: { provider } })} data={{ "data-tb-provider": row.id }}
@@ -187,16 +188,15 @@ function OtherKey({ row }: { readonly row: ProviderRow }) {
 
 /** The section's own read: the providers with the state of their keys, and with Refresh the lists that show. */
 export function ModelsHead() {
-  const read = useStore(providersRead);
+  const read = useReads(providersRead);
   const provider = useStore(setup, state => state.provider);
-  useRead(() => void readProviders(), read.readAtMs);
   // One that was picked in another window shows here too.
   useEffect(() => {
     const { shown, saving } = settingsValues.store.getState();
     if (provider !== null && shown !== null && saving["models.provider"] === undefined && pickedProvider(shown) !== provider) settingsValues.reading()({ ...shown, modelProvider: provider });
   }, [provider]);
   const refresh = (): void => {
-    void readProviders();
+    void providersRead.read();
     // What shows is read again: how many models the picked one's key opens, and the lists that are open.
     if (read.failed === null) for (const each of new Set([...(provider === null ? [] : [provider]), ...openLists])) void readProviderModels(each, true);
   };
