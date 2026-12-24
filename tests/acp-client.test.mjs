@@ -13,7 +13,7 @@ test("ACP initialization advertises only client features Trebell actually handle
     terminal:true,
     auth:{terminal:true},
     plan:{},
-    session:{compaction:{},notices:{}},
+    session:{compaction:{},notices:{},tokenUsage:{}},
     elicitation:{form:{},url:{}},
   });
 });

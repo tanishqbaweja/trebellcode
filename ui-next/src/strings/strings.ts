@@ -429,6 +429,7 @@ const STRINGS = {
   "conv.startup.load": "Loading the conversation",
   "conv.startup.resume": "Resuming the conversation",
   "conv.startup.create": "Starting a new session",
+  "conv.startup.servers": "Starting the MCP servers",
   "conv.startup.model": "Setting the model",
   "conv.working": "Working",
   "conv.working.waiting": "Waiting for you",

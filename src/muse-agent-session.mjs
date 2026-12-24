@@ -394,13 +394,15 @@ export class MuseAgentSession{
   // The level the turn runs at, against the thread's model in the catalog (resolveMuseReasoningEffort).
   #turnEffort(){return resolveMuseReasoningEffort(this.#catalog()?.metadata?.find?.(row=>row?.id===this.model)||null,this.reasoningEffort)}
 
-  async start({providerSessionId=null,model=null,reasoningEffort=undefined}={}){
+  // onStartup: told each step as it begins (WIRE-SUBMIT-02).
+  async start({providerSessionId=null,model=null,reasoningEffort=undefined,onStartup=null}={}){
     if(reasoningEffort!==undefined)this.setReasoningEffort(reasoningEffort);
     const plan=museLaunchPlan(this.permissionMode);this.args=plan.args;this.launched={mode:this.permissionMode,plan};
     const host=new MuseHost({...Object.fromEntries(Object.entries(this.hostOptions).filter(([,value])=>value!==undefined)),command:this.command,args:this.args,cwd:this.cwd,env:this.env,
       onWarning:message=>this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"protocol_warning",message}})});
     this.host=host;this.dead=false;this.deadError=null;
-    await host.start({version:this.version,loadSdk:this.loadSdk});
+    onStartup?.("launch");
+    await host.start({version:this.version,loadSdk:this.loadSdk,onSpawned:()=>onStartup?.("initialize")});
     if(this.closed){await host.close();throw new Error("Muse Code was stopped while it started.")}
     const connection=host.connection;this.connection=connection;this.initializeResult=host.initializeResult;
     this.sandboxUnavailable=museHostCannotSandbox(this.initializeResult,this.args);
@@ -415,6 +417,7 @@ export class MuseAgentSession{
       const modelId=this.#resolveModel(model);this.wantedModel=modelId;
       const sessionId=providerSessionId?text(providerSessionId):connection.mintCommandId();
       this.sessionId=sessionId;
+      onStartup?.(providerSessionId?"resume":"create");
       const result=providerSessionId?await this.#resume(sessionId,config):await this.#command("session/start",{sessionId,workspaceRoot,...config,providerId:"meta",...(modelId?{modelId}:{}),approvalMode:plan.approvalMode,permissionProfile:plan.permissionProfile});
       if(result?.session?.sessionId!==sessionId)throw new Error("Muse Code answered with another session than the one Trebell asked for.");
       this.model=text(result.session.modelId)||modelId;

@@ -8,6 +8,7 @@ import { isOpenCodeEdit, openCodeChanges } from "./opencode-edits.mjs";
 import { normalizePermissionKind, normalizePermissionMode, permissionDisposition } from "./permission-policy.mjs";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
+import { createServerNews } from "./mcp-server-news.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { picturesOf } from "./tool-pictures.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
@@ -274,14 +275,18 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     this.sessionUsage=null;this.stepTokens=null;
   }
 
-  async start({providerSessionId=null,model=null}={}){
+  // onStartup: told each step as it begins (WIRE-SUBMIT-02).
+  async start({providerSessionId=null,model=null,onStartup=null}={}){
+    if(!this.serverUrl)onStartup?.("launch");
     const {OpenCode}=await this.loadClient();
     this.server=await startOpenCode2Server({command:this.command,cwd:this.cwd,env:this.env,serverUrl:this.serverUrl});
     if(this.closed){this.server.close?.();throw new Error("OpenCode was stopped while it started.")}
     this.server.child?.once?.("exit",(code,signal)=>{this.serverExit={code,signal}});
+    onStartup?.("initialize");
     this.client=clientFor(OpenCode,this.server);
     await openCode2ServerInfo(this.client);
     const location={directory:this.cwd};
+    if(this.repositoryMcp)onStartup?.("servers");
     await this.#addRepositoryMcp();
     // The commands (OpenCode lists MCP prompts among them, which can take long), skills and agents hold up nothing: the composer gets
     // them, and a turn's agent its id, whenever OpenCode lists them.
@@ -304,6 +309,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     const defaultId=modelKey(defaultResult?.data);
     this.model=requested||(this.modelMap.has(defaultId)?defaultId:[...this.modelMap.keys()][0]||null);
     let info=null;
+    onStartup?.(providerSessionId?"resume":"create");
     if(providerSessionId){
       try{info=await this.client.session.get({sessionID:String(providerSessionId)})}
       catch(error){
@@ -424,6 +430,15 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
   setReasoningEffort(value){this.variant=typeof value==="string"&&value.trim()?value.trim():null;this.appliedSelection=null;return this.variant}
   async setModel(model){if(this.modelMap.has(String(model||""))){this.model=String(model);this.appliedSelection=null}return {modelId:this.model}}
 
+  // The MCP servers OpenCode is still starting here, which the turn may wait for, and those it could not start or that wait for a sign-in,
+  // each named once in the thread. OpenCode lists them when asked, as each turn begins and when one's state changes during it.
+  #tellServers(){
+    void Promise.resolve().then(()=>this.client.mcp.list({location:{directory:this.cwd}})).then(found=>{
+      const servers=(Array.isArray(found?.data)?found.data:[]).map(({name,status})=>({name,...status}));
+      for(const update of this.serverNews(servers))this.onUpdate?.({sessionId:this.sessionId,update});
+    }).catch(()=>{});
+  }
+
   async prompt(parts,{agent=null,onDelivered=null}={}){
     if(!this.client||!this.sessionId)throw new Error("OpenCode session is not started.");
     if(this.activePrompt)throw new Error("OpenCode already has a running turn.");
@@ -438,7 +453,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     // stopError: why Trebell ended the turn itself (a retry it will not wait for, a question it cannot show). text: the reply the window
     // has, made of its text blocks (#block).
     const turn={done:false,cancelled:false,error:null,stopError:null,text:"",blocks:new Map(),assistantMessageId:null,startedAt:Date.now(),completion,settle:settleTurn};
-    this.activePrompt=turn;
+    this.activePrompt=turn;this.#tellServers();
     try{
       // A turn Trebell ended (Stop, an event stream gone silent) does not wait on a prompt request OpenCode never answered. The message
       // is OpenCode's once the request answers, the turn ended or not (onDelivered).
@@ -731,6 +746,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     // A form names its session inside it. The question waits on the person without holding the event stream.
     if(event.type==="form.created"){const form=data.form||{};if(await this.#belongs(form.sessionID))this.#askForm(form);return}
     if(event.type==="form.replied"||event.type==="form.cancelled")return this.#formSettled(String(data.id||""));
+    if(event.type==="mcp.status.changed"&&turn)return this.#tellServers();
     if(event.type==="session.retry.scheduled")return this.#retry(event,sessionID);
     if(event.type==="session.text.delta"&&turn&&sessionID===this.sessionId){
       const delta=String(data.delta||"");if(!delta)return;turn.assistantMessageId=String(data.assistantMessageID||turn.assistantMessageId||"")||null;

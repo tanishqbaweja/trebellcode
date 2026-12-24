@@ -10,6 +10,9 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 - 2026-12-24 (M3-spec): COMPOSER-HARNESS-02 and COMPOSER-PICKS-01: a draft starts as "New threads start with" in Settings says, for its project too, or on the second choice while a plan is used up; harnesses that are switched off are not offered, and a profile shows its colour. The classic UI's Default model counts in the classic UI alone. COMPOSER-HARNESS-03: the picker is named Profile, as a profile is not an account, and serves Codex too. COMPOSER-MODEL-01: the picker of a Trebell Native thread lists the models of the thread's own provider, then opens those of every other provider with a key; a model the installed version of a harness does not know stands last with the version it needs, and a project's own models are listed. COMPOSER-SEND-01 and COMPOSER-SLASH-01: Configure and `/model` open Settings at the provider's key or the harness's row, and a skill that is switched off is not in the menu. COMPOSER-CONTEXT-01: the meter's tooltip says what the turn and the thread cost. COMPOSER-DRAFT-01: a draft keeps the servers and skills switched for it. Reason: 10-usage (USAGE-COUNT-01), 17-harnesses, 18-connections (CONNECT-SKILLS-01, CONNECT-SCOPE-01) and 19-providers.
 - 2026-12-24 (S2-flow): COMPOSER-SEND-01: behind a turn that ended with a proposed plan the empty composer's button is Carry it out (CONV-PROPOSAL-01).
+- 2026-12-24 (S2-acp2): COMPOSER-SLASH-01: the skills of Codex, Cursor and Antigravity are in the menu (check h).
+- 2026-12-24 (S2-acp2): COMPOSER-SLASH-01: Compact runs in every harness (check g).
+- 2026-12-24 (S2-acp2): COMPOSER-FOLLOW-01: Grok Build and Antigravity take a message into their running turn (check e), and one an agent takes in as its turn ends stands in that turn (check c).
 - 2026-12-24 (S2-flow): COMPOSER-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): COMPOSER-FOLLOW-01: a message that just missed its turn goes next (check c), and a command of the agent's is queued during a turn (check f).
 - 2026-12-24 (S2-asks): COMPOSER-ACCESS-01: a level that Claude Code's settings or an organization's Codex rules turn off shows as off with whose settings do it, and a thread on it sends once another one is picked.
@@ -234,6 +237,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A command that runs leaves no message in the thread; `/plan` leaves the plan request in the draft.
   - A command that reaches the server and fails says so in the note line, and the draft is kept.
   - Each name shows once. Where Trebell and the harness both have a command of a name that can run here, Trebell's runs. A harness Trebell cannot compact keeps its own `/compact`, if it lists one.
+  - The skills an agent finds for the project, in the person's own folders and in its plugins are commands of the harness's too, by their names. Claude Code, OpenCode, Muse Code and Grok Build list them themselves. Codex is asked for its own (`skills/list`), and gets a message that starts with one as Codex names it, `$triage`, with the skill beside it. For Cursor and Antigravity the server reads the folders their makers name, where their session does not list them. They are read once the person types a slash, for a project on this computer.
   - A harness's command is its own message: picking it completes the word, what follows is its argument, and it goes as typed. Typed out in full, Enter sends it.
   - A skill that is off for the thread or the draft is not in the menu, and is there again as soon as it is switched on (CONNECT-SKILLS-01, M3).
 - **Checks:**
@@ -243,7 +247,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given the models still loading, when the person types "/palette" and presses Enter, then the palette opens.
   - e. Given the menu open, when the person presses Escape and moves the caret with Home and End, then the menu stays shut; typing a letter opens it again.
   - f. Given Claude Code listing `review`, `compact` and `release-notes`, then the menu offers Trebell's commands, then `review` and `release-notes`; "rev" and Enter completes "/review ", and "/review the parser" and Enter sends exactly that.
-  - g. Given a Cursor thread, when its session lists `deploy`, then the open menu offers `deploy` in place of the earlier list, and `/compact` says it could not run.
+  - g. Given a Cursor thread, when its session lists `deploy`, then the open menu offers `deploy` in place of the earlier list, and `/compact` runs.
+  - h. Given a Codex thread whose project has the skill `triage`, when the person types "/tri" and Enter, then the draft reads "/triage ", and "/triage the last run" reaches Codex as that skill with those words.
 - **Test hooks:** `data-tb="composer.menu"` with `data-tb-kind="command"`; `data-tb="composer.menu.item"` with `data-tb-command`.
 - **Sources:** `ui/src/App.jsx:765-785`, `:1006-1013`, `:1046-1064`; `ui/src/turn-support.js:322-340`; LEDGER-COMP-5, LEDGER-COMP-6, LEDGER-COMP-7, LEDGER-COMP-37, LEDGER-COMP-59, LEDGER-COMP-176, LEDGER-COMP-181.
 
@@ -444,15 +449,15 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The button's word says what Enter will do; it changes with the setting, the draft and the turn's state, never while a press is on its way.
   - A follow-up is one submit with `followUp`; nothing else is sent for it.
-  - A harness that cannot take a message into its running turn (Cursor, Grok Build, Antigravity) queues it, whatever the setting says, and the button reads "Queue".
-  - A message sent into a turn that has just completed goes next by itself: it starts the thread's next turn, or waits in the queue when another turn runs by then. When the person stopped that turn, or it failed, nothing starts by itself, as with the queue: the message comes back to the composer with the reason, and the next press sends it as a new message.
+  - A harness that cannot take a message into its running turn (Cursor) queues it, whatever the setting says, and the button reads "Queue". Where only the program that runs cannot (the Antigravity server before Google's own program), the button reads "Steer" and the server queues the message.
+  - A message sent into a turn that has just completed goes next by itself: it starts the thread's next turn, or waits in the queue when another turn runs by then. One the agent did take in as its turn came to its end stands in that turn, which ends after it. When the person stopped that turn, or it failed, nothing starts by itself, as with the queue: the message comes back to the composer with the reason, and the next press sends it as a new message.
   - A message that starts with a command of the agent's own runs as a turn of its own, so during a turn it is queued, whatever the setting says, and the button reads "Queue". Its Send now is off while the turn runs and says why.
 - **Checks:**
   - a. Given a running Native turn and `followUpMode` `queue`, when the person types "Then run the tests", then the button reads "Queue"; Enter sends a submit with `followUp` `queue`, and the follow-up shows in the queue.
   - b. Given `followUpMode` `steer`, then the button reads "Steer", and Enter sends `followUp` `steer`; the message shows inside the running turn.
-  - c. Given a message sent into a turn that completes at that moment, then it starts the next turn, once, and nothing comes back; given a turn the person stopped or that failed at that moment, then the draft is back, in front of what was typed since, with the reason in the note line.
+  - c. Given a message sent into a turn that completes at that moment, then it starts the next turn, once, and nothing comes back; given one the agent took in at that moment, then the turn's end holds it; given a turn the person stopped or that failed at that moment, then the draft is back, in front of what was typed since, with the reason in the note line.
   - d. Given a follow-up with a file, when it is steered in, then the file is named under its message.
-  - e. Given `followUpMode` `steer` and a running turn, then a Claude Code, OpenCode or Muse Code draft reads "Steer", and a Cursor, Grok Build or Antigravity one "Queue".
+  - e. Given `followUpMode` `steer` and a running turn, then a Claude Code, OpenCode, Muse Code, Grok Build or Antigravity draft reads "Steer", and a Cursor one "Queue".
   - f. Given `followUpMode` `steer`, a running Claude Code turn and Claude's command "/review", then "/review the parser" reads "Queue" and is queued, "Look at /review" reads "Steer", and the queued command's Send now is off with "/review runs as a turn of its own, once this one ends."
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-mode="send|queue|steer"`.
 - **Sources:** `ui/src/App.jsx:1119`, `:4577`; `src/trebell-state.mjs:23`; WIRE-SUBMIT-01; WIRE-SUBMIT-04; CONV-STOP-01; LEDGER-COMP-2, LEDGER-COMP-41, LEDGER-COMP-49, LEDGER-COMP-50.

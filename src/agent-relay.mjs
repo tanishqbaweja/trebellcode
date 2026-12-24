@@ -1443,7 +1443,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // OpenCode where it runs on its ACP server (a remote environment; the local OpenCode server forks at the turn instead).
   // Cursor offers no rollback.
   function acpRestartsOnRevert(thread){
-    if(thread?.runtime==="grok"||thread?.runtime==="antigravity")return true;
+    if(["grok","antigravity","cursor","muse"].includes(thread?.runtime))return true;
     if(thread?.runtime!=="opencode")return false;
     const live=sessions.get(thread.id);if(live)return live instanceof AcpAgentSession;
     return threadRunsRemote(thread);
@@ -1829,7 +1829,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // window and threshold again for the model each message runs.
         ...nativeSessionSettings({provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model:model||thread.model||null}),
         tools,executeTool,toolOutputStore:outputStore,
-        onClose:()=>mcpBroker.close(),
+        onClose:()=>mcpBroker.close(),mcpFailures:()=>mcpBroker.failures(),
         // Each call the loop sends ends a wait to send it again: the call's phase comes back (callSentAgain).
         providerTurn:request=>{callSentAgain(thread.id);return nativeProviderTurn(request)},initialMessages:[
           {role:"system",content:nativeSystemPrompt({tools,permissionMode:effectivePermissionMode,projectless})},
@@ -1956,9 +1956,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // A fresh session took over a conversation its harness lost. The thread's earlier messages wait on the thread (a restart keeps
   // them waiting) for the first prompt that reaches the new session; a turn that fails before then leaves them waiting.
-  function beginHistoryHandoff(thread,{previousSessionId,sessionId,reason}){
+  function beginHistoryHandoff(thread,{previousSessionId,sessionId,reason,tooBig=false}){
     const meta=threadMetadata(thread.id)?.providerMeta||{};
-    threadStore.update(thread.id,{providerMeta:{...meta,historyHandoff:{status:"pending",runtime:thread.runtime,previousSessionId,sessionId,reason:diagnosticText(reason),at:now()}}});
+    threadStore.update(thread.id,{providerMeta:{...meta,historyHandoff:{status:"pending",runtime:thread.runtime,previousSessionId,sessionId,reason:diagnosticText(reason),...(tooBig?{tooBig}:{}),at:now()}}});
     recordResumeFallback(thread,{previousSessionId,sessionId,reason});
   }
   // The waiting handoff as the prompt's trebell.thread_history entry for turnId's prompt: the thread's earlier conversation, without
@@ -1970,7 +1970,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const thread=threadStore.get(threadId);if(!thread)return null;
     const carrier=handoffTurns.get(threadId);if(carrier!==turnId&&thread.turns.some(turn=>turn?.id===carrier&&turn.status==="inProgress"))return null;
     handoffTurns.set(threadId,turnId);
-    const waiting=meta.providerMeta.historyHandoff,history=threadHistoryHandoff(thread.turns,{harness:runtimeHarnessLabel(thread.runtime),excludeTurnId,fork:Boolean(waiting.fork),revert:Boolean(waiting.revert)});
+    const waiting=meta.providerMeta.historyHandoff,history=threadHistoryHandoff(thread.turns,{harness:runtimeHarnessLabel(thread.runtime),excludeTurnId,fork:Boolean(waiting.fork),revert:Boolean(waiting.revert),compact:Boolean(waiting.compact),tooBig:Boolean(waiting.tooBig)});
     return {history,context:history?{"trebell.thread_history":{kind:"application",value:history.text}}:{}};
   }
   // The prompt options that tell when the prompt carrying a waiting handoff reached the harness.
@@ -1985,7 +1985,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function sessionHandoffItem(turnId,handoff,history){
     const harness=runtimeHarnessLabel(handoff.runtime),included=history?.included||0,omitted=history?.omitted||0;
     // A fork that starts a session of its own (thread/fork for Muse Code) is no lost conversation.
-    const title=(handoff.fork?`This fork continues in a new ${harness} session`:handoff.revert?`This thread went back to an earlier message, so it continues in a new ${harness} session`:`${harness} no longer had this conversation, so it continues in a new session`)+(included?` with the earlier messages handed over${omitted?`, except ${omitted} that did not fit`:""}.`:omitted?"; the earlier messages were too long to hand over.":".");
+    const title=(handoff.fork?`This fork continues in a new ${harness} session`:handoff.revert?`This thread went back to an earlier message, so it continues in a new ${harness} session`:handoff.compact?`This conversation was compacted, so it continues in a new ${harness} session`:handoff.tooBig?`This conversation had grown too big for ${harness} to send, so it continues in a new session`:`${harness} no longer had this conversation, so it continues in a new session`)+(included?` with the earlier messages handed over${omitted?`, except ${omitted} that did not fit`:""}.`:omitted?"; the earlier messages were too long to hand over.":".");
     return {type:"sessionHandoff",id:`session-handoff-${turnId}`,status:"completed",title,runtime:handoff.runtime,harness,previousSessionId:handoff.previousSessionId||null,sessionId:handoff.sessionId||null,reason:handoff.reason||null,handedOver:{included,omitted}};
   }
   function deliverHistoryHandoff(threadId,turnId,history){
@@ -1995,17 +1995,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const item=sessionHandoffItem(turnId,handoff,history);
     if(threadStore.addItem(threadId,turnId,item))emit("item/completed",{threadId,turnId,item,completedAtMs:now()});
   }
-  // Claude Code says it has no conversation under the thread's id only when the turn's query opens, before any output: the same
-  // session starts a fresh conversation and the turn goes there once more, with the earlier messages handed over and whatever was
-  // steered into the turn meanwhile after its own message (the error's steered). The thread keeps each user message once, and the
-  // second send never sends again.
-  function claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId=null,delivered=null}){
-    if(!(session instanceof ClaudeAgentSession))return null;
+  // Claude Code says it has no conversation under the thread's id only when the turn's query opens, before any output, and Antigravity that
+  // the conversation is too big for its model only as the prompt goes: the same session starts a fresh conversation and the turn goes there
+  // once more, with the earlier messages handed over and whatever was steered into the turn meanwhile after its own message (the error's
+  // steered). The thread keeps each user message once, and the second send never sends again.
+  function lostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId=null,delivered=null}){
+    if(!(session instanceof ClaudeAgentSession||(session instanceof AcpAgentSession&&thread.runtime==="antigravity")))return null;
     return async error=>{
       const previousSessionId=error?.sessionId||session.sessionId||thread.providerSessionId||"",started=await session.startFresh(),sessionId=started.session.sessionId;
       const meta=threadMetadata(thread.id)?.providerMeta||{};
       threadStore.update(thread.id,{providerSessionId:sessionId,providerMeta:{...meta,setup:started.session}});
-      beginHistoryHandoff(thread,{previousSessionId,sessionId,reason:error?.message});
+      beginHistoryHandoff(thread,{previousSessionId,sessionId,reason:error?.message,tooBig:error?.tooBig===true});
       const pending=pendingHistoryHandoff(thread.id,turn.id,{excludeTurnId});
       const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{home:documentHome});
       return session.prompt([...prompt,...(Array.isArray(error?.steered)?error.steered:[]).flat()],{...promptOptions,messageId:newId(),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)});
@@ -2331,7 +2331,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const stretch=relay?.open?{at:turn.open.at,offset:relay.open.offset}:null;
     if(!threadStore.keepLiveTurn?.(threadId,turnId,{reply,stretch,delivered:undelivered.get(String(threadId))!==turnId,...(items.length?{items}:{})}))log("Could not keep a running turn's record for a restart");
   }
-  // resend: what sends the turn once more when the harness turned out not to have the conversation (claudeLostSessionResend);
+  // The messages a harness is just taking into its running turn (turn/steer), by the turn. A turn that ends by itself waits for them, so one
+  // whose end comes in the same breath as the harness's yes still has the message in it. A call that never answers holds no turn for long.
+  const joining=new Map(),JOINING_WAIT_MS=1000;
+  function joinsTurn(turnId){
+    const under=joining.get(turnId)??joining.set(turnId,new Set()).get(turnId);let stands;const joined=new Promise(resolve=>{stands=resolve});under.add(joined);
+    return()=>{under.delete(joined);if(!under.size)joining.delete(turnId);stands()};
+  }
+  function onceJoined(turnId){
+    const under=joining.get(turnId);if(!under)return null;
+    let timer;return Promise.race([Promise.all(under),new Promise(resolve=>{timer=setTimeout(resolve,JOINING_WAIT_MS)})]).finally(()=>clearTimeout(timer));
+  }
+  // resend: what sends the turn once more when the harness turned out not to have the conversation (lostSessionResend);
   // that second send settles without one. generation: the relay's sessions the turn began in (a close or reset ends them).
   function settlePrompt({thread,turn,session,promptPromise,model=null,context=null,resend=null,generation=sessionGeneration}){
     // A turn is filed under the model that ran it where its result says (Claude Code's modelUsage: Plan mode with Haiku picked runs
@@ -2376,7 +2387,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("error",{threadId:thread.id,turnId:turn.id,message});emit("turn/completed",{threadId:thread.id,turn:completed});
       return true;
     };
-    const settlement=promptPromise.then(result=>{
+    const settlement=promptPromise.then(result=>(result?.stopReason==="cancelled"?null:onceJoined(turn.id)?.then(()=>result))??result).then(result=>{
       // A message steered into the turn that its harness never took in is marked not sent whatever ended the turn: a turn Force stop
       // ended before its prompt settled (Claude Code's own Stop can take longer than the wait before Force stop is offered) lost it
       // without a word, as did one the retry watch stopped.
@@ -2436,9 +2447,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // reported inside its stream has no HTTP status, so its type (code) says what happened, and the thread's provider is named.
       const streamed=session instanceof NativeAgentSession&&error&&!Number(error.status)?{provider:MODEL_PROVIDERS[threadMetadata(thread.id)?.providerMeta?.modelProvider||state?.settings?.().modelProvider]?.name||null,code:error.code,serverFailure:error.serverFailure}:null;
       // A turn a usage limit ended says so (usageLimit), kept with it and sent with its error, so the window holds the follow-ups queued
-      // behind it instead of sending each into the same limit.
-      const limit=error?.usageLimit===true?{usageLimit:true}:{};
-      const fail=said=>{const message=plainProviderFailure(said,said===error?.message?streamed:null),completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message,...limit}});emit("error",{threadId:thread.id,turnId:turn.id,message,...limit});emit("turn/completed",{threadId:thread.id,turn:completed})};
+      // behind it instead of sending each into the same limit. The turn also keeps when the limit resets (WIRE-LIMIT-01), where it is known.
+      const limit=error?.usageLimit===true?{usageLimit:true}:{},reset=limit.usageLimit&&error.limit?{limit:error.limit}:{};
+      const fail=said=>{const message=plainProviderFailure(said,said===error?.message?streamed:null),completed=finishTurn(thread.id,turn.id,{status:"failed",error:{message,...limit,...reset}});emit("error",{threadId:thread.id,turnId:turn.id,message,...limit});emit("turn/completed",{threadId:thread.id,turn:completed})};
       // A turn its harness failed asks the harness again before it ends (harnessFailureMessage); one the person stopped did not fail.
       const harness=sessionHarnesses.get(session);
       if(stoppedTurns.get(session)===turn.id||!failedWhereItRuns(harness,error,generation,session))return fail(error.message);
@@ -2497,7 +2508,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const delivered=unsent?awaitDelivery(thread.id,turn.id):null;
     const promptOptions={messageId:newId(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
     if(checkSelection)promptOptions.checkSelection=checkSelection;
-    settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:unsent?turn.id:null,delivered})});
+    settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:lostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:unsent?turn.id:null,delivered})});
     return turn;
   }
   /**
@@ -3055,6 +3066,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession&&own)runtimeSession.__usage={usage:own,cost:update.cost||null,at:now()};
       tokenReadings.set(threadId,tokenUsage);
       emit("thread/tokenUsage/updated",{threadId,turnId,tokenUsage});threadCompactions.read(threadId,tokenUsage);
+    }else if(type==="startup"){
+      // What a harness that starts with the turn's message does meanwhile, and the MCP servers it says are still starting (WIRE-PHASE-01).
+      const phase=phaseOf(threadId,turnId),same=phase?.kind==="working"&&(phase.startup??null)===(update.startup??null)&&String(phase.servers??"")===String(update.servers??"");
+      if(turnId&&!same&&(phase||update.startup||update.servers?.length))sendPhase(threadId,turnId,{kind:"working",startedAtMs:now(),...(update.startup?{startup:update.startup}:{}),...(update.servers?.length?{servers:update.servers}:{})});
     }else if(type==="context_compaction"){
       compactionStep(threadId,turnId,update,source);
     }else if(type==="turn_changes"){
@@ -4018,7 +4033,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         internal.signal?.throwIfAborted();
         return {turn:cancelled};
       }
-      settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:params.model||thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:turn.id,delivered})});
+      settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:params.model||thread.model||null,context,resend:lostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:turn.id,delivered})});
       return {turn};
     }
     if(method==="turn/interrupt"){
@@ -4069,13 +4084,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const thread=threadStore.get(params.threadId);if(!thread)throw new Error("Thread not found");
       // Claude Code and OpenCode take the message into the running turn at once: Claude Code as a "now" priority
       // user message, OpenCode as a message sent into its busy session. OpenCode in a remote environment runs over ACP, which has none.
-      // Muse Code takes it as turn/steer naming the running turn.
-      const steerable=thread.runtime==="claude"?ClaudeAgentSession:thread.runtime==="opencode"&&!(sessions.get(thread.id) instanceof AcpAgentSession)?OpenCodeAgentSession:thread.runtime==="muse"?MuseAgentSession:null;
+      // Muse Code takes it as turn/steer naming the running turn. Grok Build and Google's own Antigravity program take it over ACP
+      // (AcpAgentSession.steer), which the Antigravity server before that program did not: the message is for the queue then.
+      const steerable=thread.runtime==="claude"?ClaudeAgentSession:thread.runtime==="opencode"&&!(sessions.get(thread.id) instanceof AcpAgentSession)?OpenCodeAgentSession:thread.runtime==="muse"?MuseAgentSession:thread.runtime==="grok"||thread.runtime==="antigravity"?AcpAgentSession:null;
       if(steerable){
         const label=runtimeHarnessLabel(thread.runtime);
         const activeTurn=[...(thread.turns||[])].reverse().find(turn=>turn?.status==="inProgress");if(!activeTurn)throw new Error(`${label} has no active turn to steer.`);
         if(params.expectedTurnId&&String(params.expectedTurnId)!==String(activeTurn.id))throw new Error(`The active ${label} turn changed before steering could be applied.`);
         const session=sessions.get(thread.id);if(!(session instanceof steerable))throw new Error(`The active ${label} session is unavailable for steering.`);
+        if(session instanceof AcpAgentSession&&!session.steers){
+          const refusal=`This version of ${label} cannot take a message into its running turn.`;
+          throw Object.assign(new Error(refusal),{code:MESSAGE_NOT_SENT,rpcData:{queued:refusal,cannotSteer:true}});
+        }
         // A Muse Code message in a mode its host cannot take while Muse writes its report there is refused before it goes, as turn/start
         // refuses it (MuseAgentSession.modeRefusal), so the person keeps the draft and the report goes on; one in the host's mode goes in.
         // The refusal carries the words for a follow-up of Trebell's queue sent now, which stays queued (data.queued). So is one that
@@ -4083,10 +4103,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const profile=agentPermissionProfilePatch(params).permissionProfile,museRefusal=session instanceof MuseAgentSession?session.modeRefusal(profile)||session.commandSteerRefusal(params.input):null;
         if(museRefusal)throw Object.assign(new Error(museRefusal),{code:MESSAGE_NOT_SENT,rpcData:{queued:session.modeRefusal(profile,{queued:true})||session.commandSteerRefusal(params.input,{queued:true})}});
         // The message goes under the id its item keeps, which a stopped Claude Code turn names it by when Claude Code never took it in.
-        const messageId=newId(),text=textOfInput(params.input||[]),result=await session.steer(await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}),{messageId});
-        const item={type:"userMessage",id:`steer-${messageId}`,clientId:internal.clientId||null,content:[{type:"text",text:redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env})},...fileInputs(params.input)]};
-        threadStore.addItem(thread.id,activeTurn.id,item,internal.submitReceipt?{submitReceipt:internal.submitReceipt}:{});emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:now()});
-        return {turnId:activeTurn.id,itemId:item.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
+        const messageId=newId(),text=textOfInput(params.input||[]),prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}),stands=joinsTurn(activeTurn.id);
+        try{
+          const result=await session.steer(prompt,{messageId});
+          const item={type:"userMessage",id:`steer-${messageId}`,clientId:internal.clientId||null,content:[{type:"text",text:redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env})},...fileInputs(params.input)]};
+          threadStore.addItem(thread.id,activeTurn.id,item,internal.submitReceipt?{submitReceipt:internal.submitReceipt}:{});emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:now()});
+          return {turnId:activeTurn.id,itemId:item.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
+        }finally{stands()}
       }
       if(thread.runtime!=="native")throw Object.assign(new Error(`${thread.runtime||runtime} does not expose in-flight steering through ACP`),{code:-32601});
       const activeTurn=[...(thread.turns||[])].reverse().find(turn=>["inProgress","running","starting"].includes(turn?.status));if(!activeTurn)throw new Error("Trebell Native has no active turn to steer.");
@@ -4149,7 +4172,27 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         journal?.record?.({runtime:"native",provider:compaction.provider,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,category:"context",name:"native.compaction.completed",status:"completed",data:{compactionId:compaction.id,throughTurnId:compaction.throughTurnId,retainedTurnIds:compaction.retainedTurnIds,sourceMessageCount:compaction.sourceMessageCount,retainedRecentMessageCount:compaction.retainedRecentMessageCount,continuityChars:compaction.continuityChars,summaryChars:compaction.summary.length}});
         threadCompactions.tellNative(thread.id,compaction);return {ok:true,compaction};
       }
+      // A harness with no compaction of its own (Cursor, the Antigravity server before Google's program) goes on in a fresh session that is
+      // handed the conversation, which takes far less room than all it did. The thread keeps its turns, and its next message starts that
+      // session, as after it went back to an earlier message. One whose session lists a compact command runs that.
+      const byHandover=thread.runtime==="cursor"||thread.runtime==="antigravity",compactFresh=async live=>{
+        const label=runtimeHarnessLabel(thread.runtime);
+        if(thread.status?.type==="active"||live?.busy)throw new Error(`Stop the running ${label} turn before compacting its context.`);
+        if(!threadStore.get(thread.id)?.turns?.length)throw new Error(`There is no ${label} conversation to compact yet.`);
+        threadCompactions.begin(thread.id);
+        try{
+          // The thread leaves its session before that one has ended, so a message sent meanwhile starts the fresh one too.
+          const {historyHandoff:_handedOver,...providerMeta}=threadMetadata(thread.id)?.providerMeta||{};
+          threadStore.update(thread.id,{providerSessionId:"",providerMeta:{...providerMeta,historyHandoff:{status:"pending",runtime:thread.runtime,compact:true,previousSessionId:thread.providerSessionId||null,sessionId:null,reason:"compacted",at:now()}}});
+          if(live){sessions.delete(thread.id);await releaseSession(live)}
+          threadCompactions.done(thread.id);
+        }catch(error){threadCompactions.failed(thread.id);throw error}
+        return {ok:true};
+      };
+      if(thread.runtime==="cursor"&&!sessions.get(thread.id))return compactFresh(null);
       const session=sessions.get(thread.id)||(thread.runtime==="muse"?await museCompactionHost(thread,context):await ensureSession(thread,context,{}));
+      // Before a send (automatic) nobody asked for a new session, so the conversation stays as it is there.
+      if(byHandover&&!session.compactCommand)return internal.automatic?{ok:true,skipped:true}:compactFresh(session);
       const between=async holder=>{
         threadCompactions.begin(thread.id);
         try{threadCompactions.done(thread.id,(await holder.compact())?.context)}catch(error){threadCompactions.failed(thread.id);throw error}
@@ -4159,16 +4202,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // Muse Code compacts with session/compact, settled once its compaction item ends; a conversation with nothing
       // to compact says so, and the thread goes on. A host that stopped since its last turn (a Stop during a compaction) starts again.
       if(session instanceof MuseAgentSession)return between(session.dead?await museCompactionHost(thread,context):session);
-      // Grok compacts with its own /compact command, run as a turn; a completed one adds the compaction item.
+      // Grok and Google's Antigravity program compact with a command of their own, run as a turn; a completed one adds the compaction item.
       // OpenCode in a remote environment runs on its ACP server, which answers /compact by summarizing the session, as the
       // local OpenCode server's compaction does.
-      if(session instanceof AcpAgentSession&&(thread.runtime==="grok"||thread.runtime==="opencode")){
-        const label=session.label||runtimeHarnessLabel(thread.runtime);
+      if(session instanceof AcpAgentSession&&(thread.runtime==="grok"||thread.runtime==="opencode"||byHandover)){
+        const label=session.label||runtimeHarnessLabel(thread.runtime),command=`/${byHandover?session.compactCommand:"compact"}`;
         if(thread.status?.type==="active"||session.busy)throw new Error(`Stop the running ${label} turn before compacting its context.`);
-        const turn=threadStore.addTurn(thread.id,{inputText:"/compact",status:"inProgress"});session.__assistant="";session.__usage=null;
+        const turn=threadStore.addTurn(thread.id,{inputText:command,status:"inProgress"});session.__assistant="";session.__usage=null;
         emit("turn/started",{threadId:thread.id,turn});
         const compacting=status=>threadCompactions.step(thread.id,turn.id,{compactionId:turn.id,status});compacting("in_progress");
-        const promptPromise=session.prompt([{type:"text",text:"/compact"}],{messageId:newId()}).then(result=>{
+        const promptPromise=session.prompt([{type:"text",text:command}],{messageId:newId()}).then(result=>{
           // A compaction cut off at a limit is not one Trebell can say finished either.
           if(result?.stopReason==="cancelled"||earlyStopFailure(result?.stopReason)){
             compacting(result.stopReason==="cancelled"?"cancelled":"failed");
@@ -4194,7 +4237,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const session=sessions.get(thread.id);if(session)await session.close().catch(()=>{});sessions.delete(thread.id);
         const updated=threadStore.update(thread.id,{turns:retained,status:{type:"idle"},providerMeta:currentMeta});emit("thread/reverted",{threadId:thread.id,thread:updated});return {thread:updated};
       }
-      // ACP defines no conversation truncation, so Grok, Antigravity and a remote OpenCode (its ACP server) revert by a restart:
+      // ACP defines no conversation truncation and Muse Code has none, so Grok, Antigravity, Cursor, Muse Code and a remote OpenCode (its
+      // ACP server) revert by a restart:
       // the thread is cut before the turn and its next turn starts a fresh session. Files come back
       // through the checkpoint restore the app offers before this call. That session has none of the conversation, so the turns the
       // thread kept wait for its first prompt, which hands them over (pendingHistoryHandoff) as after a conversation its harness
@@ -4203,15 +4247,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const live=sessions.get(thread.id),label=runtimeHarnessLabel(thread.runtime);
         if(thread.status?.type==="active"||live?.busy)throw new Error(`Stop the running ${label} turn before reverting this thread.`);
         const index=(thread.turns||[]).findIndex(item=>item.id===params.beforeTurnId);if(index<0)throw new Error(`${label} revert target turn was not found.`);
-        if(live){sessions.delete(thread.id);await releaseSession(live)}
+        // Cut before its session has ended, so a message sent meanwhile follows what the thread kept, in the fresh one.
         const {historyHandoff:_handedOver,...providerMeta}=threadMetadata(thread.id)?.providerMeta||thread.providerMeta||{};
         if(index>0)providerMeta.historyHandoff={status:"pending",runtime:thread.runtime,revert:true,previousSessionId:thread.providerSessionId||null,sessionId:null,reason:"reverted",at:now()};
         const updated=threadStore.update(thread.id,{turns:thread.turns.slice(0,index),providerSessionId:"",status:{type:"idle"},providerMeta:compactionsOfTurns(providerMeta,thread.turns.slice(0,index))});
+        if(live){sessions.delete(thread.id);await releaseSession(live)}
         emit("thread/reverted",{threadId:thread.id,thread:updated});return {thread:updated};
       }
-      // Muse Code has no conversation rewind (rollback unavailable, and a fork of an earlier turn is refused), as Cursor has none:
-      // the thread stays as it is, and no Muse Code starts to say so.
-      if(thread.runtime==="muse")throw Object.assign(new Error("Muse Code cannot rewind its conversation, so this thread cannot go back to an earlier message."),{code:-32601});
       const session=sessions.get(thread.id)||await ensureSession(thread,context,{});
       if(session instanceof OpenCodeAgentSession){
         const turn=thread.turns?.find(item=>item.id===params.beforeTurnId);const providerMessageId=turn?.providerMessageId||turn?.items?.find(item=>item.providerMessageId)?.providerMessageId;if(!providerMessageId)throw new Error("This OpenCode turn does not have a provider message checkpoint yet");

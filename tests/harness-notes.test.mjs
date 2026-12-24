@@ -13,7 +13,7 @@ const steps=updates=>updates.filter(update=>["tool_call","agent_message_chunk"].
 test("CONV-NOTICE-01 h: Trebell asks an agent for its notes in the protocol's own way, and one that comes as the session starts, twice, waits for the first turn and shows once",async t=>{
   const fx=await scriptedAcp(t,{sessionUpdates:[note("Skipped the skill \"deploy\"",{description:"Its file has no name.",severity:"warning"})],prompts:[{steps:[say("Done.")]},{steps:[say("Again.")]}]});
   const {session,updates}=acpSession(t,fx,{runtime:"grok"});await session.start();
-  assert.deepEqual((await fx.log()).find(entry=>entry.method==="initialize").params.clientCapabilities.session,{compaction:{},notices:{}});
+  assert.deepEqual((await fx.log()).find(entry=>entry.method==="initialize").params.clientCapabilities.session,{compaction:{},notices:{},tokenUsage:{}});
   assert.deepEqual(steps(updates),[],"no turn yet");
   for(const text of ["one","two"])await session.prompt([{type:"text",text}]);
   assert.deepEqual(steps(updates),["Skipped the skill \"deploy\". Its file has no name.","Done.","Again."]);

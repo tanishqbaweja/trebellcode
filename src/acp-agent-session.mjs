@@ -3,12 +3,13 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, extname, join, resolve, relative, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { AcpClient, defaultAcpClientCapabilities } from "./acp-client.mjs";
-import { ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_SIGN_IN_NEEDED } from "./antigravity-auth.mjs";
+import { ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_SIGN_IN_NEEDED, forgetAntigravitySignIn } from "./antigravity-auth.mjs";
 import { acpStartFailure } from "./acp-start-exit.mjs";
 import { acpApplyValue, acpConfigSelect, acpReadOnlyMode, acpSetupWithConfigOptions, acpSetupWithValue } from "./acp-session-config.mjs";
-import { cursorEffortChange, cursorFastChange, cursorPickedChange, GROK_INITIALIZE_META } from "./acp-model-catalog.mjs";
+import { antigravityLevels, cursorEffortChange, cursorFastChange, cursorPickedChange, GROK_INITIALIZE_META } from "./acp-model-catalog.mjs";
 import { acpToolFrame, mergeAcpToolUpdate } from "./acp-tool-state.mjs";
 import { AcpTaskList } from "./acp-task-list.mjs";
+import { acpTokens, acpTurnTokens } from "./acp-usage.mjs";
 import { CursorLostBackendReply } from "./cursor-transport-failure.mjs";
 import { fileUriPath } from "./file-uri.mjs";
 import { acpApiKeyMethod } from "./harness-auth.mjs";
@@ -21,6 +22,7 @@ import { documentKind } from "./document-reading.mjs";
 import { attachmentName, PROMPT_AUDIO_PATH, PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH, unreadableAttachment } from "./prompt-attachments.mjs";
 import { runtimeHarnessLabel, runtimeInstructions } from "./runtime-instructions.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
+import { fileText, utf16Text } from "./text-encodings.mjs";
 import { filesOfCall } from "./tool-subject.mjs";
 
 // Generic ACP session used for Cursor, Grok Build, Antigravity and remote-environment OpenCode,
@@ -38,11 +40,26 @@ const MODEL_ALIASES={grok:"grok-build",cursor:"cursor-default",antigravity:"anti
 const TOOL_STATE_LIMIT=1000;
 // The notes a harness sent about itself that wait for the next turn to stand in.
 const NOTES_HELD=20;
+// The commands a harness compacts its conversation with.
+const COMPACT_COMMANDS=Object.freeze(["compact","compress"]);
 const GROK_CANCEL_META=Object.freeze({cancelTrigger:"ctrl_c"});
+// Grok Build's own call for a message into the running turn: the step in progress finishes, and the model reads the message next. It takes
+// the message as text.
+const GROK_INTERJECT="_x.ai/interject";
+// How long a turn whose first prompt was answered waits, with nothing heard, for the answer of a prompt sent into it (steer).
+const STEERED_ANSWER_WAIT_MS=5000;
 const GROK_TASK_PROMPT_PREFIX="task-completed-";
 const GROK_RATE_LIMIT_CODE=-32003;
 // ACP's auth_required error: the harness is signed out.
 const ACP_AUTH_REQUIRED=-32000;
+// ACP's "Quota exceeded" error, Grok's code for its rate limit too: an allowance is used up, and data.resetsAt says until when, where the
+// harness knows. Antigravity's program says it in words.
+const ACP_QUOTA_EXCEEDED=-32003,ANTIGRAVITY_QUOTA=/\bquota\b|RESOURCE_EXHAUSTED/i;
+// Google's refusals of a request that holds more than it takes. Every message sends the conversation again, so once an attachment made it
+// that big, each one fails.
+const ANTIGRAVITY_TOO_BIG=/payload size exceeds|request (?:entity |body )?(?:is |was )?too large|input token count\b.{0,40}\bexceeds/i;
+// The ways a connection to Google that broke under a prompt is said, by the program and by the server before it.
+const CONNECTION_BROKE=/connection (?:was |has been )?(?:reset|refused|aborted|lost|closed|broken)|forcibly closed|server disconnected|unexpected EOF|broken pipe|i\/o timeout|handshake timeout|no such host|getaddrinfo|network is unreachable|stream (?:error|closed)|deadline exceeded|\bUNAVAILABLE\b/i;
 // After Grok's prompt_complete, how long to wait for the session/prompt answer that carries the detail.
 const GROK_COMPLETION_GRACE_MS=3000;
 const GROK_STOP_WAIT_MS=15_000;
@@ -50,6 +67,10 @@ const GROK_STOP_WAIT_MS=15_000;
 // nothing for this long, while no tool call it started is open and nothing waits on the person, fails, and the next turn starts
 // Antigravity again. A long command or an approval card pauses the clock, so only real silence counts.
 const ANTIGRAVITY_PROMPT_SILENCE_MS=15*60_000;
+// Nor does it always say that a reply is over. Silence after the reply's words, with nothing open and no other step since, ends the turn as
+// finished, after a third of the limit: a model can take minutes over the call of a tool it still writes (a whole file). Google's own
+// program holds a turn open while its helpers work in the background, which can be as silent, so there the whole limit counts.
+const REPLY_SILENCE_SHARE=1/3;
 const spokenSpan=ms=>ms>=60_000?`${Math.round(ms/60_000)} minute${Math.round(ms/60_000)===1?"":"s"}`:`${Math.max(1,Math.round(ms/1000))} second${Math.max(1,Math.round(ms/1000))===1?"":"s"}`;
 // The id of Grok Build's one approval that lasts only for the session ("allow all edits this session"); its other always-allow
 // options are saved for the whole project.
@@ -107,6 +128,19 @@ function acpDocumentLine(part){
 export function acpDocumentTextParts(parts){
   return (Array.isArray(parts)?parts:[]).flatMap(part=>part?.type==="resource_link"&&part[PROMPT_TEXT_PATH]?[part,acpDocumentLine(part)]:[part]);
 }
+// A message as text alone, for a harness that takes only that into a running turn: an image or a file is named by its line.
+export function acpPartsAsText(parts){
+  return (Array.isArray(parts)?parts:[]).map(part=>{
+    if(part?.type==="text")return String(part.text||"");
+    if(part?.type==="image")return part[PROMPT_IMAGE_PATH]?attachmentLine("image",basename(part[PROMPT_IMAGE_PATH]),part[PROMPT_IMAGE_PATH]):unsentImageLine();
+    return part?.type==="resource_link"?acpDocumentLine(part).text:"";
+  }).filter(line=>line.trim()).join("\n\n");
+}
+
+// Google's own Antigravity program (`agy acp`, from version 1.5 on) names itself so. The server Trebell ran before it says it is
+// antigravity-acp, and takes no message into a turn, compacts nothing and has no Thinking level of its own.
+const isAgyProgram=result=>Boolean(result?.agentCapabilities?._meta?.antigravity)||text(result?.agentInfo?.name)==="Antigravity ACP Server";
+
 // ---- What an Antigravity message carries as content
 // Antigravity's initialize offers, in promptCapabilities, the content it takes besides text and file links: images, audio and
 // embedded context. Its tools open nothing outside the workspace folders (1.2.1 also refuses a folder granted with
@@ -132,6 +166,9 @@ const ANTIGRAVITY_LIMITS=Object.freeze({
   // window of 1,048,576 tokens at about 4 characters each. The 100 MB is the file input page's. The Gemini API's image and audio
   // pages give a whole request 20 MB and Vertex AI's page gives no figure; only a live call could tell which one holds.
   requestBytes:96*MB,
+  // What Google's own program takes inline (its page on ACP, antigravity.google/docs/ide/extensions/acp): 20 MiB of one picture, sound or
+  // video, and 30 MiB of them all in one message. It refuses a message that holds more.
+  mediaBytes:20*MiB,messageMediaBytes:30*MiB,
 });
 // The image types Google lists for Gemini's image input (the Vertex AI page above, and ai.google.dev/gemini-api/docs/
 // image-understanding). An image of any other type, a GIF or a BMP, is named by its saved file instead.
@@ -139,6 +176,12 @@ const ANTIGRAVITY_IMAGE_TYPES=new Set(["image/png","image/jpeg","image/webp","im
 // Audio goes by extension, in any case: what the composer sends as audio (App.jsx inputsFor: .mp3, .wav, .m4a, .ogg and .flac) and
 // .aac, which it sends as a file link, each under the media type registered for it.
 const AUDIO_MEDIA=new Map(Object.entries({".mp3":"audio/mpeg",".wav":"audio/wav",".m4a":"audio/mp4",".ogg":"audio/ogg",".flac":"audio/flac",".aac":"audio/aac"}));
+// The videos Google's models take (ai.google.dev/gemini-api/docs/video-understanding, Supported video formats), by the extensions such
+// files have.
+const VIDEO_MEDIA=new Map(Object.entries({
+  ".mp4":"video/mp4",".m4v":"video/mp4",".mov":"video/mov",".mpeg":"video/mpeg",".mpg":"video/mpg",".avi":"video/avi",".flv":"video/x-flv",
+  ".webm":"video/webm",".wmv":"video/wmv",".3gp":"video/3gpp",
+}));
 // A linked file goes embedded when what it holds is text, whatever its name (embeddableText), labelled text/plain unless its
 // extension names a format with a media type of its own that tells a reader how the text is laid out: Markdown (RFC 7763), HTML,
 // CSS, CSV (RFC 4180), JSON (RFC 8259), JSON Lines (the format's own page), XML (RFC 7303) and YAML (RFC 9512).
@@ -153,32 +196,35 @@ const extensionOf=path=>extname(path).toLowerCase();
 const asBase64=bytes=>4*Math.ceil(bytes/3);
 const onTheLine=bytes=>({line:bytes,request:bytes});
 const readByAntigravity=bytes=>({line:0,request:asBase64(bytes)});
+// A picture, a sound or a video of so many bytes, which goes inside the message.
+const inlineMedia=bytes=>({...onTheLine(asBase64(bytes)),media:bytes});
 
-// The room one message has left on the line and in the request. admits only asks; claim takes the room when the part fits both.
+// The room one message has left on the line, in the request and, for Google's own program, for what goes inline. admits only asks; claim
+// takes the room when the part fits them all.
 class MessageRoom{
   #line=ANTIGRAVITY_LIMITS.lineBytes;
   #request=ANTIGRAVITY_LIMITS.requestBytes;
-  admits(cost){return cost.line<=this.#line&&cost.request<=this.#request}
+  #media=Infinity;#each=Infinity;
+  constructor(program=false){if(program){this.#each=ANTIGRAVITY_LIMITS.mediaBytes;this.#media=ANTIGRAVITY_LIMITS.messageMediaBytes}}
+  admits({line,request,media=0}){return line<=this.#line&&request<=this.#request&&media<=this.#each&&media<=this.#media}
   claim(cost){
     if(!this.admits(cost))return false;
-    this.#line-=cost.line;this.#request-=cost.request;
+    this.#line-=cost.line;this.#request-=cost.request;this.#media-=cost.media??0;
     return true;
   }
 }
 
 const embeddedText=(path,mimeType,body)=>({type:"resource",resource:{uri:pathToFileURL(path).href,mimeType,text:body}});
-const UTF8_EXACT=new TextDecoder("utf-8",{fatal:true});
 
-// The text of a file that may go embedded, or null. It must be a regular file of at most textBytes that reads as UTF-8 (a leading
-// byte-order mark dropped), hold no NUL unless nul allows one, have at most textCharacters, and fit in the message as a JSON string.
+// The text of a file that may go embedded, or null. It must be a regular file of at most textBytes that reads as UTF-8 or UTF-16 (a
+// leading byte-order mark dropped), hold no NUL unless nul allows one, have at most textCharacters, and fit in the message as a JSON string.
 async function embeddableText(path,room,{nul}){
   const info=await stat(path).catch(()=>null);
   if(!info?.isFile()||info.size>ANTIGRAVITY_LIMITS.textBytes)return null;
   const bytes=await readFile(path).catch(()=>null);
   if(!bytes||bytes.length>ANTIGRAVITY_LIMITS.textBytes)return null;
-  let body;
-  try{body=UTF8_EXACT.decode(bytes)}catch{return null}
-  if(body.length>ANTIGRAVITY_LIMITS.textCharacters||(!nul&&body.includes("\0")))return null;
+  const body=fileText(bytes,{nul});
+  if(body===null||body.length>ANTIGRAVITY_LIMITS.textCharacters)return null;
   return room.claim(onTheLine(Buffer.byteLength(JSON.stringify(body))))?body:null;
 }
 
@@ -206,8 +252,9 @@ async function agyImage(part,{takes,room}){
     return [{type:"text",text:saved?attachmentLine("image",basename(saved),saved):unsentImageLine()}];
   }
   const data=String(part.data||"");
-  if(Buffer.byteLength(data,"base64")>ANTIGRAVITY_LIMITS.imageBytes)throw unsendableImage(saved,true);
-  if(!room.claim(onTheLine(data.length)))throw unsendableImage(saved,false);
+  const size=Buffer.byteLength(data,"base64");
+  if(size>ANTIGRAVITY_LIMITS.imageBytes)throw unsendableImage(saved,true);
+  if(!room.claim({...onTheLine(data.length),media:size}))throw unsendableImage(saved,false);
   return [part];
 }
 
@@ -228,9 +275,20 @@ async function agyAudio(part,{takes,room}){
   const audio=takes.audio?audioFileOf(part):null;
   if(!audio)return null;
   const unreadable=error=>{throw unreadableAttachment("file",audio.path,error)};
-  const bytes=await bytesWithRoom(audio.path,room,size=>onTheLine(asBase64(size)),unreadable);
-  if(!bytes||!room.claim(onTheLine(asBase64(bytes.length))))return [part];
+  const bytes=await bytesWithRoom(audio.path,room,inlineMedia,unreadable);
+  if(!bytes||!room.claim(inlineMedia(bytes.length)))return [part];
   return [part,{type:"audio",mimeType:audio.media,data:bytes.toString("base64")}];
+}
+
+// A short video goes to Google's own program as itself, after the link that names it, while the message has room for it. A longer one, one
+// in a format the models do not take, and any video for the server before that program, which takes none, goes as the link alone.
+async function agyVideo(part,{takes,room}){
+  const path=takes.video&&part?.type==="resource_link"?fileUriPath(part.uri):null,media=path&&VIDEO_MEDIA.get(extensionOf(path));
+  if(!media)return null;
+  const unreadable=error=>{throw unreadableAttachment("file",path,error)};
+  const bytes=await bytesWithRoom(path,room,inlineMedia,unreadable);
+  if(!bytes||!room.claim(inlineMedia(bytes.length)))return [part];
+  return [part,{type:"resource",resource:{uri:pathToFileURL(path).href,mimeType:media,blob:bytes.toString("base64")}}];
 }
 
 // A document (document-text.mjs) stays a link, followed by the line naming the file its text was extracted to; with embedded
@@ -262,7 +320,7 @@ async function agyLinkedFile(part,{takes,room}){
   return body===null?null:[embeddedText(path,TEXT_MEDIA.get(extension)||"text/plain",body)];
 }
 
-const AGY_CONTENT_RULES=[agyImage,agyAudio,agyDocument,agyLinkedFile];
+const AGY_CONTENT_RULES=[agyImage,agyAudio,agyVideo,agyDocument,agyLinkedFile];
 async function antigravityContentFor(part,message){
   for(const rule of AGY_CONTENT_RULES){
     const sent=await rule(part,message);
@@ -270,9 +328,10 @@ async function antigravityContentFor(part,message){
   }
   return [part];
 }
-export async function antigravityPromptParts(parts,promptCapabilities={}){
+// program: Google's own program takes them, not the server before it.
+export async function antigravityPromptParts(parts,promptCapabilities={},{program=false}={}){
   const offered=Object(promptCapabilities??{});
-  const message={takes:{image:offered.image===true,audio:offered.audio===true,embedded:offered.embeddedContext===true},room:new MessageRoom()};
+  const message={takes:{image:offered.image===true,audio:offered.audio===true,embedded:offered.embeddedContext===true,video:program&&offered.embeddedContext===true},room:new MessageRoom(program)};
   const content=[];
   for(const part of Array.isArray(parts)?parts:[])content.push(...await antigravityContentFor(part,message));
   return content;
@@ -381,10 +440,12 @@ function shortenOnWord(said,max){
 // fs/read_text_file serves a file as text, so a file of binary data (an image, an archive, a compiled file) is refused saying so, where
 // reading it as text turned it into broken text that filled the model's context with nothing it could read. Binary data is told from
 // text as the Diff tab tells it in a new file: by a NUL byte, which no text holds (the Diff tab looks at the first 8000 bytes, all it
-// reads of a file; a read here has the whole file). Any other file is served as before, read as UTF-8: a byte UTF-8 cannot read, as in
-// a file saved in Latin-1 or Windows-1252, becomes a replacement character, and a byte-order mark stays.
+// reads of a file; a read here has the whole file). A file saved as UTF-16, which holds a NUL for every Latin letter, is text all the same
+// and served as such. Any other file is read as UTF-8: a byte UTF-8 cannot read, as in a file saved in Latin-1 or Windows-1252, becomes a
+// replacement character, and a byte-order mark stays.
 export function acpTextFileContent(bytes,path){
-  const data=Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes);
+  const data=Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes),wide=utf16Text(data);
+  if(wide!==null)return wide;
   if(data.includes(0))throw Object.assign(new Error(`${path} holds binary data, not text, so Trebell does not serve it as text.`),{code:-32602});
   return data.toString("utf8");
 }
@@ -541,6 +602,16 @@ export function grokPromptError(error,notice=null){
   return grokUsageLimitFailure(boundedDetail(saysMore?said:notice?.agentResult),error?.data);
 }
 
+// A failed prompt with what Trebell can tell of it: a used-up allowance as a usage limit, with when it resets, and a conversation too big to
+// be sent again as one the harness no longer has, so that the thread goes on in a fresh session (HarnessSessionLostError).
+function promptFailure(session,error){
+  const said=String(error?.message||"");
+  if(session.runtime==="antigravity"&&ANTIGRAVITY_TOO_BIG.test(said))return new HarnessSessionLostError(said,{harness:"antigravity",sessionId:session.sessionId,tooBig:true,cause:error});
+  if(error?.usageLimit!==true&&error?.code!==ACP_QUOTA_EXCEEDED&&!(session.runtime==="antigravity"&&ANTIGRAVITY_QUOTA.test(said)))return error;
+  const resetsAtMs=Date.parse(error.data?.resetsAt??"");
+  return Object.assign(error,{usageLimit:true,...(Number.isFinite(resetsAtMs)?{limit:{windowMins:null,resetsAtMs,more:null}}:{})});
+}
+
 // Why a thread's model cannot run on this sign-in, and what to do instead. Antigravity and Cursor list the models of the account
 // they are signed in with.
 function unlistedModelText(runtime,label,model){
@@ -585,12 +656,16 @@ export class AcpAgentSession{
     this.activePrompt=null;this.preparing=null;this.wake=null;this.userWaits=new Set();this.tools=new Map();this.todos=new Map();this.taskList=new AcpTaskList({runtime,cwd});
     this.reasoningEffort=null;this.grokEffort=null;this.grokEffortSet=false;this.defaultMode=null;
     this.serviceTier=undefined;this.modelOptions={};this.collaborationMode="default";
+    // The Thinking level each Antigravity model came with, before Trebell changed it.
+    this.modelLevels=new Map();
     this.grokCompletions=new Map();
     // The slash commands the harness lists (initialize or available_commands_update), by name.
     this.commandNames=new Set();
   }
 
   get busy(){return Boolean(this.activePrompt||this.preparing||this.wake)}
+  // The command this harness compacts its conversation with, where it lists one.
+  get compactCommand(){return COMPACT_COMMANDS.find(name=>this.commandNames.has(name))??null}
   // Whether a new process could take this conversation up again (#resume): the harness offers session/load or session/resume.
   get resumable(){const caps=this.initializeResult?.agentCapabilities||{};return caps.loadSession===true||caps.sessionCapabilities?.resume!=null}
 
@@ -657,7 +732,10 @@ export class AcpAgentSession{
       // A harness still signed out after its key method signed it in is not asked again.
       const methodId=error?.code===ACP_AUTH_REQUIRED&&!client.closed&&!this.keySignedIn?this.#signInMethod():null;
       // An Antigravity on Sign in that is not signed in signs in from Settings, never in the middle of a chat's start.
-      if(!methodId&&this.runtime==="antigravity"&&error?.code===ACP_AUTH_REQUIRED)throw Object.assign(new Error(ANTIGRAVITY_SIGN_IN_NEEDED),{code:error.code,cause:error});
+      if(!methodId&&this.runtime==="antigravity"&&error?.code===ACP_AUTH_REQUIRED){
+        if(this.authMethod!=="api-key"&&this.env?.GEMINI_HOME)await forgetAntigravitySignIn(this.env.GEMINI_HOME);
+        throw Object.assign(new Error(ANTIGRAVITY_SIGN_IN_NEEDED),{code:error.code,cause:error});
+      }
       if(!methodId)throw error;
       onStartup?.("authenticate");
       try{await client.authenticate(methodId)}
@@ -672,6 +750,14 @@ export class AcpAgentSession{
     this.sessionId=text(setup?.sessionId)||null;
     if(!this.sessionId)throw new Error(`${this.label} did not create a session`);
     return setup;
+  }
+
+  // A conversation the harness cannot go on with gives way to a fresh one in the same process, on the same model.
+  async startFresh(){
+    const setup=await this.#create(this.client,null);
+    this.sessionSetup={...setup,sessionId:this.sessionId};this.defaultMode=acpConfigSelect(this.sessionSetup,"mode").current;this.runtimeContextSent=false;
+    await this.#applyModel(this.model);
+    return {initialize:this.initializeResult,session:this.sessionSetup};
   }
 
   // The method a signed-out harness signs in with, by how its profile signs in (Settings' choice), never by what its environment
@@ -748,7 +834,9 @@ export class AcpAgentSession{
       this.preparing=null;this.activePrompt=active;this.#showNotes();
       const compactions=this.compactions,silence=this.#watchSilence(active,this.client);
       try{
-        const result=this.runtime==="grok"?await this.#grokPrompt(parts,active,messageId):await this.client.prompt(this.sessionId,parts,{messageId});
+        const asked=this.runtime==="grok"?this.#grokPrompt(parts,active,messageId):this.client.prompt(this.sessionId,parts,{messageId});
+        const answered=await (active.over?Promise.race([asked,active.over]):asked);
+        const result=await this.#steeredEnd(active,answered);
         this.#promptTaken(active);this.#showNotes();
         // A /compact the harness finished (as the relay counts one: neither stopped nor refused) leaves it without the notes, so the
         // next ordinary prompt carries them again; a compaction that came during this prompt took the ones it carried.
@@ -758,12 +846,18 @@ export class AcpAgentSession{
         // carries that last message, the dump with its stack lines, so the relay keeps as the turn's reply only what came before it.
         const failure=active.transport?.diagnostic;
         if(failure&&result?.stopReason!=="cancelled")throw Object.assign(new Error(failure),{code:"CURSOR_TRANSPORT_FAILURE",dump:active.message||""});
-        return result;
+        // The tokens the turn took, where the harness counts them (acp-usage.mjs), as every session gives them to the relay.
+        const usage=acpTurnTokens(active.tokens,result);
+        return usage?{...result,raw:{...result.raw,usage}}:result;
       }catch(error){
         if(active.cancelled&&(this.dead||!this.client||this.client.closed))return {stopReason:"cancelled"};
         // A prompt that went silent fails with why (#silenced), not with the stopped connection's words.
         if(active.silence)throw active.silence;
-        throw error;
+        const failure=promptFailure(this,error);
+        // Antigravity's process can fail each message after one whose connection broke, so the next one starts it again and takes the
+        // conversation up.
+        if(failure===error&&this.runtime==="antigravity"&&!error?.usageLimit&&CONNECTION_BROKE.test(String(error?.message))){this.dead=true;this.deadError=error;void this.client?.stop().catch(()=>{})}
+        throw failure;
       }finally{
         silence?.stop();
         if(this.activePrompt===active)this.activePrompt=null;
@@ -776,19 +870,33 @@ export class AcpAgentSession{
 
   // The clock of a prompt that may go silent (promptSilenceMs): it runs from the prompt's last sign of work (an update for it, or a
   // request of the harness's), and stands still while a tool call the prompt started is open, while the harness waits on the person
-  // or on an answer from Trebell. Null when the session has no such limit.
+  // or on an answer from Trebell, and while the computer sleeps. Null when the session has no such limit.
   #watchSilence(active,client){
     const limit=this.promptSilenceMs;if(!limit)return null;
-    active.heardAt=Date.now();active.openTools=new Set();
+    let looked=active.heardAt=Date.now();active.openTools=new Set();
+    active.over=new Promise(resolve=>{active.finish=resolve});
+    const every=Math.max(50,Math.min(5000,Math.floor(limit/60))),reply=isAgyProgram(this.initializeResult)?limit:limit*REPLY_SILENCE_SHARE;
     const timer=setInterval(()=>{
       if(this.activePrompt!==active||this.client!==client||client.closed){clearInterval(timer);return}
-      if(active.openTools.size||this.userWaits.size||this.clientRequests>0){active.heardAt=Date.now();return}
-      if(Date.now()-active.heardAt<limit)return;
+      // A look that comes much later than it should was held up by a computer that slept, or was too busy to run anything.
+      const now=Date.now(),lost=now-looked-every;looked=now;if(lost>4*every)active.heardAt=Math.min(now,active.heardAt+lost);
+      if(active.openTools.size||this.userWaits.size||this.clientRequests>0){active.heardAt=now;return}
+      const silent=now-active.heardAt;
+      if(active.said&&silent>=reply){clearInterval(timer);this.#finishedUnsaid(active,client);return}
+      if(silent<limit)return;
       clearInterval(timer);this.#silenced(active,client);
-    },Math.max(100,Math.min(60_000,Math.floor(limit/4))));
+    },every);
     timer.unref?.();
     return {stop:()=>clearInterval(timer)};
   }
+  // A turn whose reply was finished though the harness never said so ends as one that did. The process still holds that prompt open, so it
+  // goes too, and the next message takes the conversation up again in a new one.
+  #finishedUnsaid(active,client){
+    this.dead=true;this.deadError=Object.assign(new Error(`${this.label} did not say that its last turn was over, so the next message starts it again.`),{code:"ACP_PROMPT_SILENT"});
+    active.finish({stopReason:"end_turn"});void client.stop().catch(()=>{});
+  }
+  // Whether the last thing the prompt did was to write words of its reply, for its clock. What a model's call took says nothing of that.
+  #watchReply(active,type){if(type!=="usage_update"&&type!=="token_usage")active.said=type==="agent_message_chunk"}
   // A prompt that heard nothing for the whole limit fails, and the process goes: the session is dead, so the next turn starts the
   // harness again (the relay's startSession) instead of sending to one that stopped answering.
   #silenced(active,client){
@@ -812,14 +920,16 @@ export class AcpAgentSession{
     // A harness slash command goes alone: Trebell's context or runtime notes beside it would make it an ordinary prompt.
     const given=Array.isArray(content)?content:[],commandParts=acpSlashCommandPrompt(given,this.commandNames),command=Boolean(commandParts);
     // A lone /compact, the relay's or the person's, compacts the harness's context and the runtime notes in it (its text alone).
-    const compacting=command&&commandParts.length===1&&text(commandParts[0]?.text)==="/compact";
-    const parts=this.runtime==="antigravity"&&!this.remoteIo?await antigravityPromptParts(commandParts||given,this.initializeResult?.agentCapabilities?.promptCapabilities):acpDocumentTextParts(commandParts||given);
+    const compacting=command&&commandParts.length===1&&COMPACT_COMMANDS.some(name=>text(commandParts[0]?.text)==="/"+name);
+    const parts=this.runtime==="antigravity"&&!this.remoteIo?await this.#antigravityParts(commandParts||given):acpDocumentTextParts(commandParts||given);
     // The notes go again once the harness compacted them away, or once the session's model, a switch of Trebell's or one the harness
     // reports, is not the one they named.
     const model=this.#modelLabel();
     if(!command&&(!this.runtimeContextSent||this.runtimeContextModel!==model))parts.push({type:"text",text:runtimeInstructions({harness:this.label,model})});
     return {parts,command,compacting,model};
   }
+
+  #antigravityParts(parts){return antigravityPromptParts(parts,this.initializeResult?.agentCapabilities?.promptCapabilities,{program:isAgyProgram(this.initializeResult)})}
 
   // The harness compacted its context, Trebell's runtime notes with it: the next ordinary prompt carries them again.
   #compacted(){this.compactions++;this.runtimeContextSent=false}
@@ -828,6 +938,45 @@ export class AcpAgentSession{
   #promptTaken(active){
     const notify=active?.taken;if(!notify)return;
     active.taken=null;try{notify()}catch{}
+  }
+
+  // ---- A message into the running turn
+  // Grok Build has a call of its own for it, and Google's Antigravity program takes a prompt sent while one runs ("Sending a prompt while a
+  // turn runs steers that turn instead of starting a new one", its page on ACP). Neither says when its model read the message.
+  get steers(){return this.runtime==="grok"||(this.runtime==="antigravity"&&isAgyProgram(this.initializeResult))}
+  async steer(parts,{messageId=null}={}){
+    const active=this.activePrompt,over=()=>!active||active.cancelled||this.activePrompt!==active||this.dead||!this.client;
+    if(!this.steers)throw new SessionRefusalError(`${this.label} cannot take a message into its running turn.`);
+    if(over())throw new SessionRefusalError(`${this.label} has no running turn to steer.`);
+    // A harness runs a command only as a message of its own.
+    const said=text((Array.isArray(parts)?parts:[]).find(part=>part?.type==="text")?.text);
+    if(said.startsWith("/")&&this.commandNames.has(said.slice(1).split(/\s/)[0]))throw new SessionRefusalError(`${this.label} runs a command only as a message of its own. Queue it instead.`);
+    if(this.runtime==="grok"){
+      await this.client.request(GROK_INTERJECT,{sessionId:this.sessionId,text:acpPartsAsText(parts)});
+      this.#heard();return {accepted:true,pending:0};
+    }
+    const content=await this.#antigravityParts(parts);
+    if(over())throw new SessionRefusalError(`${this.label} has no running turn to steer.`);
+    // It is answered with the turn it went into. One the harness refuses (a file it cannot take) never went in: the turn goes on without it.
+    const sent=this.client.prompt(this.sessionId,content,{messageId}).then(result=>({result}),error=>({error}));
+    const steered={messageId,sent};(active.steered??=[]).push(steered);
+    this.#heard();
+    const early=await Promise.race([sent,new Promise(resolve=>{setTimeout(resolve,250).unref?.()})]);
+    if(early?.error){active.steered.splice(active.steered.indexOf(steered),1);throw early.error}
+    return {accepted:true,pending:0};
+  }
+  // A turn that prompts were sent into ends once the last of them is answered too. One the harness leaves open, with nothing heard for
+  // STEERED_ANSWER_WAIT_MS, holds the turn no longer.
+  async #steeredEnd(active,result){
+    for(const {sent} of active.steered??[]){
+      for(let heard=null;heard!==active.heardAt;){
+        heard=active.heardAt;
+        const answer=await Promise.race([sent,new Promise(resolve=>{setTimeout(resolve,STEERED_ANSWER_WAIT_MS).unref?.()})]);
+        if(answer?.result&&!active.cancelled)result={...result,...answer.result};
+        if(answer)break;
+      }
+    }
+    return result;
   }
 
   // Races session/prompt against Grok's own completion signals, keyed by the prompt id Trebell sends.
@@ -929,7 +1078,9 @@ export class AcpAgentSession{
       return;
     }
     if(this.runtime==="antigravity"){
-      const target=requestedModel("antigravity",requested);
+      const asked=requestedModel("antigravity",requested),offers=id=>current.choices.some(choice=>choice.value===id);
+      // The server before Google's program had a model for each Thinking level ("gemini-3.8-flash-high"); the program lists the model alone.
+      const alone=asked?.replace(/-(?:low|medium|high)$/,""),target=asked&&!offers(asked)&&offers(alone)?alone:asked;
       if(!target){this.model=current.current;return}
       this.#refuseUnlisted(current.choices,target);
       try{this.sessionSetup=await acpApplyValue(this.client,this.sessionId,this.sessionSetup,"model",target)}
@@ -961,6 +1112,16 @@ export class AcpAgentSession{
     if(!this.sessionSetup)return;
     if(this.runtime==="grok"&&this.model&&(this.reasoningEffort||this.grokEffortSet))return this.#applyModel(this.model);
     if(this.runtime==="cursor")return this.#applyCursorOptions();
+    if(this.runtime==="antigravity")return this.#applyAntigravityLevel();
+  }
+
+  // The Thinking level the turn asks for, where the session's model has it; with none asked for, the one the model came with, once Trebell
+  // put it on another.
+  async #applyAntigravityLevel(){
+    const {option,values,current}=antigravityLevels(this.sessionSetup),model=acpConfigSelect(this.sessionSetup,"model").current;if(!option)return;
+    if(!this.modelLevels.has(model))this.modelLevels.set(model,current);
+    const level=values.has(this.reasoningEffort)?this.reasoningEffort:this.modelLevels.get(model);
+    if(level&&level!==current)await this.#changeSetting({option,value:values.get(level),label:"Thinking level"});
   }
 
   // Cursor's per-model settings after its model, in this order: the chosen effort, the Fast switch once a turn has named a
@@ -968,14 +1129,14 @@ export class AcpAgentSession{
   // that step, since Cursor can answer a change with a new list.
   async #applyCursorOptions(){
     const current=()=>this.sessionSetup?.configOptions;
-    if(this.reasoningEffort)await this.#changeCursorSetting(cursorEffortChange(current(),this.reasoningEffort));
-    if(this.serviceTier!==undefined)await this.#changeCursorSetting(cursorFastChange(current(),this.serviceTier==="fast"));
-    for(const [id,picked] of Object.entries(this.modelOptions))await this.#changeCursorSetting(cursorPickedChange(current(),id,picked));
+    if(this.reasoningEffort)await this.#changeSetting(cursorEffortChange(current(),this.reasoningEffort));
+    if(this.serviceTier!==undefined)await this.#changeSetting(cursorFastChange(current(),this.serviceTier==="fast"));
+    for(const [id,picked] of Object.entries(this.modelOptions))await this.#changeSetting(cursorPickedChange(current(),id,picked));
   }
 
   // Sends one planned change unless the option already holds that value. The session's copy of the option then shows the
-  // value, also when Cursor answers without its option list.
-  async #changeCursorSetting(change){
+  // value, also when the harness answers without its option list.
+  async #changeSetting(change){
     if(!change||String(change.option.currentValue??"")===String(change.value))return;
     const {option,value,label}=change;
     try{await this.setConfigOption(option.id,value)}
@@ -991,7 +1152,11 @@ export class AcpAgentSession{
   #targetMode(agent){
     const {choices}=acpConfigSelect(this.sessionSetup,"mode");if(!choices.length||this.runtime==="grok")return null;
     const offered=value=>{const wanted=text(value).toLowerCase();return wanted?choices.find(choice=>choice.value===text(value))?.value||choices.find(choice=>choice.value.toLowerCase()===wanted)?.value||null:null};
-    if(this.runtime==="antigravity")return offered(this.permissionMode==="full"?"yolo":this.permissionMode==="edits"?"auto_edit":"default");
+    if(this.runtime==="antigravity"){
+      // Google's own program has other names for them, and none for Full access: Trebell answers what it still asks at that level.
+      const names={full:["yolo","accept-edits"],edits:["auto_edit","accept-edits"],auto:["auto"]}[this.permissionMode]??[];
+      return [...names,"default"].map(offered).find(Boolean)??null;
+    }
     if(this.permissionMode==="read-only"){
       const readOnly=acpReadOnlyMode(this.runtime,this.sessionSetup);
       if(!readOnly)throw new SessionRefusalError(`${this.label} does not offer a read-only mode, so the turn was not sent.`);
@@ -1034,6 +1199,8 @@ export class AcpAgentSession{
     const update=params?.update&&typeof params.update==="object"?params.update:{},type=text(update.sessionUpdate);
     if(params?._meta?.isReplay===true)return;
     if(type==="notice")return void this.#note(update);
+    // What one model call of the turn took. The turn adds them up, and no row shows them.
+    if(type==="token_usage"){const counted=acpTokens(update.usage);if(counted&&this.activePrompt)(this.activePrompt.tokens??=[]).push(counted);return void this.#heard()}
     // A load replays the conversation; only session metadata passes while starting or loading.
     if((this.starting||this.loading)&&!METADATA_UPDATES.has(type))return;
     if(type==="config_option_update"&&Array.isArray(update.configOptions))this.sessionSetup=acpSetupWithConfigOptions(this.sessionSetup,update.configOptions);
@@ -1047,7 +1214,7 @@ export class AcpAgentSession{
     if(this.activePrompt){this.activePrompt.writes=type==="agent_message_chunk";if(!this.activePrompt.writes&&!METADATA_UPDATES.has(type))this.#showNotes()}
     // Any update but session metadata while a prompt runs is the harness at work on it, so the prompt is in its conversation. It is
     // told before the update goes on, so the delivery is recorded ahead of the turn's first step.
-    if(this.activePrompt&&!METADATA_UPDATES.has(type)){this.#promptTaken(this.activePrompt);this.#heard()}
+    if(this.activePrompt&&!METADATA_UPDATES.has(type)){this.#promptTaken(this.activePrompt);this.#watchReply(this.activePrompt,type);this.#heard()}
     // A tool frame joins its call's state only once the relay has taken it: one the relay throws on is dropped whole (acp-client.mjs),
     // so the call's next updates do not bring its fields back and are not dropped for them.
     const tool=this.#toolState(update,type);
@@ -1170,8 +1337,9 @@ export class AcpAgentSession{
     if(this.runtime==="antigravity"&&text(toolCall.toolCallId).startsWith("interaction_"))return this.#antigravityQuestion(toolCall,options);
     const id=text(toolCall.toolCallId),known=mergeAcpToolUpdate(id?this.tools.get(id):undefined,toolCall),kind=known.kind??params?.kind??null;
     // In Auto, Grok and Cursor decide routine actions themselves (Cursor by its --auto-review), so whatever they ask about is for the
-    // person. Antigravity asks about each step there, and Trebell lets the routine ones through (src/policy-engine.mjs).
-    const askUser=this.permissionMode==="auto"&&REVIEWS_ITSELF.has(this.runtime);
+    // person. So does Google's own Antigravity program in its Auto mode; the server before it asks about each step there, and Trebell lets the
+    // routine ones through (src/policy-engine.mjs).
+    const askUser=this.permissionMode==="auto"&&(REVIEWS_ITSELF.has(this.runtime)||(this.runtime==="antigravity"&&acpConfigSelect(this.sessionSetup,"mode").current==="auto"));
     const policyInput={action:known.title||"session/request_permission",rawInput:known.rawInput||params,workspace:this.cwd,requestedPaths:filesOfCall({...known,kind})};
     const automatic=askUser?null:acpPermissionChoice(options,this.permissionMode,kind,policyInput);
     if(automatic){

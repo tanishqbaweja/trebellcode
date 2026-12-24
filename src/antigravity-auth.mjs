@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { AcpClient } from "./acp-client.mjs";
 import { acpProbeSession } from "./acp-model-catalog.mjs";
 import { acpRuntimeTempRoot } from "./acp-runtime-temp.mjs";
+import { installedAntigravity, isAntigravityServer } from "./antigravity-program.mjs";
 import { trebellHome } from "./paths.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 
@@ -12,8 +13,9 @@ import { redactSecretText } from "./secret-redactor.mjs";
 // (authenticate with a login method its initialize lists: it opens Google's page, and keeps its token in its home), or on the
 // Google Gemini API key Trebell keeps for Native's Gemini provider, through its gemini-api-key method. Trebell never reads the token
 // the agent keeps: its status only checks that the token file is there. Antigravity runs in a home of its own under
-// Trebell's (its GEMINI_HOME): a login cached in the person's ~/.gemini never reaches
-// it, nor one in the system keychain (AGY_ACP_FORCE_FILE_STORAGE keeps the agent to that home's files), and the settings.json there
+// Trebell's (its GEMINI_HOME, which Google's program takes as an argument): a login cached in the person's ~/.gemini never reaches
+// it, nor one in the system keychain (AGY_ACP_FORCE_FILE_STORAGE, for the program AGY_CLI_FORCE_FILE_TOKEN_STORAGE, keeps the agent to
+// that home's files), and the settings.json there
 // is not the one Zed or JetBrains share when they run the same agent. The person's global skills are linked into that home.
 
 // The key method, used only for a profile set to an API key. Antigravity 1.4.3's initialize lists it beside its own logins.
@@ -34,10 +36,20 @@ const UNREACHABLE="Antigravity's sign-in did not finish within 5 minutes. Finish
 export function antigravityHome(env=process.env){return join(trebellHome(env),"antigravity-home")}
 const settingsFile=env=>join(antigravityHome(env),"antigravity-acp","settings.json");
 
+// Where Google's own program keeps its sign-in is its own affair, so one that went through is noted here, with its method, and the note goes
+// once the program says that it is signed out. A sign-in made in the server before it is none for the program.
+const signInNote=home=>join(home,"signed-in.json");
+const noteSignIn=(env,method)=>writeFile(signInNote(antigravityHome(env)),JSON.stringify({method}),{encoding:"utf8",mode:0o600});
+export const forgetAntigravitySignIn=home=>rm(signInNote(home),{force:true}).catch(()=>{});
+
 // Which sign-in Antigravity's home holds: the method its settings.json names (auth.type), and whether the agent keeps a login token
-// there, its token file, which only access() checks: it is never read.
-export async function antigravitySignInState({env=process.env}={}){
+// there, its token file, which only access() checks: it is never read. For Google's program, the sign-in noted above.
+export async function antigravitySignInState({env=process.env,platform=process.platform}={}){
   let method=null;
+  if(!isAntigravityServer(installedAntigravity(env,platform))){
+    try{method=JSON.parse(await readFile(signInNote(antigravityHome(env)),"utf8")).method||null}catch{}
+    return {method,token:Boolean(method),signedIn:Boolean(method)};
+  }
   try{const parsed=JSON.parse(await readFile(settingsFile(env),"utf8"));method=typeof parsed?.auth?.type==="string"&&parsed.auth.type.trim()?parsed.auth.type.trim():null}catch{}
   let token=false;try{await access(join(antigravityHome(env),"antigravity-acp","acp_token.json"));token=true}catch{}
   return {method,token,signedIn:Boolean(method&&method!==ANTIGRAVITY_API_KEY_METHOD&&token)};
@@ -56,8 +68,9 @@ const NOT_FOR_ANTIGRAVITY={
   home:["GEMINI_HOME"],
 };
 const notForAntigravity=new Set(Object.values(NOT_FOR_ANTIGRAVITY).flat());
-// Antigravity's own switches (AGY_ACP_ENABLE_OAUTH, for one) all start so: none is inherited, and Trebell sets the one it needs.
-const ANTIGRAVITY_SWITCHES="AGY_ACP_";
+// Antigravity's own switches (AGY_ACP_ENABLE_OAUTH or AGY_ADC_AUTH, for two) all start so: none is inherited, and Trebell sets those it
+// needs.
+const ANTIGRAVITY_SWITCHES="AGY_";
 
 // Whether Antigravity may inherit a variable. Windows reads a name in any case as the same variable (Gemini_Api_Key is
 // GEMINI_API_KEY there), so the name is compared upper-cased on every platform.
@@ -67,12 +80,12 @@ function antigravityInherits(name){
 }
 
 // The environment an Antigravity process starts with: env's variables Antigravity may inherit, values and order as they were, then
-// its home (Trebell's for it, or the installer's throwaway one), file storage for its logins (never the system keychain), and, for a
-// profile set to an API key, the Gemini key under the one name its key method reads (not GOOGLE_API_KEY, which Google's client would
+// its home (Trebell's for it, or the installer's throwaway one), file storage for its logins (never the system keychain), no update of its
+// own (Trebell checked the version it installed), and, for a profile set to an API key, the Gemini key under the one name its key method reads (not GOOGLE_API_KEY, which Google's client would
 // take first). A new object: env is left as it was.
 export function antigravityEnvironment(env={},{home,apiKey=null}={}){
   const inherited=Object.entries(env??{}).filter(([name])=>antigravityInherits(name));
-  const launch=[["GEMINI_HOME",home],["AGY_ACP_FORCE_FILE_STORAGE","1"]];
+  const launch=[["GEMINI_HOME",home],["AGY_ACP_FORCE_FILE_STORAGE","1"],["AGY_CLI_FORCE_FILE_TOKEN_STORAGE","true"],["AGY_CLI_DISABLE_AUTO_UPDATE","true"]];
   if(apiKey)launch.push(["GEMINI_API_KEY",apiKey]);
   return Object.fromEntries([...inherited,...launch]);
 }
@@ -277,10 +290,11 @@ export async function signInAntigravity({command,args=[],processCwd=null,env={},
 // removed once the process stops. Answers the method and whether it is another than the one before (changed).
 export async function signInAntigravityProfile(runtimes,instance,{methodId=null,version="0.0.0"}={}){
   await prepareAntigravityHome({env:runtimes.env,platform:runtimes.platform});
-  const before=(await antigravitySignInState({env:runtimes.env})).method;
+  const before=(await antigravitySignInState({env:runtimes.env,platform:runtimes.platform})).method;
   const command=runtimes.executable(instance),env=runtimes.childEnv(instance);
   const signedIn=await signInAntigravity({command,args:runtimes.acpArgs(instance,"supervised"),processCwd:dirname(command),env,runTempRoot:acpRuntimeTempRoot(env,"antigravity"),version,methodId,
     onMethod:method=>prepareAntigravityHome({env:runtimes.env,platform:runtimes.platform,method})});
+  if(!isAntigravityServer(command))await noteSignIn(runtimes.env,signedIn.methodId);
   runtimes.rememberAcpSessionModels?.(instance,signedIn.setup,{environmentId:null});
   return {methodId:signedIn.methodId,methodName:signedIn.methodName,changed:signedIn.methodId!==before};
 }

@@ -34,6 +34,7 @@ import { withNormalizedModelCapabilities } from "./model-capabilities.mjs";
 import { withCustomModels } from "./custom-model-catalog.mjs";
 import { AgentRuntimeManager, normalizeAgentRuntime } from "./agent-runtime-manager.mjs";
 import { ANTIGRAVITY_API_KEY_METHOD, prepareAntigravityHome, signInAntigravityProfile } from "./antigravity-auth.mjs";
+import { codexSkillIn, createHarnessSkills } from "./harness-skills.mjs";
 import { HARNESS_KEY_VARIABLES, harnessAuthMethod } from "./harness-auth.mjs";
 import { migrateHarnessSecrets } from "./legacy-harness-key-migration.mjs";
 import { AgentThreadStore } from "./agent-thread-store.mjs";
@@ -1977,7 +1978,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   // The server's own requests to a catalog app-server, on a connection of their own that no window's hooks see: a read of a thread that
   // does not run, which must start nothing (src/codex-threads.mjs). One connection for each app-server.
-  const codexReaders=new Map();
+  const codexReaders=new Map(),harnessSkills=createHarnessSkills({codex:folder=>codexRead(null,"skills/list",folder?{cwds:[folder]}:{})});
   async function codexRead(threadId,method,params={},{instanceId=null}={}){
     const meta=threadId?state.threadMeta(threadId):{},instance=codexInstance(instanceId||meta.runtimeInstanceId);if(!instance)throw new Error("Codex runtime profile was not found");
     const server=await codexCatalog(instance,threadId?meta.environmentId??null:instanceId?null:state.settings().activeEnvironmentId||null),url=server.targetUrl;
@@ -3958,6 +3959,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/access-limits"&&req.method==="GET"){
       const query=url.searchParams;return json(res,200,{limits:await harnessAccessLimits({harness:query.get("harness"),profile:query.get("profile"),cwd:query.get("cwd")}).catch(()=>({}))});
     }
+    // The skills an agent finds for a project on this computer, where its session does not list them (COMPOSER-SLASH-01).
+    if(url.pathname==="/api/harness-skills"&&req.method==="GET"){
+      const skills=await harnessSkills(url.searchParams.get("harness")||"",url.searchParams.get("folder")||null);
+      return json(res,200,{skills:skills.map(({name,description})=>({name,description}))});
+    }
     if(url.pathname==="/api/models"){
       // harness, with its profile or Native's provider, asks for that one's own list. Without it the list is the active harness's.
       const harness=url.searchParams.get("harness");
@@ -4418,6 +4424,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       contextPacket:({signal,...body})=>contextPacketFor(body,{signal}),
       checkpoint:body=>createCheckpointFor(body),
       linkCheckpoint:(id,patch)=>linkCheckpointFor(id,patch),
+      // The skill of Codex's a message starts with, for the item that names it to Codex.
+      codexSkill:async({text,folder})=>/^[/$]\S/.test(text)?codexSkillIn(text,await harnessSkills("codex",folder)):null,
     },
   });
 
