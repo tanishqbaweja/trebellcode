@@ -945,6 +945,8 @@ export class OpenCodeAgentSession{
     const options={...(selected?{model:selected}:{}),...(agent?{agent}:{}),...(variant?{variant}:{}),system:runtimeInstructions({harness:"OpenCode",model:this.model})};
     // Trebell names the user message, so the turn's rewind point is known even when OpenCode never answers.
     const messageID=this.#nextMessageId(),turn=this.#beginPrompt(modelId,options);
+    // The message whose summary is the whole turn's (message.updated). Once another joins the turn, no message's is.
+    this.lastPromptMessage=messageID;
     const cancelled={stopReason:"cancelled",providerMessageId:messageID,assistantMessageId:null,raw:null};
     let response;
     try{
@@ -1016,7 +1018,7 @@ export class OpenCodeAgentSession{
     if(ended())throw new Error("The OpenCode turn ended before the message could join it.");
     const messageID=this.#nextMessageId();this.#noteMessage(messageID,"user");
     const request=this.client.session.prompt({path:{id:this.sessionId},query:{directory:this.cwd},body:{messageID,...turn.options,parts:bodyParts},fetch:openCodeLongRequestFetch});
-    request.catch(()=>{});turn.steers.push({messageID,request});
+    request.catch(()=>{});turn.steers.push({messageID,request});this.lastPromptMessage=null;
     return {accepted:true,pending:0,providerMessageId:messageID};
   }
   async setModel(model){if(toProviderModel(model,this.modelMap))this.model=model;return {modelId:this.model}}
@@ -1289,6 +1291,8 @@ export class OpenCodeAgentSession{
     if(p.sessionID&&p.sessionID!==this.sessionId&&p.info?.sessionID!==this.sessionId)return;
     if(event.type==="message.updated"){
       if(p.info?.sessionID===this.sessionId&&p.info?.id)this.#noteMessage(p.info.id,p.info.role||null);
+      // OpenCode sums up what the turn of a message did to files, on that message, as the turn goes and once more after its end.
+      if(p.info?.role==="user"&&p.info.sessionID===this.sessionId&&p.info.id===this.lastPromptMessage&&Array.isArray(p.info.summary?.diffs)&&p.info.summary.diffs.length)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"turn_changes",diff:p.info.summary.diffs}});
       const turn=this.activePrompt;if(turn?.delivered&&p.info?.sessionID===this.sessionId&&p.info?.role==="user"&&p.info?.id===turn.messageID)turn.delivered();
       return;
     }

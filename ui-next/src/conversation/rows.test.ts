@@ -3,6 +3,7 @@ import test from "node:test";
 import { CONVERSATION_SEQUENCES, ROW_SAMPLE, type ConversationSequenceName } from "../player/conversation-sequences";
 import { FramePlayer, type FrameSequence } from "../player/frame-player";
 import { answer, NEWEST_TURNS, newestTurns, segment, thread, THREAD, TIMELINE_FEATURES, TU_7 } from "../player/sequences";
+import type { TurnRecord } from "../store/records";
 import { createTrebellStore, itemKey, type TrebellStore } from "../store/store";
 import { withPlan, withSendUnanswered } from "../store/timeline";
 import { rowKey, threadRowsSelector, turnLineKey, type ConversationRow } from "./rows";
@@ -68,6 +69,8 @@ function brief(row: ConversationRow): string {
       return `${row.state} ${row.turnId}`;
     case "live":
       return `live ${row.turnId}`;
+    case "changes":
+      return `changes ${row.turnId}`;
     case "compaction":
       return `compaction ${row.state}`;
     case "unknown":
@@ -733,4 +736,23 @@ test("CONV-PLAN-01: a turn's plan stands where its first one came, keeps its pla
   press(store, "tu-8");
   give("segment-tu-8-3", 7, []);
   assert.deepEqual(briefs(store), LIVE_RUNNING);
+});
+
+test("CONV-CHANGES-01: an ended turn that changed files has one row for it, its last, folded or not and also when it was stopped, and a running one has none", async () => {
+  const store = await live("liveTurn");
+  const select = threadRowsSelector(THREAD);
+  const turns = () => Object.entries(store.getState().turns.byKey).filter(([, turn]) => turn.threadId === THREAD);
+  const change = (key: string, patch: object) => store.setState(state => ({ turns: { ...state.turns, byKey: { ...state.turns.byKey, [key]: { ...state.turns.byKey[key], ...patch } as TurnRecord } } }));
+  const [key, turn] = turns().find(([, entry]) => entry.status === "completed") ?? [];
+  assert.ok(key && turn);
+  const rowsOf = () => select(store.getState()).filter(row => "turnId" in row && row.turnId === turn.id);
+  assert.equal(rowsOf().some(row => row.kind === "changes"), false);
+  const changes = { files: [{ path: "a.js", kind: "update", added: 1, removed: 0, items: ["x"] }], added: 1, removed: 0 };
+  for (const status of ["completed", "failed", "cancelled"] as const) {
+    change(key, { status, changes });
+    assert.deepEqual(rowsOf().at(-1), { kind: "changes", key: rowKey("changes", THREAD, turn.id), turnKey: key, turnId: turn.id }, status);
+    assert.equal(rowsOf().filter(row => row.kind === "changes").length, 1);
+  }
+  change(key, { status: "inProgress" });
+  assert.equal(rowsOf().some(row => row.kind === "changes"), false, "a turn that runs may change more");
 });

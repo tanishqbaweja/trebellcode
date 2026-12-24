@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { timelineItem } from "./items.mjs";
+import { fileChangeEntry, timelineItem } from "./items.mjs";
 import { sendOnItsWay } from "./submit.mjs";
 
 // Threads and turns in the timeline shape (WIRE-SHAPE-01), the turn's phases (WIRE-PHASE-01, WIRE-PHASE-02) and the reads that answer
@@ -41,6 +41,15 @@ export const turnPlanUpdated=z.object({threadId:id,turnId:id,plan:turnPlan});
 export const turnRetry=z.object({id,message:z.string().min(1),state:z.enum(["running","recovered","stopped"]),afterItemId:nullableString,startedAtMs:z.number(),updatedAtMs:z.number(),retryAtMs:z.number().nullable()});
 export const turnRetryUpdated=z.object({threadId:id,turnId:id,retry:turnRetry});
 
+// What a turn did to files, all together (WIRE-CHANGES-01): an entry a file, with its own diff where the harness gave the turn's (left: how
+// many of its last lines are left out), else the steps that made it (items), and the lines of all of them where every file's are known.
+// more: how many files are not listed.
+export const turnChanges=z.object({
+  files:z.array(fileChangeEntry.extend({left:z.int().positive().optional(),items:z.array(id).optional()})).min(1),
+  added:z.int().nonnegative().optional(),removed:z.int().nonnegative().optional(),more:z.int().positive().optional(),
+});
+export const turnChangesUpdated=z.object({threadId:id,turnId:id,changes:turnChanges});
+
 // A turn as stored and as its frames carry it; a frame or a page may leave out what the turn does not have yet (a running turn has no
 // end), so only its id, status and items are always there.
 export const timelineTurn=z.object({
@@ -55,6 +64,7 @@ export const timelineTurn=z.object({
   permissionProfile:nullableString.optional(),
   plan:turnPlan.nullable().optional(),
   retries:z.array(turnRetry).optional(),
+  changes:turnChanges.nullable().optional(),
   items:z.array(timelineItem),
 });
 // The running turn a timeline resume answers with: every item so far in order, open items with their text so far, and its phase.

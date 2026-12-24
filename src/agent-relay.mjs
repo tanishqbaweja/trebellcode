@@ -11,6 +11,8 @@ import { isHarnessSessionLost } from "./harness-session-lost.mjs";
 import { isSessionRefusal } from "./session-refusal.mjs";
 import { threadHistoryHandoff } from "./thread-history-handoff.mjs";
 import { TEXT_SEGMENT, classicAnswer, classicFrame, isFinalTextSegment, isNativeReasoning, lastNativeReasoningNumber, lastTextSegmentNumber, nativeReasoningId, replyHeldBySegment, segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments, turnWithSegments, turnWithoutTextSegments } from "./text-segments.mjs";
+import { diffChanges } from "./turn-changes.mjs";
+import { stepChanges } from "./step-changes.mjs";
 import { runtimeHarnessLabel } from "./runtime-instructions.mjs";
 import { OpenCodeAgentSession, remapOpenCodeTurns } from "./opencode-agent-session.mjs";
 import { OpenCode2AgentSession } from "./opencode2-agent-session.mjs";
@@ -1992,6 +1994,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     let text=null;
     for(const context of socketContexts)if(context.ws.readyState===context.ws.OPEN&&context.hello?.features.has("segments"))context.ws.send(text??=JSON.stringify({method,params}));
   }
+  // An edit that goes through once its turn has ended, as a harness's last word on the turn or in work that goes on past it, changes what
+  // the turn did to files: a window that has the turn is told again (WIRE-CHANGES-01).
+  function tellLateChanges(threadId,turnId,item){
+    if(!turnId||item.status!=="completed"||!stepChanges(item))return;
+    const turn=threadStore.get(threadId)?.turns?.find(entry=>entry.id===turnId),changes=turn&&turn.status!=="inProgress"?turnWithSegments(turn).changes:null;
+    if(changes)emitSegment("trebell/turn/changes",{threadId,turnId,changes});
+  }
   // A frame for the windows whose hello switched feature on, and no other: the turn's phases and its usage after each model call
   // (phases). The journal keeps none of them either.
   function emitFeature(feature,method,params){
@@ -2886,7 +2895,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       }
       emit("item/started",{threadId,turnId,item,startedAtMs},start?toIdentityWindows("item/tool/progress",{threadId,turnId,item}):null);
       if(lifecycle.outputDelta)emit("item/commandExecution/outputDelta",{threadId,turnId,itemId:item.id,delta:lifecycle.outputDelta},outputIdentity(threadId,turnId,item.id,lifecycle));
-      if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId,item,completedAtMs:now()})}
+      if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId,item,completedAtMs:now()});tellLateChanges(threadId,turnId,item)}
       else if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);
     }else if(type==="tool_call_update"){
       const key=threadId+":"+String(update.toolCallId||"");
@@ -2904,7 +2913,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(callTurnId){if(lifecycle.terminal)writeToolItem(threadId,String(update.toolCallId||""),callTurnId,item,{done:true});else deferToolItem(threadId,String(update.toolCallId||""),callTurnId,item)}
       // A call that did not run printed nothing: its harness's words for the refusal are no output of it (notRunCall).
       if(lifecycle.outputDelta&&item.status!=="notRun")emit("item/commandExecution/outputDelta",{threadId,turnId:callTurnId,itemId:item.id,delta:lifecycle.outputDelta},outputIdentity(threadId,callTurnId,item.id,lifecycle));
-      if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId:callTurnId,item,completedAtMs:now()})}
+      if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId:callTurnId,item,completedAtMs:now()});tellLateChanges(threadId,callTurnId,item)}
       else{if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);emit("item/tool/progress",{threadId,turnId:callTurnId,item})}
     }else if(type==="plan"||type==="plan_update"||type==="plan_removed"){
       const planEvent=acpPlanEvent(update);
@@ -2924,6 +2933,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession&&own)runtimeSession.__usage={usage:own,cost:update.cost||null,at:now()};
       tokenReadings.set(threadId,tokenUsage);
       emit("thread/tokenUsage/updated",{threadId,turnId,tokenUsage});
+    }else if(type==="turn_changes"){
+      // The harness's own word on what the turn did to files, which can come after the turn's end. The turn keeps it.
+      const changes=turnId?diffChanges(update.diff):null;
+      if(changes){threadStore.updateTurn(threadId,turnId,{changes});emitSegment("trebell/turn/changes",{threadId,turnId,changes})}
     }else if(type==="diff"){
       emit("turn/diff/updated",{threadId,turnId,diff:update.diff||[]});
     }else if(type==="claude_session_renewed"){

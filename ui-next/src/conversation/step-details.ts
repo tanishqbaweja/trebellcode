@@ -1,3 +1,4 @@
+import type { TurnChanges } from "../protocol/wire";
 import { exitCodeOf, isTerminalRun, type ToolItem } from "./steps";
 import { terminalTail } from "./terminal-text";
 
@@ -27,6 +28,9 @@ export interface FileChangeRow {
   readonly more: number;
   readonly counts: { readonly added: number; readonly removed: number } | null;
 }
+
+/** A file a turn changed (WIRE-CHANGES-01). */
+export type TurnChangedFile = TurnChanges["files"][number];
 
 /** A text cut to its first or last lines, and how many lines were left out. */
 export interface CutText {
@@ -172,6 +176,16 @@ export function fileChangeRows(changes: unknown): FileChangeRow[] {
       return { path: text(change["path"]).trim(), kind: said, movePath, lines: all.slice(0, DIFF_LINE_LIMIT), more: Math.max(0, all.length - DIFF_LINE_LIMIT), counts };
     })
     .filter(row => row.path || row.lines.length);
+}
+
+/**
+ * What a turn did to one file, as its diff's first lines and how many more there are: the diff of the turn's own, or those of the steps
+ * that changed the file, in the order they ran (items: the turn's, by their ids).
+ */
+export function turnFileDiff(file: TurnChangedFile, items: (id: string) => ToolItem | undefined): { readonly lines: readonly DiffLine[]; readonly more: number } {
+  const parts = file.diff ? [file] : (file.items ?? []).flatMap(id => ((items(id)?.["changes"] ?? []) as readonly TurnChangedFile[]).filter(change => [change.path, change.movePath].some(path => path && (path === file.path || path === file.movePath))));
+  const lines = parts.flatMap(part => diffLines(part.diff, CHANGE_KINDS[String(part.kind)] ?? ""));
+  return { lines: lines.slice(0, DIFF_LINE_LIMIT), more: Math.max(0, lines.length - DIFF_LINE_LIMIT) + (file.left ?? 0) };
 }
 
 /** The text a call answered with, as the server gives it, or one of Trebell's own tools (a repository search's hits grouped by file); null for none. */

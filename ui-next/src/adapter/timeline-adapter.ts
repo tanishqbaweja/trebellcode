@@ -25,6 +25,7 @@ import type {
   ToolProgressParams,
   TurnCompletedParams,
   TurnPhaseParams,
+  TurnChangesParams,
   TurnPlanParams,
   TurnRetryParams,
   TurnStartedParams,
@@ -53,6 +54,7 @@ import {
   withoutCompaction,
   withoutThreads,
   withPhase,
+  withChanges,
   withPlan,
   withRequest,
   withRetry,
@@ -226,6 +228,7 @@ const TIMELINE_FRAMES: ReadonlySet<string> = new Set([
   "trebell/turn/phase",
   "trebell/turn/plan",
   "trebell/turn/retry",
+  "trebell/turn/changes",
   "thread/tokenUsage/updated",
   "thread/compacted",
   "error",
@@ -1420,6 +1423,11 @@ export class TimelineAdapter {
       case "trebell/turn/plan": {
         const planned = params as TurnPlanParams | null;
         if (isId(planned?.threadId) && isId(planned.turnId) && Array.isArray(planned.plan?.steps)) this.#write(state => withPlan(state, planned.threadId, planned.turnId, planned.plan));
+        return;
+      }
+      case "trebell/turn/changes": {
+        const did = params as TurnChangesParams | null;
+        if (isId(did?.threadId) && isId(did.turnId) && did.changes?.files.length) this.#write(state => withChanges(state, did.threadId, did.turnId, did.changes));
         return;
       }
       case "trebell/turn/retry": {

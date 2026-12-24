@@ -369,6 +369,12 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 
 | Id | Text | Where it shows |
 |---|---|---|
+| `conv.changes.files` | one: {count} file changed, other: {count} files changed | The last row of a turn that changed files |
+| `conv.changes.showFile` | Show what changed in {file} | The name of a file's line in that row, while its change is not shown |
+| `conv.changes.hideFile` | Hide what changed in {file} | The same, while it is |
+| `conv.changes.noLines` | Which lines changed is not known | A file opened there whose harness does not say |
+| `conv.changes.sameLines` | No line of it changed | A file opened there that only moved |
+| `conv.changes.more` | one: {count} more file not shown, other: {count} more files not shown | Under a list cut at 500 files |
 | `conv.group.line.1` | {steps}: {kind1} | A group line of one kind of step (CONV-GROUP-01): `{steps}` from `conv.group.steps`, each `{kind}` a count from `conv.group.kind.*`, in CONV-GROUP-01's order |
 | `conv.group.line.2` | {steps}: {kind1}, {kind2} | The same, two kinds |
 | `conv.group.line.3` | {steps}: {kind1}, {kind2}, {kind3} | The same, three kinds ("4 steps: 1 command, 1 search, 2 reads") |

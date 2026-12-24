@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-steps): CONV-CHANGES-01, new: a turn that changed files ends with one row that says how many files and lines and opens to each file, in every harness. It takes the place of the row CONV-STEP-02 had for a workspace diff.
 - 2026-12-24 (S2-steps): CONV-TEXT-04, new: a picture from the web in the model's text waits for the person's press. CONV-STEP-01, CONV-STEP-02, CONV-GROUP-01: a change says whether it created, edited, deleted or moved its file and how many lines it added and removed, in every harness, and a path reads from the thread's folder. A command is named by what the agent says it is for, else by the part of its line that matters, and its whole line shows in the colours of its shell. A harness's own tool says what it does in plain words, a web search opens to the pages it found, an answer shows as text and other data is laid out to read. CONV-LIVE-03, CONV-STEP-02: a Claude Code or OpenCode command prints while it runs, as every other harness's does; one that failed says its exit code; and a shortened output says so, with the path of all of it. An output keeps the colours its program gave it and shows a progress bar as one line. A read opens as the file it read, with its line numbers and colours. What is long scrolls inside itself.
 - 2026-12-24 (S2-codex): CONV-TEXT-01: a plan that a harness proposes in Plan mode is the turn's answer. CONV-LIVE-03: a connected tool's own words on how far it is show under its running step.
 - 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-TEXT-03, new: a chart in a reply. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
@@ -257,7 +258,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A line's number stands beside it and is no part of what is selected or copied.
   - Opening or closing a step keeps the row the person is reading in its place (CONV-SCROLL-01).
   - A step opened by the person stays open while it updates and after its turn ends; it folds with its turn and is open again when the person opens that fold.
-  - A turn's workspace diff (`turn/diff/updated`) is one row per turn, replaced as it updates, capped as a change's diff is, and in a project with Git offers the whole diff in the Diff tab (M4). Native sends none, so this row first shows with the harnesses of M2.
+  - What a turn did to files, all together, is its own row (CONV-CHANGES-01).
 - **Checks:**
   - a. Given a completed `npm test` that exited 1 in `H:/work/parser` after 4,200 ms, when the person opens it, then it shows "npm test", the exit code 1, the folder, "4s" and the output, once each.
   - b. Given a Native `replace_text` edit that went through, when the person opens it, then it shows `src/parser.mjs` as changed with the diff Trebell returned.
@@ -272,6 +273,25 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - e. Given a command printing a line every 500 ms, when the person opens it while it runs, then the output grows, and it keeps growing once the person closes and opens it again.
 - **Test hooks:** `data-tb="step.toggle"` with `aria-expanded`; `data-tb="step.body"`; `data-tb="step.command"`, `data-tb="step.path"`, `data-tb="step.facts"`, `data-tb="step.output"`, `data-tb="step.change"` with `data-tb-change-kind`, `data-tb="step.diff"`, `data-tb="step.given"`, `data-tb-hue` on a coloured word of an output, `data-tb-line` on a numbered line, `data-tb="step.note"`, `data-tb="step.log"`, `data-tb="step.copyPath"`, `data-tb="step.hits"` with a `data-tb="step.hit"` each, `data-tb="step.page"`, `data-tb="step.link"`, `data-tb="step.cut"`.
 - **Sources:** `ui/src/components/TurnActivityCard.jsx:105-128`; `ui/src/activity-item.js:51-54`, `:104-148`; `ui/src/activity-details.js:13-134`; LEDGER-CONV-21, LEDGER-CONV-22, LEDGER-CONV-24, LEDGER-CONV-45, LEDGER-CONV-137, LEDGER-CONV-138, LEDGER-CONV-139, LEDGER-CONV-142, LEDGER-CONV-157.
+
+### CONV-CHANGES-01 What a turn did to files
+
+- **Milestone:** M2. The press that opens the changes in the right panel's Diff tab comes with that tab (M4).
+- **What the person sees:** a turn that changed files ends with one row under its answer: "3 files changed" and, beside it, the lines added and removed ("+12 −3"). Pressing it shows the files, a line each: the file, what became of it when it was not only edited (added, deleted, moved and where to) and its own lines. Pressing a file shows its change under it, in place. A turn's only file shows its change as soon as the row is opened.
+- **States:** no row (a turn that runs, or that changed no file) / closed / opened, each file closed or opened.
+- **Data:** the turn's `changes` (WIRE-CHANGES-01). A file the turn's edits changed takes its diff from the steps that made it, which the window has already.
+- **Rules:**
+  - The row shows once the turn ended, however it ended, and stays: folded or not, after a reload, and once more turns came under it.
+  - A harness that gives the turn's own diff is taken at its word, since a command can have changed files too: Codex, and OpenCode 1.x, whose word can come after the turn's end and then changes the row. For every other harness and for Trebell Native the turn's edits that went through say it: a file changed twice counts once with the lines of both, and one made and deleted in the same turn does not count.
+  - Lines show only where those of every file are known, never a guess. A file that only moved has none, and one whose change is not known says so when opened.
+  - A file's change is cut as a step's diff is (CONV-STEP-02), with a count of the lines left out, and scrolls inside itself.
+  - However often a harness sends its diff, the turn has one row.
+- **Checks:**
+  - a. Given a Claude Code turn that edited `src/parser.js` twice, made `notes.md` and failed to edit a third file, when it ends, then under its answer stands "2 files changed" with "+5 −2", and no such row stood there while it ran; it is the same after a reload, and once the thread's next turn ended.
+  - b. Given that row, when the person opens it and then `src/parser.js`, then both of its edits show there, in the order they were made, and nothing of the edit that failed.
+  - c. Given a Codex turn whose diff Codex sent 64 times, the last with a `package-lock.json` a command wrote, then one row counts both files, and the long one opens to its first 400 lines with the count of the rest; and given what OpenCode sums a turn up to after its end, then the row says that, also after a reload.
+- **Test hooks:** `data-tb="turn.changes"` with `data-tb-turn-id`; `data-tb="changes.toggle"` with `aria-expanded`; `data-tb="changes.line"`; `data-tb="changes.files"`; `data-tb="changes.file"` with `data-tb-change-kind`; `data-tb="changes.fileToggle"`; `data-tb="changes.path"`; `data-tb="changes.more"`.
+- **Sources:** `ui/src/activity-details.js:99-119`; `ui/src/App.jsx:3572`; LEDGER-CONV-22, LEDGER-CONV-45, LEDGER-CONV-97, LEDGER-CONV-139.
 
 ### CONV-STEP-03 What a step's status says
 
@@ -687,7 +707,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-FOLD-02 What stays in view after the fold
 
 - **Milestone:** M1.
-- **What the person sees:** under a folded turn's line these stay in view, each in its place in the turn: every message the person sent in the turn (the first above the line, any steered in below it); its notices: the context line, warnings and a handoff (CONV-NOTICE-01); its requests: an answered request's line, and the warning for a form that cannot be shown (CONV-REQ-01); its failed steps, each on its own line (CONV-STEP-03); the final reply; and the turn's error or end line (CONV-ERROR-01). Everything else folds: commentary (a reply a restart cut off with it), reasoning, the steps that did not fail, and replaced attempts. A turn with no reply shows its error or end line where the reply would be. A running turn the person folded also keeps its live tool line and any request still waiting in view.
+- **What the person sees:** under a folded turn's line these stay in view, each in its place in the turn: every message the person sent in the turn (the first above the line, any steered in below it); its notices: the context line, warnings and a handoff (CONV-NOTICE-01); its requests: an answered request's line, and the warning for a form that cannot be shown (CONV-REQ-01); its failed steps, each on its own line (CONV-STEP-03); the final reply; the turn's error or end line (CONV-ERROR-01); and what the turn did to files (CONV-CHANGES-01). Everything else folds: commentary (a reply a restart cut off with it), reasoning, the steps that did not fail, and replaced attempts. A turn with no reply shows its error or end line where the reply would be. A running turn the person folded also keeps its live tool line and any request still waiting in view.
 - **States:** as CONV-FOLD-01.
 - **Data:** the items' kinds, phases and statuses (WIRE-SHAPE-02, WIRE-SEGMENT-01; CONV-STEP-03); the turn's answer, its one final segment that is not superseded, or its `agentMessage` reply for a turn without segments (WIRE-SEGMENT-03); an answered request's line (CONV-REQ-01).
 - **Rules:**
@@ -926,7 +946,7 @@ Every row of `ledger.md` in the conversation area with milestone M1, and the ite
 | LEDGER-CONV-19 | CONV-SYNC-03, CONV-ROWS-01, CONV-FOLD-01 (a stopped turn that is the thread's newest opens as it showed live, after a reload too) |
 | LEDGER-CONV-20 | CONV-REASON-01 |
 | LEDGER-CONV-21 | CONV-STEP-02 |
-| LEDGER-CONV-22 | CONV-STEP-02 (a turn's workspace diff; Native sends none, so it first shows in M2, and the Diff tab is M4's) |
+| LEDGER-CONV-22 | CONV-CHANGES-01 (the Diff tab is M4's) |
 | LEDGER-CONV-23 | CONV-STEP-01 |
 | LEDGER-CONV-24 | CONV-STEP-02 |
 | LEDGER-CONV-25 | CONV-STEP-01, CONV-STEP-03 |
@@ -949,12 +969,12 @@ Every row of `ledger.md` in the conversation area with milestone M1, and the ite
 | LEDGER-CONV-42 | CONV-STEP-01, CONV-REQ-01 |
 | LEDGER-CONV-43 | CONV-COMPACT-01 |
 | LEDGER-CONV-44 | CONV-SYNC-03, CONV-LIVE-03 |
-| LEDGER-CONV-45 | CONV-STEP-02 (M2, as LEDGER-CONV-22) |
+| LEDGER-CONV-45 | CONV-CHANGES-01 |
 | LEDGER-CONV-46 | CONV-HISTORY-01 |
 | LEDGER-CONV-47 | CONV-STOP-01 |
 | LEDGER-CONV-137 | CONV-STEP-02 |
 | LEDGER-CONV-138 | CONV-STEP-02 |
-| LEDGER-CONV-139 | CONV-STEP-02 |
+| LEDGER-CONV-139 | CONV-STEP-02, CONV-CHANGES-01 |
 | LEDGER-CONV-140 | CONV-STEP-03 |
 | LEDGER-CONV-141 | CONV-FOLD-01 (the turn's step count); the Runtime tab's count is 06-right-panel's (M4) |
 | LEDGER-CONV-142 | CONV-STEP-02 |

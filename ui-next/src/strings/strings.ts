@@ -343,6 +343,12 @@ const STRINGS = {
   "conv.status.stopped": "Stopped",
   "conv.status.pending": "Waiting to start",
 
+  "conv.changes.files": { one: "{count} file changed", other: "{count} files changed" },
+  "conv.changes.showFile": "Show what changed in {file}",
+  "conv.changes.hideFile": "Hide what changed in {file}",
+  "conv.changes.noLines": "Which lines changed is not known",
+  "conv.changes.sameLines": "No line of it changed",
+  "conv.changes.more": { one: "{count} more file not shown", other: "{count} more files not shown" },
   "conv.group.line.1": "{steps}: {kind1}",
   "conv.group.line.2": "{steps}: {kind1}, {kind2}",
   "conv.group.line.3": "{steps}: {kind1}, {kind2}, {kind3}",

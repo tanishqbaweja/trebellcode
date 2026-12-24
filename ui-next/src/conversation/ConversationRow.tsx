@@ -23,6 +23,7 @@ import { clockText, durationText } from "../format/durations";
 import { formatTokens } from "../format/tokens";
 import { recordFolder } from "../app/new-draft";
 import { useMarkdown } from "../markdown/load";
+import { ChangedFiles } from "./ChangedFiles";
 import { ChartCard } from "./ChartCard";
 import { chartName, replyParts } from "./charts";
 import { CopyButton } from "./CopyButton";
@@ -33,14 +34,14 @@ import { RequestView } from "../requests/RequestView";
 import type { RequestRow } from "../requests/rows";
 import { fullDateTime } from "../sidebar/rows";
 import type { ItemRecord, SendRecord } from "../store/records";
-import { itemAt, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
+import { itemAt, itemKey, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
 import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
-import type { CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
-import { isAnswer } from "./rows";
+import type { ChangesRow, CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
+import { isAnswer, rowKey } from "./rows";
 import { commandFacts, isCommand, runningTail } from "./step-details";
 import { LineCounts, StepBody } from "./StepBody";
 import { STEP_ACTIONS, stepAction, stepLines, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
@@ -144,6 +145,8 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
       return <StepRowView row={row} />;
     case "group":
       return <GroupRowView row={row} />;
+    case "changes":
+      return <ChangesRowView row={row} />;
     case "plan":
       return <PlanRowView row={row} />;
     case "retry":
@@ -831,6 +834,49 @@ function StepRowView({ row }: { readonly row: StepRow }) {
           </pre>
         )}
         {open && <StepBody item={tool} status={status} folder={folder} />}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What an ended turn did to files (CONV-CHANGES-01): how many files and how many lines, on one line under the answer, which opens to the
+ * files. The Diff tab of the right panel (M4) gets a press of its own at the line's end.
+ */
+function ChangesRowView({ row }: { readonly row: ChangesRow }) {
+  useDraw(row.key);
+  const { store, threadId } = useScope();
+  const folder = useFolder();
+  const open = useOpened(row.key);
+  const changes = useTrebellStore(store, state => state.turns.byKey[row.turnKey]?.changes ?? null);
+  const choices = useTrebellStore(store, selectChoices(threadId));
+  if (!changes) return null;
+  const { files, added, removed, more = 0 } = changes;
+  const fileKey = (path: string): string => rowKey("changes", threadId, row.turnId, path);
+  const Caret = open ? CaretDownIcon : CaretRightIcon;
+  return (
+    <div className={styles.row} data-tb="turn.changes" data-tb-row-id={row.key} data-tb-turn-id={row.turnId}>
+      <div className={styles.lane}>
+        <button
+          type="button"
+          className={`${styles.toggle} ${styles.group}`}
+          data-tb="changes.toggle"
+          aria-expanded={open}
+          onClick={pressOnce(() => store.getState().choose(threadId, row.key, !open))}
+        >
+          <Caret className={styles.mark} aria-hidden="true" focusable="false" />
+          <span data-tb="changes.line">{t("conv.changes.files", { count: files.length + more })}</span>
+          {added !== undefined && removed !== undefined && added + removed > 0 && <LineCounts lines={{ added, removed }} />}
+        </button>
+        {open && (
+          <ChangedFiles
+            changes={changes}
+            folder={folder}
+            step={id => itemAt(store.getState(), row.turnKey, itemKey(threadId, row.turnId, id)) as unknown as ToolItem | undefined}
+            opened={path => choices[fileKey(path)] ?? files.length === 1}
+            toggle={(path, shown) => store.getState().choose(threadId, fileKey(path), shown)}
+          />
+        )}
       </div>
     </div>
   );

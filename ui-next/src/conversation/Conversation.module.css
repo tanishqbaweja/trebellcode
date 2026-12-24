@@ -592,6 +592,20 @@
   gap: var(--space-1);
 }
 
+/* The files a turn changed (CONV-CHANGES-01), a line each under its row. */
+.changedFiles {
+  margin: 0 0 0 calc(var(--ic) + var(--space-2));
+  padding: 0;
+  color: var(--text-2);
+  list-style: none;
+}
+
+.changeKind {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
 /* A group line in an opened fold (CONV-GROUP-01). */
 .group {
   color: var(--text-2);

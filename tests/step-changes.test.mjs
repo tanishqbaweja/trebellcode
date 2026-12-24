@@ -58,7 +58,7 @@ test("CONV-STEP-01, WIRE-SHAPE-02: created, deleted and moved files say so, in e
     {path:"src/app.js",kind:"move",movePath:"src/main.js",diff:"@@ -1,2 +1,2 @@\n-const a=1;\n+const a=2;\n keep();",added:1,removed:1},{path:"new.txt",kind:"add",diff:"--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+x",added:1,removed:0},
   ]);
   // The Agent Client Protocol names a move by its two places, and a delete by one.
-  assert.deepEqual(stepChanges(file([{path:"a.txt",kind:"move"},{path:"docs/a.txt",kind:"move"}])),[{path:"a.txt",kind:"move",movePath:"docs/a.txt"}]);
+  assert.deepEqual(stepChanges(file([{path:"a.txt",kind:"move"},{path:"docs/a.txt",kind:"move"}])),[{path:"a.txt",kind:"move",movePath:"docs/a.txt",added:0,removed:0}]);
   assert.deepEqual(stepChanges(file([{path:"a.txt",kind:"delete"}])),[{path:"a.txt",kind:"delete"}]);
   assert.equal(stepChanges(file([])),null);
 });

@@ -8,6 +8,7 @@
 // reads segments gets them, and the classic view leaves them out too.
 
 import { timelineItem, timelineItems } from "./timeline-items.mjs";
+import { withTurnChanges } from "./turn-changes.mjs";
 
 export const TEXT_SEGMENT="textSegment";
 // phase: commentary for text the model wrote on its way, final for the text that answers. A segment is stored once it closes, so a
@@ -88,9 +89,9 @@ export function withoutTextSegments(items){
 // A turn as every reader before segments reads it: without its segments and without Native's reasoning items. The same turn when it
 // has neither.
 export function turnWithoutTextSegments(turn){
-  // Nor does it hold the plan and the retries the turn keeps beside its items (WIRE-PLAN-01, WIRE-RETRY-01), which such a reader gets as
-  // its frames alone.
-  if(turn&&typeof turn==="object"&&(Object.hasOwn(turn,"plan")||Object.hasOwn(turn,"retries"))){const {plan:_plan,retries:_retries,...rest}=turn;turn=rest}
+  // Nor does it hold the plan, the retries and the changes the turn keeps beside its items (WIRE-PLAN-01, WIRE-RETRY-01, WIRE-CHANGES-01),
+  // which such a reader gets as its frames alone.
+  if(turn&&typeof turn==="object"&&["plan","retries","changes"].some(key=>Object.hasOwn(turn,key))){const {plan:_plan,retries:_retries,changes:_changes,...rest}=turn;turn=rest}
   const items=turn?.items,id=turnIdOf(turn);
   if(!Array.isArray(items)||!items.some(item=>segmentsWindowOnly(item,id)))return turn;
   return {...turn,items:items.filter(item=>!segmentsWindowOnly(item,id))};
@@ -108,12 +109,12 @@ export function threadWithoutTextSegments(thread){
 // not the reply item its segments hold, whose text they give. A turn whose segments hold no reply keeps its reply item (a turn stored
 // before segments, an imported one, a relay harness's whose text the relay did not cut into stretches). A reply a restart cut off
 // stays unless the interrupted stretches name that numbered reply. An item whose stored form says less than what it is comes in the
-// timeline's own (timelineItems). The same turn when nothing changes.
+// timeline's own (timelineItems), and a turn that changed files says what it did to them (withTurnChanges). The same turn when nothing changes.
 export function turnWithSegments(turn){
   const items=turn?.items;if(!Array.isArray(items))return turn;
   const held=items.some(holdsReply)?heldReplyIds(items):null;
   const kept=timelineItems(held?items.filter(item=>!(item?.type==="agentMessage"&&held.has(item.id))):items);
-  return kept.length===items.length&&kept.every((item,index)=>item===items[index])?turn:{...turn,items:kept};
+  return withTurnChanges(kept.length===items.length&&kept.every((item,index)=>item===items[index])?turn:{...turn,items:kept});
 }
 export function turnsWithSegments(turns){
   if(!Array.isArray(turns))return turns;

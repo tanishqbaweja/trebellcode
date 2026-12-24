@@ -122,6 +122,8 @@ function timelineChange(change){
     counts=whole&&!signed?kind==="add"?{added:lineCount(diff),removed:0}:{added:0,removed:lineCount(diff)}:diffCounts(diff);
   }else if(kind==="add"&&after){diff=after;counts=after.endsWith(TEXT_CUT)?null:{added:lineCount(after),removed:0}}
   else if(before||after){const made=textChange(before,after);diff=made.diff;counts=made.added===undefined?null:made}
+  // A file that only moved has the lines it had.
+  else if(kind==="move")counts={added:0,removed:0};
   // A count that came with the change, or that this module made on an earlier pass, stands.
   const added=Number.isInteger(change.added)?change.added:counts?.added,removed=Number.isInteger(change.removed)?change.removed:counts?.removed;
   return {path,kind,...(movePath?{movePath}:{}),...(diff?{diff}:{}),...(added!==undefined&&removed!==undefined?{added,removed}:{})};

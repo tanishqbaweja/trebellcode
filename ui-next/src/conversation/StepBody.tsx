@@ -14,7 +14,7 @@ import styles from "./Conversation.module.css";
 // its line numbers and the colours of its language; the pages a web search found; what a call was given and what it answered, as text or as
 // data laid out to read; why a step did not run. Output and diffs show in the code face, never as Markdown.
 
-const CHANGE_WORDS: Readonly<Record<ChangeKind, StringId>> = {
+export const CHANGE_WORDS: Readonly<Record<ChangeKind, StringId>> = {
   added: "conv.step.change.added",
   changed: "conv.step.change.changed",
   deleted: "conv.step.change.deleted",
@@ -40,6 +40,24 @@ function Cut({ id, left }: { readonly id: StringId; readonly left: number }) {
       {t(id, { count: left })}
     </p>
   ) : null;
+}
+
+/** A diff in the code face, its added and removed lines tinted, and how many of its lines are left out. */
+export function DiffText({ lines, more }: { readonly lines: readonly DiffLine[]; readonly more: number }) {
+  return (
+    <>
+      {lines.length > 0 && (
+        <pre className={styles.output} data-tb="step.diff" data-tb-data="">
+          {lines.map((line, at) => (
+            <span key={at} className={TONES[line.tone]}>
+              {`${line.text}\n`}
+            </span>
+          ))}
+        </pre>
+      )}
+      <Cut id="conv.step.cutAfter" left={more} />
+    </>
+  );
 }
 
 /** An address on the web that opens in the browser, or its words alone when it is none. */
@@ -178,16 +196,7 @@ function CallBody({ item, status, folder, why }: StepBodyProps & { readonly why:
             {change.kind && <span>{t(CHANGE_WORDS[change.kind], { path: shownPath(change.movePath, folder) })}</span>}
             {changes.length > 1 && change.counts && <LineCounts lines={change.counts} />}
           </p>
-          {change.lines.length > 0 && (
-            <pre className={styles.output} data-tb="step.diff" data-tb-data="">
-              {change.lines.map((line, at) => (
-                <span key={at} className={TONES[line.tone]}>
-                  {`${line.text}\n`}
-                </span>
-              ))}
-            </pre>
-          )}
-          <Cut id="conv.step.cutAfter" left={change.more} />
+          <DiffText lines={change.lines} more={change.more} />
         </div>
       ))}
       <Why why={why} />

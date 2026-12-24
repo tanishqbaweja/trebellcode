@@ -8,6 +8,7 @@ import { guardianActionSummary } from "./guardian-review.mjs";
 import { stepChanges } from "./step-changes.mjs";
 import { stepCommand } from "./step-command.mjs";
 import { shownAddress, stepCall, webSearch } from "./step-meaning.mjs";
+import { diffChanges, withTurnChanges } from "./turn-changes.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
 
 // Codex's own turns, items and notifications in the timeline wire (docs/ui-spec/15-wire.md WIRE-CODEX-01): what the server follows of a
@@ -108,10 +109,10 @@ export function codexTurnError(turn){
 /** A stored turn as a page of turns gives it. */
 export function codexTurn(turn,{typed=null,extra={}}={}){
   const status=TURN_STATUS[turn?.status]??"completed",startedAt=turn?.startedAt??null;
-  return {
+  return withTurnChanges({
     id:text(turn?.id),status,startedAt,startedAtMs:startedAt===null?null:startedAt*1000,completedAt:turn?.completedAt??null,durationMs:turn?.durationMs??null,error:codexTurnError(turn),
     ...(turn?.itemsView&&turn.itemsView!=="full"?{itemsView:turn.itemsView}:{}),...extra,items:codexItems(turn?.items,{ended:status!=="inProgress",typed}),
-  };
+  });
 }
 
 /** A Codex thread's status as the timeline gives it: one Codex has not loaded is idle. */
@@ -146,14 +147,15 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   const inTurn=(method,params)=>frame(method,{turnId:turn.id,...params});
 
   const wireItem=entry=>entry.open&&entry.startedAtMs?{...entry.item,startedAtMs:entry.startedAtMs}:entry.item;
-  const wireTurn=()=>({
+  // What the turn did to files is said once it ended: by Codex's own diff of it, which counts what a command changed too, else by its edits.
+  const wireTurn=()=>withTurnChanges({
     id:turn.id,status:turn.status,startedAt:seconds(turn.startedAtMs),startedAtMs:turn.startedAtMs,completedAt:turn.completedAtMs?seconds(turn.completedAtMs):null,durationMs:turn.durationMs,
-    error:turn.error,model:turn.model,...(turn.modelLabel?{modelLabel:turn.modelLabel}:{}),permissionProfile:turn.permissionProfile,...(turn.plan?{plan:turn.plan}:{}),...(turn.retries.length?{retries:turn.retries}:{}),items:[...turn.entries.values()].map(wireItem),
+    error:turn.error,model:turn.model,...(turn.modelLabel?{modelLabel:turn.modelLabel}:{}),permissionProfile:turn.permissionProfile,...(turn.plan?{plan:turn.plan}:{}),...(turn.retries.length?{retries:turn.retries}:{}),...(turn.changes&&turn.status!=="inProgress"?{changes:turn.changes}:{}),items:[...turn.entries.values()].map(wireItem),
   });
   function begin(id,{startedAt=null,startedAtMs=null,model=null,modelLabel=null,permissionProfile=null,seen=true}={}){
     const at=now(),said=startedAtMs??(startedAt?startedAt*1000:null);
     // Codex says when in whole seconds. One that started just now started now.
-    turn={id:text(id),status:"inProgress",startedAtMs:said!==null&&Math.abs(at-said)>2000?said:at,completedAtMs:null,durationMs:null,error:null,lastError:null,model,modelLabel,permissionProfile,plan:null,retries:[],phase:null,entries:new Map(),whole:seen,unnamed:null};
+    turn={id:text(id),status:"inProgress",startedAtMs:said!==null&&Math.abs(at-said)>2000?said:at,completedAtMs:null,durationMs:null,error:null,lastError:null,model,modelLabel,permissionProfile,plan:null,retries:[],changes:null,phase:null,entries:new Map(),whole:seen,unnamed:null};
     expected={};
   }
   const phase=value=>{turn.phase=value;return inTurn("trebell/turn/phase",{phase:value})};
@@ -295,6 +297,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
       case "turn/completed":return end(params.turn);
       case "item/started":return params.item?.id!=null&&!turn.entries.has(text(params.item.id))?[...onward(),...start(params.item,params.startedAtMs)]:[];
       case "item/completed":return params.item?.id!=null?[...onward(),...complete(params.item,params.completedAtMs)]:[];
+      case "turn/diff/updated":turn.changes=diffChanges(params.diff);return [];
       case "item/fileChange/patchUpdated":return progress(params.itemId,{changes:codexItem({type:"fileChange",changes:params.changes}).changes});
       case "item/mcpToolCall/progress":return progress(params.itemId,{progress:text(params.message)});
       case "turn/plan/updated":{

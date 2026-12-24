@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-steps): WIRE-CHANGES-01, new: a turn that ended says what it did to files, all together (`changes`), and `trebell/turn/changes` brings a harness's own word on it that comes later.
 - 2026-12-24 (S2-steps): WIRE-SHAPE-02: a step that changed files gives each file's change in one shape for every harness, with its lines counted; a command says which part of its line matters and what it is for; a harness's own tool says what it does (`does`) and what it answered as text (`answer`), and a web search the pages it found (`results`). WIRE-PLAN-01: a task list an ACP harness keeps with a tool of its own is its turn's plan.
 - 2026-12-24 (S2-codex): Codex's threads come to the new UI on the agent socket, in the timeline every harness's come in: WIRE-CODEX-01 (reading and following them), WIRE-CODEX-02 (Codex's requests) and WIRE-CODEX-03 (sharing a thread with a classic window). WIRE-SOCKET-01 and WIRE-HELLO-02: the new UI never opens the Codex socket. WIRE-HELLO-01, WIRE-RESUME-01, WIRE-SUBMIT-01 and WIRE-COEXIST-03 take Codex in. WIRE-SHAPE-02: a running MCP call's `progress`. Reason: a second socket would have needed a second protocol, a second way to send and a second state machine in the window, while the server needs the thread's state to send anyway.
 - 2026-12-24 (S2-rows): WIRE-RETRY-01: a turn keeps the requests its harness sends again by itself, sent as `trebell/turn/retry` and read as the turn's `retries`. WIRE-SHAPE-02: the `notice` item, what a harness itself tells the person, which other windows get as the finished call it was; a to-do list an earlier build stored as a file change is no item; and `runsPastTurn`, work that goes on past its turn. WIRE-SHAPE-01: a usage limit's mark on a turn's error. WIRE-SUBMIT-01: a harness's thread takes a message after a failed turn. WIRE-SUBMIT-06: a window that opens a thread while a message is on its way to it reads that message and hears of the rest. WIRE-USAGE-01: the answer that opens a thread carries its newest reading. WIRE-SUBMIT-01: `thread/queue/list` says why a message's last start failed.
@@ -596,6 +597,29 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given a double press on Stop, then one `turn/interrupt` is sent.
 - **Test hooks:** schema `turnPhase`; `data-tb="turn.stop"`, `data-tb="turn.forceStop"` (CONV-STOP-01).
 - **Sources:** `src/agent-relay.mjs:877-881`, `:2798-2829`; LEDGER-CONV-32, LEDGER-CONV-35.
+
+### WIRE-CHANGES-01 What a turn did to files
+
+- **Milestone:** M2.
+- **What is sent, and when:** every read and frame that carries a turn that ended carries `changes` when it changed files, to a window whose hello switched `segments` on: `{files, added?, removed?, more?}`, one entry a file with `path`, `kind` (`add`, `update`, `delete`, `move`), `movePath`, `added` and `removed`, as a step's change has them (WIRE-SHAPE-02), and either `diff` (with `left`, how many of its last lines are left out) or `items`, the ids of the steps that made it. What changes after the turn's end, by a harness's later word or an edit that goes through only then, is sent as `trebell/turn/changes {threadId, turnId, changes}`, whole.
+- **States:** none / by the turn's edits / by the turn's own diff.
+- **Data:** the turn's items (`editsChanges`, `src/turn-changes.mjs`); Codex's `turn/diff/updated`; what OpenCode 1.x keeps on the turn's user message (`summary.diffs`), which the turn keeps in the thread store.
+- **Rules:**
+  - The turn's own diff goes before its edits, and a window that has it keeps it over a later copy made from the edits.
+  - `added` and `removed` of the whole are given only where every file's are known. At most 500 files are listed, `more` counting the rest, and at most 2,000 lines of each diff.
+  - Codex keeps no diff with a stored turn. The server gives the last one Codex sent for as long as it holds the turn; a turn read back from Codex says what its edits did.
+  - A classic window gets `turn/diff/updated` as before, and no read or frame of it carries `changes`.
+- **Example:**
+
+  ```
+  ← {"method":"turn/completed","params":{"threadId":"th-41","turn":{"id":"tu-8","status":"completed","items":[],"changes":{"files":[{"path":"src/parser.js","kind":"update","added":3,"removed":2,"items":["call-1","call-3"]},{"path":"notes.md","kind":"add","added":2,"removed":0,"items":["call-2"]}],"added":5,"removed":2}}}}
+  ```
+
+- **Checks:**
+  - a. Given a turn that edited one file twice and made and deleted another, then its end carries one file with the lines of both edits.
+  - b. Given a classic window on the same turn, then its frames and reads are what they were.
+- **Test hooks:** schemas `turnChanges`, `turnChangesUpdated`.
+- **Sources:** `tests/turn-changes.test.mjs`; CONV-CHANGES-01; LEDGER-CONV-22, LEDGER-CONV-45, LEDGER-CONV-97, LEDGER-CONV-139.
 
 ### WIRE-PLAN-01 A turn's plan
 

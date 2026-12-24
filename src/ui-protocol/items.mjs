@@ -67,7 +67,7 @@ export const commandExecutionItem=z.object({
 });
 // A file's change (src/step-changes.mjs): what happened to the file (add, update, delete or move), its diff, or a new or deleted file's
 // whole text, and how many lines it added and removed, both or neither.
-const fileChangeEntry=z.object({
+export const fileChangeEntry=z.object({
   path:z.string(),
   kind:z.union([z.string(),z.object({type:z.string()})]).optional(),
   diff:nullableString.optional(),

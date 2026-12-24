@@ -66,6 +66,8 @@ export type SendOnItsWay = z.infer<typeof submit.sendOnItsWay>;
 
 export type TurnPlan = z.infer<typeof timeline.turnPlan>;
 export type TurnPlanParams = z.infer<typeof timeline.turnPlanUpdated>;
+export type TurnChanges = z.infer<typeof timeline.turnChanges>;
+export type TurnChangesParams = z.infer<typeof timeline.turnChangesUpdated>;
 export type TurnRetry = z.infer<typeof timeline.turnRetry>;
 export type TurnRetryParams = z.infer<typeof timeline.turnRetryUpdated>;
 

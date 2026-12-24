@@ -6,6 +6,7 @@ import type {
   TokenUsage,
   TurnError,
   TurnPhaseValue,
+  TurnChanges,
   TurnPlan,
   TurnRetry,
   TurnStatus,
@@ -50,6 +51,8 @@ export interface TurnRecord {
   readonly plan?: TurnPlan | null;
   /** The requests its harness sent again by itself (WIRE-RETRY-01), in the order they came. */
   readonly retries?: readonly TurnRetry[];
+  /** What the turn did to files (WIRE-CHANGES-01), once it ended; null or absent for one that changed none. */
+  readonly changes?: TurnChanges | null;
 }
 
 /** An item of a turn: its kind (type), its id, unique within its turn, the fields of its kind (WIRE-SHAPE-02), and where it is. */

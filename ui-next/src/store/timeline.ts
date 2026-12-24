@@ -1,4 +1,4 @@
-import { isSegmentItem, isUserMessageItem, type TurnPlan, type TurnRetry, type LiveTurn, type SendOnItsWay, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type SubmitDraft, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
+import { isSegmentItem, isUserMessageItem, type TurnChanges, type TurnPlan, type TurnRetry, type LiveTurn, type SendOnItsWay, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type SubmitDraft, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
 import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
 import { CACHE_THREADS, itemKey, threadOwner, turnKey, type CacheState, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
 
@@ -252,7 +252,18 @@ export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTu
     itemsWhole: ended && whole,
     plan: laterPlan(held?.plan, turn.plan),
     retries: laterRetries(held?.retries, turn.retries ?? []),
+    changes: ownChanges(held?.changes, turn.changes),
   });
+}
+
+/** The harness's own word on a turn's changes stays over what the turn's edits say of them, which name the steps they were read from. */
+const ownChanges = (held: TurnChanges | null | undefined, next: TurnChanges | null | undefined): TurnChanges | null => (held && (!next || (next.files[0]?.items && !held.files[0]?.items)) ? held : (next ?? null));
+
+export function withChanges(state: Slices, threadId: string, turnId: string, changes: TurnChanges): Change {
+  const turns = withTurnKnown(state, threadId, turnId).turns ?? state.turns;
+  const key = turnKey(threadId, turnId);
+  const held = turns.byKey[key];
+  return held ? { turns: { ...turns, byKey: { ...turns.byKey, [key]: { ...held, changes } } } } : {};
 }
 
 /** A read that left before a plan frame came can answer after it. The plan revised last stays. */

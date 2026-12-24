@@ -310,6 +310,12 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
     }
     case "request":
       return ROW_PAD_PX + (row.card.state === "waiting" ? (row.card.kind === "approval" ? 7 : 11) * UI_LINE_PX : 8 + UI_LINE_PX);
+    case "changes": {
+      // Its line, and while it is open a line for each file. A file's diff is measured once it is drawn.
+      const turn = state.turns.byKey[row.turnKey];
+      const open = turn !== undefined && state.view.byThread[turn.threadId]?.choices[row.key] === true;
+      return ROW_PAD_PX + 8 + UI_LINE_PX + (open ? (turn.changes?.files.length ?? 0) * (8 + UI_LINE_PX) : 0);
+    }
     case "turnLine":
     case "live":
     case "group":

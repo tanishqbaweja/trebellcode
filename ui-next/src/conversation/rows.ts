@@ -19,7 +19,7 @@ import { stepAction, stepLines, stepStatus, TOOL_KINDS, type StepAction, type To
 //
 // A turn's work folds under its line (CONV-FOLD-01): a turn that completed or failed folds by itself when it ends, a stopped one stays
 // open while it is the thread's newest, and the person's press on the line folds or opens it whatever its state. Folded, a turn keeps in
-// view what CONV-FOLD-02 keeps: its messages, notices, failed steps, its answer and how it ended. Opened again once it has ended, runs of
+// view what CONV-FOLD-02 keeps: its messages, notices, failed steps, its answer, how it ended and what it did to files. Opened again once it has ended, runs of
 // two or more steps show as one group line each (CONV-GROUP-01). An item of a kind the window does not know shows as one line naming its
 // kind (WIRE-SHAPE-02).
 
@@ -165,6 +165,14 @@ export interface EndRow {
   readonly state: "failed" | "limit" | "noReply";
 }
 
+/** What an ended turn did to files, all together (CONV-CHANGES-01): its last row, in view however its work is folded. */
+export interface ChangesRow {
+  readonly kind: "changes";
+  readonly key: string;
+  readonly turnKey: string;
+  readonly turnId: string;
+}
+
 /** The live tool line at the end of a running turn: what the turn does now (CONV-LIVE-02). */
 export interface LiveRow {
   readonly kind: "live";
@@ -204,6 +212,7 @@ export type ConversationRow =
   | SendNoticeRow
   | RequestRow
   | EndRow
+  | ChangesRow
   | LiveRow
   | CompactionRow
   | HostNoteRow
@@ -470,6 +479,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   rows.push(...place.notices, ...shown);
   const end = turnEnd(turn, items);
   if (end) rows.push({ kind: "end", key: rowKey("end", threadId, turn.id), turnKey: tKey, turnId: turn.id, state: end });
+  if (ended && turn.changes?.files.length) rows.push({ kind: "changes", key: rowKey("changes", threadId, turn.id), turnKey: tKey, turnId: turn.id });
   // A relay may send a real step without a model-call phase. It needs the live line even with the work folded.
   if (!ended && (turn.phase !== null || place.liveShown || (place.relay && (steps > 0 || runningRetry(turn) !== undefined)))) rows.push({ kind: "live", key: rowKey("live", threadId, turn.id), turnKey: tKey, turnId: turn.id });
   return rows;
