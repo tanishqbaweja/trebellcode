@@ -715,6 +715,12 @@ export class TrebellStateStore {
   }
   /** When the records were last cleared, or null: chats from outside that are read again leave out what was written before. */
   usageClearedAtMs(){return this.collections?this.collections.usageClearedAtMs():this.state.usageClearedAtMs??null}
+  /**
+   * The running totals Claude Code gave last for a thread's conversation (USAGE-COUNT-01), {sessionId, costUSD, models}, or null. A note of the
+   * server's own, which no window reads. Without SQLite there is none, and the next process counts as one of a chat that was brought in.
+   */
+  claudeTotals(threadId){try{return JSON.parse(this.collections?.note(`claudeTotals:${threadId}`)??"null")}catch{return null}}
+  keepClaudeTotals(threadId,totals){this.collections?.keepNote(`claudeTotals:${threadId}`,totals===null?null:JSON.stringify(totals))}
   /** The moment before which records are too old for a number of days they are kept, or null for always. */
   #usageFrom(days,now){return USAGE_KEPT_DAYS.includes(days)?now-days*86_400_000:null}
   /** How many records are older than so many days. */

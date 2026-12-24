@@ -255,7 +255,11 @@ export class SqliteStateCollections{
     },{write:true});
   }
   /** When the records were last cleared, or null. */
-  usageClearedAtMs(){return this.#withDb(db=>{const value=Number(db.prepare("SELECT value FROM state_notes WHERE key='usageClearedAtMs'").get()?.value);return Number.isFinite(value)&&value>0?value:null})}
+  usageClearedAtMs(){return Number(this.note("usageClearedAtMs"))||null}
+  /** A note of the server's own, by its name, as text, or null. */
+  note(key){return this.#withDb(db=>db.prepare("SELECT value FROM state_notes WHERE key=?").get(key)?.value??null)}
+  /** Keeps a note, or lets go of it for null. */
+  keepNote(key,value){this.#withDb(db=>value===null?db.prepare("DELETE FROM state_notes WHERE key=?").run(key):db.prepare("INSERT INTO state_notes(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key,value))}
   #keepForGoals(db,rows,spared){
     const keep=db.prepare("INSERT OR REPLACE INTO state_usage_goals(id,thread_id,at,payload_json) VALUES(?,?,?,?)"),asked=new Map();
     for(const {id,thread_id:thread,at,payload_json:text} of rows)if(thread!==null&&(asked.get(thread)??asked.set(thread,Boolean(spared(thread))).get(thread)))keep.run(id,thread,at,text);

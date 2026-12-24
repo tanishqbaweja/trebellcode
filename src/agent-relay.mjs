@@ -1936,7 +1936,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       ...params,threadId:thread.id,serverName,_meta:{trebell_source:"claude",...(sessionGrant?{persist:["session"]}:{})},
     },thread.id,signal);
     const claudeSession=()=>{
-      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,onSent:id=>outside.sent(thread.id,id),capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
+      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,onSent:id=>outside.sent(thread.id,id),capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),totals:state?.claudeTotals?.(thread.id)??null,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
       if(!remoteIo)session.addThread(threadStore.get(thread.id)||thread,{home:documentHome});
       return session;
     };
@@ -2177,7 +2177,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     atRest:(thread,sending)=>Boolean(thread)&&thread.status?.type!=="active"&&(sending||!waitingSends.has(thread.id)),
     letGo:async threadId=>{const session=sessions.get(threadId);return !(session instanceof ClaudeAgentSession)||session.letGo()},
     renamed:(threadId,name)=>emit("thread/name/updated",{threadId,name}),
-    added(threadId,turns){for(const turn of turns)emitSegment("turn/completed",segmentsFrame("turn/completed",{threadId,turn}));emit("thread/reverted",{threadId},()=>null)},
+    // What the turns made there took is in Claude Code's totals of the conversation, and nobody knows how much of them (P-182).
+    added(threadId,turns){state?.keepClaudeTotals?.(threadId,null);for(const turn of turns)emitSegment("turn/completed",segmentsFrame("turn/completed",{threadId,turn}));emit("thread/reverted",{threadId},()=>null)},
   });
   // A thread opens, and its next message goes, once what was done to it outside is read. When that takes long it comes as it is read.
   const OUTSIDE_LOOK_MS=2_500,OUTSIDE_SEND_MS=10_000;
@@ -2459,7 +2460,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const persistUsage=(result,failure=null,{half=false}={})=>{
       const current=threadMetadata(thread.id)||thread,raw=result?.raw||failure?.raw||null,own=turn.id+(half?`:until-${now()}`:"");
       const ran=turnModelFromUsage(session,raw?.modelUsage),asked=current.model||model||null;
-      const rows=session.takeTurnUse?.()??claudeTurnUsageRows(result?.usageByModel||failure?.usageByModel,raw?.total_cost_usd);
+      const rows=session.takeTurnUse?.()??result?.usageRows??failure?.usageRows??claudeTurnUsageRows(result?.usageByModel||failure?.usageByModel,raw?.total_cost_usd);
       if(rows.length)return rows.forEach((row,index)=>keepUse(thread,session,{turnId:turn.id,part:own+(index?`:${row.model}`:""),model:row.model||asked,usage:row.usage,cost:row.cost}));
       const calls=session.__calls?.turnId===turn.id?session.__calls:null,said=session.__usage?.turnId===turn.id?session.__usage:calls?{usage:calls.total,cost:null,at:now()}:null;
       const usage=usageFromPromptResult(result,said,now);if(!usage)return;
@@ -3201,6 +3202,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A new Claude Code conversation whose first start stalled opened again under an id of its own: the thread goes by that id, which
       // the next session of it resumes.
       if(update.sessionId)threadStore.update(threadId,{providerSessionId:String(update.sessionId)},{touch:false});
+    }else if(type==="claude_totals"){
+      state?.keepClaudeTotals?.(threadId,update.totals);
     }else if(type==="claude_fork_materialized"){
       const current=threadMetadata(threadId)?.providerMeta||{};const next={...current};delete next.claudeFork;delete next.claudeRewindBackup;
       threadStore.update(threadId,{providerMeta:next});
@@ -3708,7 +3711,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession instanceof ClaudeAgentSession){closedSessions.add(runtimeSession);const deleted=runtimeSession.delete();cancelThreadRequests(params.threadId);await deleted.catch(()=>{})}else if(runtimeSession)await closeThreadSession(runtimeSession,params.threadId).catch(()=>{});
       for(const [id,entry] of queuedWindows)if(entry.threadId===params.threadId)queuedWindows.delete(id);
       for(const row of agentQueue(state,params.threadId))queueNotStarted.delete(row.id);
-      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);outside.forget(params.threadId);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
+      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);outside.forget(params.threadId);state?.keepClaudeTotals?.(params.threadId,null);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
     if(method==="thread/section/move")return {thread:moveToSection(params)};
     if(method==="thread/settings/update"){
