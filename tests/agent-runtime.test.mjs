@@ -341,7 +341,7 @@ test("Claude models and plan usage come from Claude Code's own capability probe"
     assert.equal(models.preferred,"default","Claude Code's own default model is preselected");
     assert.equal(models.source,"live");
     assert.deepEqual(models.inventory,{commands:[{name:"review",description:"Review"}],agents:[{name:"Plan"}]},"the probe's commands and agents fill a new chat's menus");
-    assert.deepEqual(models.metadata[0],{id:"default",name:"Default (recommended)",provider:"claude",agent:"Claude Code",description:"Opus 5.5",supportedReasoningEfforts:["low","medium","high","xhigh","max"],supportsFastMode:true,supportedServiceTiers:["fast"]});
+    assert.deepEqual(models.metadata[0],{id:"default",name:"Default (recommended)",provider:"claude",agent:"Claude Code",description:"Opus 5.5",supportedReasoningEfforts:["low","medium","high","xhigh","max"],modelOptions:[{id:"ultracode",label:"Ultracode",type:"boolean",defaultValue:"false"}],supportsFastMode:true,supportedServiceTiers:["fast"]});
     assert.deepEqual(models.metadata[1].supportedReasoningEfforts,["low","high"]);
     assert.equal(loads[0].input.cwd,null);assert.equal(loads[0].input.spawnProcess,null);assert.equal(loads[0].input.scope,"");assert.equal(loads[0].input.withPlanUsage,true);
     const usage=await manager.usageLimits("claude");
