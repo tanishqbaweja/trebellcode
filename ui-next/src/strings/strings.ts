@@ -357,6 +357,7 @@ const STRINGS = {
     other: "{harness} has not stopped this turn {count} seconds after Stop. Force stop ends the turn and closes its session, and your next message starts it again.",
   },
   "conv.stop.notConnected": "Could not stop the turn: the connection to Trebell's server is down.",
+  "conv.stop.refused": "Could not stop the turn.",
 
   "conv.fold.finished": { one: "Finished in {duration}, 1 step", other: "Finished in {duration}, {count} steps" },
   "conv.fold.finishedNoSteps": "Finished in {duration}",
@@ -386,6 +387,7 @@ const STRINGS = {
   "queue.waiting": "These messages are waiting. Send one now or finish another turn to continue.",
   "queue.files": { one: "{count} file", other: "{count} files" },
   "queue.sendNow": "Send now",
+  "queue.sendNow.off": "{harness} cannot take a message into its running turn. Send now works once the turn ends.",
   "queue.sending": "Sending",
   "queue.edit": "Edit",
   "queue.remove": "Remove",
@@ -398,6 +400,7 @@ const STRINGS = {
   "queue.failed": "Could not change the queue.",
   "queue.changed": "The queued message changed. Check the queue before trying again.",
   "queue.missing": "Not sent. Missing files: {files}.",
+  "queue.notSent": "Not sent.",
   "queue.restore": "Keep as draft",
   "composer.queue": "Queue",
   "composer.queue.tooltip": "Send after this turn completes",

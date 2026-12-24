@@ -6,7 +6,7 @@ import type { ComposerSession } from "../composer/session";
 import type { TrebellStore } from "../store/store";
 import { storedTarget } from "./draft-project";
 import { watchNewDraft, type DraftRequest, type DraftTarget } from "./new-draft";
-import { isFolder, type Folder } from "./projects";
+import { isFolder, lastUsedFolder, type Folder } from "./projects";
 
 // A parked draft keeps its destination across a reload, but its explicit picks belong to the session alone.
 const slot = (id: string, target: DraftTarget): string => `${NEW_DRAFT_KEY}:${JSON.stringify([id, storedTarget(target)])}`;
@@ -44,7 +44,11 @@ function park(session: ComposerSession, target: DraftTarget): void {
 export function prepareNewDraft(session: ComposerSession, previous: DraftRequest, next: DraftRequest): void {
   const draft = session.drafts.get(NEW_DRAFT_KEY);
   const target = previous.target === undefined ? session.drafts.homeTarget : previous.target;
-  const same = target === next.target || (isFolder(target) && isFolder(next.target) && target.path === next.target.path && target.environmentId === next.target.environmentId);
+  // Pressed again on Home, New thread names no project, and so means the one used last. Until the list is read that is still a choice to
+  // make, for the draft there as for the next one.
+  const last = lastUsedFolder();
+  const wanted = next.target !== undefined ? next.target : last === undefined ? "choose" : last;
+  const same = target === wanted || (isFolder(target) && isFolder(wanted) && target.path === wanted.path && target.environmentId === wanted.environmentId);
   if (same && draft !== EMPTY_DRAFT && draft.note?.kind !== "not-sent" && draft.note?.kind !== "unanswered") return;
   park(session, target);
 }

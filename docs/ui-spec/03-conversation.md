@@ -10,7 +10,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
-- 2026-12-24 (M1-LEDGER): CONV-SCROLL-01: a view that follows the end shows it in the same frame also when a row comes above the last one (check g). CONV-ROWS-01: an item with no id has no row.
+- 2026-12-24 (M1-LEDGER): CONV-SCROLL-01: a view that follows the end shows it in the same frame also when a row comes above the last one (check g). CONV-ROWS-01: an item with no id has no row. CONV-STOP-01: a Stop the server refuses says why (check h).
 - 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
 - 2026-12-22 (U2-consent): CONV-REQ-01 keeps a permission-only question with the forms and names the scope of an Allow.
 - 2026-12-22 (S2-1): CONV-LIVE-01 follows the actual start of a submitted Cursor session on the same working line before a turn exists.
@@ -473,6 +473,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - The button is Stop only while the draft is empty; with a draft its states and words are 04-composer's. Typing never sends a Stop, and a Stop on its way reads Stopping on the working line whatever the draft holds.
   - One press sends one Stop: a second press, a double click or the Stop key pressed again sends nothing more.
+  - A Stop the server refuses says so beside the button, with its reason, and the button is Stop again: the turn runs on, and what is queued behind it still goes once it completes. The note goes with the next press or the turn's end.
   - Stopping is the server's state: the `stopping` phase or the record's `run` `stopping`. A thread left and opened again while its Stop is on its way still reads Stopping, and a press then sends nothing.
   - Force stop shows only once the Stop is unanswered (the `stop-unanswered` phase, or the Stop's answer saying `unanswered`), and one press sends one Force stop.
   - Text a Stop cut off never stands as the turn's answer: it stays where it was, as commentary, and the turn ends stopped without a reply.
@@ -485,6 +486,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - e. Given the socket down while a turn runs, when the person presses Stop (by a click, and by Enter on the button), then the note beside it says the connection is down, nothing is sent, and Stop stays ready.
   - f. Given a Native turn stopped while its text streams, then that text stays in view as commentary, and the turn reads stopped with no reply.
   - g. Given a running Native turn, when the person types "Also run the tests", then the button is no longer `data-tb="turn.stop"` and no Stop is sent; when the person clears the draft, the button is Stop again; with the draft typed, the Stop command (bound to a key by the person's own rule, as it has none by default) sends one `turn/interrupt`.
+  - h. Given a server that answers `turn/interrupt` with an error, when the person presses Stop, then the note says the turn could not be stopped, with the server's reason, Stop is ready again and the turn runs on.
 - **Test hooks:** `data-tb="turn.stop"` with `data-tb-state="stop|stopping"` (present only while the draft is empty); `data-tb="turn.forceStop"`; `data-tb="turn.stopNote"`; `data-tb="turn.working"` with `data-tb-state="stopping|unanswered"`.
 - **Sources:** `ui/src/App.jsx:1444-1454`, `:5528`; `ui/src/keybindings.js:7`; `src/agent-relay.mjs:878-881`, `:2801-2831`; WIRE-PHASE-02; WIRE-SUBMIT-01; WIRE-SUBMIT-03; LEDGER-CONV-16, LEDGER-CONV-32, LEDGER-CONV-35, LEDGER-CONV-47.
 

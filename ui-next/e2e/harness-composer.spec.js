@@ -233,7 +233,7 @@ test("COMPOSER-PICKS-01: a thread keeps its own Plan mode and agent across a rel
   expect(await sentOnce(socket,2)).toMatchObject({collaborationMode:"plan",providerAgent:null});noSideEffects();
 });
 
-for(const [harness,mode] of [["claude","steer"],["muse","steer"],["cursor","queue"],["grok","queue"]])test(`COMPOSER-FOLLOW-01: during a ${names[harness]} turn a message is ${mode==="steer"?"steered, as the setting says":"queued, since the harness cannot take it into the turn"}`,async({page})=>{
+for(const [harness,mode] of [["claude","steer"],["muse","steer"],["cursor","queue"],["grok","queue"]])test(`COMPOSER-FOLLOW-01: during a ${names[harness]} turn a message is ${mode==="steer"?"steered, as the setting says":"queued, since the harness cannot take it into the turn, and its Send now is off and says why"}`,async({page})=>{
   const rows=[],row=text=>({id:"row-"+text,clientMessageId:"queued-"+text,input:[{type:"text",text,textElements:[]}]});
   const {socket,noSideEffects}=await watch(page,{harness,queue:()=>rows});
   await composing(page,harness);await input(page).fill("First");await input(page).press("Enter");
@@ -247,7 +247,15 @@ for(const [harness,mode] of [["claude","steer"],["muse","steer"],["cursor","queu
   // Queued messages of any harness show in the same list. Only one that can join a running turn goes now.
   rows.push(row("docs"));socket.frame("thread/queue/changed",{threadId});
   const queued=hook(page,"queue.item");await expect(queued).toContainText("docs");
-  if(mode==="steer")await expect(hook(queued,"queue.sendNow")).toBeEnabled();else await expect(hook(queued,"queue.sendNow")).toBeDisabled();
+  const sendNow=hook(queued,"queue.sendNow");
+  if(mode==="steer"){await expect(sendNow).toBeEnabled();await expect(sendNow).not.toHaveAttribute("title")}
+  else{
+    // Off, it says why, and neither a click nor its key sends anything.
+    await expect(sendNow).toBeDisabled();
+    await expect(sendNow).toHaveAttribute("title",`${names[harness]} cannot take a message into its running turn. Send now works once the turn ends.`);
+    await sendNow.click({force:true});await input(page).press("Control+Shift+Enter");
+    for(const method of ["turn/steer","thread/queue/start","thread/queue/delete"])expect(socket.sent(method),method).toEqual([]);
+  }
   await expect(hook(queued,"queue.edit")).toBeEnabled();
   expect(socket.sent("turn/interrupt")).toEqual([]);noSideEffects();
 });

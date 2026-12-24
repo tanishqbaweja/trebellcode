@@ -89,8 +89,8 @@ export interface ComposerSend {
 export interface ComposerStop {
   readonly draftKey: string;
   readonly threadId: string | null;
-  /** Release this press alone if the socket cannot deliver it. */
-  readonly release: () => void;
+  /** Release this press alone if the socket cannot deliver it or the server refuses it, with why it refused. */
+  readonly release: (refused?: string) => void;
 }
 
 export interface ComposerProps {
@@ -222,6 +222,8 @@ export function Composer(props: ComposerProps) {
     () => false,
   );
   const [stopNote, setStopNote] = useState(false);
+  // The turn or send whose Stop the server refused, and why.
+  const [stopRefused, setStopRefused] = useState<{ readonly key: string; readonly reason: string } | null>(null);
   const [over, setOver] = useState(false);
   const [openPicker, setOpenPicker] = useState<OpenPicker>(null);
   // A send waits for a model to be picked from the list it opened (COMPOSER-MODEL-01).
@@ -370,7 +372,11 @@ export function Composer(props: ComposerProps) {
     }
     if (composerTurnId(state, threadId) !== turnId || (!turnId && composerSendId(state, threadId) !== sendId)) return;
     owner.pressStop(key);
-    onStop({ draftKey, threadId, release: () => owner.releaseStop(key) });
+    setStopRefused(null);
+    onStop({ draftKey, threadId, release: refused => {
+      owner.releaseStop(key);
+      if (refused) setStopRefused({ key, reason: refused });
+    } });
   };
   useLayoutEffect(() => {
     if (threadId && !checkingTurn && !props.waitingForHarness && stopKeys.length) return bindStop(threadId, stop);
@@ -460,7 +466,8 @@ export function Composer(props: ComposerProps) {
     session.attacher.remove(draftKey, fileId);
   };
 
-  const notes = overBy > 0 || openFailed || modelsNote || modelGone || draft.note !== null || (stopNote && !connected);
+  const refused = stopRefused && stopKeys.includes(stopRefused.key) ? stopRefused.reason : null;
+  const notes = overBy > 0 || openFailed || modelsNote || modelGone || draft.note !== null || (stopNote && !connected) || refused !== null;
   return (
     <div className={styles.dock} data-tb="layout.composer" data-tb-state={place}>
       <div
@@ -525,9 +532,13 @@ export function Composer(props: ComposerProps) {
                 <NoteText lines={draft.note.lines} />
               </p>
             )}
-            {stopNote && !connected && (
+            {stopNote && !connected ? (
               <p className={styles.stopNote} data-tb="turn.stopNote">
                 {t("conv.stop.notConnected")}
+              </p>
+            ) : refused !== null && (
+              <p className={styles.stopNote} role="alert" data-tb="turn.stopNote">
+                {t("conv.stop.refused")} <span data-tb-data="" dir="auto">{refused}</span>
               </p>
             )}
           </div>

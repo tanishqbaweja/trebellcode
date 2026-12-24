@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hook, pageScrolls } from "./helpers.js";
 import { agentStandIn, feedRecord, standInFeed, storedThread, WITH_FEED } from "./agent-stand-in.js";
@@ -90,6 +90,30 @@ test("COMPOSER-MENTION-01 on Home: file search follows the picked folder and env
   expect(queries.at(-1)).toEqual([path,"other","log"]);
   await expect(input(page)).toHaveValue("@log");
   expect(submits(socket)).toHaveLength(0);
+});
+
+test("COMPOSER-MENTION-01 on Home: the server's own search finds a file by letters of its name in their order, and picked it is on the draft and goes with the message",async({page},testInfo)=>{
+  const folder=testInfo.outputPath("workspace");
+  await mkdir(join(folder,"src","components"),{recursive:true});await mkdir(join(folder,"src","utils"),{recursive:true});
+  await writeFile(join(folder,"src","components","UserCard.jsx"),"export const UserCard=()=>null;\n");
+  await writeFile(join(folder,"src","utils","compareUsers.js"),"export function compareUsers(){}\n");
+  const socket=await emptyWorkspace(page);
+  await nativePage(page,[project(folder)]);
+  await home(page);
+  await input(page).fill("Inspect @ucard");
+  const option=hook(page,"composer.menu.item");
+  await expect(option).toHaveCount(1);
+  await expect(option).toHaveAttribute("data-tb-path",/^src[\\/]components[\\/]UserCard\.jsx$/);
+  await input(page).press("Enter");
+  await expect(input(page)).toHaveValue(/^Inspect @src[\\/]components[\\/]UserCard\.jsx $/);
+  await expect(hook(page,"composer.chip")).toHaveAttribute("data-tb-state","attached");
+  await expect(hook(page,"composer.chip")).toContainText("UserCard.jsx");
+  await expect(send(page)).toHaveAttribute("data-tb-state","ready");
+  await input(page).press("Enter");
+  await expect.poll(()=>submits(socket).length).toBe(1);
+  const {draft}=submits(socket)[0].params;
+  expect(draft.contextChips.map(chip=>chip.path.replace(/\\/g,"/"))).toEqual(["src/components/UserCard.jsx"]);
+  expect(draft.attachments.map(file=>file.name)).toEqual(["UserCard.jsx"]);
 });
 
 // The real relay owns the thread, the checkpoint and the turn. Only the provider and the HTTP catalog are offline fixtures.
@@ -426,6 +450,75 @@ for(const next of ["draft","thread"])test(`SIDEBAR-NEW-01 c: the ${next} opened 
   }finally{wait.go();await harness.close()}
 });
 
+test("SIDEBAR-NEW-01, COMPOSER-DRAFT-01: a new thread opened while another's turn runs is idle and its message starts a thread of its own, and the one left reads working in the list and runs on when it is opened again",async({page})=>{
+  const running=gate();
+  const {harness,script}=await startScriptedRelay();
+  try{
+    const slow=harness.seedThread("Count slowly");
+    script.push(async request=>{await running.at(request);return {text:"Done counting."}},()=>({text:"The second task answered."}));
+    await bridgeToRelay(page,harness);
+    await nativePage(page,[project(harness.repo)]);
+    await page.goto(`/next/thread/${slow.id}`);
+    await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+    await sendMessage(page,"Count to twenty");await running.reached;
+    await expect(hook(page,"turn.stop")).toBeVisible();
+    await hook(page,"sidebar.newThread").click();
+    await expect(hook(page,"start")).toBeVisible();
+    // Idle: a Send of its own, no Stop, no queue.
+    await expect(hook(page,"turn.stop")).toHaveCount(0);
+    await expect(send(page)).toHaveAttribute("data-tb-reason","empty");
+    const left=page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${slow.id}"]`);
+    await expect(left).toHaveAttribute("data-tb-state","working");
+    await sendMessage(page,"One short sentence");
+    await expect(page.locator('[data-tb="turn.item"][data-tb-phase="final"]')).toHaveText("The second task answered.");
+    await expect(hook(page,"thread")).not.toHaveAttribute("data-tb-thread-id",slow.id);
+    await expect(hook(page,"queue")).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(2);
+    await expect(left).toHaveAttribute("data-tb-state","working");
+    await left.click();
+    await expect(hook(page,"turn.stop")).toBeVisible();
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","working");
+    running.go();
+    await expect(page.locator('[data-tb="turn.item"][data-tb-phase="final"]')).toHaveText("Done counting.");
+    await expect(hook(page,"turn.stop")).toHaveCount(0);
+    expect(harness.turns(slow)).toHaveLength(1);
+  }finally{running.go();await harness.close()}
+});
+
+for(const action of ["archive","delete"])test(`SIDEBAR-ARCHIVE-01, SIDEBAR-DELETE-01: ${action} of the shown thread while its turn runs leaves an idle new draft, also once that turn would have ended, whose message starts a thread`,async({page})=>{
+  const running=gate();
+  const {harness,script}=await startScriptedRelay();
+  try{
+    const thread=harness.seedThread("Fix the redirect");harness.seedThread("Keep this one");
+    // The provider answers only once the test lets it, also when its call is aborted, as a slow one does.
+    script.push(async()=>{await running.at(null);return {text:"The cookie is dropped."}},()=>({text:"The new one answered."}));
+    await bridgeToRelay(page,harness);
+    await nativePage(page,[project(harness.repo)]);
+    await page.goto(`/next/thread/${thread.id}`);
+    await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+    await sendMessage(page,"Find why it loops");await running.reached;
+    await expect(hook(page,"turn.stop")).toBeVisible();
+    const row=page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${thread.id}"]`);
+    await row.click({button:"right"});
+    await page.locator(`[data-tb="sidebar.menu.item"][data-tb-action="${action}"]`).click();
+    if(action==="delete")await hook(page,"dialog.confirm").click();
+    const idle=async()=>{
+      await expect(hook(page,"start")).toBeVisible();
+      await expect(hook(page,"turn.stop")).toHaveCount(0);
+      await expect(input(page)).toHaveValue("");
+      await expect(send(page)).toHaveAttribute("data-tb-reason","empty");
+    };
+    await expect(row).toHaveCount(0);
+    await idle();
+    running.go();await page.waitForTimeout(400);
+    await idle();
+    await sendMessage(page,"A task after it");
+    await expect(page.locator('[data-tb="turn.item"][data-tb-phase="final"]')).toHaveText("The new one answered.");
+    await expect(hook(page,"queue")).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(2);
+  }finally{running.go();await harness.close()}
+});
+
 test("COMPOSER-SENT-01: a refusal before creation gives back the draft with its reason before newer text; a retry docks that newer typing",async({page})=>{
   const held=gate(),retry=gate();
   let attempts=0;
@@ -739,6 +832,45 @@ test("COMPOSER-SENT-01: a held failure keeps its environment through restore and
   await hook(page,"start.restore").click();
   await expect(input(page)).toHaveValue("Keep this too");
   await expect(picker(page)).toContainText(localFolder.name);
+});
+
+test("COMPOSER-DRAFT-01 e: an unsent new draft is still there, with its file and its access level, back from a thread and as New thread is pressed again, by the button and by its key; one for another project waits behind Restore unsent draft",async({page})=>{
+  const {socket}=await draftSocket(page,[feedRecord("old")]);
+  await nativePage(page,[restricted,broad]);
+  await page.route(/\/api\/attachments\/blob$/,route=>route.fulfill({json:report}));
+  await home(page);
+  await input(page).fill("A task I have not sent yet");
+  await pickAccess(page,"edits");
+  await page.locator('input[type="file"]').setInputFiles({name:report.name,mimeType:report.mime,buffer:Buffer.from("notes")});
+  const kept=async()=>{
+    await expect(input(page)).toHaveValue("A task I have not sent yet");
+    await expect(input(page)).toBeFocused();
+    await expect(hook(page,"composer.chip")).toHaveAttribute("data-tb-state","attached");
+    await expect(access(page)).toHaveAttribute("data-tb-access","edits");
+    await expect(picker(page)).toContainText(restricted.name);
+    await expect(hook(page,"start.restore")).toHaveCount(0);
+  };
+  await rows(page).click();
+  await expect(hook(page,"thread")).toBeVisible();
+  await expect(input(page)).toHaveValue("");
+  await hook(page,"sidebar.newThread").click();
+  await kept();
+  await hook(page,"sidebar.newThread").click();
+  await kept();
+  await page.keyboard.press("Control+n");
+  await kept();
+  // New thread goes to the project used last. A draft for another one is set aside, not thrown away.
+  await choose(page,broad.id);
+  await expect(input(page)).toHaveValue("A task I have not sent yet");
+  await page.keyboard.press("Control+n");
+  await expect(picker(page)).toContainText(restricted.name);
+  await expect(input(page)).toHaveValue("");
+  await expect(hook(page,"composer.chip")).toHaveCount(0);
+  await hook(page,"start.restore").click();
+  await expect(input(page)).toHaveValue("A task I have not sent yet");
+  await expect(hook(page,"composer.chip")).toContainText(report.name);
+  await expect(picker(page)).toContainText(broad.name);
+  expect(submits(socket)).toEqual([]);
 });
 
 test("COMPOSER-DRAFT-01: Back keeps the chosen environment and its own picks rather than replaying New thread",async({page})=>{

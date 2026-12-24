@@ -5,9 +5,10 @@ import { RpcAnswerError } from "../socket/agent-socket";
 import { trebellStore } from "../store/store";
 import { withTurnRecord } from "../store/timeline";
 import { serverUploader } from "./browser-files";
-import { DraftStore, threadDraftKey } from "./drafts";
+import { DraftStore, EMPTY_DRAFT, threadDraftKey } from "./drafts";
 import { NativeQueue } from "./native-queue";
-import { readQueue, type QueuedMessage } from "./queue-input";
+import { editedInput, queuedDraft, readQueue, type QueuedMessage } from "./queue-input";
+import { withDraftBack } from "./sent-drafts";
 import { ComposerSession } from "./session";
 
 const threadId = "parser";
@@ -99,6 +100,21 @@ for (const action of ["save", "send now"]) {
     assert.deepEqual(writes, []);
   });
 }
+
+test("COMPOSER-QUEUE-01, LEDGER-COMP-159: a queued message opens for editing with its text and its local files, and saved again each part keeps its kind, one from another client that has no chip here too", () => {
+  const picture = { type: "localImage", path: "H:/fixture/shot.png" };
+  const notes = { type: "mention", name: "notes.md", path: "H:/fixture/notes.md" };
+  const remote = { type: "image", url: "https://example.invalid/a.png" };
+  const message: QueuedMessage = { ...queued("one"), dynamicToolNamespaces: ["trebell_browser"], input: [{ type: "text", text: "Follow up", textElements: [] }, picture, notes, remote] };
+  const draft = queuedDraft(message);
+  assert.equal(draft.text, "Follow up");
+  assert.deepEqual(draft.attachments.map(file => [file.path, file.name]), [[picture.path, "shot.png"], [notes.path, "notes.md"]]);
+  const opened = withDraftBack(EMPTY_DRAFT, draft, null);
+  assert.deepEqual(editedInput(message, { ...opened, text: "Follow up, please" }), [{ type: "text", text: "Follow up, please", textElements: [] }, picture, notes, remote]);
+  // Only the file the person takes off goes.
+  const kept = opened.files.filter(file => file.path !== picture.path);
+  assert.deepEqual(editedInput(message, { ...opened, files: kept }).slice(1), [notes, remote]);
+});
 
 test("COMPOSER-QUEUE-01: a missing sole attachment leaves no runnable empty message", async t => {
   const file = { type: "mention", name: "missing.txt", path: "H:/fixture/missing.txt" };

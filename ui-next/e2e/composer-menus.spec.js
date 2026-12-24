@@ -69,7 +69,7 @@ test("COMPOSER-SLASH-01 a, b, c: commands on a thread and a new draft, held Ente
   expect(await sends(page)).toEqual([]);
 });
 
-test("COMPOSER-KEYS-01 d and SLASH-01 e: Escape keeps the draft shut across moves and a thread visit, until an edit; unknown commands are text",async({page})=>{
+test("COMPOSER-KEYS-01 d and SLASH-01 e: Escape keeps the menu shut across moves, a click and a thread visit, until an edit, and Enter then sends the draft as typed; unknown commands are text",async({page})=>{
   await open(page);
   await box(page).fill("/pl");
   await expect(menu(page)).toBeVisible();
@@ -80,13 +80,17 @@ test("COMPOSER-KEYS-01 d and SLASH-01 e: Escape keeps the draft shut across move
   await expect(menu(page)).toHaveCount(0);
   await visit(page,"new");
   await visit(page,"th-forty");
-  await box(page).focus();
+  await box(page).click();
   await expect(menu(page)).toHaveCount(0);
   await page.keyboard.type("a");
   await expect(menu(page)).toBeVisible();
-  await box(page).fill("/unlisted");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
-  expect(await sends(page)).toMatchObject([{text:"/unlisted"}]);
+  await expect(box(page)).toHaveValue("");
+  await box(page).fill("/unlisted");
+  await expect(send(page)).toHaveAttribute("data-tb-state","ready");
+  await page.keyboard.press("Enter");
+  expect(await sends(page)).toMatchObject([{text:"/pla"},{text:"/unlisted"}]);
 });
 
 test("COMPOSER-SLASH-01: replacing a dismissed slash with the same text reopens the menu",async({page})=>{
@@ -184,6 +188,100 @@ test("COMPOSER-MENTION-01 a, b: only the word at the caret changes. Tab keeps pu
   await expect(menu(page)).toHaveCount(0);
   await page.keyboard.press("Enter");
   expect(await sends(page)).toMatchObject([{text:"(see @src/logout.js)",chips:[{type:"mention",path:logout.relativePath}],attachments:[{path:logout.path,name:logout.name}]}]);
+});
+
+test("COMPOSER-MENTION-01 b: once a letter typed on leaves the highlighted file out the highlight is on the first, and Tab picks that one while the new search is still out",async({page})=>{
+  const late=hold();
+  await page.route(search,async route=>{
+    if(new URL(route.request().url()).searchParams.get("q")==="logi")await late.done;
+    await answer(route,[login,logout]);
+  });
+  await page.route(attach,imported);
+  await open(page);
+  await box(page).fill("Check @log");
+  await expect(chosen(page)).toHaveAttribute("data-tb-path",login.relativePath);
+  await page.keyboard.press("ArrowDown");
+  await expect(chosen(page)).toHaveAttribute("data-tb-path",logout.relativePath);
+  await page.keyboard.type("i");
+  await expect(options(page)).toHaveCount(1);
+  await expect(chosen(page)).toHaveAttribute("data-tb-path",login.relativePath);
+  await page.keyboard.press("Tab");
+  await expect(box(page)).toHaveValue("Check @src/login.js ");
+  await expect(chips(page)).toHaveAttribute("data-tb-state","attached");
+  late.release();
+  await expect(menu(page)).toHaveCount(0);
+  await expect(chips(page)).toHaveCount(1);
+});
+
+test("COMPOSER-MENTION-01 d, e: a thread left while a picked file attaches takes it in all the same: opened again before or after the file is in, the draft reads as typed, a press waits for the file and the message goes with it",async({page})=>{
+  let gate=hold();
+  await page.route(search,route=>answer(route,[login]));
+  await page.route(attach,async route=>{await gate.done;await imported(route)});
+  await open(page);
+  for(const [place,lands] of [["th-forty","after"],["th-twenty","before"]]){
+    gate=hold();
+    await visit(page,place);
+    await box(page).fill("Check @log");
+    await expect(chosen(page)).toHaveAttribute("data-tb-path",login.relativePath);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("now");
+    // The new draft shows nothing of it, and what is typed there can go.
+    await visit(page,"new");
+    await expect(chips(page)).toHaveCount(0);
+    await box(page).fill("Start on the login page");
+    await expect(send(page)).toHaveAttribute("data-tb-state","ready");
+    if(lands==="before"){
+      const landed=page.waitForResponse(attach);
+      gate.release();
+      await (await landed).finished();
+    }
+    await visit(page,place);
+    await expect(box(page)).toHaveValue("Check @src/login.js now");
+    await expect(menu(page)).toHaveCount(0);
+    await box(page).focus();
+    await page.keyboard.press("End");
+    if(lands==="after"){
+      await expect(chips(page)).toHaveAttribute("data-tb-state","attaching");
+      await expect(send(page)).toHaveAttribute("title",`Sends once ${login.relativePath} is attached`);
+      await page.keyboard.type("!");
+      await page.keyboard.press("Enter");
+      await expect(send(page)).toHaveAttribute("data-tb-state","waiting");
+      expect(await sends(page)).toEqual([]);
+      gate.release();
+    }else{
+      await expect(chips(page)).toHaveAttribute("data-tb-state","attached");
+      await page.keyboard.press("Enter");
+    }
+    await expect.poll(async()=>(await sends(page)).filter(sent=>sent.place===place)).toHaveLength(1);
+    expect((await sends(page)).at(-1)).toMatchObject({place,text:lands==="after"?"Check @src/login.js now!":"Check @src/login.js now",attachments:[{path:login.path,size:72}],chips:[{type:"mention",path:login.relativePath}]});
+  }
+  await visit(page,"new");
+  await expect(box(page)).toHaveValue("Start on the login page");
+  await expect(chips(page)).toHaveCount(0);
+});
+
+for(const away of [false,true])test(`COMPOSER-MENTION-01 c: Escape on the menu of a second word typed while the first file attaches keeps it shut once that file is in${away?", back from another thread,":""} and Enter sends the message with the first file alone`,async({page})=>{
+  const gate=hold();
+  await page.route(search,route=>answer(route,new URL(route.request().url()).searchParams.get("q")==="log"?[login]:[logout]));
+  await page.route(attach,async route=>{await gate.done;await imported(route)});
+  await open(page);
+  await box(page).fill("Check @log");
+  await expect(chosen(page)).toHaveAttribute("data-tb-path",login.relativePath);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("and @logout");
+  await expect(chosen(page)).toHaveAttribute("data-tb-path",logout.relativePath);
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  if(away)await visit(page,"new");
+  const landed=page.waitForResponse(attach);
+  gate.release();
+  await (await landed).finished();
+  if(away){await visit(page,"th-forty");await box(page).click();await page.keyboard.press("End")}
+  await expect(chips(page)).toHaveAttribute("data-tb-state","attached");
+  await expect(menu(page)).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect.poll(()=>sends(page)).toHaveLength(1);
+  expect(await sends(page)).toMatchObject([{text:"Check @src/login.js and @logout",attachments:[{path:login.path}],chips:[{type:"mention",path:login.relativePath}]}]);
 });
 
 test("COMPOSER-MENTION-01: a later word owns the menu even in text that starts with a slash",async({page})=>{

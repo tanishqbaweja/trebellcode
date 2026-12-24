@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runCall } from "../../ui/e2e/relay-history-harness.js";
 import { hook } from "./helpers.js";
-import { bridgeToRelay, gate, readFileCall, routeNativeModels, startScriptedRelay, streamText } from "./relay-bridge.js";
+import { bridgeToRelay, gate, NATIVE_CATALOG, readFileCall, routeNativeModels, startScriptedRelay, streamText } from "./relay-bridge.js";
 
 // The new UI's first live Trebell Native turns (U1-11): the app at /next/thread/<id> on Trebell's real relay, Trebell Native's provider
 // scripted call by call (relay-bridge.js). The composer's send goes as one trebell/turn/submit (WIRE-SUBMIT-01), its steps and the turn's
@@ -335,6 +335,107 @@ test("CONV-FOLD-01, CONV-STEP-03: after a reload and after Trebell restarts, a t
       expect(await words(),"the first turn after the restart").toBe(live);
     }
     expect(await opened()).toEqual(rows);
+  }finally{await harness.close()}
+});
+
+test("COMPOSER-SENT-01 d: the keyboard is back in the text box after Enter and after a press on Send, as the reply runs and once it ends, and stays in the palette or the search field the person went to meanwhile",async({page})=>{
+  let setup=null;
+  const {harness,script}=await startScriptedRelay({submit:{checkpoint:async()=>{await setup?.at(null);return {id:"point"}}}});
+  try{
+    const thread=harness.seedThread("Fix the sign-in",[]);
+    await openThread(page,harness,thread.id);
+    const box=hook(page,"composer.input"),lines=hook(page,"turn.working"),running=page.locator('[data-tb="turn.working"][data-tb-state="working"]');
+    const sent=async(press,meanwhile,focused)=>{
+      const reply=gate();setup=gate();
+      script.push(async request=>{await reply.at(request);return {text:"Done."}});
+      await box.fill("Go on");
+      await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");
+      await press();await setup.reached;
+      await meanwhile();
+      setup.go();await reply.reached;
+      await expect(running).toHaveCount(1);
+      await expect(focused,"while the reply runs").toBeFocused();
+      reply.go();
+      await expect(running).toHaveCount(0);await expect(lines.last()).toHaveAttribute("data-tb-state","ended");
+      await expect(focused,"once it has ended").toBeFocused();
+    };
+    await sent(()=>box.press("Enter"),async()=>{},box);
+    await sent(()=>hook(page,"composer.send").click(),async()=>{},box);
+    const palette=hook(page,"palette.field"),search=hook(page,"sidebar.search");
+    await sent(()=>box.press("Enter"),async()=>{await page.keyboard.press("Control+k");await expect(palette).toBeFocused()},palette);
+    await page.keyboard.type("arch");
+    await expect(palette).toHaveValue("arch");
+    await page.keyboard.press("Escape");
+    await expect(palette).toHaveCount(0);
+    await expect(box).toBeFocused();
+    await sent(()=>box.press("Enter"),async()=>{await search.click();await page.keyboard.type("sign")},search);
+    await expect(search).toHaveValue("sign");
+    await expect(box).toHaveValue("");
+  }finally{setup?.go();await harness.close()}
+});
+
+test("COMPOSER-SENT-01, CONV-MSG-01: a thread opened again while its send is on its way shows that message sending, a Stop there ends that send and gives its draft back there, and the next one's reply lands there",async({page})=>{
+  let setup=gate();
+  const {harness,script}=await startScriptedRelay({submit:{checkpoint:async()=>{await setup.at(null);return {id:"point"}}}});
+  try{
+    const thread=harness.seedThread("Slow start",[]),other=harness.seedThread("Quick one",[]);
+    const row=id=>page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${id}"]`),message=page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]');
+    const bridge=await openThread(page,harness,thread.id);
+    for(const stopped of [true,false]){
+      setup=gate();
+      if(!stopped)script.push(()=>({text:"The slow start answered."}));
+      await send(page,"Slow start task");await setup.reached;
+      await row(other.id).click();
+      await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id",other.id);
+      // The other thread is idle and free to type in.
+      await expect(message).toHaveCount(0);
+      await expect(hook(page,"turn.stop")).toHaveCount(0);
+      await hook(page,"composer.input").fill("Its own draft");
+      await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");
+      await row(thread.id).click();
+      await expect(message).toHaveText("Slow start task");
+      await expect(message).toHaveAttribute("data-tb-state","sending");
+      await expect(hook(page,"turn.stop")).toHaveAttribute("data-tb-state","stop");
+      if(stopped){
+        await hook(page,"turn.stop").click();
+        await expect(hook(page,"composer.input")).toHaveValue("Slow start task");
+        await expect(message).toHaveCount(0);
+        expect(bridge.sent("trebell/submission/cancel")).toHaveLength(1);
+        setup.go();
+        expect(harness.turns(thread)).toHaveLength(0);
+        await hook(page,"composer.input").fill("");
+      }else{
+        setup.go();
+        await expect(page.locator('[data-tb="turn.item"][data-tb-phase="final"]')).toHaveText("The slow start answered.");
+        await expect(message).toHaveCount(1);
+        await expect(message).toHaveAttribute("data-tb-state","sent");
+        expect(harness.turns(thread)).toHaveLength(1);
+      }
+      await row(other.id).click();
+      await expect(hook(page,"composer.input")).toHaveValue("Its own draft");
+      await row(thread.id).click();
+    }
+    expect(harness.turns(other)).toHaveLength(0);
+  }finally{setup.go();await harness.close()}
+});
+
+test("COMPOSER-PICKS-01 b: after Trebell restarts a thread opens with its own model over the list's default, and its next turn runs on it",async({page})=>{
+  const catalog={...NATIVE_CATALOG,models:["gpt-5.6","gpt-5"],defaultModel:"gpt-5.6",metadata:{provider:"agentrouter",models:[{id:"gpt-5.6",name:"GPT-5.6"},{id:"gpt-5",name:"GPT-5"}]}};
+  const {harness,script}=await startScriptedRelay({submit:{models:async()=>catalog}});
+  const models=[];
+  try{
+    const thread=harness.seedThread("Health check endpoint",[{user:"Add a health check",items:[{type:"agentMessage",id:"assistant-seed",text:"Added the endpoint."}]}]);
+    harness.threadStore.update(thread.id,{model:"gpt-5"});
+    await harness.restart();
+    script.push(request=>{models.push(request.model);return {text:"Followed up."}});
+    await bridgeToRelay(page,harness);
+    await routeNativeModels(page,catalog);
+    await page.goto(`/next/thread/${thread.id}`);
+    await expect(hook(page,"composer.model")).toHaveAttribute("data-tb-model","gpt-5");
+    await send(page,"Follow up in this thread");
+    await expect(hook(page,"turn.working").last()).toHaveAttribute("data-tb-outcome","finished");
+    expect(models).toEqual(["gpt-5"]);
+    await expect(hook(page,"composer.model")).toHaveAttribute("data-tb-model","gpt-5");
   }finally{await harness.close()}
 });
 

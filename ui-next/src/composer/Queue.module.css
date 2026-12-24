@@ -22,6 +22,7 @@
 
 .queue li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   min-height: var(--row-h);
@@ -35,6 +36,13 @@
   overflow: hidden;
   color: var(--text);
   text-overflow: ellipsis;
+}
+
+/* Why the message was not sent, under its line, as long as it is. */
+.queue .why {
+  flex: 1 0 100%;
+  padding-bottom: var(--space-1);
+  white-space: normal;
 }
 
 .queue button {

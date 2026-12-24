@@ -1131,6 +1131,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // A queued turn owns its row before the first await, including while the session and model metadata are loading.
   const nativeQueueStarting=new Map();
+  // Why a queued message did not start, by its row, until it is tried again, edited or gone. The row stays as it was queued: every window
+  // of the new UI reads the reason with the list, one opened later too, and after a restart the queue is tried again.
+  const queueNotStarted=new Map();
+  function notStarted(threadId,rowId,error){
+    queueNotStarted.set(rowId,redactSecretText(String(error?.message||error),{environment:threadStore.env||process.env}).slice(0,500));
+    emitFeature("submit","thread/queue/changed",{threadId});
+    return error;
+  }
   function checkQueueRow(params,row){
     if(!row)return;
     if(nativeQueueStarting.get(params.threadId)===row.id)throw Object.assign(new Error("This queued message is already starting."),{code:-32602});
@@ -3128,7 +3136,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // Other windows could have queued, edited or reordered follow-ups while a turn started.
     const next=queue.filter(item=>item.id!==id);
     if(next.length===queue.length)return false;
-    saveAgentQueue(state,threadId,next);queuedWindows.delete(id);
+    saveAgentQueue(state,threadId,next);queuedWindows.delete(id);queueNotStarted.delete(id);
     return true;
   }
   // send: a turn/start's place among the thread's waiting sends (waitingSends). internal: see request.
@@ -3281,6 +3289,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const runtimeSession=sessions.get(params.threadId);
       if(runtimeSession instanceof ClaudeAgentSession){closedSessions.add(runtimeSession);const deleted=runtimeSession.delete();cancelThreadRequests(params.threadId);await deleted.catch(()=>{})}else if(runtimeSession)await closeThreadSession(runtimeSession,params.threadId).catch(()=>{});
       for(const [id,entry] of queuedWindows)if(entry.threadId===params.threadId)queuedWindows.delete(id);
+      for(const row of agentQueue(state,params.threadId))queueNotStarted.delete(row.id);
       sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
     if(method==="thread/section/move"){
@@ -3479,7 +3488,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!threadMetadata(params.threadId))throw new Error("Thread not found");
       const page=paginateAgentQueue(agentQueue(state,params.threadId),params);
       const starting=nativeQueueStarting.get(params.threadId);
-      if(starting&&context?.hello?.features.has("submit"))for(const row of page.data)if(row.id===starting)row.starting=true;
+      if(context?.hello?.features.has("submit"))for(const row of page.data){
+        if(row.id===starting)row.starting=true;
+        else if(queueNotStarted.has(row.id))row.notStarted=queueNotStarted.get(row.id);
+      }
       return page;
     }
     if(method==="thread/queue/add"){
@@ -3498,7 +3510,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!Array.isArray(params.input)||!params.input.length)throw Object.assign(new Error("Queued submission input is required"),{code:-32602});
       const queue=agentQueue(state,params.threadId),index=queue.findIndex(item=>item.id===params.queuedSubmissionId);if(index<0)throw Object.assign(new Error("Queued submission not found: "+params.queuedSubmissionId),{code:-32602});
       checkQueueRow(params,queue[index]);
-      queue[index]={...queue[index],input:params.input};
+      queue[index]={...queue[index],input:params.input};queueNotStarted.delete(queue[index].id);
       if(thread.runtime==="native"&&Object.prototype.hasOwnProperty.call(params,"dynamicToolNamespaces")){
         const dynamicToolNamespaces=expandableNativeToolNamespaces(params.dynamicToolNamespaces);if(dynamicToolNamespaces.length)queue[index].dynamicToolNamespaces=dynamicToolNamespaces;else delete queue[index].dynamicToolNamespaces;
       }
@@ -3534,7 +3546,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       checkQueueRow(params,submission);
       // A Native thread without a model (e.g. one migrated off a retired provider) would fail its queued turn and lose
       // the submission with its attachments and tool scope: keep it queued until the user continues with a model.
-      if(native&&!migrateRetiredNativeThread(thread).thread?.model)throw Object.assign(new Error("Choose a model for this thread before its queued follow-up can run."),{code:-32602});
+      if(native&&!migrateRetiredNativeThread(thread).thread?.model)throw notStarted(threadId,submission.id,Object.assign(new Error("Choose a model for this thread before its queued follow-up can run."),{code:-32602}));
+      queueNotStarted.delete(submission.id);
       if(claims){
         nativeQueueStarting.set(threadId,submission.id);
         threadFeed.touch(threadId);emitFeature("submit","thread/queue/changed",{threadId});
@@ -3545,7 +3558,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // Other windows may have queued or edited more messages while this one started. Remove only the claimed row.
         removed=removeQueued(threadId,submission.id);
         return {turn:started.turn};
-      }finally{
+      }catch(error){throw notStarted(threadId,submission.id,error)}
+      finally{
         if(claims){nativeQueueStarting.delete(threadId);threadFeed.touch(threadId)}
         if(removed)emit("thread/queue/changed",{threadId});
         else if(claims)emitFeature("submit","thread/queue/changed",{threadId});

@@ -1,6 +1,7 @@
 import {test,expect} from "@playwright/test";
 import {once} from "node:events";
-import {writeFile} from "node:fs/promises";
+import {existsSync} from "node:fs";
+import {rm,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
 import {WebSocket} from "ws";
@@ -33,6 +34,35 @@ async function attach(page,name){
   await page.locator('[data-tb="composer"] input[type=file]').setInputFiles({name,mimeType:"text/plain",buffer:Buffer.from("fixture text")});
   await expect(hook(page,"composer.chip").filter({hasText:name})).toHaveAttribute("data-tb-state","attached");
 }
+
+// The person's files on a disk the server reads: each one attached is kept in the relay's folder by its name, and both checks of a
+// message's files, the submit's and Send now's, look there. A file a test deletes is gone for the server too.
+const PICTURE=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","base64");
+const goneOf=paths=>paths.filter(path=>!existsSync(path));
+const checkFiles={validateAttachments:async({paths})=>{
+  const missing=goneOf(paths);
+  if(missing.length)throw Object.assign(new Error("ENOENT: no such file or directory"),{missingPaths:missing});
+}};
+async function keepFiles(page,harness){
+  const at=name=>join(harness.repo,name);
+  await page.route("**/api/attachments/blob",async route=>{
+    const {name}=route.request().postDataJSON(),picture=name.endsWith(".png");
+    await writeFile(at(name),picture?PICTURE:"What the file says\n");
+    await route.fulfill({json:{name,path:at(name),size:20,mime:picture?"image/png":"text/plain"}});
+  });
+  await page.route("**/api/attachments/validate",route=>{
+    const {paths}=route.request().postDataJSON(),missing=goneOf(paths);
+    return missing.length?route.fulfill({status:400,json:{error:"A file is gone",missing}}):route.fulfill({json:{files:paths.map(path=>({path}))}});
+  });
+  return {
+    at,
+    async add(name){
+      await page.locator('[data-tb="composer"] input[type=file]').setInputFiles({name,mimeType:name.endsWith(".png")?"image/png":"text/plain",buffer:PICTURE});
+      await expect(hook(page,"composer.chip").filter({hasText:name})).toHaveAttribute("data-tb-state","attached");
+    },
+  };
+}
+const said=page=>page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"],[data-tb="turn.item"][data-tb-kind="textSegment"]');
 
 // A classic window uses the relay without negotiating the new protocol. Close it before the queue starts.
 async function classicQueue(harness,threadId,text){
@@ -177,6 +207,208 @@ test("COMPOSER-QUEUE-01: Send now moves one queued follow-up inside the running 
     expect(bridge.sent("thread/queue/start")).toHaveLength(0);
     expect(harness.turns(thread)).toHaveLength(1);
   }finally{first.go();next.go();await harness.close()}
+});
+
+test("COMPOSER-QUEUE-01 c: Stop starts none of the queued messages, which wait for the person also after a reload; the one sent now runs and the rest go on after it",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  const first=gate(),alpha=gate();
+  try{
+    const thread=harness.seedThread("Parser");
+    script.push(async request=>{await first.at(request);return {text:"Too late"}},async request=>{await alpha.at(request);return {text:"Alpha done"}},()=>({text:"Beta done"}));
+    await bridgeToRelay(page,harness);
+    await open(page,thread.id);
+    await send(page,"Start here");await first.reached;
+    for(const [index,text] of ["Queued alpha","Queued beta"].entries()){await send(page,text,"queue");await expect(rows(page)).toHaveCount(index+1)}
+    await field(page).fill("My unsent draft");
+    await expect(hook(page,"queue")).toHaveAttribute("data-tb-state","following");
+    await field(page).press(stopKey);
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","stopped");
+    const holds=async()=>{
+      await expect(hook(page,"queue")).toHaveAttribute("data-tb-state","waiting");
+      await expect(hook(page,"queue")).toContainText("These messages are waiting. Send one now or finish another turn to continue.");
+      await expect(rows(page).locator("span").first()).toHaveText("Queued alpha");
+      await expect(rows(page).last()).toContainText("Queued beta");
+      await expect(field(page)).toHaveValue("My unsent draft");
+      await wait(600);
+      expect(harness.turns(thread),"no turn started by itself").toHaveLength(1);
+      await expect(rows(page)).toHaveCount(2);
+    };
+    await holds();
+    await page.reload();
+    await holds();
+    await hook(page,"queue.sendNow").first().click();await alpha.reached;
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page)).toContainText("Queued beta");
+    await expect(hook(page,"queue")).toHaveAttribute("data-tb-state","following");
+    alpha.go();
+    await expect(page.locator('[data-tb="turn.working"][data-tb-outcome="finished"]')).toHaveCount(2);
+    await expect(hook(page,"queue")).toHaveCount(0);
+    await expect(field(page)).toHaveValue("My unsent draft");
+    expect(harness.turns(thread).map(turn=>turn.items[0].content[0].text)).toEqual(["Start here","Queued alpha","Queued beta"]);
+  }finally{first.go();alpha.go();await harness.close()}
+});
+
+test("CONV-STOP-01 h, COMPOSER-QUEUE-01: a Stop the server refuses says why beside the button, which is Stop again, and leaves the turn running and the queue to go on by itself once the turn ends",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  const first=gate();
+  try{
+    const thread=harness.seedThread("Parser");
+    script.push(async request=>{await first.at(request);return {text:"First done"}},()=>({text:"Alpha done"}));
+    await bridgeToRelay(page,harness,{answer:sent=>sent.method==="turn/interrupt"?{error:{code:-32000,message:"The interrupt did not go through"}}:null});
+    await open(page,thread.id);
+    await send(page,"Start here");await first.reached;
+    await send(page,"Queued alpha","queue");await expect(rows(page)).toHaveCount(1);
+    await hook(page,"turn.stop").click();
+    await expect(hook(page,"turn.stopNote")).toHaveText("Could not stop the turn. The interrupt did not go through");
+    await expect(hook(page,"turn.stop")).toHaveAttribute("data-tb-state","stop");
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","working");
+    await expect(hook(page,"queue")).toHaveAttribute("data-tb-state","following");
+    first.go();
+    await expect(page.locator('[data-tb="turn.working"][data-tb-outcome="finished"]')).toHaveCount(2);
+    await expect(hook(page,"queue")).toHaveCount(0);
+    await expect(hook(page,"turn.stopNote")).toHaveCount(0);
+    expect(harness.turns(thread).map(turn=>turn.items[0].content[0].text)).toEqual(["Start here","Queued alpha"]);
+  }finally{first.go();await harness.close()}
+});
+
+test("COMPOSER-QUEUE-01, CONV-MSG-01: a queued message's file goes with it and shows under it, sent now into the running turn or started by the queue above its answer, each once, also after a reload",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  const first=gate(),second=gate();
+  try{
+    const thread=harness.seedThread("Parser");
+    script.push(async request=>{await first.at(request);return {text:"Started"}},async request=>{await second.at(request);return {text:"Used the notes"}},()=>({text:"I see the screenshot"}));
+    await bridgeToRelay(page,harness);
+    const files=await keepFiles(page,harness);
+    await open(page,thread.id);
+    await send(page,"Start here");await first.reached;
+    await files.add("notes.txt");await send(page,"Use these notes","queue");
+    await files.add("shot.png");await send(page,"And this screenshot","queue");
+    await expect(rows(page)).toHaveCount(2);
+    await expect(rows(page).first()).toContainText("1 file");
+    await expect(hook(page,"composer.chip")).toHaveCount(0);
+    await hook(page,"queue.sendNow").first().click();
+    const steered=page.locator('[data-tb="turn.item"][data-tb-state="steered"]');
+    await expect(hook(steered,"message.file")).toHaveText("notes.txt");
+    await expect(rows(page)).toHaveCount(1);
+    first.go();second.go();
+    const lines=page.locator('[data-tb="turn.working"][data-tb-outcome="finished"]');
+    await expect(lines).toHaveCount(2);
+    await expect(hook(page,"queue")).toHaveCount(0);
+    const check=async()=>{
+      await expect(lines).toHaveCount(2);
+      await expect(said(page)).toHaveText(["Start here",/Use these notes/,"Used the notes",/^And this screenshot/,"I see the screenshot"]);
+      await expect(said(page).nth(1).locator('[data-tb="message.file"]')).toHaveText("notes.txt");
+      await expect(said(page).nth(3).locator('[data-tb="message.file"]')).toHaveText("shot.png");
+      await expect(said(page).nth(3).locator('[data-tb="message.file"]')).toHaveAttribute("data-tb-file-kind","image");
+      await expect(hook(page,"message.file")).toHaveCount(2);
+    };
+    await check();
+    await page.reload();
+    await check();
+    expect(harness.turns(thread)).toHaveLength(2);
+  }finally{first.go();second.go();await harness.close()}
+});
+
+test("COMPOSER-SENT-01 b, COMPOSER-FOLLOW-01: a message whose files are gone, sent on its own or while a turn runs, gives its draft back without them, names them once and starts nothing; the next press sends or queues it with the file still there",async({page})=>{
+  const {harness,script}=await startScriptedRelay({submit:checkFiles});
+  const running=gate();
+  try{
+    const thread=harness.seedThread("Parser");
+    script.push(async request=>{await running.at(request);return {text:"The plan is fine"}},()=>({text:"So is this one"}));
+    const bridge=await bridgeToRelay(page,harness);
+    const files=await keepFiles(page,harness);
+    await open(page,thread.id);
+    const chip=hook(page,"composer.chip"),note=hook(page,"composer.note");
+    for(const [mode,gone,kept,words] of [["send",["log.txt","shot.png"],"plan.txt","2 attached files (log.txt, shot.png) are gone. Attach them again or remove them to send."],["queue",["trace.txt"],"notes.txt","The attached file trace.txt is gone. Attach it again or remove it to send."]]){
+      const turns=harness.turns(thread).length,text=mode==="send"?"Is the plan fine?":"And the notes?";
+      for(const name of [...gone,kept])await files.add(name);
+      for(const name of gone)await rm(files.at(name));
+      await send(page,text,mode);
+      await expect(note).toHaveText(`Your message was not sent. ${words}`);
+      await expect(note).toHaveCount(1);
+      await expect(chip).toHaveCount(1);
+      await expect(chip).toContainText(kept);
+      await expect(field(page)).toHaveValue(text);
+      await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]').filter({hasText:text})).toHaveCount(0);
+      await expect(rows(page)).toHaveCount(0);
+      expect(harness.turns(thread),"nothing started").toHaveLength(turns);
+      await expect(button(page)).toHaveAttribute("data-tb-state","ready");
+      await field(page).press("Enter");
+      await expect(note).toHaveCount(0);
+      if(mode==="send"){
+        await running.reached;
+        await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]').locator('[data-tb="message.file"]')).toHaveText(kept);
+      }else{await expect(rows(page)).toContainText(text);await expect(rows(page)).toContainText("1 file")}
+      await expect(chip).toHaveCount(0);
+    }
+    running.go();
+    await expect(page.locator('[data-tb="turn.working"][data-tb-outcome="finished"]')).toHaveCount(2);
+    expect(bridge.sent("trebell/turn/submit")).toHaveLength(4);
+    expect(harness.turns(thread)).toHaveLength(2);
+  }finally{running.go();await harness.close()}
+});
+
+test("COMPOSER-SENT-01, WIRE-SUBMIT-04: a picture that goes after the server checked the message's files stops the send before its turn, by its name, and the draft comes back with what it had",async({page})=>{
+  const {harness}=await startScriptedRelay({submit:{validateAttachments:async({paths})=>{for(const path of paths)await rm(path)}}});
+  try{
+    const thread=harness.seedThread("Parser");
+    await bridgeToRelay(page,harness);
+    const files=await keepFiles(page,harness);
+    await open(page,thread.id);
+    await files.add("shot.png");await send(page,"What is in this screenshot?");
+    await expect(hook(page,"composer.note")).toHaveText('Your message was not sent. The attached image "shot.png" is no longer on this computer. Attach it again.');
+    await expect(field(page)).toHaveValue("What is in this screenshot?");
+    await expect(hook(page,"composer.chip")).toContainText("shot.png");
+    await expect(hook(page,"turn.stop")).toHaveCount(0);
+    await expect(page.locator('[data-tb="turn.item"]')).toHaveCount(0);
+    expect(harness.turns(thread)).toHaveLength(0);
+    // Without the picture the message goes.
+    await hook(page,"composer.chipRemove").click();
+    await send(page,"Never mind");
+    await expect(page.locator('[data-tb="turn.working"][data-tb-outcome="finished"]')).toHaveCount(1);
+  }finally{await harness.close()}
+});
+
+test("COMPOSER-QUEUE-01 i: a queued message whose picture is gone when its turn comes stays first and says why, also after a reload, with no turn of its own; Send now names the file and takes it off, and the next press sends it",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  const first=gate();
+  try{
+    const thread=harness.seedThread("Parser");
+    script.push(async request=>{await first.at(request);return {text:"The form has two fields"}},()=>({text:"No picture, then"}),()=>({text:"Docs done"}));
+    await bridgeToRelay(page,harness);
+    const files=await keepFiles(page,harness);
+    await open(page,thread.id);
+    await send(page,"Describe the form");await first.reached;
+    await files.add("shot.png");await send(page,"And this screenshot?","queue");
+    await send(page,"Then the docs","queue");
+    await expect(rows(page)).toHaveCount(2);
+    await rm(files.at("shot.png"));
+    first.go();
+    const why=hook(rows(page).first(),"queue.notSent");
+    const check=async()=>{
+      await expect(why).toHaveText('Not sent. The attached image "shot.png" is no longer on this computer. Attach it again.');
+      await expect(hook(page,"queue.notSent")).toHaveCount(1);
+      await expect(hook(page,"queue")).toHaveAttribute("data-tb-state","waiting");
+      await expect(rows(page).first()).toContainText("And this screenshot?");
+      await expect(rows(page).last()).toContainText("Then the docs");
+      await expect(hook(page,"turn.working")).toHaveCount(1);
+      await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","finished");
+      await expect(hook(page,"turn.error")).toHaveCount(0);
+      expect(harness.turns(thread)).toHaveLength(1);
+    };
+    await check();
+    await page.reload();
+    await check();
+    await hook(page,"queue.sendNow").first().click();
+    await expect(hook(page,"queue").locator('[data-tb="composer.note"]')).toHaveText("Not sent. Missing files: shot.png.");
+    await expect(why).toHaveCount(0);
+    await expect(rows(page).first()).not.toContainText("1 file");
+    expect(harness.turns(thread)).toHaveLength(1);
+    await hook(page,"queue.sendNow").first().click();
+    await expect(page.locator('[data-tb="turn.working"][data-tb-outcome="finished"]')).toHaveCount(3);
+    await expect(hook(page,"queue")).toHaveCount(0);
+    expect(harness.turns(thread).map(turn=>turn.items[0].content[0].text)).toEqual(["Describe the form","And this screenshot?","Then the docs"]);
+  }finally{first.go();await harness.close()}
 });
 
 test("COMPOSER-FOLLOW-01: Steer sends a file inside the live turn with one submit",async({page})=>{
@@ -364,6 +596,25 @@ test("COMPOSER-QUEUE-01: edit, Escape, save, reorder and double Remove keep the 
   await expect(rows(page)).toHaveCount(1);await expect(rows(page)).toContainText("New first");
   expect(socket.sent("thread/queue/delete")).toHaveLength(1);
   expect(socket.sent("trebell/turn/submit")).toEqual([]);
+});
+
+test("COMPOSER-QUEUE-01 e, COMPONENT-PRESS-01: Enter held on a queued message's Remove takes away that message alone and leaves the keyboard on the next one's Remove, where a press of its own takes that one",async({page})=>{
+  const {socket}=await scripted(page,[queued("one","First"),queued("two","Second"),queued("three","Third")]);
+  await expect(rows(page)).toHaveCount(3);
+  const remove=hook(page,"queue.remove");
+  await expect(remove.first()).toBeEnabled();
+  await remove.first().focus();
+  await page.keyboard.down("Enter");
+  for(let repeat=0;repeat<12;repeat+=1){await wait(33);await page.keyboard.down("Enter")}
+  await page.keyboard.up("Enter");
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).first()).toContainText("Second");
+  expect(socket.sent("thread/queue/delete")).toHaveLength(1);
+  await expect(remove.first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText("Third");
+  await expect(remove).toBeFocused();
 });
 
 test("COMPOSER-QUEUE-01: check files before Send now, remove only the lost one, and put a refused steer back",async({page})=>{

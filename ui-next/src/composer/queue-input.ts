@@ -19,6 +19,8 @@ export interface QueuedMessage {
   readonly clientUserMessageId?: string;
   readonly clientMessageId?: string;
   readonly starting?: boolean;
+  /** Why the server could not start it, in its words, until it is tried again or edited. */
+  readonly notStarted?: string;
   readonly dynamicToolNamespaces?: readonly string[];
 }
 
@@ -47,7 +49,10 @@ export function queuedDraft(message: QueuedMessage): SubmitDraft {
   };
 }
 
-/** Existing files keep their wire kind and other fields. Only files added by the edit need new parts. */
+/**
+ * Existing files keep their wire kind and other fields. Only files added by the edit need new parts. What another client queued and the
+ * composer has no chip for (a picture by its address) stays as it was: an edit of the words never takes it away unseen.
+ */
 export function editedInput(message: QueuedMessage, draft: Draft): readonly Part[] {
   const files = draft.files.flatMap((file): Part[] => {
     if (!file.path || file.state !== "attached") return [];
@@ -56,7 +61,8 @@ export function editedInput(message: QueuedMessage, draft: Draft): readonly Part
     const type = file.kind === "image" ? "localImage" : file.kind === "audio" ? "localAudio" : "mention";
     return [{ type, path: file.path, name: file.name }];
   });
-  return [{ type: "text", text: draft.text, textElements: [] }, ...files];
+  const unshown = message.input.filter(part => part.type !== "text" && !part.path);
+  return [{ type: "text", text: draft.text, textElements: [] }, ...files, ...unshown];
 }
 
 /** Validation rejects a missing file with its exact path. A transport error is not evidence that a file was lost. */

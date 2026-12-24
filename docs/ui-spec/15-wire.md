@@ -10,6 +10,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 - 2026-12-24 (S2-plans): WIRE-PLAN-01: a turn keeps the plan or to-do list its harness gives, sent as `trebell/turn/plan` and read as the turn's `plan`. It replaces the `turnPlan` item planned for version 2: beside the items rather than among them, it changes nothing a classic window, the search or a model reads, so it needs no new version.
 - 2026-12-24 (S2-sends): WIRE-HELLO-01, WIRE-SUBMIT-01, WIRE-SUBMIT-02, WIRE-SUBMIT-05 and WIRE-COEXIST-02 let a window send to every harness it names: new threads, replies, queued messages and steering. Each thread runs in its own harness and profile, whichever harness the app has active. One grant, `harnessSends`, replaces the earlier Cursor, Grok Build and Antigravity ones, which no release had.
+- 2026-12-24 (M1-LEDGER): WIRE-COEXIST-03: a queued message the server could not start keeps why on its row (`notStarted`).
 - 2026-12-22 (U2-4): WIRE-SHAPE-02 carries the server's delivery note on a steered message, including a report after Force stop or on a later read.
 - 2026-12-22 (U2-consent): WIRE-REQUEST-01 gives the existing Claude Code permission question and the only answer that requests a session grant.
 - 2026-12-22 (S2-1): WIRE-PHASE-01, WIRE-SUBMIT-02 and WIRE-SUBMIT-05 report a real session start before a turn exists and let the returning sender rejoin it without another prompt.
@@ -1136,6 +1137,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** Native's own queue (`nativeQueue`, `src/runtime-capabilities.mjs:36`); the classic's choice of queue (`shouldUseRuntimeNativeQueue`, `ui/src/native-queue.js:21-24`); its own queue (`ui/src/App.jsx:3188-3233`; window-work.md section 7); the relay starts a Native thread's next follow-up itself after a turn that completes (`autoStartNextNativeQueue`, `src/agent-relay.mjs:1752-1764`, `:1938`).
 - **Rules:**
   - Until S2-5, a follow-up the classic queued in its own queue starts only while a classic window is open.
+  - A queued message the server could not start stays in its place, and its row in `thread/queue/list` carries `notStarted`, why in the server's words, until it is tried again or edited. The window hears of it by `thread/queue/changed`. Only a window with `submit` gets the field; a classic one gets its `error` frame, as before.
 - **Example:** none: nothing new is sent.
 - **Checks:**
   - a. Given the new UI used on a thread with a classic queue saved, then no `POST /api/thread-meta` from the new UI names `trebellQueue`.
