@@ -317,6 +317,24 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Test hooks:** `data-tb="step.toggle"` with `aria-expanded`; `data-tb="step.body"`; `data-tb="step.command"`, `data-tb="step.path"`, `data-tb="step.facts"`, `data-tb="step.output"`, `data-tb="step.change"` with `data-tb-change-kind`, `data-tb="step.diff"`, `data-tb="step.given"`, `data-tb-hue` on a coloured word of an output, `data-tb-line` on a numbered line, `data-tb="step.note"`, `data-tb="step.log"`, `data-tb="step.copyPath"`, `data-tb="step.hits"` with a `data-tb="step.hit"` each, `data-tb="step.page"`, `data-tb="step.link"`, `data-tb="step.cut"`.
 - **Sources:** `ui/src/components/TurnActivityCard.jsx:105-128`; `ui/src/activity-item.js:51-54`, `:104-148`; `ui/src/activity-details.js:13-134`; LEDGER-CONV-21, LEDGER-CONV-22, LEDGER-CONV-24, LEDGER-CONV-45, LEDGER-CONV-137, LEDGER-CONV-138, LEDGER-CONV-139, LEDGER-CONV-142, LEDGER-CONV-157.
 
+### CONV-PICTURE-01 The pictures of a step
+
+- **Milestone:** M2.
+- **What the person sees:** a screenshot a tool took, a picture the agent looked at and one it made show under the step's line, in a row and small, all at one height. A press on one shows it large in its place, and another press small again. A picture that takes a while to make reads as a step that runs, "Make an image" with its clock, until it is there.
+- **States:** small / large / it cannot be loaded.
+- **Data:** a step's `pictures` (WIRE-PICTURE-01); the `path` of an `imageView` and of an `imageGeneration` that completed (WIRE-SHAPE-02).
+- **Rules:**
+  - They show with the step, before it is opened, and fold with it. Each loads once it is near the view.
+  - Their height is kept from the start, so nothing below moves as they load. Which are large is the person's choice, kept as the choice to open a step is.
+  - The text a tool answered with beside them stays in the opened step, and no picture shows there as data.
+  - They come from the thread's own server, never from the web. A picture on the web in the model's words is CONV-TEXT-04's.
+- **Checks:**
+  - a. Given a Claude Code tool that answered with two screenshots, a wide one and a tall one, then both show small under the step, 96 px high, and stay after a reload; given a Codex turn that looked at a file of the project, then its step shows that file.
+  - b. Given a press on a small picture, then it shows large in its place and the other stays small; given one that is not there any more, then its place says that it could not be loaded.
+  - c. Given a picture Codex makes for a while, then its step runs with a clock and shows no picture until Codex has saved it.
+- **Test hooks:** `data-tb="step.pictures"`; `data-tb="step.picture"` with `data-tb-state="small|large|failed"`.
+- **Sources:** `ui-next/src/conversation/StepPictures.tsx`; `src/tool-pictures.mjs`; WIRE-PICTURE-01.
+
 ### CONV-CHANGES-01 What a turn did to files
 
 - **Milestone:** M2. The press that opens the changes in the right panel's Diff tab comes with that tab (M4).

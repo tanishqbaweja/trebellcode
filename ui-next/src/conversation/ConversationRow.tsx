@@ -31,9 +31,10 @@ import { chartName } from "./charts";
 import { readReply } from "./marks";
 import { ReplyOffers } from "./ReplyOffers";
 import { CopyButton } from "./CopyButton";
+import { StepPictures } from "./StepPictures";
 import { pressOnce } from "../press/press-once";
 import { isContextItem, isNoticeItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
-import type { SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
+import type { StepPicture, SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
 import { RequestView } from "../requests/RequestView";
 import type { RequestRow } from "../requests/rows";
 import { fullDateTime } from "../sidebar/rows";
@@ -48,7 +49,7 @@ import type { ChangesRow, ChoiceRow, CompactionRow, ConversationRow, EndRow, Gro
 import { isAnswer, rowKey } from "./rows";
 import { commandFacts, isCommand, runningTail } from "./step-details";
 import { LineCounts, StepBody } from "./StepBody";
-import { STEP_ACTIONS, stepAction, stepLines, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
+import { STEP_ACTIONS, stepAction, stepLines, stepPictures, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
 import styles from "./Conversation.module.css";
 
 // The conversation's rows as they draw (03-conversation): the person's message (CONV-MSG-01), the turn's line, working and then folded
@@ -72,14 +73,14 @@ export interface ConversationScope {
   readonly onParse: ((length: number) => void) | null;
   /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
   readonly onForceStop: ((turnId: string) => void) | null;
-}
   /** Puts words into the message box, where whoever shows the conversation has one (CONV-MARK-01). */
   readonly onCompose?: ((words: string) => void) | null;
+}
 
 export const ConversationScopeContext = createContext<ConversationScope | null>(null);
-
 // A file a reply names is read and shown by code of its own, which the first one opened loads (PERF-BUDGET-02).
 const ReplyFile = lazy(() => import("./ReplyFile").then(part => ({ default: part.ReplyFile })));
+
 function useScope(): ConversationScope {
   const scope = use(ConversationScopeContext);
   if (!scope) throw new Error("A conversation row draws inside its conversation");
@@ -828,6 +829,7 @@ function StepRowView({ row }: { readonly row: StepRow }) {
   const lines = status === "done" ? stepLines(tool) : null;
   const said = wordsText(words);
   const tail = status === "running" ? runningTail(tool, TAIL_LINES) : "";
+  const pictures = stepPictures(tool);
   return (
     <div className={styles.row} {...itemHooks(row, item, item?.type ?? "dynamicToolCall")} data-tb-state={status}>
       <div className={workLane(running, styles.stepRow)}>
@@ -854,9 +856,24 @@ function StepRowView({ row }: { readonly row: StepRow }) {
             {tail}
           </pre>
         )}
+        {pictures.length > 0 && <PicturesOfStep row={row} pictures={pictures} folder={folder} />}
         {open && <StepBody item={tool} status={status} folder={folder} />}
       </div>
     </div>
+  );
+}
+
+/** A step's pictures, with which of them the person made large. */
+function PicturesOfStep({ row, pictures, folder }: { readonly row: StepRow; readonly pictures: readonly StepPicture[]; readonly folder: string | null }) {
+  const { store, threadId } = useScope();
+  const environmentId = useTrebellStore(store, state => recordFolder(state.threads.byId[threadId])?.environmentId ?? null);
+  const choices = useTrebellStore(store, selectChoices(threadId));
+  const key = (index: number): string => rowKey("picture", row.key, String(index));
+  return (
+    <StepPictures
+      pictures={pictures} threadId={threadId} folder={folder} environmentId={environmentId}
+      large={index => choices[key(index)] === true} toggle={(index, large) => store.getState().choose(threadId, key(index), large)}
+    />
   );
 }
 

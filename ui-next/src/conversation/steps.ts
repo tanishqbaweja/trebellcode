@@ -1,3 +1,4 @@
+import type { StepPicture } from "../protocol/wire";
 import type { StringId, StringValues } from "../strings/strings";
 import { t } from "../strings/strings";
 
@@ -231,6 +232,16 @@ function meaningWords(does: Args, folder: string | null): StepWords | undefined 
 /** A tool item as the step reads it: its kind (type) and the fields its kind may carry (WIRE-SHAPE-02). */
 export type ToolItem = Readonly<Record<string, unknown>> & { readonly type: string };
 
+const PICTURE_FILE = /\.(?:png|jpe?g|gif|webp)$/i;
+const NO_PICTURES: readonly StepPicture[] = Object.freeze([]);
+/** The pictures of a step (CONV-PICTURE-01): those its answer holds, the file the agent looked at, or the one it made, once it is there. */
+export function stepPictures(item: ToolItem): readonly StepPicture[] {
+  if (Array.isArray(item["pictures"])) return item["pictures"] as readonly StepPicture[];
+  const path = textOf(item["path"]);
+  const looked = item.type === "imageView" || (item.type === "imageGeneration" && item["status"] === "completed");
+  return looked && path !== undefined && PICTURE_FILE.test(path) ? [{ path }] : NO_PICTURES;
+}
+
 /** How many helpers a step stands for: the one it gave work to, or those it waits for; 0 for any other step. */
 export function helpersOf(item: ToolItem): number {
   const does = meaningOf(item);
@@ -351,7 +362,8 @@ export function stepWords(item: ToolItem, folder: string | null = null): StepWor
       return file === undefined ? said("conv.step.imageViewUnnamed") : said("conv.step.imageView", { file });
     }
     case "imageGeneration":
-      return said("conv.step.imageGeneration");
+      // A picture that is still being made, or was not, is only attempted.
+      return said(item["status"] == null || item["status"] === "completed" ? "conv.step.imageGeneration" : "conv.step.imageMake");
     default:
       return said("conv.step.unknown", { kind: item.type });
   }

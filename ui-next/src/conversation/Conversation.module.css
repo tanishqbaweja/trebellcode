@@ -592,6 +592,48 @@
   gap: var(--space-1);
 }
 
+/* A step's pictures (CONV-PICTURE-01), small in a row of one height, each large in its place once pressed. */
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 var(--space-1) calc(var(--ic) + var(--space-2));
+}
+
+.picture,
+.pictureLarge {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.picture {
+  height: var(--picture-h);
+}
+
+.picture img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.pictureLarge {
+  flex-basis: 100%;
+}
+
+.pictureLarge img {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
 /* The files a turn changed (CONV-CHANGES-01), a line each under its row. */
 .changedFiles {
   margin: 0 0 0 calc(var(--ic) + var(--space-2));
