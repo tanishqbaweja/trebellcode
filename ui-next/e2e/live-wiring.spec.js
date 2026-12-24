@@ -218,6 +218,19 @@ test("WIRE-SUBMIT-01 (DECISIONS, S1-10a repair question): each send's client id 
   expect(socket.sent("trebell/turn/submit").map(request=>request.params.draft.text)).toEqual(["Fix the offsets","Fix the tabs"]);
 });
 
+test("WIRE-SUBMIT-01: a page that is no secure context, as on another computer's http address, opens with nothing failing, and its message goes once under an id of the same form",async({page})=>{
+  const errors=[];
+  page.on("pageerror",error=>errors.push(error.message));
+  await page.addInitScript(()=>{delete Crypto.prototype.randomUUID;Object.defineProperty(navigator,"clipboard",{value:undefined})});
+  const socket=await openThread(page,threadAnswers({"trebell/turn/submit":()=>({submissionId:"sub-1"})}));
+  expect(await page.evaluate(()=>[typeof crypto.randomUUID,typeof navigator.clipboard])).toEqual(["undefined","undefined"]);
+  await send(page,"Fix the offsets");
+  await expect(sending(page)).toHaveText("Fix the offsets");
+  await expect.poll(()=>socket.sent("trebell/turn/submit").length).toBe(1);
+  expect(socket.sent("trebell/turn/submit")[0].params.clientMessageId).toMatch(CLIENT_ID);
+  expect(errors).toEqual([]);
+});
+
 test("WIRE-SUBMIT-01 j, WIRE-RESYNC-02: a submit the drop left unanswered is sent again after the reconnect under the same client id, and the conversation shows the one turn it started",async({page})=>{
   let submits=0;
   const socket=await openThread(page,threadAnswers({

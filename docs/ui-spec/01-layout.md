@@ -6,7 +6,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 - 2026-12-24 (S2-codex): LAYOUT-NOTICES-01: words about the app's harness show only while the shown composer sends to it.
 - 2026-12-24 (S2-sends): LAYOUT-START-01 gains the harness picker and shows the message on its way when a harness takes time to start. LAYOUT-EMPTY-01 loses the note for a harness that is not Native, since Home always offers a new thread.
-- 2026-12-24 (M1-LEDGER): LAYOUT-HEADER-01: a rename that did not go says so beside the title, with why (check e).
+- 2026-12-24 (M1-LEDGER): LAYOUT-HEADER-01: a rename that did not go says so beside the title, with why (check e). New: LAYOUT-ERROR-03, a part whose code cannot load says so in its own place. Until now it took the whole window to the error screen. Reason: LEDGER-PERF-7.
 - 2026-12-21 (M1 integration): LAYOUT-ERROR-02 distinguishes a slow harness from an unreachable server. LAYOUT-NOTICES-01 covers a later setup read failing without losing the draft.
 
 - 2026-12-14 (R1-4): LAYOUT-START-01's project picker says it is loading the projects until they come, and that it could not load them, with the reason and Retry, when the read fails; it shows the no-projects state only for a list it has read. Reason: LEDGER-PROJ-9, which 02-sidebar's coverage table gives to this item.
@@ -400,3 +400,22 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - d. Given a valid state and a slow but healthy harness, then the waiting screen counts as the first desktop frame. No blank workspace or socket opens. A late success opens the requested route once, unless Retry already replaced the attempt.
 - **Test hooks:** `data-tb="startup.failure"` with `data-tb-kind="state|no-server"`, `data-tb="startup.waiting"`, `data-tb="startup.retry"`.
 - **Sources:** `src/gui-server.mjs:2342-2345`; `ui/src/App.jsx:5491-5502`; LEDGER-REC-4.
+
+### LAYOUT-ERROR-03 A part whose code cannot load
+
+- **Milestone:** M1 (a thread's screen, the start screen, the palette's lists, the Markdown renderer), then each later part whose code comes when it is needed, with that part (Settings and Usage, M3; the panel's tabs and the pages, M4).
+- **What the person sees:** some of the window's code comes only when it is needed. When it cannot be had, because Trebell was updated or stopped while the window stayed open, the part says so in its own place: "This part of Trebell could not load. Reload Trebell to get it back.", with Reload. The rest of the window goes on: the sidebar, the header and every other screen work as before, and no running turn is touched.
+- **States:** loading / loaded / could not load.
+- **Data:** the code that comes after the first load (PERF-BUDGET-02); the classic says the same in the same words, page by page (`loadFailed`, `ui/src/App.jsx:93`).
+- **Rules:**
+  - Only code that did not come is contained so. A part that breaks while it draws is LAYOUT-ERROR-01's.
+  - Reload loads the window again at the same address, with its drafts (COMPOSER-DRAFT-01).
+  - In the palette the lists' place says so: the field keeps the keyboard, Tab goes to Reload and back, and Escape closes the palette.
+  - When the Markdown renderer cannot be had, replies and thoughts show as they were written rather than not at all. While it loads they wait for it (PERF-P7).
+- **Checks:**
+  - a. Given a thread's screen whose code cannot load, when the person opens a thread, then the main column says so with Reload, the header names the thread, the sidebar still searches and a new thread opens; when the code can load again, Reload shows the thread.
+  - b. Given the start screen's code the same way, then Home says so, and a thread still opens.
+  - c. Given the palette's lists the same way, when the person presses Ctrl+K, then the palette says so under its field, and Escape gives the keyboard back to a window that is as it was.
+  - d. Given the Markdown renderer the same way, then a reply's text shows as it was written.
+- **Test hooks:** `data-tb="part.failed"`, `data-tb="part.reload"`.
+- **Sources:** `ui/src/App.jsx:93`; PERF-BUDGET-02; LEDGER-PERF-3, LEDGER-PERF-4, LEDGER-PERF-7, LEDGER-PERF-9, LEDGER-PERF-11.

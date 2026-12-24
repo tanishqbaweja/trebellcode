@@ -4,6 +4,7 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 
 **Changelog.**
 
+- 2026-12-24 (M1-LEDGER): A table of the ledger's performance, recovery and Trebell Native rows of M1. PERF-P8's rows drawn and PERF-P5's reads alone at a start are held by tests.
 - 2026-12-13 (R1-3): PERF-BUDGET-02: code colouring is measured, with its own limit in B11-next, in the item that adds the library, not in U1-3 (none is installed for the new UI yet). Reason: U1-3's questions, as settled for U1-3.
 - 2026-12-13 (R1-3): PERF-P8: a row's height is estimated from its kind and its length (lines of text at the lane's width, lines of code), not from its kind alone: U1-4's census measured replies of 40 to 520 px and code blocks of 84 to 797 px within one kind. Reason: U1-4.
 - First written for `spec-M1-1`.
@@ -244,3 +245,56 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
   - a. Given the merged head, when `npm run test:budgets` runs, then B11 and B11-next both pass.
 - **Test hooks:** the tests "B11" and "B11-next" in `tests/bundle-budgets.test.mjs`.
 - **Sources:** `tests/bundle-budgets.test.mjs:235-244`; `package.json:33`.
+
+## The ledger's performance and recovery rows of M1
+
+Every row of `ledger.md` in the performance (PERF), recovery (REC) and Trebell Native (NATIVE) areas with milestone M1, and the item that carries it. A row whose behaviour the new UI changes is marked restated, with the rule that carries it now. Several of the classic's rows are about code that loads after its first load; in the new UI that code comes with the thread's screen or is the server's work, and LAYOUT-ERROR-03 says what shows when a part cannot load.
+
+| Ledger row | Carried by |
+|---|---|
+| LEDGER-PERF-1 | PERF-P8, restated: the rows near the view are drawn, whatever a turn holds, so an opened turn has no pages of steps |
+| LEDGER-PERF-2 | PERF-P8 |
+| LEDGER-PERF-3 | CONV-HISTORY-01, restated: earlier turns load as the person scrolls, with the conversation's own code; LAYOUT-ERROR-03 |
+| LEDGER-PERF-4 | COMPOSER-QUEUE-01, restated: Send now is there once its code is; LAYOUT-ERROR-03 |
+| LEDGER-PERF-5 | Waits for the All threads page, M4 |
+| LEDGER-PERF-6 | REQUEST-PLACE-01, PERF-BUDGET-01 |
+| LEDGER-PERF-7 | LAYOUT-ERROR-03; each page brings its own with it (M3, M4) |
+| LEDGER-PERF-8 | WIRE-SUBMIT-01, restated: the server gives a new thread its tools, and a start that fails says so (WIRE-SUBMIT-04) |
+| LEDGER-PERF-9 | WIRE-SUBMIT-02, restated: the server makes the context, and a turn goes without it when it cannot |
+| LEDGER-PERF-10 | DESKTOP-TOOLS-01 |
+| LEDGER-PERF-11 | SIDEBAR-MOVE-01, SIDEBAR-FAIL-01, restated: the rows' actions are part of the first load |
+| LEDGER-PERF-12 | PALETTE-OPEN-01, PALETTE-LIST-01, SIDEBAR-SEARCH-01; the first Move up waits for Move, M4 |
+| LEDGER-PERF-13 | PERF-P8 |
+| LEDGER-PERF-14 | PERF-P6; Settings' modal comes in M3 |
+| LEDGER-PERF-15 | PERF-P2 |
+| LEDGER-PERF-16 | PERF-P7 |
+| LEDGER-PERF-17 | PERF-P5, PRIN-THIN-01, restated: no window posts a catalog |
+| LEDGER-PERF-18 | PERF-P5 |
+| LEDGER-PERF-19 | PERF-P3 |
+| LEDGER-PERF-20 | PERF-P1 |
+| LEDGER-PERF-21 | PERF-P4 |
+| LEDGER-PERF-22 | Waits for the Projects page, M4: no list of M1 has details to fill in |
+| LEDGER-PERF-23 | PERF-P3 |
+| LEDGER-PERF-24 | SIDEBAR-LIST-01, SIDEBAR-SEARCH-01 |
+| LEDGER-PERF-25 | LAYOUT-ERROR-02 (the independent reads start together) |
+| LEDGER-PERF-53 | CONV-STEP-02 (an opened step's text is cut to a bound), PERF-P4 (what the window keeps), restated |
+| LEDGER-PERF-54 | PERF-P8, CONV-SCROLL-01, restated as LEDGER-PERF-1 |
+| LEDGER-PERF-55 | PERF-P1 |
+| LEDGER-PERF-56 | PERF-P8 |
+| LEDGER-PERF-58 | PRIN-CALM-01, PERF-P2 |
+| LEDGER-PERF-59 | Waits for the Projects page, M4 |
+| LEDGER-PERF-60 | SIDEBAR-LIST-01 |
+| LEDGER-PERF-62 | PRIN-CALM-01, WIRE-STREAM-02 |
+| LEDGER-PERF-63 | WIRE-SUBMIT-01, WIRE-FEED-02, restated as LEDGER-PERF-17 |
+| LEDGER-REC-1 | WIRE-RESYNC-02, COMPOSER-SEND-01 |
+| LEDGER-REC-2 | WIRE-SUBMIT-01 (client ids) |
+| LEDGER-REC-3 | WIRE-RESYNC-02, SIDEBAR-OPEN-01, restated: a thread that cannot open says so in the lane, and the one before it is read again as it shows |
+| LEDGER-REC-4 | LAYOUT-ERROR-02; a part of the start that fails says so in its own place (LAYOUT-START-01, COMPOSER-SEND-01) |
+| LEDGER-REC-15 | WIRE-SHAPE-01, CONV-STEP-03 |
+| LEDGER-REC-16 | SIDEBAR-FAIL-01, LAYOUT-HEADER-01 |
+| LEDGER-REC-17 | Dropped: plumbing of the classic's Codex connection |
+| LEDGER-REC-18 | WIRE-SOCKET-01 |
+| LEDGER-REC-19 | PRIN-NATIVE-01, COMPOSER-HARNESS-01, restated: a thread or a draft names its own harness, whose list is the only one its composer reads |
+| LEDGER-REC-22 | WIRE-SHAPE-01, the server's |
+| LEDGER-REC-23 | WIRE-SHAPE-01, WIRE-SEGMENT-01, the server's |
+| LEDGER-NATIVE-1 | PRIN-NATIVE-01, COMPOSER-EFFORT-01; Configure opens the classic's Settings until M3's |

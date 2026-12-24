@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): CONV-TEXT-01: a plan that a harness proposes in Plan mode is the turn's answer. CONV-LIVE-03: a connected tool's own words on how far it is show under its running step.
 - 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-TEXT-03, new: a chart in a reply. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
@@ -107,6 +108,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A segment open while its phase is not known reads as commentary until its `item/completed` names its phase; a final segment then takes full strength in place, with no other change.
   - The answer of a turn is its one final segment that is not superseded; there is at most one (WIRE-SEGMENT-03's rule). Text never stands as the answer because it came last.
   - A reply a restart cut off (`assistant-<turnId>-restart<n>`) reads as commentary where it stands, under the note "Cut off when Trebell restarted", and is never the answer, whether the turn went on after the restart or ended there; the turn's answer is what it wrote after the restart (its final segment, or its reply item `assistant-<turnId>`). Every other `agentMessage` of a turn without segments reads as its final text.
+  - A plan that a harness proposes in its Plan mode (a `plan` item with its text) reads as the answer: it streams, stays in view after the fold and is copied as a reply is.
   - Raw HTML in the text shows as text, never as markup.
   - The Markdown renderer is loaded before the first reply draws, and a reply is never shown as plain Markdown source first (PERF-P7).
 - **Checks:**
@@ -492,7 +494,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** items as they start, grow and end (`item/started`, `item/tool/progress`, `item/completed`, `src/agent-relay.mjs:2125-2145`; WIRE-SHAPE-01); text and output deltas with offsets (WIRE-STREAM-01, WIRE-STREAM-02; S1-8); Native's model calls as segments cut at its tool calls (S1-7a, S1-9); Native's command output while the command runs (S1-12).
 - **Rules:**
   - A row appears in the first frame after its item's first frame arrives, and text shows as it arrives, gathered at most one frame (PRIN-LIVE-01).
-  - A running command shows its last 6 lines under its line; once it ends they go and its status shows; the whole output is in the opened step (CONV-STEP-02).
+  - A running command shows its last 6 lines under its line; once it ends they go and its status shows; the whole output is in the opened step (CONV-STEP-02). A connected tool that says how far it is (`progress`) shows its latest words there.
   - The rail has one tick per step of the turn, in order; text, reasoning, notices and waits have none.
   - A row added at the end never moves the rows above it (CONV-STREAM-01).
 - **Checks:**

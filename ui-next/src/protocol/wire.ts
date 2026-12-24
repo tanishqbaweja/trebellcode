@@ -13,6 +13,7 @@ import type * as timeline from "../../../src/ui-protocol/timeline.mjs";
 export type UserMessageItem = z.infer<typeof items.userMessageItem>;
 export type TextSegmentItem = z.infer<typeof items.textSegmentItem>;
 export type AgentMessageItem = z.infer<typeof items.agentMessageItem>;
+export type PlanItem = z.infer<typeof items.planItem>;
 export type ReasoningItem = z.infer<typeof items.reasoningItem>;
 export type CommandExecutionItem = z.infer<typeof items.commandExecutionItem>;
 export type ContextItem = z.infer<typeof items.contextItem>;
@@ -71,8 +72,9 @@ export type TurnRetryParams = z.infer<typeof timeline.turnRetryUpdated>;
 export type ToolCallParams = z.infer<typeof requests.toolCallParams>;
 export type ServerRequestResolvedParams = z.infer<typeof requests.serverRequestResolved>;
 
-/** Whether an item is one of the two kinds whose text streams as item/agentMessage/delta. */
-export const isTextItem = (item: TimelineItem): item is TextSegmentItem | AgentMessageItem => item.type === "textSegment" || item.type === "agentMessage";
+/** Whether an item is one of the kinds whose text streams as item/agentMessage/delta: a harness's own plan in words too. */
+export const isTextItem = (item: TimelineItem): item is TextSegmentItem | AgentMessageItem | PlanItem => item.type === "textSegment" || item.type === "agentMessage" || item.type === "plan";
+export const isPlanItem = (item: TimelineItem): item is PlanItem => item.type === "plan";
 export const isReasoningItem = (item: TimelineItem): item is ReasoningItem => item.type === "reasoning";
 export const isCommandItem = (item: TimelineItem): item is CommandExecutionItem => item.type === "commandExecution";
 export const isSegmentItem = (item: TimelineItem): item is TextSegmentItem => item.type === "textSegment";

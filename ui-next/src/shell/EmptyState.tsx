@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 import { backToClassic } from "../app/desktop-ui";
 import styles from "./EmptyState.module.css";
 
@@ -26,6 +26,11 @@ export function EmptyState({ kind, title, body, mascot = false, action }: EmptyS
       {action ? <div className={styles.action}>{action}</div> : null}
     </div>
   );
+}
+
+/** An empty state's action that acts where it is. */
+export function EmptyAction({ hook, onClick, children }: { readonly hook: string; readonly onClick: MouseEventHandler; readonly children: ReactNode }) {
+  return <button type="button" className={styles.link} data-tb={hook} onClick={onClick}>{children}</button>;
 }
 
 /** An empty state's action that leaves for the classic UI, at the server's root. */

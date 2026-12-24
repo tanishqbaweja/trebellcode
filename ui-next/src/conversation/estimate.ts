@@ -3,7 +3,7 @@ import type { ItemRecord } from "../store/records";
 import { itemAt, type TrebellState } from "../store/store";
 import { replyParts } from "./charts";
 import { isAnswer, type ConversationRow } from "./rows";
-import { commandOutput, isCommand, lastLines } from "./step-details";
+import { runningTail } from "./step-details";
 import { stepStatus, type ToolItem } from "./steps";
 import { textBlocks } from "./text-blocks";
 
@@ -297,8 +297,8 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
     case "step": {
       // One line, and under a running command its last lines of output, one line of code each (CONV-LIVE-03).
       const item = itemAt(state, row.turnKey, row.itemKey) as unknown as ToolItem | undefined;
-      const running = item !== undefined && state.turns.byKey[row.turnKey]?.status === "inProgress" && stepStatus(item, false) === "running" && isCommand(item);
-      const tail = running ? lastLines(commandOutput(item), TAIL_LINES) : "";
+      const running = item !== undefined && state.turns.byKey[row.turnKey]?.status === "inProgress" && stepStatus(item, false) === "running";
+      const tail = running ? runningTail(item, TAIL_LINES) : "";
       return ROW_PAD_PX + 8 + UI_LINE_PX + (tail ? 4 + tail.split("\n").length * CODE_LINE_PX : 0);
     }
     case "plan": {

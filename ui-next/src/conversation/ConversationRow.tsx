@@ -42,7 +42,7 @@ import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
 import type { CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
-import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, lastLines, nativeEditChanges, readableText, readPath, refusalText, toolText, type ChangeKind, type DiffLine } from "./step-details";
+import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, nativeEditChanges, readableText, readPath, refusalText, runningTail, toolText, type ChangeKind, type DiffLine } from "./step-details";
 import { STEP_ACTIONS, stepAction, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
 import styles from "./Conversation.module.css";
 
@@ -646,6 +646,14 @@ function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: str
   );
 }
 
+/** Text of the model's as its Markdown, or as it was written when the renderer could not be had (LAYOUT-ERROR-03). */
+function Prose({ text, done }: { readonly text: string; readonly done: boolean }) {
+  const { onParse } = useScope();
+  const markdown = useMarkdown();
+  if (markdown === "failed") return <p className={styles.plain}>{text}</p>;
+  return markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />;
+}
+
 /**
  * The model's text (CONV-TEXT-01) as Markdown, drawn block by block as it streams (CONV-STREAM-01): each finished block is parsed once and
  * kept, and only the open block at the end is parsed again as text arrives. Until the renderer has loaded, the text is held and the row
@@ -655,10 +663,9 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store, threadId, onParse } = useScope();
+  const { store, threadId } = useScope();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => textDone(state, row.turnKey, row.itemKey));
-  const markdown = useMarkdown();
   const said = item && isTextItem(item) ? item.text : "";
   const { text, charts } = useMemo(() => replyParts(said, done), [said, done]);
   const folder = useTrebellStore(store, state => (charts.length ? state.threads.byId[threadId]?.cwd ?? null : null));
@@ -682,7 +689,7 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   }, [replaced]);
   const body = (
     <div ref={trackText} className={styles.text} dir="auto" data-tb-data="">
-      {markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />}
+      <Prose text={text} done={done} />
       {charts.map((chart, index) => <ChartCard key={`${chartName(chart)}\n${String(index)}`} chart={chart} threadId={threadId} folder={folder} environmentId={environmentId} />)}
     </div>
   );
@@ -712,8 +719,7 @@ function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store, threadId, onParse } = useScope();
-  const markdown = useMarkdown();
+  const { store, threadId } = useScope();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => reasoningDone(state, row.turnKey, row.itemKey));
   const open = useOpened(row.key);
@@ -739,7 +745,7 @@ function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
         </button>
         {open && (
           <div className={`${styles.text} ${styles.thought}`} dir="auto" data-tb="reasoning.text" data-tb-data="">
-            {markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />}
+            <Prose text={text} done={done} />
           </div>
         )}
       </div>
@@ -816,7 +822,7 @@ function StepRowView({ row }: { readonly row: StepRow }) {
   const status = stepStatus(tool, !running);
   const words = stepWords(tool);
   const said = wordsText(words);
-  const tail = status === "running" && isCommand(tool) ? lastLines(commandOutput(tool), TAIL_LINES) : "";
+  const tail = status === "running" ? runningTail(tool, TAIL_LINES) : "";
   return (
     <div className={styles.row} {...itemHooks(row, item, item?.type ?? "dynamicToolCall")} data-tb-state={status}>
       <div className={workLane(running, styles.stepRow)}>

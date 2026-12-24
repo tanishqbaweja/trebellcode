@@ -28,6 +28,19 @@ const model = (catalog: NativeModels, id: string): NativeModel => {
 };
 const pick = (patch: Partial<Parameters<typeof modelChoice>[0]>) => modelChoice({ catalog: OPENAI, picked: null, thread: null, last: null, fallback: null, ...patch });
 
+// Only Codex names its own speeds and keeps Standard as a pick.
+const ONE_FASTER = { tiers: ["fast"], names: {}, standard: null };
+
+test("COMPOSER-EFFORT-01, LEDGER-COMP-67, LEDGER-COMP-134: Codex's speeds go by Codex's names; the one of the person's own Codex settings shows and is not sent, and Standard picked is", () => {
+  const entry: NativeModel = { id: "gpt-6-astra", label: "GPT-6 Astra", row: { id: "gpt-6-astra", serviceTiers: [{ id: "priority", name: "Fast" }], defaultServiceTier: "default" } };
+  const own = { ...entry, row: { ...entry.row, defaultServiceTier: "priority" } }, saved = (tier: string): SavedLevels => ({ efforts: {}, tiers: { "codex:openai:gpt-6-astra": tier } });
+  const shape = { tiers: ["priority"], names: { priority: "Fast" }, standard: "default" };
+  assert.deepEqual(speedChoice(NOTHING, "openai", entry, "codex"), { ...shape, tier: "", sends: null });
+  assert.deepEqual(speedChoice(saved("priority"), "openai", entry, "codex"), { ...shape, tier: "priority", sends: "priority" });
+  assert.deepEqual(speedChoice(NOTHING, "openai", own, "codex"), { ...shape, tier: "priority", sends: null });
+  assert.deepEqual(speedChoice(saved("default"), "openai", own, "codex"), { ...shape, tier: "", sends: "default" });
+});
+
 test("COMPOSER-EFFORT-01: identical model ids in Cursor and Native have distinct levels and only advertised relay options", () => {
   const key = "cursor:openai:gpt-6-luna", other = "native:openai:gpt-6-luna";
   const saved = { efforts: { [key]: "high", [other]: "max" }, tiers: { [other]: "fast" } };
@@ -36,7 +49,7 @@ test("COMPOSER-EFFORT-01: identical model ids in Cursor and Native have distinct
   assert.equal(speedChoice(saved, "openai", entry, "cursor"), null);
   const offered = { ...entry, row: { reasoningEfforts: ["low", "high"], serviceTiers: ["fast"] } };
   assert.deepEqual(thinkingChoice(saved, "openai", offered, "cursor"), { levels: ["low", "high"], level: "high", measured: null, offersDefault: true });
-  assert.deepEqual(speedChoice(saved, "openai", offered, "cursor"), { tiers: ["fast"], tier: "" });
+  assert.deepEqual(speedChoice(saved, "openai", offered, "cursor"), { ...ONE_FASTER, tier: "", sends: null });
   assert.equal(thinkingChoice(saved, "openai", entry)?.level, "max");
 });
 
@@ -79,8 +92,8 @@ test("COMPOSER-EFFORT-01 a: GPT-6 Luna with nothing saved reads Max, the level i
   assert.deepEqual(thinkingChoice(NOTHING, "openai", luna), { levels: ["none", "low", "medium", "high", "xhigh", "max"], offersDefault: false, measured: "max", level: "max" });
   const fast: SavedLevels = { efforts: {}, tiers: { [savedKey("openai", "gpt-6-luna")]: "fast" } };
   assert.equal(thinkingChoice(fast, "openai", luna)?.level, "max");
-  assert.deepEqual(speedChoice(fast, "openai", luna), { tiers: ["fast"], tier: "fast" });
-  assert.deepEqual(speedChoice(NOTHING, "openai", luna), { tiers: ["fast"], tier: "" }, "Standard with nothing saved");
+  assert.deepEqual(speedChoice(fast, "openai", luna), { ...ONE_FASTER, tier: "fast", sends: "fast" });
+  assert.deepEqual(speedChoice(NOTHING, "openai", luna), { ...ONE_FASTER, tier: "", sends: null }, "Standard with nothing saved");
 });
 
 test("COMPOSER-EFFORT-01 d: GPT-5.6 with nothing saved reads Default, which sends no level, and offers Default then Low to Extra high; a saved level reads as itself, and Speed is not offered", () => {
@@ -106,8 +119,8 @@ test("COMPOSER-EFFORT-01 c and LEDGER-COMP-32: a model that takes no level shows
 
 test("COMPOSER-EFFORT-01 a, LEDGER-COMP-33: Speed offers Fast on each provider's own fast models, OpenAI's and Anthropic's, saved under that provider's key, and no Speed on their others", () => {
   for (const [provider, catalog, fast, other] of [["openai", OPENAI, "gpt-6-luna", "gpt-5"], ["anthropic", ANTHROPIC, "claude-opus-5-5", "claude-sonnet-5-5"]] as const) {
-    assert.deepEqual(speedChoice(NOTHING, provider, model(catalog, fast)), { tiers: ["fast"], tier: "" }, `${fast} starts at Standard`);
-    assert.deepEqual(speedChoice({ efforts: {}, tiers: { [`native:${provider}:${fast}`]: "fast" } }, provider, model(catalog, fast)), { tiers: ["fast"], tier: "fast" });
+    assert.deepEqual(speedChoice(NOTHING, provider, model(catalog, fast)), { ...ONE_FASTER, tier: "", sends: null }, `${fast} starts at Standard`);
+    assert.deepEqual(speedChoice({ efforts: {}, tiers: { [`native:${provider}:${fast}`]: "fast" } }, provider, model(catalog, fast)), { ...ONE_FASTER, tier: "fast", sends: "fast" });
     assert.equal(speedChoice({ efforts: {}, tiers: { [`native:${provider}:${other}`]: "fast" } }, provider, model(catalog, other)), null, `${other} has no faster speed`);
   }
 });

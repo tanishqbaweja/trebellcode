@@ -1,6 +1,7 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Suspense, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { createStore, useStore } from "zustand";
+import { lazyPart } from "../app/lazy-part";
 import { fetchProjects, type ProjectList } from "../app/projects";
 import { modalOpen, showModalAtCaret } from "../keys/focus";
 import { ignorePressRest, pressOnce } from "../press/press-once";
@@ -8,7 +9,7 @@ import { t } from "../strings/strings";
 import styles from "./Palette.module.css";
 
 // The field belongs to the shell. Each open starts the project read alongside the lazy list, never on a keystroke or a render.
-const PaletteList = lazy(() => import("./PaletteList"));
+const PaletteList = lazyPart(() => import("./PaletteList"));
 const palette = createStore<{ read: Promise<ProjectList> | null }>(() => ({ read: null }));
 const close = (): void => palette.setState({ read: null });
 export function togglePalette(): void {
@@ -54,7 +55,7 @@ function PaletteWindow({ read }: { readonly read: Promise<ProjectList> }) {
       }
     } else if (key === "Tab") {
       event.preventDefault();
-      const retry = event.currentTarget.querySelector<HTMLElement>('[data-tb="palette.retry"]');
+      const retry = event.currentTarget.querySelector<HTMLElement>('[data-tb="palette.retry"], [data-tb="part.reload"]');
       (retry && event.target === field.current ? retry : field.current)?.focus();
     } else if (event.target === field.current && !event.ctrlKey && !event.altKey && !event.metaKey) {
       if (key === "Enter") {

@@ -131,6 +131,60 @@ test("PERF-P5: opening an unseen short thread sends at most five requests includ
   expect(total).toBeLessThanOrEqual(5);
 });
 
+test("PERF-P5, PRIN-THIN-01: a window that starts with threads listed and one of them shown, and starts again, only reads: it writes no thread, no catalog and no setting back to the server",async({page,relay})=>{
+  const thread=seed(relay,short("Shown"));
+  for(let index=0;index<12;index+=1)seed(relay,short(`Listed ${index}`));
+  await page.goto(`/next/thread/${thread.id}`);
+  for(const start of ["the first start","a reload"]){
+    if(start==="a reload"){relay.reset();await page.reload()}
+    await expect(history(page,thread.shown)).toBeVisible();
+    await expect(hook(page,"sidebar.count")).toHaveText("13");
+    await settle(page);
+    expect(relay.http.filter(request=>!request.startsWith("GET ")),start).toEqual([]);
+    const asked=new Set(relay.sockets);
+    for(const read of ["initialize","trebell/hello","trebell/threads/list","thread/resume","thread/turns/list","thread/queue/list"])asked.delete(read);
+    expect([...asked],start).toEqual([]);
+  }
+});
+
+test("PERF-P8 (the rows drawn): a thread of 120 turns whose newest ran 300 steps draws only the rows near the view, folded, opened to every step and back at the first one, and a window resized searches the page for nothing",async({page,relay})=>{
+  const turns=Array.from({length:120},(_,index)=>({user:`Question ${index}`,items:[commandItem(`command-${index}`,"npm test"),replyItem(`answer-${index}`,`Answer ${index}.`)]}));
+  turns.push({user:"Check every part",items:[...Array.from({length:300},(_,index)=>commandItem(`step-${index}`,`node --test part-${index}.test.mjs`)),replyItem("reply-last","All 300 parts pass.")]});
+  const thread=seedHistory(relay,{name:"Long thread",shown:"All 300 parts pass.",turns});
+  await home(page);await open(page,thread);
+  const rows=page.locator('[data-tb="conv.scroller"] [data-tb-row-id]'),step=index=>page.locator(`[data-tb="turn.item"][data-tb-item-id="step-${index}"]`);
+  const few=async when=>{
+    const ids=await rows.evaluateAll(rows=>rows.map(row=>row.dataset.tbRowId));
+    expect(ids.length,when).toBeGreaterThan(3);expect(ids.length,when).toBeLessThan(100);
+    expect(new Set(ids).size,`${when}: each row once`).toBe(ids.length);
+  };
+  await few("as it opens");
+  await hook(page,"turn.working").last().click();
+  const group=hook(page,"turn.group");
+  await expect(group).toHaveAttribute("data-tb-count","300");
+  await group.click();
+  await expect(step(299)).toHaveCount(1);await expect(step(0)).toHaveCount(0);
+  await few("with every step open, at its end");
+  const view=await hook(page,"conv.scroller").boundingBox();
+  await page.mouse.move(view.x+view.width/2,view.y+view.height/2);
+  await expect.poll(async()=>{await page.mouse.wheel(0,-1_500);return step(0).count()},{timeout:20_000}).toBe(1);
+  await expect(step(299)).toHaveCount(0);
+  await few("back at the first step");
+  // As the window changes size, the list measures the rows it draws and looks for nothing else.
+  await page.evaluate(()=>{
+    window.searched=[];
+    for(const name of ["querySelector","querySelectorAll"])for(const proto of [Element.prototype,Document.prototype]){
+      const own=proto[name];
+      proto[name]=function(...args){if(this===document||this.closest?.('[data-tb="conv"]'))window.searched.push(`${name} ${args[0]}`);return own.apply(this,args)};
+    }
+  });
+  for(const height of [700,620,560,980]){
+    await page.setViewportSize({width:1600,height});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  }
+  expect(await page.evaluate(()=>window.searched)).toEqual([]);
+});
+
 for(const screen of ["start","conversation","error"]){
   test(`PERF-P6: no infinite animations or requests at idle on ${screen}`,async({page,relay})=>{
     if(screen==="error"){

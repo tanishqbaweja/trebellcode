@@ -98,6 +98,9 @@ export function lastLines(output: string, count: number): string {
   return all.slice(-count).join("\n");
 }
 
+/** What shows under a running step's line: a command's last lines of output, or how far a connected tool says it is (CONV-LIVE-03). */
+export const runningTail = (item: ToolItem, count: number): string => lastLines(isCommand(item) ? commandOutput(item) : text(item["progress"]), count);
+
 /** A text's last lines when it is long, where a command's failure shows, with how many lines come before them. */
 export function cutEnd(value: string, limit = TEXT_LINE_LIMIT): CutText {
   const all = lines(value);

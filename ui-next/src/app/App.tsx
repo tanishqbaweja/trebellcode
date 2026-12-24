@@ -13,6 +13,7 @@ import { appTimeline } from "../socket/connection";
 import { selectConnectionStatus, selectPanel, useTrebell } from "../store/store";
 import { readAppSettings } from "./app-settings";
 import { DraftArrival } from "./draft-arrival";
+import { lazyPart } from "./lazy-part";
 import { readProjects } from "./projects";
 import { Startup } from "./Startup";
 import { loadThreadScreen } from "./thread-screen";
@@ -21,7 +22,7 @@ import { loadThreadScreen } from "./thread-screen";
 const Gallery = lazy(() => import("../gallery/Gallery"));
 // A thread's screen, its conversation and its composer, is code of its own outside the app's first load (PERF-BUDGET-01), which the app
 // starts loading as it boots (main.tsx), so it is there by the time a thread opens.
-const ThreadScreen = lazy(() => loadThreadScreen().then(module => ({ default: module.ThreadScreen })));
+const ThreadScreen = lazyPart(async () => ({ default: (await loadThreadScreen()).ThreadScreen }));
 
 /** The app: the shell around the screen the route names, or the gallery, which draws its entries on the whole window. */
 export function App() {
