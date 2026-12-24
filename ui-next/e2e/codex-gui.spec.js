@@ -68,7 +68,7 @@ test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread sho
 
 test("CONV-STEP-01 h: a Codex command goes by what it runs, not by the shell Codex calls for it, and opens to the whole line",async({page})=>{
   const line='"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoProfile -Command "cd parser; npm test"';
-  await app(page,{steps:[{run:line,output:"3 passing\n"},{say:"They pass."}]},async w=>{
+  await app(page,{steps:[{run:line,ask:false,output:"3 passing\n"},{say:"They pass."}]},async w=>{
     await draftInCodex(page,w,"Run the tests");await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="edits"]').click();await input(page).press("Enter");await expect(final(page)).toHaveText("They pass.");await opened(page);
     const step=item(page,"commandExecution");await expect(hook(step,"step.label")).toHaveText("npm test");await hook(step,"step.toggle").click();await expect(hook(step,"step.command")).toHaveText(line,{useInnerText:true});
   });
@@ -258,7 +258,7 @@ test("CONV-RETRY-01 e, WIRE-LIMIT-01 a: a Codex model with no room is waited for
 });
 
 test("CONV-MSG-01 g: a message sent into a Codex turn stands there waiting until Codex reads it, and comes back to the composer when the turn is stopped first",async({page})=>{
-  await app(page,{slowSteer:true,steps:[{run:"npm test",output:"ok\n",hold:"tests"},{wait:"never"}]},async w=>{
+  await app(page,{slowSteer:true,steps:[{run:"npm test",ask:false,output:"ok\n",hold:"tests"},{wait:"never"}]},async w=>{
     const steer=async text=>{await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-mode","steer");await input(page).press("Enter")},sent=page.locator('[data-tb="turn.item"][data-tb-item-id^="steer-"]');
     await draftInCodex(page,w,"Test it");await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="edits"]').click();await input(page).press("Enter");await expect(item(page,"commandExecution")).toBeVisible();
     await steer("And the docs");await expect(sent).toHaveAttribute("data-tb-state","waiting");await expect(sent).toContainText("Waits until Codex reads it");await expect(sent).toContainText("And the docs");await tidy(page);
