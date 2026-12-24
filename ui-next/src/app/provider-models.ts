@@ -43,7 +43,10 @@ export async function readProviderModels(provider: string, again = false): Promi
   let models: NativeModels;
   try {
     const response = await fetch(`/api/models?harness=native&provider=${encodeURIComponent(provider)}`, { cache: "no-store", headers: { accept: "application/json" } });
-    models = nativeModelsOf(await response.json().catch(() => null), response.ok);
+    const answer = await response.json().catch(() => null) as { readonly ready?: unknown } | null;
+    models = nativeModelsOf(answer, response.ok);
+    // The answer says whether there is a key, which another window may have saved or removed since.
+    if (response.ok && answer) setup.setState(({ providers }) => ({ providers: providers?.map(row => (row.id === provider && row.hasKey !== (answer.ready === true) ? { ...row, hasKey: !row.hasKey } : row)) ?? null }));
   } catch (error) {
     models = nativeModelsOf({ error: error instanceof Error ? error.message : null }, false);
   }
@@ -82,5 +85,6 @@ export function useProviderModels(provider: string | null, key: string, wanted =
   const own = useNativeModels(key, wanted && other === null);
   useEffect(() => { if (wanted && other !== null) void readProviderModels(other); }, [wanted, other, key]);
   const listed = useLists(state => (other === null ? null : (state[other]?.models ?? LOADING_MODELS)));
-  return listed ?? own;
+  // Until the window knows which one is picked, its list can be another provider's than the thread's.
+  return listed ?? (provider !== null && own.provider !== null && own.provider !== provider ? LOADING_MODELS : own);
 }

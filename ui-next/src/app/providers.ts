@@ -1,6 +1,6 @@
 import { nativeModelsOf } from "../composer/catalog";
 import { createReads } from "../settings/reads";
-import { nativeAsks, setup } from "../socket/bootstrap";
+import { nativeAsks, readBootstrap, setup } from "../socket/bootstrap";
 import { appSavedPicks } from "./app-settings";
 import { takeNativeModels, useCatalog } from "./native-models";
 import { dropList, keepList } from "./provider-models";
@@ -68,7 +68,7 @@ function take(id: string, answer: Readonly<Record<string, unknown>>, tested: boo
   const row = answer["provider"] as ProviderRow, usable = answer["ready"] === true;
   const models = { ...nativeModelsOf(usable ? { ...answer, agentRuntime: "native" } : null, true), provider: id };
   const before = setup.getState(), selected = typeof answer["selected"] === "string" ? answer["selected"] : before.provider;
-  const providers = (before.providers ?? []).map(each => (each.id === id ? row : { ...each, usedBy: { ...each.usedBy, native: each.id === selected } }));
+  const providers = before.providers?.map(each => (each.id === id ? row : { ...each, usedBy: { ...each.usedBy, native: each.id === selected } })) ?? null;
   // Threads on the provider picked before go on with the list the window has of it.
   const { models: native } = useCatalog.getState();
   if (selected === id && before.provider !== null && before.provider !== id && native.state.state === "ready") keepList(before.provider, native);
@@ -80,6 +80,8 @@ function take(id: string, answer: Readonly<Record<string, unknown>>, tested: boo
   }
   setup.setState({ providers, ...(selected === id ? { provider: id, providerName: row.name, needsKey: !usable, ...(before.harness === "native" ? { ready: usable, status: "" } : {}) } : {}) });
   if (isRecord(answer["settings"])) appSavedPicks.moved(answer["settings"]);
+  // Another window picked another one meanwhile.
+  if (selected !== id && selected !== before.provider) void readBootstrap();
 }
 
 /** Asks the server for a pick, a key or a test of one provider. It throws a ProviderRefusal when nothing was done. */

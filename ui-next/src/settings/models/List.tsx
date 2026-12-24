@@ -36,7 +36,7 @@ export function ModelsLine({ row }: { readonly row: ProviderRow }) {
     return () => void openLists.delete(row.id);
   }, [open, row.id]);
   const name = providerName(row.id), count = models.models.length;
-  const shows = !row.hasKey ? null : state === "loading" ? "reading" : state === "failed" ? "failed" : state === "empty" ? "empty" : row.fixedModels ? "fixed" : "listed";
+  const shows = !row.hasKey ? null : state === "loading" ? "reading" : state === "failed" ? "failed" : state === "empty" ? "empty" : row.fixedModels && count === 1 ? "fixed" : "listed";
   // The key's row says already that the provider refused the key.
   if (shows === null || (shows === "failed" && row.test?.ok === false)) return null;
   const again = (): void => void readProviderModels(row.id, true);

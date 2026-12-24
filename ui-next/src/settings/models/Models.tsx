@@ -13,7 +13,7 @@ import { setup } from "../../socket/bootstrap";
 import { t } from "../../strings/strings";
 import { Key, type HeldKey } from "../key/Key";
 import { MarkedContext, markOf } from "../marked";
-import { settingsWindow, type Way } from "../window";
+import { halfFilled, settingsWindow, type Way } from "../window";
 import type { OwnControl, Parts, PickControl } from "../parts";
 import { ReadLine } from "../ReadLine";
 import { useReads, type Reads } from "../reads";
@@ -117,7 +117,7 @@ function ProviderKey({ row, labelledBy, describedBy, off }: OwnControl & { reado
   const provider = providerName(row.id);
   return (
     <Key id={row.id} service={provider} held={heldOf(row, unreadable)} way={wayTo(row.id)} name={() => ({ id: "harnesses.key", values: { provider } })} data={{ "data-tb-provider": row.id }}
-      labelledBy={labelledBy} describedBy={describedBy} off={off} onSave={key => saveKey(row.id, key)} onTest={() => testKey(row.id)} onRemove={() => removeKey(row.id)}
+      labelledBy={labelledBy} describedBy={describedBy} off={off} onSave={key => saveKey(row.id, key)} onTest={() => testKey(row.id)} onAsk={() => void providersRead.read()} onRemove={() => removeKey(row.id)}
       question={{ heading: t("models.key.remove", { provider }), children: <Stops row={row} /> }} />
   );
 }
@@ -151,8 +151,8 @@ function UnderKey() {
 function OtherKeys({ rows }: { readonly rows: readonly ProviderRow[] }) {
   const go = useStore(settingsWindow, state => state.open?.go ?? null);
   const wanted = go?.setting === "models.key" && rows.some(row => row.id === go.provider);
-  const [open, setOpened] = useState(false);
-  // A way to one of them opens the fold, which the person can close again.
+  // It opens by itself for a key that was typed and not sent, and for a way to one of them, and the person can close it again.
+  const [open, setOpened] = useState(() => rows.some(({ id }) => halfFilled.has(id)));
   useLayoutEffect(() => { if (wanted) setOpened(true); }, [go, wanted]);
   const list = useId();
   const saved = rows.filter(row => row.keySource === "settings").length;
