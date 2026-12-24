@@ -67,7 +67,8 @@ import { AGENT_SOCKET_FEATURES, answerHello, timelineRead, timelineTurnStatus, w
 import { windowRequests } from "./window-requests.mjs";
 import { threadViewParams } from "./ui-protocol/timeline.mjs";
 import { answerThreadTool, browserAnswerReceipt } from "./native-thread-tools.mjs";
-import { SUBMISSION_KEEP_MS, createTurnSubmissions, cursorSubmitCheck, isSubmitMethod, threadEnvironmentId as resolveThreadEnvironment } from "./turn-submit.mjs";
+import { acpReplyOwners, ACP_REPLY_OWNERS } from "./relay-thread-view.mjs";
+import { SUBMISSION_KEEP_MS, createTurnSubmissions, relaySubmitCheck, isSubmitMethod, threadEnvironmentId as resolveThreadEnvironment } from "./turn-submit.mjs";
 import { PENDING_ORDER, createThreadFeed } from "./thread-feed.mjs";
 import { ThreadFeedMarks } from "./thread-feed-marks.mjs";
 import { dirname, join, resolve as resolvePath } from "node:path";
@@ -972,7 +973,7 @@ function tokenUsageOf(update){
 // services), the GUI server's own; submissionKeepMs: how long a submission's outcome is kept after it ends (WIRE-SUBMIT-05).
 // codexThreads: what the GUI server saw of Codex's threads on the Codex socket (src/codex-feed-status.mjs), for the thread feed's records
 // of the threads Codex keeps, which the relay does not hold (WIRE-FEED-03); null where no Codex runs.
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,harnessTextSegments=[],relaySubmit=[]}={}){
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,harnessTextSegments=[],relaySubmit=[],acpReplies=[]}={}){
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -1364,9 +1365,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // starting the harness again after the relay closed or in the environment it left.
       const generation=sessionGeneration;await starting.catch(()=>{});
       if(generation!==sessionGeneration)throw restartedWhileStarting();
-      // A fork joining a submitted Cursor start uses the session just as a fork arriving after startup does.
+      // A fork joining a submitted ACP start uses the session just as a fork arriving after startup does.
       // Reopening it from the old thread record here could turn Read only back into Auto-accept edits.
-      if(thread.runtime==="cursor"&&!options.freshIfLost&&submissions.underWay(thread.id)&&sessions.has(thread.id))return usedSession(sessions.get(thread.id));
+      if(replyEnabled(thread.runtime)&&!options.freshIfLost&&submissions.underWay(thread.id)&&sessions.has(thread.id))return usedSession(sessions.get(thread.id));
       return ensureSession(threadStore.get(thread.id)||thread,context,options);
     }
     const run=startSession(thread,context,options);sessionStarts.set(thread.id,run);
@@ -1488,8 +1489,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // Track the session, not the selected profile: the person can switch while a turn is still running.
   const segmentedHarnesses=new Set(Array.isArray(harnessTextSegments)?harnessTextSegments:[]),segmentedSessions=new WeakSet();
   // The GUI opts into sends separately from reads. A relay without the model and profile checks cannot opt in.
-  const cursorSubmit=Array.isArray(relaySubmit)&&relaySubmit.length===1&&relaySubmit[0]==="cursor"&&segmentedHarnesses.has("cursor")
-    &&typeof submitServices?.models==="function"&&typeof runtimeManager.activeInstance==="function"&&typeof runtimeManager.instances==="function"&&typeof state?.settings==="function";
+  const canCheckReplies=typeof submitServices?.models==="function"&&typeof runtimeManager.activeInstance==="function"&&typeof runtimeManager.instances==="function"&&typeof state?.settings==="function";
+  const cursorSubmit=canCheckReplies&&Array.isArray(relaySubmit)&&relaySubmit.length===1&&relaySubmit[0]==="cursor"&&segmentedHarnesses.has("cursor");
+  const acceptedAcp=canCheckReplies?acpReplyOwners(acpReplies).filter(owner=>segmentedHarnesses.has(owner)):[];
+  const replyEnabled=runtime=>runtime==="cursor"?cursorSubmit:acceptedAcp.includes(runtime);
   const failedWhereItRuns=(harness,error,generation,session=null)=>Boolean(harness)&&typeof runtimeManager.recheck==="function"&&!isHarnessSessionLost(error)&&!isSessionRefusal(error)&&!(session&&closedSessions.has(session))&&!closing&&generation===sessionGeneration;
   // The relay closes a thread's session whose turn may still run (an archive, a delete, a profile switch): whatever error the harness
   // ends that prompt with, the relay caused it. What that session still asked of the person goes with it (closeSession).
@@ -2333,8 +2336,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       try{
         // A restart can resend the saved draft. Its private receipt distinguishes this work from a classic turn,
         // including on a fork whose only stored profile is in providerMeta.
-        const submitted=thread.runtime==="cursor"&&threadStore.hasSubmittedTurn?.(thread.id,recovery.turnId);
-        const checkSelection=submitted?cursorSubmitCheck(thread,cursorSelected):null;
+        const submitted=(thread.runtime==="cursor"||ACP_REPLY_OWNERS.includes(thread.runtime))&&threadStore.hasSubmittedTurn?.(thread.id,recovery.turnId);
+        const checkSelection=submitted?relaySubmitCheck(thread,relaySelected):null;
         checkSelection?.();
         const goal=assertGoalBudget(thread.id),session=await ensureSession(thread,context,{model:thread.model||null,freshIfLost:true,checkSelection});
         checkSelection?.();
@@ -3021,15 +3024,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // A classic start can fall back to another instance of the same harness. A submitted message cannot: compare the
   // actual selection, both stored ids and any warm session to the same destination after every wait.
-  function cursorSelected({id,cwd,instanceId}){
+  function relaySelected({runtime,id,cwd,instanceId}){
     const selected=readSettings(),thread=threadMetadata(id);
     // A managed environment can change hosts without changing id or folder. Only an explicit local thread is bound.
-    if(!cursorSubmit||!instanceId||!cwd||thread?.runtime!=="cursor"||thread.cwd!==cwd||thread.archived
-      ||selected.agentRuntime!=="cursor"||runtimeManager.activeRuntime()!=="cursor"||selected.agentRuntimeInstanceId!==instanceId
+    if(!replyEnabled(runtime)||!instanceId||!cwd||thread?.runtime!==runtime||thread.cwd!==cwd||thread.archived
+      ||selected.agentRuntime!==runtime||runtimeManager.activeRuntime()!==runtime||selected.agentRuntimeInstanceId!==instanceId
       ||selected.activeEnvironmentId!=null||thread.providerMeta?.environmentId!==null
       ||(thread.runtimeInstanceId??thread.providerMeta?.runtimeInstanceId)!==instanceId
       ||(thread.providerMeta?.runtimeInstanceId??instanceId)!==instanceId)return false;
-    const matches=instance=>instance?.id===instanceId&&instance.kind==="cursor"&&instance.enabled!==false;
+    const matches=instance=>instance?.id===instanceId&&instance.kind===runtime&&instance.enabled!==false;
     if(!matches(runtimeManager.activeInstance())||!runtimeManager.instances().some(matches)||threadRuntimeCwd(thread,null)!==cwd)return false;
     const session=sessions.get(id),held=session&&sessionHarnesses.get(session);
     return !session||(session instanceof AcpAgentSession&&!session.remoteIo&&session.cwd===resolvePath(cwd)&&matches(held?.instance)&&held.environmentId===null);
@@ -3044,7 +3047,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     activeRuntime:()=>runtimeManager.activeRuntime(),threadOf:threadMetadata,storedThread:peekThread,lastTurnOf:id=>lastTurnOf(String(id||"")),starting:id=>waitingSends.has(String(id||"")),
     storedSubmit:(hash,opening)=>threadStore.submitReceipt?.(hash,opening),
     settings:readSettings,threadMeta:id=>state?.threadMeta?.(id)||{},updateThreadMeta:(id,patch)=>state?.updateThreadMeta?.(id,patch),
-    cursorSelected:cursorSubmit?cursorSelected:null,services:submitServices||{},log,now,newId,keepMs:submissionKeepMs,
+    relaySelected:cursorSubmit||acceptedAcp.length?relaySelected:null,services:submitServices||{},log,now,newId,keepMs:submissionKeepMs,
   });
   // The thread feed (docs/ui-spec/15-wire.md WIRE-FEED-01 to WIRE-FEED-04), for the windows whose hello switched threadFeed on: every
   // stored thread of every harness, the relay's and Codex's. A relay thread works while its turn runs, reads stopping once a Stop is taken
@@ -3563,8 +3566,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       let thread=threadStore.get(params.threadId);if(!thread)throw new Error("Thread not found");const turnGoal=assertGoalBudget(thread.id);
       const {checkSelection}=internal;
       checkSelection?.();
-      // An older window must not replace the permission level or take over a submitted Cursor start while it waits.
-      if(thread.runtime==="cursor"&&!checkSelection&&submissions.underWay(thread.id))throw new Error("Cursor already has a pending turn");
+      // An older window must not replace the permission level or take over a submitted start while it waits.
+      if(replyEnabled(thread.runtime)&&!checkSelection&&submissions.underWay(thread.id))throw new Error(`${runtimeHarnessLabel(thread.runtime)} already has a pending turn`);
       // A concurrent start must not replace a live Native turn's window or change its permissions before the session refuses it.
       if(thread.runtime==="native"&&(thread.status?.type==="active"||waitingSends.get(thread.id)?.size>1))throw new Error("Trebell Native already has a running turn");
       // ACP requests name the session, not the prompt. Once a turn owns it a competing start cannot take its questions.
@@ -3579,7 +3582,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const heldMuse=sessions.get(thread.id),heldRefusal=heldMuse instanceof MuseAgentSession?heldMuse.modeRefusal(permissionPatch.permissionProfile||thread.providerMeta?.permissionProfile||"supervised"):null;if(heldRefusal)throw new Error(heldRefusal);
       if(!checkSelection&&(Object.keys(permissionPatch).length||Object.keys(providerPatch).length))thread=threadStore.update(thread.id,{providerMeta:{...(thread.providerMeta||{}),...permissionPatch,...providerPatch}});
       if(thread.runtime==="native"&&Array.isArray(params.dynamicToolNamespaces)&&params.dynamicToolNamespaces.length)thread=(await ensureNativeToolNamespaces(thread,params.dynamicToolNamespaces)).thread;
-      // Pass the requested launch permission without saving it until a submitted Cursor start has passed its checks.
+      // Pass the requested launch permission without saving it until a submitted ACP start has passed its checks.
       const setup=checkSelection?{checkSelection,permissionMode:permissionPatch.permissionProfile,onStartup:internal.onStartup}:{};
       const session=await sessionUnlessStopped(send,ensureSession(thread,context,{model:params.model||thread.model,freshIfLost:true,...setup}));
       checkSelection?.();
@@ -4049,7 +4052,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // The hello is answered in the same step that sets the window's flag, so every frame and answer the window gets before the hello's
         // answer is classic, and every one after it is shaped by the flag (WIRE-HELLO-01).
         if(message.method==="trebell/hello"){
-          const answer=answerHello(context,message.params,{features:AGENT_SOCKET_FEATURES,version,now,segmentedHarnesses,cursorSubmit:cursorSubmit&&readSettings().activeEnvironmentId==null});
+          const local=(cursorSubmit||acceptedAcp.length>0)&&readSettings().activeEnvironmentId==null;
+          const answer=answerHello(context,message.params,{features:AGENT_SOCKET_FEATURES,version,now,segmentedHarnesses,cursorSubmit:local&&cursorSubmit,acpReplies:local?acceptedAcp:[]});
           reply({id:message.id,...answer});askAgain();return;
         }
         try{

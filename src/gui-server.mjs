@@ -38,6 +38,7 @@ import { migrateHarnessSecrets } from "./legacy-harness-key-migration.mjs";
 import { AgentThreadStore } from "./agent-thread-store.mjs";
 import { importClaudeHistory, publicHistoryCandidate, scanLocalAgentHistory } from "./agent-history-import.mjs";
 import { agentPermissionModeFromStart, attachAgentRelay, GUI_RELAY_TEXT_SEGMENTS, retryStallMessage, stopUnansweredMessage } from "./agent-relay.mjs";
+import { ACP_REPLY_OWNERS } from "./relay-thread-view.mjs";
 import { keptModelCatalog } from "./turn-submit.mjs";
 import { nativeProviderTurn as sharedNativeProviderTurn } from "./native-provider-turn.mjs";
 import { nativeDefaultModel } from "./native-configuration.mjs";
@@ -2307,9 +2308,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // provider picked: the classic window checks against the list it loaded, while a provider's model list is a request to the provider
   // each time, so a send is given the kept one at once and an old one is read again behind it. The list a window loads (/api/models)
   // is kept for the next send too. The submit asks for a fresh read when the model is not in the kept list.
-  // A Cursor list belongs to one profile and environment, even when the next profile offers a model of the same name.
+  // A reply's model list belongs to one profile and environment, even when the next profile offers the same model.
   const submitScope=(runtime,provider)=>{
-    if(runtime!=="cursor")return runtime+"\0"+provider;
+    if(runtime!=="cursor"&&!ACP_REPLY_OWNERS.includes(runtime))return runtime+"\0"+provider;
     const selected=state.settings();
     return JSON.stringify([runtime,provider,selected.agentRuntimeInstanceId,selected.activeEnvironmentId??null]);
   };
@@ -4240,6 +4241,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     runtimeManager:agentRuntimes,
     harnessTextSegments:GUI_RELAY_TEXT_SEGMENTS,
     relaySubmit:["cursor"],
+    acpReplies:ACP_REPLY_OWNERS,
     threadStore:agentThreads,
     terminals,
     state,

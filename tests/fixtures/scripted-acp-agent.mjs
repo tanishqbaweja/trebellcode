@@ -59,7 +59,8 @@ function answer(message){
   if(!signedIn&&SETUPS.has(message.method))return send({jsonrpc:"2.0",id:message.id,error:{code:-32000,message:"Authentication required"}});
   if(message.method==="initialize")return reply(config.initialize||{protocolVersion:1,agentCapabilities:{}});
   if(message.method==="session/new")return reply({sessionId:"scripted-session",...(config.sessionNew||{}),...(options?{configOptions:options}:{})});
-  // A loaded or resumed session answers with the same options, and no sessionId (ACP).
+  // A resumed session can report its model list too. As on load, the caller already has its session id.
+  if(message.method==="session/resume"&&config.sessionResume?.models)return reply({models:config.sessionResume.models,...(options?{configOptions:options}:{})});
   if(message.method==="session/load"||message.method==="session/resume")return reply(options?{configOptions:options}:{});
   if(message.method==="session/set_config_option"){
     if(options)options=options.map(option=>option.id===message.params.configId?{...option,currentValue:message.params.value}:option);

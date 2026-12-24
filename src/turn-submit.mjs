@@ -21,7 +21,7 @@ import { submitParams } from "./ui-protocol/submit.mjs";
 // turn (turn/start, from src/turn-start-params.mjs), so a submit and the classic window's send give the same parameters for the same
 // input. Each step reaches the window that submitted as trebell/submission/phase; a submission that starts no turn ends with
 // trebell/submission/failed and the draft, which goes back into the composer. A follow-up to Trebell Native's running turn goes into
-// its queue or into the turn. A socket with a separate Cursor grant can also send to an idle thread of the selected profile.
+// its queue or into the turn. With a separate grant the socket can also send to an idle ACP thread of the selected local profile.
 
 // How long a submission's outcome is kept after it ends, for a window that reads it after a reconnect (WIRE-SUBMIT-05). Its client id
 // is kept as long, so the same submit sent again in that time is answered with its id and starts nothing new.
@@ -95,10 +95,10 @@ class SelectionChanged extends SessionRefusalError{}
 
 // The same check accompanies an ordinary send and the continuation of a saved submit. A fork may keep its
 // profile only in providerMeta. Capture the choice once so changing both the thread and the selection cannot retarget it.
-export function cursorSubmitCheck(thread,cursorSelected){
-  const destination={id:thread.id,cwd:thread.cwd,instanceId:thread.runtimeInstanceId??thread.providerMeta?.runtimeInstanceId};
+export function relaySubmitCheck(thread,relaySelected){
+  const destination={runtime:thread.runtime,id:thread.id,cwd:thread.cwd,instanceId:thread.runtimeInstanceId??thread.providerMeta?.runtimeInstanceId};
   return ()=>{
-    if(!cursorSelected(destination))throw new SelectionChanged("Select this computer and the Cursor thread's own profile, then reopen the thread before sending.");
+    if(!relaySelected(destination))throw new SelectionChanged(`Select this computer and the ${runtimeHarnessLabel(destination.runtime)} thread's own profile, then reopen the thread before sending.`);
   };
 }
 
@@ -115,8 +115,8 @@ export function cursorSubmitCheck(thread,cursorSelected){
  * - activeRuntime(), threadOf(id) (the stored thread's record), lastTurnOf(id) ({id, status} of its last turn), starting(id) (whether
  *   a turn/start of the thread is on its way, whichever window sent it), settings(), threadMeta(id) and updateThreadMeta(id, patch):
  *   the relay's harness, threads and Trebell's state.
- * - cursorSelected(destination): checks the stored owner, selected profile, environment, folder and any running session.
- *   Only a relay that also granted this socket relaySubmit supplies that check for a Cursor send.
+ * - relaySelected(destination): checks the stored owner, selected profile, environment, folder and any running session.
+ *   Only a socket with that harness's reply grant can use the check to start a turn.
  * - services: what the classic window asks the GUI server's routes for as it sends, asked of the same code (src/gui-server.mjs gives its
  *   own): environmentAvailable(id) (a named profile is enabled), cloneJob({path, environmentId, id?}) (the project's clone, then its job
  *   by id), validateAttachments({paths, environmentId})
@@ -125,7 +125,7 @@ export function cursorSubmitCheck(thread,cursorSelected){
  *   checkpoint(body) (POST /api/checkpoints) and linkCheckpoint(id, patch) (/api/checkpoints/link). A service left out is a step that
  *   does not run, as in the classic window's mock mode.
  */
-export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRuntime,threadOf,lastTurnOf,storedThread=threadOf,storedSubmit=()=>null,starting=()=>false,settings=()=>({}),threadMeta=()=>({}),updateThreadMeta=()=>{},cursorSelected=null,services={},log=()=>{},now=()=>Date.now(),newId=randomUUID,keepMs=SUBMISSION_KEEP_MS,schedule=setImmediate}){
+export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRuntime,threadOf,lastTurnOf,storedThread=threadOf,storedSubmit=()=>null,starting=()=>false,settings=()=>({}),threadMeta=()=>({}),updateThreadMeta=()=>{},relaySelected=null,services={},log=()=>{},now=()=>Date.now(),newId=randomUUID,keepMs=SUBMISSION_KEEP_MS,schedule=setImmediate}){
   const submissions=new Map(),byClientId=new Map(),expiries=new Set();let closed=false;
 
   // ---- The submission's record, its events and its end
@@ -258,6 +258,11 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     const saved=settings(),usage=threadOf(thread.id)?.tokenUsage,windowSize=Number(usage?.modelContextWindow),used=Number(usage?.last?.inputTokens);
     const threshold=Math.max(70,Math.min(95,Number(saved?.autoCompactThresholdPercent)||85));
     if(saved?.autoCompactContext!==true||!Number.isFinite(windowSize)||windowSize<=0||!Number.isFinite(used)||used/windowSize*100<threshold)return false;
+    // Grok's /compact starts another turn. This grant covers one reply only, not a second prompt or a queued follow-up.
+    if(record.relay){
+      refuse(record,"not-yet",`This thread needs compaction. Compact it in ${harnessName(thread.runtime)} in the classic window, then send again.`);
+      throw new Ended();
+    }
     stepEvent(record,"compaction","running");
     const late=new AbortController(),compactSignal=AbortSignal.any([record.abort.signal,late.signal]);
     let timer;
@@ -353,13 +358,13 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     const {asked}=record;
     stepEvent(record,"turn","running");
     const params=turnStartParams({threadId:thread.id,model,provider,agentRuntime:asked.harness,cwd,permissionMode:asked.permissionMode,providerAgent:asked.providerAgent,
-      settings:pickedSettings(asked,provider),metadata,codexThread:null,collaborationModes:record.cursor?cursorModes:[],collaborationMode:asked.collaborationMode||"default",
+      settings:pickedSettings(asked,provider),metadata,codexThread:null,collaborationModes:asked.harness==="cursor"?cursorModes:[],collaborationMode:asked.collaborationMode||"default",
       input:turnInput(asked.harness,asked.draft.text,draftPaths(asked.draft)),text:asked.draft.text,availability:availability(asked,projectless,capabilities),
       runtimeCapabilities:capabilities,contextPacket:packet,contextProvenance,goalContext:null,additionalContext:null,toolAllowlist:null});
     record.phase="starting";
-    // A reconnect can replace the sending window while Cursor starts. Only the relay sees this guard and the sender.
-    const guarded=record.cursor?{checkSelection:record.checkSelection,sender:()=>record.window}:{};
-    if(record.cursor&&asked.startupProgress)guarded.onStartup=startup=>{
+    // A reconnect can replace the sending window during startup. Only the relay sees this guard and the sender.
+    const guarded=record.relay?{checkSelection:record.checkSelection,sender:()=>record.window}:{};
+    if(record.relay&&asked.harness==="cursor"&&asked.startupProgress)guarded.onStartup=startup=>{
       if(stopped(record)||record.phase!=="starting"||record.send?.stopped)return;
       record.checkSelection();
       stepEvent(record,"turn","running",{detail:{startup}});
@@ -427,8 +432,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     const {asked}=record;
     if(!services.models)return null;
     const label=harnessName(asked.harness);
-    const listed=catalog=>Array.isArray(catalog?.models)&&catalog.models.includes(asked.model)&&(!record.cursor||(
-      catalog.agentRuntime==="cursor"&&catalog.ready===true&&!catalog.error&&(catalog.metadata?.agentRuntime??"cursor")==="cursor"));
+    const listed=catalog=>Array.isArray(catalog?.models)&&catalog.models.includes(asked.model)&&(!record.relay||(
+      catalog.agentRuntime===asked.harness&&catalog.ready===true&&!catalog.error&&(catalog.metadata?.agentRuntime??asked.harness)===asked.harness));
     let catalog;
     try{
       catalog=await services.models();checkCancel(record);record.checkSelection?.();
@@ -461,14 +466,18 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
   async function run(record){
     checkCancel(record);
     const {asked}=record;
-    if(asked.harness!=="native"&&!record.cursor)return refuse(record,"harness-not-supported",`This window cannot send to ${harnessName(asked.harness)}. Send the message from the classic window.`);
+    if(asked.harness!=="native"&&!record.relay)return refuse(record,"harness-not-supported",`This window cannot send to ${harnessName(asked.harness)}. Send the message from the classic window.`);
     if(asked.workspaceMode!=="current")return refuse(record,"not-yet","A new worktree cannot be made from this window yet. Send the message in This folder, or from the classic window.");
     if(asked.goal!=null)return refuse(record,"not-yet","A goal cannot be set from this window yet. Send the message without one, or from the classic window.");
-    if(record.cursor&&(!asked.target.threadId||asked.followUp!==null||asked.providerAgent!==null||!cursorModes.some(item=>item.mode===(asked.collaborationMode??"default")))){
-      return refuse(record,"not-yet","Send to an idle Cursor thread in Default or Plan mode, or use the classic window.");
+    if(record.relay){
+      const cursor=asked.harness==="cursor";
+      const mode=cursor?cursorModes.some(item=>item.mode===(asked.collaborationMode??"default")):asked.collaborationMode===null;
+      if(!asked.target.threadId||asked.followUp!==null||asked.providerAgent!==null||!mode){
+        return refuse(record,"not-yet",`Send to an idle ${harnessName(asked.harness)} thread${cursor?" in Default or Plan mode":""}, or use the classic window.`);
+      }
     }
     if(record.assignment&&!asked.target.threadId)return acknowledge(record,record.assignment);
-    const capabilities=sharedRuntimeCapabilities(asked.harness),provider=record.cursor?null:asked.provider||settings()?.modelProvider||null;
+    const capabilities=sharedRuntimeCapabilities(asked.harness),provider=record.relay?null:asked.provider||settings()?.modelProvider||null;
     const target=asked.target,checksFiles=asked.draft.attachments.length&&services.validateAttachments;
     let thread=null,cwd,projectless,environmentId,checked=false;
     if("threadId" in target){
@@ -479,8 +488,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       // Older messages and queued entries have no receipt. Keep checking this particular thread for those too.
       const taken=record.assignment||existingTake(record.threadId,record.clientMessageId);
       if(taken)return acknowledge(record,taken);
-      if(record.cursor){
-        record.checkSelection=cursorSubmitCheck(thread,cursorSelected);
+      if(record.relay){
+        record.checkSelection=relaySubmitCheck(thread,relaySelected);
         if(asked.draft.attachments.length&&!checksFiles)return refuse(record,"not-connected","This server cannot check the attachments. Send from the classic window.");
         projectless||=Boolean(threadMeta(thread.id)?.projectless);
       }
@@ -494,8 +503,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       // A running turn's follow-up takes the thread's settings, not the submit's model. It does check its files. If the turn
       // ends during that check a queue send goes as an ordinary turn and a steer cannot go into a different turn.
       let running=busy(record.threadId,record);
-      if(record.cursor&&(running||thread.status?.type==="active"||thread.recovery?.pending))return refuse(record,"turn-running","Wait for the Cursor turn to finish before sending another message.");
-      if(record.cursor&&thread.status?.type!=="idle")return refuse(record,"not-connected","Reopen the Cursor thread and check its status before sending.");
+      if(record.relay&&(running||thread.status?.type==="active"||thread.recovery?.pending))return refuse(record,"turn-running",`Wait for the ${harnessName(asked.harness)} turn to finish before sending another message.`);
+      if(record.relay&&thread.status?.type!=="idle")return refuse(record,"not-connected",`Reopen the ${harnessName(asked.harness)} thread and check its status before sending.`);
       if(running&&!asked.followUp)return refuse(record,"turn-running","A turn is running in this thread. Queue the message or steer it into the turn, or send it once the turn ends.");
       if(asked.followUp==="steer"&&running&&!running.turnId)return refuse(record,"steer-refused","The turn had not started yet, so the message did not go into it. Send it again once the turn runs, or queue it.");
       if(running){
@@ -559,11 +568,12 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(!parsed.success)throw unreadable("The send's params could not be read: "+parsed.error.issues.map(issue=>`${issue.path.join(".")||"params"} ${issue.message}`).join("; "));
     const asked=parsed.data;
     if(!asked.draft.text.trim()&&!asked.draft.attachments.length)throw unreadable("The draft is empty: it holds no text and no file.");
-    // Bind the grant to the socket that made the send. A partial handshake cannot take over an in-flight Cursor send.
-    const cursor=asked.harness==="cursor"&&typeof cursorSelected==="function"&&context?.hello?.relaySubmit?.includes("cursor")===true;
+    // An old reader or a different owner must not take over a reply during setup.
+    const grant=asked.harness==="cursor"?context?.hello?.relaySubmit:context?.hello?.acpReplies;
+    const relay=typeof relaySelected==="function"&&grant?.includes(asked.harness)===true;
     const known=submissions.get(byClientId.get(asked.clientMessageId));
     if(known){
-      if(known.cursor!==cursor||!isDeepStrictEqual(known.asked.target,asked.target)||!isDeepStrictEqual(known.asked.draft,asked.draft))throw conflictingId();
+      if(known.relay!==relay||known.asked.harness!==asked.harness||!isDeepStrictEqual(known.asked.target,asked.target)||!isDeepStrictEqual(known.asked.draft,asked.draft))throw conflictingId();
       known.window=context;return {submissionId:known.id};
     }
     // Check before claiming the id or scheduling any work. A saved id can only acknowledge a take. In particular,
@@ -577,7 +587,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       if(!assignment)throw unreadable("This message is no longer in the thread or its queue, so it was not sent again.");
     }
     let settle;const record={
-      receipt,assignment,cursor,
+      receipt,assignment,relay,
       id:"sub-"+newId(),clientMessageId:asked.clientMessageId,asked,window:context,state:"running",phase:"preparing",step:null,steps:[],threadId:null,turnId:null,
       followUp:false,cancelRequested:false,interrupted:false,send:null,abort:new AbortController(),reason:null,error:null,endedAtMs:null,
       ended:new Promise(resolve=>{settle=resolve}),
@@ -607,7 +617,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     const record=recordOf(params);
     // The original window may have received its receipt before disconnecting. A normal read is passive;
     // the matching client id and a fresh grant let only a disconnected sender resume its remaining events.
-    if(record.cursor&&record.state==="running"&&record.clientMessageId===params.clientMessageId&&
+    if(record.relay&&record.asked.harness==="cursor"&&record.state==="running"&&record.clientMessageId===params.clientMessageId&&
       context?.hello?.relaySubmit?.includes("cursor")&&!isOpen(record.window))record.window=context;
     const steps=record.steps.map(entry=>({...entry,...(entry.detail?{detail:{...entry.detail}}:{})}));
     // During the concurrent reads the checkpoint can still be holding up a context that already answered.
