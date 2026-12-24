@@ -72,6 +72,8 @@ const prefersDark = (): boolean | null => (typeof window.matchMedia === "functio
 /** The mode that shows now. */
 export const shownMode = (): ResolvedTheme => tried?.mode ?? resolveTheme(look.mode, prefersDark());
 export const shownLook = (): KeptLook => look;
+/** How wide the conversation's text is. */
+export const shownWidth = (): NonNullable<KeptLook["width"]> => look.width ?? "reading";
 /** Tells of every change of the look, until the function it gives is called. */
 export function watchLook(changed: () => void): () => void {
   watchers.add(changed);

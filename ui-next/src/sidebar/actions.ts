@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import type { TimelineAdapter } from "../adapter/timeline-adapter";
 import { requestAfterRemoval } from "../app/new-draft";
+import { removal, UNDO_MS } from "../app/undo";
 import { writeClipboardText } from "../markdown/clipboard";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import { currentRoute, navigate } from "../router/router";
@@ -125,7 +126,9 @@ async function perform(intent: number, action: Action, record: ThreadFeedRecord,
       navigate(HOME, { replace: true });
     }
     if (action === "delete") {
-      if (intent === latestChange) feedback.setState({ undo: null, deleted: asked ? null : Date.now() + 5000 });
+      if (intent !== latestChange) return;
+      removal.setState({ last: null });
+      feedback.setState({ undo: null, deleted: asked ? null : Date.now() + UNDO_MS });
       return;
     }
     patch = { archived: true };
@@ -137,7 +140,10 @@ async function perform(intent: number, action: Action, record: ThreadFeedRecord,
   } catch (error) {
     if (intent === latestAction) feedback.setState({ metaFailed: { message: t("sidebar.metaFailed", { title: titleOf(record) }), reason: reasonOf(error) } });
   }
-  if (intent === latestChange && action !== "undo") feedback.setState({ undo: { record, action, expires: Date.now() + 5000 }, deleted: null });
+  if (intent !== latestChange || action === "undo") return;
+  // The last thing done is the one that can be undone.
+  removal.setState({ last: null });
+  feedback.setState({ undo: { record, action, expires: Date.now() + UNDO_MS }, deleted: null });
 }
 
 /** A second press while this thread's operation is in flight must not open a second dialog or write twice. */

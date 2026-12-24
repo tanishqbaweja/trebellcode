@@ -70,8 +70,8 @@ function ChangedItem({ setting, values, onGone }: { readonly setting: ValueSetti
     <li className={styles.row} data-tb="settings.changedItem" data-tb-setting={rowName(setting)} data-tb-harness={setting.of} data-tb-id={id}>
       <div className={styles.words}>
         <button type="button" className={styles.link} onClick={pressOnce(() => showSection(sectionOf(id), { setting: id, focus: true }))}>{nameOf(setting)}</button>
-        <p>{t("settings.changed.now", { value: valueWords(setting, setting.read(values)) })}</p>
-        <p>{t("settings.changed.came", { value: valueWords(setting, came) })}</p>
+        <p>{t("settings.changed.now", { value: valueWords(setting, setting.read(values), values) })}</p>
+        <p>{t("settings.changed.came", { value: valueWords(setting, came, values) })}</p>
       </div>
       <div className={styles.control}>
         <button type="button" className={styles.back} data-tb="settings.putBack" onClick={pressOnce(() => { onGone(); putBack([setting]); })}>{t("action.putBack")}</button>

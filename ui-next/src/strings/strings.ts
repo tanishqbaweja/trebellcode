@@ -857,6 +857,10 @@ const STRINGS = {
   ...CONNECTIONS_STRINGS,
   ...HARNESSES_STRINGS,
   ...PROVIDERS_STRINGS,
+  "action.edit": "Edit",
+  "action.copied": "Copied",
+  "action.add": "Add",
+  "action.add.doing": "Adding",
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

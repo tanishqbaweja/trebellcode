@@ -17,6 +17,20 @@
   background: color-mix(in srgb, var(--canvas) 65%, transparent);
 }
 
+/* While a theme is made Settings is a card at the window's right edge, and the view stands behind it as it is (SETTINGS-THEMES-01). */
+.beside {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  width: 360px;
+  height: calc(100vh - 2 * var(--space-4));
+  margin: var(--space-4) var(--space-4) var(--space-4) auto;
+}
+
+.beside::backdrop {
+  background: none;
+}
+
 .frame {
   position: relative;
   display: flex;
@@ -36,7 +50,8 @@
 }
 
 .rail[hidden],
-.page[hidden] {
+.page[hidden],
+.close[hidden] {
   display: none;
 }
 
@@ -198,7 +213,7 @@
 
 /* Narrow (NARROW_NARROW in shell/sizes.ts): the window is Settings, one of its two halves at a time. */
 @media (width <= 900px) {
-  .window {
+  .window:not(.beside) {
     width: 100vw;
     height: 100vh;
     border: 0;

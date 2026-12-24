@@ -93,6 +93,6 @@ test("SETTINGS-TYPE-01: faces, sizes, widths and the time panels take become tok
   assert.deepEqual(type({ fonts: { code: { family: 'Cascadia "Mono"', size: 14 } } }), { "font-mono": `"Cascadia \\"Mono\\"", ${OWN.dark["font-mono"]!}`, "fs-code": "14px", "code-scale": "0.933" });
   assert.deepEqual(type({ fonts: { interface: { size: 40 }, conversation: { size: 1 } } }), { "fs-ui": "20px", "fs-conv": "12px", "fs-small": "18px", "fs-brand": "22px", "fs-title": "32.5px", "sidebar-heading-h": "29px", "code-scale": "1.083" });
   assert.deepEqual([type({ fonts: { interface: { size: 20 } }, density: "compact" })["row-h"], type({ fonts: { interface: { size: 15 } } })["row-h"]], ["29px", undefined], "a row is never lower than its line of text");
-  assert.deepEqual([type({ conversationWidth: "wide", embedWidth: "full" }), type({ conversationWidth: "full" }), type({ conversationWidth: "x" })], [{ "conv-w": "60rem", "embed-w": "100%" }, { "conv-w": "100%" }, {}]);
+  assert.deepEqual([type({ conversationWidth: "wide", embedWidth: "full" }), type({ conversationWidth: "full" }), type({ conversationWidth: "x" })], [{ "conv-w": "60rem", "embed-w": "100cqw" }, { "conv-w": "100%" }, {}]);
   assert.deepEqual([type({}, { panelAnimationMs: 200 }), type({}, { panelAnimationMs: 9_000 })], [{ "panel-animation-ms": "200ms" }, { "panel-animation-ms": "400ms" }]);
 });

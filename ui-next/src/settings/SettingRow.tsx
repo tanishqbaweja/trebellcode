@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
 import { t, type StringValues } from "../strings/strings";
-import { Choice, Field, numberOf, Switch } from "./controls";
+import { Choice, Field, numberOf, Slider, Switch } from "./controls";
 import { useParts } from "./parts";
 import { hasOwn } from "./places";
 import { sameValue } from "./same-value";
@@ -21,13 +21,13 @@ const SAVING_MS = 200;
 
 const say = ({ id, values }: Words): string => t(id, values);
 /** Whether a control takes the row's whole width under the words. */
-const isWide = ({ control }: Setting): boolean => control.kind === "switches" || (control.kind === "text" && control.lines !== undefined) || (control.kind === "own" && control.wide === true);
+const isWide = ({ control }: Setting): boolean => control.kind === "switches" || (control.kind === "text" && control.lines !== undefined) || ((control.kind === "own" || control.kind === "part") && control.wide === true);
 
 /** A failed save, with the reason and a way to send it again. */
-export function SaveFailed({ failure, onRetry }: { readonly failure: Pick<Failure, "reason">; readonly onRetry: () => void }) {
+export function SaveFailed({ failure, onRetry }: { readonly failure: Pick<Failure, "reason" | "fails">; readonly onRetry: () => void }) {
   return (
     <p className={styles.failure} role="alert" data-tb="settings.error">
-      {t("settings.saveFailed")} <span data-tb-data="">{failure.reason}</span>{" "}
+      {failure.fails ? t(failure.fails.id, failure.fails.values) : t("settings.saveFailed")} <span data-tb-data="">{failure.reason}</span>{" "}
       <button type="button" data-tb="settings.retry" onClick={pressOnce(onRetry)}>{t("action.retry")}</button>
     </p>
   );
@@ -142,10 +142,13 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   const back = !changed || off ? null : place ? (
     <button type="button" className={styles.back} data-tb="settings.useGeneral" aria-describedby={`${words}n`} onClick={pressOnce(() => values.save(id, takenAway(project ?? []), name, named))}>{t("settings.from.useGeneral")}</button>
   ) : (
-    <button type="button" className={styles.back} data-tb="settings.putBack" aria-describedby={`${words}n`} title={t("settings.putBack.tip", { value: valueWords(setting, came) })} onClick={pressOnce(() => change(came))}>{t("action.putBack")}</button>
+    <button type="button" className={styles.back} data-tb="settings.putBack" aria-describedby={`${words}n`} title={t("settings.putBack.tip", { value: valueWords(setting, came, shown ?? {}) })} onClick={pressOnce(() => change(came))}>{t("action.putBack")}</button>
   );
   return (
     <Row setting={setting} words={words} marked={marked} state={state} reason={reason} slow={slow} failure={failure} onRetry={() => values.retry(id)} back={back} ask={ask}>
+      {control.kind === "slider" && (
+        <Slider {...shared} control={control} value={value as number} onLand={() => values.land(id)} onMove={next => { if (shown !== null) values.move(id, changeHere(setting, next, place !== null, shown), name, named); }} />
+      )}
       {control.kind === "part" && Pick && <Pick {...shared} value={value} onChange={change} />}
       {control.kind === "choice" && <Choice {...shared} control={control} value={value as string} name={t(name, named)} onChange={change} />}
       {control.kind === "switch" && <Switch {...shared} on={value === true} onChange={change} />}

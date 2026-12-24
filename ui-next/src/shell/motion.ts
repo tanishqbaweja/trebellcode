@@ -14,4 +14,6 @@ function watch(changed: () => void): () => void {
 }
 const allowed = (): boolean => document.visibilityState !== "hidden" && asked()?.matches !== true;
 
+/** Whether the computer asks for less motion. */
+export const useStill = (): boolean => useSyncExternalStore(watch, () => asked()?.matches === true, () => false);
 export const useMayPulse = (): boolean => useSyncExternalStore(watch, allowed, () => true);
