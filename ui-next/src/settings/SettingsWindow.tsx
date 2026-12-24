@@ -64,6 +64,12 @@ function Frame({ open }: { readonly open: OpenSettings }) {
     rail.current?.querySelector<HTMLElement>(`[data-tb-section="${back.current}"]`)?.focus();
     back.current = null;
   }, [open.section]);
+  // A way in one section that leads to another as a whole went with it: the keyboard goes on from that section's name, or in a narrow window from Back.
+  useLayoutEffect(() => {
+    if (open.section === null || open.go !== null || document.activeElement !== document.body) return;
+    dialog.current!.querySelector<HTMLElement>(narrow ? '[data-tb="settings.back"]' : `[data-tb-section="${open.section}"]`)?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Once as the section changes.
+  }, [open.section]);
 
   const rest = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (rest.current !== null) clearTimeout(rest.current); }, []);

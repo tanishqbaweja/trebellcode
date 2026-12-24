@@ -10,7 +10,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
-- 2026-12-25 (S3-3): SETTINGS-STORAGE-01: a database is never written anew as a whole. Every version made it able to give back space in parts, and a trial with 2 GB showed why that is the only way: all at once took 44 seconds in which nothing could be written, in parts 28 seconds in which no write waited longer than 70 ms. So the job waits for no turn, holds no message and needs no room on the disk, and `no-space` and its words are gone. What a rule for old steps would take is asked for as threads alone, which is all the question says.
+- 2026-12-25 (S3-3): SETTINGS-STORAGE-01: a database is never written anew as a whole. Every version made it able to give back space in parts, and a trial with 2 GB showed why that is the only way: all at once took 44 seconds in which nothing could be written, in parts 28 seconds in which no write waited longer than 70 ms. So the job waits for no turn, holds no message and needs no room on the disk, and `no-space` and its words are gone. What a rule for old steps would take is asked for as threads alone, which is all the question says. Delete in that question starts a cleaning at once, so what was agreed to does not wait for the next hour. The figures say whether any rule is set and whether the one for old steps waits, as the server alone knows the rules of every project. SETTINGS-JOB-01: a job's button reads as its setting's name. SETTINGS-ERROR-01: a section that reads by itself says "Refreshing" only after 200 ms, so its head does not flicker each time it opens. SETTINGS-WINDOW-01: where the keyboard goes when a way leads to a whole section.
 - 2026-12-25 (S3-1): SETTINGS-CHANGED-01, SETTINGS-SOURCE-01, SETTINGS-PROJECTS-01 and the access level of SETTINGS-ACCESS-01 are built. `GET /api/settings/sources` names every system too, as `systems`, so that Projects does not start the look for WSL and SSH that `/api/environments` does. "All as for all projects" has the words of its question. A project or a system is named in `openSettings` by its place, so a notice of a save that failed there leads to it.
 - 2026-12-24 (S3-1): the window and General are built. SETTINGS-WINDOW-01 says what stands there until step 3 has built every section. SETTINGS-ROW-01 says how a typed number is brought within its limits, and that a setting's control can be its own. SETTINGS-GENERAL-01: the server continues threads after a restart by itself (WIRE-COEXIST-04), so the line for a server that does not, its check and its string are gone.
 - First written for `spec-M3` (M3-spec).
@@ -76,6 +76,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | "Connect" in the Git tab (M4) | that host in `git.hosts` |
   | A result of the search; a setting picked in the palette (M4) | that setting |
   | A notice of a save or a slow action that failed (SETTINGS-SAVE-01, SETTINGS-JOB-01) | the setting it is about |
+
+  A way in one section that leads to another as a whole, such as Git's from the worktrees in Storage, puts the keyboard on that section's name in the rail, or in a narrow window on Back.
 
 - **States:** closed / opening / its code could not be loaded / open on a section / open on the list of changes (SETTINGS-CHANGED-01) / narrow: the rail alone, or a section alone / aside, while a theme is made (SETTINGS-THEMES-01).
 - **Data:** the section open last, in the window's session storage as `trebell-next:settings` `{"section":"general"}` (WIRE-COEXIST-01); the classic remembers it for the life of its window (`ui/src/components/SettingsPage.jsx:28`, `:260-261`); `settings`, `Ctrl+,` (`ui/src/keybindings.js:37`); the modal is the new UI's lazy code (PERF-BUDGET-02); what the window can offer: the desktop bridge (`desktop/preload.cjs:9`), without which it is a browser tab.
@@ -340,7 +342,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 ### SETTINGS-JOB-01 A slow action
 
 - **Milestone:** M3.
-- **What the person sees:** an action that takes a while (an install, an update, a sign-in, bringing in chats, giving back space) runs as a job. Its button says what it does now ("Installing"), keeps the keyboard and takes no second press. Under it one line gives the step in words, the share when it is known, and from 10 s on a clock. A job goes on when Settings or the window is closed, and any window opened later shows it in the same place with its true start.
+- **What the person sees:** an action that takes a while (an install, an update, a sign-in, bringing in chats, giving back space) runs as a job. Its button reads as the setting's name, says what it does now ("Installing") while it runs, keeps the keyboard and takes no second press. Under it one line gives the step in words, where they are not the button's own, the share when it is known, and from 10 s on a clock. A job goes on when Settings or the window is closed, and any window opened later shows it in the same place with its true start.
 
   A job that waits for the person says for what ("Finish signing in in your browser"), with the page to open again and, where the program takes one, a field for the code. Cancel shows where the program can be stopped. A job that has to wait for another one, because both touch the same program, says for which.
 
@@ -367,6 +369,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - The server runs a job to its end whatever windows do. It keeps ended jobs until it stops; a job cut off by a restart is gone, and its row says nothing of it.
   - Starting a kind that already runs for that target answers with the running job.
   - A code the person pastes goes to the program and nowhere else: it is not kept, logged or in any answer.
+  - Cancel, and the field for a code, hand the keyboard to the job's button as they go.
+  - A pasted code is sent on Enter or by its button, never by leaving its field.
   - The page is not scrolled or moved to a job's end once the person has gone on (a scroll, a press or a key since they started it).
   - A clock counts from `startedAtMs` through the server's clock (PRIN-THIN-01).
   - After a reconnect the window reads `GET /api/jobs` once, so an end it missed is said then.
@@ -387,13 +391,13 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - c. Given a job that fails while a thread shows, then one notice names it and opens its row, which says why.
   - d. Given two installs of the same harness asked for in two windows, then one job runs and both windows show it.
   - e. Given a window that did not take `jobs`, then it gets no `trebell/job/changed`.
-- **Test hooks:** `data-tb="job"` with `data-tb-job` (the kind) and `data-tb-state="waiting|running|needs-you|done|failed|cancelled"`; `data-tb="job.clock"` with `data-tb-clock`; `data-tb="job.cancel"`, `data-tb="job.open"`, `data-tb="job.code"`; `data-tb="notice"` with `data-tb-kind="job-failed"`; schemas `job`, `jobChangedParams`, `jobsResult`.
+- **Test hooks:** `data-tb="job"` with `data-tb-job` (the kind) and `data-tb-state="waiting|running|needs-you|done|failed|cancelled"`; `data-tb="job.clock"` with `data-tb-clock`; `data-tb="job.percent"`; `data-tb="job.cancel"`, `data-tb="job.open"`, `data-tb="job.code"`, `data-tb="job.show"` with `data-tb="job.copy"`; `data-tb="notice"` with `data-tb-kind="job-failed"`; schemas `job`, `jobChangedParams`, `jobsResult`.
 - **Sources:** `src/gui-server.mjs:2622-2657` (today's install and its wait); `ui/src/components/SettingsPage.jsx:36-72`, `:584-629`; `src/window-hello.mjs:21`; WIRE-HELLO-01; LEDGER-HARN-38.
 
 ### SETTINGS-ERROR-01 An error stands beside its cause, and a list says when it was not read
 
 - **Milestone:** M3.
-- **What the person sees:** what went wrong stands under the control that caused it: what could not be done, then why, then the next step. While something is read, nothing shows for the first 200 ms, then one still line ("Reading the harnesses"). What was read before stands at once and is read again behind it, with "Refreshing" at the section's head. A read that fails says so with the reason and Retry, and what was read before stays, with when it was read.
+- **What the person sees:** what went wrong stands under the control that caused it: what could not be done, then why, then the next step. While something is read, nothing shows for the first 200 ms, then one still line ("Reading the harnesses"). What was read before stands at once and is read again behind it; the section's head says when it was read and has Refresh, which reads "Refreshing" at once when it is pressed and after the same 200 ms when the section reads by itself. A read that fails says so with the reason and Retry, and what was read before stays, with when it was read.
 - **States:** not read yet / reading / read / refreshing / could not be read, with or without an earlier answer.
 - **Data:** each section's own reads.
 - **Rules:**
@@ -401,7 +405,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - Only a read that answered empty says that a list is empty. Until then nothing reads 0.
   - A read that fails again says that it still could not be read, and is announced again.
   - Nothing polls (PERF-P6). A section reads when it opens, on Refresh, after its own changes, when a job of its kind ends, and when the window gets the focus with the last read over a minute old.
-  - Refresh and Retry keep the keyboard, also while they read, when a press does nothing.
+  - Refresh and Retry keep the keyboard, also while they read, when a press does nothing. Retry goes with the answer that comes, and hands the keyboard to Refresh.
+  - While the connection is gone, what was read stays, and it is read again once the connection is back.
 - **Checks:**
   - a. Given Storage whose first read takes 2 s, then "Reading what is kept" shows after 200 ms and no size reads 0; given it fails, then the reason and Retry show in its place.
   - b. Given a list read once, when Refresh fails, then the list stays with "Read at 14:02" and the reason under Refresh.
@@ -1015,13 +1020,13 @@ The settings of this section, in this order:
   | `storage.usage` | Keep usage records | choice (USAGE-HISTORY-01) | Always | `usageKeepDays` | More | usage, statistics, retention |
 
   - **Clean up now** works by the rules set here and by those for worktrees (CONNECT-WORKTREE-01), and says what went, a line for each kind that had something: "Deleted 12 attached files (48.2 MB).", "Deleted the text of 3 terminals.", "Removed 1 worktree." With no rule set, here or in a project, it is off: "Set a rule first."
-  - **Delete old steps** takes away what agents read, ran and changed in threads that nobody used in that time, and only once the database is over 1 GB. Messages, answers, plans and file checkpoints stay. The row says how big the database is while it is under that size, and that the rule waits. Where a time that is picked would take steps at once, it asks first: "Delete the old steps of 31 threads?", "They cannot be brought back. From then on others go once nobody used them for that long.", with Delete and Cancel, where the keyboard starts.
+  - **Delete old steps** takes away what agents read, ran and changed in threads that nobody used in that time, and only once the database is over 1 GB. Messages, answers, plans and file checkpoints stay. The row says how big the database is while it is under that size, and that the rule waits. Where a time that is picked would take steps at once, it asks first: "Delete the old steps of 31 threads?", "They cannot be brought back. From then on others go once nobody used them for that long.", with Delete and Cancel, where the keyboard starts. Delete saves the rule and starts a cleaning at once, whose line says what went. The number of threads is counted before the question; when it cannot be, the rule is not set, and the row says why with Retry.
   - The section's line at the end: project files and Git branches are never touched.
 - **States:** reading / read / could not be read, with or without earlier figures; a job running, waiting for the other one, done, cancelled or failed; per setting, SETTINGS-ROW-01's.
 - **Data:** today's figures and cleaning (`GET` and `POST /api/storage-cleanup`, `src/gui-server.mjs:3051-3060`; `src/storage-cleanup-service.mjs:58-105`), which also runs by itself every hour (`src/gui-server.mjs:4408-4409`); the days as the server takes them (`normalizeRetentionDays`, `src/trebell-state.mjs:98-109`); the thread database, `trebell.sqlite`, made to give back space in parts (`src/sqlite-agent-thread-store.mjs:60`), and its steps, kept in each turn's record (`src/agent-thread-store.mjs:140-157`).
 
   S3-17:
-  - `GET /api/storage-cleanup` answers two parts more: `database` `{"bytes":2469606195,"emptyBytes":712376320,"threads":1840}` (its file and what waits beside it to be written in; its free pages), and `usage` `{"records":4211,"firstAtMs":1751328000000}`. `GET /api/storage-cleanup?stepsAfterDays=28` answers `steps` alone, how many threads that rule would take steps from now, for the question: `{"steps":{"threads":31}}`, 0 while the database is under 1 GB.
+  - `GET /api/storage-cleanup` answers these parts more: `database` `{"bytes":2469606195,"emptyBytes":712376320,"threads":1840}` (its file and what waits beside it to be written in; its free pages), `usage` `{"records":4211,"firstAtMs":1751328000000}`, `ruled`, whether any rule is set that a cleaning goes by, here, in Git or in a project, and `stepsWait`, whether the rule for old steps waits because the database is still small. `GET /api/storage-cleanup?stepsAfterDays=28` answers `steps` alone, how many threads that rule would take steps from now, for the question: `{"steps":{"threads":31}}`, 0 while the database is under 1 GB.
   - `POST /api/storage-cleanup {"job":true,"do":"clean"}` starts `storage.clean`, whose `result` is `{"files":12,"bytes":50541363,"terminals":3,"worktrees":1,"steps":0,"failed":[{"what":"worktrees","reason":"…"}]}`. `{"job":true,"do":"shrink"}` starts `storage.shrink`, whose `result` is `{"bytes":712376320}`, what was given back.
   - Shrinking gives the free pages back in lots of about 20 ms each, in a thread of its own, and rests as long after each, so that turns go on writing in between; `percent` follows it. Cancel stops it after the lot it is at, and what it gave back stays given back. A file that was not made to give back space, which no version of Trebell Code made, says so.
   - Both jobs write the database, so one waits for the other ("Waiting until the cleaning is done").
@@ -1033,6 +1038,7 @@ The settings of this section, in this order:
   - Where a thread later starts again from its stored record (going back to a message from before that compaction, M4; a harness that lost its conversation), it starts from the messages and answers that are left.
   - A turn whose steps are gone keeps its fold line with its count, and opened it reads "Its 9 steps were deleted on 24 Dec to save space." (CONV-FOLD-01).
   - A read or a job that failed says what failed, and the figures from before stay (LEDGER-SET-28).
+  - The figures keep the room of their five lines from the start, so the settings under them do not move as they come.
 - **Checks:**
   - a. Given the read held for 2 s, then no figure reads 0 and nothing says that nothing is kept.
   - b. Given a database of 2.3 GB with 679 MB of it empty, when Give back empty space is pressed, then the line shows its share, a turn that writes meanwhile goes on, and at the end the size reads 1.6 GB and the empty part 0 KB.
@@ -1041,7 +1047,7 @@ The settings of this section, in this order:
   - e. Given the same with a database of 400 MB, then nothing goes and the row says that the rule waits, with the size.
   - f. Given a second read that fails, then the figures stay and the line says that it still could not be read.
   - g. Given a database of 1.2 GB with 31 threads that old, when After 4 weeks is picked, then the question names 31; Cancel leaves Never, and nothing was saved or deleted; given one of 400 MB, then it is saved with no question.
-- **Test hooks:** `data-tb="storage.held"` with `data-tb-what="database|files|terminals|worktrees|usage"` and `data-tb-state="reading|read|failed"`; `data-tb="job"` with `data-tb-job="storage.shrink|storage.clean"`; `data-tb="dialog.deleteSteps"` with `data-tb="dialog.confirm"` and `data-tb="dialog.cancel"`; `data-tb="turn.stepsRemoved"`.
+- **Test hooks:** `data-tb="storage.held"` with `data-tb-what="database|files|terminals|worktrees|usage"` and `data-tb-state="reading|read|failed"`; `data-tb="job"` with `data-tb-job="storage.shrink|storage.clean"`; `data-tb="storage.stepsWait"`; `data-tb="dialog.deleteSteps"` with `data-tb="dialog.confirm"` and `data-tb="dialog.cancel"`; `data-tb="turn.stepsRemoved"`.
 - **Sources:** `src/storage-cleanup-service.mjs:28-105`; `src/sqlite-event-store.mjs:98-116`; `src/native-agent-session.mjs:136-159`; `ui/src/components/SettingsPage.jsx:955-993`, `:1345-1362`; LEDGER-SET-12, LEDGER-SET-28.
 
 ## Labs

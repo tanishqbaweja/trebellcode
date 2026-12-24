@@ -33,7 +33,7 @@ export function SaveFailed({ failure, onRetry }: { readonly failure: Failure; re
   );
 }
 
-function Row({ setting, words, marked, state, reason, slow = false, failure = null, onRetry, back, children }: {
+function Row({ setting, words, marked, state, reason, slow = false, failure = null, onRetry, back, ask, children }: {
   readonly setting: Setting;
   /** What the ids of its words begin with. */
   readonly words: string;
@@ -45,6 +45,8 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
   readonly onRetry?: () => void;
   /** What brings back the value the setting came with, or the general one. */
   readonly back?: ReactNode;
+  /** The question about the value that was picked. */
+  readonly ask?: ReactNode;
   readonly children: ReactNode;
 }) {
   const { id, about, control, takes, project } = setting;
@@ -68,6 +70,7 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
         {back}
       </div>
       {failure && onRetry && <SaveFailed failure={failure} onRetry={onRetry} />}
+      {ask}
       {Below && <div className={styles.below}><Below /></div>}
       {project && !isOwn(setting) && <Differ setting={setting} keys={project} />}
     </div>
@@ -92,6 +95,8 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   const since = useStore(values.store, state => state.saving[id] ?? null);
   const failure = useStore(values.store, state => state.failed[id] ?? null);
   const [slow, setSlow] = useState(false);
+  const { Ask } = useParts(id);
+  const [asked, setAsked] = useState<{ readonly value: SettingValue } | null>(null);
   useEffect(() => values.show(id), [values, id]);
   useEffect(() => {
     if (since === null) return;
@@ -104,9 +109,20 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   const value = shown === null ? came : setting.read(shown);
   const reason = shown === null ? null : (setting.off?.(shown) ?? null);
   const off = shown === null || reason !== null;
-  const change = (next: SettingValue): void => {
-    if (shown !== null && !sameValue(next, value)) values.save(id, changeHere(setting, next, place !== null, shown), name, named);
+  const save = (next: SettingValue): void => {
+    if (shown !== null) values.save(id, changeHere(setting, next, place !== null, shown), name, named);
   };
+  const change = (next: SettingValue): void => {
+    const same = sameValue(next, value);
+    if (Ask) setAsked(same ? null : { value: next });
+    else if (!same) save(next);
+  };
+  const ask = Ask && asked && (
+    <Ask key={String(asked.value)} value={asked.value} onAnswer={yes => {
+      setAsked(null);
+      if (yes) save(asked.value);
+    }} />
+  );
   // In a project what is its own can be taken away, and here what is not as it came can be put back.
   const hasIts = place !== null && project !== undefined && hasOwn(own ?? undefined, project);
   const changed = shown !== null && (place ? hasIts : isChanged(setting, shown));
@@ -119,7 +135,7 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
     <button type="button" className={styles.back} data-tb="settings.putBack" aria-describedby={`${words}n`} title={t("settings.putBack.tip", { value: valueWords(setting, came) })} onClick={pressOnce(() => change(came))}>{t("action.putBack")}</button>
   );
   return (
-    <Row setting={setting} words={words} marked={marked} state={state} reason={reason} slow={slow} failure={failure} onRetry={() => values.retry(id)} back={back}>
+    <Row setting={setting} words={words} marked={marked} state={state} reason={reason} slow={slow} failure={failure} onRetry={() => values.retry(id)} back={back} ask={ask}>
       {control.kind === "choice" && <Choice {...shared} control={control} value={value as string} name={nameOf(setting)} onChange={change} />}
       {control.kind === "switch" && <Switch {...shared} on={value === true} onChange={change} />}
       {control.kind === "number" && (
@@ -140,13 +156,16 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   );
 }
 
+const never = (): null => null;
+
 function OwnRow({ setting, marked }: { readonly setting: OwnSetting; readonly marked: boolean }) {
   const words = useId();
-  const changed = useSettings(settings => isChanged(setting, settings));
-  const { Own } = useParts(setting.id);
+  const settings = useSettings(shown => shown);
+  const { Own, useOff = never } = useParts(setting.id);
+  const reason = useOff() ?? setting.off?.(settings) ?? null;
   return (
-    <Row setting={setting} words={words} marked={marked} state={changed ? "changed" : "as-came"} reason={null}>
-      {Own && <Own labelledBy={`${words}n`} describedBy={setting.about && `${words}a`} />}
+    <Row setting={setting} words={words} marked={marked} state={reason ? "off" : isChanged(setting, settings) ? "changed" : "as-came"} reason={reason}>
+      {Own && <Own labelledBy={`${words}n`} describedBy={[setting.about && `${words}a`, reason && `${words}r`].filter(Boolean).join(" ") || undefined} off={reason !== null} />}
     </Row>
   );
 }

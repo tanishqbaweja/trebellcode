@@ -4,6 +4,7 @@ import { followShownThread } from "../conversation/follow-shown-thread";
 import { RequestInbox } from "../requests/inbox";
 import { windowTools } from "../requests/window-tools";
 import { harnessChanged } from "../harness/status";
+import { learnFrom, readJobs } from "../settings/job/jobs";
 import { followAttention } from "../shell/attention";
 import { trebellStore } from "../store/store";
 import { readBootstrap } from "./bootstrap";
@@ -68,6 +69,7 @@ export function startConnection(): () => void {
       if (patch.status === "ready") {
         connected = true;
         adapter.connected(patch.features ?? []);
+        if (patch.features?.includes("jobs")) void readJobs();
       }
       else if (patch.status === "dropped" || patch.status === "stopped") {
         tools.dropped();
@@ -78,6 +80,7 @@ export function startConnection(): () => void {
     onNotification: message => {
       if (message.method === "serverRequest/resolved") tools.resolved(message.params);
       else if (message.method === "trebell/harness/changed") harnessChanged(message.params);
+      else if (message.method === "trebell/job/changed") learnFrom(message.params);
       adapter.receive(message);
     },
   });
