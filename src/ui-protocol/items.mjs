@@ -92,6 +92,8 @@ export const dynamicToolCallItem=z.object({
   // The part of Native's own command that matters.
   main:z.string().optional(),
   arguments:z.unknown().optional(),
+  // What kind of thing a harness's call does where its title says it better than its tool's name would: read.
+  kind:z.string().optional(),
   // What a harness's tool does, in a form the window puts in plain words, and what it answered, as text (src/step-meaning.mjs). what, url,
   // count, text, files and folder say of what: a page, a helper's task, the words a search looked for.
   does:z.object({
@@ -99,6 +101,8 @@ export const dynamicToolCallItem=z.object({
     text:z.string().optional(),files:z.string().optional(),folder:z.string().optional(),
   }).optional(),
   answer:z.string().optional(),
+  // The file a read showed (src/step-file.mjs): its own text, the number of its first line where it is known, and what its harness said of it.
+  file:z.object({path:z.string(),text:z.string(),from:z.int().positive().optional(),note:z.string().optional()}).optional(),
   contentItems:z.array(contentItem).nullable().optional(),
   success:z.boolean().nullable().optional(),
   // The file one of Trebell's tools changed.

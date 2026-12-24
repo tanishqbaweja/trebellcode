@@ -348,6 +348,7 @@ test("CONV-STEP-01 i: a harness's call reads as the server says it means, a mark
     ["Helper: Read the parser", "Skill: pdf", "Planned for later: The build", "Asked you a question", "Asked you 3 questions", "Proposed a plan", "To-do list", "Checked on work in the background", "Stopped work in the background", "Looked for tools", "Browser: click"],
   );
   assert.deepEqual(reads({ act: "helper" }), ["Tool", "other"], "a meaning without its words");
+  assert.equal(stepAction(item({ namespace: "agent", tool: "Read src/a.js", kind: "read" })), "read", "a read a harness's session titled");
   assert.deepEqual(reads({ act: "something-new", what: "x" }), ["Tool", "other"]);
   assert.deepEqual([wordsText(stepWords(item({ namespace: "trebell_process", tool: "start", main: "npm run dev" }))), stepAction(item({ namespace: "trebell_process", tool: "start", main: "npm run dev" }))], ["npm run dev", "command"]);
 });

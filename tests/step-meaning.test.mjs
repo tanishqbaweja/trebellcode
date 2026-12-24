@@ -23,6 +23,8 @@ test("CONV-STEP-01: a Claude Code call says what it does: a page it opened, a sk
   assert.deepEqual(does("Monitor",{description:"The checks of the pull request",command:"gh pr checks"}),{act:"own",what:"The checks of the pull request"});
   assert.deepEqual(does("Grep",{pattern:"slugify",path:"H:\\work\\parser\\src",glob:"*.js"}),{act:"look",text:"slugify",files:"*.js",folder:"src"});
   assert.deepEqual(does("Glob",{pattern:"**/*.test.js"}),{act:"look",files:"**/*.test.js"});
+  assert.equal(stepCall(call("Read src\\parser.js from line 40",{file_path:"H:\\work\\src\\parser.js"})).tool,"Read src/parser.js from line 40");assert.equal(stepCall(call("Read H:\\other\\a.js")).tool,"Read H:\\other\\a.js","a whole path stays as its system writes it");
+  assert.deepEqual([stepCall(call("Read src/a.js")).kind,stepCall(call("Readme check")).kind],["read",undefined]);
   // A tool nothing here knows goes by its name in words, and a title a session wrote stays as it is.
   assert.deepEqual(does("NotebookRead",{}),{act:"own",what:"Notebook read"});assert.deepEqual(does("EnterPlanMode",{}),{act:"own",what:"Enter plan mode"});
   for(const title of ["Read src/parser.js from line 40","Tool","LSP","MCP tool answered: later"])assert.equal(does(title,{file_path:"src/parser.js"}),undefined,title);

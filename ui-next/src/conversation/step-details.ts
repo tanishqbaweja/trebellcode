@@ -1,4 +1,5 @@
 import { exitCodeOf, isTerminalRun, type ToolItem } from "./steps";
+import { terminalTail } from "./terminal-text";
 
 // What an opened step shows (CONV-STEP-02), once each, carried over from the classic with its tests (ui/src/activity-details.js,
 // ui/src/activity-item.js): a command's line, exit code, folder and duration, then its output, its end kept when it is long; a file
@@ -107,20 +108,8 @@ export function commandOutput(item: ToolItem): string {
   return parts.length > 0 ? parts.join("\n") : text(output["output"]);
 }
 
-/** The last count lines of a command's output, as a running step's line shows them under it (CONV-LIVE-03). */
-export function lastLines(output: string, count: number): string {
-  const all = lines(output);
-  return all.slice(-count).join("\n");
-}
-
 /** What shows under a running step's line: a command's last lines of output, or how far a connected tool says it is (CONV-LIVE-03). */
-export const runningTail = (item: ToolItem, count: number): string => lastLines(isCommand(item) ? commandOutput(item) : text(item["progress"]), count);
-
-/** A text's last lines when it is long, where a command's failure shows, with how many lines come before them. */
-export function cutEnd(value: string, limit = TEXT_LINE_LIMIT): CutText {
-  const all = lines(value);
-  return all.length <= limit ? { text: all.join("\n"), left: 0 } : { text: all.slice(-limit).join("\n"), left: all.length - limit };
-}
+export const runningTail = (item: ToolItem, count: number): string => terminalTail(isCommand(item) ? commandOutput(item) : text(item["progress"]), count);
 
 /** A text's first lines when it is long, with how many lines come after them. */
 export function cutStart(value: string, limit = TEXT_LINE_LIMIT): CutText {
@@ -196,8 +185,19 @@ export function toolText(item: ToolItem): string | null {
   return texts.length > 0 ? texts.join("\n") : null;
 }
 
-/** The whole path of the file or folder an OpenCode read read, or null: its line names it too, but ends where it does not fit. */
+/** The file a read showed, as the server gives it (src/step-file.mjs): its own text, the number of its first line where that is known. */
+export interface OpenedFile {
+  readonly path: string;
+  readonly text: string;
+  readonly from?: number | undefined;
+  readonly note?: string | undefined;
+}
+export const openedFile = (item: ToolItem): OpenedFile | null => record(item["file"]) as unknown as OpenedFile | null;
+
+/** The whole path of the file or folder a read read, or null: its line names it too, but ends where it does not fit. */
 export function readPath(item: ToolItem): string | null {
+  const file = openedFile(item);
+  if (file) return file.path;
   return item.type === "dynamicToolCall" && item["textOutput"] === true ? text(args(item)?.["filePath"]).trim() || null : null;
 }
 
@@ -226,7 +226,7 @@ export const searchHits = (item: ToolItem): readonly SearchHit[] => (item.type =
  */
 export function givenData(item: ToolItem): unknown {
   const does = record(item["does"]);
-  if (String(item["namespace"] ?? "").startsWith("trebell_") || (item["textOutput"] === true && does?.["act"] !== "helper")) return null;
+  if (openedFile(item) || String(item["namespace"] ?? "").startsWith("trebell_") || (item["textOutput"] === true && does?.["act"] !== "helper")) return null;
   const given = item.type === "fileChange" ? item["rawInput"] : item["arguments"];
   const all = record(given) ?? args(item);
   if (!all) return given ?? null;

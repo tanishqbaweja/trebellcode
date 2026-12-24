@@ -4,7 +4,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
-- 2026-12-24 (S2-steps): PRIN-LOOK-01: code has one tint of its own, for what stands in quotes, made of the amber and the text. Its other tones are the text's own. Reason: a command and a file in an opened step show in the colours of their language (CONV-STEP-02).
+- 2026-12-24 (S2-steps): PRIN-LOOK-01: code has one tint of its own, for what stands in quotes, made of the amber and the text. Its other tones are the text's own. A program's own colours in an output are six tokens. Reason: a command and a file in an opened step show in the colours of their language, and an output in its program's (CONV-STEP-02).
 - 2026-12-24 (S2-sends): PRIN-NATIVE-01: every thread runs in its own harness and profile, and a window can work in all of them at once. The active harness is only the app's default, which a first new thread starts from. Reply in Cursor and Switch to Trebell Native are gone: a thread's composer is there when it opens. Reason: the goal's step 2, one way of working for every harness.
 - 2026-12-22 (U2-3): PRIN-NATIVE-01 keeps reading a thread separate from the deliberate press to reply on its selected Cursor profile.
 
@@ -184,7 +184,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 - **States:** dark / light (and later the person's themes, M3).
 - **Data:** the tokens file (`ui-next/src/theme/tokens.css`, U1-1); the appearance settings `appearance` and `appearanceMode` (`src/trebell-state.mjs:38-39`); the classic writes its first-frame key whenever it applies them (`ui/src/App.jsx:2037`), the new UI only its own (WIRE-COEXIST-01); Inter and JetBrains Mono are already Trebell's packages (`package.json:70-71`), Gabarito comes with U1-1.
 - **Rules:**
-  - Colours by role, each with a dark and a light value in the tokens file: canvas; sidebar; card (cards and the composer); raised (hover); border; strong border; text; secondary text; muted text; primary button and its text; accent (links, the working mark, the running rail); the focus ring (the secondary text colour); needs you (approval, question); failed; finished and not yet seen (an ink check, no colour of its own); what stands in quotes in code (the text with a little of the amber), the one tint code has beside the text's own tones.
+  - Colours by role, each with a dark and a light value in the tokens file: canvas; sidebar; card (cards and the composer); raised (hover); border; strong border; text; secondary text; muted text; primary button and its text; accent (links, the working mark, the running rail); the focus ring (the secondary text colour); needs you (approval, question); failed; finished and not yet seen (an ink check, no colour of its own); what stands in quotes in code (the text with a little of the amber), the one tint code has beside the text's own tones; the six colours a program gives its own words in an output (red, green and yellow are the failed, added and needs-you colours, blue, magenta and cyan their own).
   - Type by role: title (Gabarito), interface (Inter, at the look's interface size, the token `--fs-ui`: 13.5 px in direction A), conversation text (Inter, 15 px), code (JetBrains Mono); numbers in tabular figures.
   - Shape by role: the card and composer radius, and the control radius.
   - No colour, face, size or radius is written anywhere but the tokens file.

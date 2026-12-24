@@ -17,7 +17,8 @@ test("CONV-STEP-01, CONV-STEP-02, LEDGER-CONV-84: an OpenCode read names what it
   const FOLDER="<path>H:\\work\\src</path>\n<type>directory</type>\n<entries>\nindex.js\nparser/\nutil.js\n\n(3 entries)\n</entries>\n\n<system-reminder>\nInstructions from: H:\\work\\src\\AGENTS.md\nKeep functions small.\n</system-reminder>";
   const TAGGED="<path>H:\\work\\todo.md</path>\n<type>file</type>\n<content>\n1: - ship it\n2: </content> is literal here\n\n(End of file - total 2 lines)\n</content>\n\nThis file was read in part: it changed while it was read.";
   const LONG="H:\\archive\\2026\\quarterly-reports\\finance\\regional\\north-east\\board-meetings\\summaries\\q3-board-pack-final-reviewed.md";
-  const LINES=["1: alpha line\n2: beta line\n\n(End of file - total 2 lines)","index.js\nparser/\nutil.js\n\n(3 entries)\n\n<system-reminder>\nInstructions from: H:\\work\\src\\AGENTS.md\nKeep functions small.\n</system-reminder>","1: - ship it\n2: </content> is literal here\n\n(End of file - total 2 lines)\n\nThis file was read in part: it changed while it was read.","1: Q3 revenue rose 4%.\n\n(End of file - total 1 lines)"];
+  // A file shows its own lines, numbered beside them, and what OpenCode said of the read under it.
+  const LINES=["alpha line\nbeta line","index.js\nparser/\nutil.js\n\n(3 entries)\n\n<system-reminder>\nInstructions from: H:\\work\\src\\AGENTS.md\nKeep functions small.\n</system-reminder>","- ship it\n</content> is literal here","Q3 revenue rose 4%."];
   const gate=Promise.withResolvers();let folder="";
   await onHarness(page,"opencode",{onPrompt:async({part})=>{
     const read=(callID,filePath,output)=>part({type:"tool",tool:"read",callID,state:{status:"completed",input:{filePath},output,title:filePath,metadata:{},time:{start:1,end:2}}});
@@ -30,6 +31,7 @@ test("CONV-STEP-01, CONV-STEP-02, LEDGER-CONV-84: an OpenCode read names what it
     const label=rows.steps.locator('[data-tb="step.label"]');await expect(label).toHaveText(titles);
     const opened=async at=>{
       const step=rows.steps.nth(at);await expect(hook(step,"step.output")).toHaveJSProperty("textContent",LINES[at]);
+      await expect(hook(step,"step.output").locator("[data-tb-line]")).toHaveCount([2,0,2,1][at]);await expect(hook(step,"step.note")).toHaveText(at===2?["This file was read in part: it changed while it was read."]:[]);
       // The whole path of what it read, however long, on a line of its own.
       await expect(hook(step,"step.path")).toHaveText(paths[at]);
     };
@@ -153,7 +155,7 @@ test("CONV-STEP-01, CONV-STEP-03, LEDGER-CONV-87: an OpenCode 2 call whose input
       await expect(rows.steps.locator('[data-tb="step.label"]')).toHaveText(["npm test","Read notes.txt"]);
       for(const at of [0,1])await expect(rows.steps.nth(at)).toHaveAttribute("data-tb-state","done");
     }
-    await hook(rows.steps.nth(1),"step.toggle").press("Enter");await expect(hook(rows.steps.nth(1),"step.output")).toHaveJSProperty("textContent",READ);
+    await hook(rows.steps.nth(1),"step.toggle").press("Enter");await expect(hook(rows.steps.nth(1),"step.output")).toHaveJSProperty("textContent","alpha line\nbeta line");
   });
 });
 

@@ -208,3 +208,34 @@ test("CONV-LIVE-03, CONV-STEP-02 i: an OpenCode command prints while it runs, in
     });
   }
 });
+
+test("CONV-STEP-02 j, CONV-LIVE-03: a command's output keeps the colours its program gave it and shows a progress bar that redraws itself as one line, while it runs too, and a long one opens at its end and scrolls inside itself",async({page})=>{
+  const step=(sessionUpdate,id,fields)=>update({sessionUpdate,toolCallId:id,...fields}),many=Array.from({length:120},(_,index)=>`row ${index+1}`).join("\n")+"\n";
+  await onHarness(page,"cursor",{prompts:[{steps:[
+    step("tool_call","c",{title:"npm test",kind:"execute",status:"in_progress",rawInput:{command:"npm test"},rawOutput:"Installing\n10%\r50%"}),{waitForRelease:"rest"},
+    step("tool_call_update","c",{status:"completed",rawOutput:"Installing\n10%\r50%\r100%\n\x1b[32m✓\x1b[39m slugs\n\x1b[1;31m1 failed\x1b[0m\n"}),step("tool_call","m",{title:"node rows.js",kind:"execute",status:"completed",rawInput:{command:"node rows.js"},rawOutput:many}),say("One fails."),
+  ]}]},async({thread,open,say:type,rows,stand,ended,unfold})=>{
+    await open(thread());await type("Test it");const test=rows.step("npm test"),output=hook(test,"step.output");
+    await expect(hook(test,"step.tail")).toHaveText("Installing\n50%");await stand.release("rest");await ended("finished");await unfold();
+    await opened(rows,"npm test");await expect(output).toHaveJSProperty("textContent","Installing\n100%\n✓ slugs\n1 failed");await expect(output.locator('[data-tb-hue="green"]')).toHaveText("✓");await expect(output.locator('[data-tb-hue="red"]')).toHaveText("1 failed");
+    const colour=(of,name)=>of.evaluate((element,name)=>{const probe=document.createElement("i");probe.style.color=`var(${name})`;element.append(probe);const is=getComputedStyle(probe).color;probe.remove();return [getComputedStyle(element).color,is]},name);
+    for(const [hue,token] of [["green","--term-green"],["red","--term-red"]]){const [is,wanted]=await colour(output.locator(`[data-tb-hue="${hue}"]`),token);expect(is).toBe(wanted)}
+    await opened(rows,"node rows.js");const long=hook(rows.step("node rows.js"),"step.output"),place=()=>long.evaluate(({scrollTop,scrollHeight,clientHeight})=>({tall:clientHeight,scrolls:scrollHeight>clientHeight,atEnd:scrollHeight-scrollTop-clientHeight<8}));
+    await expect.poll(place).toEqual({tall:expect.any(Number),scrolls:true,atEnd:true});expect((await place()).tall).toBeLessThanOrEqual(420);
+  });
+});
+
+test("CONV-STEP-02 k, WIRE-SHAPE-02: a file an agent read opens as that file, its own lines numbered from where the read began, in the colours of its language, without a word meant for the model",async({page})=>{
+  let at;
+  await onHarness(page,"claude",{turn:({message,emit})=>{
+    emit(calls(["r","Read",{file_path:at("src/parser.js"),offset:12,limit:3}]));emit(answers("r","12\texport const offset = 1;\n13\t// Lines count from here.\n14\treturn `at ${offset}`;\n\n<system-reminder>\nThe file is code.\n</system-reminder>\n"));reply(emit,message,"It starts at 1.");
+  }},async({cwd,thread,open,say:type,rows,ended,unfold,reload})=>{
+    at=path=>join(cwd,...path.split("/"));await open(thread());await type("Where do offsets start?");await ended("finished");
+    for(const again of [false,true]){
+      if(again)await reload();
+      await unfold();const read=await opened(rows,"Read src/parser.js from line 12"),output=hook(read,"step.output");await expect(output).toHaveJSProperty("textContent","export const offset = 1;\n// Lines count from here.\nreturn `at ${offset}`;");
+      await expect(output).toHaveAttribute("data-tb-colours","");expect(await output.locator("[data-tb-line]").evaluateAll(lines=>lines.map(line=>line.dataset.tbLine))).toEqual(["12","13","14"]);
+      await expect(hook(read,"step.path")).toHaveText(at("src/parser.js"));for(const name of ["step.given","step.note"])await expect(hook(read,name)).toHaveCount(0);await expect(page.getByText("The file is code.")).toHaveCount(0);
+    }
+  });
+});

@@ -1,3 +1,5 @@
+import { readFile } from "./step-file.mjs";
+
 // What a call of a harness's tool does, so that its step can say it in plain words (docs/ui-spec/03-conversation.md CONV-STEP-01), and what
 // it answered, as text (CONV-STEP-02). Each harness names its tools its own way (Claude Code's WebFetch, Muse Code's web_search, OpenCode's
 // "Search workspace"), so a call is read by its tool's name and by what it was called with. Nothing is guessed: a call that says neither
@@ -116,6 +118,12 @@ function answered(item){
   return {...rest,answer,...(others.length?{contentItems:others}:{})};
 }
 
+// A read is the file it read, whose text its answer holds: it comes once.
+function withFile(item){
+  const file=readFile(item,answerText(item));if(!file)return null;
+  const {rawOutput:_raw,contentItems:_content,answer:_answer,...rest}=item;return {...rest,file};
+}
+
 // ---- What a web search found
 const MOST_HITS=50,LONGEST_SNIPPET=600;
 function hit(entry){
@@ -167,7 +175,7 @@ export function stepCall(item){
   const namespace=text(item.namespace),tool=text(item.tool);
   if(namespace===REPOSITORY)return stepCall({...item,namespace:"trebell_repo"});
   if(namespace.startsWith("trebell_")){
-    const name=`${namespace}/${tool}`;if(NAMED_BY_WINDOW.has(name))return item;
+    const name=`${namespace}/${tool}`;if(NAMED_BY_WINDOW.has(name))return withFile(item)??item;
     const does=NATIVE_AS.has(name)?callMeaning(NATIVE_AS.get(name),item.arguments):null;
     return {...item,does:does??{act:"own",what:`${capital(toolNameWords(namespace.slice("trebell_".length)))}: ${toolNameWords(tool).toLowerCase()}`}};
   }
@@ -175,6 +183,9 @@ export function stepCall(item){
   const query=webSearchWords(tool,item.arguments);if(query!==null)return webSearch(item,query);
   const connected=CONNECTED.exec(tool);
   if(connected){const {namespace:_namespace,success:_success,...call}=item;return stepCall({...call,type:"mcpToolCall",server:connected[1],tool:connected[2]})}
+  // A session titles a read "Read <file>": it is a read to its mark and its group too, and its file inside the project is named with slashes
+  // on every system, as an edit's is.
+  if(/^Read(?: |$)/.test(tool))item={...item,kind:"read",tool:/^Read (?:[a-z]:\\|\\\\)/i.test(tool)?tool:tool.replaceAll("\\","/")};
   const plain=toolNameWords(nameOf(tool)),does=callMeaning(tool,item.arguments)??(plain!==tool?{act:"own",what:plain}:null);
-  return answered(does?{...item,does}:item);
+  const call=does?{...item,does}:item;return withFile(call)??answered(call);
 }

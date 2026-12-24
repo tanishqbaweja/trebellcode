@@ -116,7 +116,10 @@ test("a Trebell Native turn sends a classic window what its golden holds while a
   assert.deepEqual(usage.at(-1),ending[0]);
   const frames=all.filter(frame=>!phaseFrames.includes(frame)&&!feedFrames.includes(frame)&&!(isUsage(frame)&&frame!==usage.at(-1)));
   for(const frame of [...phaseFrames,...usage])assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
-  assert.deepEqual(withoutItems(frames.filter(frame=>!segmentFrame(frame)),isSegment),withoutItems(notifications.filter(frame=>!classicTextFrame(frame)),item=>item?.type==="agentMessage"));
+  assert.deepEqual(withoutItems(frames.filter(frame=>!segmentFrame(frame)),isSegment),inTimelineForm(withoutItems(notifications.filter(frame=>!classicTextFrame(frame)),item=>item?.type==="agentMessage")));
+  // Its read is told as the file it read, which the classic window reads as the call's answer.
+  const golden=list=>list.find(frame=>frame.method==="item/completed"&&frame.params.item.id==="golden-read").params.item;
+  assert.equal(typeof golden(frames).file.text,"string");assert.equal(golden(frames).rawOutput,undefined);assert.equal(golden(notifications).file,undefined);
   assert.deepEqual(frames.filter(frame=>classicTextFrame(frame)&&!segmentFrame(frame)),[],"no draft, reset, reply delta or reply item");
   const turnId=frames.find(frame=>frame.method==="turn/started").params.turn.id,answer=NATIVE_ANSWER.join("");
   // A model call, the read it asked for, the next model call: each phase on the recording's clock, from the moment it came.
@@ -159,7 +162,7 @@ test("a Trebell Native turn sends a classic window what its golden holds while a
   const classicTurn=classicReads.find(read=>read.method==="thread/read"&&read.params.includeTurns!==false).result.thread.turns[0];
   assert.deepEqual(classicTurn.items.map(item=>item.id),[`user-${turnId}`,"golden-read",`assistant-${turnId}`]);
   assert.equal(classicTurn.items.at(-1).text.trim(),ends[1].text.trim(),"the final segment's text is the stored reply's");
-  assert.deepEqual(withoutItems(readTurnsAndItems(reads),isSegment),withoutItems(readTurnsAndItems(classicReads),item=>item?.type==="agentMessage"));
+  assert.deepEqual(withoutItems(readTurnsAndItems(reads),isSegment),inTimelineForm(withoutItems(readTurnsAndItems(classicReads),item=>item?.type==="agentMessage")));
 });
 
 // WIRE-HELLO-01 c and WIRE-SEGMENT-02 c: a window whose hello accepts the timeline alone gets the classic window's frames for the Native

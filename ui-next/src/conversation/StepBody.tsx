@@ -4,13 +4,15 @@ import { externalHref } from "../markdown/links";
 import { t, type StringId } from "../strings/strings";
 import { CopyButton } from "./CopyButton";
 import { dataOf, dataRows } from "./data-rows";
-import { commandFacts, commandLanguage, commandOutput, cutEnd, cutStart, fileChangeRows, givenData, isCommand, outputNote, pageOf, readPath, refusalText, resultData, searchHits, toolText, type ChangeKind, type DiffLine } from "./step-details";
+import { commandFacts, commandLanguage, commandOutput, cutStart, fileChangeRows, givenData, isCommand, openedFile, outputNote, pageOf, readPath, refusalText, resultData, searchHits, toolText, type ChangeKind, type DiffLine, type OpenedFile } from "./step-details";
 import { shownPath, type StepStatus, type ToolItem } from "./steps";
+import { TerminalOutput } from "./TerminalOutput";
 import styles from "./Conversation.module.css";
 
 // What an opened step shows (CONV-STEP-02), each fact once: a command's line, exit code, folder and duration, then its output, its end kept
-// when it is long; a file change's files with what happened to each and its diff; the pages a web search found; what a call was given and
-// what it answered, as text or as data laid out to read; why a step did not run. Output and diffs show in the code face, never as Markdown.
+// when it is long, in the colours the program gave it; a file change's files with what happened to each and its diff; a read's file, with
+// its line numbers and the colours of its language; the pages a web search found; what a call was given and what it answered, as text or as
+// data laid out to read; why a step did not run. Output and diffs show in the code face, never as Markdown.
 
 const CHANGE_WORDS: Readonly<Record<ChangeKind, StringId>> = {
   added: "conv.step.change.added",
@@ -95,7 +97,6 @@ function Why({ why }: { readonly why: string | null }) {
 
 function CommandBody({ item, why }: { readonly item: ToolItem; readonly why: string | null }) {
   const facts = commandFacts(item);
-  const output = cutEnd(commandOutput(item));
   const note = outputNote(item);
   return (
     <>
@@ -111,12 +112,7 @@ function CommandBody({ item, why }: { readonly item: ToolItem; readonly why: str
           {facts.durationMs !== null && <span>{durationText(facts.durationMs)}</span>}
         </p>
       )}
-      <Cut id="conv.step.cutBefore" left={output.left} />
-      {output.text && (
-        <pre className={styles.output} data-tb="step.output" data-tb-data="">
-          {output.text}
-        </pre>
-      )}
+      <TerminalOutput output={commandOutput(item)} />
       {note && (
         <p className={styles.facts} data-tb="step.log">
           {note.shortened && <span>{t("conv.step.outputCut")}</span>}
@@ -136,10 +132,27 @@ function CommandBody({ item, why }: { readonly item: ToolItem; readonly why: str
   );
 }
 
+/** The file a read showed, its first lines when it is long, and what its harness said of it. */
+function FileText({ file }: { readonly file: OpenedFile }) {
+  const shown = cutStart(file.text);
+  return (
+    <>
+      <Code text={shown.text} file={file.path} from={file.from ?? null} className={styles.output} hook="step.output" />
+      <Cut id="conv.step.cutAfter" left={shown.left} />
+      {file.note && (
+        <p className={styles.why} data-tb="step.note" data-tb-data="">
+          {file.note}
+        </p>
+      )}
+    </>
+  );
+}
+
 function CallBody({ item, status, folder, why }: StepBodyProps & { readonly why: string | null }) {
   // A change that failed or was declined claims no change: it shows why, or the call itself.
   const changes = status === "done" ? fileChangeRows(item["changes"]) : [];
   const path = readPath(item);
+  const file = openedFile(item);
   const page = pageOf(item);
   const hits = searchHits(item);
   const answer = changes.length === 0 && !why ? toolText(item) : null;
@@ -178,6 +191,7 @@ function CallBody({ item, status, folder, why }: StepBodyProps & { readonly why:
         </div>
       ))}
       <Why why={why} />
+      {file && <FileText file={file} />}
       {!own && <Data value={givenData(item)} hook="step.given" />}
       {hits.length > 0 && (
         <ul className={styles.hits} data-tb="step.hits" data-tb-data="">

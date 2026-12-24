@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commandFacts, commandLine, commandOutput, cutEnd, cutStart, diffLines, fileChangeRows, givenData, lastLines, pageOf, refusalText, resultData, toolText } from "./step-details";
+import { commandFacts, commandLine, commandOutput, cutStart, diffLines, fileChangeRows, givenData, openedFile, pageOf, readPath, refusalText, resultData, runningTail, toolText } from "./step-details";
 import { exitCodeOf } from "./steps";
 
 // What an opened step shows (CONV-STEP-02), carried over from the classic with its tests (tests/ui-activity-details.test.mjs): a command's
@@ -46,20 +46,18 @@ test("a command that exited non-zero names its exit code, whatever form the harn
 
 test("CONV-LIVE-03: a running command shows its last 6 lines of output", () => {
   const output = Array.from({ length: 9 }, (_, index) => `line ${String(index + 1)}`).join("\n") + "\n";
-  assert.equal(lastLines(output, 6), "line 4\nline 5\nline 6\nline 7\nline 8\nline 9");
-  assert.equal(lastLines("ok 1\n", 6), "ok 1");
+  const running = (aggregatedOutput: string) => ({ type: "commandExecution", command: "npm test", status: "inProgress", aggregatedOutput });
+  assert.equal(runningTail(running(output), 6), "line 4\nline 5\nline 6\nline 7\nline 8\nline 9");
+  assert.equal(runningTail(running("ok 1\n"), 6), "ok 1");
+  assert.equal(runningTail({ type: "mcpToolCall", server: "docs", tool: "read", status: "inProgress", progress: "Page 2 of 4" }, 6), "Page 2 of 4");
 });
 
-test("CONV-STEP-02: a long output keeps its end, where a failure shows, and other text its start, each with how many lines are left out", () => {
+test("CONV-STEP-02: a long text keeps its start, with how many lines are left out", () => {
   const text = Array.from({ length: 450 }, (_, index) => `line ${String(index + 1)}`).join("\n");
-  const end = cutEnd(text);
-  assert.equal(end.left, 50);
-  assert.equal(end.text.split("\n")[0], "line 51");
-  assert.equal(end.text.split("\n").at(-1), "line 450");
   const start = cutStart(text);
   assert.equal(start.left, 50);
   assert.equal(start.text.split("\n").at(-1), "line 400");
-  assert.deepEqual(cutEnd("short"), { text: "short", left: 0 });
+  assert.deepEqual(cutStart("short"), { text: "short", left: 0 });
 });
 
 test("a file change lists every file with what happened to it and its diff", () => {
@@ -123,6 +121,8 @@ test("CONV-STEP-02 c: a harness's tool whose step says its output is text (an Op
   assert.equal(toolText({ ...read, rawOutput: { lines: 2 } }), null, "a result that is no text is none");
   assert.equal(toolText({ ...read, textOutput: undefined, answer: "alpha line" }), "alpha line", "the server says what a call answered");
   assert.equal(givenData(read), null, "a read's line and path say what it was given");
+  const opened = { ...read, textOutput: undefined, rawOutput: undefined, file: { path: "/repo/notes.txt", text: "alpha", from: 3 } };
+  assert.deepEqual([openedFile(opened), readPath(opened), givenData(opened), toolText(opened)], [{ path: "/repo/notes.txt", text: "alpha", from: 3 }, "/repo/notes.txt", null, null], "a file is said once");
   assert.deepEqual(givenData({ ...read, textOutput: undefined }), { filePath: "/repo/notes.txt" });
   assert.deepEqual(resultData({ ...read, rawOutput: { lines: 2 } }), { lines: 2 });
   assert.deepEqual(givenData({ ...read, arguments: { description: "Read it", prompt: "All of it." }, does: { act: "helper", what: "Read it" } }), { prompt: "All of it." }, "a helper's prompt shows");
