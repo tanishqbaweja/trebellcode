@@ -118,6 +118,22 @@
   max-width: 100%;
 }
 
+/* A link to a file, which opens under the reply (CONV-FILE-01): it reads as the links beside it do. */
+.file {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
 /* A picture from the web before it shows (CONV-TEXT-04): its name and whole address on a quiet line that wraps, then what a press does. */
 .picture {
   display: inline-flex;

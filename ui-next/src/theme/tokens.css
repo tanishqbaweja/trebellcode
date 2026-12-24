@@ -36,6 +36,8 @@
 
   /* The tallest a long text stands in an opened step, past which it scrolls inside itself (CONV-STEP-02): 24 lines of code. */
   --opened-max-h: 420px;
+  /* The height of a step's small picture (CONV-PICTURE-01). */
+  --picture-h: 96px;
 
   /* The 8 px spacing grid. */
   --space-1: 4px;
