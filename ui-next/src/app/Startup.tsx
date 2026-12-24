@@ -5,7 +5,7 @@ import { TrebellMark } from "../brand/TrebellMark";
 import { pressOnce } from "../press/press-once";
 import { currentRoute } from "../router/router";
 import { HarnessButton } from "../shell/Sidebar";
-import { checkStartup, setup, type StartupFailure } from "../socket/bootstrap";
+import { checkStartup, defaultStart, setup, type StartupFailure } from "../socket/bootstrap";
 import { localStore, nextKey, readJson } from "../storage/next-storage";
 import { appTimeline, startConnection } from "../socket/connection";
 import { t } from "../strings/strings";
@@ -16,7 +16,7 @@ import styles from "./ErrorScreen.module.css";
 /** Whether a new draft starts in Trebell Native, as the start screen will work it out from the same two facts (harness-choices.ts). */
 function startsNative(): boolean {
   const kept = readJson(localStore(), nextKey("composer")) as { lastStart?: { harness?: unknown } } | null;
-  const harness = kept?.lastStart?.harness ?? setup.getState().harness ?? "native";
+  const harness = kept?.lastStart?.harness ?? defaultStart(setup.getState()) ?? "native";
   return !(RELAY_THREAD_OWNERS as readonly unknown[]).includes(harness);
 }
 

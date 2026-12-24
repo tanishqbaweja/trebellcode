@@ -4,6 +4,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): PRIN-NATIVE-01: now that threads run in Codex too, a fresh install, which names Codex without anyone having chosen it, still starts its first thread in Trebell Native (check a). Codex is the person's default once the first run is done.
 - 2026-12-24 (S2-sends): PRIN-NATIVE-01: every thread runs in its own harness and profile, and a window can work in all of them at once. The active harness is only the app's default, which a first new thread starts from. Reply in Cursor and Switch to Trebell Native are gone: a thread's composer is there when it opens. Reason: the goal's step 2, one way of working for every harness.
 - 2026-12-22 (U2-3): PRIN-NATIVE-01 keeps reading a thread separate from the deliberate press to reply on its selected Cursor profile.
 
@@ -29,12 +30,13 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - Native is first in every list of harnesses, models and setup steps.
   - Native is named "Trebell Native", and each harness by the name the classic UI gives it (`ui/src/App.jsx:391`).
   - The app's active harness is a default: where a person's first new thread starts, and what classic windows follow. The new UI never changes it to open, read or send to a thread, and a thread never waits for it.
+  - Every fresh install names Codex as its active harness. That is nobody's choice until the first run is done (`onboardingComplete` in `/api/bootstrap`), so until then a first new thread starts in Trebell Native.
   - A thread whose harness the agent socket lists in `relayThreads` shows its saved and live items in the same conversation, and one whose harness it lists in `harnessSends` too gets its composer with it (COMPOSER-HARNESS-01). Opening either starts nothing. Each grant belongs to the socket that gave it: a window whose new hello leaves one out goes back to reading, with the draft kept.
   - Use the owner in the feed or the thread's own record. Missing ownership does not mean Native, and missing access does not mean Full access. Do not infer either from a model list.
   - A model list belongs to one harness and one profile, or one of Native's providers, and is never used for another. Native's own list and key are what the server reports for Native, whichever harness is the default.
   - What the new UI sends for a Native turn is what the classic UI sends for the same input (the shared parameter modules of S1-4a and S1-4b; `tests/native-one-config-parity.test.mjs` keeps the benchmark runner's requests unchanged).
 - **Checks:**
-  - a. Given Codex is the app's default harness, when `/next/` opens, then the start screen offers a new thread in Trebell Native with its composer ready, and nothing is sent to change the default.
+  - a. Given a fresh install, whose default harness is Codex, when `/next/` opens, then the start screen offers a new thread in Trebell Native with its composer ready, and nothing is sent to change the default.
   - b. Given that screen, when the person sends a message, and another in an open Native thread, then both run in Trebell Native and the footer still names Codex.
   - c. Given Native is active and `providerReady` is false, when `/next/` opens, then the notices lane shows the missing key notice.
   - d. Given a Claude Code thread, when the person opens it and sends, then no `thread/resume` is sent, and one submit goes to Claude Code in the profile the thread keeps.

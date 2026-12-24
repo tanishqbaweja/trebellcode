@@ -30,6 +30,17 @@ const tidy=page=>expect.poll(()=>page.locator("[data-tb-follow]").evaluate(el=>{
 })).toEqual({over:[],twice:0});
 const option=(page,decision)=>page.locator(`[data-tb="request.option"][data-tb-decision="${decision}"]`);
 
+test("COMPOSER-HARNESS-02 d, PRIN-NATIVE-01: a fresh install names Codex as its harness and still starts a first thread in Trebell Native; once the first run is done, Codex is the person's default",async({page})=>{
+  const closes=[],picker=hook(page,"start.harnessPicker");
+  try{
+    const w=await codexWorld(close=>closes.push(close),{},{settings:{agentRuntime:"codex",agentRuntimeInstanceId:"codex-default",onboardingComplete:false}});
+    await page.goto(w.url()+"/next/");await expect(hook(page,"sidebar.harness")).toContainText("Codex");await expect(picker).toContainText("Trebell Native");
+    await w.api("/api/settings",{onboardingComplete:true});await page.reload();
+    await expect(picker).toContainText("Codex");await expect(hook(page,"composer.model")).toHaveText("Codex, GPT-6-ASTRA");
+    expect((await w.api("/api/settings")).agentRuntime).toBe("codex");
+  }finally{for(const close of closes.reverse())await close()}
+});
+
 test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread shows its thoughts, text, plan, command, edit and answer live and in order, half way through a reload too, and the same afterwards",async({page})=>{
   const words="I'll run the parser's tests first.",answer="The offset starts at **zero** now.";
   await app(page,{steps:[

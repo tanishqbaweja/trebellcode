@@ -5,6 +5,7 @@ import { trebellStore } from "../store/store";
 interface Setup {
   /** The app's default harness, which the classic UI runs. Here it is only where a first new thread starts. */
   harness: string | null;
+  firstRunDone: boolean;
   environmentId: string | null | undefined;
   status: string;
   ready: boolean;
@@ -17,8 +18,14 @@ interface Setup {
 }
 
 export const setup = createStore<Setup>(() => ({
-  harness: null, environmentId: undefined, status: "", ready: false, starting: false, provider: null, providerName: null, needsKey: false, refresh: "checking",
+  harness: null, firstRunDone: false, environmentId: undefined, status: "", ready: false, starting: false, provider: null, providerName: null, needsKey: false, refresh: "checking",
 }));
+
+/**
+ * The app's default harness where it says something about the person. Every fresh install names Codex without anyone having chosen it, so
+ * Codex counts once the first run is done. Any other default was picked.
+ */
+export const defaultStart = (state: Pick<Setup, "harness" | "firstRunDone">): string | null => (state.harness === "codex" && !state.firstRunDone ? null : state.harness);
 
 /** Keep the last visible catalog during a reconnect, but never send on its authority. */
 export function nativeSendBlock(state: Setup): "checking" | "unconfirmed" | null {
@@ -71,7 +78,7 @@ function applyBootstrap(data: Record<string, unknown>): void {
   const previous = setup.getState();
   const providerName = provider && provider === previous.provider ? previous.providerName : null;
   const environmentId = data.activeEnvironment === null ? null : text(record(data.activeEnvironment).id) ?? undefined;
-  const next: Setup = { harness, environmentId, status, ready, starting, provider, providerName, needsKey, refresh: "current" };
+  const next: Setup = { harness, firstRunDone: data.onboardingComplete === true, environmentId, status, ready, starting, provider, providerName, needsKey, refresh: "current" };
   const usable = nativeUsable(next);
   // A thread may already be reading the first catalog. Only another provider or an unusable setup invalidates that read.
   if (previous.harness === null ? !usable : previous.provider !== provider || nativeUsable(previous) !== usable) resetNativeModels(usable, provider);
