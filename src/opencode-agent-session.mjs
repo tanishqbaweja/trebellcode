@@ -47,7 +47,7 @@ export function openCodeBodyParts(parts){
       const textPath=part[PROMPT_TEXT_PATH];
       if(textPath)return [{type:"text",text:attachmentLine("file",name,path,textPath)},{type:"file",mime:"text/plain",filename:`${name}.txt`,url:fileUri(textPath)}];
       if(isDocumentTextPath(path))return {type:"text",text:attachmentLine("file",name,path)};
-      return {type:"file",mime:MIME[extension]||"text/plain",filename:part.name||undefined,url:part.uri};
+      return {type:"file",mime:part.mimeType||MIME[extension]||"text/plain",filename:part.name||undefined,url:part.uri};
     }
     return {type:"text",text:JSON.stringify(part)};
   });

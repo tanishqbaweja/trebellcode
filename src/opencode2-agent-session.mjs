@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
 import { OpenCodeAgentSession, openCodeUsage, openCodeCutOutput, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePolicyRequest, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, openCodeRunOutput, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
@@ -42,7 +42,8 @@ function v2Rules(mode,{repositoryMcp=null,grants=[]}={}){
 // OpenCode 2 takes an attachment as a URI it reads itself ({uri, name}), and refuses the whole prompt when one is missing. A
 // PNG, JPEG, GIF or WebP image whose saved file is there goes that way, and every attachment is named by its saved path, which the agent
 // opens with its own tools, a document with the file its text was extracted to. A server of the profile's own may not see this
-// machine's files: it gets the paths only.
+// machine's files: it gets the paths only. OpenCode names a file's type by its ending, so a picture saved under another one's goes as what
+// it is, its bytes in the URI.
 const NATIVE_IMAGES=Object.freeze({".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp"});
 const fileExists=path=>access(path).then(()=>true,()=>false);
 export async function openCode2PromptInput(parts=[],{external=false}={}){
@@ -51,7 +52,7 @@ export async function openCode2PromptInput(parts=[],{external=false}={}){
     if(part?.type==="text"){text.push(String(part.text||""));continue}
     const pasted=part?.type==="image";if(!pasted&&part?.type!=="resource_link")continue;
     const path=pasted?String(part[PROMPT_IMAGE_PATH]||""):fileUriPath(part.uri)||"";
-    const mime=pasted?String(part.mimeType||"").toLowerCase():NATIVE_IMAGES[extname(path).toLowerCase()]||"",native=Object.values(NATIVE_IMAGES).includes(mime);
+    const named=NATIVE_IMAGES[extname(path).toLowerCase()]||"",mime=String(part.mimeType||"").toLowerCase()||(pasted?"":named),native=Object.values(NATIVE_IMAGES).includes(mime);
     const kind=pasted||native?"image":"file",name=String(part.name||(path?basename(path):"")||kind);
     if(!path){text.push(pasted?unsentImageLine(name):attachmentLine("file",name,String(part.uri||"")));continue}
     text.push(attachmentLine(kind,name,path,part[PROMPT_TEXT_PATH]));

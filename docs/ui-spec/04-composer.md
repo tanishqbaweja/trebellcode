@@ -167,6 +167,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A remove button takes away only its own chip, once (COMPONENT-PRESS-01): the second click of a double click, or the repeats of a held Enter, never remove the next chip that comes under it. The keyboard goes to the next chip, else the previous, else the text box.
   - Attaching works in a browser tab without the desktop bridge, through the browser's picker.
   - The chips take at most a quarter of the composer's height and scroll inside it, so ten screenshots never push the end of the conversation out of reach (LEDGER-COMP-17).
+  - A picture is sent as what it is, by its first bytes: a JPEG saved as `.png` goes as a JPEG to every agent but Trebell Native, whose requests stay as they are.
 - **Checks:**
   - a. Given a 12 MB PNG and a 1 MB text file dropped together, then the PNG is refused by its name with the 10 MB limit and the text file attaches.
   - b. Given a folder dropped, then the note line names it as a folder and no chip shows.
@@ -174,6 +175,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given 98 files attached, when the person attaches 5 more, then 2 are added and the note line says 3 were left out.
   - e. Given a browser tab with no desktop bridge, when the person attaches a file with the picker, then its chip shows once it is in.
 - **Test hooks:** `data-tb="composer.attach"`; `data-tb="composer.drop"`; `data-tb="composer.chip"` with `data-tb-state="uploading|attaching|attached"` and `data-tb-file-kind="image|audio|video|document|pasted|file"` (`pasted` for a long paste's text file, COMPOSER-PASTE-01); `data-tb="composer.chipRemove"`.
+  - f. Given a JPEG named `photo.png`, then each agent that takes pictures gets it as `image/jpeg`, and Trebell Native what it got before.
 - **Sources:** `ui/src/App.jsx:393-399`, `:4870-4920`; `src/gui-server.mjs:3713-3761`; `src/attachment-line.mjs:22`; LEDGER-COMP-3, LEDGER-COMP-4, LEDGER-COMP-17, LEDGER-COMP-54, LEDGER-COMP-147, LEDGER-COMP-182.
 
 ### COMPOSER-PASTE-01 Pasting

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { readFile, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { WebSocketServer } from "ws";
 import { AcpAgentSession } from "./acp-agent-session.mjs";
@@ -65,6 +65,7 @@ import { answerNotTaken, askedQuestions, storedQuestion } from "./asked-question
 import { ClaudeRecordMarks } from "./claude-record-marks.mjs";
 import { claudeOutside, claudeSessions } from "./claude-sessions.mjs";
 import { distinctNames } from "./choice-names.mjs";
+import { pictureType } from "./picture-type.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
 import { providerFeatureEnabled } from "./provider-capabilities.mjs";
@@ -333,9 +334,18 @@ export function agentPermissionPolicyDecision(thread,request={},settings={}){
   });
 }
 
+// The type of a picture that is saved under another one's ending, or null for any other file.
+const PICTURE_HEAD=32;
+async function wronglyNamedPicture(path){
+  const named=IMAGE_MIME[extname(String(path||"")).toLowerCase()];if(!named)return null;
+  const file=await open(path).catch(()=>null);if(!file)return null;
+  try{const {buffer,bytesRead}=await file.read(Buffer.alloc(PICTURE_HEAD),0,PICTURE_HEAD,0),type=pictureType(buffer.subarray(0,bytesRead));return type!==named?type:null}
+  catch{return null}finally{await file.close()}
+}
 // remote: the thread runs in a remote environment, where the composer keeps its attachments. home: Trebell's home, whose attachments
-// folder keeps the text extracted from an attached document.
-async function acpPrompt(input=[],{remote=false,home=null}={}){
+// folder keeps the text extracted from an attached document. native: for Trebell Native, which names a picture by its ending; every other
+// harness is given what it is.
+async function acpPrompt(input=[],{remote=false,home=null,native=false}={}){
   const out=[];
   for(const item of input){
     if(item?.type==="text")out.push({type:"text",text:String(item.text||"")});
@@ -346,13 +356,13 @@ async function acpPrompt(input=[],{remote=false,home=null}={}){
       if(remote)throw remoteEnvironmentImage(item.path);
       const data=await readFile(item.path).catch(error=>{throw unreadableAttachment("image",item.path,error)});
       // OpenCode 2 reads an attached image from its saved file, which the part keeps out of what the other harnesses are sent.
-      out.push(withPromptImagePath({type:"image",mimeType:mime,data:data.toString("base64")},item.path));
+      out.push(withPromptImagePath({type:"image",mimeType:native?mime:pictureType(data)||mime,data:data.toString("base64")},item.path));
     }else if(item?.type==="mention"){
       // A Word, Excel or other document's link keeps the file its text was extracted to, for each harness to name with it. Attaching
       // the file and the composer's check of the message before it goes extract it,
       // so the relay only looks for that text, and the turn never waits on a second extraction (Trebell
       // Native's prompt names none). A remote environment's file is on its host.
-      const link={type:"resource_link",uri:fileUri(item.path),name:String(item.name||item.path||"file")};
+      const type=remote||native?null:await wronglyNamedPicture(item.path),link={type:"resource_link",uri:fileUri(item.path),name:String(item.name||item.path||"file"),...(type?{mimeType:type}:{})};
       out.push(remote?link:withPromptTextPath(link,await extractedDocumentText(item.path,{home})));
     }else if(item?.type==="localAudio"){
       // Audio is named by its path in a line of its own (attachment-line.mjs), and the harness opens it with its own tools. The line
@@ -366,8 +376,8 @@ async function acpPrompt(input=[],{remote=false,home=null}={}){
 
 // Every harness gets its working context fenced the same way (working-context-envelope.mjs), Trebell Native on every provider.
 // parts: the message's own parts when they are built already (turn/start reads a message's files before its turn exists).
-export async function contextualAgentPrompt(input=[],additionalContext={},{parts=null,remote=false,home=null}={}){
-  const prompt=parts||await acpPrompt(input,{remote,home});
+export async function contextualAgentPrompt(input=[],additionalContext={},{parts=null,remote=false,home=null,native=false}={}){
+  const prompt=parts||await acpPrompt(input,{remote,home,native});
   for(const item of prompt)attachNativePromptProvenance(item,{kind:"user_input"});
   return withWorkingContext(prompt,Object.entries(additionalContext||{}));
 }
@@ -2565,7 +2575,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const unsent=turn.delivered===false?turn.items?.find(item=>item?.type==="userMessage"&&Array.isArray(item.content)&&item.content.length):null;
     const input=unsent?unsent.content.map(part=>({...part})):[{type:"text",text:words}];
     const durable=await withDurableContext(thread.id,{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,unsent?{excludeTurnId:turn.id}:{});
-    const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{remote:threadRunsRemote(thread),home:documentHome});
+    const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{remote:threadRunsRemote(thread),home:documentHome,native:thread.runtime==="native"});
     const delivered=unsent?awaitDelivery(thread.id,turn.id):null;
     const promptOptions={messageId:newId(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
     if(checkSelection)promptOptions.checkSelection=checkSelection;
@@ -4053,7 +4063,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       }
       // The message's files are read before its turn exists: one Trebell cannot read refuses the send by its name, the draft kept,
       // and leaves no turn running behind it.
-      const messageParts=await acpPrompt(params.input||[],{remote:threadRunsRemote(thread),home:documentHome});
+      const messageParts=await acpPrompt(params.input||[],{remote:threadRunsRemote(thread),home:documentHome,native:thread.runtime==="native"});
       // A parent may have stopped while this child was starting its session or looking up its model.
       internal.signal?.throwIfAborted();
       if(send?.stopped)throw stoppedBeforeTurn();
@@ -4190,7 +4200,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const activeTurn=[...(thread.turns||[])].reverse().find(turn=>["inProgress","running","starting"].includes(turn?.status));if(!activeTurn)throw new Error("Trebell Native has no active turn to steer.");
       if(params.expectedTurnId&&String(params.expectedTurnId)!==String(activeTurn.id))throw new Error("The active Native turn changed before steering could be applied.");
       const session=sessions.get(thread.id);if(!(session instanceof NativeAgentSession))throw new Error("The active Native session is unavailable for steering.");
-      const prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome});
+      const prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome,native:true});
       const text=textOfInput(params.input||[]);
       let item,result;
       const storeMessage=()=>{
