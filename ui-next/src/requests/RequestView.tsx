@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useStore } from "zustand";
 import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
@@ -8,7 +8,7 @@ import { pressOnce } from "../press/press-once";
 import { harnessName } from "../sidebar/rows";
 import { threadOwner, useTrebell } from "../store/store";
 import { t } from "../strings/strings";
-import type { Approval, Decision, Question } from "./answers";
+import type { Approval, Decision, FileChange, Question } from "./answers";
 import type { FormSheet } from "./form-sheet";
 import type { RequestSession } from "./inbox";
 import { questionKey, requestPress } from "./press";
@@ -61,6 +61,40 @@ export function RequestView({ row, thread }: { readonly row: RequestRow; readonl
   );
 }
 
+// A part of a card that scrolls says so for as long as something lies below its edge: nobody allows what they did not know was there.
+function useBelow(box: RefObject<HTMLElement | null>): [boolean, () => void] {
+  const [below, setBelow] = useState(false);
+  const look = () => {
+    const at = box.current;
+    if (at) setBelow(at.scrollHeight - at.clientHeight - at.scrollTop > 1);
+  };
+  useLayoutEffect(look);
+  useLayoutEffect(() => {
+    const sized = new ResizeObserver(look);
+    if (box.current) sized.observe(box.current);
+    return () => sized.disconnect();
+  }, []);
+  return [below, look];
+}
+const CardBelow = createContext(false);
+const Below = () => <span className={styles.below} data-tb="request.below">{t("request.below")}</span>;
+
+/** The buttons stay in view as a long card scrolls under them, so they are where the card says that it goes on. */
+function Actions({ children }: { readonly children: ReactNode }) {
+  return <div className={styles.actions}>{useContext(CardBelow) && <Below />}{children}</div>;
+}
+
+function Code({ hook, children }: { readonly hook: string; readonly children: ReactNode }) {
+  const box = useRef<HTMLPreElement>(null);
+  const [below, look] = useBelow(box);
+  return (
+    <div className={styles.part}>
+      <pre ref={box} className={styles.code} data-tb={hook} data-tb-data="" tabIndex={0} onScroll={look}>{children}</pre>
+      {below && <Below />}
+    </div>
+  );
+}
+
 interface WaitingProps {
   readonly session: RequestSession;
   readonly id: string;
@@ -76,6 +110,7 @@ function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
   const { prompt, sheet, form } = session;
   const heading = useId();
   const card = useRef<HTMLElement>(null);
+  const [below, look] = useBelow(card);
   useLayoutEffect(() => {
     // Show a failed send inside a long question without moving the conversation itself.
     if (retry && card.current) card.current.scrollTop = card.current.scrollHeight;
@@ -85,7 +120,7 @@ function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
     : t("request.question.title", { harness: "data" in harness ? harness.data : t(harness.id) });
   const cancel = () => void session.answer("cancel");
   return (
-    <section ref={card} className={styles.card} data-tb={`request.${prompt.kind}`} data-tb-request-id={id}
+    <CardBelow value={below}><section ref={card} className={styles.card} data-tb={`request.${prompt.kind}`} data-tb-request-id={id} onScroll={look}
       aria-labelledby={heading} aria-busy={busy} onKeyDown={sheet || form ? event => questionKey(event, cancel) : undefined}>
       <header className={styles.header}>
         <h3 id={heading} data-tb-data="">{title}</h3>
@@ -101,7 +136,7 @@ function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
           <button type="button" data-tb="request.sendAgain" disabled={busy} onClick={requestPress(() => void session.answer(retry.press))}>{t("request.sendAgain")}</button>
         </div>
       )}
-    </section>
+    </section></CardBelow>
   );
 }
 
@@ -120,15 +155,52 @@ function ApprovalBody({ approval, session }: { readonly approval: Approval; read
   return (
     <>
       {approval.reason && <p className={styles.reason} data-tb-data="">{approval.reason}</p>}
-      {approval.command && <pre className={styles.code} data-tb="request.command" data-tb-data="" tabIndex={0}><code>{approval.command}</code></pre>}
-      {approval.files.length > 0 && <pre className={styles.code} data-tb="request.files" data-tb-data="" tabIndex={0}>{approval.files.join("\n")}</pre>}
+      {approval.access.length > 0 && (
+        <div className={styles.access} data-tb="request.access">
+          {t("request.access")}
+          <ul>{approval.access.map(line => <li key={line} data-tb-data="">{line}</li>)}</ul>
+        </div>
+      )}
+      {approval.command && <Command approval={approval} />}
+      {approval.files.length > 0 && <div className={styles.changes} data-tb="request.files">{approval.files.map((file, at) => <Change key={at} file={file} />)}</div>}
       {approval.moreFiles > 0 && <p className={styles.reason} data-tb="request.moreFiles">{t("request.moreFiles", { count: approval.moreFiles })}</p>}
       {approval.link && <p className={styles.reason}><a href={approval.link} target="_blank" rel="noopener noreferrer" data-tb="request.link" data-tb-data="">{approval.link}</a></p>}
       {approval.options.map(option => option.warning && <p key={option.decision} className={styles.note} data-tb-data="">{option.label} {option.warning}</p>)}
-      <div className={styles.actions}>
+      <Actions>
         <DecisionButtons options={approval.options} session={session} />
-      </div>
+      </Actions>
     </>
+  );
+}
+
+function Command({ approval: { command, parts } }: { readonly approval: Approval }) {
+  const [whole, setWhole] = useState(false);
+  const cut = !whole && parts.some(part => typeof part !== "string" && "between" in part);
+  return (
+    <>
+      <Code hook="request.command"><code>{whole ? command : parts.map((part, at) => typeof part === "string" ? part
+        : "hidden" in part ? <mark key={at} data-tb="request.hidden" title={part.code}>{part.hidden}</mark>
+        : <span key={at} className={styles.between} data-tb="request.between">{t("request.between", { count: part.between })}</span>)}</code></Code>
+      {cut && <button type="button" className={styles.all} data-tb="request.showAll" onClick={pressOnce(() => setWhole(true))}>{t("request.showAll")}</button>}
+    </>
+  );
+}
+
+const TONES: Readonly<Record<string, string | undefined>> = { "+": styles.add, "-": styles.del, "@": styles.place };
+const KINDS = { add: "request.file.add", delete: "request.file.delete", write: "request.file.write" } as const;
+
+function Change({ file: { path, kind, movePath, secret, added, removed, lines, more } }: { readonly file: FileChange }) {
+  return (
+    <div data-tb="request.file" data-tb-kind={kind}>
+      <p className={styles.path}>
+        <span data-tb="request.path" data-tb-data="">{path}</span>
+        {movePath ? <small>{t("request.file.move", { path: movePath })}</small> : kind in KINDS && <small>{t(KINDS[kind as keyof typeof KINDS])}</small>}
+        {added + removed > 0 && <small data-tb="request.counts">{added > 0 && <span className={styles.add}>{t("request.file.added", { count: added })}</span>} {removed > 0 && <span className={styles.del}>{t("request.file.removed", { count: removed })}</span>}</small>}
+      </p>
+      {secret && <small>{t("request.file.secret")}</small>}
+      {lines.length > 0 && <Code hook="request.lines">{lines.map((line, at) => <span key={at} className={TONES[line[0]!]}>{line + "\n"}</span>)}</Code>}
+      {more > 0 && <small data-tb="request.moreLines">{t("conv.step.cutAfter", { count: more })}</small>}
+    </div>
   );
 }
 
@@ -193,7 +265,7 @@ function FormBody({ form, session, busy }: { readonly form: FormSheet; readonly 
           </div>
         );
       })}
-      <div className={styles.actions}>
+      <Actions>
         <button type="button" data-tb="form.cancel" disabled={busy} aria-pressed={form.consent && choice ? choice === "cancel" : undefined}
           onClick={requestPress(() => void session.answer("cancel"))}>{t("action.cancel")}</button>
         <button type="button" data-tb="form.decline" disabled={busy} aria-pressed={form.consent && choice ? choice === "decline" : undefined}
@@ -201,7 +273,7 @@ function FormBody({ form, session, busy }: { readonly form: FormSheet; readonly 
         {form.consent ? <DecisionButtons options={form.consent} session={session} /> : (
           <button type="button" data-tb="form.submit" className={styles.main} disabled={busy} onClick={requestPress(() => void session.answer("submit"))}>{t("request.question.submit")}</button>
         )}
-      </div>
+      </Actions>
     </>
   );
 }
@@ -246,12 +318,12 @@ function QuestionBody({ sheet, session, busy }: { readonly sheet: QuestionSheet;
           </fieldset>
         );
       })}
-      <div className={styles.actions}>
+      <Actions>
         {sheet.count > 0 && <span>{t("request.question.files", { count: sheet.count })}</span>}
         <button type="button" data-tb="question.cancel" disabled={busy} onClick={requestPress(() => void session.answer("cancel"))}>{t("action.cancel")}</button>
         <button type="button" data-tb="question.submit" className={styles.main} disabled={busy || !!reason} title={reason}
           onClick={requestPress(() => void session.answer("submit"))}>{t("request.question.submit")}</button>
-      </div>
+      </Actions>
     </>
   );
 }

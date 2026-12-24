@@ -895,6 +895,25 @@ async function relayHarness(t,kind,fx,{runtimeManager=scenarioRuntimeManager(kin
   return {ws,rpc,next,threadStore};
 }
 
+// The person reads what the agent wants to do, not only the title it gave the request (P-003).
+for(const [kind,setup] of [["cursor",CURSOR],["grok",GROK],["antigravity",ANTIGRAVITY]])test(`REQUEST-APPROVAL-01: a request of ${kind} shows the command it wants to run, also one its call named before, and the lines it wants to change`,async t=>{
+  const options=[{optionId:"once",name:"Allow",kind:"allow_once"},{optionId:"no",name:"Reject",kind:"reject_once"}],ask=toolCall=>({request:{method:"session/request_permission",params:{sessionId:"$sessionId",toolCall,options}}});
+  const fx=await scenario(t,root=>({...setup,prompts:[{steps:[
+    {update:{sessionUpdate:"tool_call",toolCallId:"c1",title:"Run the checks",kind:"execute",status:"pending",rawInput:kind==="antigravity"?{CommandLine:"git push \u202Eorigin",Cwd:root}:{command:"git push \u202Eorigin"}}},ask({toolCallId:"c1",title:"Run the checks"}),
+    ask({toolCallId:"e1",title:"Edit the notes",kind:"edit",content:[{type:"diff",path:join(root,"notes.txt"),oldText:"one\n",newText:"ONE\n"}],locations:[{path:join(root,"notes.txt")}]}),
+    ask({toolCallId:"w1",title:"Write the notes",kind:"edit",rawInput:{TargetFile:join(root,"notes.txt"),CodeContent:"two\n"}}),
+  ]}]}));
+  await writeFile(join(fx.root,"notes.txt"),"one\n");
+  const {ws,rpc,next}=await relayHarness(t,kind,fx),asked=[];
+  ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.method==="item/tool/requestApproval"){asked.push(message.params);ws.send(JSON.stringify({id:message.id,result:{decision:"decline"}}))}});
+  const {thread}=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"}),done=next(message=>message.method==="turn/completed");
+  await rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"go"}]});await done;
+  const [command,edit,write]=asked,lines=[{path:"notes.txt",kind:"update",movePath:null,added:1,removed:1,lines:["-one","+ONE"],more:0}];
+  assert.deepEqual([command.reason,command.command,command.trebellCommand],["Run the checks","git push [U+202E right-to-left override]origin",["git push ",{hidden:"right-to-left override",code:"U+202E"},"origin"]]);
+  assert.deepEqual([edit.reason,edit.trebellFileChanges,edit.command],["Edit the notes",lines,undefined]);
+  assert.deepEqual(write.trebellFileChanges,[{...lines[0],lines:["-one","+two"]}],"a whole new text is shown as what it changes in the file that is there");
+});
+
 test("An ACP form keeps the relay's thread when classic closes, even if the harness gives another id",async t=>{
   const method="mcpServer/elicitation/request",params={sessionId:"$sessionId",message:"Which board?",requestedSchema:{type:"object"}};
   const steps=[params,{...params,threadId:"not-the-owner"}].map(params=>({request:{method:"session/elicitation",params}}));
@@ -930,7 +949,7 @@ test("Stop withdraws an ACP harness's waiting approval card and answers the harn
   const request=await approval;
   // Re-pinned: Grok's options here have no names, so they read in Trebell's words, in Grok's order, then the stop.
   assert.deepEqual(request.params.approvalOptions.map(option=>option.label),["Allow this time","Don't allow","Cancel this request"]);
-  assert.deepEqual([request.params.reason,request.params.trebellTitle,request.params.command],["Run tests",undefined,undefined],"an ACP harness's card keeps the card's own title and its harness's words");
+  assert.deepEqual([request.params.reason,request.params.trebellTitle,request.params.command],["Run tests",undefined,"npm test"],"an ACP harness's card keeps the card's own title and its harness's words, and shows the command");
   const resolved=next(message=>message.method==="serverRequest/resolved"),completed=next(message=>message.method==="turn/completed");
   await rpc("turn/interrupt",{threadId});
   assert.deepEqual((await resolved).params,{requestId:request.id,threadId});

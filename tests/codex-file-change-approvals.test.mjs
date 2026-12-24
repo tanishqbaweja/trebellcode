@@ -34,19 +34,19 @@ test("the Codex relay lets the server add to a request the window is to answer, 
 
 test("a Codex file change's files come from its item's changes or a legacy request's fileChanges, a move with its new path",()=>{
   assert.deepEqual(adapter.codexFileChanges([
-    {path:"/repo/src/app.js",kind:{type:"update",move_path:null},diff:"@@"},
+    {path:"/repo/src/app.js",kind:{type:"update",move_path:null},diff:"@@ -1 +1 @@\n-a\n+b\n"},
     {path:"/repo/src/new.js",kind:{type:"add"},diff:"+x"},
     {path:"/repo/src/old.js",kind:{type:"update",move_path:"/repo/src/renamed.js"},diff:""},
     {path:"/repo/gone.txt",kind:{type:"delete"},diff:""},
     {kind:{type:"add"}},
   ]),[
-    {path:"/repo/src/app.js",kind:"update",movePath:null},
-    {path:"/repo/src/new.js",kind:"add",movePath:null},
+    {path:"/repo/src/app.js",kind:"update",movePath:null,added:1,removed:1,lines:["-a","+b"],more:0},
+    {path:"/repo/src/new.js",kind:"add",movePath:null,added:1,removed:0,lines:["+x"],more:0},
     {path:"/repo/src/old.js",kind:"update",movePath:"/repo/src/renamed.js"},
     {path:"/repo/gone.txt",kind:"delete",movePath:null},
   ]);
-  assert.deepEqual(adapter.codexFileChanges({"/repo/a.md":{type:"add",content:"# A"},"/repo/b.md":{type:"update",unified_diff:"@@",move_path:"/repo/c.md"}}),[
-    {path:"/repo/a.md",kind:"add",movePath:null},{path:"/repo/b.md",kind:"update",movePath:"/repo/c.md"},
+  assert.deepEqual(adapter.codexFileChanges({"/repo/a.md":{type:"add",content:"# A"},"/repo/b.md":{type:"update",unified_diff:"@@ -9 +9 @@\n-x",move_path:"/repo/c.md"}}),[
+    {path:"/repo/a.md",kind:"add",movePath:null,added:1,removed:0,lines:["+# A"],more:0},{path:"/repo/b.md",kind:"update",movePath:"/repo/c.md",added:0,removed:1,lines:["@@ line 9 @@","-x"],more:0},
   ]);
   assert.deepEqual(adapter.codexFileChanges(null),[]);
   // The card names a file from the workspace when it is inside it.
@@ -89,10 +89,10 @@ test("a Codex file-change approval reaches the window with the files its item/st
     assert.ok(await until(()=>asks().length===1));
     // Named from the thread's workspace, as the person knows them.
     assert.deepEqual(asks()[0].params.trebellFileChanges,[
-      {path:join("src","app.js"),kind:"update",movePath:null},
+      {path:join("src","app.js"),kind:"update",movePath:null,added:1,removed:1,lines:["-a","+b"],more:0},
       {path:join("src","old.js"),kind:"update",movePath:join("src","renamed.js")},
-      {path:"notes.md",kind:"add",movePath:null},
-    ],"the card gets the files Codex's request leaves out");
+      {path:"notes.md",kind:"add",movePath:null,added:1,removed:0,lines:["+# Notes"],more:0},
+    ],"the card gets the files Codex's request leaves out, and what changes in them");
     assert.equal(adapter.workspaceFilePath(home,outside),outside,"a file outside the workspace keeps its whole path");
     const decision=(await fixture.traces(threadId)).find(item=>item.name==="policy.decision"&&item.data?.method==="item/fileChange/requestApproval");
     assert.equal(decision?.data?.pathInsideWorkspace,true,"the policy saw a path");

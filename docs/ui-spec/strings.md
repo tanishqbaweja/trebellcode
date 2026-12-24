@@ -671,9 +671,17 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.approval.files` | File changes need approval | The same, for file changes |
 | `request.approval.network` | Network access needs approval | The same, for a network host |
 | `request.approval.access` | Additional access requested | The same, for more access |
-| `request.approval.accessNetwork` | Network access | The access a request for more access names |
-| `request.approval.accessFiles` | Filesystem access | The same |
-| `request.approval.accessBoth` | Network and filesystem access | The same |
+| `request.access` | More access than this level gives: | An approval card, over the lines that name what is asked for (the server's words) |
+| `request.below` | There is more. Scroll to see all of it. | Under a part of a request's card that scrolls, and beside its buttons, while something lies below its edge |
+| `request.between` | one: {count} more character in between; other: {count} more characters in between | In a very long command, between its start and its end |
+| `request.showAll` | Show the whole command | Under it |
+| `request.file.add` | New file | An approval card, beside a file a change touches |
+| `request.file.delete` | Deletes the file | The same |
+| `request.file.write` | Writes the whole file | The same, where the harness gives only the new text and nothing says whether the file is there |
+| `request.file.move` | Moves to {path} | The same |
+| `request.file.added` | one: {count} line added; other: {count} lines added | An approval card, beside a file a change touches |
+| `request.file.removed` | one: {count} line removed; other: {count} lines removed | The same |
+| `request.file.secret` | Its lines are not shown here, since it can hold passwords or keys. | Under such a file |
 | `request.moreFiles` | one: {count} more file; other: {count} more files | Under the files an approval names, where the change touches more |
 | `request.deny` | Deny | An approval card's buttons |
 | `request.allowSession` | Allow session | The same |

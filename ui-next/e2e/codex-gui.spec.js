@@ -52,7 +52,7 @@ test("REQUEST-APPROVAL-01: in Supervised Codex asks before its first command and
   await app(page,{steps:[{run:"npm test",output:"1 failed\n"},{run:"npm run lint",output:"ok\n"},{edit:"parser.js"},{say:"Fixed."}]},async w=>{
     await draftInCodex(page,w,"Fix the parser");await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","supervised");await input(page).press("Enter");
     const card=hook(page,"request.approval");await expect(card).toContainText("Command needs approval");await expect(hook(page,"request.command")).toHaveText("npm test");await option(page,"acceptForSession").click();
-    await expect(card).toContainText("File changes need approval");await expect(hook(page,"request.files")).toHaveText("parser.js");await option(page,"accept").click();
+    await expect(card).toContainText("File changes need approval");await expect(hook(page,"request.path")).toHaveText("parser.js");await expect(hook(page,"request.lines")).toContainText("+export const offset=0;");await option(page,"accept").click();
     await expect(final(page)).toHaveText("Fixed.");expect((await w.answers()).map(entry=>[entry.method,entry.result.decision])).toEqual([["item/commandExecution/requestApproval","acceptForSession"],["item/commandExecution/requestApproval","acceptForSession"],["item/fileChange/requestApproval","accept"]]);
   });
 });

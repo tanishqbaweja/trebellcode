@@ -6,9 +6,19 @@ import { z } from "zod";
 
 const id=z.string().min(1);
 
+// What an approval's card draws beside the harness's own words (src/approval-card.mjs): the command as runs of text, characters a screen does
+// not draw and how much lies between its start and its end; the files with the lines that change; the access asked for.
 export const approvalParams=z.object({
   threadId:id,
   reason:z.string().optional(),
+  command:z.union([z.string(),z.array(z.string())]).optional(),
+  trebellCommand:z.array(z.union([z.string(),z.object({hidden:z.string().min(1),code:z.string().min(1)}),z.object({between:z.int().positive()})])).optional(),
+  trebellFileChanges:z.array(z.object({
+    path:z.string().min(1),kind:z.string().optional(),movePath:z.string().nullable().optional(),secret:z.boolean().optional(),
+    added:z.int().nonnegative().optional(),removed:z.int().nonnegative().optional(),lines:z.array(z.string()).optional(),more:z.int().nonnegative().optional(),
+  })).optional(),
+  trebellFileChangesMore:z.int().positive().optional(),
+  trebellAccess:z.array(z.string().min(1)).optional(),
   toolCall:z.object({toolCallId:id,title:z.string().optional()}).optional(),
 });
 export const userInputParams=z.object({

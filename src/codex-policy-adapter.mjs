@@ -1,4 +1,5 @@
 import { posix, win32 } from "node:path";
+import { shownChanges } from "./changed-lines.mjs";
 import { evaluatePolicy, policyPathInside, POLICY_ALLOW, POLICY_CONFIRM, POLICY_REJECT } from "./policy-engine.mjs";
 
 const APPROVAL_METHODS=new Set([
@@ -33,13 +34,16 @@ function networkTarget(params={}){
 export function isCodexApprovalRequest(message){return Boolean(message?.method&&Object.prototype.hasOwnProperty.call(message,"id")&&APPROVAL_METHODS.has(message.method))}
 
 // The files a Codex file change touches, each {path, kind (add, delete or update), movePath}: a fileChange item's changes
-// ([{path, kind:{type, move_path}}], from its item/started) or a legacy applyPatchApproval's fileChanges ({path: {type, move_path}}).
-// Codex's v2 approval request names no file.
+// ([{path, kind:{type, move_path}, diff}], from its item/started) or a legacy applyPatchApproval's fileChanges ({path: {type, move_path,
+// unified_diff or content}}), with the lines it changes as a card shows them (shownChanges). Codex's v2 approval request names no file.
 export function codexFileChanges(changes){
-  const entries=Array.isArray(changes)?changes.map(change=>[change?.path,change?.kind]):changes&&typeof changes==="object"?Object.entries(changes):[];
-  return entries.filter(([path])=>typeof path==="string"&&path.trim()).map(([path,kind])=>({
-    path,kind:String((typeof kind==="string"?kind:kind?.type)||"update").toLowerCase(),movePath:kind&&typeof kind==="object"&&kind.move_path?String(kind.move_path):null,
+  const entries=Array.isArray(changes)?changes.map(change=>[change?.path,change?.kind,change?.diff]):changes&&typeof changes==="object"?Object.entries(changes).map(([path,change])=>[path,change,change?.unified_diff??change?.content]):[];
+  const files=entries.filter(([path])=>typeof path==="string"&&path.trim()).map(([path,kind,diff])=>({
+    path,kind:String((typeof kind==="string"?kind:kind?.type)||"update").toLowerCase(),movePath:kind&&typeof kind==="object"&&kind.move_path?String(kind.move_path):null,...(typeof diff==="string"&&diff.trim()?{diff}:{}),
   }));
+  // Every file goes to the policy; only the first ones have their lines.
+  const shown=shownChanges(files);
+  return files.map(({diff,...file},index)=>shown[index]??file);
 }
 
 // A file as a person knows it: from the workspace when it is inside it, else as Codex named it.

@@ -96,11 +96,15 @@ test("WIRE-CODEX-02: Supervised asks before every command and edit of Codex's, f
   const edits=await w.send(window,w.draft("m-2",{threadId},{permissionMode:"edits"}));assert.equal((await decide("accept")).command,"npm test");
   assert.deepEqual((await w.ended(window,edits.turnId)).items.filter(item=>item.status).map(item=>[item.type,item.status]),[["commandExecution","completed"],["commandExecution","completed"],["fileChange","completed"]]);
   assert.deepEqual(await policies(),["untrusted","untrusted"]);assert.equal(window.asked.length,3,"the edit asked nobody");
-  // The classic window names its level the same way, and a message with none is Supervised.
-  const classic=await w.classic();
-  for(const [at,level] of [{_trebellPermissionMode:"supervised"},{}].entries()){
+  // The classic window names its level the same way, and a message with none is Supervised. Auto-accept edits asks it before the command too.
+  const classic=await w.classic(),asks=method=>classic.asked.filter(request=>request.method===`item/${method}/requestApproval`);
+  for(const [at,level] of [{_trebellPermissionMode:"supervised"},{},{_trebellPermissionMode:"edits"}].entries()){
     const {result:{thread}}=await classic.rpc("thread/start",{cwd:w.cwd,model:"gpt-6-astra"});await classic.rpc("turn/start",{threadId:thread.id,cwd:w.cwd,input:[{type:"text",text:"Test it"}],approvalPolicy:"on-request",sandboxPolicy:{type:"workspaceWrite"},...level});
-    await until(()=>classic.asked.filter(request=>request.method==="item/commandExecution/requestApproval").length===at+1,"the classic to be asked");assert.equal((await w.requests("turn/start")).at(-1).params.approvalPolicy,"untrusted");
+    await until(()=>asks("commandExecution").length===at+1,"the classic to be asked");assert.equal((await w.requests("turn/start")).at(-1).params.approvalPolicy,"untrusted");
+    // Its yes to the command brings the edit: a card of its own, but at Auto-accept edits none.
+    classic.reply(asks("commandExecution").at(-1).id,{decision:"accept"});
+    if(level._trebellPermissionMode==="edits"){await until(()=>classic.got.some(frame=>frame.method==="turn/completed"&&frame.params.threadId===thread.id),"the turn's end");assert.equal(asks("fileChange").length,at)}
+    else await until(()=>asks("fileChange").length===at+1,"the classic to be asked about the edit");
   }
   assert.equal(JSON.stringify(await w.requests()).includes("_trebell"),false);
 });

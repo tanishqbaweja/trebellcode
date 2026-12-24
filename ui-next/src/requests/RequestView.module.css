@@ -67,6 +67,8 @@
   color: var(--text-2);
   white-space: pre-wrap;
 }
+/* A long line goes on below, where the person finds it, never past the right edge, and breaks there as in a terminal: a break at a
+   hyphen would make two words of one option. Each character stands for itself, never drawn together with the next. */
 .code {
   padding: var(--space-3);
   max-height: var(--report-max-h);
@@ -74,10 +76,64 @@
   border-radius: var(--radius-ctl);
   background: var(--code-bg);
   user-select: text;
-  white-space: pre;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-variant-ligatures: none;
+}
+.code mark {
+  padding-inline: var(--space-1);
+  border: var(--border-w) solid var(--needs);
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--needs);
+}
+.between {
+  display: block;
+  padding-block: var(--space-2);
+  color: var(--needs);
+}
+.below,
+.between {
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+}
+.below,
+.actions > .below {
+  color: var(--needs);
+}
+.card button.all {
+  align-self: flex-start;
+}
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.path {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  align-items: baseline;
+}
+.path + div {
+  margin-top: var(--space-1);
+}
+.add {
+  color: var(--add);
+}
+.del {
+  color: var(--del);
+}
+.place {
+  color: var(--text-3);
+}
+.access ul {
+  margin: 0;
+  padding-inline-start: var(--space-5);
 }
 .code,
-.code code {
+.code code,
+.path > span {
   font-family: var(--font-mono);
   font-size: var(--fs-small);
 }

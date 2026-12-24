@@ -44,3 +44,42 @@ export function filesOfCall({kind,rawInput,locations,content,changes}={}){
   ];
   return [...new Set(found.filter(path=>typeof path==="string"&&path.trim()).map(path=>path.trim()))];
 }
+
+/** A command as a line: a shell line as it is, a program's arguments each quoted where a space or a quote would hide where it ends. */
+export function commandLine(command){
+  if(!Array.isArray(command))return String(command??"");
+  return command.map(part=>!part||/[\s"]/.test(part)?JSON.stringify(part):part).join(" ");
+}
+
+// What a harness calls the text before and after an edit, the whole new text of a file, and a diff.
+const PAIRS=[["old_string","new_string"],["oldString","newString"],["old_str","new_str"],["old_text","new_text"],["oldText","newText"],["TargetContent","ReplacementContent"]];
+const WHOLE=["content","contents","CodeContent","file_text","new_source"],DIFFS=["diff","patch","unified_diff"];
+const pairIn=part=>{const pair=PAIRS.find(([before,after])=>typeof part[before]==="string"&&typeof part[after]==="string");return pair?[{oldText:part[pair[0]],newText:part[pair[1]]}]:[]};
+function changeIn(input){
+  const edits=[input,...list(input.edits),...list(input.ReplacementChunks)].flatMap(part=>pairIn(object(part)));
+  if(edits.length)return {edits};
+  const diff=said(input,DIFFS);if(diff)return {diff};
+  const whole=WHOLE.map(name=>input[name]).find(value=>typeof value==="string");
+  return whole===undefined?{}:{whole};
+}
+const KINDS={add:"add",added:"add",create:"add",created:"add",delete:"delete",deleted:"delete",remove:"delete",move:"move",rename:"move"};
+/**
+ * The files a call would change and how, one entry a file as its harness names it: {path, kind, movePath, edits | diff | whole}. kind is
+ * add, update, delete or move; whole: the file's whole new text, when the call says neither what it replaces nor whether it is there.
+ */
+export function changesOfCall(call={}){
+  // A file named twice, by its whole path and from the project, is one file.
+  const slashed=path=>path.replace(/\\/g,"/"),all=filesOfCall(call),names=all.filter(name=>!all.some(other=>other!==name&&slashed(other).endsWith("/"+slashed(name))));if(!names.length)return [];
+  const input=object(call.rawInput),asked=KINDS[String(call.kind||"").toLowerCase()],found=new Map();
+  const put=(path,change)=>{const key=String(path||"").trim();if(key)found.set(key,{path:key,kind:"update",movePath:null,...found.get(key),...change})};
+  for(const entry of [...list(call.changes),...list(call.content).filter(part=>part?.type==="diff")]){
+    const {oldText,newText,diff}=object(entry),kind=KINDS[String(entry?.kind?.type??entry?.kind??"").toLowerCase()]??(oldText==null&&newText!=null?"add":"update");
+    put(entry?.path,{kind,movePath:entry?.movePath??entry?.kind?.move_path??null,...(said({diff},["diff"])?{diff}:newText!=null||oldText!=null?{edits:[{oldText:oldText??"",newText:newText??""}]}:{})});
+  }
+  for(const part of [...list(input.files),...list(input.edits)].map(object)){const path=said(part,FILES);if(path&&!found.get(path)?.edits)put(path,{...(KINDS[String(part.type||"").toLowerCase()]?{kind:KINDS[String(part.type).toLowerCase()]}:{}),...changeIn(part)})}
+  const own=changeIn(input),rest=names.filter(name=>!found.has(name));
+  // The input's own text is of its one file; when others are named beside it, whose it is cannot be told.
+  if(!found.size&&rest.length===1)put(rest[0],own);else for(const name of rest)put(name,{});
+  if(asked)for(const change of found.values())if(change.kind==="update")change.kind=asked;
+  return [...found.values()];
+}

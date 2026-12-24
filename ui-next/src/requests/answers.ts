@@ -10,12 +10,34 @@ export interface Decision {
   readonly answered: string;
 }
 
+/** A run of a command's text, a character in it that no screen draws, by its name, or how many characters lie between its start and end. */
+export type CommandPart = string | { readonly hidden: string; readonly code: string } | { readonly between: number };
+
+/** A file a request would change, and the lines that change in it, each behind its sign (`src/changed-lines.mjs`). */
+export interface FileChange {
+  readonly path: string;
+  readonly kind: string;
+  readonly movePath: string;
+  /** It can hold passwords or keys, so its lines stay with the server. */
+  readonly secret: boolean;
+  readonly added: number;
+  readonly removed: number;
+  readonly lines: readonly string[];
+  /** Lines beyond those sent. */
+  readonly more: number;
+}
+
 export interface Approval {
   readonly kind: "approval";
   readonly title: string;
   readonly reason: string;
+  /** What it asks for beyond its access level, a line each. */
+  readonly access: readonly string[];
+  /** The whole command, with the characters no screen draws named in it. */
   readonly command: string;
-  readonly files: readonly string[];
+  /** How the command is drawn, where that is not simply its text. */
+  readonly parts: readonly CommandPart[];
+  readonly files: readonly FileChange[];
   /** Files beyond those named, where a change touches more than the request lists. */
   readonly moreFiles: number;
   /** A page the person is asked to open first, by its address. */
@@ -62,22 +84,11 @@ export function allowOptions(scope?: unknown): Decision[] {
   ];
 }
 
-// A relay can send just the summary in reason and leave the command in the call. Preserve a script verbatim, but show where
-// each argument begins and ends when the harness supplies them separately.
-function approvalCommand(params: Readonly<Record<string, unknown>>): string {
-  const quote = (part: string) => !part || /[\s"]/.test(part) ? JSON.stringify(part) : part;
-  const line = (command: unknown, args?: unknown): string => {
-    const words = list(args);
-    if (!Array.isArray(command)) {
-      if (!text(command).trim()) return "";
-      if (!words.length) return text(command);
-    }
-    return [...(Array.isArray(command) ? command : [command]), ...words].map(part => quote(String(part))).join(" ");
-  };
-  const { kind, rawInput } = fields(params.toolCall);
-  const input = fields(rawInput);
-  return line(params.command) || line(input.command ?? input.cmd, input.args) || (kind === "execute" ? line(rawInput) : "");
-}
+const number = (value: unknown): number => typeof value === "number" ? value : 0;
+const fileChange = (value: unknown): FileChange => {
+  const { path, kind, movePath, secret, added, removed, lines, more } = fields(value);
+  return { path: text(path), kind: text(kind), movePath: text(movePath), secret: secret === true, added: number(added), removed: number(removed), lines: list(lines).map(text), more: number(more) };
+};
 
 // Only a page of the web opens from a card. Any other address shows as words, which nobody can press by mistake.
 const webAddress = (value: string): string | null => /^https?:\/\//i.test(value) && URL.canParse(value) ? new URL(value).href : null;
@@ -85,16 +96,16 @@ const webAddress = (value: string): string | null => /^https?:\/\//i.test(value)
 export function approvalOf(params: Readonly<Record<string, unknown>>): Approval | null {
   const options = approvalOptions(params);
   if (!options.length) return null;
-  const files = list(params.trebellFileChanges).flatMap(file => [text(fields(file).path), text(fields(file).movePath)]).filter(Boolean);
+  const files = list(params.trebellFileChanges).map(fileChange).filter(file => file.path);
   const target = fields(params.networkApprovalContext);
   const kind = fields(params.toolCall).kind;
   const title = text(params.trebellTitle) || t(target.host ? "request.approval.network" : files.length || kind === "write" || kind === "edit" ? "request.approval.files" : "request.approval.command");
-  const command = approvalCommand(params);
+  const command = text(params.command), parts = list(params.trebellCommand) as CommandPart[];
   const given = text(params.trebellLink), link = webAddress(given);
   // The host is what the person decides on, so words about it never stand in its place.
   const reason = [text(target.host), text(params.reason), link ? "" : given].filter(Boolean).join("\n") || text(params.path);
-  const moreFiles = files.length > 0 && typeof params.trebellFileChangesMore === "number" ? params.trebellFileChangesMore : 0;
-  return { kind: "approval", title, command, reason, files, moreFiles, link, options };
+  const moreFiles = files.length > 0 ? number(params.trebellFileChangesMore) : 0;
+  return { kind: "approval", title, reason, access: list(params.trebellAccess).map(text), command, parts: parts.length ? parts : [command], files, moreFiles, link, options };
 }
 
 export function questionsOf(params: Readonly<Record<string, unknown>>): Prompt | null {

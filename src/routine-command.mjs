@@ -126,7 +126,7 @@ const SECRET_FILE=/^(?:\.env(?:\..+)?|\.envrc|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..
 const SECRET_FOLDER=/^(?:\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|gcloud|\.password-store)$/i;
 const PLAIN_ENV=/^\.env\.(?:example|sample|template|dist|defaults?)$/i;
 const partsOf=path=>String(path).split(/[\\/]+/).filter(Boolean);
-function namesSecret(path){
+export function namesSecret(path){
   const parts=partsOf(path);
   // Windows opens .env for ".env." and ".env::$DATA" too.
   const last=(parts.at(-1)||"").replace(/(.):.*$/s,"$1").replace(/[. ]+$/,"");

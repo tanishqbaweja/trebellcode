@@ -545,8 +545,8 @@ test("through the relay, Muse's approval is the approval card with Muse's own ch
     const [card]=relay.requests;
     assert.equal(card.method,"item/tool/requestApproval");
     assert.deepEqual(card.params.approvalOptions,[{decision:"accept",label:"Allow once"},{decision:"acceptAlways",label:"Always allow in this workspace: touch ..."},{decision:"decline",label:"Reject"}]);
-    assert.deepEqual([card.params.threadId,card.params.reason,card.params.toolCall.title,card.params.toolCall.kind],[thread.id,"touch trebell-approved.txt","touch trebell-approved.txt","execute"]);
-    assert.deepEqual([card.params.trebellTitle,card.params.command],[undefined,undefined],"a command's card keeps the card's own title, its command said once");
+    assert.deepEqual([card.params.threadId,card.params.toolCall.title,card.params.toolCall.kind],[thread.id,"touch trebell-approved.txt","execute"]);
+    assert.deepEqual([card.params.trebellTitle,card.params.reason,card.params.command],[undefined,undefined,"touch trebell-approved.txt"],"a command's card keeps the card's own title, its command said once");
     const [decide]=await relay.frames("approval/decide");
     assert.deepEqual([decide.params.choiceId,decide.params.requirementId.sourceIndex],["allow_once",0]);
     assert.equal(relay.reply(thread.id),"APPROVED");

@@ -24,20 +24,24 @@ test("REQUEST-METHODS-01: the three person requests and the window's tool calls 
   assert.deepEqual(ANSWERED_REQUESTS, ["item/tool/requestApproval", "item/tool/requestUserInput", "mcpServer/elicitation/request", "item/tool/call"]);
 });
 
-test("an execution approval keeps each argument and the full script unless the relay sent its own command", () => {
-  const command = (rawInput: unknown, given?: string) => approvalOf({ command: given, toolCall: { kind: "execute", rawInput } })?.command;
-  const script = "echo first\necho second\n";
-  assert.equal(command({ command: script }), script);
-  assert.equal(command({ command: "node", args: ["--test", "two words", "", 'a"b'] }), 'node --test "two words" "" "a\\"b"');
-  assert.equal(command({ cmd: ["node", "--test", "two words"] }), 'node --test "two words"');
-  assert.equal(command({ command: "other" }, script), script);
+// The server works out what a card shows (tests/approval-card.test.mjs); the window takes it as it comes.
+test("REQUEST-APPROVAL-01: a card has the command, its parts, the files with their lines and the access as the server sent them, and works out nothing of its own", () => {
+  const script = "echo first\necho second\n", parts = ["rm ", { hidden: "right-to-left override", code: "U+202E" }, "x"];
+  const plain = approvalOf({ command: script }), marked = approvalOf({ command: "rm [U+202E right-to-left override]x", trebellCommand: parts, trebellAccess: ["Use the network"] });
+  assert.deepEqual([plain?.command, plain?.parts, plain?.access, plain?.files], [script, [script], [], []]);
+  assert.deepEqual([marked?.parts, marked?.access], [parts, ["Use the network"]]);
+  assert.equal(approvalOf({ toolCall: { kind: "execute", rawInput: { command: "npm test" } } })?.command, "");
+  const file = { path: "a.ts", kind: "update", movePath: null, added: 1, removed: 0, lines: ["+x"], more: 3 };
+  assert.deepEqual(approvalOf({ trebellFileChanges: [file, { path: ".env", kind: "update", secret: true }, {}] })?.files, [
+    { ...file, movePath: "", secret: false }, { path: ".env", kind: "update", movePath: "", secret: true, added: 0, removed: 0, lines: [], more: 0 },
+  ]);
 });
 
 test("REQUEST-APPROVAL-01: a card names the host before the words about it, says how many files it leaves out, and links only a page of the web", () => {
   const network = approvalOf({ networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" }, reason: "To install a package", command: "npm ci" });
   assert.deepEqual([network?.title, network?.reason, network?.command], ["Network access needs approval", "registry.npmjs.org\nTo install a package", "npm ci"]);
   const change = approvalOf({ trebellFileChanges: [{ path: "a.ts" }, { path: "b.ts", movePath: "c.ts" }], trebellFileChangesMore: 41, toolCall: { kind: "edit" } });
-  assert.deepEqual([change?.files, change?.moreFiles], [["a.ts", "b.ts", "c.ts"], 41]);
+  assert.deepEqual([change?.files.map(file => [file.path, file.movePath]), change?.moreFiles], [[["a.ts", ""], ["b.ts", "c.ts"]], 41]);
   const page = (trebellLink: string) => approvalOf({ trebellTitle: "docs asks you to open a page", reason: "Sign in", trebellLink, approvalOptions: [{ decision: "accept", label: "I have done it" }] });
   assert.deepEqual([page("https://example.com/sign-in?x=1")?.link, page("https://example.com/sign-in?x=1")?.reason], ["https://example.com/sign-in?x=1", "Sign in"]);
   for (const other of ["javascript:alert(1)", "file:///C:/Windows", "https://"]) assert.deepEqual([page(other)?.link, page(other)?.reason], [null, "Sign in\n" + other], other);
@@ -47,11 +51,11 @@ test("REQUEST-APPROVAL-01, LEDGER-REQ-64: a card is titled by the harness's own 
   const titled = (params: Record<string, unknown>) => {
     const card = approvalOf(params);
     assert.ok(card);
-    return { title: card.title, reason: card.reason, command: card.command, files: card.files };
+    return { title: card.title, reason: card.reason, command: card.command, files: card.files.map(file => [file.path, file.movePath].filter(Boolean).join(" to ")) };
   };
   assert.deepEqual(titled({ command: "npm test", reason: "Run the parser tests" }), { title: "Command needs approval", reason: "Run the parser tests", command: "npm test", files: [] });
   const changes = [{ path: "src/one.mjs" }, { path: "src/old.mjs", movePath: "src/new.mjs" }];
-  assert.deepEqual(titled({ trebellFileChanges: changes }), { title: "File changes need approval", reason: "", command: "", files: ["src/one.mjs", "src/old.mjs", "src/new.mjs"] });
+  assert.deepEqual(titled({ trebellFileChanges: changes }), { title: "File changes need approval", reason: "", command: "", files: ["src/one.mjs", "src/old.mjs to src/new.mjs"] });
   for (const kind of ["write", "edit"]) assert.equal(titled({ toolCall: { kind }, reason: "Edit the parser" }).title, "File changes need approval");
   assert.deepEqual(titled({ networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" } }), { title: "Network access needs approval", reason: "registry.npmjs.org", command: "", files: [] });
   assert.equal(titled({ trebellTitle: "Read a file outside the project", networkApprovalContext: { host: "example.com" } }).title, "Read a file outside the project");

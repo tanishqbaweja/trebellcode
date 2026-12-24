@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { WebSocketServer } from "ws";
 import { AcpAgentSession } from "./acp-agent-session.mjs";
@@ -52,7 +52,8 @@ import { delegationContextValue, delegationGoalPatch, delegationPolicies } from 
 import { executeDelegation } from "./delegation-executor.mjs";
 import { normalizePermissionMode, notAllowedWords } from "./permission-policy.mjs";
 import { evaluatePolicy, normalizePolicyProfile, POLICY_ALLOW, POLICY_CONFIRM, POLICY_REJECT } from "./policy-engine.mjs";
-import { filesOfCall } from "./tool-subject.mjs";
+import { changesOfCall, filesOfCall } from "./tool-subject.mjs";
+import { approvalCard, withPresentText } from "./approval-card.mjs";
 import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
@@ -196,6 +197,7 @@ function nativeToolArguments(call={},authorization={}){
   if(typeof source==="string"){try{const parsed=JSON.parse(source);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))return parsed}catch{}}
   return {};
 }
+const PRESENT_TEXT_BYTES=512*1024;
 const NATIVE_GRANT_BOUNDS=new Set(["timeout_ms","max_output_bytes"]);
 // "Allow session" approves a Trebell Native action and the same action again for the rest of its session, as Codex's
 // approved_for_session remembers the exact command: the tool and its arguments, without the output and time bounds.
@@ -270,8 +272,8 @@ export function nativeApprovalCard(call={},authorization={}){
   const quote=part=>/[\s"]/.test(part)||!part?JSON.stringify(part):part;
   const commandLine=typeof args.command==="string"&&args.command.trim()?[args.command.trim(),...(Array.isArray(args.args)?args.args.map(String):[])].map(quote).join(" "):"";
   const namespace=String(call?.namespace||""),known=NATIVE_CARD_TOOLS[`${namespace}/${call?.name||""}`],definition=authorization?.definition||null;
-  let command=cut(commandLine,4000),action;
-  const sent=value=>{if(command)return;let shown="";try{shown=JSON.stringify(value??{},null,2)??""}catch{}if(shown&&shown!=="{}")command=cut(shown,4000)};
+  let command=commandLine,action;
+  const sent=value=>{if(command)return;let shown="";try{shown=JSON.stringify(value??{},null,2)??""}catch{}if(shown&&shown!=="{}")command=shown};
   const words=name=>String(name||"tool").replace(/_/g," ");
   if(known)action=known[1](args);
   else if(namespace==="trebell_mcp"&&call?.name==="call"){
@@ -1110,6 +1112,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A stored null means this computer. Only threads without a recorded environment inherit the current selection.
   const readSettings=()=>state?.settings?.()||{};
   const threadEnvironmentId=thread=>resolveThreadEnvironment(thread,readSettings);
+  // The text a file of a thread's project holds now, for the card of a write that gives only the new one (withPresentText): null when the
+  // file is not there, undefined when that cannot be told (a remote environment's, a large or a binary file).
+  const presentText=thread=>async path=>{
+    if(!thread?.cwd||threadRunsRemote(thread))return undefined;
+    try{
+      const file=resolvePath(thread.cwd,path);if((await stat(file)).size>PRESENT_TEXT_BYTES)return undefined;
+      const bytes=await readFile(file);return bytes.includes(0)?undefined:bytes.toString("utf8");
+    }catch(error){return error?.code==="ENOENT"?null:undefined}
+  };
   // The profile's default folder must not replace a delegate's prepared workspace, including when its session reopens.
   const threadRuntimeCwd=(thread,environmentId)=>thread.providerMeta?.threadSource==="trebell-delegate"?thread.cwd:runtimeManager.runtimeCwd?.(thread.cwd,environmentId)??thread.cwd;
   // The store's shared copy of a thread (AgentThreadStore.peek), for a handler that only reads it: no sqlite read, no parse and no
@@ -1721,7 +1732,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           // The call's row says its card waits until the card is answered, so a restart after Trebell was killed with it waiting,
           // when no close answered it, still shows it did not run (the thread store's reconcileRestart).
           const waiting=call.id?String(call.id):"",cardId=call.id||newId();markAwaitingApproval(thread.id,waiting,true);
-          const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card.reason,trebellTitle:card.title,...(card.command?{command:card.command}:{}),trebellNotice:card.notice,toolCall:{toolCallId:cardId,title:`${call.namespace}/${call.name}`,kind:authorization.action?.kind||"other",rawInput:call.arguments,policy:{riskLevel:authorization.action?.riskLevel,reversibility:authorization.action?.reversibility,externalSideEffect:authorization.action?.externalSideEffect}}}).catch(unansweredApproval).finally(()=>markAwaitingApproval(thread.id,waiting,false));
+          const kind=authorization.action?.kind||"other",changes=await withPresentText(changesOfCall({kind,rawInput:nativeToolArguments(call,authorization)}),{workspace:thread.cwd,read:presentText(thread)});
+          const result=await context.serverRequest("item/tool/requestApproval",approvalCard({threadId:thread.id,reason:card.reason,trebellTitle:card.title,...(card.command?{command:card.command}:{}),trebellNotice:card.notice,toolCall:{toolCallId:cardId,title:`${call.namespace}/${call.name}`,kind,rawInput:call.arguments,policy:{riskLevel:authorization.action?.riskLevel,reversibility:authorization.action?.reversibility,externalSideEffect:authorization.action?.externalSideEffect}}},{workspace:thread.cwd,changes})).catch(unansweredApproval).finally(()=>markAwaitingApproval(thread.id,waiting,false));
           // A card a close of the session answered was declined by nobody: the call did not run, which the gateway then reports (notRun).
           const closed=closedCards.get(thread.id+":"+String(cardId));if(closed)throw new Error(closed);
           const decision=result?.decision||"decline";
@@ -4156,8 +4168,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           const waiting=refusalCallIds(params.toolCall);for(const id of waiting)markAwaitingApproval(thread.id,id,true);
           try{
             // An ACP harness's own choices (approvalOptions) are shown as the card's buttons; each answers with its decision.
-            const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:[card?.reason||agentApprovalReason(params),why].filter(Boolean).join("\n"),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
-              ...(card?.title?{trebellTitle:card.title}:{}),...(card?.command?{command:card.command}:{}),...(card?.notice?{trebellNotice:card.notice}:{})},thread.id,signal,{runless}),decision=result?.decision||"decline";
+            const workspace=current?.cwd||null,changes=await withPresentText(changesOfCall(params.toolCall),{workspace,read:presentText(current)});
+            const result=await context.serverRequest("item/tool/requestApproval",approvalCard({threadId:thread.id,reason:card?.reason||agentApprovalReason(params),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
+              ...(card?.title?{trebellTitle:card.title}:{}),...(card?.command?{command:card.command}:{}),...(card?.notice?{trebellNotice:card.notice}:{})},{workspace,changes,why}),thread.id,signal,{runless}),decision=result?.decision||"decline";
             // A card its harness withdrew (withdrawServerRequest) was answered by nobody: the harness settled the call itself (a hook of the
             // person's allowed it, Muse Code's reviewer decided it), so the call is not declined, and its record says withdrawn, not
             // cancel, which reads as a refusal (continuity-state.mjs, verification-continuation.mjs). One that then fails failed on its own.

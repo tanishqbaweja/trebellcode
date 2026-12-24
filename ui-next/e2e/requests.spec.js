@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { approvalCard } from "../../src/approval-card.mjs";
 import { openWindow } from "../../tests/fixtures/next-window.mjs";
 import { runCall, writeFileCall } from "../../ui/e2e/relay-history-harness.js";
 import { agentStandIn, feedRecord, standInFeed, storedThread } from "./agent-stand-in.js";
@@ -152,18 +153,55 @@ test("REQUEST-APPROVAL-01: show an unabridged command while the thread loads, re
   await expect(card(page,"command")).toHaveText("Allowed once");
 });
 
+// What the server sends for a card (src/approval-card.mjs), drawn.
+const asCard=(id,params,given)=>ask(id,approval,approvalCard(params,given));
+
+test("REQUEST-APPROVAL-01: a card names what a screen does not draw, shows a very long command by its start and its end with how much lies between, and says so while a part of it goes on below",async({page})=>{
+  const {send,replies}=await openScript(page),long=`echo ${"start ".repeat(700)}${"middle ".repeat(500)}${"end ".repeat(400)}; git push`;
+  send(asCard("turned",{reason:"Tidy up",command:"rm \u202Egpj.exe"}));
+  await expect(hook(card(page,"turned"),"request.hidden")).toHaveText("right-to-left override");await expect(hook(card(page,"turned"),"request.command")).toHaveText("rm right-to-left overridegpj.exe");
+  await expect(hook(card(page,"turned"),"request.below")).toHaveCount(0);await option(page,"turned","decline").click();
+  send(asCard("long",{command:long}));
+  const view=card(page,"long"),box=hook(view,"request.command");
+  await expect(hook(view,"request.between")).toHaveText(`${(long.length-880).toLocaleString("en-US")} more characters in between`);
+  expect(await box.textContent()).toMatch(/^echo start .*end ; git push$/s);await expect(box).not.toContainText("middle middle middle middle end");
+  // Its start and end are in view together. The whole of it scrolls, says so, and stops saying so at its end.
+  const note=box.locator("xpath=..").locator('[data-tb="request.below"]');expect(await box.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThan(40);
+  await hook(view,"request.showAll").click();expect(await box.textContent()).toBe(long);await expect(hook(view,"request.between")).toHaveCount(0);await expect(hook(view,"request.showAll")).toHaveCount(0);
+  await expect(note).toHaveText("There is more. Scroll to see all of it.");await box.evaluate(node=>{node.scrollTop=node.scrollHeight});await expect(note).toHaveCount(0);
+  await expect(view).toHaveAttribute("data-tb-state","waiting");await option(page,"long","accept").click();
+  await expect.poll(()=>replies.map(reply=>reply.result.decision)).toEqual(["decline","accept"]);expect(await pageScrolls(page)).toBe(false);
+});
+
+test("REQUEST-APPROVAL-01: a card shows each file a change touches with the lines that change, keeps the lines of a file with keys, lists the access asked for, and says when it goes on under its buttons",async({page})=>{
+  const {send}=await openScript(page),edit=(path,oldText,newText)=>({type:"diff",path,...(oldText===null?{}:{oldText}),newText}),toolCall=content=>({toolCallId:"e1",title:"Edit",kind:"edit",content});
+  send(asCard("files",{reason:"Raise the limit",toolCall:toolCall([edit("src/limits.js","max: 10\n","max: 20\n"),edit("docs/notes.md",null,"# Notes\n"),edit(".env","KEY=1","KEY=2")])}));
+  const view=card(page,"files"),file=at=>hook(view,"request.file").nth(at);
+  await expect(view).toContainText("File changes need approval");await expect(hook(view,"request.path")).toHaveText(["src/limits.js","docs/notes.md",".env"]);
+  expect(await hook(file(0),"request.lines").textContent()).toBe("-max: 10\n+max: 20\n");await expect(hook(file(0),"request.counts")).toHaveText("1 line added 1 line removed");
+  await expect(file(1)).toContainText("New file");await expect(file(2)).toContainText("can hold passwords or keys");await expect(hook(file(2),"request.lines")).toHaveCount(0);await expect(view).not.toContainText("KEY=");
+  await option(page,"files","accept").click();await expect(view).toHaveText("Allowed once");
+  send(asCard("many",{toolCall:toolCall(Array.from({length:12},(_,index)=>edit(`src/part-${index}.js`,"a\n","b\n")))}));
+  // The last file is under the buttons until the card is scrolled, and the note beside them says that there is more.
+  const many=hook(card(page,"many"),"request.approval"),below=many.locator(':scope > div:last-child [data-tb="request.below"]');
+  await expect(below).toBeVisible();await expect(option(page,"many","accept")).toBeInViewport();
+  await many.evaluate(node=>{node.scrollTop=node.scrollHeight});await expect(below).toHaveCount(0);await expect(hook(many,"request.path").last()).toBeInViewport();await option(page,"many","decline").click();
+  send(asCard("access",{trebellTitle:"Additional access requested",reason:"To build the docs.",trebellAccess:["Use the network","Read and change H:/out"]}));
+  await expect(hook(card(page,"access"),"request.access").locator("li")).toHaveText(["Use the network","Read and change H:/out"]);await expect(hook(card(page,"access"),"request.access")).toContainText("More access than this level gives:");
+});
+
 test("REQUEST-APPROVAL-01: the relay summary never takes the place of the execution command and its arguments",async({page})=>{
   const {send,replies}=await openScript(page);
   const approvalOptions=[{label:"Allow this time",decision:"accept"},{label:"Don't allow",decision:"decline"},{label:"Cancel this request",decision:"cancel"}];
   const toolCall={toolCallId:"t1",title:"Run tests",kind:"execute",rawInput:{command:"npm test"}};
-  send(ask("grok",approval,{reason:"Run tests",toolCall,approvalOptions}));
+  send(asCard("grok",{reason:"Run tests",toolCall,approvalOptions}));
   await expect(card(page,"grok")).toContainText("Run tests");
   await expect(hook(page,"request.command")).toHaveText("npm test");
   await expect(hook(page,"request.option")).toHaveText(["Allow this time","Don't allow","Cancel this request"]);
   await option(page,"grok","decline").press("Enter");
   await expect.poll(()=>replies).toEqual([{connection:0,id:"grok",result:{decision:"decline"}}]);
   const rawInput={command:"node",args:["--test","two words.test.js"]};
-  send(ask("args",approval,{reason:"Run tests",toolCall:{...toolCall,toolCallId:"t2",rawInput},approvalOptions}));
+  send(asCard("args",{reason:"Run tests",toolCall:{...toolCall,toolCallId:"t2",rawInput},approvalOptions}));
   await expect(hook(card(page,"args"),"request.command")).toHaveText('node --test "two words.test.js"');
 });
 
