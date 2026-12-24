@@ -2,6 +2,7 @@
 // handed what the thread holds (CONV-COMPACT-01, WIRE-ACP-01).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { requestThreadCompaction } from "../ui/src/turn-support.js";
 import { AGY_PROGRAM, harnessWorld } from "./fixtures/harness-world.mjs";
 
 const say=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}});
@@ -67,4 +68,10 @@ test("WIRE-LIMIT-01: a used-up allowance ends an Antigravity turn as a usage lim
   assert.deepEqual(turns.map(turn=>turn.error),[{message:"The 5-hour limit is reached.",usageLimit:true,limit:{windowMins:null,resetsAtMs:Date.parse(at),more:null}},{message:"Individual quota reached. Resets in 2h.",usageLimit:true}]);
   assert.equal(window.frames.filter(frame=>frame.method==="error").some(frame=>"limit" in frame.params),false);
   const classic=await world.relay.rpc("thread/resume",{threadId:threadId()});assert.deepEqual(classic.thread.turns.map(turn=>turn.error.limit),[undefined,undefined]);
+});
+
+test("CONV-COMPACT-01: a classic window waits for Antigravity's compaction as long as its model takes, as it does for Grok Build's",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});const given=[];
+  for(const agentRuntime of ["antigravity","grok","cursor"])requestThreadCompaction({agentRuntime,agentRuntimeLabel:agentRuntime,activeThreadRef:{current:null},compactionWaitersRef:{current:new Map()},rpcRef:{current:{request:()=>new Promise(()=>{})}},settleCompactionWaiter:(_id,error)=>given.push([agentRuntime,error.message])},"thread");
+  t.mock.timers.tick(45_000);assert.deepEqual(given.map(([name])=>name),["cursor"]);t.mock.timers.tick(555_000);assert.deepEqual(given.map(([name])=>name),["cursor","antigravity","grok"]);assert.match(given[1][1],/after 10 minutes; antigravity may still be compacting/);
 });
