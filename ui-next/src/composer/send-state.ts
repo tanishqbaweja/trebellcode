@@ -11,8 +11,8 @@ import { MAX_DRAFT_CHARS } from "./limits";
 //   - its thread is opening: the window has not read the thread's own model and access level yet, or could not, as its read failed. A
 //     follow-up waits too: the server starts a queued one as a turn of its own at the level it carries once the thread is idle;
 //   - the models are loading, or there is none to use (a follow-up goes to the running turn's model, so it needs no model list).
-// With the draft empty, while the turn runs or a send is on its way, the button is Stop, and Stopping once it was pressed or the server
-// says the turn is stopping.
+// With the draft empty, while the turn runs, a send is on its way or a compaction that can be stopped runs, the button is Stop, and
+// Stopping once it was pressed or the server says the turn is stopping.
 
 /** The models the composer sends with (COMPOSER-MODEL-01): ready, loading, or none to use, with the server's reason. */
 export interface ModelsState {
@@ -29,6 +29,8 @@ export interface ComposerStatus {
   readonly sendingMode: SendMode | null;
   /** The thread's turn: none, running, or stopping (the server took its Stop). */
   readonly turn: "none" | "running" | "stopping";
+  /** The person's Compact runs between the turns, in a harness that can end it. */
+  readonly compacting?: boolean;
   readonly followUpMode: "queue" | "steer";
   readonly setupBlock?: "checking" | "unconfirmed" | null;
   readonly models: ModelsState;
@@ -55,7 +57,7 @@ export type ComposerButton =
 /** The button, from the composer's status, its draft and whether the person pressed Stop for the turn that runs. */
 export function composerButton(status: ComposerStatus, draft: DraftMeasure, stopPressed = false): ComposerButton {
   const empty = draft.blank && draft.files === 0;
-  if (empty && (status.turn !== "none" || status.sending)) return { kind: "stop", stopping: stopPressed || status.turn === "stopping" };
+  if (empty && (status.turn !== "none" || status.sending || status.compacting)) return { kind: "stop", stopping: stopPressed || status.turn === "stopping" };
   // The word says what a press does: Send, or while the turn runs Queue or Steer by the setting. While a press is on its way it keeps
   // that press's word, whatever the turn or the setting does meanwhile (COMPOSER-FOLLOW-01); without it, the turn's state gives it.
   const turnMode: SendMode = status.turn === "none" ? "send" : status.followUpMode;

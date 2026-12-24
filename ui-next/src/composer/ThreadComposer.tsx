@@ -25,11 +25,14 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
   // The list names a claimed row, even if another window chose a later one. The feed can arrive before that list.
   const claimed = items.find(item => item.starting);
   const starting = useTrebell(state => state.feed.records[threadId]?.run === "starting" && composerTurn(state, threadId) === "none");
-  const waiting = useTrebell(state => {
+  // A message whose start failed waits for the person, and says why until it goes.
+  const unsent = items.find(item => item.notStarted)?.notStarted;
+  const held = useTrebell(state => {
     const key = state.turns.byThread[threadId]?.at(-1);
     const status = key && state.turns.byKey[key]?.status;
     return status === "cancelled" || status === "failed";
   });
+  const waiting = held || !!unsent;
   useEffect(() => {
     const adapter = appTimeline();
     return current && adapter ? queue.watch(adapter, environment) : undefined;
@@ -81,7 +84,9 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
             <button type="button" disabled={!current} onClick={pressOnce(() => void queue.refresh())}>{t("action.retry")}</button>
           </p>}
           {changed && <p role="status">{t("queue.changed")}</p>}
-          {note && <p role="status" data-tb="composer.note" data-tb-kind="queue"><span data-tb-data="">{note}</span></p>}
+          {unsent && (!note || note === unsent)
+            ? <p role="status" data-tb="composer.note" data-tb-kind="queue">{t("queue.notStarted")} <span data-tb-data="">{unsent}</span></p>
+            : note && <p role="status" data-tb="composer.note" data-tb-kind="queue"><span data-tb-data="">{note}</span></p>}
         </div>
       )}
       <Composer key={edit ? "editing" : "draft"} {...props} editing={edit ? {

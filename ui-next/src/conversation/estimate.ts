@@ -285,6 +285,8 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       const item = itemAt(state, row.turnKey, row.itemKey);
       return ROW_PAD_PX + 8 + (item && isNoticeItem(item) ? Math.max(1, wrappedLines(item.title, lanePx - MARK_PX, UI_TEXT_PX)) : 1) * UI_LINE_PX;
     }
+    case "hostNote":
+      return ROW_PAD_PX + 8 + Math.max(1, wrappedLines(row.message, lanePx - MARK_PX, UI_TEXT_PX)) * UI_LINE_PX;
     case "compaction":
       return ROW_PAD_PX + 16 + UI_LINE_PX + (row.reason ? wrappedLines(row.reason, lanePx, UI_TEXT_PX) * UI_LINE_PX : 0);
     case "step": {

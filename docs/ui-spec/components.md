@@ -8,7 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
-- 2026-12-24 (S2-rows): The conversation's table names the plan's hooks, a harness's retry line and an opened read's path.
+- 2026-12-24 (S2-rows): The conversation's table names the plan's hooks, a harness's retry line and an opened read's path; the model picker's, a model's own description.
 - 2026-12-22 (U2-consent): A permission question in a form card uses the existing Allow buttons.
 - 2026-12-22 (U2-3 review): COMPONENT-PRESS-01 keeps one held press from acting on a different send or turn.
 - 2026-12-22 (U2-2): Added the in-thread form card and its field, error and action hooks.
@@ -161,7 +161,7 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | Composer card | The text box, the chips, the note line and the footer | COMPOSER-PARTS-01, COMPOSER-TEXT-01, COMPOSER-KEYS-01 | `composer`, `composer.input`, `composer.note`, `composer.workspace` |
 | Chip | A file on the draft, with its remove button | COMPOSER-ATTACH-01, COMPOSER-PASTE-01 | `composer.chip`, `composer.chipRemove`, `composer.attach`, `composer.drop` |
 | Composer menu | The @ and / menus | COMPOSER-MENTION-01, COMPOSER-SLASH-01 | `composer.menu`, `composer.menu.item` |
-| Model picker | The harness and model, and the list | COMPOSER-MODEL-01 | `composer.model`, `composer.model.option` |
+| Model picker | The harness and model, and the list | COMPOSER-MODEL-01 | `composer.model`, `composer.model.option`, `composer.model.about` |
 | Thinking, Speed and access pickers | The model's options and the access level | COMPOSER-EFFORT-01, COMPOSER-ACCESS-01 | `composer.thinking`, `composer.thinking.option`, `composer.speed`, `composer.access` |
 | Context meter | The share of the context window, and Compact | COMPOSER-CONTEXT-01 | `composer.context` |
 | Send | Send, Queue or Steer, and why it is off | COMPOSER-SEND-01, COMPOSER-FOLLOW-01 | `composer.send`, `composer.configure` |

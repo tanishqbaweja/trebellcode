@@ -30,11 +30,11 @@ import type { ComposerRuntime, SavedPicks, SavedPicksSource } from "./saved-pick
 import { composerButton, sendReasonText, type ComposerButton, type ComposerStatus, type ModelsState } from "./send-state";
 import { submitDraftOf } from "./sent-drafts";
 import type { ComposerSession } from "./session";
-import type { ComposerCommands } from "./slash";
+import { commandToken, type ComposerCommands } from "./slash";
 import { useComposerInput } from "./use-composer-input";
 import { threadAccess, threadAgent, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
 import { bindStop } from "./turn-commands";
-import { composerCompacting, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId } from "./turn-state";
+import { composerCompacting, composerCompaction, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId } from "./turn-state";
 import styles from "./Composer.module.css";
 
 // The composer (04-composer): the text box and its keys (COMPOSER-TEXT-01, COMPOSER-KEYS-01), the thread's own draft (COMPOSER-DRAFT-01),
@@ -110,8 +110,8 @@ export interface ComposerProps {
   readonly harness: string;
   /** More pickers the screen has for the thread, after the composer's own. */
   readonly pickers?: ReactNode;
-  /** Another harness than Trebell Native: which one, and whether it has a Plan mode and can take a message into its running turn. */
-  readonly relay?: { readonly runtime: ComposerRuntime; readonly plans: boolean; readonly steers: boolean };
+  /** Another harness than Trebell Native: which one, whether it has a Plan mode, can take a message into its running turn, and can end a compaction between turns. */
+  readonly relay?: { readonly runtime: ComposerRuntime; readonly plans: boolean; readonly steers: boolean; readonly stopsCompaction?: boolean };
   /** The current harness's catalog. */
   readonly models: NativeModels;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
@@ -214,7 +214,8 @@ export function Composer(props: ComposerProps) {
   const usage = useTrebellStore(store, state => (threadId === null ? null : (state.usage.byThread[threadId]?.usage ?? null)));
   // A Stop pressed is the Stop of the turn that runs, or before the turn exists of the send on its way, which carries on to the turn
   // that send starts: it reads Stopping until that turn ends or that send has gone, and the next turn or send has a Stop of its own.
-  const stopKeys = composerStopKeys(threadId, turnId, turnSendId, sendId);
+  const compaction = useTrebellStore(store, state => (props.relay?.stopsCompaction ? composerCompaction(state, threadId) : null));
+  const stopKeys = composerStopKeys(threadId, turnId, turnSendId, sendId, compaction);
   const subscribeStops = useCallback((listener: () => void) => owner.subscribeStops(listener), [owner]);
   const stopPressed = useSyncExternalStore(
     subscribeStops,
@@ -283,8 +284,9 @@ export function Composer(props: ComposerProps) {
   const attaching = draft.files.find(file => file.state === "attaching");
   const uploading = draft.files.reduce((count, file) => file.state === "uploading" ? count + 1 : count, 0);
   const button = composerButton(
-    { connected, sending, sendingMode: sendMode, turn, followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
-    { length: draft.text.length, blank: !/\S/.test(draft.text), files: draft.files.length, uploading },
+    { connected, sending, sendingMode: sendMode, turn, compacting: compaction !== null, followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
+    // The command that runs stays in the text box until it ends, and is no message.
+    { length: draft.text.length, blank: !/\S/.test(draft.text) || (compaction !== null && draft.text.trim() === commandToken("compact")), files: draft.files.length, uploading },
     stopPressed,
   );
   const overBy = Math.max(0, draft.text.length - MAX_DRAFT_CHARS);
@@ -368,7 +370,7 @@ export function Composer(props: ComposerProps) {
       setStopNote(true);
       return;
     }
-    if (composerTurnId(state, threadId) !== turnId || (!turnId && composerSendId(state, threadId) !== sendId)) return;
+    if (composerTurnId(state, threadId) !== turnId || (!turnId && composerSendId(state, threadId) !== sendId) || (!turnId && !sendId && composerCompaction(state, threadId) !== compaction)) return;
     owner.pressStop(key);
     onStop({ draftKey, threadId, release: () => owner.releaseStop(key) });
   };

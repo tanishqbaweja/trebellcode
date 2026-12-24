@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { timelineItem } from "./items.mjs";
+import { sendOnItsWay } from "./submit.mjs";
 
 // Threads and turns in the timeline shape (WIRE-SHAPE-01), the turn's phases (WIRE-PHASE-01, WIRE-PHASE-02) and the reads that answer
 // in that shape: thread/read, thread/resume with its liveTurn (WIRE-RESUME-01), thread/turns/list (WIRE-HISTORY-01) and
@@ -59,6 +60,17 @@ export const timelineTurn=z.object({
 // The running turn a timeline resume answers with: every item so far in order, open items with their text so far, and its phase.
 export const liveTurn=timelineTurn.extend({status:z.literal("inProgress"),phase:turnPhaseValue.nullable().optional()});
 
+// The turn's usage so far (total) and its latest call's (last), which the context meter reads.
+const tokenCounts=z.object({
+  totalTokens:z.number().nonnegative(),inputTokens:z.number().nonnegative(),cachedInputTokens:z.number().nonnegative(),
+  cacheWriteInputTokens:z.number().nonnegative(),outputTokens:z.number().nonnegative(),reasoningOutputTokens:z.number().nonnegative(),
+});
+export const tokenUsage=z.object({
+  total:tokenCounts,last:tokenCounts,
+  modelContextWindow:z.number().positive().nullable(),
+  cost:z.object({amount:z.number(),currency:z.string().min(1)}).nullable(),
+});
+
 // A thread as the relay stores it. Reads that answer without its turns, and answers the spec shortens, leave fields out, so only its
 // id, harness (runtime) and status are always there.
 export const timelineThread=z.object({
@@ -79,6 +91,8 @@ export const timelineThread=z.object({
   turns:z.array(timelineTurn).optional(),
   archived:z.boolean().optional(),
   section:z.object({id:z.string(),name:nullableString.optional()}).nullable().optional(),
+  // Its newest reading, that of a turn still running included (WIRE-USAGE-01).
+  tokenUsage:tokenUsage.nullable().optional(),
 });
 
 export const threadReadParams=z.object({threadId:id,includeTurns:z.boolean().optional()});
@@ -92,6 +106,8 @@ export const resumeResult=z.object({
   itemsBackwardsCursor:cursor.optional(),
   // Absent when no turn of the thread runs.
   liveTurn:liveTurn.optional(),
+  // Absent when no message is on its way to the thread before its turn (WIRE-SUBMIT-06).
+  sending:sendOnItsWay.optional(),
 });
 export const turnsListParams=z.object({
   threadId:id,limit:z.int().positive().optional(),cursor:cursor.optional(),

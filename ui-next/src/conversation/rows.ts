@@ -1,4 +1,4 @@
-import type { ItemKind, TurnRetry } from "../protocol/wire";
+import { isUserMessageItem, type ItemKind, type TurnRetry } from "../protocol/wire";
 import { insertRequests, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
@@ -139,6 +139,20 @@ export interface SendNoticeRow {
   readonly notice: string;
 }
 
+/** What the harness said after the thread's last turn, in no turn of its own (CONV-NOTICE-01). */
+export interface HostNoteRow {
+  readonly kind: "hostNote";
+  readonly key: string;
+  readonly message: string;
+}
+
+/** Whether a turn is a compaction's own: every step of it is one, and its message, if it has any, is a harness's own /compact (CONV-COMPACT-01). */
+const compactsOnly = (items: readonly ItemRecord[]): boolean => {
+  const steps = items.filter(item => item.type !== "userMessage");
+  return steps.length > 0 && steps.every(item => item.type === "contextCompaction") &&
+    items.every(item => item.type !== "userMessage" || (isUserMessageItem(item) && item.content.map(part => ("text" in part ? part.text : "")).join("").trim() === "/compact"));
+};
+
 /** How a turn that has no answer ended: its error, a usage limit of its harness's (CONV-LIMIT-01), or that it finished without a reply (CONV-ERROR-01). */
 export interface EndRow {
   readonly kind: "end";
@@ -156,7 +170,7 @@ export interface LiveRow {
   readonly turnId: string;
 }
 
-/** A compaction's divider (CONV-COMPACT-01). */
+/** A compaction's divider (CONV-COMPACT-01), between the turns or, for one its harness ran in a turn, where it happened there. */
 export interface CompactionRow {
   readonly kind: "compaction";
   readonly key: string;
@@ -189,6 +203,7 @@ export type ConversationRow =
   | EndRow
   | LiveRow
   | CompactionRow
+  | HostNoteRow
   | UnknownRow;
 export type RowKind = ConversationRow["kind"];
 
@@ -261,7 +276,7 @@ const isImported = (turn: TurnRecord): boolean => turn.id.startsWith("import-");
 export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow["state"] | null {
   if (turn.status === "failed") return turn.error?.usageLimit === true ? "limit" : "failed";
   if (turn.status !== "completed" || isImported(turn) || !turn.itemsWhole) return null;
-  return items.some(isAnswer) ? null : "noReply";
+  return items.some(isAnswer) || compactsOnly(items) ? null : "noReply";
 }
 
 /** What a turn's rows are worked out from besides its record and items: where it stands among the thread's turns and sends. */
@@ -394,6 +409,14 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
       if (isAnswer(item)) stays.add(own);
       continue;
     }
+    // A compaction in the turn never reads compacted unless it was: one its turn's end cut off stopped.
+    if (item.type === "contextCompaction") {
+      const status = item["status"];
+      const open = status === "inProgress" || status === "pending";
+      work.push({ kind: "compaction", key: own, state: status === "failed" ? "failed" : !open ? "done" : ended ? "stopped" : "running", reason: null });
+      stays.add(own);
+      continue;
+    }
     if (item.type === "context" || item.type === "sessionHandoff" || item.type === "notice") {
       work.push({ kind: "notice", key: own, itemKey: key, turnKey: tKey, turnId: turn.id });
       stays.add(own);
@@ -420,6 +443,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   }
   if (beside) work.push(...(beside.get(previous) ?? []));
   if (place.requests.length) insertRequests(work, place.requests, stays);
+  // A compaction its harness ran as a turn of its own is no turn to the person: once done, its divider is all there is of it.
+  if (turn.status === "completed" && message === null && compactsOnly(items)) return work;
   const lineKey = turnLineKey(threadId, turn.id, clientId);
   const choice = place.choices[lineKey];
   const byRule = openByRule(turn, place);
@@ -622,6 +647,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
   const liveShown = new Set<string>();
   let unplaced: readonly RequestRow[] = [];
   let dividers = new Map<string, CompactionRow>();
+  let hostNote: HostNoteRow | null = null;
   let held: ReadonlyMap<string, readonly ConversationRow[]> = new Map();
   let last: readonly ConversationRow[] = [];
   return state => {
@@ -683,6 +709,12 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     dividers = nextDividers;
     const rows: ConversationRow[] = [...(after.get(null) ?? [])];
     for (const [turnId, list] of byTurn) rows.push(...list, ...(after.get(turnId) ?? []));
+    // What the harness said between turns stands under the last one, until another comes.
+    const note = state.hostNotes.byThread[threadId];
+    const said = note && note.afterTurnId === (state.turns.byKey[order[order.length - 1] ?? ""]?.id ?? null) ? note.message : null;
+    if (said === null) hostNote = null;
+    else if (hostNote?.message !== said) hostNote = { kind: "hostNote", key: rowKey("hostNote", threadId), message: said };
+    if (hostNote) rows.push(hostNote);
     // The sends waiting for their turns come last, each keeping its rows' objects while they say the same.
     const nextSends = new Map<string, readonly ConversationRow[]>();
     for (const send of sends) {

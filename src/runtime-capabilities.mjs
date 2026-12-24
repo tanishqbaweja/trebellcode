@@ -3,6 +3,7 @@ const BASE_RUNTIME_CAPABILITIES=Object.freeze({
   fork:false,
   rewind:false,
   compaction:false,
+  compactionStop:false,
   mcpInjection:false,
   systemPromptInjection:false,
   dynamicTools:false,
@@ -50,9 +51,10 @@ const RUNTIME_CAPABILITY_OVERRIDES=Object.freeze({
   grok:Object.freeze({fork:"runtime",rewind:true,compaction:true,mcpInjection:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
   antigravity:Object.freeze({fork:"runtime",rewind:true,mcpInjection:true,clientFilesystem:true,detachedTasks:true,multiModelFanout:true,delegation:true,videoAttachments:false}),
   // Muse Code takes a message into its running turn (turn/steer), Trebell's MCP servers into its sessions, and reports its tokens,
-  // context and the work it runs past a turn. It compacts with session/compact, and a fork is a thread whose next message starts
-  // a fresh Muse Code session with the earlier messages handed over; it has no rewind (rollback unavailable), as Cursor has none.
-  muse:Object.freeze({fork:true,compaction:true,steering:true,mcpInjection:true,usageReporting:true,contextReporting:true,detachedTasks:true}),
+  // context and the work it runs past a turn. It compacts with session/compact, between turns, which a Stop ends. A fork is a thread
+  // whose next message starts a fresh Muse Code session with the earlier messages handed over; it has no rewind (rollback unavailable),
+  // as Cursor has none.
+  muse:Object.freeze({fork:true,compaction:true,compactionStop:true,steering:true,mcpInjection:true,usageReporting:true,contextReporting:true,detachedTasks:true}),
 });
 
 export function sharedRuntimeCapabilities(kind){

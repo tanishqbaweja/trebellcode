@@ -1,6 +1,6 @@
-import { isSegmentItem, isUserMessageItem, type TurnPlan, type TurnRetry, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
+import { isSegmentItem, isUserMessageItem, type TurnPlan, type TurnRetry, type LiveTurn, type SendOnItsWay, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type SubmitDraft, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
 import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
-import { CACHE_THREADS, itemKey, turnKey, type CacheState, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
+import { CACHE_THREADS, itemKey, threadOwner, turnKey, type CacheState, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
 
 // The changes the timeline adapter makes to the store, as functions of the store's timeline slices that return the slices they change.
 // A record that does not change keeps its object, and so does a list whose keys do not change, so a selector of one item sees a change
@@ -190,6 +190,8 @@ export function withoutThreads(state: Slices, threadIds: readonly string[]): Cha
   if (usage !== state.usage.byThread) change.usage = { byThread: usage };
   const compactions = without(state.compactions.byThread, threadIds);
   if (compactions !== state.compactions.byThread) change.compactions = { byThread: compactions };
+  const hostNotes = without(state.hostNotes.byThread, threadIds);
+  if (hostNotes !== state.hostNotes.byThread) change.hostNotes = { byThread: hostNotes };
   const history = without(state.history.byThread, threadIds);
   if (history !== state.history.byThread) change.history = { byThread: history };
   const ended = (submission: SubmissionRecord | undefined): boolean => submission !== undefined && submission.state !== "running";
@@ -520,6 +522,34 @@ export function withSendStarted(state: Slices, send: SendRecord): Change {
 }
 
 /**
+ * A message another window sent, on its way as this one read its thread (WIRE-SUBMIT-06): kept as a send of this window is, so it shows
+ * the same way, with its steps so far. A send this window made itself, or one it already follows, stays as it is.
+ */
+export function withSendOnItsWay(state: Slices, threadId: string, { submissionId, clientMessageId, steps, ...sent }: SendOnItsWay): Change {
+  if (state.sends.byClientId[clientMessageId]) return {};
+  const send: SendRecord = { ...sent, clientMessageId, threadId, modelLabel: null, followUp: null, submissionId, refused: false, reason: null, unanswered: false, elsewhere: true };
+  const next = { ...state, ...withSendStarted(state, send), ...withSubmissionRead(state, { submissionId, state: "running", threadId, steps }) };
+  const compaction = steps.find(step => step.step === "compaction");
+  return { sends: next.sends, submissions: next.submissions, ...(compaction ? withSendCompaction(next, submissionId, threadId, compaction) : {}) };
+}
+
+/**
+ * A queued message sent now (COMPOSER-QUEUE-01), which the turn took in: from here on it is this window's steer, whose receipt is the
+ * server's answer, so its draft comes back as a steer's does when its harness reports that it never took it in (CONV-MSG-01).
+ */
+export function withSentNow(state: Slices, threadId: string, turnId: string, clientMessageId: string, draft: SubmitDraft): Change {
+  const submissionId = `sent-now-${clientMessageId}`;
+  const send: SendRecord = {
+    clientMessageId, threadId, draft, harness: threadOwner(state, threadId) ?? "", model: null, modelLabel: null, permissionMode: "", followUp: "steer",
+    submissionId, refused: false, reason: null, unanswered: false,
+  };
+  return {
+    sends: { byClientId: { ...state.sends.byClientId, [clientMessageId]: send } },
+    ...withSubmissionRead(state, { submissionId, state: "done", threadId, turnId, steps: [{ step: "steer", state: "done" }] }),
+  };
+}
+
+/**
  * The server's answer to a send: the submission it names, or null when the server could not read the send and started nothing, with
  * its reason in its own words when it gave one.
  */
@@ -547,6 +577,11 @@ export function lastTurnId(state: Slices, threadId: string): string | null {
   return key === undefined ? null : (state.turns.byKey[key]?.id ?? null);
 }
 
+/** What a harness said between turns, after the thread's last one (CONV-NOTICE-01). The next turn leaves it behind. */
+export const withHostNote = (state: Slices, threadId: string, message: string): Change => ({
+  hostNotes: { byThread: { ...state.hostNotes.byThread, [threadId]: { message, afterTurnId: lastTurnId(state, threadId) } } },
+});
+
 const withCompactions = (state: Slices, threadId: string, records: readonly CompactionRecord[]): Change => ({
   compactions: { byThread: { ...state.compactions.byThread, [threadId]: records } },
 });
@@ -558,6 +593,10 @@ export function withCompactionStarted(state: Slices, threadId: string, key: stri
   const record: CompactionRecord = { key, threadId, id: null, state: "running", reason: null, afterTurnId: lastTurnId(state, threadId), submissionId };
   return withCompactions(state, threadId, [...held, record]);
 }
+
+/** The window's own record of a compaction gives way to the turn its harness runs it in, which shows it. */
+export const withoutCompaction = (state: Slices, threadId: string, key: string): Change =>
+  withCompactions(state, threadId, (state.compactions.byThread[threadId] ?? []).filter(record => record.key !== key));
 
 /** A compaction's end, or a later end of the same compaction, written in place; a record the store does not hold changes nothing. */
 export function withCompactionEnd(state: Slices, threadId: string, key: string, end: { readonly state: CompactionRecord["state"]; readonly reason?: string | null; readonly id?: string | null }): Change {

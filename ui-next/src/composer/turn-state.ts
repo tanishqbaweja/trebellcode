@@ -106,20 +106,27 @@ export function composerTurnSendId(state: TrebellState, threadId: string | null)
   return null;
 }
 
+/** The compaction the person's Compact runs between the thread's turns, by its key, or null: with no turn and no send, Stop is its own. */
+export const composerCompaction = (state: TrebellState, threadId: string | null): string | null =>
+  threadId === null ? null : (state.compactions.byThread[threadId]?.find(record => record.state === "running" && record.submissionId === null)?.key ?? null);
+
 /** The key a Stop pressed for a running turn is kept under in the composers' session: the turn's, by its thread. */
 export const turnStopKey = (threadId: string, turnId: string): string => `turn\n${turnKey(threadId, turnId)}`;
 /** The key a Stop pressed for a send on its way is kept under: its client id, the window's own in every composer. */
 export const sendStopKey = (clientMessageId: string): string => `send\n${clientMessageId}`;
+/** The key a Stop pressed for a compaction between turns is kept under. */
+export const compactionStopKey = (threadId: string, key: string): string => `compaction\n${threadId}\n${key}`;
 
 /**
  * The keys of the Stop the composer's button stands for (CONV-STOP-01), the one a press keeps first: the running turn's, followed by
- * that of the send that started it, or before the turn exists the send's on its way. A Stop kept under any of them reads Stopping, so
- * a Stop pressed for a send stays Stopping in the composer of the thread its submission made and on into the turn it starts, while the
- * thread's next send and its turn have keys, and a Stop, of their own.
+ * that of the send that started it, or before the turn exists the send's on its way, or with neither the compaction's between turns. A
+ * Stop kept under any of them reads Stopping, so a Stop pressed for a send stays Stopping in the composer of the thread its submission
+ * made and on into the turn it starts, while the thread's next send and its turn have keys, and a Stop, of their own.
  */
-export function composerStopKeys(threadId: string | null, turnId: string | null, turnSendId: string | null, sendId: string | null): readonly string[] {
+export function composerStopKeys(threadId: string | null, turnId: string | null, turnSendId: string | null, sendId: string | null, compaction: string | null = null): readonly string[] {
   if (threadId !== null && turnId !== null) return turnSendId === null ? [turnStopKey(threadId, turnId)] : [turnStopKey(threadId, turnId), sendStopKey(turnSendId)];
-  return sendId === null ? [] : [sendStopKey(sendId)];
+  if (sendId !== null) return [sendStopKey(sendId)];
+  return threadId === null || compaction === null ? [] : [compactionStopKey(threadId, compaction)];
 }
 
 /** Whether a send of this window to the thread (or, for null, to a new thread) is on its way. */

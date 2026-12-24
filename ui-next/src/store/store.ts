@@ -3,7 +3,7 @@ import { createStore } from "zustand/vanilla";
 import type { RequestCard } from "../requests/inbox";
 import { localStore, readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
 import { clampSize, normalizeSizes, type LayoutSizes } from "../shell/sizes";
-import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
+import type { CompactionRecord, HistoryRecord, HostNote, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadFeedRecord, ThreadRecord, ThreadSync, TurnRecord, UsageRecord } from "./records";
 
 // The new UI's one store: the connection to Trebell's server, what the server reports of threads, turns and items, and the window's
 // own layout. The server decides (PRIN-THIN-01): the store keeps what it reported and the view, never anything the server needs.
@@ -148,6 +148,11 @@ export interface CompactionsState {
   readonly byThread: Readonly<Record<string, readonly CompactionRecord[]>>;
 }
 
+export interface HostNotesState {
+  /** What each thread's harness said last between two turns. */
+  readonly byThread: Readonly<Record<string, HostNote>>;
+}
+
 /** The right panel: closed or docked beside the main column (maximized and overlay come with the panel's own item). */
 export type PanelState = "closed" | "docked" | "maximized";
 
@@ -211,6 +216,7 @@ export interface TrebellState {
   /** This window's cards and the lines they leave, independent of a socket's pending requests and the cache of opened threads. */
   readonly requestCards: Readonly<Record<string, readonly RequestCard[]>>;
   readonly compactions: CompactionsState;
+  readonly hostNotes: HostNotesState;
   readonly cache: CacheState;
   readonly history: HistoryState;
   readonly threadList: ThreadListState;
@@ -241,7 +247,7 @@ export interface TrebellState {
 }
 
 /** The slices that hold what the server reports, with the sends the window made, which the timeline adapter writes and replaces. */
-export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "sends" | "requests" | "compactions" | "cache" | "history" | "threadList" | "modelChanges">;
+export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "sends" | "requests" | "compactions" | "hostNotes" | "cache" | "history" | "threadList" | "modelChanges">;
 
 /** The key of a turn in the store: its thread's id with its own. */
 export const turnKey = (threadId: string, turnId: string): string => JSON.stringify([threadId, turnId]);
@@ -296,6 +302,7 @@ export function emptyTimeline(): TimelineSlices {
     sends: { byClientId: {} },
     requests: { byId: {} },
     compactions: { byThread: {} },
+    hostNotes: { byThread: {} },
     cache: { opened: [], touched: [] },
     history: { byThread: {} },
     threadList: { listed: false, reading: false, failed: false, reason: null },

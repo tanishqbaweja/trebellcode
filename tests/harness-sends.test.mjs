@@ -2,11 +2,16 @@
 // a message runs in its own thread's harness and profile, or it does not run at all. Each check reads what the harness was really sent.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { HARNESS_SENDERS, harnessSendList } from "../src/relay-thread-view.mjs";
 import { frameIssues, HELLO_FEATURES, helloResult } from "../src/ui-protocol/index.mjs";
+import { resumeResult } from "../src/ui-protocol/timeline.mjs";
 import { answerHello } from "../src/window-hello.mjs";
 import { asking, harnessWorld, HARNESSES, onlyOnce, STEERED, SUBMIT } from "./fixtures/harness-world.mjs";
-import { nextHello, submissionFrames } from "./fixtures/next-window.mjs";
+import { eventually } from "./fixtures/muse/relay-harness.mjs";
+import { nextHello, submissionEnd, submissionFrames } from "./fixtures/next-window.mjs";
+import { claudeResult } from "./fixtures/scripted-claude-sdk.mjs";
 
 const starts=world=>world.requests.filter(entry=>entry.method==="turn/start").map(entry=>entry.params);
 const messageOf=turn=>turn.items.find(item=>item.type==="userMessage");
@@ -231,6 +236,47 @@ test("WIRE-SUBMIT-02: a Grok Build thread due a compaction compacts in a turn of
   assert.equal((await held.sent()).length,1);assert.equal(held.store.get(second).turns.length,1);
 });
 
+test("WIRE-SUBMIT-03, LEDGER-CONV-69: Stop while Muse Code compacts before a message ends that compaction in Muse too, and the message sent again goes on with the conversation",{timeout:60_000},async t=>{
+  const world=await harnessWorld(t,"muse",{settings:{autoCompactContext:true,autoCompactThresholdPercent:85},environment:{MUSE_FAKE_CONTEXT_USED:"943721",MUSE_FAKE_COMPACT:"hold"}}),window=await world.open(),{muse}=world.stand;
+  const first=await world.send(window,world.draft("first",world.project)),{threadId}=first;await world.ended(window,first.turnId);
+  const accepted=await window.request(SUBMIT,world.draft("second",{threadId},{text:"Go on."}));
+  await eventually(async()=>(await muse.frames("session/compact")).length===1,"Muse's compaction");
+  assert.deepEqual(await window.request("trebell/submission/cancel",accepted),{cancelled:true});
+  world.state.updateSettings({autoCompactContext:false});
+  const again=await world.send(window,world.draft("again",{threadId},{text:"Go on."}));assert.equal(again.state,"done",JSON.stringify(again));assert.equal((await world.ended(window,again.turnId)).status,"completed");
+  assert.deepEqual([(await muse.hosts()).length,(await muse.frames("session/resume")).length,(await muse.frames("session/compact")).length],[2,1,1],"the host whose compaction was stopped is gone");
+});
+
+test("WIRE-SUBMIT-06: a window that opens a thread while a message is on its way to it reads that message with its steps and hears of the rest, and has the draft back only once the window that sent it is gone",{timeout:90_000},async t=>{
+  let gate=Promise.withResolvers();
+  const world=await harnessWorld(t,"cursor",{services:{checkpoint:async()=>{await gate.promise;return {id:"capture"}}}}),threadId=seed(world),{draft,store}=world;
+  const sender=await world.open(),view=async window=>{const {sending}=await window.request("trebell/thread/view",{threadId});return sending};
+  const onItsWay=async(id,text)=>{
+    const {submissionId}=await sender.request(SUBMIT,draft(id,{threadId},{text}));await sender.waitFor(frame=>frame.params?.submissionId===submissionId&&frame.params.step==="checkpoint"&&frame.params.state==="running");
+    const other=await world.open(),read=await view(other);
+    assert.deepEqual({...read,steps:null},{submissionId,clientMessageId:id,harness:"cursor",model:world.model,permissionMode:"supervised",draft:{text,attachments:[],contextChips:[]},steps:null});
+    assert.equal(read.steps.find(entry=>entry.step==="checkpoint").state,"running");
+    return {submissionId,other};
+  };
+  const first=await onItsWay("first","Check parser.js"),reader=await world.open({...nextHello(),accepts:HELLO_FEATURES.filter(name=>name!=="submit")});
+  assert.equal(await view(reader),undefined,"a window that takes no submission's events reads none");
+  gate.resolve();const end=await submissionEnd(first.other,first.submissionId);assert.equal(end.params.state,"done");
+  const turn=await world.ended(first.other,end.params.turnId);assert.equal(messageOf(turn).clientId,"first","the turn's message is the one that was on its way");
+  const from=frames=>frames.filter(frame=>frame.params.step!=="checkpoint"||frame.params.state!=="running").map(frame=>[frame.params.step,frame.params.state]);
+  const heard=from(submissionFrames(first.other,first.submissionId)),sent=from(submissionFrames(sender,first.submissionId));
+  assert.deepEqual(heard,sent.slice(-heard.length),"every step from where its read stood");assert.deepEqual(heard[0],["checkpoint","done"]);assert.equal(await view(sender),undefined);
+  // Stopped from the window that only follows: the draft is the sender's.
+  gate=Promise.withResolvers();const second=await onItsWay("second","And the lexer.");
+  assert.deepEqual(await second.other.request("trebell/submission/cancel",{submissionId:second.submissionId}),{cancelled:true});
+  assert.equal((await submissionEnd(sender,second.submissionId)).params.draft.text,"And the lexer.");assert.equal((await submissionEnd(second.other,second.submissionId)).params.draft,null);
+  assert.equal(Object.hasOwn(await second.other.request("trebell/submission/read",{submissionId:second.submissionId}),"draft"),false);
+  // Its sender gone, the draft goes to a window that still shows it.
+  gate=Promise.withResolvers();const third=await onItsWay("third","And the docs.");await sender.close();
+  assert.deepEqual(await third.other.request("trebell/submission/cancel",{submissionId:third.submissionId}),{cancelled:true});assert.equal((await submissionEnd(third.other,third.submissionId)).params.draft.text,"And the docs.");
+  assert.equal(store.get(threadId).turns.length,1);
+  for(const window of [first.other,second.other,third.other])for(const frame of window.frames)assert.deepEqual(frameIssues(frame,{from:"server"}),[],frame.method);
+});
+
 test("COMPOSER-QUEUE-01: a queued message whose profile was turned off stays in the queue and says why",{timeout:60_000},async t=>{
   const world=await harnessWorld(t,"claude",{hold:true}),window=await world.open(),{draft,send,ended}=world;
   const {threadId,turnId}=await send(window,draft("first",world.project));
@@ -260,4 +306,34 @@ test("COMPOSER-QUEUE-01: a message sent now from the queue at another access lev
   const {params:{turn}}=await window.waitFor(frame=>frame.method==="turn/completed"&&messageOf(frame.params.turn)?.clientId==="supervised",60_000);
   assert.equal(turn.status,"completed");onlyOnce(await world.sent(),"Now with approvals.");
   assert.equal(starts(world).at(-1).permissionProfile,"supervised");assert.equal(store.get(threadId).providerMeta.permissionProfile,"supervised");assert.deepEqual(await rows(),[]);
+});
+
+test("COMPOSER-QUEUE-01, LEDGER-COMP-87: a queued message whose new session cannot start keeps why for every window that reads the queue, until it starts, changes or goes",{timeout:60_000},async t=>{
+  const world=await harnessWorld(t,"cursor",{modeArgs:true,acp:{live:true},prompts:[{steps:[{update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"First."}}},{waitForRelease:true}]},{steps:[]}]}),window=await world.open();
+  const lost={code:-32603,message:"Internal error",data:{message:'Session "gone" not found'}},full={code:-32603,message:"Internal error",data:{message:"No space left on device, token sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"}};
+  const change=async errors=>{const file=join(world.stand.fx.root,"scenario.json");await writeFile(file,JSON.stringify({...JSON.parse(await readFile(file,"utf8")),errors}))};
+  const first=await world.send(window,world.draft("first",world.project)),{threadId}=first,row=async(from=window)=>(await from.request("thread/queue/list",{threadId})).data[0];
+  const queued=await world.send(window,world.draft("then",{threadId},{text:"Then this",permissionMode:"read-only",followUp:"queue"}));assert.equal(queued.state,"done",JSON.stringify(queued));
+  await change({"session/load":lost,"session/new":full});await world.release(threadId);await world.ended(window,first.turnId);
+  await eventually(async()=>Boolean((await row()).notStarted),"the queue says why");
+  const {notStarted,id,input}=await row(await world.open());assert.match(notStarted,/^No space left on device/);assert.doesNotMatch(notStarted,/sk-proj/,"a key in the harness's words is masked");
+  assert.equal(Object.hasOwn(await row(await world.open(null)),"notStarted"),false,"a classic window reads the row as before");
+  await window.request("thread/queue/update",{threadId,queuedSubmissionId:id,input:[{type:"text",text:"Then this instead"}],expectedInput:input});assert.equal((await row()).notStarted,undefined,"an edited message has not failed");
+  await assert.rejects(window.request("thread/queue/start",{threadId,queuedSubmissionId:id}),/No space left on device/);assert.match((await row()).notStarted,/^No space left on device/);
+  await change({"session/load":lost});await window.request("thread/queue/start",{threadId,queuedSubmissionId:id});assert.equal(await row(),undefined);assert.equal(world.store.get(threadId).turns.length,2);
+});
+
+test("WIRE-USAGE-01: the answer that opens a thread carries its newest reading, that of a turn still running included, and a classic window's the one its last ended turn left",{timeout:60_000},async t=>{
+  const gates=[Promise.withResolvers(),Promise.withResolvers()];
+  const asks=(emit,id,input)=>emit({type:"stream_event",parent_tool_use_id:null,event:{type:"message_start",message:{id,usage:{input_tokens:input,cache_creation_input_tokens:0,cache_read_input_tokens:0,output_tokens:1}}}});
+  const world=await harnessWorld(t,"claude",{control:{getContextUsage:()=>({rawMaxTokens:200_000,maxTokens:200_000,totalTokens:0,percentage:0,isAutoCompactEnabled:true})},turn:async({message,index,emit})=>{
+    asks(emit,`one-${index}`,40_000*(index+1));await gates[index].promise;emit(claudeResult(message,{usage:{input_tokens:40_000*(index+1),cache_creation_input_tokens:0,cache_read_input_tokens:0,output_tokens:20}}));
+  }});
+  const window=await world.open(),classic=await world.open(null),first=await world.send(window,world.draft("first",world.project)),{threadId}=first;
+  const next=async()=>(await (await world.open()).request("trebell/thread/view",{threadId})).thread.tokenUsage,old=async()=>(await classic.request("thread/read",{threadId,includeTurns:false})).thread.tokenUsage;
+  const reads=async input=>eventually(async()=>(await next())?.last.inputTokens===input,`a reading of ${input}`);
+  await reads(40_000);assert.equal((await old())??null,null);gates[0].resolve();await world.ended(window,first.turnId);await reads(40_000);assert.equal((await old()).last.inputTokens,40_000);
+  const second=await world.send(window,world.draft("second",{threadId},{text:"And the lexer."}));await reads(80_000);assert.equal((await old()).last.inputTokens,40_000);
+  const answer=await (await world.open()).request("trebell/thread/view",{threadId});assert.deepEqual([answer.thread.tokenUsage.modelContextWindow,resumeResult.safeParse(answer).success],[200_000,true]);
+  gates[1].resolve();await world.ended(window,second.turnId);assert.equal((await old()).last.inputTokens,80_000);
 });

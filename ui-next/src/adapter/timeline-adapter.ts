@@ -11,6 +11,7 @@ import type {
   SubmissionFailedParams,
   SubmissionPhaseParams,
   SubmissionReadResult,
+  SubmitDraft,
   SubmitParams,
   ThreadFeedRecord,
   ThreadNameUpdatedParams,
@@ -42,12 +43,14 @@ import {
   withFeed,
   withHistory,
   withHistoryStart,
+  withHostNote,
   withItemFields,
   withItems,
   withItemTime,
   withOlderTurns,
   withOpenFailure,
   withoutRequest,
+  withoutCompaction,
   withoutThreads,
   withPhase,
   withPlan,
@@ -55,9 +58,11 @@ import {
   withRetry,
   withSendAnswered,
   withSendCompaction,
+  withSendOnItsWay,
   withSendStarted,
   withSendStopped,
   withSendUnanswered,
+  withSentNow,
   withSubmissionFailed,
   withSubmissionPhase,
   withSubmissionRead,
@@ -223,6 +228,7 @@ const TIMELINE_FRAMES: ReadonlySet<string> = new Set([
   "trebell/turn/retry",
   "thread/tokenUsage/updated",
   "thread/compacted",
+  "error",
 ]);
 
 /** The requests of the server's that wait on the person (WIRE-REQUEST-01), which the store keeps until they are answered. */
@@ -343,6 +349,8 @@ export class TimelineAdapter {
   readonly #streams = new Map<string, ItemStream>();
   // The person's Compacts made in this window, counted for their keys.
   #compacts = 0;
+  // Those of them the person stopped, until the server says how they ended.
+  readonly #stoppedCompacts = new Set<string>();
   readonly #dirty = new Set<string>();
   #flushHandle: unknown = null;
   #features: ReadonlySet<string> = new Set();
@@ -671,6 +679,8 @@ export class TimelineAdapter {
     this.#write(state => withCompactionStarted(state, threadId, key));
     this.#request("thread/compact/start", { threadId }).then(
       result => {
+        // Grok Build compacts in a turn of its own, which has only started: it says how that went, where it happened.
+        if (isId(asRecord(asRecord(result)?.["turn"])?.["id"])) return this.#write(state => withoutCompaction(state, threadId, key));
         const id = asRecord(asRecord(result)?.["compaction"])?.["id"];
         this.#write(state => withCompactionEnd(state, threadId, key, { state: "done", id: isId(id) ? id : null }));
       },
@@ -678,10 +688,24 @@ export class TimelineAdapter {
         // An answer with an error is the server's refusal, in plain words; no answer at all is no end of the compaction.
         if (typeof asRecord(error)?.["code"] !== "number") return;
         const message = error instanceof Error && error.message ? error.message : null;
-        this.#write(state => withCompactionEnd(state, threadId, key, { state: "failed", reason: message }));
+        this.#write(state => withCompactionEnd(state, threadId, key, this.#stoppedCompacts.delete(key) ? { state: "stopped" } : { state: "failed", reason: message }));
       },
     );
     return true;
+  }
+
+  /**
+   * The person's Stop of the compaction their Compact runs between the turns (CONV-STOP-01), of a harness that can end one. It has no
+   * turn, so the Stop names the thread alone. Returns false, sending nothing, when none runs or the socket is not ready.
+   */
+  stopCompaction(threadId: string, release: () => void = () => {}): boolean {
+    const running = this.#store.getState().compactions.byThread[threadId]?.find(record => record.state === "running" && record.submissionId === null);
+    if (!running || !this.#canStop(threadId)) return false;
+    this.#stoppedCompacts.add(running.key);
+    return this.#sendInterrupt(threadId, undefined, () => {
+      this.#stoppedCompacts.delete(running.key);
+      release();
+    });
   }
 
   /**
@@ -904,6 +928,11 @@ export class TimelineAdapter {
 
   queueRequest(method: `thread/queue/${"list" | "update" | "delete" | "reorder" | "add" | "start"}` | "turn/steer", params: { readonly threadId: string; readonly [name: string]: unknown }): Promise<unknown> {
     return this.#request(method, params);
+  }
+
+  /** A queued message the person sent into the running turn from this window, once the server says the turn has it (COMPOSER-QUEUE-01). */
+  keepSentNow(threadId: string, turnId: string, clientMessageId: string, draft: SubmitDraft): void {
+    this.#write(state => withSentNow(state, threadId, turnId, clientMessageId, draft));
   }
 
   /**
@@ -1411,7 +1440,15 @@ export class TimelineAdapter {
         // The relay sends thread/compacted to every window as the classic gets it; Native's names its compaction.
         const threadId = threadOf(message);
         const id = asRecord(params?.["compaction"])?.["id"];
-        if (threadId !== null) this.#write(state => withCompacted(state, threadId, isId(id) ? id : null));
+        // One that names its turn is an item of that turn.
+        if (threadId !== null && !isId(params?.["turnId"])) this.#write(state => withCompacted(state, threadId, isId(id) ? id : null));
+        return;
+      }
+      case "error": {
+        // A turn's error is that turn's end, or a retry of its own. One that names no turn is what the harness said between them.
+        const threadId = threadOf(message);
+        const said = params?.["message"];
+        if (threadId !== null && params?.["turnId"] === null && typeof said === "string" && said) this.#write(state => withHostNote(state, threadId, said));
         return;
       }
       default:
@@ -1791,6 +1828,7 @@ export class TimelineAdapter {
         const compactedBefore = storedCompactionId(state.threads.byId[threadId]);
         this.#write(
           next => withThread(next, resumed.thread),
+          next => (resumed.thread.tokenUsage ? withUsage(next, threadId, live?.id ?? null, resumed.thread.tokenUsage) : {}),
           next => (live ? withTurnRecord(next, threadId, live) : {}),
           next => (live ? withItems(next, threadId, live.id, live.items, "replace", { order: "server", readStarts: true }) : {}),
           next => withTurnOrder(next, threadId, page.filter(turn => endingIds.has(turn.id) || next.turns.byKey[turnKey(threadId, turn.id)]).map(turn => turn.id)),
@@ -1798,6 +1836,7 @@ export class TimelineAdapter {
           // Once the turns are written, so a compaction without a place yet takes it among them.
           next => withCompactionReadBack(next, threadId, compactedBefore, resumed.thread),
           next => (turns === false || turns === null ? {} : withHistoryStart(next, threadId, cursor)),
+          next => (resumed.sending ? withSendOnItsWay(next, threadId, resumed.sending) : {}),
           next => withOpenFailure(next, threadId, turns === false ? failure ?? "" : null),
           next => withSync(next, threadId, turns !== false && !this.#runsBesides(next, threadId, liveKey) ? "current" : "outOfDate"),
         );

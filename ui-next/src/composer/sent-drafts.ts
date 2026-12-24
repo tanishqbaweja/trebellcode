@@ -51,6 +51,8 @@ export function endedSend(state: TrebellState, send: SendRecord): EndedSend | nu
   const ended = (draft: SubmitDraft, note: DraftNote, gone: readonly string[] = []): EndedSend => ({ clientMessageId: send.clientMessageId, draftKey, draft, note, gone });
   if (send.refused) return ended(send.draft, { kind: "not-sent", lines: [{ id: "composer.notSent", ...(send.reason ? { reason: send.reason } : {}) }] });
   if (submission?.state === "failed") {
+    // A message another window sent went back to that window, unless the server gives its draft to this one (WIRE-SUBMIT-06).
+    if (send.elsewhere && !submission.draft) return null;
     const failure = submission.failure;
     return ended(submission.draft ?? send.draft, { kind: "not-sent", lines: [{ id: "composer.notSent", ...(failure?.message ? { reason: failure.message } : {}) }] }, failure?.files ?? []);
   }
@@ -60,7 +62,7 @@ export function endedSend(state: TrebellState, send: SendRecord): EndedSend | nu
     submission.steps.some(step => step.step === "steer" && step.state === "done")) {
     return ended(send.draft, { kind: "not-sent", lines: [{ id: "composer.notSent" }] });
   }
-  const unknown = send.unanswered || submission?.state === "unknown";
+  const unknown = !send.elsewhere && (send.unanswered || submission?.state === "unknown");
   if (!unknown || turnHolds(state, threadId, send)) return null;
   return ended(send.draft, { kind: "unanswered", lines: [{ id: "composer.sendUnknown" }] });
 }

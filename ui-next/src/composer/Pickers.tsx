@@ -89,7 +89,13 @@ export function ModelPicker({ models, choice, harness, asking, open, onOpen, onP
     checked: model.id === choice.id,
     hook: "composer.model.option",
     data: { "data-tb-model": model.id },
-    children: <span data-tb-data="">{model.label}</span>,
+    // A harness can say what a model is and what it costs. Its words show whole, on as many lines as they take.
+    children: (
+      <>
+        <span data-tb-data="">{model.label}</span>
+        {typeof model.row["description"] === "string" && <span className={styles.note} data-tb="composer.model.about" data-tb-data="">{model.row["description"]}</span>}
+      </>
+    ),
   }));
   return (
     <Picker

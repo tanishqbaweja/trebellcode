@@ -83,7 +83,8 @@ export const submissionFailed=z.object({
   threadId:id.nullable(),
   reason:failureReason,
   error:submissionError,
-  draft:submitDraft,
+  // null for a window that only followed the submission (WIRE-SUBMIT-06): the draft went back to the window that sent it.
+  draft:submitDraft.nullable(),
 }).refine(failed=>failed.reason!=="refused"||REFUSAL_CODES.includes(failed.error.code),{message:"A refusal names one of the refusal codes",path:["error","code"]});
 
 export const submissionReadParams=z.object({submissionId:id,clientMessageId:id.optional()});
@@ -97,6 +98,12 @@ export const submissionReadResult=z.object({
   reason:failureReason.optional(),
   error:submissionError.optional(),
   draft:submitDraft.optional(),
+});
+
+// A message on its way to a thread as another window reads that thread (WIRE-SUBMIT-06).
+export const sendOnItsWay=z.object({
+  submissionId:id,clientMessageId:id,harness:z.string().min(1),model:z.string().nullable(),permissionMode:z.string().min(1),draft:submitDraft,
+  steps:z.array(z.object({step:submissionStep,state:stepState,detail:stepDetail.optional()})),
 });
 
 // A thread's follow-up queue changed; the window reads it again with thread/queue/list.

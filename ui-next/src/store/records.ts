@@ -121,8 +121,17 @@ export interface SendRecord {
    * and its draft goes back to the composer, though its turn may still start.
    */
   readonly unanswered: boolean;
+  /** Another window sent it (WIRE-SUBMIT-06): its draft is that window's, and comes back here only where the server gives it. */
+  readonly elsewhere?: boolean;
   /** A delivery report on this window's steer. Only its matching completed submission can give the draft back. */
   readonly notSentIn?: string;
+}
+
+/** What a harness said between two of a thread's turns (CONV-NOTICE-01), as its host that ended by itself: it stands after that turn until another comes. */
+export interface HostNote {
+  readonly message: string;
+  /** The thread's last turn as it came; null for one with no turn yet. */
+  readonly afterTurnId: string | null;
 }
 
 /**

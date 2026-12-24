@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { timelineItem } from "./items.mjs";
-import { threadStatus, timelineTurn, turnPhaseValue, turnStatus } from "./timeline.mjs";
+import { threadStatus, timelineTurn, tokenUsage, turnPhaseValue, turnStatus } from "./timeline.mjs";
 
 // The frames a turn streams to a timeline window and the read that catches an item up: item/started and item/completed, the deltas
 // that carry their item's id and offset (WIRE-STREAM-01, WIRE-STREAM-02), item/tool/progress, trebell/item/read (WIRE-READ-01), the
@@ -41,16 +41,4 @@ export const turnInterruptResult=z.object({ok:z.boolean(),unanswered:z.boolean()
 export const forceStopParams=z.object(turnFrame);
 export const forceStopResult=z.object({ok:z.boolean(),ended:z.boolean().optional()});
 
-// The turn's usage so far (total) and its latest call's (last), which the context meter reads.
-const tokenCounts=z.object({
-  totalTokens:z.number().nonnegative(),inputTokens:z.number().nonnegative(),cachedInputTokens:z.number().nonnegative(),
-  cacheWriteInputTokens:z.number().nonnegative(),outputTokens:z.number().nonnegative(),reasoningOutputTokens:z.number().nonnegative(),
-});
-export const tokenUsageUpdated=z.object({
-  threadId:id,turnId:id.nullable().optional(),
-  tokenUsage:z.object({
-    total:tokenCounts,last:tokenCounts,
-    modelContextWindow:z.number().positive().nullable(),
-    cost:z.object({amount:z.number(),currency:z.string().min(1)}).nullable(),
-  }),
-});
+export const tokenUsageUpdated=z.object({threadId:id,turnId:id.nullable().optional(),tokenUsage});

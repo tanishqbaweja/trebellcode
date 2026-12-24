@@ -404,6 +404,7 @@ const STRINGS = {
   "queue.failed": "Could not change the queue.",
   "queue.changed": "The queued message changed. Check the queue before trying again.",
   "queue.missing": "Not sent. Missing files: {files}.",
+  "queue.notStarted": "Not sent.",
   "queue.restore": "Keep as draft",
   "composer.queue": "Queue",
   "composer.queue.tooltip": "Send after this turn completes",

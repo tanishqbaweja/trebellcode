@@ -59,6 +59,24 @@ test("CONV-NOTICE-01: what a harness tells the person is a notice that stays in 
   assert.deepEqual([lineOf(store)?.steps, lineOf(store)?.open], [0, false]);
 });
 
+test("CONV-COMPACT-01, LEDGER-CONV-156, LEDGER-CONV-239: a compaction in a turn has its divider there, compacting while it runs and compacted once done, also one stored with no status, and a turn of nothing else is no empty turn", () => {
+  const compaction = (status?: string): TimelineItem => ({ type: "contextCompaction", id: "compaction", ...(status ? { status } : {}) }) as TimelineItem;
+  const divider = (store: TrebellStore) => rowsOf(store).find((row): row is Extract<ConversationRow, { kind: "compaction" }> => row.kind === "compaction")?.state;
+  const answer = said("answer", "Done.", "final");
+  for (const [turn, item, state] of [["inProgress", "inProgress", "running"], ["inProgress", "completed", "done"], ["completed", undefined, "done"], ["cancelled", "inProgress", "stopped"], ["failed", "failed", "failed"]] as const)
+    assert.equal(divider(threadWith({ status: turn, items: [ask, compaction(item)] })), state, `${turn}, ${String(item)}`);
+  // Among the turn's work it stands where it happened, stays as the work folds and is no step.
+  const among = threadWith({ status: "completed", items: [ask, command("tests", "completed", { exitCode: 0 }), compaction("completed"), answer] });
+  assert.deepEqual([rowsOf(among).map(row => row.kind), lineOf(among)?.steps], [["message", "turnLine", "compaction", "text"], 1]);
+  // Codex compacts in a turn that holds nothing else, and Grok Build in one opened by its own command. Neither finished without a reply.
+  assert.deepEqual(rowsOf(threadWith({ status: "completed", items: [compaction()] })).map(row => row.kind), ["compaction"]);
+  assert.deepEqual(rowsOf(threadWith({ status: "inProgress", items: [compaction("inProgress")] })).map(row => row.kind).slice(0, 2), ["turnLine", "compaction"]);
+  assert.deepEqual(rowsOf(threadWith({ status: "completed", items: [{ type: "userMessage", id: "ask", content: [{ type: "text", text: "/compact" }] }, compaction("completed")] })).map(row => row.kind), ["message", "turnLine", "compaction"]);
+  // One stopped or failed says so, and a turn the person asked something in still says that it has no reply.
+  assert.deepEqual(rowsOf(threadWith({ status: "failed", items: [compaction("inProgress")], error: { message: "Out of credit." } })).map(row => row.kind), ["turnLine", "compaction", "end"]);
+  assert.deepEqual(rowsOf(threadWith({ status: "completed", items: [ask, compaction("completed")] })).map(row => row.kind), ["message", "turnLine", "compaction", "end"]);
+});
+
 test("CONV-LIMIT-01: a turn a usage limit ended ends with its limit line, any other failure with its error line", () => {
   const ends = (error: TimelineTurn["error"]) => rowsOf(threadWith({ status: "failed", items: [ask], error })).flatMap(row => (row.kind === "end" ? [row.state] : []));
   assert.deepEqual(ends({ message: "Used up until 2:30pm.", usageLimit: true }), ["limit"]);
