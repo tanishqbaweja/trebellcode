@@ -4277,7 +4277,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const routedServer=route?.targetKey?codexAppServers.get(route.targetKey):null;
         if(routedServer)codexThreadServerKeys.set(startedThread.id,routedServer.poolKey);
         // A sub-agent Codex spawned names the thread that spawned it, whose access level its requests are answered by (codexThreadAccess).
-        const ephemeral=Boolean(route?.requestParams?.ephemeral),parent=startedThread.parentThreadId?{parentThreadId:String(startedThread.parentThreadId)}:{};
+        const ephemeral=Boolean(route?.requestParams?.ephemeral),parent=startedThread.parentThreadId?{parentThreadId:String(startedThread.parentThreadId),agentNickname:startedThread.agentNickname||null,agentRole:startedThread.agentRole||null}:{};
         state.updateThreadMeta(startedThread.id,{cwd:startedThread.cwd||null,runtime:"codex",runtimeInstanceId:routedServer?.runtimeInstanceId||agentRuntimes.activeInstance().id,environmentId:routedServer?.environmentId??state.settings().activeEnvironmentId??null,deletedAt:null,active:false,ephemeral,catalogHidden:ephemeral,...parent,...codexPermissionProfilePatch(route?.requestParams||{})});
       }
       if(message?.method==="thread/deleted"&&params.threadId)codexThreadDeleted(params.threadId);

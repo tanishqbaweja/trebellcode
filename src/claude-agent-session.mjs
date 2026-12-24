@@ -14,6 +14,7 @@ import { NativeAttachedFiles } from "./native-attached-files.mjs";
 import { attachmentName, linkedFileLine, PROMPT_AUDIO_PATH, PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
+import { askedBy } from "./approval-card.mjs";
 import { answerOf, saidWhy } from "./refusal-note.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { retryNotice } from "./retry-notice.mjs";
@@ -1156,7 +1157,7 @@ export class ClaudeAgentSession{
     // that wait on their subagent (no result yet); subagentMoves: the moves to the background steers asked for, by call. id: what the
     // turn keys of its background tasks' rows start with (#taskRow). costBase and modelBase: the process's running cost and per-model
     // totals as its last result gave them (#usage).
-    const live={id:randomUUID(),query:runtime,input,key,fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,echoes:false,costBase:0,modelBase:{},backgroundTasks:new Map(),foregroundSubagents:new Set(),subagentMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
+    const live={id:randomUUID(),query:runtime,input,key,fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,echoes:false,costBase:0,modelBase:{},backgroundTasks:new Map(),subagents:new Map(),foregroundSubagents:new Set(),subagentMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
     holder.live=live;this.live=live;
     live.pump=this.#pump(live);
     Promise.resolve(runtime.initializationResult?.()).then(init=>{
@@ -1513,6 +1514,12 @@ export class ClaudeAgentSession{
     if(type==="system"&&subtype==="ui_panes"){this.#paneAsksForInput(live,message);return}
     if(type==="system"&&subtype==="api_retry"){this.#apiRetry(live,message);return}
     if(type==="system"&&subtype==="background_tasks_changed"){this.#backgroundTasks(live,message);return}
+    // A subagent's own requests name it by its id (canUseTool's agentID), and its cards by its kind and its task.
+    if(type==="system"&&subtype==="task_started"&&(message.subagent_type||message.task_type==="local_agent")){
+      live.subagents.set(String(message.task_id),{name:message.subagent_type,about:message.description});
+      if(live.subagents.size>500)live.subagents.delete(live.subagents.keys().next().value);
+      return;
+    }
     // A background task's end (its task_notification: completed, failed or stopped), which wakes Claude to report it.
     if(type==="system"&&subtype==="task_notification"){if(TASK_ENDS.has(message.status)&&!message.ambient&&!message.skip_transcript)this.#workEnds(live);return}
     // An MCP server confirmed that what a link it asked the person to open was for is done (#elicitation's url mode), as an ACP
@@ -1824,12 +1831,15 @@ export class ClaudeAgentSession{
     return card.signal;
   }
   async #decideTool(toolName,input,options={},live=null){
-    const toolUseID=options?.toolUseID,signal=options?.signal||null,withdrawn=this.#cardSignal(signal,live);
+    const toolUseID=options?.toolUseID,signal=options?.signal||null,withdrawn=this.#cardSignal(signal,live),agentID=options?.agentID?String(options.agentID):"";
+    // A request reaches Trebell apart from Claude Code's messages, and can overtake the one that says what its subagent is.
+    for(let turns=5;turns>0&&agentID&&live&&!live.subagents.has(agentID);turns--)await new Promise(resolve=>setImmediate(resolve));
+    const asker=agentID?askedBy(live?.subagents.get(agentID)):"";
     if(toolName==="AskUserQuestion"){
       const questions=Array.isArray(input?.questions)?input.questions:[];
       let answers=null;
       if(this.onQuestion&&questions.length){
-        try{answers=await untilAborted(this.onQuestion({toolName,input,options,toolCallId:toolUseID,...(withdrawn?{signal:withdrawn}:{})}),signal,null)}catch{answers=null}
+        try{answers=await untilAborted(this.onQuestion({toolName,input,options,toolCallId:toolUseID,...(asker?{asker}:{}),...(withdrawn?{signal:withdrawn}:{})}),signal,null)}catch{answers=null}
       }
       const mapped=options?.signal?.aborted?null:claudeQuestionAnswers(questions,answers);
       if(!mapped)return {behavior:"deny",message:CLAUDE_QUESTIONS_UNANSWERED,toolUseID};
@@ -1881,6 +1891,7 @@ export class ClaudeAgentSession{
         method:"claude/canUseTool",takesNote:true,
         params:{toolCall:{title:plainText(options?.title)||plainText(options?.displayName)||toolName,toolCallId:toolUseID,rawInput:input,kind:toolKind(toolName)},toolName,input,prompt:lead?`${lead}: ${prompt}`:prompt},
         options:choices,
+        ...(asker?{asker}:{}),
         ...(askUser?{askUser:true}:{}),
         ...(once?{approvalOptions:CLAUDE_ONCE_OPTIONS.map(option=>({...option}))}:{}),
         ...(withdrawn?{signal:withdrawn}:{}),

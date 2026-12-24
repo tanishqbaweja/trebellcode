@@ -26,6 +26,8 @@ export class RequestSession {
   readonly prompt: Prompt;
   readonly sheet: QuestionSheet | null;
   readonly form: FormSheet | null;
+  /** The server's line on the subagent that asks, for a card without words of its own (REQUEST-ASKER-01). */
+  readonly asker: string;
   readonly sending = createStore<Sending>(() => ({ busy: false, retry: null }));
   /** What the person writes to go with a refusal. It lives as long as the request, wherever its card shows. */
   readonly note = createStore<{ readonly text: string }>(() => ({ text: "" }));
@@ -42,6 +44,7 @@ export class RequestSession {
     this.prompt = prompt;
     this.sheet = prompt.kind === "question" ? new QuestionSheet(prompt.questions) : null;
     this.form = prompt.kind === "form" ? prompt : null;
+    this.asker = text(fields(request.params).trebellAsker);
     this.#environment = environment;
     this.#validate = validate;
     this.#finish = finish;

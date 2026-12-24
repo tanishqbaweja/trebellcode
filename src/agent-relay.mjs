@@ -4190,7 +4190,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // its card (Muse Code's museApprovalCard): a title for what it asks (trebellTitle), the line under it and the command it shows,
         // and what is asked, for the desktop notification, when that line says who asks (trebellNotice).
         // takesNote: the harness gives its agent a reason with a refusal, so a refusal with a note comes back as {decision, note}.
-        async permission(thread,{params,options,askUser=false,approvalOptions=null,signal=null,outsideReadsAsk=false,runless=false,takesNote=false,card=null}){
+        // asker: the line that names the subagent that asks (askedBy), over the harness's own words.
+        async permission(thread,{params,options,askUser=false,approvalOptions=null,signal=null,outsideReadsAsk=false,runless=false,takesNote=false,card=null,asker=""}){
           const current=threadStore.get(thread.id)||thread,turnId=current?.turns?.at(-1)?.id||null,traceData=agentPermissionTraceData({toolCall:params.toolCall,options});
           const traceBase={runtime:current?.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),environmentId:threadEnvironmentId(current),threadId:thread.id,turnId,category:"policy"};
           journal?.record?.({...traceBase,name:"permission.requested",status:"pending",data:traceData});
@@ -4221,10 +4222,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           try{
             // An ACP harness's own choices (approvalOptions) are shown as the card's buttons; each answers with its decision.
             const workspace=current?.cwd||null,changes=await withPresentText(changesOfCall(params.toolCall),{workspace,read:presentText(current)});
-            // An approval no turn owns has no turn to end, and no agent to read a message.
-            const refusal=runless?takesNote?["note"]:[]:["note","stop"];
+            // An approval no turn owns has no turn to end, and no agent to read a message. Neither has a subagent's that asks once the turn is over.
+            const refusal=runless||lastTurnOf(thread.id)?.status!=="inProgress"?takesNote?["note"]:[]:["note","stop"];
             const result=await context.serverRequest("item/tool/requestApproval",approvalCard({threadId:thread.id,...(refusal.length?{trebellRefusal:refusal}:{}),reason:card?.reason||agentApprovalReason(params),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
-              ...(card?.title?{trebellTitle:card.title}:{}),...(card?.command?{command:card.command}:{}),...(card?.notice?{trebellNotice:card.notice}:{})},{workspace,changes,why}),thread.id,signal,{runless,takesNote}),{decision,note}=refusalOf(result);
+              ...(card?.title?{trebellTitle:card.title}:{}),...(card?.command?{command:card.command}:{}),...(card?.notice?{trebellNotice:card.notice}:{})},{workspace,changes,why,asker}),thread.id,signal,{runless,takesNote}),{decision,note}=refusalOf(result);
             // A card its harness withdrew (withdrawServerRequest) was answered by nobody: the harness settled the call itself (a hook of the
             // person's allowed it, Muse Code's reviewer decided it), so the call is not declined, and its record says withdrawn, not
             // cancel, which reads as a refusal (continuity-state.mjs, verification-continuation.mjs). One that then fails failed on its own.
@@ -4238,7 +4239,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           }finally{for(const id of waiting)markAwaitingApproval(thread.id,id,false)}
         },
         // toolCallId: the harness's own call that asks, where it names one.
-        async userQuestion(thread,{input,signal=null,toolCallId=""}){
+        async userQuestion(thread,{input,signal=null,toolCallId="",asker=""}){
           const questions=(input?.questions||[]).map((question,index)=>({
             id:String(question.id||`q${index+1}`),
             header:String(question.header||question.question||`Question ${index+1}`),
@@ -4255,7 +4256,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           }));
           if(!questions.length)return {};
           const kept=keepQuestions(thread.id,String(toolCallId||""),questions);let result=null;
-          try{result=await context.serverRequest("item/tool/requestUserInput",{threadId:thread.id,...(kept?{turnId:kept.turnId,itemId:kept.itemId}:{}),questions},thread.id,signal)}
+          try{result=await context.serverRequest("item/tool/requestUserInput",{threadId:thread.id,...(kept?{turnId:kept.turnId,itemId:kept.itemId}:{}),...(asker?{trebellAsker:asker}:{}),questions},thread.id,signal)}
           finally{kept?.settle(result?.answers)}
           const answers={};for(const [id,value] of Object.entries(result?.answers||{}))answers[id]=Array.isArray(value?.answers)?value.answers:value;
           return answers;

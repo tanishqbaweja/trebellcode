@@ -89,6 +89,11 @@ async function step(thread,turn,given){
     const id=newId("edit"),entry={type:"fileChange",id,status:"inProgress",changes:[{path:given.edit,kind:{type:"update",move_path:null},diff:"@@ -1 +1 @@\n-export const offset=1;\n+export const offset=0;"}]};started(entry);
     if(asksPerson(thread,given,true)){const answer=await ask(thread.id,"item/fileChange/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
     completed({...entry,status:"completed"});
+  }else if(given.agent){
+    // A sub-agent works in a thread of its own, which every connection of its parent's hears. Its command asks there.
+    const child=save({id:newId("thread"),name:null,preview:"",cwd:thread.cwd,model:thread.model,createdAt:secondsNow(),updatedAt:secondsNow(),turns:[],parentThreadId:thread.id});
+    for(const connection of connections)if(connection.follows.has(thread.id)){connection.follows.add(child.id);connection.send({method:"thread/started",params:{thread:{...threadView(child),agentNickname:given.agent,agentRole:given.role??null}}})}
+    const asked=ask(child.id,"item/commandExecution/requestApproval",{turnId:newId("turn"),itemId:newId("cmd"),startedAtMs:Date.now(),command:given.runs,cwd:thread.cwd,reason:null});if(!given.goesOn)await asked;
   }else if(given.refuse){
     const action={type:"command",source:"shell",command:given.refuse,cwd:thread.cwd},at=Date.now(),said={turnId:turn.id,reviewId:newId("review"),targetItemId:null,startedAtMs:at,action};
     send("item/autoApprovalReview/started",{...said,review:{status:"inProgress"}});send("item/autoApprovalReview/completed",{...said,completedAtMs:at+5,decisionSource:"agent",review:{status:"denied",riskLevel:"high",rationale:given.why||null}});

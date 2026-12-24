@@ -110,7 +110,7 @@ function Waiting({ session, id, threadId, thread, more, open }: WaitingProps) {
   const { busy, retry } = useStore(session.sending);
   const runtime = useTrebell(state => threadOwner(state, threadId));
   const harness = harnessName(runtime ?? "");
-  const { prompt, sheet, form } = session;
+  const { prompt, sheet, form, asker } = session;
   const heading = useId();
   const card = useRef<HTMLElement>(null);
   const [below, look] = useBelow(card);
@@ -128,6 +128,7 @@ function Waiting({ session, id, threadId, thread, more, open }: WaitingProps) {
       <header className={styles.header}>
         <h3 id={heading} data-tb-data="">{title}</h3>
         {thread && <span data-tb="request.waitingIn">{t("request.waitingIn", { thread })}</span>}
+        {asker && <span data-tb="request.asker" data-tb-data="">{asker}</span>}
         {open && <span data-tb="request.open">{t("request.question.open")}</span>}
         {more > 0 && <span data-tb="request.more">{t("request.more", { count: more })}</span>}
       </header>

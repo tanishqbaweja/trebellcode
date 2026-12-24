@@ -9,6 +9,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 **Changelog.**
 
 - 2026-12-24 (S2-asks): REQUEST-LEVEL-01 and REQUEST-LEVEL-02: Auto on Codex leaves the steps that go beyond its sandbox to Codex's own reviewer, and a Codex that takes no `untrusted` is asked to ask in its read-only sandbox.
+- 2026-12-24 (S2-asks): REQUEST-ASKER-01: a card that a subagent caused names it, in Claude Code and Codex as in Muse Code.
 - 2026-12-24 (S2-asks): REQUEST-FORM-01 and REQUEST-QUESTION-01: a form can be answered as it was asked: a yes or no can stay unanswered, choices of one name are told apart, a list with a field for another answer is one question, and a wanted number of choices is said.
 - 2026-12-24 (S2-asks): REQUEST-OPEN-01: a question Codex asks without stopping shows as a card that holds nothing up. Its answer goes into the turn that runs, or as the next message.
 - 2026-12-24 (S2-asks): REQUEST-KEPT-01: what an agent asked and what the person answered stays in its turn, with the choices there were, also after a reload.
@@ -233,6 +234,24 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - k. Given an option with a `preview`, then its lines stand under that option, unbroken.
 - **Test hooks:** `data-tb="request.question"` with `data-tb-request-id`; `data-tb="question.part"`; `data-tb="question.option"` with `aria-pressed`; `data-tb="question.preview"`; `data-tb="question.own"`; `data-tb="question.attach"`; `data-tb="question.file"`; `data-tb="question.submit"`; `data-tb="question.cancel"`.
 - **Sources:** `ui/src/components/QuestionModal.jsx:29-104`; `ui/src/App.jsx:3232`, `:4977-4978`; `src/agent-relay.mjs:3082-3090`; WIRE-REQUEST-01; LEDGER-REQ-1, LEDGER-REQ-3, LEDGER-REQ-4, LEDGER-REQ-10, LEDGER-REQ-12.
+
+### REQUEST-ASKER-01 Which subagent asks
+
+- **Milestone:** M2 (Claude Code, Codex, Muse Code).
+- **What the person sees:** the card of a step that a subagent wants to take starts with "Asked by the subagent Explore (Find where offsets are read)." A question from a subagent has the same line under its title. A card of the main agent's names nobody.
+- **States:** the main agent asks / a subagent asks, while the turn runs or after it.
+- **Data:** Claude Code names the subagent on each request (`agentID`) and what it is as it starts (`task_started`: its kind and its task). Codex's sub-agents work in threads of their own, each with the thread that spawned it, a name and a role (`thread/started`). Muse Code's cards already name theirs (`museApprovalCard`). The server writes the line (`askedBy`, `src/approval-card.mjs`), first in an approval's `reason`, else as `trebellAsker`.
+- **Rules:**
+  - The request shows in the thread whose agent started the subagent, and in Codex too, where the subagent's own thread has no window.
+  - The answer goes to the subagent that asked.
+  - A subagent can ask after the main agent has answered. Its card then shows with no "Deny and stop", as no turn runs. In Codex a subagent's card offers no note either: it would reach the main agent.
+  - A subagent that its harness does not name reads "Asked by a subagent."
+- **Checks:**
+  - a. Given Claude Code's subagent Explore wants to run `npm test`, then the card's first line names it and its task.
+  - b. Given the main agent has answered and the subagent asks, then its card shows and names it, and its answer reaches it.
+  - c. Given a sub-agent of Codex's asks, then the card shows in the thread that spawned it, with its name.
+- **Test hooks:** `data-tb="request.asker"`.
+- **Sources:** `askedBy`, `src/approval-card.mjs`; `src/claude-agent-session.mjs`; `receive`, `src/codex-threads.mjs`; LEDGER-REQ-25.
 
 ### REQUEST-KEPT-01 A question and its answer stay in the thread
 

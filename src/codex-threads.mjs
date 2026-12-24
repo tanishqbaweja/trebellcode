@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { askedBy } from "./approval-card.mjs";
 import { answerMessage, askedQuestions } from "./asked-questions.mjs";
 import { attachmentName } from "./attachment-line.mjs";
 import { codexThreadSettings } from "./codex-messages.mjs";
@@ -110,6 +111,12 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     const about=message.params?.threadId??message.params?.conversationId;
     // An app-server runs its threads' sub-agents too, and Trebell tells every window of every thread.
     if(follow.threadId!==null&&about!=null&&String(about)!==follow.threadId){
+      // What a sub-agent of this thread asks is asked here, by its name: its own thread has no window (REQUEST-ASKER-01).
+      if(message.id!=null&&spawnedBy(String(about),follow.threadId)){
+        const {agentNickname:name,agentRole:role}=metaOf(String(about));
+        return void answer(follow,message,askedBy({name,about:role})).catch(error=>log("A Codex request could not be answered: "+plainly(error)));
+      }
+      if(message.method==="serverRequest/resolved"&&spawnedBy(String(about),follow.threadId))return withdraw(follow,message.params?.requestId);
       if(message.id!=null)follow.window.send({id:message.id,error:{code:-32601,message:`Unsupported Trebell client request: ${message.method}`}});
       return;
     }
@@ -117,6 +124,11 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(message.method==="serverRequest/resolved")return withdraw(follow,message.params?.requestId);
     if(follow.held){follow.held.push(message);return}
     apply(follow,message);
+  }
+  // Whether a thread is a sub-agent's that this thread, or one it spawned, started.
+  function spawnedBy(threadId,parent){
+    let id=metaOf(threadId).parentThreadId;for(let depth=0;id&&depth<8;depth++){if(String(id)===parent)return true;id=metaOf(String(id)).parentThreadId}
+    return false;
   }
   function release(follow){
     while(follow.held?.length){const message=follow.held.shift();if(apply(follow,message,true)===false)return}
@@ -291,23 +303,26 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(!reply(given?.answers?given:{answers:{}})&&words)await asked.say(words);
   }
   const leaveOpen=threadId=>{for(const card of openCards.values())if(card.threadId===threadId)card.asked.cancel()};
-  async function answer(follow,message){
+  // asker: the line that names the sub-agent a request comes from. Its turn and its steps are its own thread's, not this one's.
+  async function answer(follow,message,asker=""){
     const {id,method,params}=message,key=JSON.stringify(id),reply=result=>{if(!follow.closed)follow.window.send({id,...result})};
     // The relay looks at a request before it passes it on, so its withdrawal can come first.
     if(follow.resolved.delete(key))return;
-    const request=codexWindowRequest({method,params});
+    const request=codexWindowRequest({method,params}),turnId=asker?follow.timeline?.running()??null:params?.turnId??null;
+    // A refusal's words would go to this thread's agent, not to the sub-agent that asked, and a Stop would end more than its step.
+    if(request&&asker)request.params={...request.params,trebellRefusal:undefined,turnId,...(request.method==="item/tool/requestApproval"?{reason:[asker,request.params.reason].filter(Boolean).join("\n")}:{trebellAsker:asker})};
     if(!request&&method!=="item/tool/call")return reply({error:{code:-32601,message:`Unsupported Trebell client request: ${method}`}});
     const asks=request?.method==="item/tool/requestUserInput"?request.params.questions:null;
     // A secret is only ever an answer to its request, never a message, so that question goes when Codex stops waiting for it.
-    if(asks&&request.params.trebellOptional&&!asks.some(question=>question.secret))return askOpen(follow,{turnId:params.turnId,itemId:params.itemId,questions:asks,reply:given=>{
+    if(asks&&request.params.trebellOptional&&!asks.some(question=>question.secret))return askOpen(follow,{turnId,itemId:params.itemId,questions:asks,reply:given=>{
       if(follow.closed||follow.resolved.delete(key))return false;
       reply({result:request.answer(given)});return true;
     }});
-    const kept=asks?keepAsked(follow,params,asks):null;
-    const asked=ask({threadId:follow.threadId,turnId:params?.turnId??null,method:request?.method??method,params:{...(request?.params??params),...(kept?{itemId:kept.id}:{})},permissionMode:metaOf(follow.threadId).permissionProfile||"supervised"});
+    const kept=asks&&turnId?keepAsked(follow,{turnId,itemId:params.itemId},asks):null;
+    const asked=ask({threadId:follow.threadId,turnId,method:request?.method??method,params:{...(request?.params??params),...(kept?{itemId:kept.id}:{})},permissionMode:metaOf(follow.threadId).permissionProfile||"supervised"});
     follow.asks.set(key,asked);
     // The step a card is about says that it waits, as every harness's does (CONV-LIVE-02).
-    const step={itemId:params?.itemId??params?.callId??null,server:params?.serverName??null},waits=on=>{if(request?.method==="item/tool/requestApproval")emit(follow,follow.timeline.awaits(step,on))};
+    const step={itemId:params?.itemId??params?.callId??null,server:params?.serverName??null},waits=on=>{if(request?.method==="item/tool/requestApproval"&&!asker)emit(follow,follow.timeline.awaits(step,on))};
     asked.over=()=>{waits(false);kept?.settle(null)};waits(true);
     let result;
     try{
