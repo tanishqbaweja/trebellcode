@@ -57,6 +57,10 @@ export interface Question {
   /** An answer nobody else should read: a password or a key. */
   readonly secret: boolean;
   readonly options: readonly Choice[];
+  /** How many choices it wants, where it takes several. */
+  readonly type: "select" | "multiselect";
+  readonly min?: number;
+  readonly max?: number;
 }
 
 export interface Choice {
@@ -132,7 +136,7 @@ export function questionsOf(params: Readonly<Record<string, unknown>>): Prompt |
       const label = text(option.label);
       return label ? [{ label, value: text(option.value) || label, description: text(option.description), preview: text(option.preview) }] : [];
     });
-    questions.push({ id, header: text(q.header), question: text(q.question), required: q.required !== false, multiple: q.allowMultiple === true, custom: q.allowCustomAnswer !== false, secret: q.secret === true, options });
+    questions.push({ id, header: text(q.header), question: text(q.question), required: q.required !== false, multiple: q.allowMultiple === true, custom: q.allowCustomAnswer !== false, secret: q.secret === true, options, type: q.allowMultiple === true ? "multiselect" : "select", ...(number(q.minChoices) ? { min: number(q.minChoices) } : {}), ...(number(q.maxChoices) ? { max: number(q.maxChoices) } : {}) });
   }
   return questions.length ? { kind: "question", questions } : null;
 }

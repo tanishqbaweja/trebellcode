@@ -9,6 +9,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 **Changelog.**
 
 - 2026-12-24 (S2-asks): REQUEST-LEVEL-01 and REQUEST-LEVEL-02: Auto on Codex leaves the steps that go beyond its sandbox to Codex's own reviewer, and a Codex that takes no `untrusted` is asked to ask in its read-only sandbox.
+- 2026-12-24 (S2-asks): REQUEST-FORM-01 and REQUEST-QUESTION-01: a form can be answered as it was asked: a yes or no can stay unanswered, choices of one name are told apart, a list with a field for another answer is one question, and a wanted number of choices is said.
 - 2026-12-24 (S2-asks): REQUEST-OPEN-01: a question Codex asks without stopping shows as a card that holds nothing up. Its answer goes into the turn that runs, or as the next message.
 - 2026-12-24 (S2-asks): REQUEST-KEPT-01: what an agent asked and what the person answered stays in its turn, with the choices there were, also after a reload.
 - 2026-12-24 (S2-asks): REQUEST-QUESTION-01: a question keeps its lines and its code, a choice can carry a sketch and is picked by its number, an answer of the person's own can run over several lines and take a pasted picture, and what was written for a question that goes away moves to the composer.
@@ -213,6 +214,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Files go with their own question's answer only: up to 100 files across the card, a file refused for its size is named while the files taken stay, and a remove takes only its own file.
   - A question can be answered immediately without files. Picking files blocks Submit from the start of loading the file helper through upload. New text stays with that question. An earlier upload or removal never clears a later picker error.
   - Escape with the keyboard in the card is its Cancel (REQUEST-ANSWER-01).
+  - Two options of one name that answer with different values show the value too: "Production (eu-1)". A question that wants a number of choices says so ("Choose at least 2"), and Submit waits for them. Words of the person's own answer it too.
   - The agent's words are text, never markup: only what stands between backticks is drawn as code.
   - A digit picks the option of that number, in the question that has the keyboard, else in the first one without an answer. In a field, or with a menu or a dialog open, a digit is only a digit. The keyboard then goes on to the next question without an answer, or to Submit. In a question that takes several options it stays where it is.
   - In the field, Enter sends once every question that needs an answer has one, and goes on to the next one until then. Shift+Enter starts a new line. A picture pasted there goes with that answer. A paste that has words stays words.
@@ -269,7 +271,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given that turn has ended, when the person answers, then the same words start the next turn.
   - d. Given a request with `isBlocking: false` that Codex still waits for, then the answer goes back on it and no message is sent.
   - e. Given such a card and a question that holds the turn, then both show.
-- **Test hooks:** `data-tb="request.open"`.
+- **Test hooks:** `data-tb="request.open"`; `data-tb="question.count"` (REQUEST-QUESTION-01).
 - **Sources:** `askOpen`, `src/codex-threads.mjs`; `tellAgent`, `src/agent-relay.mjs`; `answerMessage`, `src/asked-questions.mjs`; WIRE-CODEX-02.
 
 ### REQUEST-ANSWER-01 Answering a card
@@ -333,6 +335,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A permission question is the one exception to refusing a request without fields. It needs the relay's own thread id, a server name and a nonblank message, `mode:"form"`, an object schema with an explicit empty properties object and no requirements, and exactly `_meta:{trebell_source:"claude",persist:["session"]}`. A handover can arrive before the list: never offer an Allow until the owner is known to be Claude Code. Refuse a different owner, extra metadata or a missing or malformed schema.
   - Show the server name and the entire message as plain text, then Cancel, Decline, Allow session and Allow once. These follow REQUEST-ANSWER-01, including local Escape for Cancel. Show the same Allow result lines as an approval. Never answer from a thread's access level or an earlier choice. Only Allow session asks the adapter to remember this answer for this server and message; no permission is saved in the window (WIRE-REQUEST-01).
   - Show strings as text fields, numbers and integers as number fields, booleans as checkboxes, a single choice as a list and several choices as a labelled group of checkboxes. Titles and instructions are plain text, never markup. If there is no field title, use its key. Show option titles but send their values.
+  - A yes or no that is not required and has no default is a list with Yes, No and neither, and left alone it is not sent. Choices of one name show their value too. A list of choices followed by an optional text field named after it (`server`, `server_other`) is one question: the field stands under the choices without a heading of its own, and each goes back under its own key. A field of several choices that wants a number of them says so.
   - Use a multiline field for a string default with line feeds. Refuse a default with a carriage return that the field would change. A password field is never collected here, even if optional. Reject a required choice if none of its values can pass the string checks, and a required group if its limit is zero.
   - Check required entries, string lengths and formats, finite numbers, whole numbers, lower and upper bounds, offered choices and selection counts. An address is only text: reject unescaped whitespace, never open or repair it. An empty required selection is missing. Omit empty optional fields. Keep false and zero. Editing clears the problem and the next Submit checks the whole form again.
   - Submit gives `action:"accept"`, the typed `content` of just these fields and `_meta:null`. Decline and Cancel give their own actions with `_meta:null` and no values: omit `content` for ACP, use `content:null` otherwise. Each action, including a local Escape for Cancel, follows REQUEST-ANSWER-01.

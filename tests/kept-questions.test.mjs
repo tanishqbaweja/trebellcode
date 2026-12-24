@@ -55,6 +55,14 @@ test("REQUEST-KEPT-01, REQUEST-QUESTION-01: a sketch Claude Code draws beside a 
   window.reply(card.id,{answers:{q1:{answers:["vitest"]}}});await w.ended(window,turnId);
 });
 
+test("REQUEST-QUESTION-01: two choices of one name are told apart by what they answer with, and Cursor gets the one that was picked",slow,async t=>{
+  const w=await harnessWorld(t,"cursor",acp("cursor/ask_question",{toolCallId:"ask-1",title:"Server",questions:[{id:"q",prompt:"Which server?",options:[{id:"eu-1",label:"Production"},{id:"us-1",label:"Production"},{id:"test",label:"Staging"}]}]})),window=await w.open(answers(w.kind)),{threadId,turnId}=await w.send(window,w.draft("m-1",w.project)),card=await asked(window);
+  assert.deepEqual(card.params.questions[0].options.map(({label,value})=>[label,value]),[["Production (eu-1)","eu-1"],["Production (us-1)","us-1"],["Staging",undefined]]);
+  window.reply(card.id,{answers:{q:{answers:["us-1"]}}});await w.ended(window,turnId);
+  assert.deepEqual((await w.stand.fx.log()).find(entry=>entry.reply==="cursor/ask_question").message,{outcome:{outcome:"answered",answers:[{questionId:"q",selectedOptionIds:["us-1"]}]}});
+  const {data:[turn]}=await window.request("thread/turns/list",{threadId,limit:1,itemsView:"full"});assert.deepEqual(turn.items.find(item=>item.type==="question").questions[0].picked,["Production (us-1)"]);
+});
+
 test("REQUEST-KEPT-01: a question whose turn is stopped reads unanswered, and the classic's row of it is over",slow,async t=>{
   const w=await harnessWorld(t,"grok",WAYS.grok.stand()),window=await w.open(answers(w.kind)),{threadId,turnId}=await w.send(window,w.draft("m-1",w.project)),card=await asked(window);
   await window.request("turn/interrupt",{threadId,turnId});const turn=await w.ended(window,turnId),read=await window.request("thread/turns/list",{threadId,limit:5,itemsView:"full"});

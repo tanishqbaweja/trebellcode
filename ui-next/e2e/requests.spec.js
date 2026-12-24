@@ -795,6 +795,23 @@ test("REQUEST-FORM-01: a narrow card shows instructions and errors as text, keep
   expect(JSON.stringify([logs,socket.sent()])).not.toContain(marker);
 });
 
+test("REQUEST-FORM-01: a list of choices and the field for another answer read as one question, a yes or no can be left open, and a wanted number of choices is said",async({page})=>{
+  const {send,replies}=await openScript(page),properties={
+    server:{type:"string",title:"Server",description:"Where it goes.",oneOf:[{const:"eu-1",title:"Production"},{const:"us-1",title:"Production"}]},server_other:{type:"string",title:"Another server",description:"Its address"},
+    checks:{type:"array",title:"Checks",minItems:2,items:{enum:["Types","Lint","Tests"]}},dry:{type:"boolean",title:"Dry run"},
+  };
+  send(typedForm("asked",{message:"Release it?",requestedSchema:{type:"object",required:["checks"],properties}}));const view=card(page,"asked"),server=field(view,"server"),dry=field(view,"dry").getByRole("combobox");
+  await expect(hook(view,"form.field")).toHaveCount(3);await expect(server.locator("option")).toHaveText(["Choose an option","Production (eu-1)","Production (us-1)"]);
+  const own=server.getByRole("textbox",{name:"Another server"});await expect(own).toHaveAttribute("placeholder","Its address");await expect(hook(field(view,"checks"),"form.count")).toHaveText("Choose at least 2");
+  await expect(dry).toHaveValue("");await expect(dry.locator("option")).toHaveText(["Choose an option","Yes","No"]);
+  await own.fill("db.example.com");await field(view,"checks").getByLabel("Types").check();await hook(view,"form.submit").click();await expect(hook(view,"form.error")).toHaveText("Checks needs at least 2 selections.");
+  await field(view,"checks").getByLabel("Tests").check();await dry.selectOption({label:"No"});await dry.selectOption({label:"Choose an option"});await hook(view,"form.submit").click();
+  await expect.poll(()=>replies.map(reply=>reply.result)).toEqual([{action:"accept",content:{server_other:"db.example.com",checks:["Types","Tests"]},_meta:null}]);
+  // A question says it too, and Submit waits for the second choice.
+  send(ask("two",question,{questions:[{id:"q1",question:"Which checks?",allowMultiple:true,allowCustomAnswer:false,minChoices:2,options:[{label:"Types"},{label:"Lint"},{label:"Tests"}]}]}));await expect(hook(page,"question.count")).toHaveText("Choose at least 2");
+  await hook(page,"question.option").first().click();await expect(hook(page,"question.submit")).toBeDisabled();await hook(page,"question.option").last().click();await expect(hook(page,"question.submit")).toBeEnabled();
+});
+
 test("REQUEST-PLACE-01: a background form waits in its own thread and neither Decline nor a local Escape sends its draft",async({page})=>{
   const {send,feed,socket,replies}=await openScript(page);
   const askWest=id=>send(typedForm(id,{threadId:"west",mode:"form",_meta:{trebell_source:"claude"}}));

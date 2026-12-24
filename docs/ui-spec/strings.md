@@ -729,6 +729,12 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.form.title` | {server} asks | A form card's title |
 | `request.form.decline` | Decline | Its actions also use `action.cancel` and `request.question.submit` |
 | `request.form.choose` | Choose an option | An unanswered single choice |
+| `request.form.yes` | Yes | A form's yes or no that can stay unanswered (REQUEST-FORM-01) |
+| `request.form.no` | No | The same |
+| `request.form.atLeast` | Choose at least {count} | Under a question or a form's field that wants several choices |
+| `request.form.atMost` | Choose at most {count} | The same |
+| `request.form.exactly` | Choose {count} | The same |
+| `request.form.between` | Choose {min} to {max} | The same |
 | `request.form.required` | Required | A required field's label |
 | `request.form.requiredField` | {label} is required. | A missing answer |
 | `request.form.invalid` | Check the value for {label}. | An invalid choice or value |

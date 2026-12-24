@@ -87,6 +87,8 @@ function dialogQuestion(field,place){
   const header=trimmedText(field.title)||`Question ${place}`,options=dialogChoices(field.options);
   const question={id:String(field.key),header,question:trimmedText(field.description)||header,multiSelect:field.type==="multiselect",options};
   if(options.length>0&&field.custom!==true)question.allowCustomAnswer=false;
+  if(question.multiSelect&&field.minItems>1)question.minChoices=field.minItems;
+  if(question.multiSelect&&field.maxItems>0)question.maxChoices=field.maxItems;
   return question;
 }
 // OpenCode's reply from the dialog's answers by question id, which is the field's key: each field's answers that are words (blank ones

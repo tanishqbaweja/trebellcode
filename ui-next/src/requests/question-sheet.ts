@@ -87,13 +87,14 @@ export class QuestionSheet {
     return this.#preparing > 0 || this.parts.getState().some(part => part.draft.files.some(file => file.state === "uploading"));
   }
 
+  /** Whether a question has its answer: words, a file, or as many choices as it wants. */
   answered(index: number): boolean {
-    const { draft, selected } = this.parts.getState()[index]!;
-    return selected.length > 0 || !!draft.text.trim() || draft.files.some(file => file.state === "attached");
+    const { draft, selected } = this.parts.getState()[index]!, { min = 1, max = Infinity } = this.questions[index]!;
+    return selected.length ? selected.length >= min && selected.length <= max : !!draft.text.trim() || draft.files.some(file => file.state === "attached");
   }
 
   get complete(): boolean {
-    return this.questions.every(({ required }, index) => !required || this.answered(index));
+    return this.questions.every(({ required }, index) => (!required && !this.parts.getState()[index]!.selected.length) || this.answered(index));
   }
 
   async attach(q: Question, sources: readonly FileSource[] | readonly string[]): Promise<void> {

@@ -58,6 +58,7 @@ import { refusalOf } from "./refusal-note.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
 import { askedQuestions, storedQuestion } from "./asked-questions.mjs";
+import { distinctNames } from "./choice-names.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
 import { providerFeatureEnabled } from "./provider-capabilities.mjs";
@@ -4247,9 +4248,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             // A question only its own choices answer (Antigravity's) says so, and a choice with a value (its option id) answers with it;
             // without the flag the person's own words answer too.
             ...(question.allowCustomAnswer===false?{allowCustomAnswer:false}:{}),
-            options:(question.options||[]).map(option=>typeof option==="string"?{label:option,description:""}:{label:String(option.label||option.value||""),description:String(option.description||""),...(option.value!=null&&String(option.value)!==""?{value:String(option.value)}:{}),
+            ...(question.minChoices>1?{minChoices:question.minChoices}:{}),...(question.maxChoices>0?{maxChoices:question.maxChoices}:{}),
+            options:distinctNames((question.options||[]).map(option=>typeof option==="string"?{label:option,description:""}:{label:String(option.label||option.value||""),description:String(option.description||""),...(option.value!=null&&String(option.value)!==""?{value:String(option.value)}:{}),
               // A sketch or a piece of code that shows what the choice would be (Claude Code's).
-              ...(typeof option.preview==="string"&&option.preview.trim()?{preview:option.preview}:{})}),
+              ...(typeof option.preview==="string"&&option.preview.trim()?{preview:option.preview}:{})})),
           }));
           if(!questions.length)return {};
           const kept=keepQuestions(thread.id,String(toolCallId||""),questions);let result=null;

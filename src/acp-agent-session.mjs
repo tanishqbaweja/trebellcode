@@ -1180,7 +1180,9 @@ export class AcpAgentSession{
 
   async #cursorAskQuestion(params){
     const list=Array.isArray(params?.questions)?params.questions:[];
-    const questions=list.map((question,index)=>({id:text(question?.id)||`q${index+1}`,header:text(params?.title)||"Question",question:text(question?.prompt)||CURSOR_WORDLESS_QUESTION,multiSelect:question?.allowMultiple===true,options:(question?.options||[]).map(option=>({label:text(option?.label)||text(option?.id),description:""}))}));
+    // An option answers with its name. One whose name another option has too answers with its id, which tells the two apart.
+    const optionsOf=options=>{const names=options.map(option=>text(option?.label)||text(option?.id));return options.map((option,at)=>({label:names[at],description:"",...(text(option?.id)&&names.indexOf(names[at])!==names.lastIndexOf(names[at])?{value:text(option.id)}:{})}))};
+    const questions=list.map((question,index)=>({id:text(question?.id)||`q${index+1}`,header:text(params?.title)||"Question",question:text(question?.prompt)||CURSOR_WORDLESS_QUESTION,multiSelect:question?.allowMultiple===true,options:optionsOf(question?.options||[])}));
     if(!questions.length)return {outcome:{outcome:"skipped",reason:"No questions were asked"}};
     const answers=await this.#ask(questions,text(params?.toolCallId));
     if(!answers)return {outcome:{outcome:"cancelled"}};

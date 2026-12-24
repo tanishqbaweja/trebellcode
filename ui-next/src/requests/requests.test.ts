@@ -7,6 +7,7 @@ import type { FileSource, Uploader } from "../composer/attach";
 import type { RpcServerRequest } from "../socket/agent-socket";
 import { RequestInbox } from "./inbox";
 import { approvalOf, questionsOf } from "./answers";
+import { countWords } from "./form-sheet";
 import { QuestionSheet, type ValidateFiles } from "./question-sheet";
 import { ANSWERED_REQUESTS } from "../socket/agent-socket";
 import { createTrebellStore } from "../store/store";
@@ -529,6 +530,42 @@ test("REQUEST-FORM-01: accept carries only requested values, and only ACP omits 
     assert.deepEqual(cards().map(card => card.state === "answered" && card.line), ["Answered", "Declined", "Cancelled"]);
     assert.doesNotMatch(JSON.stringify(cards()), /private-note|review/);
   }
+});
+
+test("REQUEST-FORM-01: a form reads as it was asked: choices of one name are told apart, a list and the field for another answer are one question, a wanted number of choices is said, and a yes or no may stay unanswered", async () => {
+  const { inbox, session, replies } = inboxFor(), string = { type: "string" };
+  const properties = {
+    server: { type: "string", title: "Server", oneOf: [{ const: "eu-1", title: "Production" }, { const: "us-1", title: "Production" }, { const: "test", title: "Staging" }] },
+    server_other: { type: "string", title: "Another server", description: "Its address" },
+    checks: { type: "array", title: "Checks", minItems: 2, items: { enum: ["types", "lint", "tests"] } }, checksCustom: string, notes: string,
+    dry: { type: "boolean", title: "Dry run" }, notify: { type: "boolean", title: "Notify", default: true },
+  };
+  inbox.receive(formRequest("asked", { requestedSchema: { type: "object", properties, required: ["checks"] } }));
+  const ticket = session("asked"), form = ticket.form!, field = (id: string) => form.fields.find(entry => entry.id === id)!;
+  assert.deepEqual(form.fields.map(entry => [entry.id, entry.own?.id]), [["server", "server_other"], ["checks", "checksCustom"], ["notes", undefined], ["dry", undefined], ["notify", undefined]]);
+  assert.deepEqual(field("server").options.map(option => option.label), ["Production (eu-1)", "Production (us-1)", "Staging"]);
+  assert.deepEqual([countWords(field("checks")), countWords(field("server")), countWords({ type: "multiselect", max: 1, options: [1, 2, 3] }), countWords({ type: "multiselect", min: 2, max: 2, options: [1, 2, 3] }), countWords({ type: "multiselect", min: 2, max: 3, options: [1, 2, 3, 4] }), countWords({ type: "multiselect", min: 1, options: [1, 2] })],
+    ["Choose at least 2", "", "Choose at most 1", "Choose 2", "Choose 2 to 3", ""]);
+  // Only an untouched yes or no without a default stays out of the answer, also once it was picked and taken back.
+  assert.deepEqual([field("dry").options.map(option => option.label), field("notify").options], [["Yes", "No"], []]);
+  form.write("server_other", "db.example.com"); form.write("checks", ["types", "tests"]); form.write("dry", false); form.write("dry", "");
+  await ticket.answer("submit");
+  assert.deepEqual(replies.at(-1)?.result, { action: "accept", content: { server_other: "db.example.com", checks: ["types", "tests"], notify: true }, _meta: null });
+  // A field that only looks alike, or that must be filled in, is a question of its own.
+  inbox.receive(formRequest("apart", { requestedSchema: { type: "object", required: ["b_other"], properties: { a: { enum: ["x", "y"], type: "string" }, a_reason: string, b: { enum: ["x", "y"], type: "string" }, b_other: string } } }));
+  assert.deepEqual(session("apart").form!.fields.map(entry => entry.id), ["a", "a_reason", "b", "b_other"]);
+});
+
+test("REQUEST-QUESTION-01: a question that wants at least two choices is answered by two, or by words alone, and by no more than it takes", () => {
+  const prompt = questionsOf({ questions: [{ id: "q", question: "Which?", allowMultiple: true, minChoices: 2, maxChoices: 2, options: [{ label: "a" }, { label: "b" }, { label: "c" }] }, { id: "r", question: "And?", required: false, allowMultiple: true, minChoices: 2, options: [{ label: "a" }, { label: "b" }] }] });
+  assert.ok(prompt?.kind === "question");
+  const sheet = new QuestionSheet(prompt.questions), [q, r] = prompt.questions as [(typeof prompt.questions)[number], (typeof prompt.questions)[number]];
+  assert.deepEqual([countWords(q), countWords(r)], ["Choose 2", "Choose at least 2"]);
+  const complete: boolean[] = [sheet.complete];
+  for (const value of ["a", "b", "c", "c"]) { sheet.choose(q, value); complete.push(sheet.complete); }
+  sheet.choose(r, "a"); complete.push(sheet.complete); sheet.choose(r, "b"); complete.push(sheet.complete);
+  assert.deepEqual(complete, [false, false, true, false, true, false, true]);
+  const words = new QuestionSheet([q]); words.write(q, "None of them"); assert.equal(words.complete, true);
 });
 
 test("REQUEST-FORM-01: a usable field never turns an unowned, mixed or partly unreadable request into a form", () => {

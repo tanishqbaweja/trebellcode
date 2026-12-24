@@ -1,4 +1,5 @@
 import { createStore } from "zustand/vanilla";
+import { distinctNames } from "../../../src/choice-names.mjs";
 import { t } from "../strings/strings";
 import { allowOptions, fields, text, type Decision } from "./answers";
 
@@ -16,6 +17,8 @@ interface Field {
   options: Option[];
   min?: number;
   max?: number;
+  /** The field for an answer of the person's own that belongs to this list of choices: the two are one question (REQUEST-FORM-01). */
+  own?: Field;
 }
 interface Draft {
   values: Record<string, Value>;
@@ -44,8 +47,12 @@ function optionsOf(item: ObjectFields): Option[] | null {
     seen.add(value);
     options.push({ value, label: title ?? value });
   }
-  return options;
+  return distinctNames(options);
 }
+
+// A schema has no word for "another answer", so a list of choices that takes one is followed by a text field of its own, named after it.
+const ownAnswerOf = (list: Field | undefined, field: Field): boolean => !!list && !list.own && (list.type === "select" || list.type === "multiselect") && field.type === "string" && !field.required &&
+  field.id.startsWith(list.id) && /^[\s_.-]*(?:own|other|custom|else|free_?(?:form|text))(?:[\s_.-]*(?:answer|text|value|input|response))?$/i.test(field.id.slice(list.id.length));
 
 function fieldOf(id: string, item: ObjectFields, required: boolean): Field | null {
   const type = item.type;
@@ -76,7 +83,9 @@ function fieldOf(id: string, item: ObjectFields, required: boolean): Field | nul
     if (required && type === "string" && !options.some(option => !problem({ ...base, type, options: [] }, option.value))) return null;
     return { ...base, type: type === "array" ? "multiselect" : "select", options };
   }
-  return { ...base, type, options: [], multiline: type === "string" && text(item.default).includes("\n") };
+  // A yes or no nobody has to answer has a third state, unanswered, which a checkbox cannot show.
+  const either = type === "boolean" && !required && item.default === undefined ? [{ value: "true", label: t("request.form.yes") }, { value: "false", label: t("request.form.no") }] : [];
+  return { ...base, type, options: either, multiline: type === "string" && text(item.default).includes("\n") };
 }
 
 const empty = (value: unknown) => value === "" || (Array.isArray(value) && !value.length);
@@ -139,7 +148,7 @@ export class FormSheet {
     if (this.consent) return null;
     const { values } = this.draft.getState();
     const result: Record<string, Value> = {};
-    for (const field of this.fields) {
+    for (const field of this.fields.flatMap(field => field.own ? [field, field.own] : [field])) {
       const { id, type, label } = field;
       let value = values[id]!;
       if (empty(value) && !field.required) continue;
@@ -159,6 +168,13 @@ export class FormSheet {
   close(): void {
     this.draft.setState({ values: {}, problem: null });
   }
+}
+
+/** How many choices a list wants, where that is more than its label says. */
+export function countWords({ type, min = 0, max = Infinity, options }: { readonly type: string; readonly min?: number; readonly max?: number; readonly options: readonly unknown[] }): string {
+  if (type !== "multiselect" || (min < 2 && max >= options.length)) return "";
+  if (max >= options.length) return t("request.form.atLeast", { count: min });
+  return min < 2 ? t("request.form.atMost", { count: max }) : min === max ? t("request.form.exactly", { count: min }) : t("request.form.between", { min: String(min), max: String(max) });
 }
 
 export function formOf(params: ObjectFields): FormSheet | null {
@@ -191,7 +207,9 @@ export function formOf(params: ObjectFields): FormSheet | null {
     const initial = item.default;
     if (initial !== undefined && problem(field, initial)) return null;
     values[id] = initial !== undefined ? initial as Value : field.type === "multiselect" ? [] : field.type === "boolean" && field.required ? false : "";
-    list.push(field);
+    const before = list.at(-1);
+    if (before && ownAnswerOf(before, field)) before.own = field;
+    else list.push(field);
   }
   return list.length ? new FormSheet(text(params.serverName), params.message, source === "acp" ? "acp" : "typed", list, values) : null;
 }

@@ -91,6 +91,8 @@ export function museCardButtons(choices=[]){
   return buttons;
 }
 
+// How many choices a multiple selection wants, where Muse says so.
+const choicesWanted=selection=>selection?.mode!=="multiple"?{}:{...(selection.minSelections>1?{minChoices:selection.minSelections}:{}),...(selection.maxSelections>0?{maxChoices:selection.maxSelections}:{})};
 // Muse's questions as the question dialog asks them: the header, the question and its options, several choices for a multiple
 // selection, and the person's own words for every one, as Muse takes a free-text answer to any question. notes: what an answer to
 // a question lacked, by question id, said beside it when Trebell asks again.
@@ -105,7 +107,7 @@ export function museDialogQuestions(questions=[],notes={}){
     for(const option of Array.isArray(question.options)?question.options:[]){
       if(typeof option?.label==="string"&&option.label!=="")options.push({label:option.label,description:asText(option.description)});
     }
-    dialog.push({id:question.id,header:header||"Question",question:note?`${asked} (${note})`:asked,multiSelect:question.selection?.mode==="multiple",allowCustomAnswer:true,options});
+    dialog.push({id:question.id,header:header||"Question",question:note?`${asked} (${note})`:asked,multiSelect:question.selection?.mode==="multiple",...choicesWanted(question.selection),allowCustomAnswer:true,options});
   }
   return dialog;
 }
