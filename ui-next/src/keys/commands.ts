@@ -84,6 +84,9 @@ interface Rule {
   readonly when: string;
 }
 
+/** A shortcut that stops on a modifier, such as Ctrl+Shift, has no key. */
+const MODIFIER = /^(?:mod|ctrl|control|cmd|command|meta|shift|alt|option)$/i;
+
 /**
  * Whether the app can tell when a rule holds. One whose condition cannot be read, or that names what the app does not know, runs nothing, or
  * "!Always" would hold everywhere. What is wrong with it is Settings' to say, with words the first load goes without (PERF-BUDGET-01).
@@ -102,7 +105,7 @@ function prepare(settings: object): Rule[] {
   for (const rule of normalizeKeybindingRules(settings)) {
     const command = COMMANDS.find(id => id === rule.command);
     const parsed = parseKey(rule.key);
-    if (command && parsed && readable(rule.when)) rules.push({ ...rule, command, parsed });
+    if (command && parsed && !MODIFIER.test(parsed.key) && readable(rule.when)) rules.push({ ...rule, command, parsed });
   }
   return rules.reverse();
 }
