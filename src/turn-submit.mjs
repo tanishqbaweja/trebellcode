@@ -512,8 +512,10 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       catalog.agentRuntime===asked.harness&&catalog.ready===true&&!catalog.error&&(catalog.metadata?.agentRuntime??asked.harness)===asked.harness));
     let catalog;
     try{
-      // A granted send asks for its own harness and profile. Any other is checked against the list of the harness that is active.
-      const of=record.granted?{harness:asked.harness,profile:record.profile,provider:asked.provider??null}:null;
+      // A granted send asks for its own harness and profile. Any other is checked against the list of the harness that is active, but for
+      // Trebell Native on another provider than the one picked, whose own list counts.
+      const elsewhere=asked.harness==="native"&&record.provider&&record.provider!==settings()?.modelProvider;
+      const of=record.granted||elsewhere?{harness:asked.harness,profile:record.profile,provider:record.provider??null}:null;
       catalog=await (of?services.models(of):services.models());checkCancel(record);record.checkSelection?.();
       if(!listed(catalog))catalog=await services.models({...of,fresh:true});
     }catch(error){
@@ -552,7 +554,9 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(asked.workspaceMode!=="current")return refuse(record,"not-yet","A new worktree cannot be made from this window yet. Send the message in This folder, or from the classic window.");
     if(asked.goal!=null)return refuse(record,"not-yet","A goal cannot be set from this window yet. Send the message without one, or from the classic window.");
     if(record.assignment&&!asked.target.threadId)return acknowledge(record,record.assignment);
-    const capabilities=sharedRuntimeCapabilities(asked.harness),provider=record.relay?null:asked.provider||settings()?.modelProvider||null;
+    // A message to Trebell Native that names no provider goes to the thread's own, a new thread to the one picked in Settings (WIRE-SUBMIT-01).
+    const capabilities=sharedRuntimeCapabilities(asked.harness),own="threadId" in asked.target&&!record.relay?threadOf(asked.target.threadId)?.providerMeta?.modelProvider:null;
+    const provider=record.provider=record.relay?null:asked.provider||own||settings()?.modelProvider||null;
     const target=asked.target,checksFiles=asked.draft.attachments.length&&services.validateAttachments;
     let thread=null,cwd,projectless,environmentId,checked=false;
     if(record.relay){

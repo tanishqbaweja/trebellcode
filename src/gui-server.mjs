@@ -35,7 +35,8 @@ import { withCustomModels } from "./custom-model-catalog.mjs";
 import { AgentRuntimeManager, normalizeAgentRuntime } from "./agent-runtime-manager.mjs";
 import { ANTIGRAVITY_API_KEY_METHOD, prepareAntigravityHome, signInAntigravityProfile } from "./antigravity-auth.mjs";
 import { codexSkillIn, createHarnessSkills } from "./harness-skills.mjs";
-import { HARNESS_KEY_VARIABLES, harnessAuthMethod } from "./harness-auth.mjs";
+import { keyRefusal, pickOfProvider, profilesOnKey } from "./provider-answers.mjs";
+import { harnessAuthMethod } from "./harness-auth.mjs";
 import { migrateHarnessSecrets } from "./legacy-harness-key-migration.mjs";
 import { AgentThreadStore } from "./agent-thread-store.mjs";
 import { importClaudeHistory, publicHistoryCandidate, scanLocalAgentHistory } from "./agent-history-import.mjs";
@@ -1397,6 +1398,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(appServer.idle&&(mock||agentRuntimes.activeRuntime()==="codex"))await catalogUnlessHeld(catalogAppServer());
     return stopped;
   }
+  // The same for a change that ends no turn that runs (a new key): an app-server that works stops once its last turn has ended, and the
+  // next message starts another (codexHeldReleases).
+  async function renewCodexProfileServers(instanceIds){
+    const ids=new Set([...instanceIds||[]].map(String));if(!ids.size)return;
+    await Promise.all([...codexAppServers.keys()].filter(key=>!key.startsWith("git-text:")&&ids.has(String(codexAppServers.get(key)?.runtimeInstanceId||""))).map(key=>releaseCodexServerKey(key)));
+    if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null;if(agentRuntimes.activeRuntime()==="codex")await catalogUnlessHeld(catalogAppServer())}
+  }
   // A thread's app-server the relay found hung (its connection never opened, or it never answered its initialize, in time: codex-relay
   // retireTarget) leaves the pool and stops. It stayed there while its process lived and answered /readyz, so every request for its
   // threads went to it and failed until Trebell restarted; the next one starts a fresh app-server. The catalog's has its own restart.
@@ -2476,7 +2484,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(isRetiredProviderModel(model))throw Object.assign(new Error("Trebell Native cannot use this thread's model because it is no longer available. Choose another model and send again."),{retryable:false});
     // The one provider turn the benchmark runner sends too (native-provider-turn.mjs): the shared transport options and reasoning
     // context, and a draft's stream observer passed as options only.
-    return sharedNativeProviderTurn(providers,request,{provider});
+    const refused=providers.watchTurn(provider);
+    return sharedNativeProviderTurn(providers,request,{provider}).catch(error=>{refused(error);throw error});
+  }
+  // A provider's state for a window: its key's, how that key did last, and who stands on it (PROVIDER-KEY-01). Mock mode asks no provider,
+  // so a key saved there works.
+  function providerState(id){
+    const {name,official,hasKey,keySource,keyVariable,keyCheck,test}=providers.status(id),profiles=profilesOnKey(agentRuntimes.instances(),id).filter(item=>item.enabled!==false).map(item=>item.id);
+    const inCodex=[...codexRunningTurns.keys()].filter(threadId=>profiles.includes(String(state.threadMeta(threadId).runtimeInstanceId||""))).length;
+    return {id,name,official,hasKey,keySource,keyVariable,keyCheck,test:mock&&hasKey?{ok:true,atMs:Date.now(),status:200,reason:null}:test,
+      usedBy:{native:id===selectedProvider,profiles,shortTexts:false,threads:(agentRelay?.workingOn?.({provider:id,instanceIds:profiles}).length||0)+inCodex}};
   }
   async function sourceControlWritingContext(cwd,environmentId,{includeRepositoryInstructions=false,includeReviewTemplate=false}={}){
     const subjects=includeRepositoryInstructions?await inSourceControlEnvironment(environmentId,()=>sourceControlRecentCommitSubjects(cwd,{limit:10})).catch(()=>[]):[];
@@ -2787,28 +2804,30 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     }
     if(url.pathname==="/api/providers"){
       if(req.method==="GET"){
-        return json(res,200,{selected:selectedProvider,providers:providers.definitions(),status:providers.status(selectedProvider),ready:providerReady()});
+        return json(res,200,{selected:selectedProvider,providers:providers.definitions().map(item=>({...item,...providerState(item.id)})),status:providers.status(selectedProvider),ready:providerReady()});
       }
       if(req.method==="POST"){
         try{
           const body=await readJsonBody(req);
-          const provider=normalizeProviderId(body.provider||selectedProvider);
+          const provider=normalizeProviderId(body.provider||selectedProvider),forNative=body.answer==="native",hadKey=providers.key(provider);
           let validatedCatalog=null;
-          if("apiKey" in body&&!knownModelProvider(body.provider||selectedProvider))throw new Error("Unknown model provider. Choose a listed provider before saving an API key.");
+          if(("apiKey" in body||forNative)&&!knownModelProvider(body.provider||selectedProvider))throw new Error("Unknown model provider. Choose a listed provider before saving an API key.");
+          // The key in use tried again, which changes nothing else.
+          if(body.test===true)validatedCatalog=mock?null:await providers.testKey(provider).catch(error=>({models:[],error:error.message}));
           if("apiKey" in body){
             // A key is saved only once the provider's model list answers to it (checkKey), a relay's with a fixed list too. Mock mode
             // lists its own models and contacts no provider, so it saves the key as typed. A key read from an environment variable
             // cannot be removed here, and saying it was would leave it in use.
             const origin=providers.status(provider);
-            if(!String(body.apiKey||"").trim()&&origin.keySource==="environment")throw new Error(`The ${providers.get(provider).name} key comes from the ${origin.keyVariable} environment variable, so Trebell Code cannot remove it. Unset ${origin.keyVariable} and restart Trebell Code to stop using it.`);
+            if(!String(body.apiKey||"").trim()&&origin.keySource==="environment")throw Object.assign(new Error(`The ${providers.get(provider).name} key comes from the ${origin.keyVariable} environment variable, so Trebell Code cannot remove it. Unset ${origin.keyVariable} and restart Trebell Code to stop using it.`),{code:"key-from-variable",keptKey:true});
             if(String(body.apiKey||"").trim() && !mock){
               try{
                 validatedCatalog=await providers.checkKey(provider,body.apiKey);
               }catch(error){
                 // A refused key typed over one in use leaves that one in use, and its words say so (keptKey) instead of a failed check.
                 // So do keys that could not be read (provider-manager keysUnwritable): no check was made.
-                if(error?.keptKey===true||error?.code==="PROVIDER_KEYS_UNREADABLE")throw new Error(error.message);
-                throw new Error(`${apiKeyLabel(providers.get(provider).name)} check failed: ${error instanceof Error?error.message:String(error)}`);
+                if(error?.keptKey===true||error?.code==="PROVIDER_KEYS_UNREADABLE")throw error;
+                throw Object.assign(new Error(`${apiKeyLabel(providers.get(provider).name)} check failed: ${error instanceof Error?error.message:String(error)}`),{code:error?.code,status:error?.status,reason:error?.reason});
               }
             }else providers.setKey(provider,body.apiKey);
           }
@@ -2817,25 +2836,35 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           // the active one's catalog restarting (another Codex profile's threads go on), so the next message runs on the key saved now;
           // their kept statuses are read again. A profile on an API key runs on this machine only (a WSL or SSH host is refused), so
           // only chats here run on it.
+          // A window of the new UI saves one for the next message (apply): a turn that runs ends as it began. The same goes for a key removed
+          // where a variable's takes its place. With no key left, Trebell Native's turns on it stop too.
           let stoppedChats=0;
-          if("apiKey" in body){
-            // A Gemini key saved or removed: what the move of Antigravity's old key said on its row is over.
-            if(provider==="gemini"&&state.settings().antigravityKeyNote)state.updateSettings({antigravityKeyNote:null});
-            const onKey=agentRuntimes.instances().filter(item=>harnessAuthMethod(item)==="api-key"&&Object.hasOwn(HARNESS_KEY_VARIABLES[item.kind]||{},provider));
+          // A Gemini key saved or removed: what the move of Antigravity's old key said on its row is over.
+          if("apiKey" in body&&provider==="gemini"&&state.settings().antigravityKeyNote)state.updateSettings({antigravityKeyNote:null});
+          if("apiKey" in body&&providers.key(provider)!==hadKey){
+            const goesOn=providers.hasKey(provider)&&(body.apply==="next-message"||!String(body.apiKey||"").trim());
+            const onKey=profilesOnKey(agentRuntimes.instances(),provider);
             agentRuntimes.forgetProbes(onKey.map(item=>item.id));
-            stoppedChats+=await agentRelay?.closeRuntimeSessions?.(null,{instanceIds:onKey.filter(item=>item.kind!=="codex").map(item=>item.id)})||0;
+            const closed=await agentRelay?.closeRuntimeSessions?.(null,{instanceIds:onKey.filter(item=>item.kind!=="codex").map(item=>item.id),working:goesOn?"goes-on":"stops"})||0;if(!goesOn)stoppedChats+=closed;
+            if(!providers.hasKey(provider)&&!mock)stoppedChats+=await agentRelay?.stopNativeTurns?.(provider)||0;
             const codexOnKey=onKey.filter(item=>item.kind==="codex").map(item=>item.id);
             // The OpenAI key saved or removed: once the app-servers on it have stopped, no Codex home of Trebell's own keeps a copy of
             // the key before, a profile's that does not run and a removed profile's included (one replaced because it leaked stays
             // nowhere). The active profile's catalog then signs in again with the key saved now, and any other at its next start.
-            if(provider==="openai"&&!mock){await stopCodexProfileServers(codexOnKey);await agentRuntimes.codexApiKeyLogoutAll()}
-            await restartCodexProfileServers(codexOnKey);
+            if(provider==="openai"&&!mock){if(goesOn)await renewCodexProfileServers(codexOnKey);else await stopCodexProfileServers(codexOnKey);await agentRuntimes.codexApiKeyLogoutAll()}
+            if(!goesOn)await restartCodexProfileServers(codexOnKey);
           }
           // select:false (a key saved for a harness on its API key, from its row) keeps the provider Native calls.
-          const changed=provider!==selectedProvider&&body.select!==false;
+          const changed=provider!==selectedProvider&&body.select!==false&&body.test!==true,picked=changed?pickOfProvider(state.settings(),provider):null;
           if(changed){
-            state.updateSettings({modelProvider:provider});
+            state.updateSettings(picked);
             selectedProvider=provider;
+          }
+          // For the new UI: the named provider's state and its models, whichever harness is active, and no harness is asked.
+          if(forNative){
+            const catalog=await selectedModels({of:{harness:"native",provider,instance:null},nativeProviderCatalog:validatedCatalog}).catch(error=>({models:[],error:error.message}));
+            return json(res,200,{selected:selectedProvider,provider:providerState(provider),ready:providerReady(provider),models:catalog.models||[],defaultModel:catalog.defaultModel||null,metadata:catalog.metadata||null,error:catalog.error||null,
+              ...(picked?{settings:picked}:{}),...(stoppedChats?{stoppedChats}:{})});
           }
           const catalog=await selectedModels({nativeProviderCatalog:selectedAgentRuntime==="native"&&provider===selectedProvider?validatedCatalog:null}).catch(error=>({models:[],error:error.message}));
           return json(res,200,{
@@ -2852,8 +2881,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             // A harness row's key (select:false): the harness list as a method change answers it. Its listing asks no harness that is
             // not installed again (a key installs none), and the profiles on the key are asked again, their kept statuses gone above.
             ...(body.select===false?{agentSnapshot:await agentRuntimes.snapshot()}:{}),
+            // The settings the pick changed, with the other harnesses' saved picks under the provider's name.
+            ...(picked?{settings:picked}:{}),
           });
-        }catch(error){return json(res,400,{error:error.message});}
+        }catch(error){return json(res,400,{error:error.message,...keyRefusal(error)});}
       }
     }
     if(url.pathname==="/api/environments"){

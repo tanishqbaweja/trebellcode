@@ -241,6 +241,9 @@ function providerUnreachable(provider,error,timeoutMs){
   return new Error(`Could not reach ${provider.name}${cause?": "+cause:""}`,{cause:error});
 }
 const sentence=text=>/[.!?]$/.test(text)?text:text+".";
+// Whether a provider's answer to a request for its list says that it does not take the key. A timeout, a rate limit, a failure of its own
+// and no answer at all say nothing of the key, and nor does a relay that serves no list (HTTP 404 or 405).
+const saysNothingOfKey=(provider,status)=>!status||status===408||status===429||status>=500||Boolean(provider.staticModels&&(status===404||status===405));
 function agentRouterClientVersion(environment={}){
   const requested=String(environment.AGENTROUTER_CLIENT_VERSION||environment.TREBELL_AGENTROUTER_CLIENT_VERSION||DEFAULT_AGENTROUTER_CLIENT_VERSION).trim();
   return /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/.test(requested)?requested:DEFAULT_AGENTROUTER_CLIENT_VERSION;
@@ -700,6 +703,8 @@ export class ProviderManager {
     this.secrets = this.#load();
     // The last refused key check per provider, for this server run (checkKey); any key change clears it.
     this.keyChecks=new Map();
+    // How the key in use did last (keyTest), by the provider.
+    this.keyTests=new Map();
     // "<provider>\0<model>" of a stateless provider that refused include for that model, for this server run.
     this.statelessIncludeRefusals=new Set();
     // "<provider>\0<model>" -> the model's own output limit, from the provider's model list (Anthropic's max_tokens), for this server run.
@@ -834,7 +839,7 @@ export class ProviderManager {
 
   #keysUnwritable(){
     if(!this.unreadable)return null;
-    return Object.assign(new Error(`Trebell Code could not read the API keys it saved in ${this.unreadable.path} (${this.unreadable.reason}), so it saves no key over them. Fix or remove that file, then restart Trebell Code.`),{code:"PROVIDER_KEYS_UNREADABLE"});
+    return Object.assign(new Error(`Trebell Code could not read the API keys it saved in ${this.unreadable.path} (${this.unreadable.reason}), so it saves no key over them. Fix or remove that file, then restart Trebell Code.`),{code:"PROVIDER_KEYS_UNREADABLE",path:this.unreadable.path});
   }
 
   #save() {
@@ -854,6 +859,7 @@ export class ProviderManager {
       hasKey: this.hasKey(provider.id),
       ...this.#keyOrigin(provider),
       keyCheck: this.keyChecks.get(provider.id)||null,
+      test: this.keyTest(provider.id),
       capabilities:providerCapabilities(provider.id),
     }));
   }
@@ -908,7 +914,7 @@ export class ProviderManager {
     const previousKey=this.key(provider.id),key = normalizeProviderKey(value);
     if (key) this.secrets[provider.id] = key;
     else delete this.secrets[provider.id];
-    this.keyChecks.delete(provider.id);
+    this.keyChecks.delete(provider.id);if(previousKey!==key)this.keyTests.delete(provider.id);
     this.#save();
     if(provider.id==="openai"&&previousKey!==key){try{this.openAiResponsesWebSocket?.close?.()}catch{}this.openAiResponsesWebSocket=null;this.openAiResponsesWebSocketDisabledUntil=0;this.openAiResponsesWebSocketPermanentlyDisabled=false;this.openAiResponsesWebSocketTransientFailures=0;this.openAiResponseContinuations.clear();this.openAiWebSocketResponseOrigins.clear()}
     return { provider: provider.id, hasKey: Boolean(key) };
@@ -939,6 +945,7 @@ export class ProviderManager {
       ready: this.hasKey(provider.id),
       ...this.#keyOrigin(provider),
       keyCheck: this.keyChecks.get(provider.id)||null,
+      test: this.keyTest(provider.id),
       capabilities:providerCapabilities(provider.id),
     };
   }
@@ -956,9 +963,9 @@ export class ProviderManager {
     // A key that could not be saved is not sent to the provider to be checked.
     const refusal=this.#keysUnwritable();if(refusal)throw refusal;
     if(!key){this.setKey(provider.id,"");return await this.models(provider.id)}
-    let raw=null;
+    let raw=null,untold=null;
     try{
-      if(provider.staticModels)await this.#modelList(provider,key).catch(error=>{if(error?.status!==404&&error?.status!==405)throw error});
+      if(provider.staticModels)await this.#modelList(provider,key).catch(error=>{if(error?.status!==404&&error?.status!==405)throw error;untold=error});
       else raw=await this.#modelList(provider,key);
     }catch(error){
       const status=Number(error?.status)||null,kept=this.hasKey(provider.id);
@@ -972,10 +979,39 @@ export class ProviderManager {
         :`The key you typed could not be checked: ${sentence(reason)} It was not saved, and the earlier key stays in use.`;
       const keyCheck={status,message,at:new Date(this.nowFn()).toISOString()};
       if(kept)this.keyChecks.delete(provider.id);else this.keyChecks.set(provider.id,keyCheck);
-      throw Object.assign(new Error(keyCheck.message),{keyCheck,keptKey:kept});
+      // For a window of the new UI, which says it in words of its own: what happened, the provider's own words, and whether a key saved
+      // before goes on (PROVIDER-KEY-01).
+      throw Object.assign(new Error(keyCheck.message),{keyCheck,keptKey:kept,code:saysNothingOfKey(provider,status)?"key-not-tested":"key-refused",status,reason:this.#keyReason(key,error)});
     }
-    this.setKey(provider.id,key);
+    this.setKey(provider.id,key);this.#keyDid(provider,key,untold);
     return raw==null?await this.models(provider.id):this.#catalog(provider,raw);
+  }
+
+  // How the key in use did when its provider was last asked with it, by a list or by a turn it refused (watchTurn): {ok, atMs, status,
+  // reason}, or null before that. ok is false once the provider refused it, and null where that could not be told. It goes with the key.
+  keyTest(providerId){return this.keyTests.get(this.get(providerId).id)||null}
+  #keyDid(provider,key,error=null){
+    // Another key took its place meanwhile.
+    if(this.key(provider.id)!==key)return;
+    const status=error?Number(error.status)||null:200,untold=error!==null&&saysNothingOfKey(provider,status);
+    this.keyTests.set(provider.id,{ok:error?untold?null:false:true,atMs:Number(this.nowFn()),status,reason:error&&!(untold&&provider.staticModels&&(status===404||status===405))?this.#keyReason(key,error):null});
+  }
+  // The provider's own words, or what kept it from answering: one sentence, never a part of a key.
+  #keyReason(key,error){
+    const said=error?.providerMessage??providerErrorMessage(String(error?.message||error).replace(/^.{0,60}? HTTP \d{3}: /,""),{environment:this.env,secret:key});
+    return said||(Number(error?.status)?`HTTP ${Number(error.status)}`:null);
+  }
+  // Tests the key in use, which changes nothing else, and gives the list that came with it.
+  async testKey(providerId){
+    const provider=this.get(providerId),key=this.key(provider.id);
+    if(key&&provider.staticModels)await this.#modelList(provider,key).then(()=>this.#keyDid(provider,key),error=>this.#keyDid(provider,key,error));
+    return this.models(provider.id);
+  }
+  // A turn's request that its provider answers with 401 says that the key it went with is no longer taken. Called as the request goes, it
+  // gives what hears of the request's failure.
+  watchTurn(providerId){
+    const provider=this.get(providerId),key=this.key(provider.id);
+    return error=>{if(Number(error?.status)===401)this.#keyDid(provider,key,error)};
   }
 
   // Without a key the catalog asks for one, or says why the last key typed for the provider was refused (checkKey).
@@ -1030,7 +1066,11 @@ export class ProviderManager {
     if (!this.hasKey(provider.id)) {
       return { models: [], defaultModel: null, source: "none", error: this.#missingKeyError(provider.id) };
     }
-    return this.#catalog(provider, await this.#modelList(provider));
+    const key = this.key(provider.id);
+    let raw;
+    try { raw = await this.#modelList(provider, key); } catch (error) { this.#keyDid(provider, key, error); throw error; }
+    this.#keyDid(provider, key);
+    return this.#catalog(provider, raw);
   }
 
   // The catalog a provider's model list body gives. Anthropic gives each model's own output limit (max_tokens), which caps the
