@@ -106,6 +106,8 @@ test("WIRE-CODEX-02: Supervised asks before every command and edit of Codex's, f
     if(level._trebellPermissionMode==="edits"){await until(()=>classic.got.some(frame=>frame.method==="turn/completed"&&frame.params.threadId===thread.id),"the turn's end");assert.equal(asks("fileChange").length,at)}
     else await until(()=>asks("fileChange").length===at+1,"the classic to be asked about the edit");
   }
+  // Codex gives its questions to a reviewer model of its own for some accounts, so both windows' requests name the person.
+  for(const [method,count] of [["thread/start",3],["turn/start",4]])assert.deepEqual((await w.requests(method)).map(({params})=>params.approvalsReviewer),Array(count).fill("user"),method);
   assert.equal(JSON.stringify(await w.requests()).includes("_trebell"),false);
 });
 

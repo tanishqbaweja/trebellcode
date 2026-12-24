@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { codexApprovalResponse, resolveCodexApprovalByPolicy, withCodexSupervision } from "../src/codex-policy-adapter.mjs";
+import { codexApprovalResponse, resolveCodexApprovalByPolicy, withCodexReviewer, withCodexSupervision } from "../src/codex-policy-adapter.mjs";
 
 test("Codex policy adapter keeps supervised approvals interactive",()=>{
   const request={id:1,method:"item/commandExecution/requestApproval",params:{threadId:"t",command:"npm test"}};
@@ -19,6 +19,14 @@ test("REQUEST-LEVEL-01, WIRE-CODEX-02: Supervised and Auto-accept edits tell Cod
   assert.deepEqual([change([{path:"/repo/a.js"},{path:"/repo/b.js",movePath:"/repo/c.js"}]),change([]),change([{path:"/repo/.git/config"}]),change([{path:"/repo/a.js",movePath:"/other/a.js"}])],["ALLOW","CONFIRM","CONFIRM","REJECT"]);
   for(const [message,level] of [[turn("untrusted"),"auto"],[turn("on-request","readOnly"),"read-only"],[turn("never","dangerFullAccess"),"full"],[{id:2,method:"thread/list",params:{}},"supervised"],[{id:3,method:"thread/list"},"supervised"]])
     assert.equal(withCodexSupervision(message,level),message,level);
+});
+
+test("each request that sets how Codex's turns run names the person as the one it asks, unless it names a reviewer itself",()=>{
+  for(const method of ["thread/start","thread/resume","thread/fork","turn/start"]){
+    const plain={id:1,method,params:{threadId:"t"}},named={id:2,method,params:{threadId:"t",approvalsReviewer:"auto_review"}};
+    assert.deepEqual(withCodexReviewer(plain),{...plain,params:{threadId:"t",approvalsReviewer:"user"}},method);assert.equal(withCodexReviewer(named),named,method);
+  }
+  for(const other of [{id:3,method:"thread/list",params:{}},{id:4,result:{}},{method:"initialized"}])assert.equal(withCodexReviewer(other),other);
 });
 
 test("Codex policy adapter auto-resolves decisive read-only and workspace-write actions with native response shapes",()=>{

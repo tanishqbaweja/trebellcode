@@ -23,7 +23,7 @@ import { pressOnce } from "../press/press-once";
 import { currentRoute } from "../router/router";
 import { openSettings } from "../sidebar/actions";
 import { harnessWords } from "../sidebar/rows";
-import { canSendNative, nativeSendBlock, setup } from "../socket/bootstrap";
+import { canSendNative, defaultStart, nativeSendBlock, setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
 import { trebellStore, useTrebell } from "../store/store";
 import { t } from "../strings/strings";
@@ -66,7 +66,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   // The harness belongs to the draft, as its project does. Picking one changes neither the app's default nor any other thread.
   const choices = useHarnessChoices();
   const picked = useSyncExternalStore(listener => session.picks.subscribe(NEW_DRAFT_KEY, listener), () => session.picks.get(NEW_DRAFT_KEY).startIn);
-  const active = useStore(setup, state => state.harness);
+  const active = useStore(setup, defaultStart);
   const runsIn = startOf(choices, picked, session.picks.lastStart, active, useChoicesRead());
   const native = runsIn.harness === "native";
   useSendsTo(runsIn.harness);

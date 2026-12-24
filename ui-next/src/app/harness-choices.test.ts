@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { defaultStart } from "../socket/bootstrap";
 import { startOf, type HarnessChoice } from "./harness-choices";
 
 // Where a new thread runs (COMPOSER-HARNESS-02): the person's pick, else the harness last picked in this browser, else the app's default
@@ -17,6 +18,13 @@ test("COMPOSER-HARNESS-02: a new thread runs where the person picked, else where
   assert.deepEqual(startOf(CHOICES, undefined, muse, "claude"), muse);
   assert.deepEqual(startOf(CHOICES, undefined, null, "claude"), { harness: "claude", profile: null });
   for (const other of ["codex", "gone", null]) assert.deepEqual(startOf(CHOICES, undefined, null, other), { harness: "native", profile: null });
+});
+
+test("COMPOSER-HARNESS-02 d, PRIN-NATIVE-01: Codex, which every fresh install names, is the person's default only once the first run is done, and any other default was picked", () => {
+  const choices: readonly HarnessChoice[] = [...CHOICES, { harness: "codex", profiles: [{ id: "codex-default", name: "Codex" }] }];
+  const firstIn = (harness: string | null, firstRunDone: boolean) => startOf(choices, undefined, null, defaultStart({ harness, firstRunDone })).harness;
+  assert.deepEqual([firstIn("codex", false), firstIn("codex", true)], ["native", "codex"]);
+  assert.deepEqual([firstIn("claude", false), firstIn("claude", true), firstIn(null, true)], ["claude", "claude", "native"]);
 });
 
 test("COMPOSER-HARNESS-02: a harness with no profile left is passed over, and a profile that is gone gives way to the harness's own", () => {

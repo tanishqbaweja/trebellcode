@@ -108,6 +108,15 @@ export function withCodexSupervision(message,level){
   return {...message,params:{...params,approvalPolicy:"untrusted",_trebellPermissionMode:level}};
 }
 
+// Who answers what Codex asks before a step. Codex can give that to a reviewer model of its own, and does so by itself for some accounts:
+// then nobody asks the person, whatever their access level says. So each request that sets how a thread's turns run names the person, who
+// is this app, unless it names a reviewer itself.
+const SETS_REVIEWER=new Set(["thread/start","thread/resume","thread/fork","turn/start"]);
+export function withCodexReviewer(message){
+  if(!SETS_REVIEWER.has(message?.method)||message.params?.approvalsReviewer)return message;
+  return {...message,params:{...message.params,approvalsReviewer:"user"}};
+}
+
 // Codex's approval policy by the name Trebell reads an access level from (agentPermissionModeFromStart): a granular policy that asks
 // for nothing but those prompts is Full access's "never", and one that asks for more asks as "on-request" does.
 export function codexApprovalPolicyName(policy){
