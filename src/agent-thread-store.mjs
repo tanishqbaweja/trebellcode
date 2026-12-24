@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { boundDiagnosticText, boundDiagnosticValue } from "./diagnostic-bounds.mjs";
 import { redactSecretText, redactSecretValue } from "./secret-redactor.mjs";
 import { isToolCallItem } from "./goal-state.mjs";
+import { withoutSteps } from "./turn-steps.mjs";
 import { SqliteAgentThreadStore, threadFromRow } from "./sqlite-agent-thread-store.mjs";
 import { RESTART_LOOP_MESSAGE, recentContinuations, restartLoop } from "./restart-continuation.mjs";
 import { isTextSegment, turnWithinBound } from "./text-segments.mjs";
@@ -465,6 +466,18 @@ export class AgentThreadStore{
     const thread={...found.thread,status:status==="failed"?{type:"systemError"}:{type:"idle"}};delete thread.recovery;thread.updatedAt=completedAt;this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
   }
   rename(id,name){return this.update(id,{name:String(name||"").trim()||null})}
+  /**
+   * Takes the steps out of a thread's ended turns (turn-steps.mjs), all of them or those up to the turn named. What was said stays, the thread keeps
+   * its place in every list, and its search finds what it did. Gives how many steps went.
+   */
+  takeSteps(id,{through=null,atMs=Date.now()}={}){
+    const turns=this.peek(id)?.turns||[],end=through===null?turns.length:turns.findIndex(turn=>turn.id===through)+1;let count=0;
+    for(const turn of turns.slice(0,end)){
+      const next=withoutSteps(turn,atMs);if(next===turn)continue;
+      count+=(next.stepsRemoved?.count||0)-(turn.stepsRemoved?.count||0);this.#persistTurn(this.peek(id),next,{searchUnchanged:true});
+    }
+    return count;
+  }
   // Turns that ran elsewhere, each at its own time: a new one is added and one the thread has is replaced. Gives them as stored.
   putEndedTurns(threadId,turns){
     for(const turn of turns){

@@ -54,6 +54,8 @@ import { listLicenses, licenseDetail } from "./license-service.mjs";
 import { WorktreeCleanupService } from "./worktree-cleanup.mjs";
 import { StorageCleanupService } from "./storage-cleanup-service.mjs";
 import { Jobs, answerJobs } from "./jobs.mjs";
+import { startStorageJob } from "./storage-jobs.mjs";
+import { ThreadDatabase } from "./thread-database.mjs";
 import { ensureDocumentText, extractedDocumentText } from "./document-text.mjs";
 import { sweepAutoPullProjects } from "./auto-pull-service.mjs";
 import { CloneJobService } from "./clone-job-service.mjs";
@@ -1262,7 +1264,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const jobs=new Jobs({env,changed:job=>agentRelay?.tell("jobs","trebell/job/changed",{job})});
   const cleanupLogs=[];
   const worktreeCleanup=new WorktreeCleanupService({state,environments,getUsage:worktreeUsage,log:message=>{cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
-  const storageCleanup=new StorageCleanupService({state,env,terminals,worktreeCleanup,log:message=>{cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
+  const threadDatabase=new ThreadDatabase(agentThreads.path);
+  const storageCleanup=new StorageCleanupService({state,env,terminals,worktreeCleanup,database:threadDatabase,threads:agentThreads,
+    // Old steps are never taken from a pinned thread, nor from one whose turn runs.
+    spared:threadId=>Boolean(agentRelay)&&(agentRelay.section(threadId)==="Pinned"||agentRelay.running(threadId)),log:message=>{cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
   const cloneJobs=new CloneJobService({state,environments,env,log:message=>appServer?.logs?.push({at:Date.now(),stream:"clone",text:safeLogText(String(message)+"\n")})});
   await cloneJobs.recoverInterrupted();
   const codexAppServers=new Map(),codexAppServerStarts=new Map(),codexThreadServerKeys=new Map(),codexThreadReleases=new Map();
@@ -3115,12 +3120,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/jobs"&&(req.method==="GET"||req.method==="POST")){const {status,value}=await answerJobs(jobs,req.method,()=>readJsonBody(req));return json(res,status,value)}
     if(url.pathname==="/api/storage-cleanup"){
       if(req.method==="GET"){
-        try{return json(res,200,await storageCleanup.snapshot())}
+        // stepsAfterDays: what a rule of so many days would take steps from now, for the question before it is set.
+        const days=url.searchParams.get("stepsAfterDays");
+        try{return json(res,200,days===null?await storageCleanup.snapshot():{steps:await storageCleanup.stepsDue(days)})}
         catch(error){return json(res,500,{error:error.message});}
       }
       if(req.method==="POST"){
-        try{return json(res,200,await storageCleanup.sweep({reason:"manual"}))}
-        catch(error){return json(res,400,{error:error.message});}
+        try{
+          const body=await readJsonBody(req);if(body.job===true)return json(res,202,{job:startStorageJob(body.do,{jobs,cleanup:storageCleanup,database:threadDatabase})});
+          const {steps:_steps,...swept}=await storageCleanup.sweep({reason:"manual"});return json(res,200,swept);
+        }catch(error){return json(res,400,{error:error.message});}
       }
     }
     if(url.pathname==="/api/worktree/ensure"&&req.method==="POST"){
@@ -4391,6 +4400,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   });
   const agentRelay=mock&&!mockAgentRelay?null:attachAgentRelay(upgrades,{
     windowsChanged:()=>void automations?.look(),
+    threadOpened:threadId=>threadDatabase.opened(threadId),
     runtimeManager:agentRuntimes,
     harnessTextSegments:GUI_RELAY_TEXT_SEGMENTS,
     harnessSends:HARNESS_SENDERS,

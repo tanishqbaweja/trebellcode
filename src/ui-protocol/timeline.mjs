@@ -74,6 +74,8 @@ export const timelineTurn=z.object({
   retries:z.array(turnRetry).optional(),
   // The turn failed for want of room, and its harness went on by itself in the turn after it (WIRE-LIMIT-01).
   wentOn:z.boolean().optional(),
+  // The rule of Storage deleted its steps: how many, and when (SETTINGS-STORAGE-01).
+  stepsRemoved:z.object({count:z.int().positive(),atMs:z.number()}).optional(),
   changes:turnChanges.nullable().optional(),
   items:z.array(timelineItem),
 });

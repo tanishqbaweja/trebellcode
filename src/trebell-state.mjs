@@ -106,6 +106,8 @@ function normalizeStorageCleanup(value={}){
   return {
     attachmentsAfterDays:normalizeRetentionDays(raw.attachmentsAfterDays),
     terminalHistoryAfterDays:normalizeRetentionDays(raw.terminalHistoryAfterDays),
+    // The rule for old steps (SETTINGS-STORAGE-01), which only the new UI sets: it stands there once there is one.
+    ...(normalizeRetentionDays(raw.stepsAfterDays)===null?{}:{stepsAfterDays:normalizeRetentionDays(raw.stepsAfterDays)}),
   };
 }
 function normalizeRuntimeInstances(value){

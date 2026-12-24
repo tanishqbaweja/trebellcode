@@ -1016,7 +1016,7 @@ function tokenUsageOf(update){
 // of the threads Codex keeps, which the relay does not hold (WIRE-FEED-03); null where no Codex runs.
 // codexHost: makes the host of the Codex threads the new UI reads and sends to (src/codex-threads.mjs), given what it asks of the relay:
 // send, ask, touch and turnEnded. Without one no window is given Codex.
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,codexHost=null,harnessTextSegments=[],harnessSends=[],windowsChanged=()=>{}}={}){
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,codexHost=null,harnessTextSegments=[],harnessSends=[],windowsChanged=()=>{},threadOpened=()=>{}}={}){
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -3320,6 +3320,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const thread=checked.success?peekThread(checked.data.threadId):null;
       if(!thread&&checked.success&&owners.includes("codex")&&codexOwns(checked.data.threadId))return codex.view(checked.data.threadId);
       if(!thread||!owners.includes(thread.runtime))throw Object.assign(new Error("This thread is not available to view."),{code:-32602});
+      threadOpened(thread.id);
       return resumeSnapshot(context,thread,{excludeTurns:true});
     }
     const threadId=params?.threadId?String(params.threadId):"";
@@ -3637,6 +3638,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(method==="thread/resume"){
       await outsideLook(params.threadId);
       const thread=peekThread(params.threadId);if(!thread)throw new Error("Thread not found");
+      threadOpened(thread.id);
       // An ACP harness's conversation opens with the thread's next turn, not when the thread is opened: the reopened thread shows its
       // saved transcript at once, where Cursor's start and
       // session/load kept it blank for half a minute in the live tour, and browsing threads starts no harness process. A harness

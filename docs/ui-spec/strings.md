@@ -1535,7 +1535,6 @@ The name and sentence of Keep usage records are 10-usage's.
 | `settings.storage.shrink.about` | Makes the thread database as small as what is in it. | Its sentence |
 | `settings.storage.shrink.nothing` | There is no empty space to give back. | Why it is off |
 | `settings.storage.shrink.done` | Gave back {size}. | Its end |
-| `settings.storage.shrink.noSpace` | This needs {size} of free space on the disk. | Why it could not |
 | `settings.storage.now` | Clean up now | The setting's name |
 | `settings.storage.now.about` | Deletes by the rules below, and worktrees by the rules in Git. | Its sentence |
 | `settings.storage.now.noRule` | Set a rule first. | Why it is off, and why Remove unused worktrees now is |
