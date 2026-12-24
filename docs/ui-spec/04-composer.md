@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (S2-claude): COMPOSER-FOLLOW-01: a message sent into an OpenCode 2 turn no longer waits for its command either (check g). COMPOSER-SLASH-01: OpenCode 2's commands run, and so do commands kept in folders (check h). COMPOSER-ATTACH-01: a picture goes as what it is, whatever its name ends with (check f).
 - 2026-12-24 (S2-claude): COMPOSER-EFFORT-01: Claude Code's levels over a limit are off with whose limit it is (check e), None turns its thinking off (check f), and Ultracode is a switch (check g). COMPOSER-ACCESS-01: Auto says when the model has none (check f).
 - 2026-12-24 (S2-claude): COMPOSER-HARNESS-03: a switch that would end Claude Code's background work asks first (check c).
 - 2026-12-24 (S2-claude): COMPOSER-FOLLOW-01: a message sent into a Claude Code turn no longer cuts off the command that runs (check g).
@@ -166,16 +167,16 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A file refused never leaves a chip; the files taken with it stay.
   - A remove button takes away only its own chip, once (COMPONENT-PRESS-01): the second click of a double click, or the repeats of a held Enter, never remove the next chip that comes under it. The keyboard goes to the next chip, else the previous, else the text box.
   - Attaching works in a browser tab without the desktop bridge, through the browser's picker.
-  - The chips take at most a quarter of the composer's height and scroll inside it, so ten screenshots never push the end of the conversation out of reach (LEDGER-COMP-17).
   - A picture is sent as what it is, by its first bytes: a JPEG saved as `.png` goes as a JPEG to every agent but Trebell Native, whose requests stay as they are.
+  - The chips take at most a quarter of the composer's height and scroll inside it, so ten screenshots never push the end of the conversation out of reach (LEDGER-COMP-17).
 - **Checks:**
   - a. Given a 12 MB PNG and a 1 MB text file dropped together, then the PNG is refused by its name with the 10 MB limit and the text file attaches.
   - b. Given a folder dropped, then the note line names it as a folder and no chip shows.
   - c. Given two chips, when the person double clicks the first one's remove button, then only the first chip goes, and the keyboard is on the second one's remove button.
   - d. Given 98 files attached, when the person attaches 5 more, then 2 are added and the note line says 3 were left out.
   - e. Given a browser tab with no desktop bridge, when the person attaches a file with the picker, then its chip shows once it is in.
-- **Test hooks:** `data-tb="composer.attach"`; `data-tb="composer.drop"`; `data-tb="composer.chip"` with `data-tb-state="uploading|attaching|attached"` and `data-tb-file-kind="image|audio|video|document|pasted|file"` (`pasted` for a long paste's text file, COMPOSER-PASTE-01); `data-tb="composer.chipRemove"`.
   - f. Given a JPEG named `photo.png`, then each agent that takes pictures gets it as `image/jpeg`, and Trebell Native what it got before.
+- **Test hooks:** `data-tb="composer.attach"`; `data-tb="composer.drop"`; `data-tb="composer.chip"` with `data-tb-state="uploading|attaching|attached"` and `data-tb-file-kind="image|audio|video|document|pasted|file"` (`pasted` for a long paste's text file, COMPOSER-PASTE-01); `data-tb="composer.chipRemove"`.
 - **Sources:** `ui/src/App.jsx:393-399`, `:4870-4920`; `src/gui-server.mjs:3713-3761`; `src/attachment-line.mjs:22`; LEDGER-COMP-3, LEDGER-COMP-4, LEDGER-COMP-17, LEDGER-COMP-54, LEDGER-COMP-147, LEDGER-COMP-182.
 
 ### COMPOSER-PASTE-01 Pasting
@@ -241,6 +242,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A command that reaches the server and fails says so in the note line, and the draft is kept.
   - Each name shows once. Where Trebell and the harness both have a command of a name that can run here, Trebell's runs. A harness Trebell cannot compact keeps its own `/compact`, if it lists one.
   - A harness's command is its own message: picking it completes the word, what follows is its argument, and it goes as typed. Typed out in full, Enter sends it.
+  - A command kept in a folder has the folder in its name (`/git/commit`), and runs like any other.
   - A skill that is off for the thread or the draft is not in the menu, and is there again as soon as it is switched on (CONNECT-SKILLS-01, M3).
 - **Checks:**
   - a. Given an open Native thread, when the person types "/", then the menu offers `/compact`, `/plan`, `/model`, `/palette` and `/new`; on the start screen it offers no `/compact`.
@@ -250,6 +252,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - e. Given the menu open, when the person presses Escape and moves the caret with Home and End, then the menu stays shut; typing a letter opens it again.
   - f. Given Claude Code listing `review`, `compact` and `release-notes`, then the menu offers Trebell's commands, then `review` and `release-notes`; "rev" and Enter completes "/review ", and "/review the parser" and Enter sends exactly that.
   - g. Given a Cursor thread, when its session lists `deploy`, then the open menu offers `deploy` in place of the earlier list, and `/compact` says it could not run.
+  - h. Given an OpenCode 2 thread whose OpenCode lists `git/commit`, then "/git/commit the docs too" and Enter runs that command with "the docs too".
 - **Test hooks:** `data-tb="composer.menu"` with `data-tb-kind="command"`; `data-tb="composer.menu.item"` with `data-tb-command`.
 - **Sources:** `ui/src/App.jsx:765-785`, `:1006-1013`, `:1046-1064`; `ui/src/turn-support.js:322-340`; LEDGER-COMP-5, LEDGER-COMP-6, LEDGER-COMP-7, LEDGER-COMP-37, LEDGER-COMP-59, LEDGER-COMP-176, LEDGER-COMP-181.
 
@@ -463,7 +466,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The button's word says what Enter will do; it changes with the setting, the draft and the turn's state, never while a press is on its way.
   - A follow-up is one submit with `followUp`; nothing else is sent for it.
   - A harness that cannot take a message into its running turn (Cursor, Grok Build, Antigravity) queues it, whatever the setting says, and the button reads "Queue".
-  - A message sent into a turn never ends what the turn waits on. Claude Code moves a running command or subagent to the background first and reads the message at once; the command goes on as background work, with a row of its own until it is done.
+  - A message sent into a turn never ends what the turn waits on. Claude Code and OpenCode 2 move a running command or subagent to the background and read the message at once; the command goes on as background work, whose step runs until it is done.
   - A message sent into a turn that has just completed goes next by itself: it starts the thread's next turn, or waits in the queue when another turn runs by then. When the person stopped that turn, or it failed, nothing starts by itself, as with the queue: the message comes back to the composer with the reason, and the next press sends it as a new message.
   - A message that starts with a command of the agent's own runs as a turn of its own, so during a turn it is queued, whatever the setting says, and the button reads "Queue". Its Send now is off while the turn runs and says why.
 - **Checks:**
@@ -472,7 +475,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given a message sent into a turn that completes at that moment, then it starts the next turn, once, and nothing comes back; given a turn the person stopped or that failed at that moment, then the draft is back, in front of what was typed since, with the reason in the note line.
   - d. Given a follow-up with a file, when it is steered in, then the file is named under its message.
   - e. Given `followUpMode` `steer` and a running turn, then a Claude Code, OpenCode or Muse Code draft reads "Steer", and a Cursor, Grok Build or Antigravity one "Queue".
-  - g. Given a Claude Code turn that waits on `npm test`, when "Use tabs" is sent into it, then `npm test` goes on in the background and Claude reads "Use tabs" at once.
+  - g. Given a Claude Code turn that waits on `npm test`, when "Use tabs" is sent into it, then `npm test` goes on in the background and Claude reads "Use tabs" at once; the same of an OpenCode 2 turn.
   - f. Given `followUpMode` `steer`, a running Claude Code turn and Claude's command "/review", then "/review the parser" reads "Queue" and is queued, "Look at /review" reads "Steer", and the queued command's Send now is off with "/review runs as a turn of its own, once this one ends."
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-mode="send|queue|steer"`.
 - **Sources:** `ui/src/App.jsx:1119`, `:4577`; `src/trebell-state.mjs:23`; WIRE-SUBMIT-01; WIRE-SUBMIT-04; CONV-STOP-01; LEDGER-COMP-2, LEDGER-COMP-41, LEDGER-COMP-49, LEDGER-COMP-50.

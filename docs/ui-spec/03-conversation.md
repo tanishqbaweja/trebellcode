@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-25 (S2-claude): CONV-STEP-03: an OpenCode subagent or command in the background reads running until it is done (check e). CONV-RETRY-01: a turn whose connection to OpenCode is away says so (check f).
 - 2026-12-25 (S2-claude): New: CONV-HISTORY-03, messages sent to a Claude Code conversation in a terminal are in its thread.
 - 2026-12-24 (S2-claude): CONV-NOTICE-01: a Claude Code turn no longer waits for a server that hangs, and names the ones it went without (check j).
 - 2026-12-24 (S2-claude): CONV-MSG-01: a message sent into a turn of Claude Code or Trebell Native waits in the turn until the model has it, as one into a Codex turn does (check h).
@@ -395,6 +396,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - b. Given a Native write whose approval the person declined, then it reads declined, not failed, the fold line's count of failed steps does not count it, and it folds with the turn's other steps.
   - c. Given a turn stopped while a command runs, then the command reads stopped, live and after a reload.
   - d. Given a turn that ends while a step still reads running, then the step reads done.
+  - e. Given an OpenCode subagent that works on in the background, then its step reads running after its turn, through the next one and a reload, and done once it is.
 - **Test hooks:** `data-tb-state="running|done|failed|declined|notAllowed|notRun|awaitingApproval|stopped|pending"` on the step's row; `data-tb="step.status"`; `data-tb="step.why"`.
 - **Sources:** `ui/src/components/TurnActivityCard.jsx:66-85`; `ui/src/activity-item.js:65-76`; `ui/src/activity-details.js:41-44`; `src/agent-relay.mjs:366-377`, `:2134-2145`; LEDGER-CONV-6, LEDGER-CONV-25, LEDGER-CONV-40, LEDGER-CONV-140, LEDGER-CONV-152, LEDGER-CONV-153, LEDGER-CONV-155, LEDGER-CONV-158, LEDGER-CONV-175, LEDGER-CONV-180, LEDGER-CONV-234.
 
@@ -516,6 +518,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - c. Given the same waits, then no step reads failed and the rail has no tick for them.
   - d. Given (M2) an OpenCode 2 turn whose request OpenCode sends again in 30 s, then the turn shows the retry with what OpenCode says and the live tool line a clock counting down, also in a window that opens the thread meanwhile; once OpenCode answers the line reads recovered, live and after a reload.
   - e. Given a Codex turn whose model has no room, then the turn shows the wait with its clock and Stop, goes on by itself, and has no error line, live and after a reload.
+  - f. Given an OpenCode 2 turn whose connection has been away for more than ten seconds, then its retry line says that Trebell keeps trying, with no clock, and reads recovered once the connection is back.
 - **Test hooks:** `data-tb="turn.live"` with `data-tb-state="retry"` and `data-tb-reason="rate-limit|network|server|provider"`; `data-tb-clock` on the countdown; (M2) `data-tb="turn.retry"` with `data-tb-state="running|recovered|stopped"`, `data-tb="retry.toggle"` and `data-tb="retry.message"`.
 - **Sources:** `src/native-agent-loop.mjs:2258`; `src/agent-relay.mjs:878-904`, `:1580-1584`, `:1729-1741`, `:2203-2206`; `ui/src/activity-item.js:78-102`; WIRE-PHASE-01; WIRE-RETRY-01; LEDGER-CONV-11, LEDGER-CONV-12, LEDGER-CONV-41, LEDGER-CONV-79, LEDGER-CONV-86, LEDGER-CONV-161, LEDGER-CONV-181, LEDGER-CONV-258.
 

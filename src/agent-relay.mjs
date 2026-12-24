@@ -1540,7 +1540,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // runs in the background (ClaudeAgentSession.followsWork): a read of the thread says so on copies of those stored items
   // (stillRunning), so a window that opens the thread again, reloads or reconnects keeps their rows running until the work's own rows
   // settle them. Once the session is gone nothing says so, and their stored rows settle.
-  function liveWorkSession(threadId){const session=sessions.get(String(threadId||""));return session instanceof MuseAgentSession&&session.observed.size||session instanceof ClaudeAgentSession&&session.live?.backgroundTasks.size?session:null}
+  function liveWorkSession(threadId){const session=sessions.get(String(threadId||""));return session instanceof MuseAgentSession&&session.observed.size||session instanceof ClaudeAgentSession&&session.live?.backgroundTasks.size||session instanceof OpenCodeAgentSession&&session.background.size?session:null}
+  // OpenCode's subagents and commands that go on in the background are told the same way (OpenCodeAgentSession.followsWork).
   const liveWorkItem=(session,item)=>item?.runsPastTurn===true&&(item.status==="inProgress"||item.status==="pending")&&session.followsWork(item.id)?{...item,stillRunning:true}:item;
   function withLiveWork(threadId,turns){
     const session=liveWorkSession(threadId);if(!session||!Array.isArray(turns))return turns;
@@ -1939,8 +1940,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       ?(remoteIo
         ?new AcpAgentSession({...common,runtime:"opencode",command:runtimeManager.executable(instance),args:["acp"],spawnProcess,remoteIo,version,onElicitation:request=>context.elicitation(thread,request),mcpServers:acpMcpServers})
         :(/(?:^|\s)v?2\./i.test(String(status.version||""))
-          ?new OpenCode2AgentSession({...common,version:status.version,command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})
-          :new OpenCodeAgentSession({...common,command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})))
+          ?new OpenCode2AgentSession({...common,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),version:status.version,command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})
+          :new OpenCodeAgentSession({...common,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})))
       // Muse Code through Meta's SDK on a `muse serve` of Trebell's own, the thread's model and Thinking level resolved against the
       // list its status check read, with the MCP servers the ACP harnesses get and the report turns Muse starts itself as wake turns.
       :instance.kind==="muse"
@@ -3125,6 +3126,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(lifecycle.outputDelta&&item.status!=="notRun")emit("item/commandExecution/outputDelta",{threadId,turnId:callTurnId,itemId:item.id,delta:lifecycle.outputDelta},outputIdentity(threadId,callTurnId,item.id,lifecycle));
       if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId:callTurnId,item,completedAtMs:now()});tellLateChanges(threadId,callTurnId,item)}
       else{if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);emit("item/tool/progress",{threadId,turnId:callTurnId,item})}
+    }else if(type==="user_message"){
+      // A message another window of the harness wrote into the conversation, in the turn that answers it.
+      const item={type:"userMessage",id:`user-${update.messageId}`,clientId:null,content:[{type:"text",text:redactSecretText(String(update.content?.text||""),{environment:threadStore.env})}]};
+      if(turnId&&threadStore.addItem(threadId,turnId,item))emit("item/completed",{threadId,turnId,item,completedAtMs:now()});
     }else if(type==="plan"||type==="plan_update"||type==="plan_removed"){
       const planEvent=acpPlanEvent(update);
       if(turnId&&planEvent){
@@ -4078,7 +4083,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A message that takes over the report Muse Code writes itself ends the report's turn first, with its own reply and tokens, so the
       // thread and the window show this turn running after it (MuseAgentSession.takeOverWake). The message's Muse turn is made here, so
       // a report Muse starts while this turn gathers its context joins it rather than starting a turn of its own after it.
-      if(session instanceof MuseAgentSession&&session.takeOverWake())await wakeSettlements.get(session)?.catch(()=>{});
+      // So does one that comes as OpenCode goes on by itself.
+      if((session instanceof MuseAgentSession||session instanceof OpenCodeAgentSession)&&session.takeOverWake())await wakeSettlements.get(session)?.catch(()=>{});
       // The turn keeps the model and the mode the window sent it with (none for one Trebell starts itself, a queued follow-up), which
       // the thread opened again names over its replies, as the window that sent it did.
       // Until the harness takes the message in, the turn says so (delivered), for a restart continuation to send it again. Trebell

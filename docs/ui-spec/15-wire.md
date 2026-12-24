@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S2-claude): New: WIRE-OPENCODE-01, what OpenCode does by itself is a turn of its own, its work in the background goes on as a running step, its commands run, and a turn outlasts a lost connection.
 - 2026-12-25 (S2-claude): New: WIRE-CLAUDE-02, a Claude Code conversation the person goes on with in a terminal: its name and its new messages.
 - 2026-12-24 (S2-claude): WIRE-SHAPE-02: `waits` on a message sent into a turn of Claude Code or Trebell Native, until the model has it.
 - 2026-12-24 (S2-claude): WIRE-CLAUDE-01: what a running Claude Code is told, a picked model, level and speed.
@@ -1098,6 +1099,37 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - d. Given the window comes back to a Claude Code thread, then it asks once, and for a thread of another harness nothing.
 - **Test hooks:** `tests/claude-outside.test.mjs`, `tests/ui-next-timeline-adapter.test.mjs`.
 - **Sources:** `src/claude-agent-session.mjs:1023`, as of `49bb6f62`; CONV-HISTORY-03, LAYOUT-HEADER-01.
+
+### WIRE-OPENCODE-01 What OpenCode does by itself
+
+- **Milestone:** M2.
+- **What is sent, and when:** OpenCode also works in a conversation without a message of Trebell's: a subagent it runs in the background reports back, or another window of OpenCode writes into the same conversation. Such a run is a turn of its own. `turn/started` gives it without a message, a message another window wrote follows as an `item/completed` with that `userMessage`, and then come its reply, steps, approvals and questions, as in every turn.
+- **States:** at rest / it runs for a message of Trebell's / it runs by itself / its connection is lost.
+- **Data:** OpenCode 2's events `session.execution.*`, `session.inbox.*` and `shell.exited`, and its requests `session.active`, `session.background` and `session.command`; OpenCode 1.x's `session.status` and the parts of its messages; `src/opencode2-agent-session.mjs`, `src/opencode-agent-session.mjs`.
+- **Rules:**
+  - The turn starts with the first thing OpenCode says or does in the run, so a run that says and does nothing has none, nor has a compaction the person asked for. It ends with the run. Stop ends it as any turn.
+  - A message of the person's that comes meanwhile ends that turn with what it said so far, and goes on with the run in its own.
+  - What OpenCode itself writes on the person's side, a subagent's report among it, is not shown as a message.
+  - A subagent or a command that goes on after its call has returned keeps that call's step running, on the turn that started it, until its own end, which says whether it failed (CONV-STEP-03). OpenCode 2 from 2.3 on runs every subagent so. The steps of a subagent in the background are not shown; its approvals and questions are.
+  - A message sent into an OpenCode 2 turn is followed by `session.background`: the command or subagent the turn waits on goes on in the background, and the model reads the message at once. An OpenCode without that request reads it once they end.
+  - A message that starts with the name of one of OpenCode's commands, also one kept in a folder (`/git/commit`), runs that command with the text and the files after it. It leaves out what Trebell adds to a message. The turn ends with the run the command started, or with the command itself when it started none. A path or a name OpenCode does not list goes as a message.
+  - When the connection to OpenCode 2 breaks, the turn waits with the text it has and Trebell connects again, four times within ten seconds. The server Trebell started is asked for as long as it runs and cannot be reached; after those ten seconds the turn's retry line says so. Stop ends the turn at once, and OpenCode is told again when it is back. Of a server that is not Trebell's, one that has ended, and one that can be reached but does not say what it runs, the turn ends after those four and says why.
+- **Example:** a subagent reports back after its turn:
+
+  ```
+  ← {"method":"turn/started","params":{"threadId":"th-41","turn":{"id":"tu-9","status":"inProgress","startedAtMs":1766600200000,"items":[]}}}
+  ← {"method":"item/completed","params":{"threadId":"th-41","turnId":"tu-9","completedAtMs":1766600204000,"item":{"type":"textSegment","id":"seg-1","phase":"final","text":"The reviewer found two problems.","superseded":null,"reply":{"itemId":"assistant-tu-9","offset":0}}}}
+  ```
+
+- **Checks:**
+  - a. Given a turn that has ended and a subagent that reports back, then the reply is a turn of its own in every window, which waits on an approval OpenCode asks for in it, and both turns are there after a reopen.
+  - b. Given a message written in another window of OpenCode, then it is the message of that turn; a message of Trebell's is never shown twice.
+  - c. Given such a turn that runs and a message sent, then that turn ends as completed with what it said, and the rest is the message's.
+  - d. Given a subagent or a command in the background, then its step reads running through the end of its turn, the next turn and a reopen, and then done or failed; its own steps are in no turn.
+  - e. Given "/git/commit the docs too" and OpenCode listing `git/commit`, then OpenCode is sent the command and "the docs too". Given a command that asks no model, then the turn ends with it. Given Stop before the command answers, then the turn ends stopped. "/src/parser.js drops quotes" goes as a message.
+  - f. Given the server Trebell started, alive and out of reach for longer than ten seconds, then the turn goes on once it is back, with what was said meanwhile; Stop ends it at once.
+- **Test hooks:** `tests/opencode-own-runs.test.mjs`, `tests/opencode2-stream-reconnect.test.mjs`, `ui-next/e2e/opencode-turns.spec.js`.
+- **Sources:** `src/opencode2-agent-session.mjs:170`, `:502`, `:721`, `src/opencode-agent-session.mjs:1285`, as of `49bb6f62`; CONV-STEP-03, CONV-RETRY-01, COMPOSER-FOLLOW-01, COMPOSER-SLASH-01.
 
 ### WIRE-SUBMIT-01 `trebell/turn/submit`
 

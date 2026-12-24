@@ -212,3 +212,36 @@ test("CONV-STOP-01, LEDGER-CONV-106: a Stop whose answer comes after its turn en
     await expect(rows.stop).toHaveAttribute("data-tb-state","stop");await expect(rows.stop).toBeEnabled();await expect(hook(page,"turn.forceStop")).toHaveCount(0);await expect(rows.line.last()).toHaveAttribute("data-tb-state","working");
   });
 });
+
+const says=(emit,type,data,sessionID="ses_main")=>emit({type:`session.${type}`,data:{sessionID,...data}});
+test("WIRE-OPENCODE-01 a, CONV-STEP-03 e: an OpenCode 2 subagent in the background reads running after its turn and a reload until it is done, and what OpenCode then does is a turn of its own, with its approval",async({page})=>{
+  await onHarness(page,"opencode",v2({server:{sessions:{ses_child:{id:"ses_child",parentID:"ses_main"}}},onPrompt:({fake,sessionID,emit,reply})=>{
+    fake.active.add("ses_child");says(emit,"tool.input.started",{id:"call_1",name:"subagent"});says(emit,"tool.called",{id:"call_1",input:{description:"Review the parser"}});
+    says(emit,"tool.success",{id:"call_1",metadata:{sessionID:"ses_child"},content:[{type:"text",text:"Started."}]});reply("A reviewer is on it.","msg_a1");answer(emit,sessionID,"A reviewer is on it.");
+  }}),async({thread,open,say,rows,ended,unfold,reload,stand,card})=>{
+    const {fake}=stand,agent=page.locator('[data-tb="turn.item"][data-tb-item-id="call_1"]'),FOUND="The reviewer found two problems.";
+    await open(thread());await say("Review the parser");await ended("finished");
+    for(const again of [false,true]){if(again)await reload();await unfold(0);await expect(agent).toHaveAttribute("data-tb-state","running")}
+    fake.active.delete("ses_child");says(fake.emit,"execution.succeeded",{},"ses_child");await expect(agent).toHaveAttribute("data-tb-state","done");
+    fake.active.add("ses_main");fake.messages.push({id:"msg_report",type:"synthetic",text:"<subagent>Two problems.</subagent>"});
+    const item={type:"synthetic",delivery:"steer",payload:{text:"<subagent>Two problems.</subagent>"}};says(fake.emit,"inbox.enqueued",{inboxID:"msg_report",item});says(fake.emit,"execution.started");says(fake.emit,"inbox.delivered",{inboxID:"msg_report"});
+    more(fake.emit,"ses_main",FOUND,"msg_a2");await expect(rows.text.last()).toHaveText(FOUND);
+    fake.emit({type:"permission.asked",data:{id:"per_1",sessionID:"ses_main",action:"shell",resources:["npm test"],save:[],metadata:{command:"npm test"}}});await expect(card.view).toBeVisible();await card.press("Allow once");
+    await expect.poll(()=>fake.called("POST /api/session/ses_main/permission/per_1/reply").length).toBe(1);fake.messages.push({id:"msg_a2",type:"assistant",content:[{type:"text",text:FOUND}]});succeeded(fake.emit,"ses_main");
+    for(const again of [false,true]){if(again)await reload();await expect(rows.line).toHaveCount(2);await expect(rows.answer).toHaveText(["A reviewer is on it.",FOUND]);await expect(rows.messages).toHaveCount(1);await expect(page.getByText("Two problems.",{exact:true})).toHaveCount(0)}
+  });
+});
+
+test("CONV-RETRY-01 f, WIRE-OPENCODE-01 f: an OpenCode 2 turn whose connection is away for longer than ten seconds says that Trebell keeps trying, and shows what was said meanwhile once it is back",async({page})=>{
+  const ANSWER="The parser handles nested quotes now.",WAITS="Trebell lost its connection to OpenCode and keeps trying.";let away=false;
+  const events=({res,emit})=>{if(away)return res.destroy();res.writeHead(200,{"content-type":"text/event-stream"});res.write('data: {"id":"evt_0","type":"server.connected","data":{}}\n\n');listening.add(res);res.on("close",()=>listening.delete(res));void emit},listening=new Set();
+  const tell=event=>{for(const res of listening)res.write(`data: ${JSON.stringify({id:"evt_"+Math.random(),created:Date.now(),...event})}\n\n`)};
+  // Trebell's tries come three seconds apart; here three tenths of one.
+  await onHarness(page,"opencode",v2({timers:{3000:300},server:{heartbeatMs:0,routes:{"GET /api/event":events}},onPrompt:({sessionID,reply})=>{started(tell,sessionID);more(tell,sessionID,"The parser ");reply(ANSWER,"msg_a1")}}),async({thread,open,say,rows,ended,reload,stand})=>{
+    await open(thread());await say("Fix the parser");await expect(rows.text).toHaveText("The parser");
+    away=true;for(const res of listening)res.destroy();
+    await expect(rows.retry).toHaveAttribute("data-tb-state","running",{timeout:20_000});await expect(rows.retry).toContainText(WAITS);await expect(rows.text).toHaveText("The parser");await expect(rows.stop).toBeEnabled();
+    away=false;await expect(rows.text).toHaveText(ANSWER,{timeout:20_000});tell({type:"session.text.ended",data:{sessionID:"ses_main",assistantMessageID:"msg_a1",ordinal:0,text:ANSWER}});stand.fake.active.delete("ses_main");succeeded(tell,"ses_main");await ended("finished");
+    for(const again of [false,true]){if(again)await reload();await expect(rows.answer).toHaveText(ANSWER);await expect(rows.error).toHaveCount(0)}
+  });
+});

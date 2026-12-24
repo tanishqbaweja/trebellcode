@@ -139,3 +139,50 @@ test("a lost OpenCode 2 stream is subscribed to again at once and then three sec
     t.mock.timers.reset();await session.close();
   }
 });
+
+// The server Trebell started is a process of its own: as long as it runs, its connection comes back.
+const refuse=()=>({async*[Symbol.asyncIterator](){throw Object.assign(new Error("Transport: fetch failed"),{name:"ClientError",reason:"Transport"})}});
+const pass=async(t,seconds,until=()=>false)=>{for(let step=0;step<seconds&&!until();step++){t.mock.timers.tick(1_000);await settle()}};
+test("WIRE-OPENCODE-01 f, CONV-RETRY-01 f: while the server Trebell started runs and cannot be reached, the turn waits with what it has and says so once, and goes on when it is back",{timeout:30_000},async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  let away=true;const kept=[{id:"msg_a1",type:"assistant",content:[{type:"text",text:"The parser is fixed"}]},{id:"msg_user",type:"user"}];
+  const fake=fakeOpenCode2Client({overrides:{"event.subscribe":(_options,count)=>count>0&&away?refuse():null,"session.active":async()=>RUNNING,"message.list":async()=>({data:kept})}}),{session,updates}=await startedSession(t,fake);
+  const shown=()=>updates.filter(update=>update.sessionUpdate==="agent_message_chunk").map(update=>update.content.text).join(""),waits=()=>updates.filter(update=>update.sessionUpdate==="runtime_error").map(update=>[update.willRetry,update.message]);
+  try{
+    session.server.child={};const turn=running(session);await eventually(()=>fake.called("session.prompt").length===1);
+    fake.emit({type:"session.text.delta",data:{sessionID:"ses_main",assistantMessageID:"msg_a1",ordinal:0,delta:"The parser "}});await eventually(()=>shown()==="The parser ");
+    fake.breakStreams();await pass(t,9);assert.deepEqual(waits(),[],"a moment's break is not worth a word");await pass(t,60);
+    assert.deepEqual([turn.value,shown(),waits()],["running","The parser ",[[true,"Trebell lost its connection to OpenCode and keeps trying. OpenCode still runs, and what it did meanwhile comes once it is back."]]]);
+    away=false;await pass(t,6);assert.equal(shown(),"The parser is fixed");
+    fake.emit({type:"session.text.ended",data:{sessionID:"ses_main",assistantMessageID:"msg_a1",ordinal:0,text:"The parser is fixed."}});kept[0].content[0].text="The parser is fixed.";fake.emit({type:"session.execution.succeeded",data:{sessionID:"ses_main"}});
+    await eventually(()=>turn.value!=="running");assert.deepEqual([turn.value,shown(),fake.called("session.interrupt").length],["end_turn","The parser is fixed.",0]);
+  }finally{t.mock.timers.reset();await session.close()}
+});
+
+test("WIRE-OPENCODE-01 f: Stop ends the turn at once while the connection is away, and OpenCode is told again when it is back; a server that ended ends the turn with why",{timeout:30_000},async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  let away=true;const fake=fakeOpenCode2Client({overrides:{"event.subscribe":(_options,count)=>count>0&&away?refuse():null,"session.active":async()=>RUNNING,"session.interrupt":()=>away?new Promise(()=>{}):{interrupted:true}}}),{session}=await startedSession(t,fake);
+  try{
+    session.server.child={};const turn=running(session);await eventually(()=>fake.called("session.prompt").length===1);fake.breakStreams();await pass(t,20);
+    await session.cancel();await settle();assert.deepEqual([turn.value,fake.called("session.interrupt").length],["cancelled",1]);
+    away=false;await pass(t,6);assert.equal(fake.called("session.interrupt").length,2);
+    away=true;session.unsettled=false;const next=running(session,"Again");await eventually(()=>fake.called("session.prompt").length===2);fake.breakStreams();await pass(t,20);assert.equal(next.value,"running");
+    session.serverExit={code:1};await pass(t,20,()=>next.value!=="running");assert.equal(next.value,LOST);
+  }finally{t.mock.timers.reset();away=false;await session.close()}
+});
+
+for(const over of [true,false])test(`WIRE-OPENCODE-01 a: what OpenCode did by itself while its connection was away is a turn of its own once it is back, ${over?"ended as it ended there":"and goes on with it"}`,{timeout:30_000},async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  let runs={},kept=[{id:"msg_a1",type:"assistant",content:[{type:"text",text:"A reviewer is on it."}]},{id:"msg_user",type:"user"}];const own=[];
+  const fake=fakeOpenCode2Client({overrides:{"session.active":async()=>runs,"message.list":async()=>({data:kept})}}),{session,updates}=await startedSession(t,fake,{onWakeTurn:promise=>own.push(promise)});
+  try{
+    const turn=running(session);await eventually(()=>fake.called("session.prompt").length===1);fake.emit({type:"session.execution.succeeded",data:{sessionID:"ses_main"}});await eventually(()=>turn.value==="end_turn");updates.length=0;
+    const report=[{id:"msg_a2",type:"assistant",content:[{type:"text",text:"Two problems."}]},{id:"msg_report",type:"synthetic",text:"<subagent>Two problems.</subagent>"}];
+    kept=[...(over?[{id:"msg_idle",type:"idle",outcome:"succeeded"}]:[]),...report,...kept];if(!over)runs=RUNNING;
+    fake.breakStreams();await eventually(()=>own.length===1);
+    if(!over){fake.emit({type:"session.text.ended",data:{sessionID:"ses_main",assistantMessageID:"msg_a2",ordinal:0,text:"Two problems. Both fixed."}});fake.emit({type:"session.execution.succeeded",data:{sessionID:"ses_main"}})}
+    assert.equal((await own[0]).stopReason,"end_turn");assert.equal(updates.filter(update=>update.sessionUpdate==="agent_message_chunk").map(update=>update.content.text).join(""),over?"Two problems.":"Two problems. Both fixed.");
+    // It is told once: another break brings nothing.
+    runs={};fake.breakStreams();await settle();assert.equal(own.length,1);
+  }finally{t.mock.timers.reset();await session.close()}
+});
