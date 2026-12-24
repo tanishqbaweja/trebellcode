@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): SIDEBAR-ROW-01: a thread that runs in a profile with a colour carries it on its harness chip, and the tooltip names the profile. SIDEBAR-FOOTER-01: Settings and Usage open their windows, and the harness button opens the row it is about and says a harness's state in HARNESS-STATE-01's words. SIDEBAR-MOVE-01, SIDEBAR-ARCHIVE-01 and SIDEBAR-DELETE-01 ask first, or do not, as "Ask before" in Settings says. Reason: SETTINGS-WINDOW-01, SETTINGS-ASK-01, HARNESS-PROFILE-01, HARNESS-STATE-01.
 - 2026-12-24 (S2-codex): SIDEBAR-MENU-01, SIDEBAR-FORK-01: a thread of any harness this window can send to takes the same actions as a Native one, from its menu, the header's title, the palette and the keys. The classic's "Open in" its harness has nothing to do here, since no thread waits for a switch.
 - 2026-12-24 (M1-LEDGER): SIDEBAR-LIST-01: the current thread's row comes into view as it is opened from elsewhere and as a search is cleared (check h). Reason: LEDGER-PERF-24.
 - 2026-12-24 (S2-sends): SIDEBAR-OPEN-01: a thread of any harness this window can send to opens with its composer, as a Native one does. SIDEBAR-FOOTER-01 names the app's default harness.
@@ -59,17 +60,17 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### SIDEBAR-FOOTER-01 The footer and the harness button
 
 - **Milestone:** M1 (Settings, Usage and the harness button, opening the classic UI's dialog), M3 (they open Settings and Usage), M4 (the classic's other destinations, as their surfaces are built).
-- **What the person sees:** at the foot of the sidebar, Settings, with its key (Ctrl+,), and Usage. Until M3 both open the small dialog that says Settings and Usage are in the classic UI in this version (LAYOUT-MODAL-01). Under them, the harness button: the app's default harness ("Trebell Native"), where a first new thread starts and which the threads themselves never wait for, with a dot for its connection, and under the name the model provider Trebell Native calls ("OpenAI API"), or "Agent harness" for another harness. Its tooltip says the connection's state and "Configure Trebell Native"; pressing it opens the same dialog in M1 and M2, and Trebell Native's provider settings from M3. Destinations the classic's footer has for surfaces the new UI does not have yet (Projects, History, Browser, Agents, Tools, Environments) do not show until those surfaces are built.
+- **What the person sees:** at the foot of the sidebar, Settings, with its key (Ctrl+,), and Usage. Until M3 both open the small dialog that says Settings and Usage are in the classic UI in this version (LAYOUT-MODAL-01). Under them, the harness button: the app's default harness ("Trebell Native"), where a first new thread starts and which the threads themselves never wait for, with a dot for its connection, and under the name the model provider Trebell Native calls ("OpenAI API"), or "Agent harness" for another harness. Its tooltip says the connection's state and "Configure Trebell Native"; pressing it opens the same dialog in M1 and M2, and from M3 it opens Settings: for Trebell Native at `models.key` without a usable key, else at `models.provider`; for another harness at its row in Harnesses (SETTINGS-WINDOW-01). Destinations the classic's footer has for surfaces the new UI does not have yet (Projects, History, Browser, Agents, Tools, Environments) do not show until those surfaces are built.
 - **States:** connected / connecting / not connected; while Trebell has not yet said which harness runs, the button reads "Starting" and names none.
 - **Data:** the active harness and whether it is ready, `agentRuntime`, `agentRuntimeReady` and `agentRuntimeStatus` in `/api/bootstrap` (`src/gui-server.mjs:1501-1505`); the socket's state (WIRE-SOCKET-01); Native's provider (`modelProvider`, `src/trebell-state.mjs:62`) by the name the providers list gives it (`GET /api/providers`, `src/gui-server.mjs:2557`); `settings`, Ctrl+, (`ui/src/keybindings.js:37`); the classic's footer and harness button (`ui/src/components/ThreadSidebar.jsx:317-334`).
 - **Rules:**
   - The dot is never the only sign: the state's word is in the button's name and tooltip (PRIN-LOOK-01).
-  - Connected means the socket is ready and the harness says it is ready; connecting means the socket is connecting or the harness is starting; not connected means the socket dropped or the harness is not ready, with its status in the tooltip as the server words it.
+  - Connected means the socket is ready and the harness says it is ready; connecting means the socket is connecting or the harness is starting; not connected means the socket dropped or the harness is not ready, with its status in the tooltip as the server words it, and from M3 with the word and the sentence of its state (HARNESS-STATE-01).
   - A destination shows its key beside its name only when its command has a key (LEDGER-THREAD-116).
 - **Checks:**
   - a. Given Native active and ready on OpenAI, then the button reads "Trebell Native" over "OpenAI API", its state is connected, and its tooltip ends "Configure Trebell Native".
   - b. Given the socket dropped, then the button's state is not connected within 1 s, and connected again once the socket is back.
-  - c. Given M1, when the person presses Settings, Usage or the harness button, then LAYOUT-MODAL-01's dialog opens, and nothing else changes.
+  - c. Given M1, when the person presses Settings, Usage or the harness button, then LAYOUT-MODAL-01's dialog opens, and nothing else changes. Given M3, then Settings and Usage open their windows, and the harness button, with Codex the app's harness and signed out, opens Codex's row.
   - d. Given M1, then the footer shows no Projects, History, Browser, Agents, Tools or Environments.
 - **Test hooks:** `data-tb="sidebar.settings"`, `data-tb="sidebar.usage"`, `data-tb="sidebar.harness"` with `data-tb-state="connected|connecting|disconnected|starting"`.
 - **Sources:** `ui/src/components/ThreadSidebar.jsx:317-334`; `src/gui-server.mjs:1501-1505`; LAYOUT-MODAL-01; LEDGER-THREAD-103, LEDGER-THREAD-104, LEDGER-THREAD-112, LEDGER-THREAD-113, LEDGER-THREAD-116.
@@ -105,14 +106,15 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### SIDEBAR-ROW-01 A thread row
 
-- **Milestone:** M1.
-- **What the person sees:** one line: the status mark (SIDEBAR-STATUS-01), the thread's title, then for a thread of another harness a chip naming its harness, for a thread with pull requests a chip with the first one's number ("#42", or "#42 +1" when there are more), and at the end the thread's age ("now", "5m", "3h", "2d", then the date), or for a snoozed thread when it wakes ("Wakes Mon 9:00"). A title too long for the row ends with an ellipsis. The row's tooltip gives the whole title, the project's name (or "General chat"), the harness, and the date and time of the thread's last activity (or of its wake). The thread shown in the main column has its row marked as the current one. While the pointer is on a row or the keyboard is in it, the row's menu button shows at its end (SIDEBAR-MENU-01).
+- **Milestone:** M1, M3 (the profile's colour).
+- **What the person sees:** one line: the status mark (SIDEBAR-STATUS-01), the thread's title, then for a thread of another harness a chip naming its harness, with a small round mark in the colour of the thread's profile when it has one (M3), for a thread with pull requests a chip with the first one's number ("#42", or "#42 +1" when there are more), and at the end the thread's age ("now", "5m", "3h", "2d", then the date), or for a snoozed thread when it wakes ("Wakes Mon 9:00"). A title too long for the row ends with an ellipsis. The row's tooltip gives the whole title, the project's name (or "General chat"), the harness, with the thread's profile after it when that harness has several ("Codex, Work", M3), and the date and time of the thread's last activity (or of its wake). The thread shown in the main column has its row marked as the current one. While the pointer is on a row or the keyboard is in it, the row's menu button shows at its end (SIDEBAR-MENU-01).
 - **States:** idle / current / hovered or focused / its menu open.
-- **Data:** the record's `title`, `harness`, `project`, `section`, `snoozedUntil`, `pullRequests` and `activityAtMs` (WIRE-FEED-03); a project's name from the projects list (`GET /api/projects`, `src/gui-server.mjs:2750`), else its folder's own name (`workspaceLabel`, `ui/src/workspace-label.js:6`); the harnesses' names (`strings.md`, Names); ages and dates by PRIN-VOICE-02; the classic's row (`ui/src/components/ThreadSidebar.jsx:64-144`): its title, "Untitled task" for a thread with neither a name nor a message (`:17`), its chips (`:92-99`, `:120`) and the line under its title (`:121`).
+- **Data:** the record's `title`, `harness`, `project`, `section`, `snoozedUntil`, `pullRequests` and `activityAtMs` (WIRE-FEED-03); a project's name from the projects list (`GET /api/projects`, `src/gui-server.mjs:2750`), else its folder's own name (`workspaceLabel`, `ui/src/workspace-label.js:6`); the harnesses' names (`strings.md`, Names); the thread's profile, `runtimeInstanceId` (WIRE-FEED-03), with its name and colour from `known` in `GET /api/harnesses`, which holds profiles that are switched off or removed too (S3-21); ages and dates by PRIN-VOICE-02; the classic's row (`ui/src/components/ThreadSidebar.jsx:64-144`): its title, "Untitled task" for a thread with neither a name nor a message (`:17`), its chips (`:92-99`, `:120`) and the line under its title (`:121`).
 - **Rules:**
   - The title is the record's `title`: the thread's name, else its first message (WIRE-FEED-03), so a new thread reads its first message as its title from its first frame. A thread with neither reads "Untitled thread". The header shows the same title for the same thread (LAYOUT-HEADER-01).
   - The row is one line and never wraps (PRIN-DENSITY-01): only the title gives way, and the chips and the age keep their room. What the classic shows under the title (the model and the age) moves to the end of the line (the age) and to the tooltip (the project); the model a turn ran shows on that turn's working and fold lines (CONV-LIVE-01).
   - A section is told by the heading the row sits under: the row has no dot of its own for it.
+  - The mark's colour is said in the tooltip's words by the profile's name, never by the colour alone.
   - Ages move on once a minute while the window is visible, in one draw of the rows whose age text changed. While a turn runs in the shown thread they wait for its end, so a streaming turn draws nothing in the sidebar (PERF-P1).
   - Once a snoozed thread's wake time has passed while it is still snoozed (no window woke it, WIRE-COEXIST-04), the row reads "Due to wake" in place of the wake time.
 - **Checks:**
@@ -122,7 +124,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given a thread snoozed until Monday 9:00, then its row reads "Wakes" with that time in place of its age; once that time has passed and the thread is still snoozed, it reads "Due to wake".
   - e. Given a record with neither a name nor a first message, then the row reads "Untitled thread".
   - f. Given a thread shown and a reply streaming into it for 4 s across a minute's change, then no row of the sidebar draws until the turn ends.
-- **Test hooks:** `data-tb="sidebar.row"` with `data-tb-thread-id`, `data-tb-state` (SIDEBAR-STATUS-01) and `aria-current="page"` on the current row; `data-tb="sidebar.row.harness"`; `data-tb="sidebar.row.pr"`; `data-tb="sidebar.row.age"`; `data-tb="sidebar.row.menuButton"`.
+  - g. Given a Codex thread in the profile Work, whose colour is teal, then its chip carries the teal mark and its tooltip reads "Codex, Work"; given a change of the colour in Settings, then the row follows without a reload.
+- **Test hooks:** `data-tb="sidebar.row"` with `data-tb-thread-id`, `data-tb-state` (SIDEBAR-STATUS-01) and `aria-current="page"` on the current row; `data-tb="sidebar.row.harness"`, with `data-tb="harness.colour"` and its `data-tb-colour` in it; `data-tb="sidebar.row.pr"`; `data-tb="sidebar.row.age"`; `data-tb="sidebar.row.menuButton"`.
 - **Sources:** `ui/src/components/ThreadSidebar.jsx:17`, `:64-144`; `ui/src/workspace-label.js:6`; WIRE-FEED-03; PRIN-VOICE-02; LEDGER-THREAD-1, LEDGER-THREAD-79, LEDGER-THREAD-94, LEDGER-THREAD-95, LEDGER-THREAD-96, LEDGER-THREAD-107.
 
 ### SIDEBAR-STATUS-01 What a row's mark says
@@ -251,11 +254,12 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A move sends one request; a second press while it is on its way sends nothing.
   - The row's section is the record's: it moves when the changed record or the request's answer comes, whichever is first, and the two never move it twice.
   - A move from the keyboard acts on the thread the header names (SIDEBAR-OPEN-01).
+  - With "Unpinning a thread" on in Settings, Unpin asks first in the app's own dialog, "Unpin “Fix the parser's offsets”?", with Unpin and Cancel and the keyboard on Cancel. Pin, Settle and an Undo never ask (SETTINGS-ASK-01, M3).
 - **Checks:**
   - a. Given a Native thread in Active, when the person picks Pin, then one `thread/section/move` is sent with `sectionId` `Pinned`, the row moves to Pinned, the toast reads "Thread pinned", and the other rows keep their order.
   - b. Given a pinned General chat, when the person picks Unpin, then the thread goes back to General.
   - c. Given a thread shown, when the person presses Ctrl+Shift+S twice, letting each move land, then it is settled and then back in its section, each with its toast.
-- **Test hooks:** `data-tb="sidebar.menu.item"` with `data-tb-action`; `data-tb="toast.undo"` (SIDEBAR-UNDO-01).
+- **Test hooks:** `data-tb="sidebar.menu.item"` with `data-tb-action`; `data-tb="toast.undo"` (SIDEBAR-UNDO-01); `data-tb="dialog.unpin"`.
 - **Sources:** `src/agent-relay.mjs:2451-2465`; `ui/src/thread-actions.js:46-91`; `ui/src/App.jsx:2519`; `ui/src/keybindings.js:8-9`; LEDGER-THREAD-10, LEDGER-THREAD-108.
 
 ### SIDEBAR-SNOOZE-01 Snooze and Wake
@@ -286,17 +290,18 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The row goes when the server answers; an archive that is refused leaves it where it was (SIDEBAR-FAIL-01).
   - Undo puts the thread back in its section; a thread that comes back in another section is moved back to its own.
+  - With "Archiving a thread" on, Archive asks the same way, "Archive “Fix the parser's offsets”?", with Archive and Cancel, and offers Undo as always (SETTINGS-ASK-01, M3).
 - **Checks:**
   - a. Given a Native thread in Active, when the person archives it, then `thread/archive` is sent once, the row goes, and the toast reads "Thread archived"; Undo brings the row back at its place.
   - b. Given the shown thread archived, then the start screen shows with its project picked.
   - c. Given thread B opening after the person left thread A, when the person archives A, then B still opens; given the person archives B as it opens, then B's open ends and the start screen shows.
-- **Test hooks:** `data-tb="sidebar.menu.item"` with `data-tb-action="archive"`; `data-tb="toast.undo"`.
+- **Test hooks:** `data-tb="sidebar.menu.item"` with `data-tb-action="archive"`; `data-tb="toast.undo"`; `data-tb="dialog.archive"`.
 - **Sources:** `src/agent-relay.mjs:2689-2690`; `ui/src/thread-actions.js:78-90`; LEDGER-THREAD-27.
 
 ### SIDEBAR-DELETE-01 Delete
 
 - **Milestone:** M1.
-- **What the person sees:** Delete asks first, in the app's own dialog, never the browser's: "Delete “Fix the parser's offsets”? This cannot be undone.", with "Delete thread" and "Cancel", the keyboard on Cancel. Cancel, Escape or the close button keeps the thread. "Delete thread" deletes it: its row goes, and if it was shown, a new draft in its project shows. A delete cannot be undone, so it offers no Undo.
+- **What the person sees:** Delete asks first, unless the person turned that off (SETTINGS-ASK-01, M3), when it deletes at once and a toast says "Thread deleted", with no Undo. It asks in the app's own dialog, never the browser's: "Delete “Fix the parser's offsets”? This cannot be undone.", with "Delete thread" and "Cancel", the keyboard on Cancel. Cancel, Escape or the close button keeps the thread. "Delete thread" deletes it: its row goes, and if it was shown, a new draft in its project shows. A delete cannot be undone, so it offers no Undo.
 - **States:** asking / deleting / deleted / refused (SIDEBAR-FAIL-01).
 - **Data:** `thread/delete` (`src/agent-relay.mjs:2441-2450`), the deleted thread in the feed's `removed` (WIRE-FEED-02); the classic asks in its own dialog (`askConfirm`, `ui/src/ask-dialog.js:61`; `ui/src/thread-actions.js:122-124`).
 - **Rules:**

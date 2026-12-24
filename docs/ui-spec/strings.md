@@ -2,10 +2,11 @@
 
 Every string the new UI shows, with its id, its text and where it shows. The UI takes each string from its string module by id (`ui-next/src/strings/strings.ts`, U1-1), and the module follows this file: a string the UI shows has an id here, and an id here is used by the UI (PRIN-VOICE-03). A chapter that quotes a string gives its first text; from then on this file is where it lives, and a change of wording is a change here.
 
-This part holds the strings of `01-layout.md` (with the principles' strings its screens draw), `02-sidebar.md`, `03-conversation.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md` and the error screen. Later chapters add theirs.
+This part holds the strings of `01-layout.md` (with the principles' strings its screens draw), `02-sidebar.md`, `03-conversation.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `09-settings.md`, `10-usage.md`, `11-welcome.md`, `12-desktop.md`, `13-keyboard-and-focus.md`, `17-harnesses.md`, `18-connections.md`, `19-providers.md` and the error screen. Later chapters add theirs.
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): The strings of step 3: a section each for 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers, and what they add to the shared actions, the notices, the start screen, the right panel, the numbers, the conversation, the sidebar, the composer and the palette. `composer.profile`, `composer.profile.running` and `composer.profile.switching` name a profile, no longer an account. `conv.retry.recovered` and `conv.retry.stopped`, which stood here twice, stand once. Reason: the spec of step 3.
 - 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
@@ -37,7 +38,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 - Every string starts as a sentence does, with a capital letter or a placeholder, as the strings check asks (`tests/ui-next-strings.test.mjs`). So a step's status, a file change's kind or an option's tag, which stands alone, starts with a capital ("Waiting for approval", "Added", "Default"), and the one form of a count that starts with its number is written with `{count}` ("{count} step"), which reads "1 step". A duration below a second is "Under 1s" where it stands alone, and a fold line has whole sentences of its own for it, which read "under 1s" inside them; money below a cent is "Under $0.01". The one string that starts in lower case is a brand its maker writes so, `provider.xai` ("xAI"), which the strings check lists by its id (`LOWER_CASE_BRANDS`). Two strings start with a sign, which the strings check does not take as it stands: the window title's count in brackets (`app.titleNeedsYou`) and macOS's Command key (`keys.mod.mac`). The string module holds neither yet; the item that adds them to it settles how the check takes them.
 - A clock or a duration shown beside a string (`Working` and `0:42`) is a number in its own element, not part of the string (PRIN-VOICE-02).
 - Words the server sends (a harness's error, a provider's reason, a file name, a command line, the model's text) show as they come and are not here; they sit in elements marked `data-tb-data`.
-- "M2", "M3", "M4" mark a string first shown in that milestone; a row with no mark is shown in M1. "The same" means the same place as the row above, and a row that needs a milestone mark has its own.
+- "M2", "M3", "M4" mark a string first shown in that milestone; a row with no mark is shown in M1. In the sections of 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers a row with no mark is shown in M3. "The same" means the same place as the row above, and a row that needs a milestone mark has its own.
 - A line that lists a varying number of entries (the kinds a group line counts) has one whole string for each number of entries, `conv.group.line.1` to `conv.group.line.6`, so nothing is put together in code (PRIN-VOICE-03); the entries fill it in the order its item gives.
 
 ## The window and shared actions
@@ -49,8 +50,39 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `action.backToClassic` | Back to classic | The error screen, the startup failure, the version notice and the lane's harness notes |
 | `action.retry` | Retry | A thread that failed to open, the startup failure, a history page that failed |
 | `action.reload` | Reload | The version notice; a conversation row that could not be shown (`conv.row.reload`) |
-| `action.cancel` | Cancel | The classic Settings dialog (LAYOUT-MODAL-01) |
+| `action.cancel` | Cancel | The classic Settings dialog (LAYOUT-MODAL-01); from M3 every question, form and slow action that can be stopped |
 | `action.dismiss` | Dismiss | A notice that has no end of its own (LAYOUT-NOTICES-01) |
+| `action.add` | Add | A form's or a result's button (M3) |
+| `action.add.doing` | Adding | The same while it runs (M3) |
+| `action.edit` | Edit | An entry of a list (SETTINGS-LIST-01) (M3) |
+| `action.save` | Save | A form, a key, a theme while it is made (M3) |
+| `action.save.doing` | Saving | The same while it runs, and a row whose save takes longer than 200 ms (SETTINGS-SAVE-01) (M3) |
+| `action.remove` | Remove | Last in an opened entry; a key's row (M3) |
+| `action.remove.doing` | Removing | The same while it runs (M3) |
+| `action.replace` | Replace | A key's row (SETTINGS-KEY-01) (M3) |
+| `action.install` | Install | A harness's row (M3) |
+| `action.install.doing` | Installing | The same while it runs (M3) |
+| `action.update` | Update | A harness's row (M3) |
+| `action.update.doing` | Updating | The same while it runs (M3) |
+| `action.signIn` | Sign in | A harness, a host, an MCP server (M3) |
+| `action.signIn.doing` | Signing in | The same while it runs (M3) |
+| `action.signOut` | Sign out | The same (M3) |
+| `action.signOut.doing` | Signing out | The same while it runs (M3) |
+| `action.test` | Test | A key's row, short texts (M3) |
+| `action.test.doing` | Testing | The same while it runs (M3) |
+| `action.bringIn` | Bring in | Chats, projects, servers, themes (M3) |
+| `action.bringIn.doing` | Bringing in | The same while it runs (M3) |
+| `action.refresh` | Refresh | The head of a section, of a list and of Usage; a harness's row (M3) |
+| `action.refresh.doing` | Refreshing | The same while it reads (M3) |
+| `action.copy` | Copy | The version, a path, the facts of a report (M3) |
+| `action.copied` | Copied | The same, for 1.5 s after a copy (M3) |
+| `action.open` | Open | A folder; a notice that leads to a setting (M3) |
+| `action.show` | Show | A covered address (SETTINGS-ADDRESS-01) (M3) |
+| `action.hide` | Hide | The same while it is shown (M3) |
+| `action.play` | Play | Beside a sound (SETTINGS-ALERTS-01) (M3) |
+| `action.putBack` | Put back | A setting that is not as it came (SETTINGS-CHANGED-01) (M3) |
+| `action.delete` | Delete | A theme, old steps, old usage records (M3) |
+| `action.back` | Back | A section in a narrow window; Find themes; Licences (M3) |
 
 ## The shell (01-layout)
 
@@ -92,13 +124,24 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `notice.server.older` | Trebell's server is older than this new UI. Update Trebell Code, or go back to the classic UI. | The version notice when the hello is unknown (WIRE-HELLO-01) |
 | `notice.server.newer` | Trebell's server is newer than this new UI. Reload to get the new UI that matches it, or go back to the classic UI. | The version notice when the server speaks none of the window's versions |
 | `notice.nativeKey` | Trebell Native has no API key to use. Add one in Settings before you send. | The missing key notice (PRIN-NATIVE-01) |
-| `notice.nativeKey.action` | Settings | Its action, which opens LAYOUT-MODAL-01's dialog in M1 and M2 |
-| `notice.harnessNotReady` | {harness} is not ready. | The harness notice, followed by the server's status in its own words |
+| `notice.nativeKey.action` | Settings | Its action, which opens LAYOUT-MODAL-01's dialog in M1 and M2, and the provider's key in Settings from M3 (`models.key`) |
+| `notice.harnessNotReady` | {harness} is not ready. | The harness notice, followed by the server's status in its own words, from M3 by the sentence of its state (HARNESS-STATE-01) |
+| `notice.harnessNotReady.action` | Settings | The harness notice's action, which opens that harness's row (M3) |
 | `notice.setupUnconfirmed` | Could not confirm the active harness and provider. | Setup refresh failure, with Retry |
 | `notice.mcpSignIn` | {server} needs you to sign in. | An MCP server's sign-in notice (M3) |
+| `notice.mcpSignIn.own` | {harness}'s server {server} needs you to sign in. | The same, for a harness's own server (M3) |
 | `notice.mcpSignIn.action` | Sign in | Its action (M3) |
+| `notice.mcpSignIn.off` | Switch off | Its second action (M3) |
+| `notice.mcpSignIn.switchedOff` | {server} is switched off | The toast after it, with Undo (M3) |
+| `notice.mcpSignIn.settings` | Settings | Its third action, which opens that server in Connections (M3) |
 | `notice.update` | An update of Trebell Code is ready. | The update notice (M3) |
 | `notice.update.action` | Restart to update | Its action (M3) |
+| `notice.update.out` | Trebell Code {version} is out. | The update notice while a new version is not loaded yet (LAYOUT-NOTICES-01) (M3) |
+| `notice.update.out.action` | What is new | Its action, which opens `about.update` (M3) |
+| `notice.saveFailed` | Could not save “{setting}”. | The notice of a setting whose save failed out of sight, with `action.open` (M3) |
+| `notice.jobFailed` | Not finished: {job}. | The notice of a slow action that failed out of sight, `{job}` being `settings.job.name.*` or its chapter's name for it, with `action.open` (M3) |
+| `notice.budget.near` | {percent} of your budget for {month} is used. | The notice at 80%, with `action.open`, waits for the owner with USAGE-BUDGET-01 (M3) |
+| `notice.budget.full` | Your budget for {month} is used up. | The notice at the full amount, the same, waits for the owner with USAGE-BUDGET-01 (M3) |
 | `notice.more` | one: {count} more; other: {count} more | The folded line of notices past the second |
 
 ## Empty and loading (LAYOUT-EMPTY-01, LAYOUT-LOADING-01, PRIN-NATIVE-01)
@@ -111,9 +154,9 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `composer.mode.plan` | Plan | Its Plan mode |
 | `composer.agent` | Agent | The picker of the agents a harness lists |
 | `composer.agent.default` | Default | The harness's own default agent |
-| `composer.profile` | Account | The accounts a Claude Code thread can go on with (COMPOSER-HARNESS-03) |
-| `composer.profile.running` | Stop the running turn before switching the account | Why the picker is off |
-| `composer.profile.switching` | Checking the account | The same, while the server checks the picked one |
+| `composer.profile` | Profile | The profiles a Codex or Claude Code thread can go on with (COMPOSER-HARNESS-03); it reads Account until M3 is built |
+| `composer.profile.running` | Stop the running turn before switching the profile | Why the picker is off; it names the account until then |
+| `composer.profile.switching` | Checking the profile | The same, while the server checks the picked one; it names the account until then |
 | `composer.profile.failed` | Could not switch to {profile}. | The note line, followed by the reason |
 | `harness.otherThread` | This thread runs on {harness}, so it opens in the classic UI. | The lane for a thread of another harness, with Back to classic |
 | `panel.noThread` | Open a thread to see its details here | The right panel with no thread open |
@@ -135,6 +178,22 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `start.general` | General chat | The picker's entry for no project |
 | `start.path` | Folder path | The path field that stands for the folder picker in a browser tab |
 | `start.pathOpen` | Open | Its button |
+| `start.path.none` | There is no folder at this path. | Under it, also in Welcome; under a skill folder, and on one that went away (CONNECT-SKILLS-01) (M3) |
+| `start.usedUp` | {limit} of {harness}: used up until {time}. | Under the start screen's pickers (PROVIDER-FALLBACK-01). `{limit}` is the limit's name as Usage has it, `{harness}` a harness or `start.harness.named` (M3) |
+| `start.usedUp.moved` | This thread starts with {choice}. | After it, when the draft took the second choice (M3) |
+| `start.usedUp.useFirst` | Use {choice} anyway | The button that brings the first choice back (M3) |
+| `start.suggest.explain` | Explain the code | A suggestion in a project (WELCOME-SUGGEST-01) (M3) |
+| `start.suggest.explain.words` | Inspect this project and explain the architecture. | The words it puts into the text box (M3) |
+| `start.suggest.fix` | Fix a bug | A suggestion in a project (M3) |
+| `start.suggest.fix.words` | Find a useful bug, fix it, and run the relevant tests. | The words it puts in (M3) |
+| `start.suggest.build` | Build a feature | A suggestion in a project (M3) |
+| `start.suggest.build.words` | Implement the next missing feature and validate it end-to-end. | The words it puts in (M3) |
+| `start.suggest.plan` | Plan an idea | A suggestion in a General chat (M3) |
+| `start.suggest.plan.words` | Help me plan the architecture for this idea before I choose a repository. | The words it puts in (M3) |
+| `start.suggest.research` | Research a topic | A suggestion in a General chat (M3) |
+| `start.suggest.research.words` | Research this technical question and give me a practical recommendation: | The words it puts in, with a space after them (M3) |
+| `start.suggest.spec` | Draft a spec | A suggestion in a General chat (M3) |
+| `start.suggest.spec.words` | Turn this rough idea into a clear technical specification: | The words it puts in, with a space after them (M3) |
 | `projects.loading` | Loading projects | The start screen's picker until the projects come (LAYOUT-START-01), and the palette's Projects (PALETTE-LIST-01) |
 | `projects.failed` | Could not load the projects. | The same, when the read fails, followed by the reason and Retry (`action.retry`) |
 
@@ -151,6 +210,12 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `panel.tab.goal` | Goal | The same (M4) |
 | `panel.tab.agents` | Agents | The same (M4) |
 | `panel.tab.runtime` | Runtime | The same (M4) |
+| `panel.connections` | Servers and skills | A part of Overview in the right panel (M3) |
+| `panel.connections.servers` | one: {on} of {count} server; other: {on} of {count} servers | Its line, followed by `harnesses.codex.plugin.skills` (M3) |
+| `panel.connections.none` | No servers and no skills here. | It, read and empty (M3) |
+| `panel.connections.reading` | Reading what this thread gets | It, from 200 ms on (M3) |
+| `panel.connections.thread` | Set for this thread | Beside a switch that is the thread's own (M3) |
+| `panel.connections.useProject` | As for the project | Takes the thread's own switch away (M3) |
 | `panel.maximize` | Maximize | The panel's Maximize button |
 | `panel.restore` | Restore | The same, while the panel is maximized |
 | `panel.close` | Close | The panel's Close button |
@@ -212,7 +277,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `access.auto` | Auto | The same |
 | `access.full` | Full access | The same |
 | `access.readOnly` | Read only | The same |
-| `provider.openai` | OpenAI | `{provider}` in a wait on the live tool line (CONV-RETRY-01), for the provider id `openai` of the turn's last model call |
+| `provider.openai` | OpenAI | `{provider}` in a wait on the live tool line (CONV-RETRY-01), for the provider id `openai` of the turn's last model call; from M3 wherever a provider is named before a noun (19-providers) |
 | `provider.anthropic` | Anthropic | The same, `anthropic` |
 | `provider.gemini` | Google Gemini | The same, `gemini` |
 | `provider.xai` | xAI | The same, `xai`: the one string that starts in lower case, as its maker writes it, which the strings check lists by its id (`LOWER_CASE_BRANDS`, `tests/ui-next-strings.test.mjs`) |
@@ -238,7 +303,10 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `format.tokens.millions` | {value}M | Tokens from 1,000,000 |
 | `format.size.kilobytes` | {value} KB | A size under a megabyte |
 | `format.size.megabytes` | {value} MB | A size from a megabyte |
+| `format.size.gigabytes` | {value} GB | A size from a gigabyte (SETTINGS-TIME-01) (M3) |
+| `format.size.unknown` | Unavailable | A size that is missing or negative (M3) |
 | `format.money.underCent` | Under $0.01 | Money below a cent, where it stands alone |
+| `format.money.about` | About {amount} | A cost worked out from prices, wherever it stands alone: Usage, the closer look, the context meter's tooltip (M3) |
 | `format.age.now` | Now | An age under a minute, in lists |
 | `format.age.minutes` | {minutes}m | An age under an hour |
 | `format.age.hours` | {hours}h | An age under a day |
@@ -354,6 +422,12 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.context` | one: Trebell context, 1 file; other: Trebell context, {count} files | The context line (CONV-NOTICE-01) |
 | `conv.context.tokens` | one: {count} token; other: {count} tokens | Beside it, `{count}` the tokens read by PRIN-VOICE-02 ("3.2k tokens"); its one form reads "1 token" |
 | `conv.notice.warning` | Warning | The name of a warning's mark |
+| `conv.without.signedOut` | Went without {server}: it needs you to sign in. | A line in the turn for a server it went without (CONV-NOTICE-01), for `signed-out` (M3) |
+| `conv.without.notSet` | one: Went without {server}: {names} is not set.; other: Went without {server}: {names} are not set. | The same, `not-set` (M3) |
+| `conv.without.asksKey` | Went without {server}: it wants a key. | The same, `asks-key` (M3) |
+| `conv.without.failed` | Went without {server}: it did not start. | The same, `failed`, followed by what the server said (M3) |
+| `conv.without.elsewhere` | Went without {server}: the OpenCode server at {address} runs on another computer. | The same, `elsewhere` (M3) |
+| `conv.without.notTaken` | Went without {server}: {harness} takes no servers from Trebell Code. | The same, `not-taken` (M3) |
 | `conv.error.noMessage` | The turn failed without saying why. | A failed turn with no message (CONV-ERROR-01) |
 | `conv.end.noReply` | The turn finished without a reply. | A turn that completed with no reply |
 | `conv.wait.rateLimit` | {provider} is limiting requests. Trying again in {countdown}. | The live tool line during a wait (CONV-RETRY-01) |
@@ -363,10 +437,10 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.wait.try` | Try {attempt} of {maxAttempts} | Beside a wait |
 | `conv.wait.someProvider` | Your model provider | `{provider}` when Trebell has no name for it |
 | `conv.retry.running` | Retrying | A harness's retry line while it retries (M2) |
-| `conv.retry.recovered` | Recovered after a retry | The same once the turn goes on (M2) |
-| `conv.retry.stopped` | Stopped while retrying | The same when the turn ended first (M2) |
 | `conv.limit` | {harness} reached its usage limit. | The limit line (CONV-LIMIT-01, M2) |
-| `conv.limit.resets` | Resets at {time} | The same, when the reset time is known (M3) |
+| `conv.limit.which` | {limit} of {harness} is used up. | The limit line (CONV-LIMIT-01), when the limit is known, before `conv.limit.resets` or `usage.resets.on`; `{limit}` is the limit's name as Usage has it (M3) |
+| `conv.limit.was` | {limit} of {harness} was used up. | The same line once that limit has started anew (M3) |
+| `conv.limit.resets` | Resets at {time} | The limit line, when the reset time is known (M3) |
 
 ### Compaction and replaced attempts
 
@@ -448,6 +522,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.fold.failedUnderSecondNoSteps` | Failed in under 1s | The same, for a turn of no steps |
 | `conv.fold.show` | Show the turn's work | The name of the turn's line, working or fold line, while the turn's work is folded (CONV-LIVE-01, CONV-FOLD-01) |
 | `conv.fold.hide` | Hide the turn's work | The same while open |
+| `conv.steps.removed` | one: Its {count} step was deleted on {date} to save space.; other: Its {count} steps were deleted on {date} to save space. | An opened turn whose steps are gone (CONV-FOLD-01) (M3) |
 | `conv.reply.copy` | Copy | The final reply's Copy |
 | `conv.reply.copyName` | Copy the reply | Its name |
 | `conv.reply.copied` | Copied | The same, for 1.5 s after a copy |
@@ -469,6 +544,8 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.history.loadEarlier` | Load earlier messages | The line above the loaded turns (CONV-HISTORY-01) |
 | `conv.history.loading` | Loading earlier messages | The same while a page loads |
 | `conv.history.failed` | Could not load earlier messages. | The same when a page failed, followed by the reason and Retry |
+| `conv.broughtIn.earlier` | one: The {count} earlier message of this chat is with {harness}.; other: The {count} earlier messages of this chat are with {harness}. | Over the first message of a chat that was brought in shortened (CONV-HISTORY-01) (M3) |
+| `conv.broughtIn.cut` | The rest of this message is with {harness}. | Under a message that was too long to be brought in whole (CONV-HISTORY-01) (M3) |
 
 ## The sidebar (02-sidebar)
 
@@ -512,6 +589,8 @@ A row's pull request chip (`#42`, `#42 +1`) is numbers drawn as data, with no st
 | `sidebar.menu.copyId` | Copy ID | The same |
 | `sidebar.menu.archive` | Archive | The same |
 | `sidebar.menu.delete` | Delete | The same |
+| `sidebar.unpin.question` | Unpin “{title}”? | The dialog, with Unpinning on in `general.askFirst` (SIDEBAR-MOVE-01) (M3) |
+| `sidebar.archive.question` | Archive “{title}”? | The dialog, with Archiving on (SIDEBAR-ARCHIVE-01) (M3) |
 | `sidebar.snooze.heading` | Snooze “{title}” | The snooze dialog's heading (SIDEBAR-SNOOZE-01) |
 | `sidebar.snooze.for` | For | Its first way |
 | `sidebar.snooze.until` | Until | Its second way |
@@ -526,6 +605,7 @@ A row's pull request chip (`#42`, `#42 +1`) is numbers drawn as data, with no st
 | `sidebar.snooze.confirm` | Snooze | The dialog's main button |
 | `sidebar.delete.question` | Delete “{title}”? This cannot be undone. | The delete dialog (SIDEBAR-DELETE-01) |
 | `sidebar.delete.confirm` | Delete thread | Its main button |
+| `sidebar.deleted` | Thread deleted | The toast after a delete that did not ask (SIDEBAR-DELETE-01) (M3) |
 | `sidebar.undo` | Undo | The undo toast's button (SIDEBAR-UNDO-01) |
 | `sidebar.undo.pinned` | Thread pinned | The undo toast |
 | `sidebar.undo.unpinned` | Thread unpinned | The same |
@@ -616,6 +696,8 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.model.label` | {harness}, {model} | The model picker (COMPOSER-MODEL-01) |
 | `composer.model.choose` | Choose a model | The same, with no model picked |
 | `composer.model.gone` | {model} is no longer offered. Choose a model to send. | The note line, for a thread whose model the list no longer has |
+| `composer.model.needs` | Needs {harness} {version} | The model picker (COMPOSER-MODEL-01), under a model the installed version does not know (M3) |
+| `composer.model.projectUnread` | Could not read the models of this project. These are the ones {harness} lists for every project. | The model picker, followed by the reason (M3) |
 | `composer.thinking` | Thinking | The Thinking picker (COMPOSER-EFFORT-01) |
 | `composer.thinking.default` | Default | Its first option, which sends no level, on every model that has no measured level |
 | `composer.thinking.defaultNote` | The provider's own level | Under Default |
@@ -637,6 +719,13 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.context.tip` | {used} of {window} tokens in the last request, {total} in this turn so far | Its tooltip |
 | `composer.context.tipNoWindow` | {used} tokens in the last request, {total} in this turn so far | The same, with no window known |
 | `composer.context.compact` | Compact the thread's context | Its tooltip's last line, and the meter's press |
+| `composer.context.turnCost` | This turn cost {amount} | The context meter's tooltip (COMPOSER-CONTEXT-01), for a cost the harness named (M3) |
+| `composer.context.turnCostAbout` | This turn cost about {amount} | The same, for one worked out from prices (M3) |
+| `composer.context.turnCostSmall` | This turn cost under $0.01 | The same, below a cent (M3) |
+| `composer.context.threadCost` | This thread cost {amount} so far | Under it (M3) |
+| `composer.context.threadCostAbout` | This thread cost about {amount} so far | The same (M3) |
+| `composer.context.threadCostSmall` | This thread cost under $0.01 so far | The same (M3) |
+| `composer.context.threadCostLeast` | This thread cost at least {amount} so far | The same, while a turn of it has no price (M3) |
 | `queue.editing` | Editing a queued message | The composer while a follow-up is edited (COMPOSER-QUEUE-01) |
 | `queue.save` | Save | Its button; Cancel is `action.cancel` |
 | `queue.label` | Queued messages | The accessible name of the queue (COMPOSER-QUEUE-01) |
@@ -744,6 +833,925 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `palette.cmd.settings` | Settings | The same |
 | `palette.cmd.usage` | Usage | The same |
 | `palette.cmd.backToClassic` | Back to classic | The same |
+| `palette.cmd.coverPrivate` | Cover private details | The palette (PALETTE-LIST-01) (M3) |
+| `palette.cmd.showPrivate` | Show private details | The same, while they are covered (M3) |
+
+## Settings (09-settings)
+
+`{harnesses}` stands for names with commas between them, drawn as data.
+
+It uses these too, which stand elsewhere in this file: `action.retry`, `action.cancel`, `action.dismiss`, `action.reload`, `action.backToClassic`, `sidebar.settings`, `sidebar.undo`, `sidebar.menu.unpin`, `sidebar.menu.archive`, `sidebar.delete.*`, `modal.close`, `access.*`, `harness.*`, `provider.*`, `conv.visibility.*` (Steps shown and its three values), `layout.width.*` (Reading, Wide, Full), `keys.*`, `format.*`, `projects.loading`, `projects.failed`, `start.openFolder`, `notice.update`, `notice.update.action`, `error.copyFailed`.
+
+### The window (SETTINGS-WINDOW-01, SETTINGS-SEARCH-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.search` | Search settings | The search field's name and hint |
+| `settings.search.clear` | Clear the search | Its clear button |
+| `settings.search.none` | No setting matches “{words}”. | The rail with no match |
+| `settings.search.count` | one: {count} setting; other: {count} settings | Read to a screen reader as the results change |
+| `settings.heading.agents` | Agents | A heading of the rail |
+| `settings.heading.app` | The app | The same |
+| `settings.heading.work` | Your work | The same |
+| `settings.section.harnesses` | Harnesses | A section's name, in the rail and over it |
+| `settings.section.harnesses.about` | The programs that do the work | The line under it |
+| `settings.section.models` | Models | The same |
+| `settings.section.models.about` | Trebell Native's provider and key, your models and prices | The same |
+| `settings.section.connections` | Connections | The same |
+| `settings.section.connections.about` | MCP servers and skills your agents can use | The same |
+| `settings.section.git` | Git | The same |
+| `settings.section.git.about` | Code hosts, commit texts, pull requests and worktrees | The same |
+| `settings.section.access` | Access | The same |
+| `settings.section.access.about` | What agents may use, and when they ask | The same |
+| `settings.section.general` | General | The same |
+| `settings.section.general.about` | How threads behave, and what runs in the background | The same |
+| `settings.section.appearance` | Appearance | The same |
+| `settings.section.appearance.about` | Colours, fonts and sizes | The same |
+| `settings.section.notifications` | Notifications | The same |
+| `settings.section.notifications.about` | Alerts and sounds | The same |
+| `settings.section.shortcuts` | Shortcuts | The same |
+| `settings.section.shortcuts.about` | Every command and its keys | The same |
+| `settings.section.desktop` | Desktop | The same |
+| `settings.section.desktop.about` | The closed window, and pictures of other windows | The same |
+| `settings.section.projects` | Projects | The same |
+| `settings.section.projects.about` | What one project does its own way, and projects to bring in | The same |
+| `settings.section.storage` | Storage | The same |
+| `settings.section.storage.about` | What Trebell Code keeps on this computer | The same |
+| `settings.section.labs` | Labs | The same |
+| `settings.section.labs.about` | Things that are still being tested | The same |
+| `settings.section.about` | About | The same |
+| `settings.section.about.about` | Version, updates, licences and help | The same |
+| `settings.leave` | Leave without saving? | The question before a half filled form is lost |
+| `settings.leave.about` | What you typed is not saved yet. | Under it |
+| `settings.leave.keep` | Keep editing | Its safe choice |
+| `settings.leave.leave` | Leave | Its other button |
+
+### Shared parts of a row
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.more` | More | A section's fold (SETTINGS-FOLD-01) |
+| `settings.more.changed` | one: More, {count} changed; other: More, {count} changed | The same while settings in it are not as they came |
+| `settings.saveFailed` | Could not save this. | Under a row whose save failed, followed by the reason and Retry |
+| `settings.takes.message` | From the next message | When a change takes effect (SETTINGS-ROW-01) |
+| `settings.takes.thread` | From the next thread | The same |
+| `settings.takes.restart` | After Trebell Code restarts | The same |
+| `settings.takes.harness` | After {harness} starts again | The same |
+| `settings.value.on` | On | A switch's value in words, in What you changed and in Projects |
+| `settings.value.off` | Off | The same |
+| `settings.value.none` | None | A value that is empty, in the same places |
+| `settings.value.custom` | Your own | The value of a setting of several parts, in the same places |
+| `settings.changed` | What you changed | The rail's foot and the list it opens (SETTINGS-CHANGED-01) |
+| `settings.changed.about` | Settings that are not as they came | The line under its name |
+| `settings.changed.none` | Everything is as it came. | The list with nothing in it |
+| `settings.changed.now` | Now: {value} | An entry |
+| `settings.changed.came` | Came as: {value} | The same |
+| `settings.putBack.tip` | Put back: {value} | Put back's tooltip |
+| `settings.putAll` | Put everything back | Over the list |
+| `settings.putAll.question` | one: Put {count} setting back?; other: Put {count} settings back? | Its question |
+| `settings.putAll.about` | Keys, sign-ins, profiles, servers, models, themes and your projects' own values stay. | Under it |
+| `settings.from.trebell` | As Trebell Code comes | Where a value comes from (SETTINGS-SOURCE-01) |
+| `settings.from.computer` | Set for this computer | The same |
+| `settings.from.place` | Set for {place} | The same, for a project, a WSL system or a linked computer |
+| `settings.from.differ` | one: {count} project has its own; other: {count} projects have their own | The same, in the setting's own section |
+| `settings.from.differSystem` | one: {count} system has its own; other: {count} systems have their own | The same, for WSL systems and linked computers |
+| `settings.from.useGeneral` | As for all projects | Takes one place's own value away; in Projects the heading over the settings that have none |
+| `settings.from.useGeneralAll` | All as for all projects | The same for every one |
+| `settings.from.useGeneralAll.question` | one: Take {count} own value away?; other: Take {count} own values away? | Its question |
+| `settings.thisComputer` | This computer | Where a place is named |
+| `settings.key.none` | No key saved | A key's row (SETTINGS-KEY-01) |
+| `settings.key.saved` | A key is saved | The same |
+| `settings.key.variable` | From the variable {name} | The same |
+| `settings.key.works` | It works. | The same after Test |
+| `settings.key.refused` | {service} refused this key. | The same, followed by the service's own words |
+| `settings.key.keptOld` | The key saved before goes on working. | The same, when there is one |
+| `settings.key.notTested` | Could not test this key, so it was not saved. | The same, followed by the reason and Retry |
+| `settings.key.firstUse` | It cannot be tested here. The first use tells whether it works. | The same, for a service with no test |
+| `settings.address.covered` | Address covered | In place of an account's address (SETTINGS-ADDRESS-01) |
+| `settings.job.needsYou` | Finish signing in in your browser | A job that waits for the person (SETTINGS-JOB-01) |
+| `settings.job.openAgain` | Open the page again | The same |
+| `settings.job.code` | Code from the page | The name of its field |
+| `settings.job.code.send` | Send the code | Its button |
+| `settings.job.type` | Type this code on the page: {code} | The same, where the page asks for one |
+| `settings.job.cancelled` | Cancelled | A job's end |
+| `settings.job.name.scan` | Looking for projects and chats | A job's name, on its button and in a notice |
+| `settings.job.name.bringIn` | Bringing in chats | The same |
+| `settings.job.name.clean` | Cleaning up | The same |
+| `settings.job.name.shrink` | Giving back empty space | The same |
+| `settings.job.name.signIn` | Signing in to {name} | The same, `{name}` a harness, an MCP server or a code host |
+| `settings.readAt` | Read at {time} | A list or a figure from before (SETTINGS-ERROR-01) |
+| `settings.readFailed` | Could not read this. | A read that failed, followed by the reason and Retry |
+| `settings.readFailed.again` | Still could not read this. | The same when it failed again |
+| `settings.signIn.failed` | Could not sign in to {name}. | The row of a harness, an MCP server or a code host, followed by why |
+| `settings.list.row` | {name}, {state} | What a screen reader hears for a row of a list: a harness, a server, a skill, a code host |
+| `settings.field.name` | Name | A field of a form: of a theme, a profile, a variable, a server, a model or an added harness |
+| `settings.field.address` | Address | The same: of a web service, of a program for short texts, of a gateway |
+| `settings.field.key` | Key | The same, for a web service or a gateway that wants one |
+| `settings.by` | By {maker} | What others made: a theme found, an agent on the list, a plugin, a share |
+| `settings.added` | Added | The same, in place of Add, once it is here |
+| `settings.showMore` | Show more | At the end of results that have more: Find themes, Codex's plugins |
+| `settings.showMore.doing` | Loading | The same while it runs |
+
+### Access (SETTINGS-ACCESS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.access.level` | New threads start at | The setting's name |
+| `settings.access.level.about` | Each thread can have another level, picked where you write. | Its sentence |
+| `settings.access.level.supervised` | Reads the project by itself. Asks before every change and every command. | Under Supervised in the picker, and in Welcome |
+| `settings.access.level.edits` | Changes files in the project by itself. Asks before commands. | Under Auto-accept edits, the same |
+| `settings.access.level.auto` | Works by itself. Asks before what is risky or cannot be undone. | Under Auto, the same |
+| `settings.access.level.full` | Does everything without asking, also outside the project. | Under Full access, the same |
+| `settings.access.level.readOnly` | Reads and answers. Changes nothing and runs no command. | Under Read only, the same |
+| `settings.access.browser` | Agents may use Trebell's browser | The setting's name |
+| `settings.access.browser.about` | A browser window of their own, to read pages and to try what they build. For {harnesses}. | Its sentence |
+| `settings.access.browser.others` | A browser that a harness or an MCP server brings along has its own switch, in Harnesses or Connections. | Under it |
+| `settings.access.computer` | Agents may use this computer's screen, mouse and keyboard | The setting's name |
+| `settings.access.computer.about` | They can look at the screen in any access level, and use the mouse and keyboard only at Full access. For {harnesses}. | Its sentence |
+
+### General (SETTINGS-GENERAL-01, SETTINGS-ASK-01, SETTINGS-PRIVATE-01, SETTINGS-TIME-01, SETTINGS-BACKGROUND-01)
+
+The name and sentence of Open Welcome again are 11-welcome's.
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.general.followUps` | A message sent while a turn runs | The setting's name |
+| `settings.general.followUps.about` | It waits in the queue, or goes straight into the turn. | Its sentence |
+| `settings.general.followUps.always` | Always waits in {harnesses} | Under it, when a harness that is on cannot take one in |
+| `settings.general.followUps.queue` | Waits for the turn to end | Its first value |
+| `settings.general.followUps.steer` | Goes into the turn | Its second value |
+| `settings.general.steps.about` | How much of the agent's work a thread shows. Failures and requests always show. | The sentence of Steps shown (`conv.visibility.label`) |
+| `settings.general.openAt` | A thread opens | The setting's name |
+| `settings.general.openAt.about` | Where a thread stands when you open it. | Its sentence |
+| `settings.general.openAt.left` | Where you left it | Its first value |
+| `settings.general.openAt.lastMessage` | At your last message | Its second value |
+| `settings.general.askFirst` | Ask before | The setting's name |
+| `settings.general.askFirst.about` | What asks you before it happens. | Its sentence |
+| `settings.general.askFirst.unpin` | Unpinning a thread | A switch of it |
+| `settings.general.askFirst.archive` | Archiving a thread | The same |
+| `settings.general.askFirst.delete` | Deleting a thread | The same |
+| `settings.general.askFirst.delete.note` | A deleted thread cannot be brought back. | Under it |
+| `settings.general.askFirst.closeTerminal` | Closing a terminal that is still busy | The same (M4) |
+| `settings.general.clock` | Times | The setting's name |
+| `settings.general.clock.about` | How clock times read. | Its sentence |
+| `settings.general.clock.computer` | As this computer | Its first value |
+| `settings.general.clock.hours` | {hours} hours | Its other two values, 12 hours and 24 hours |
+| `settings.general.clock.sample` | Like this: {time}, {date} | Under it, with the time now |
+| `settings.general.private` | Cover private details | The setting's name |
+| `settings.general.private.about` | Lays a bar over mail and network addresses, keys and sums of money, for when you share your screen. What you copy or send stays the same. | Its sentence |
+| `settings.private.covered` | Covered | What a screen reader hears for a bar |
+| `settings.general.continue` | Continue threads after a restart | The setting's name |
+| `settings.general.continue.about` | A turn cut off by the end of Trebell Code goes on by itself when it runs again. | Its sentence |
+| `settings.general.continue.classic` | This works while the classic UI is open. | Under it, and under Settle a thread when its pull requests are done, while the server does not do it by itself |
+| `settings.general.compact` | Compact long threads | The setting's name |
+| `settings.general.compact.about` | Before a message goes, a thread that fills this much of its model's context is compacted first. | Its sentence |
+| `settings.general.compact.at` | At {percent} | Its values but Off (`settings.value.off`) |
+| `settings.general.compact.notIn` | Not in {harnesses} | Under it, when a harness that is on has no way to be compacted from here |
+| `settings.general.background` | Checks in the background | The setting's name |
+| `settings.general.background.about` | How often Trebell Code looks at pull requests, projects and new versions by itself. | Its sentence |
+| `settings.general.background.sparing` | Sparing | Its first value |
+| `settings.general.background.normal` | Normal | Its second value |
+| `settings.general.background.full` | Full speed | Its third value |
+| `settings.general.rest` | Rest | The setting's name |
+| `settings.general.rest.about` | When Trebell Code looks at nothing by itself. | Its sentence |
+| `settings.general.rest.battery` | On battery | A switch of it |
+| `settings.general.rest.locked` | While the screen is locked | The same |
+| `settings.general.rest.browserTab` | Only the desktop app knows when this computer is on battery or locked. | Why both are off in a browser tab |
+| `settings.general.versions` | Look for new versions of harnesses | The setting's name |
+| `settings.general.versions.about` | While this is off, only Refresh in Harnesses looks for them. | Its sentence |
+
+### Appearance (SETTINGS-LOOK-01, SETTINGS-THEMES-01, SETTINGS-LIBRARY-01, SETTINGS-TYPE-01, SETTINGS-MOTION-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.look.mode` | Mode | The setting's name |
+| `settings.look.mode.about` | Dark, light, or whichever this computer has now. | Its sentence |
+| `settings.look.mode.dark` | Dark | Its values |
+| `settings.look.mode.light` | Light | The same |
+| `settings.look.mode.system` | As this computer | The same |
+| `settings.look.dark` | Dark theme | The setting's name |
+| `settings.look.dark.about` | The colours in dark mode. | Its sentence |
+| `settings.look.light` | Light theme | The setting's name |
+| `settings.look.light.about` | The colours in light mode. | Its sentence |
+| `settings.look.showsInDark` | Shows in dark mode. | On Dark theme while light shows |
+| `settings.look.showsInLight` | Shows in light mode. | On Light theme while dark shows |
+| `settings.look.theme.trebell` | Trebell | The look's own theme, in both pickers |
+| `settings.look.theme.midnight` | Midnight | A dark theme |
+| `settings.look.theme.black` | Black | The same |
+| `settings.look.theme.coolGrey` | Cool grey | A light theme |
+| `settings.look.theme.white` | White | The same |
+| `settings.look.inUse` | In use | Beside the theme that is picked |
+| `settings.look.group.yours` | Your themes | A group of the pickers, and the name of `look.own` |
+| `settings.look.group.folder` | From the themes folder | A group of the pickers |
+| `settings.look.madeForDark` | Made for dark | The same; and an entry of Your themes |
+| `settings.look.madeForLight` | Made for light | The same |
+| `settings.look.gone` | The theme “{theme}” is not there any more, so Trebell shows. | Under a picker whose theme is gone |
+| `settings.look.own.about` | Themes you made or brought in. | The sentence of Your themes |
+| `settings.look.own.none` | No themes of your own yet. Make one, or bring in a file made for VS Code. | The empty list |
+| `settings.look.own.make` | Make a theme | At the list's end |
+| `settings.look.own.files` | Bring in files | The same |
+| `settings.look.own.copy` | Make a copy | An opened theme, and one of the themes folder |
+| `settings.look.own.saveFile` | Save as a file | An opened theme |
+| `settings.look.own.deleted` | Theme “{theme}” deleted | The Undo toast |
+| `settings.look.own.undoFailed` | Could not put the theme “{theme}” back. | In the list or a notice, followed by the reason |
+| `settings.look.own.use` | Use it | A theme just brought in or added |
+| `settings.look.edit.from` | Start from | Making a theme |
+| `settings.look.edit.newName` | My theme | The name a new one starts with |
+| `settings.look.edit.madeFor` | Made for | The mode it is made for |
+| `settings.look.edit.more` | More colours | A fold |
+| `settings.look.edit.code` | Code colours | The same |
+| `settings.look.edit.background` | Background | A colour's name |
+| `settings.look.edit.accent` | Accent | The same |
+| `settings.look.edit.text` | Text | The same |
+| `settings.look.edit.text2` | Secondary text | The same |
+| `settings.look.edit.text3` | Quiet text | The same |
+| `settings.look.edit.sidebar` | Sidebar | The same |
+| `settings.look.edit.card` | Cards | The same |
+| `settings.look.edit.raised` | Raised rows | The same |
+| `settings.look.edit.codeBackground` | Code background | The same |
+| `settings.look.edit.border` | Lines | The same |
+| `settings.look.edit.borderStrong` | Strong lines | The same |
+| `settings.look.edit.needs` | Needs you | The same |
+| `settings.look.edit.fail` | Failed | The same |
+| `settings.look.edit.add` | Added | The same |
+| `settings.look.edit.del` | Removed | The same |
+| `settings.look.edit.codeComment` | Comment | A code colour's name |
+| `settings.look.edit.codeKeyword` | Keyword | The same |
+| `settings.look.edit.codeString` | String | The same |
+| `settings.look.edit.codeNumber` | Number | The same |
+| `settings.look.edit.codeFunction` | Function | The same |
+| `settings.look.edit.codeVariable` | Variable | The same |
+| `settings.look.edit.codeSign` | Sign | The same |
+| `settings.look.edit.codeLink` | Link | The same |
+| `settings.look.edit.workedOut` | Worked out | A colour's field while it is empty |
+| `settings.look.edit.moved` | Shows as {colour}, so that it can be read. | Under a colour that was moved |
+| `settings.look.edit.notColour` | Write it like #1B1A17. | Under a value that is no colour |
+| `settings.look.edit.point` | Point at a colour | The button |
+| `settings.look.edit.pointing` | Press a part of the window to find its colour. Escape stops. | While it is on |
+| `settings.look.file.done` | Brought in “{theme}”. | A file's line |
+| `settings.look.file.notTheme` | It is not a theme file. | The same, after the file's name |
+| `settings.look.file.noBackground` | It names no background colour. | The same |
+| `settings.look.file.tooLarge` | It is larger than {size}. | The same |
+| `settings.look.file.unreadable` | It could not be read. | The same |
+| `settings.look.file.partMissing` | It builds on {file}, which is missing, so it came in without that part. | The same |
+| `settings.look.file.exists` | You already have “{theme}”. | The question for a name that is taken |
+| `settings.look.file.renew` | Renew it | Its answers; and an added theme the library has newer |
+| `settings.look.file.both` | Keep both | The same |
+| `settings.look.file.skip` | Leave it out | The same |
+| `settings.look.file.rest` | Do the same for the rest | The same |
+| `settings.look.folder` | Themes folder | The setting's name |
+| `settings.look.folder.about` | Theme files in this folder show as choices. | Its sentence |
+| `settings.look.folder.takes` | It takes {files} files of up to {size} each, {all} in all. | Under it, from the server's limits |
+| `settings.look.folder.none` | The folder holds no theme files. | Its list, empty |
+| `settings.look.folder.failed` | Could not read the themes folder. | A read that failed, followed by the reason |
+| `settings.look.folder.openFailed` | Could not open the themes folder. | Under Open, followed by the reason |
+| `settings.look.folder.badName` | Its name cannot be used. Use letters, digits, dots, hyphens and underscores, and not the name of a theme that comes with Trebell Code. | A file it could not use |
+| `settings.look.folder.notFile` | It is a link or a folder, not a file. | The same |
+| `settings.look.folder.tooMany` | Only the first {count} files are read. | The same |
+| `settings.look.folder.noRoom` | The files before it fill the {size} that are read in all. | The same |
+| `settings.look.library` | Find themes | The button and the search's name |
+| `settings.look.library.from` | From Open VSX, a public library of free extensions. What you type here is sent there. | Over the results |
+| `settings.look.library.field` | Search for a theme | Its field |
+| `settings.look.library.popular` | Most popular | Over the results while the field is empty |
+| `settings.look.library.downloads` | one: {count} download; other: {count} downloads | A result |
+| `settings.look.library.noLicence` | No licence named | The same |
+| `settings.look.library.addCount` | Add {count} | A result that holds several, with its ticks; the form for servers, for several at once (CONNECT-SERVER-01) |
+| `settings.look.library.none` | No theme matches “{words}”. | No result |
+| `settings.look.library.failed` | Open VSX does not answer. | A search that failed, followed by the reason and Retry |
+| `settings.look.library.addFailed` | Could not add “{theme}”. | A result, followed by the reason |
+| `settings.look.library.tooMany` | It holds more than {count} themes. | Why one could not be added |
+| `settings.look.library.edited` | You changed “{theme}” since you added it. | The question of Renew |
+| `settings.look.fonts` | Fonts | The setting's name |
+| `settings.look.fonts.about` | The font and the size of each part. | Its sentence |
+| `settings.look.fonts.zoom` | Ctrl++ and Ctrl+- make the whole window larger or smaller. | Under it, in the desktop app |
+| `settings.look.fonts.interface` | Interface | A font |
+| `settings.look.fonts.conversation` | Conversation | The same |
+| `settings.look.fonts.code` | Code | The same |
+| `settings.look.fonts.terminal` | Terminal | The same (M4) |
+| `settings.look.fonts.interface.sample` | New thread, 3 files changed, 12 minutes | Its sample |
+| `settings.look.fonts.conversation.sample` | The offsets now count from the start of the line. | The same |
+| `settings.look.fonts.own` | {font}, the look's own | The first entry of a font's picker |
+| `settings.look.fonts.find` | Find or write a font | The picker's field |
+| `settings.look.fonts.size` | Size | A size's name |
+| `settings.look.fonts.px` | {size} px | A size |
+| `settings.look.fonts.reading` | Reading the fonts of this computer | The picker while they are listed |
+| `settings.look.fonts.notListed` | The fonts of this computer cannot be listed here. Write a name. | The same, when they cannot |
+| `settings.look.fonts.notHere` | The font “{font}” is not on this computer. | Under a font that is refused |
+| `settings.look.fonts.notEqual` | The letters of “{font}” are not equally wide. | The same, for Code and Terminal |
+| `settings.look.fonts.gone` | The font “{font}” is not on this computer any more, so {own} shows. | Under a font that went away |
+| `settings.look.width` | Conversation width | The setting's name |
+| `settings.look.width.about` | How wide the text of a thread is. | Its sentence |
+| `settings.look.spacing` | Spacing | The setting's name |
+| `settings.look.spacing.about` | How close rows and lines stand. | Its sentence |
+| `settings.look.spacing.comfortable` | Comfortable | Its first value |
+| `settings.look.spacing.compact` | Tight | Its second value |
+| `settings.look.contrast` | Contrast | The setting's name |
+| `settings.look.contrast.about` | How strong lines, picked rows and the mark of the keyboard's place are. | Its sentence |
+| `settings.look.contrast.softer` | Softer | The slider's left end, and its value there |
+| `settings.look.contrast.middle` | As it came | Its value in the middle |
+| `settings.look.contrast.stronger` | Stronger | Its right end, and its value there |
+| `settings.look.embeds` | Pages and charts in a reply | The setting's name |
+| `settings.look.embeds.about` | How wide they show. | Its sentence |
+| `settings.look.embeds.text` | As wide as the text | Its first value |
+| `settings.look.panels` | Time panels take to open | The setting's name |
+| `settings.look.panels.about` | The sidebar, the right panel and the terminal. | Its sentence |
+| `settings.look.panels.atOnce` | At once | Its value at 0 |
+| `settings.look.panels.ms` | {ms} ms | Its other values |
+| `settings.look.panels.reduced` | This computer asks for less motion, so panels open at once. | Under it |
+
+### Notifications (SETTINGS-ALERTS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.alerts.show` | Alerts | The setting's name |
+| `settings.alerts.show.about` | The desktop shows one when a thread calls you while this window is not in front. | Its sentence |
+| `settings.alerts.finished` | Also when a turn finishes well | The setting's name |
+| `settings.alerts.finished.about` | While this is off, only failures, approvals and questions call you. | Its sentence |
+| `settings.alerts.sounds` | Sounds | The setting's name |
+| `settings.alerts.sounds.about` | One plays when a thread calls you, with an alert or without. | Its sentence |
+| `settings.alerts.soundDone` | When a turn is done | The setting's name |
+| `settings.alerts.soundWaits` | When a thread waits for you | The same |
+| `settings.alerts.sound.chime` | Chime | A sound's name |
+| `settings.alerts.sound.twoNotes` | Two notes | The same |
+| `settings.alerts.sound.knock` | Knock | The same |
+| `settings.alerts.sound.bell` | Bell | The same |
+| `settings.alerts.sound.pop` | Pop | The same |
+| `settings.alerts.cannotPlay` | Could not play this sound. | Under a picker after a press on Play, followed by the reason |
+| `settings.alerts.needSounds` | Switch on Sounds first. | Why the two pickers are off |
+| `settings.alerts.needEither` | Switch on Alerts or Sounds first. | Why "Also when a turn finishes well" is off |
+
+### Shortcuts (SETTINGS-KEYS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.shortcuts.find` | Find a command | The list's search |
+| `settings.shortcuts.findByKeys` | Press keys to find | The button beside it |
+| `settings.shortcuts.none` | No command matches. | The list with no match |
+| `settings.shortcuts.group.threads` | Threads | A group's name |
+| `settings.shortcuts.group.messages` | Messages | The same |
+| `settings.shortcuts.group.window` | Window | The same |
+| `settings.shortcuts.group.panel` | Right panel | The same |
+| `settings.shortcuts.group.terminal` | Terminal | The same |
+| `settings.shortcuts.group.browser` | Browser | The same |
+| `settings.shortcuts.group.look` | Look | The same |
+| `settings.shortcuts.group.actions` | Actions of {project} | The same, for a project's actions |
+| `settings.shortcuts.runAction` | Run {action} | A project action's name |
+| `settings.shortcuts.noKey` | No key | A command without one |
+| `settings.shortcuts.add` | Add a key | A command's row |
+| `settings.shortcuts.change` | Change {keys} | A key's name as a button |
+| `settings.shortcuts.remove` | Remove {keys} | Its cross |
+| `settings.shortcuts.recording` | Press the keys | While one is recorded |
+| `settings.shortcuts.recording.about` | Escape leaves it as it was. Keys that this computer or the window keeps for itself do not arrive here. | Under it |
+| `settings.shortcuts.when` | When it works | A row's fold, and the condition's name |
+| `settings.shortcuts.when.always` | Everywhere | The condition's field while it is empty |
+| `settings.shortcuts.asText` | Written as text | The shortcut's field in the fold |
+| `settings.shortcuts.everyProgram` | In every program | The row of window pictures |
+| `settings.shortcuts.takenBy` | {command} has {keys} too and runs in its place. | A command whose key another one takes |
+| `settings.shortcuts.takes` | Takes {keys} from {command}. | The other one |
+| `settings.shortcuts.take` | Take {keys} from it | A button of the first |
+| `settings.shortcuts.outsideFields` | Works outside text fields only. | A key with none of Ctrl, Alt or Command |
+| `settings.shortcuts.classicOnly` | In the classic UI for now. | A command whose surface the new UI does not have yet |
+| `settings.shortcuts.browserKeeps` | Your browser keeps this key. It works in the desktop app. | In a browser tab |
+| `settings.shortcuts.kept` | one: {count} shortcut is kept for a command that is not here.; other: {count} shortcuts are kept for commands that are not here. | At the list's end, for commands this version does not know and actions that are gone |
+| `settings.shortcuts.broken` | It does not work until this is put right. | After the fault of a saved shortcut |
+| `settings.shortcuts.until` | Until then {keys} goes on working. | After the fault of one being written |
+| `settings.shortcuts.untilWhen` | Until then the saved condition is used. | The same, for a condition |
+| `settings.shortcuts.bad.types` | This types “{sign}” on your keyboard, so it cannot be a shortcut. | A key typed with AltGr |
+| `settings.shortcuts.bad.plus` | The + key cannot be part of a shortcut. | The same place |
+| `settings.shortcuts.bad.same` | This command has {keys} already. | The same |
+| `settings.shortcuts.bad.unfinished` | Add a key after {keys}. | A shortcut written as text |
+| `settings.shortcuts.bad.held` | The key “{name}” is not one that is held. Use Ctrl, Alt, Shift or Mod. | The same |
+| `settings.shortcuts.bad.nameUse` | There is no key named “{name}”. Use {right}. | The same |
+| `settings.shortcuts.bad.name` | There is no key named “{name}”. Use a letter, a digit or a name such as F2, Enter or ArrowUp. | The same |
+| `settings.shortcuts.bad.sign` | The sign “{sign}” cannot be used here. Join names with {and}, {or} and {not}. | A condition; the three are the signs themselves, drawn as data |
+| `settings.shortcuts.bad.nameBefore` | Add a name before “{sign}”. | The same |
+| `settings.shortcuts.bad.nameAfter` | Add a name after “{sign}”. | The same |
+| `settings.shortcuts.bad.close` | Close the bracket with “)”. | The same |
+| `settings.shortcuts.bad.extraBracket` | Remove the extra “)”. | The same |
+| `settings.shortcuts.bad.place` | The name “{name}” is out of place. Join names with {and} or {or}. | The same |
+| `settings.shortcuts.bad.whenUse` | There is no condition named “{name}”. Use {right}. | The same |
+| `settings.shortcuts.bad.when` | There is no condition named “{name}”. The names stand below. | The same |
+| `settings.shortcuts.bad.always` | Leave the field empty to use the shortcut everywhere. | The same, for "always" |
+| `settings.shortcuts.name.chatFocus` | The keyboard is in the composer | What a name of a condition means |
+| `settings.shortcuts.name.codexRuntime` | The classic UI works in Codex | The same |
+| `settings.shortcuts.name.threadSearch` | The thread can be searched | The same |
+| `settings.shortcuts.name.terminalFocus` | The keyboard is in the terminal | The same |
+| `settings.shortcuts.name.terminalOpen` | The terminal is open | The same |
+| `settings.shortcuts.name.previewFocus` | The keyboard is in the Browser tab | The same |
+| `settings.shortcuts.name.modelPickerOpen` | The model picker is open | The same |
+| `settings.shortcuts.name.textInputFocus` | The keyboard is in a text field | The same |
+| `settings.shortcuts.name.projectOpen` | The thread belongs to a project | The same |
+| `settings.shortcuts.name.threadOpen` | A thread shows | The same |
+| `settings.shortcuts.name.running` | Its turn runs | The same |
+| `settings.shortcuts.name.queueHeld` | Queued messages wait for you | The same |
+| `settings.shortcuts.name.modalOpen` | A dialog is open | The same |
+| `settings.shortcuts.name.rightPanelOpen` | The right panel is open | The same |
+| `settings.shortcuts.name.sidebarOpen` | The sidebar shows | The same |
+| `settings.shortcuts.name.undoAvailable` | An Undo is offered | The same |
+| `settings.shortcuts.name.pullRequestOpen` | A pull request shows | The same |
+| `settings.shortcuts.name.desktop` | This is the desktop app | The same |
+
+The commands, by their ids in `ui/src/keybindings.js`, each `settings.shortcuts.cmd.<id>` in the group named:
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.shortcuts.cmd.newChat` | New thread | Threads |
+| `settings.shortcuts.cmd.threadStop` | Stop the turn | The same |
+| `settings.shortcuts.cmd.threadSettle` | Settle or un-settle the thread | The same |
+| `settings.shortcuts.cmd.threadPin` | Pin or unpin the thread | The same |
+| `settings.shortcuts.cmd.threadPrevious` | Previous thread | The same |
+| `settings.shortcuts.cmd.threadNext` | Next thread | The same |
+| `settings.shortcuts.cmd.threadFind` | Find in the thread | The same |
+| `settings.shortcuts.cmd.threadJump` | Open thread {number} | The same, for `threadJump1` to `threadJump9` |
+| `settings.shortcuts.cmd.goal` | Goal of the thread | The same |
+| `settings.shortcuts.cmd.undoThreadAction` | Undo the last thread action | The same |
+| `settings.shortcuts.cmd.copyReference` | Copy the pull request's link or the thread's ID | The same |
+| `settings.shortcuts.cmd.copyPullRequestNumber` | Copy the pull request's number | The same |
+| `settings.shortcuts.cmd.composerFocus` | Go to the composer | Messages |
+| `settings.shortcuts.cmd.modelPicker` | Choose a model | The same |
+| `settings.shortcuts.cmd.modelJump` | Choose model {number} | The same, for `modelJump1` to `modelJump9` |
+| `settings.shortcuts.cmd.steerQueued` | Send the oldest queued message now | The same |
+| `settings.shortcuts.cmd.stash` | Put the draft aside | The same |
+| `settings.shortcuts.cmd.commandPalette` | Command palette | Window |
+| `settings.shortcuts.cmd.navigationBack` | Go back | The same |
+| `settings.shortcuts.cmd.navigationForward` | Go forward | The same |
+| `settings.shortcuts.cmd.sidebarToggle` | Hide or show the sidebar | The same |
+| `settings.shortcuts.cmd.projectSearch` | Search threads | The same |
+| `settings.shortcuts.cmd.projects` | Projects | The same |
+| `settings.shortcuts.cmd.environments` | Environments | The same |
+| `settings.shortcuts.cmd.settings` | Settings | The same |
+| `settings.shortcuts.cmd.rightPanelToggle` | Show or hide the right panel | Right panel |
+| `settings.shortcuts.cmd.rightPanelMaximize` | Maximize or restore the right panel | The same |
+| `settings.shortcuts.cmd.rightPanelClose` | Close the right panel | The same |
+| `settings.shortcuts.cmd.files` | Files | The same |
+| `settings.shortcuts.cmd.source` | Git | The same |
+| `settings.shortcuts.cmd.diffToggle` | Show or hide the changes | The same |
+| `settings.shortcuts.cmd.terminal` | Open or close the terminal | Terminal |
+| `settings.shortcuts.cmd.terminalFocus` | Go to the terminal | The same |
+| `settings.shortcuts.cmd.terminalNew` | New terminal | The same |
+| `settings.shortcuts.cmd.terminalSplit` | Split the terminal side by side | The same |
+| `settings.shortcuts.cmd.terminalSplitVertical` | Split the terminal one above the other | The same |
+| `settings.shortcuts.cmd.terminalClose` | Close the terminal in use | The same |
+| `settings.shortcuts.cmd.previewToggle` | Show or hide the Browser tab | Browser |
+| `settings.shortcuts.cmd.previewRefresh` | Load the page again | The same |
+| `settings.shortcuts.cmd.previewFocusUrl` | Go to the address | The same |
+| `settings.shortcuts.cmd.previewZoomIn` | Make the page larger | The same |
+| `settings.shortcuts.cmd.previewZoomOut` | Make the page smaller | The same |
+| `settings.shortcuts.cmd.previewResetZoom` | Show the page at its own size | The same |
+| `settings.shortcuts.cmd.cycleAppearance` | Switch between dark and light | Look |
+| `settings.shortcuts.cmd.cycleTheme` | Next theme | The same |
+
+### Desktop (SETTINGS-DESKTOP-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.desktop.keep` | Keep Trebell Code running when its window is closed | The setting's name |
+| `settings.desktop.keep.about` | It waits behind a small icon beside the clock, and starts by itself when you sign in to this computer. | Its sentence |
+| `settings.desktop.keep.whileOff` | While this is off, closing the window ends what runs. | Under it, while it is off |
+| `settings.desktop.keep.windowsOff` | Windows does not start it: its entry is off in Task Manager. | Under it |
+| `settings.desktop.pictures` | Window pictures | The setting's name |
+| `settings.desktop.pictures.about` | One shortcut takes a picture of the window in front, in any program, for you to send to an agent. | Its sentence |
+| `settings.desktop.pictures.wait` | one: {count} picture waits to go into a draft.; other: {count} pictures wait to go into a draft. | Under it |
+| `settings.desktop.pictures.classic` | The classic UI puts them into the draft for now. | The same, until M4 |
+| `settings.desktop.takeOne` | Take one now | Its button |
+| `settings.desktop.takeOne.doing` | Taking a picture | The same while it is taken |
+| `settings.desktop.takeOne.about` | A picture of this window, to try the sound and the flash. | Its tooltip |
+| `settings.desktop.takeOne.failed` | Could not take a picture. | Under it, followed by the reason |
+| `settings.desktop.pictureKey` | Shortcut | The setting's name |
+| `settings.desktop.pictureKey.about` | Taken in every program while window pictures are on. | Its sentence |
+| `settings.desktop.pictureKey.same` | {command} has this key too. While window pictures are on, the picture takes it. | Under it, and on that command in Shortcuts |
+| `settings.desktop.pictureKey.taken` | Another program has this key. | Under one that is refused |
+| `settings.desktop.pictureKey.needsHeld` | It is taken in every program, so it needs Ctrl, Alt or the Windows key, or F1 to F24 or Print Screen. | The same |
+| `settings.desktop.pictureText` | Also take the window's text | The setting's name |
+| `settings.desktop.pictureText.about` | What the window says and where its buttons are, up to 250 pieces. It can hold what the picture does not show. | Its sentence |
+| `settings.desktop.pictureSound` | Sound | The setting's name |
+| `settings.desktop.pictureSound.pop` | Soft pop | A value; None is `settings.value.none` |
+| `settings.desktop.pictureSound.shutter` | Camera shutter | The same |
+| `settings.desktop.pictureFlash` | Flash the window | The setting's name |
+| `settings.desktop.signIns` | Bring sign-ins into Trebell's browser | The setting's name (M4) |
+| `settings.desktop.notRead` | Could not read this from the desktop app. | A setting whose value did not come, followed by the reason and Retry |
+
+### Projects and chats (SETTINGS-PROJECTS-01, SETTINGS-CHATS-01)
+
+The names and sentences of "Trebell Code may read the chats of" are 11-welcome's, and so are those of the list of folders.
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.projects.pick` | Project | The picker's name |
+| `settings.projects.system` | All projects on {system} | An entry for a WSL system or a linked computer |
+| `settings.projects.own` | Its own way | The heading over the settings the project has for itself |
+| `settings.projects.none` | No projects yet. Open a folder, or find some below. | A computer with no projects |
+| `settings.projects.find` | Find projects and chats | The setting's name |
+| `settings.projects.find.about` | Looks through the chats other harnesses keep here, for the folders you worked in. | Its sentence |
+| `settings.projects.find.look` | Look for them | Its button, also in Welcome |
+| `settings.chats.none` | No projects or chats found. | A look that found nothing |
+| `settings.chats.archived` | Archived | A chat's mark |
+| `settings.chats.here` | Here already | The same, and on a folder found that is a project already |
+| `settings.chats.untitled` | Untitled chat | A chat with neither a name nor a message |
+| `settings.chats.all` | All of them | Over a folder's chats |
+| `settings.chats.count` | one: {count} chat; other: {count} chats | A folder found, here and in Welcome; the `{chats}` of what came in; an app Codex saw in the chats it took over |
+| `settings.chats.bringIn` | one: Bring in {count} chat; other: Bring in {count} chats | The button |
+| `settings.chats.progress` | {done} of {count} | Beside it while it runs |
+| `settings.chats.in` | one: Brought in {count} chat.; other: Brought in {count} chats. | What came of it |
+| `settings.chats.wereHere` | one: {count} was here already.; other: {count} were here already. | The same |
+| `settings.chats.failed` | one: {count} could not be brought in:; other: {count} could not be brought in: | The same, before each by name with its reason |
+| `settings.chats.offline` | They show once the connection to Trebell's server is back. | The same |
+| `settings.chats.more` | Only the newest {count} chats of each harness are listed. | Under the list |
+| `settings.chats.foldersGone` | one: {count} chat belongs to a folder that is gone.; other: {count} chats belong to folders that are gone. | The same |
+| `settings.chats.notAsked` | Could not ask {harness}. | A harness that failed, followed by the reason, also when it was asked for its servers |
+| `settings.chats.notAllowed` | Trebell Code may not read the chats of {harness}. Allow it below. | The same, without a yes |
+| `settings.chats.why.gone` | It is not there any more. | Why a chat did not come in |
+| `settings.chats.why.empty` | It holds no message. | The same |
+| `settings.chats.why.unreadable` | It could not be read. | The same, followed by the harness's own words |
+| `settings.chats.why.folderGone` | Its folder is gone. | The same |
+| `settings.chats.why.cannotList` | This version of {harness} cannot list its chats. | The same, for a harness |
+
+### Storage (SETTINGS-STORAGE-01)
+
+The name and sentence of Keep usage records are 10-usage's.
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.storage.reading` | Reading what is kept | The figures until they come |
+| `settings.storage.failed` | Could not read what is kept. | A read that failed, followed by the reason and Retry |
+| `settings.storage.failed.again` | Still could not read what is kept. | The same when it failed again |
+| `settings.storage.held.threads` | Threads: {count}, {size} | What is held |
+| `settings.storage.held.threads.empty` | {size} of it is empty | After it |
+| `settings.storage.held.files` | Attached files: {count}, {size} | What is held |
+| `settings.storage.held.terminals` | Text of closed terminals: {count} | The same |
+| `settings.storage.held.worktrees` | Worktrees: {count} | The same, with a way to Git |
+| `settings.storage.held.usage` | Usage records: {count}, since {date} | The same, with a way to Usage |
+| `settings.storage.held.usageNone` | Usage records: none yet | The same, before the first |
+| `settings.storage.shrink` | Give back empty space | The setting's name |
+| `settings.storage.shrink.about` | Makes the thread database as small as what is in it. | Its sentence |
+| `settings.storage.shrink.nothing` | There is no empty space to give back. | Why it is off |
+| `settings.storage.shrink.done` | Gave back {size}. | Its end |
+| `settings.storage.shrink.noSpace` | This needs {size} of free space on the disk. | Why it could not |
+| `settings.storage.now` | Clean up now | The setting's name |
+| `settings.storage.now.about` | Deletes by the rules below, and worktrees by the rules in Git. | Its sentence |
+| `settings.storage.now.noRule` | Set a rule first. | Why it is off, and why Remove unused worktrees now is |
+| `settings.storage.now.files` | one: Deleted {count} attached file ({size}).; other: Deleted {count} attached files ({size}). | Its end, a line for each that had something |
+| `settings.storage.now.terminals` | one: Deleted the text of {count} terminal.; other: Deleted the text of {count} terminals. | The same |
+| `settings.storage.now.worktrees` | one: Removed {count} worktree.; other: Removed {count} worktrees. | The same, and what came of Remove unused worktrees now |
+| `settings.storage.now.steps` | one: Deleted {count} old step.; other: Deleted {count} old steps. | The same |
+| `settings.storage.now.nothing` | There was nothing to delete. | The same |
+| `settings.storage.now.partFailed` | Could not clean up {what}. | The same, followed by the reason |
+| `settings.storage.files` | Delete attached files after | The setting's name |
+| `settings.storage.files.about` | Files a draft or a queued message still needs stay. | Its sentence |
+| `settings.storage.terminals` | Delete the text of closed terminals after | The setting's name |
+| `settings.storage.terminals.about` | Terminals that run are never touched. | Its sentence |
+| `settings.storage.days` | Days | Beside both fields |
+| `settings.storage.never` | Never | A field while it is empty, and a value of Delete old steps |
+| `settings.storage.days.wrong` | Write a number of days, or nothing for never. | Under a value that is no number |
+| `settings.storage.steps` | Delete old steps | The setting's name |
+| `settings.storage.steps.about` | What agents read, ran and changed in threads nobody used in that time. Messages, answers, plans and file checkpoints stay. | Its sentence |
+| `settings.storage.steps.4weeks` | After 4 weeks | A value |
+| `settings.storage.steps.8weeks` | After 8 weeks | The same |
+| `settings.storage.steps.halfYear` | After half a year | The same |
+| `settings.storage.steps.question` | one: Delete the old steps of {count} thread?; other: Delete the old steps of {count} threads? | The question when a time is picked that takes steps at once, with `action.delete` |
+| `settings.storage.steps.question.about` | They cannot be brought back. From then on others go once nobody used them for that long. | Under it |
+| `settings.storage.steps.waits` | It waits until the database is over 1 GB. It is {size} now. | Under it, while the database is smaller |
+| `settings.storage.untouched` | Project files and Git branches are never touched. | The section's last line |
+
+### Labs (SETTINGS-LABS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.labs.top` | What stands here can change or go. | Over the switches |
+
+### About (SETTINGS-ABOUT-01, SETTINGS-REPORT-01, SETTINGS-LICENCES-01)
+
+The lines on what leaves this computer wait for the owner's yes (P-272).
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `settings.about.version` | Version | The row's name |
+| `settings.about.version.new` | What is new in {version} | Its fold |
+| `settings.about.update` | Updates | The row's name |
+| `settings.about.update.idle` | Not looked for a new version yet. | Where things stand |
+| `settings.about.update.checking` | Looking for a new version | The same |
+| `settings.about.update.current` | This is the newest version. Looked at {time}. | The same |
+| `settings.about.update.out` | Version {version} is out. | The same |
+| `settings.about.update.loading` | Loading version {version} | The same, beside its share |
+| `settings.about.update.ready` | Version {version} is ready. | The same |
+| `settings.about.update.installing` | Restarting | The same |
+| `settings.about.update.development` | This is a development build, which does not update itself. | The same |
+| `settings.about.update.browserTab` | The computer that Trebell Code runs on installs it. | The same, in a browser tab |
+| `settings.about.update.check` | Check now | Its button |
+| `settings.about.update.download` | Download | The same |
+| `settings.about.update.downloadAgain` | Download again | The same, after a failure |
+| `settings.about.update.open` | Open the newest version | The same, in a browser tab |
+| `settings.about.update.since` | What is new since yours | The fold with the newer versions |
+| `settings.about.update.all` | All changes | A version's page |
+| `settings.about.update.noNotes` | This version says nothing of what is new. | The fold, for a version without a list |
+| `settings.about.update.question` | Restart Trebell Code to update to {version}? | The question before it goes in |
+| `settings.about.update.question.runs` | Turns and commands that run may be cut off. | Under it |
+| `settings.about.update.question.goesOn` | Threads that were cut off go on afterwards. | The same, with `general.continue` on |
+| `settings.about.update.question.stops` | Threads that were cut off stay stopped. “Continue threads after a restart” in General changes that. | The same, with it off |
+| `settings.about.leaves` | What leaves this computer | A heading |
+| `settings.about.leaves.messages` | What you write, the files you attach and what agents read go to the maker of the model you picked: with Trebell Native to your provider, with another harness through that harness's own program. Short texts go to the model you picked for them in Models. | Under it |
+| `settings.about.leaves.places` | Git, code hosts and MCP servers talk to the places you set them up with. | The same |
+| `settings.about.leaves.gateway` | Your company's gateway is asked how much is left, with the key you gave for it. | The same, while one is set up in Models |
+| `settings.about.leaves.versions` | Trebell Code asks GitHub for its own new versions, and the makers of your harnesses or npm for theirs. While you look for a theme it asks Open VSX, and while you add a harness the public list of agents. | The same |
+| `settings.about.leaves.nothing` | Trebell Code reports nothing about you or your work to its maker. | The same |
+| `settings.about.report` | Copy the facts for a report | The row's name and button |
+| `settings.about.report.about` | Versions, the system, your harnesses and the last errors, without names, folders, addresses or keys. | Its sentence |
+| `settings.about.report.read` | What was copied | The fold with the text |
+| `settings.about.report.app` | Trebell Code {version}, {app}, build {build} | A line of the report |
+| `settings.about.report.desktop` | Desktop app | `{app}` in it |
+| `settings.about.report.browserTab` | Browser tab | The same |
+| `settings.about.report.system` | System: {name} {version}, {arch} | A line of the report |
+| `settings.about.report.harness` | Harness: {harness} {version}, {state} | The same, one for each |
+| `settings.about.report.harnessNoVersion` | Harness: {harness}, {state} | The same, for one whose version is not known |
+| `settings.about.report.provider` | Provider: {provider} | The same |
+| `settings.about.report.errors` | Last errors: | The same |
+| `settings.about.report.error` | Error at {time} from {harness}: {message} | The same, one for each |
+| `settings.about.report.noErrors` | Last errors: none | The same |
+| `settings.about.classic` | Use the classic UI | The row's name and button |
+| `settings.about.classic.about` | Your threads are the same in both. | Its sentence |
+| `settings.about.health` | Health and log | The row's name |
+| `settings.about.health.reading` | Reading how your harnesses are | Until the first answer |
+| `settings.about.health.trebell` | Trebell Code's own messages | Its last entry |
+| `settings.about.health.process` | Process {number} | An entry whose program stays running |
+| `settings.about.health.good` | Nothing went wrong here. | An entry with no lines |
+| `settings.about.health.native` | Trebell Native runs inside Trebell Code. Its provider's errors and its failed turns show here. | What a log holds |
+| `settings.about.health.harness` | Failed turns of {harness}, and what Trebell Code said of it, show here. | The same |
+| `settings.about.health.record` | {harness} keeps its own record in {folder}. | The same |
+| `settings.about.health.codex` | What Codex printed goes when Trebell Code ends. | The same |
+| `settings.about.licences` | Licences | The row's name and the list's |
+| `settings.about.licences.about` | The packages Trebell Code is built from, with the text of each licence. | Its sentence |
+| `settings.about.licences.search` | Search by package, version or licence | The field |
+| `settings.about.licences.count` | {shown} of {count} | Beside it |
+| `settings.about.licences.reading` | Reading the licences | The list until it comes |
+| `settings.about.licences.failed` | Could not read the licences. | A read that failed, followed by the reason and Retry |
+| `settings.about.licences.empty` | There are no packages to list. | An empty list |
+| `settings.about.licences.none` | No package matches “{words}”. | No match |
+| `settings.about.licences.textReading` | Reading the text | An opened package |
+| `settings.about.licences.textFailed` | Could not read this text. | The same, followed by the reason and Retry |
+
+## Usage (10-usage)
+
+`{harness}` is a harness's name (`harness.*`, or that of one the person added), and where it has several profiles `start.harness.named` ("Codex, Work"). `{names}` stands for several names with commas between them, or semicolons when one of them holds a comma itself. `{maker}` is who makes a harness, as the server names it, and `{what}` a model or a group of models as the harness names it. `{amount}`, `{left}`, `{used}` and `{limit}` in a string about money are sums of money, `{percent}` a whole share, `{tokens}` a number of tokens, `{time}` and `{date}` a time and a date (PRIN-VOICE-02, SETTINGS-TIME-01). All of them are drawn as data.
+
+What the server or a harness sends shows as it comes and is not here: the reason of a failure, the step of a job, a plan's name, a limit's own name, the messages of a Codex workspace.
+
+Usage and Welcome use these too, which stand elsewhere in this file: `sidebar.usage` ("Usage"), the window's name and the button at a limit line; `modal.close`; `action.retry`, `action.cancel`, `action.dismiss`; `harness.*`; `start.harness.named`; `conv.limit.resets` ("Resets at {time}"); `format.tokens.*`, `format.duration.*`, `format.money.underCent`; `sidebar.row.general`; `start.openFolder`, `start.path`, `start.pathOpen`; `access.*`; `action.refresh`, `action.signIn`, `action.update`, `action.install`, `action.open`, `action.delete`, `action.show` with their running forms; `settings.readAt`, `settings.saveFailed`, `settings.address.covered`, `settings.thisComputer`, `settings.section.models` ("Models"), `settings.access.level.*`, `settings.chats.here` ("Here already"), `settings.chats.why.*`, `settings.chats.notAsked`, `settings.chats.progress`, `settings.projects.find.look` ("Look for them"), `settings.job.name.scan` ("Looking for projects and chats"), `settings.leave.*`, `notice.jobFailed`; `harnesses.state.*`, `harnesses.about.*`, `harnesses.why.*`, `harnesses.addKey`, `harnesses.install.page` ("Open {harness}'s page"); `format.money.about` ("About {amount}"), `models.look.cost` ("Cost"), `models.look.tokens` ("Tokens"), `models.look.sum` ("Together"), `models.look.shareSmall` ("Under 1%"), `models.price.newInput`, `models.price.stored`, `models.price.output`, `models.price.none` ("No price"), `models.price.set` ("Set a price"), `models.countAs.as`, `models.countAs.not`, `models.gateway` ("Limits from a gateway"), `models.gateway.unnamed` ("Limit of the gateway"), `models.key.usedBy` ("Also used by {names}."), `models.provider`, `models.key.about`; `settings.chats.count`; `start.path.none`.
+
+### What is left (USAGE-LEFT-01, USAGE-PACE-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `usage.left` | What is left | The first part's heading, and the first value of Limits show |
+| `usage.left.reading` | Reading what is left | The part, and a card, until its first answer, from 200 ms on |
+| `usage.left.failed` | Could not read what is left. | The same when the read fails, followed by the reason and Retry |
+| `usage.limitsAs` | Limits show | The setting's name |
+| `usage.limitsAs.about` | Which way round every limit in Trebell Code reads. | Its sentence, in the search of Settings |
+| `usage.limitsAs.used` | What is used | Its second value |
+| `usage.limit.minutes` | one: {count}-minute limit; other: {count}-minute limit | A limit's name, by the time it is for |
+| `usage.limit.hours` | one: {count}-hour limit; other: {count}-hour limit | The same |
+| `usage.limit.day` | Daily limit | The same |
+| `usage.limit.days` | one: {count}-day limit; other: {count}-day limit | The same |
+| `usage.limit.week` | Weekly limit | The same |
+| `usage.limit.month` | Monthly limit | The same |
+| `usage.limit.money` | Spending limit | A limit in money |
+| `usage.limit.short` | Short limit | The shorter of two whose times are not known |
+| `usage.limit.long` | Long limit | The longer of them |
+| `usage.limit.of` | Limit of {harness} | A limit of which nothing is known but whose it is |
+| `usage.limit.for` | {limit} for {what} | A limit that counts for one model or group of models, `{limit}` being one of the names above |
+| `usage.share.left` | {percent} left | A limit's share, with What is left |
+| `usage.share.used` | {percent} used | The same, with What is used |
+| `usage.share.none` | Nothing left | The same, both ways, at the end |
+| `usage.share.low` | Almost used up | Beside it, at 10% or less left |
+| `usage.amount.left` | {left} of {limit} left | The amounts of a limit in money, and of the budget |
+| `usage.amount.used` | {used} of {limit} used | The same, with What is used |
+| `usage.resets.on` | Resets on {date} | When a limit resets, more than 24 hours from now |
+| `usage.resets.past` | Reset at {time}, not read since | A limit whose reset has passed since the last reading |
+| `usage.pace.lasts` | Lasts at this pace | Behind a bar |
+| `usage.pace.runsOut` | Used up around {time} at this pace | The same, `{time}` a time, a day or a date |
+| `usage.pace.even.left` | Even use would leave {percent} now. | A bar's tooltip |
+| `usage.pace.even.used` | Even use would have used {percent} by now. | The same, with What is used |
+| `usage.stopped.until` | Nothing is left until {time}. | A card with a limit for everything at its end |
+| `usage.stopped` | Nothing is left. | The same, with no reset time |
+| `usage.then.extra` | Extra use goes on after it. | Under such a limit, while the account's extra use is on |
+| `usage.then.credits` | Credits go on after it. | The same, while there are credits |
+| `usage.from` | From {harness}, read at {time} | A card's foot |
+| `usage.from.answer` | From {harness}, with an answer at {time} | The same, for numbers that come with an answer |
+| `usage.from.gateway` | From your gateway, read at {time} | The same, for a gateway's limits |
+| `usage.from.old` | This is from {time}. | Numbers from before a read that failed |
+| `usage.page` | Open {maker}'s page | A card's foot; and under the cards, for a harness that does not say what is left |
+| `usage.state.afterTurn` | {harness} tells what is left with each answer. It shows here after its next turn. | A card, for `state` `after-turn` |
+| `usage.state.resetSince` | Its limits started anew since its last answer. They show again after its next turn. | The same, `reset-since` |
+| `usage.state.nothing` | Nothing is counted for this account yet. | The same, `nothing` |
+| `usage.state.noLimits` | This account has no limits to show. | The same, `no-limits` |
+| `usage.state.tooOld` | {harness} says what is left from version {needed} on. This one is {version}. | The same, `too-old`, with Update |
+| `usage.without.silent` | one: {names} does not say what is left.; other: These do not say what is left: {names}. | Under the cards, for `why` `silent` |
+| `usage.without.key` | one: {names} runs on an API key, which has no plan. What it costs stands below.; other: These run on API keys, which have no plan: {names}. What they cost stands below. | The same, `key` |
+| `usage.without.service` | one: {names} runs on a cloud service, which has no plan. What it costs stands below.; other: These run on cloud services, which have no plan: {names}. What they cost stands below. | The same, `service` |
+| `usage.without.endpoint` | one: {names} sends its requests to an address of your own. If that gateway tells how much is left, add it in Settings.; other: These send their requests to addresses of your own: {names}. If a gateway there tells how much is left, add it in Settings. | The same, `endpoint`, with `models.gateway` |
+| `usage.without.ownProvider` | one: {names} runs on a model provider of its own, which has no plan here.; other: These run on model providers of their own, which have no plan here: {names}. | The same, `own-provider` |
+| `usage.without.signedOut` | {harness} is signed out. | The same, `signed-out`, one line for each, with Sign in |
+| `usage.without.all` | Sign in to a harness that has a plan, and what is left of it stands here. | After them, while Trebell Native alone is named |
+
+### Codex's account (USAGE-CODEX-01, USAGE-RESET-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `usage.credits` | Credits: {amount} | A Codex card; `{amount}` is a number of credits |
+| `usage.credits.unlimited` | Credits without a limit | The same |
+| `usage.credits.some` | Credits are left | The same, for credits without a number |
+| `usage.credits.none` | No credits | The same |
+| `usage.stop.limit` | A limit is used up. | The same, for `stop` `limit`, followed by `usage.stopped.until` |
+| `usage.stop.credits` | The credits of your workspace are used up. | The same, `credits` |
+| `usage.stop.workspace` | The limit of your workspace is reached. | The same, `workspace` |
+| `usage.stop.other` | OpenAI takes no ordinary use of this plan at the moment. | The same, `other` |
+| `usage.codex.more` | More from Codex | The fold at the card's end |
+| `usage.codex.reading` | Reading Codex's figures | In it, from 200 ms on |
+| `usage.codex.failed` | Could not read Codex's figures. | In it, followed by the reason and Retry |
+| `usage.codex.lifetime` | Tokens in all | A figure's name |
+| `usage.codex.peak` | Most on one day | The same |
+| `usage.codex.streak` | Days in a row | The same |
+| `usage.codex.longest` | Longest turn | The same |
+| `usage.codex.thread` | This thread | The same, for the Codex thread behind Usage |
+| `usage.codex.thread.credits` | one: {count} credit; other: {count} credits | Under it, beside its cost |
+| `usage.codex.messages` | Messages from your workspace | The heading over them |
+| `usage.codex.messagesFailed` | Could not read the messages of your workspace. | In their place, followed by the reason |
+| `usage.reset.count` | one: {count} earned reset; other: {count} earned resets | A Codex card |
+| `usage.reset.about` | It starts a used limit anew before its time. | Under it |
+| `usage.reset.use` | Use one | Its button |
+| `usage.reset.use.doing` | Using it | The same while it runs |
+| `usage.reset.question` | Use an earned reset of Codex now? | The question |
+| `usage.reset.question.about` | It starts a limit anew at once, and cannot be given back. | Under it |
+| `usage.reset.confirm` | Use the reset | Its main button |
+| `usage.reset.done` | The limit started anew. | What came of it |
+| `usage.reset.nothing` | There is no limit it could start anew now. | The same |
+| `usage.reset.gone` | There is no earned reset any more. | The same |
+| `usage.reset.already` | This reset was used already. | The same |
+| `usage.reset.failed` | Could not use the reset. | The same, followed by Codex's reason |
+| `usage.reset.used` | The reset was used. | The same, after Codex had stopped |
+| `usage.reset.notUsed` | The reset was not used. | The same, followed by the reason |
+| `usage.reset.unknown` | It is not known whether the reset was used. The next reading of the limits tells. | The same |
+
+### A budget (USAGE-BUDGET-01)
+
+These wait for the owner's yes with their item.
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `usage.budget` | Budget for a month | The setting's name, and its field's |
+| `usage.budget.about` | Counts what is billed by use. It tells you at 80% and at the full amount, and stops nothing. | Its sentence |
+| `usage.budget.set` | Set a budget | Its button, while there is none |
+| `usage.budget.of` | Budget for {month} | The row, `{month}` being the month's name |
+| `usage.budget.noPrice` | one: {count} turn without a price is not in it.; other: {count} turns without a price are not in it. | Under it |
+| `usage.budget.wrong` | A budget is an amount above 0. | Under the field |
+
+### What you used (USAGE-USED-01, USAGE-SAVED-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `usage.used` | What you used | The second part's heading |
+| `usage.used.reading` | Reading what you used | The part until its first answer, from 200 ms on |
+| `usage.used.failed` | Could not read what you used. | The same when the read fails, followed by the reason and Retry |
+| `usage.used.nothing` | No turns in this time. | The chart, Models and The latest turns |
+| `usage.used.never` | What your agents use stands here after their first turn. | The part before the first turn ever |
+| `usage.time` | Time | The name of the picker of the time |
+| `usage.time.hours` | one: Last {count} hour; other: Last {count} hours | A value of it |
+| `usage.time.days` | one: {count} day; other: {count} days | The same, 7, 30 and 90; a value of Keep usage records |
+| `usage.time.years` | one: {count} year; other: {count} years | The same, 1 |
+| `usage.time.all` | All | The same |
+| `usage.place` | Where | The name of the picker of the place, and a column of the latest turns |
+| `usage.place.all` | Everywhere | Its first value |
+| `usage.unit` | Go by | The name of the choice between Cost and Tokens |
+| `usage.turns` | Turns | A figure |
+| `usage.figure.plans` | Your plans cover {amount} of it. | Under Cost |
+| `usage.figure.plansAbout` | Your plans cover about {amount} of it. | The same, when any of it was worked out from prices |
+| `usage.figure.noPrice` | one: {count} turn has no price: {names}; other: {count} turns have no price: {names} | Under Cost, with `models.price.set` |
+| `usage.figure.more` | one: {names} and {count} more; other: {names} and {count} more | In the place of `{names}`, when more than three are meant |
+| `usage.figure.oneNumber` | one: {count} turn came with one number, so it is in no other figure: {names}; other: {count} turns came with one number, so they are in no other figure: {names} | Under Tokens |
+| `usage.figure.kept` | {tokens} of it kept for later requests | Under New input |
+| `usage.figure.thinking` | {tokens} of it thinking | Under Output |
+| `usage.figure.thinkingBut` | {tokens} of it thinking, not counting {names} | The same, when some do not say it |
+| `usage.figure.thinkingUnsaid` | one: {names} does not say how much of it was thinking.; other: These do not say how much of it was thinking: {names}. | The same, when none says it |
+| `usage.figure.outside` | one: {count} chat outside Trebell Code counts too.; other: {count} chats outside Trebell Code count too. | Under Turns |
+| `usage.saved` | It saved about {amount}. | Under Stored input |
+| `usage.saved.but` | It saved about {amount}, not counting {names}. | The same, when some have no price |
+| `usage.saved.nothing` | It has saved nothing yet. | The same |
+| `usage.saved.unknown` | What it saved cannot be known without a price: {names} | The same, when none has one |
+
+### The chart, the models and the turns (USAGE-CHART-01, USAGE-MODELS-01, USAGE-TURNS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `usage.chart.hour` | By the hour | The chart's heading |
+| `usage.chart.day` | By the day | The same |
+| `usage.chart.week` | By the week | The same, where a day would be too narrow |
+| `usage.chart.month` | By the month | The same, where a week would be |
+| `usage.chart.hidden` | Hidden here: {names}. The figures above count them too. | Under the names over the chart |
+| `usage.chart.allHidden` | Every harness is hidden here. | In the chart's place |
+| `usage.chart.added` | Added harnesses | One part of a bar, and its name over the chart |
+| `usage.chart.noPrice` | one: {count} turn without a price is not in the bars.; other: {count} turns without a price are not in the bars. | Under the chart, by cost |
+| `usage.chart.numbers` | The numbers | The fold with the table |
+| `usage.chart.when` | When | The first column of that table, and of the latest turns |
+| `usage.showAll` | one: Show all {count}; other: Show all {count} | Under the first ten models; under the first ten folders in Welcome |
+| `usage.models.turns` | one: {count} turn; other: {count} turns | A model's row |
+| `usage.models.noName` | Model not named | A model's name, for turns that name none |
+| `usage.latest` | The latest turns | The third part's heading |
+| `usage.latest.reading` | Reading the latest turns | The part until its first answer, from 200 ms on |
+| `usage.latest.failed` | Could not read the latest turns. | The same when the read fails, followed by the reason and Retry |
+| `usage.latest.newest` | The newest {shown} of {all}. | Under the rows, when there are more |
+| `usage.latest.thread` | Thread | A column |
+| `usage.latest.compaction` | Compacting a thread | A row that is no turn |
+| `usage.latest.text` | A short text | The same |
+| `usage.latest.gone` | A thread that is gone | A row whose thread was deleted |
+| `usage.latest.open` | Open the thread | An opened row |
+
+### Records, and chats outside Trebell Code (USAGE-HISTORY-01, USAGE-OUTSIDE-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `usage.records` | Records | The last part's heading |
+| `usage.records.since` | Trebell Code has records since {date}. | In it |
+| `usage.records.none` | There are no records yet. | The same, before the first |
+| `usage.records.always` | They are kept for good. | After it |
+| `usage.records.days` | one: They are kept for {count} day.; other: They are kept for {count} days. | The same |
+| `usage.records.years` | one: They are kept for {count} year.; other: They are kept for {count} years. | The same |
+| `usage.records.change` | Change it in Storage | Its button |
+| `usage.records.clear` | Clear records | Its button, and the question's main one |
+| `usage.records.clear.doing` | Clearing | The same while it runs |
+| `usage.records.clear.question` | one: Clear {count} usage record?; other: Clear all {count} usage records? | The question |
+| `usage.records.clear.about` | They go for every time and every place, and cannot be brought back. What your accounts say of their limits stays. | Under it |
+| `usage.records.clear.failed` | Could not clear the records. | In the part, followed by the reason |
+| `usage.keep` | Keep usage records | The setting's name, in Storage |
+| `usage.keep.about` | What each turn used and cost, for the Usage window. | Its sentence |
+| `usage.keep.always` | Always | Its first value |
+| `usage.keep.question` | one: Delete {count} record older than that?; other: Delete {count} records older than that? | The question of a shorter time, with `action.delete` |
+| `usage.keep.question.about` | They cannot be brought back. | Under it |
+| `usage.outside` | Also count chats outside Trebell Code | The setting's name |
+| `usage.outside.about` | What you ran in a terminal, in an editor, or before you had Trebell Code. | Its sentence |
+| `usage.outside.counted` | one: {count} chat, since {date}; other: {count} chats, since {date} | Beside a harness's switch |
+| `usage.outside.none` | It has no chats here. | The same |
+| `usage.outside.unread` | one: {count} chat could not be read.; other: {count} chats could not be read. | The same |
+| `usage.outside.failed` | Could not count the chats of {harness}. | The same, followed by the reason and Retry |
+| `usage.outside.job` | Counting chats outside Trebell Code | The job's name, while it runs and in a notice |
+
+## Welcome (11-welcome)
+
+What its words stand for, and which others it uses, is said over Usage.
+
+### Welcome (WELCOME-PAGE-01, WELCOME-HARNESS-01, WELCOME-ACCESS-01, WELCOME-AGAIN-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `welcome.header` | Welcome | The header while the page shows |
+| `welcome.title` | Welcome to Trebell Code | The page's heading |
+| `welcome.about` | Everything here can be changed later in Settings. | Under it |
+| `welcome.start` | Start | The page's button on a first run |
+| `welcome.start.doing` | Starting | The same while it saves |
+| `welcome.done` | Done | The same, opened again |
+| `welcome.failed` | Could not finish. | Beside it, followed by the reason |
+| `welcome.says.settingUp` | Still being set up: {names}. That goes on by itself. | Beside it |
+| `welcome.says.comingIn` | Your projects still come in. That goes on by itself. | The same |
+| `welcome.says.noneReady` | No harness is ready yet. The start screen says what is missing. | The same |
+| `welcome.who` | Who does the work | The first part's heading |
+| `welcome.who.about` | One of these is enough. More can be added at any time. | Under it |
+| `welcome.who.provider` | Provider | The name of the picker in Trebell Native's row |
+| `welcome.who.tick` | Set up {harness} | A tick's name |
+| `welcome.who.setUp` | one: Set up {count}; other: Set up {count} | The button for the ticked ones |
+| `welcome.who.setUp.doing` | Setting up | The same while it runs |
+| `welcome.who.plan.install` | Installs {names}. | Beside it: what it will do |
+| `welcome.who.plan.signIn` | one: Opens {count} sign-in.; other: Opens {count} sign-ins, one after the other. | The same |
+| `welcome.who.plan.both` | one: Installs {names} and opens {count} sign-in.; other: Installs {names} and opens {count} sign-ins, one after the other. | The same |
+| `welcome.who.after` | Its sign-in comes after {harness}'s. | A row that waits for its turn |
+| `welcome.access` | How much agents may do | The third part's heading |
+| `welcome.again` | Open Welcome again | The setting's name and button, in General |
+| `welcome.again.about` | To set up another harness or bring in more projects. | Its sentence |
+
+### Where you work (WELCOME-ASK-01, WELCOME-PROJECTS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `welcome.where` | Where you work | The second part's heading |
+| `welcome.ask` | May Trebell Code look through the chats of {harness} to find your projects? | A question in it |
+| `welcome.ask.elsewhere` | May Trebell Code read the chats of {harness}? | The same question in another place that needs the chats |
+| `welcome.ask.about` | It reads them on this computer, sends them nowhere and changes nothing in them. | Under the questions |
+| `welcome.ask.yes` | Yes | An answer |
+| `welcome.ask.no` | No | The same |
+| `welcome.ask.isYes` | Trebell Code may read the chats of {harness}. | An answered question |
+| `welcome.ask.isNo` | Trebell Code reads no chats of {harness}. | The same |
+| `welcome.ask.change` | Change | Beside it |
+| `welcome.ask.notAllowed` | Trebell Code may not read the chats of {harness}. | A place that needs them, after a no |
+| `welcome.ask.allow` | Allow it | Beside it |
+| `welcome.mayRead` | Trebell Code may read the chats of | The setting's name, in Projects |
+| `welcome.mayRead.about` | To find your projects, to bring chats in and to count their use. | Its sentence |
+| `welcome.mayRead.notAsked` | Not asked yet | A switch without an answer |
+| `welcome.projects.tick` | Bring in {project} | A tick's name |
+| `welcome.projects.none` | No folder was found in those chats. | The list, empty |
+| `welcome.projects.failed` | Could not look for projects. | In its place, followed by the reason and Retry |
+| `welcome.projects.bringIn` | one: Bring in {count} project; other: Bring in {count} projects | The button |
+| `welcome.projects.with` | With their chats of the last {days} days, at most {most} for each. | Beside it |
+| `welcome.projects.count` | one: {count} project; other: {count} projects | The `{projects}` of what came in |
+| `welcome.projects.done` | Brought in {projects} with {chats}. | What came of it |
+| `welcome.projects.notIn` | Could not be brought in: {names} | The same, after the reason they share |
+| `welcome.projects.openFailed` | Could not open this folder. | Under Open a folder and the path field, followed by the reason |
 
 ## The desktop (12-desktop)
 
@@ -770,6 +1778,1074 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `keys.mod.mac` | ⌘ | Mod on macOS |
 | `keys.enter` | Enter | The same |
 | `keys.tooltip` | {name}, {keys} | A tooltip that gives a command's key (COMPONENT-TIP-01) |
+
+## Harnesses (17-harnesses)
+
+`{harness}` is a harness's name (`harness.*`, or the name of one the person added), `{provider}` a provider's (`provider.*`, or OpenCode's own words for one of its), `{profile}`, `{path}`, `{command}`, `{option}` and `{names}` what the person or the program named, drawn as data; `{names}` stands for several with commas between them. `{maker}` is who makes a harness, a plugin or an agent, as the server names it. `{size}`, `{date}` and `{time}` read by PRIN-VOICE-02.
+
+What the server sends shows as it comes and is not here: the step of a job, what a program printed, a provider's reason, the words of Codex about its plugins, apps, features and hooks.
+
+It uses these too, which stand elsewhere in this file: `action.retry`, `action.cancel`, `harness.*`, `provider.*`, `notice.harnessNotReady`, `notice.more`; `start.harness.named` ("Codex, Work") wherever a profile is named after its harness: a tooltip, a notice, a question; `action.add`, `action.save`, `action.remove`, `action.install`, `action.update`, `action.signIn`, `action.signOut`, `action.test`, `action.refresh`, `action.copy`, `action.copied`, `action.open`, `action.show`, `action.hide` with their running forms; `settings.section.harnesses` and its line; `settings.more`, `settings.saveFailed`, `settings.takes.message`, `settings.value.on`, `settings.value.off`, `settings.value.none`, `settings.from.*`, `settings.key.*`, `settings.address.covered`, `settings.job.*`, `settings.readAt`, `settings.readFailed`; `notice.jobFailed`, whose `{job}` is one of the names under "Names of slow actions" here; `settings.field.name`, `settings.list.row`, `settings.by`, `settings.added`, `settings.showMore`, `settings.signIn.failed`, `settings.chats.count`.
+
+### The list (HARNESS-LIST-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.reading` | Reading the harnesses | The section before its first answer, from 200 ms on |
+| `harnesses.readFailed` | Could not read the harnesses. | In the list's place, with nothing read before, followed by the reason and Retry |
+| `harnesses.checkFailed` | Could not check the harnesses again. This is from {time}. | The section's head over the rows read before, followed by the reason and Retry |
+| `harnesses.newer` | one: {count} harness has a newer version; other: {count} harnesses have a newer version | The line beside Update all |
+| `harnesses.versionOut` | {version} is out | Behind a row's version, for a newer one Trebell Code does not put in place itself |
+| `harnesses.profilesReady` | {ready} of {all} profiles ready | In place of the state, for a harness with several profiles |
+| `harnesses.providerAndKey` | Provider and key | Trebell Native's main action, which goes to Models |
+| `harnesses.native.calls` | Trebell Native is part of Trebell Code. It calls {provider}. | Trebell Native's opened row |
+| `harnesses.command` | Command | The name of a command a person can copy, for a screen reader |
+
+### The states (HARNESS-STATE-01)
+
+Installing, Updating, Removing and Signing in are the running forms of the actions.
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.state.off` | Off | The state's word, in the row, in Welcome, on Usage, in About and in notices |
+| `harnesses.state.checking` | Checking | The same |
+| `harnesses.state.notInstalled` | Not installed | The same; also an app of Codex's that is only in its catalog |
+| `harnesses.state.signedOut` | Signed out | The same |
+| `harnesses.state.noKey` | No API key | The same |
+| `harnesses.state.keyRefused` | Key refused | The same |
+| `harnesses.state.wrongVersion` | This version does not work here | The same |
+| `harnesses.state.starting` | Starting | The same |
+| `harnesses.state.noModels` | No models | The same |
+| `harnesses.state.notAnswering` | Not answering | The same |
+| `harnesses.state.ready` | Ready | The same |
+| `harnesses.about.off` | Switched off. It is not offered for new threads, and its threads stay. | The opened row, and after `notice.harnessNotReady` |
+| `harnesses.about.notInstalled` | {harness} is not on this computer. | The same |
+| `harnesses.about.signedOut` | No account is signed in to {harness}. | The same |
+| `harnesses.about.noKey` | {harness} is set to run on an API key, and none is saved. | The same |
+| `harnesses.about.keyRefused` | {provider} refused the saved key. | The same, followed by the provider's reason |
+| `harnesses.about.starting` | {harness} is getting ready. This changes by itself. | The same |
+| `harnesses.about.noModels` | {harness} answers, and lists no models. | The same |
+| `harnesses.why.unfinished` | The install of {harness} did not finish. Install puts it there again. | The same, for `why` `unfinished` |
+| `harnesses.why.companion` | Antigravity's own app is on this computer. Trebell Code needs its program too, which Install gets. | The same, `companion` |
+| `harnesses.why.noProvider` | No model provider is connected to OpenCode yet. | The same, `no-provider` |
+| `harnesses.why.timedOut` | one: {harness} did not answer in {count} second. A slow computer can need longer.; other: {harness} did not answer in {count} seconds. A slow computer can need longer. | The same, `timed-out` |
+| `harnesses.why.ended` | {harness} stopped with an error when it was checked. | The same, `ended`, followed by what it printed |
+| `harnesses.why.cannotStart` | {harness} could not be started. | The same, `cannot-start`, also why a sign-in failed |
+| `harnesses.why.accountUnread` | Trebell Code could not find out which account Codex uses. | The same, `account-unread` |
+| `harnesses.why.modelsUnread` | {harness} could not list its models. | The same, `models-unread` |
+| `harnesses.why.serverPassword` | The OpenCode server at this address did not take the password. Set OPENCODE_SERVER_PASSWORD under Variables, as a secret. | The same, `server-password` |
+| `harnesses.why.serverClosed` | The OpenCode server at this address wants a password, and Trebell Code gives one only to an OpenCode 1.x it starts itself. Leave the address empty, and it starts one. | The same, `server-closed` |
+| `harnesses.why.serverAway` | Nothing answers at the address of this OpenCode server. | The same, `server-away` |
+| `harnesses.why.noIpv6` | Antigravity needs IPv6, which this computer has switched off. | The same, `no-ipv6`, also why a sign-in failed |
+| `harnesses.why.noFolder` | The folder of this profile belongs to a user this computer does not have. | The same, `no-folder`, also why a sign-in did not start |
+| `harnesses.note.ownEndpoint` | Its requests go to an address of your own, which holds the sign-in. The first message tells whether it works. | A ready harness's opened row, for `note` `own-endpoint` |
+| `harnesses.note.ownProvider` | Its own settings name the model provider, which needs no sign-in here. | The same, `own-provider` |
+| `harnesses.note.signInUnchecked` | {harness} does not say whether it is signed in. The first message tells. | The same, `sign-in-unchecked` |
+| `harnesses.addKey` | Add a key | The main action with no key saved |
+| `harnesses.replaceKey` | Replace the key | The main action after a refused key |
+
+### Only the ones you use (HARNESS-USE-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.use` | Use {harness} | The switch in a harness's row and in Projects |
+| `harnesses.use.about` | Offers it for new threads. While it is off, its threads stay and go on. | Its sentence, also for a profile's own switch |
+
+### Installing (HARNESS-INSTALL-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.install.runs` | Install runs {command} | The opened row, and Install's tooltip |
+| `harnesses.install.gets` | Install gets {harness} from {host} | The same, for a download |
+| `harnesses.install.byHand` | Install {harness} from its maker's page, then press Refresh. | The opened row of one with a page alone |
+| `harnesses.install.page` | Open {harness}'s page | Its main action |
+| `harnesses.install.nodePage` | Open Node.js's page | Under the failure for want of npm |
+| `harnesses.install.done` | Installed {version} | The end of an install |
+| `harnesses.install.failed` | Could not install {harness}. | The row, followed by why |
+| `harnesses.failed.noNpm` | {harness} is installed with npm, which comes with Node.js. Install Node.js, then press Install again. | Why an install or update failed: `no-npm` |
+| `harnesses.failed.noRoom` | {harness} needs {needed} and {free} is free on the drive of {folder}. | The same, `no-room` |
+| `harnesses.failed.badDownload` | The download is not the file {harness}'s maker lists. Nothing was installed. | The same, `bad-download` |
+| `harnesses.failed.notForHere` | {harness} is not made for this computer. | The same, `not-for-here`, also in the list of agents |
+| `harnesses.failed.offline` | The download could not be reached. | The same, `offline` |
+| `harnesses.failed.didNotStart` | {harness} was put in place and did not start. | The same, `did-not-start`, followed by what it printed |
+| `harnesses.failed.tooLong` | one: It did not finish in {count} minute, so Trebell Code stopped it.; other: It did not finish in {count} minutes, so Trebell Code stopped it. | The same, `too-long` |
+| `harnesses.failed.toolFailed` | {tool} ended with an error. | The same, `tool-failed`, followed by what it printed |
+| `harnesses.failed.inUse` | Another program still uses {harness}. Close it, then try again. | The same, `in-use` |
+| `harnesses.program.at` | It runs from {path} | More of a row: where the program is |
+| `harnesses.program.by` | Installed with {tool} | The same: who installed it |
+| `harnesses.program.unknown` | Trebell Code cannot tell what installed it. | The same |
+| `harnesses.program.copy` | Trebell Code's own copy, {version} | The same, for a download |
+| `harnesses.program.google` | Google's own program, {version} | The same, for Antigravity |
+| `harnesses.program.googleOld` | Google's program here is {version}, and Trebell Code needs {needed} or newer, so it runs a copy of its own. | The same |
+| `harnesses.removeCopy` | Remove this copy | More of Antigravity's row, for a copy Trebell Code downloaded |
+| `harnesses.removeCopy.size` | It takes {size} | Beside it |
+| `harnesses.removeCopy.question` | Remove Trebell Code's copy of {harness}? This frees {size}. Its sign-in and its threads stay. | Its question |
+| `harnesses.removeCopy.done` | Removed. {size} is free again. | The end of it |
+| `harnesses.removeCopy.failed` | Could not remove the copy of {harness}. | The row, followed by why |
+
+### Updating (HARNESS-UPDATE-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.updateAll` | Update all | The section's head; Codex's marketplaces |
+| `harnesses.updateAll.running` | Updating {number} of {all} | The same while it runs |
+| `harnesses.update.out` | {harness} {version} is out | The opened row |
+| `harnesses.update.runs` | Update runs {command} | Under it, and Update's tooltip |
+| `harnesses.update.gets` | Update gets it from {host}, beside the copy in use | The same, for a download |
+| `harnesses.update.byHand` | Update it with {command} | Under it, where the person has to run it, with Copy |
+| `harnesses.update.unknown` | Update it the way you installed it. It is at {path}. | The same, where Trebell Code cannot tell what installed it |
+| `harnesses.update.held` | {version} is out. npm on this computer takes it from {date}. | The same, for a version npm still holds back |
+| `harnesses.update.toolBehind` | {tool} has no newer version yet. | The same, for a tool that lags behind the maker |
+| `harnesses.update.serverOld` | The OpenCode server at {address} still runs {version}. Restart it to use the new one. | A profile at a server on this computer |
+| `harnesses.update.done` | Updated to {version} | The end of an update |
+| `harnesses.update.same` | The update ran, and {harness} is still {version}. It runs from {path}. | The end of one that changed nothing |
+| `harnesses.update.failed` | Could not update {harness}. | The row, followed by why |
+
+### Updating by themselves (HARNESS-AUTO-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.keepUpdated` | Keep harnesses up to date | The setting's name |
+| `harnesses.keepUpdated.about` | Installs a new version once it has been out for 3 days and no agent is at work. | Its sentence |
+| `harnesses.keepUpdated.off` | Switch on “Look for new versions of harnesses” in General first. | Why it is off, a press on it goes there |
+| `harnesses.auto.date` | Updates by itself from {date} | A row with a newer version |
+| `harnesses.auto.work` | Updates by itself once no agent is at work | The same |
+| `harnesses.auto.press` | {tool} may ask for permission, so this one waits for you to press Update. | The same, for WinGet and Homebrew casks |
+| `harnesses.auto.done` | Updated to {version} by itself on {date} | The row afterwards |
+| `harnesses.auto.failed` | Could not update by itself. | The row, followed by why |
+
+### Versions (HARNESS-VERSION-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.version.old` | {harness} {version} is older than Trebell Code can use. | The opened row, for `why` `too-old` |
+| `harnesses.version.new` | {harness} {version} is newer than Trebell Code can use. | The same, `too-new` |
+| `harnesses.version.fault` | {harness} {version} has a fault that stops it here. | The same, `fault` |
+| `harnesses.version.install` | Install {version} | Its main action |
+| `harnesses.version.byHand` | Install {version} yourself with {command} | Under it, where the person has to run it, with Copy |
+| `harnesses.version.byHandUnknown` | Install {version} the way you installed {harness}. | The same, with no command known |
+
+### Signing in and out (HARNESS-SIGNIN-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.account` | Account | The name of the account's line |
+| `harnesses.account.signedIn` | Signed in | An account that names no plan |
+| `harnesses.account.endpoint` | An address of your own | In place of a plan, for Claude Code behind a gateway |
+| `harnesses.account.providers` | one: {count} provider; other: {count} providers | In place of a plan, for OpenCode |
+| `harnesses.account.organization` | {plan} at {organization} | A plan with its organisation |
+| `harnesses.otherAccount` | Use another account | Beside the account |
+| `harnesses.otherAccount.signsOut` | {harness} takes one account at a time, so this one is signed out first. | Under it, for a harness that will not sign in over an account |
+| `harnesses.signIn.address` | Address your browser ended on | The name of the field for Codex, when its page cannot come back to this computer |
+| `harnesses.signIn.wrongAddress` | This is not the address the sign-in waits for. | Under it |
+| `harnesses.signIn.useCode` | Use a code instead | Codex's other way, while the page is waited for |
+| `harnesses.signIn.terminal` | In a terminal instead | Folded under the sign-in |
+| `harnesses.signIn.terminal.about` | Run this in a terminal, then press Refresh. | In it, over the command, also over one that installs a code host's program |
+| `harnesses.signIn.notFinished` | one: It was not finished in {count} minute.; other: It was not finished in {count} minutes. | Why it failed: `not-finished` |
+| `harnesses.signIn.noPage` | {harness} gave no page and no code. | The same, `no-page` |
+| `harnesses.signIn.noPlan` | This account's plan does not include {harness}. | The same, `no-plan` |
+| `harnesses.signIn.noStart` | The sign-in went through, and {harness} could not start with it. | The same, `no-start` |
+| `harnesses.provider.reading` | Reading OpenCode's providers | OpenCode's row after Sign in, until they are listed |
+| `harnesses.provider.unread` | Could not read OpenCode's providers. | The same, followed by the reason and Retry |
+| `harnesses.provider.search` | Search providers | The field over OpenCode's providers |
+| `harnesses.provider.none` | No provider matches “{words}”. | The list with no match |
+| `harnesses.provider.connected` | Connected | A provider's mark |
+| `harnesses.provider.key` | API key | The field of a provider that takes one |
+| `harnesses.provider.keptBy` | {harness} keeps this key itself. | Under it |
+| `harnesses.provider.connect` | Connect | The field's button |
+| `harnesses.provider.connect.doing` | Connecting | The same while it runs |
+| `harnesses.provider.disconnect` | Disconnect | A connected provider |
+| `harnesses.provider.disconnect.doing` | Disconnecting | The same while it runs |
+| `harnesses.provider.failed` | Could not connect {provider}. | Under the provider, followed by OpenCode's words |
+| `harnesses.provider.disconnectFailed` | Could not disconnect {provider}. | The same |
+| `harnesses.signOut.question` | Sign out of {harness}? | The question, while a turn runs or the sign-in belongs to the whole computer |
+| `harnesses.stops` | one: {count} thread is working in it and is stopped.; other: {count} threads are working in it and are stopped. | Under this question, and under the one before a profile or an added harness goes, while turns run in it |
+| `harnesses.signOut.stay` | Its threads stay. | Under it |
+| `harnesses.signOut.everywhere` | This signs {harness} out in the terminal too. | Under it, for a sign-in of the whole computer |
+| `harnesses.signOut.none` | {harness} has no command to sign out. | In place of Sign out |
+| `harnesses.signOut.failed` | Could not sign out of {harness}. | The row, followed by why |
+
+### Running on a key (HARNESS-KEY-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.runsOn` | Runs on | The setting's name |
+| `harnesses.runsOn.about` | Its own sign-in uses your account's plan. An API key is billed by use. | Its sentence |
+| `harnesses.runsOn.signIn` | Its own sign-in | Its first value |
+| `harnesses.runsOn.key` | An API key | Its second value; also what Google Cloud takes, for Antigravity |
+| `harnesses.runsOn.server` | The server at this address has its own sign-in, so it cannot run on a key from here. | Why An API key is off, for OpenCode at a server of the person's own |
+| `harnesses.key` | {provider} API key | The key's name, and the row's line in place of a plan |
+| `harnesses.key.shared` | The same key Trebell Native uses. Saved or removed here, it is for both. | Its sentence |
+| `harnesses.key.byUse` | Billed by use | Beside the key |
+| `harnesses.key.anyOne` | One of these keys is enough. | Over OpenCode's four fields |
+| `harnesses.key.stops` | one: {count} thread is working on this key and is stopped.; other: {count} threads are working on this key and are stopped. | The question before a key goes, while a turn runs on it |
+
+### Profiles (HARNESS-PROFILE-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.profiles` | Profiles | The setting's name |
+| `harnesses.profiles.about` | Another account, program or set of variables for {harness}. | Its sentence |
+| `harnesses.profile.add` | Add a profile | The list's last line |
+| `harnesses.profile.noName` | A profile needs a name. | Under Name, left empty |
+| `harnesses.profile.colour` | Colour | The setting's name |
+| `harnesses.profile.colour.about` | Marks this profile in the lists and on its threads. | Its sentence |
+| `harnesses.colour.blue` | Blue | One of its values, and what a screen reader hears for the mark |
+| `harnesses.colour.teal` | Teal | The same |
+| `harnesses.colour.olive` | Olive | The same |
+| `harnesses.colour.yellow` | Yellow | The same |
+| `harnesses.colour.orange` | Orange | The same |
+| `harnesses.colour.brown` | Brown | The same |
+| `harnesses.colour.pink` | Pink | The same |
+| `harnesses.colour.grey` | Grey | The same |
+| `harnesses.profile.use` | Use this profile | The profile's switch |
+| `harnesses.profile.chats` | Its chats | The name of the choice while a Codex profile is added |
+| `harnesses.profile.shareChats` | Share chats with {profile} | Its first value |
+| `harnesses.profile.ownChats` | Keep its own chats | Its second value |
+| `harnesses.profile.claudeChats` | It keeps its own chats, as Claude Code keeps its sign-in beside them. | In the form, for Claude Code |
+| `harnesses.profile.oneSignIn` | {harness} has one sign-in for this whole computer, so its profiles share it. | In the form and in the profile |
+| `harnesses.profile.terms` | How many accounts one person may use is set by {maker}'s terms. | In the form, with an account signed in already |
+| `harnesses.profile.terms.read` | Read the terms | Its link |
+| `harnesses.profile.addFailed` | Could not add the profile. | The form, followed by why |
+| `harnesses.profile.remove.question` | Remove {profile}? | The question |
+| `harnesses.profile.remove.about` | Its paths, variables and saved secrets go. | Under it |
+| `harnesses.profile.remove.gateway` | The gateway set up for it goes too, and its key with it. | Under it, for a profile with one (PROVIDER-GATEWAY-01) |
+| `harnesses.profile.remove.goOn` | one: {count} thread ran in it. It stays, and goes on in {profile}.; other: {count} threads ran in it. They stay, and go on in {profile}. | Under it, with another profile on the same folder |
+| `harnesses.profile.remove.readOnly` | one: {count} thread ran in it. It stays, to be read.; other: {count} threads ran in it. They stay, to be read. | Under it, with none; also for an added harness (HARNESS-ADD-01) |
+| `harnesses.profile.remove.signIn` | Its sign-in stays in its folder. Sign out first to take that away too. | Under it, while an account is signed in |
+| `harnesses.profile.remove.failed` | Could not remove {profile}. | The profile, followed by why |
+
+### Program, folders, variables and options (HARNESS-ENV-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.env.program` | Program | The setting's name, also in the form for a program of the person's own and for a server |
+| `harnesses.env.program.about` | The program this profile runs. The path may start with ~. | Its sentence |
+| `harnesses.env.program.found` | Found by itself | Its hint while none is named, before the path in use |
+| `harnesses.env.program.none` | There is no program at this path. | Under it |
+| `harnesses.env.folder` | Settings folder | The setting's name |
+| `harnesses.env.folder.about` | Where {harness} keeps its settings and chats. | Its sentence |
+| `harnesses.env.folder.before` | Threads from the folder before go on from their saved messages. | Under it, once it is changed |
+| `harnesses.env.noUser` | This computer has no user {user}. | Under a path |
+| `harnesses.env.signInFolder` | Sign-in folder | The setting's name |
+| `harnesses.env.signInFolder.about` | This account's own sign-in is kept here. Chats, skills and settings come from the settings folder. | Its sentence |
+| `harnesses.env.server` | Server address | The setting's name |
+| `harnesses.env.server.about` | Trebell Code starts OpenCode by itself. Give an address to use a server that runs already. | Its sentence |
+| `harnesses.env.server.bad` | This is not a web address. | Under it, and under every other field for a web address |
+| `harnesses.env.server.hasKey` | The address has a password in it. Set OPENCODE_SERVER_PASSWORD under Variables instead, as a secret. | The same, for `address-has-key` |
+| `harnesses.env.variables` | Variables | The setting's name, also of a server's |
+| `harnesses.env.variables.about` | {harness} already gets your system's basic variables, your proxy and those of your development tools. Add a name here for anything else, or for one of those with a password in it. | Its sentence |
+| `harnesses.env.variables.mise` | {harness} is started by mise. Add __MISE_DIFF for the variables mise sets, which can hold secrets. | After it, while mise starts the program |
+| `harnesses.env.variable.add` | Add a variable | The list's last line |
+| `harnesses.env.variable.value` | Value | A field |
+| `harnesses.env.variable.computer` | As on this computer | In place of a value |
+| `harnesses.env.variable.secret` | Secret | A variable's switch |
+| `harnesses.env.variable.saved` | A value is saved | A secret's field, in place of its value |
+| `harnesses.env.variable.bad` | {names} cannot be a name. Use letters, digits and _, with no digit first. | Under the list, for `bad-variable` |
+| `harnesses.env.variable.holdsKey` | one: {names} holds an API key or a sign-in. To run {harness} on a key, set “Runs on” to “An API key”.; other: {names} hold API keys or sign-ins. To run {harness} on a key, set “Runs on” to “An API key”. | The same, `name-holds-key` |
+| `harnesses.env.variable.holdsSignIn` | one: {names} holds an API key or a sign-in. {harness} runs on its own sign-in alone.; other: {names} hold API keys or sign-ins. {harness} runs on its own sign-in alone. | The same, for a harness that takes no key |
+| `harnesses.env.variable.needsSecret` | one: {names} looks like a secret. Switch on “Secret” for it.; other: {names} look like secrets. Switch on “Secret” for them. | The same, `name-needs-secret` |
+| `harnesses.env.variable.valueNeedsSecret` | one: The value of {names} has a secret in it. Switch on “Secret” for it.; other: The values of {names} have secrets in them. Switch on “Secret” for them. | The same, `value-needs-secret` |
+| `harnesses.env.options` | Start options | The setting's name, also in the form for a program of the person's own |
+| `harnesses.env.options.about` | One on each line, as you would type it. | Its sentence |
+| `harnesses.env.options.access` | {option} cannot be set here. Each thread's access level decides that. | Under it, for `option-access` |
+| `harnesses.env.options.thread` | {option} cannot be set here. Each thread decides that itself. | The same, `option-thread` |
+| `harnesses.env.options.own` | {option} cannot be set here. Trebell Code needs it for itself. | The same, `option-own` |
+| `harnesses.env.options.secret` | {option} has a secret in it. Save it under Variables instead. | The same, `option-secret` |
+
+### Models, and Claude Code (HARNESS-MODELS-01, HARNESS-CLAUDE-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.chrome` | Use your own Chrome | The setting's name |
+| `harnesses.chrome.about` | Claude can work in the browser you are signed in to. It needs Anthropic's extension in Chrome or Edge. | Its sentence |
+| `harnesses.chrome.get` | Get the extension | Its link |
+| `harnesses.chrome.off` | It needs Claude Code's own sign-in. Set “Runs on” to “Its own sign-in” first. | Why it is off |
+| `harnesses.compactAt` | Compact at | The setting's name |
+| `harnesses.compactAt.about` | Claude Code shortens a thread by itself once it holds this many tokens. | Its sentence |
+| `harnesses.compactAt.left` | Left to Claude Code | Its hint while it is empty |
+| `harnesses.compactAt.range` | It takes a whole number from {least} to {most}. | Under it |
+
+### Antigravity (HARNESS-ANTIGRAVITY-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.wayIn` | Sign in with | The setting's name |
+| `harnesses.wayIn.google` | A Google account | Its first value |
+| `harnesses.wayIn.company` | A company plan | Its second value |
+| `harnesses.wayIn.cloud` | Google Cloud | Its third value |
+| `harnesses.wayIn.project` | Google Cloud project | A field of the last two |
+| `harnesses.wayIn.region` | Region | The same |
+| `harnesses.wayIn.takes` | Google Cloud takes | The choice between a key and the computer's own sign-in |
+| `harnesses.wayIn.computer` | This computer's own Google Cloud sign-in | Its second value |
+| `harnesses.wayIn.key` | Google Cloud API key | The key's field |
+| `harnesses.wayIn.needsProject` | Name the project first. | Why Sign in is off |
+| `harnesses.wayIn.needsRegion` | Name the project and the region first. | The same |
+
+### Codex's own features (HARNESS-CODEX-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.codex` | Codex's own features | The setting's name |
+| `harnesses.codex.about` | Read from Codex itself when a part is opened. | Its sentence |
+| `harnesses.codex.profile` | Profile | Which profile the parts are for |
+| `harnesses.codex.project` | Project | Which project the parts are for |
+| `harnesses.codex.noProject` | No project | A value of it |
+| `harnesses.codex.reading` | Reading this from Codex | A part, from 200 ms on |
+| `harnesses.codex.unread` | Could not read this from Codex. | A part, followed by the reason and Retry |
+| `harnesses.codex.notOffered` | This version of Codex does not have it. | A part whose call Codex does not know |
+| `harnesses.codex.cutOff` | Codex stopped before it said how this ended. | An action Codex did not live to answer |
+| `harnesses.codex.memory` | Memory | A part's name |
+| `harnesses.codex.memory.threads` | one: Learned from {count} finished thread; other: Learned from {count} finished threads | In it |
+| `harnesses.codex.memory.enough` | That is enough for Codex to use it. | The same |
+| `harnesses.codex.memory.building` | Codex uses it once it has learned from {least}. | The same |
+| `harnesses.codex.memory.learn` | Learn from this thread | Its action for the thread behind Settings |
+| `harnesses.codex.memory.leaveOut` | Leave this thread out | The same |
+| `harnesses.codex.memory.learns` | Codex learns from “{title}”. | What came of it |
+| `harnesses.codex.memory.leftOut` | Codex leaves “{title}” out. | The same |
+| `harnesses.codex.memory.noThread` | Open a Codex thread behind Settings first. | Why both are off |
+| `harnesses.codex.memory.setFailed` | Could not change this for the thread. | Under them, followed by the reason |
+| `harnesses.codex.memory.empty` | Empty the memory | Its last action |
+| `harnesses.codex.memory.empty.doing` | Emptying | The same while it runs |
+| `harnesses.codex.memory.empty.question` | Empty Codex's memory? What it learned from your threads goes for good. The threads stay. | Its question |
+| `harnesses.codex.memory.emptied` | The memory is empty. | What came of it |
+| `harnesses.codex.memory.emptyFailed` | Could not empty the memory. | Under it, followed by the reason |
+| `harnesses.codex.plugins` | Plugins | A part's name |
+| `harnesses.codex.plugins.search` | Search plugins | Its field |
+| `harnesses.codex.plugins.searchIn` | Search in | Its choice |
+| `harnesses.codex.plugins.everything` | Everything | Its first value |
+| `harnesses.codex.plugins.workspace` | Your ChatGPT workspace | Its second value |
+| `harnesses.codex.plugins.yours` | Yours | Its third value; also a setting found that is the person's own |
+| `harnesses.codex.plugins.searching` | Searching | Beside the field while it runs |
+| `harnesses.codex.plugins.searchFailed` | Could not search the plugins. | Under the field, followed by the reason |
+| `harnesses.codex.plugins.none` | Codex lists no plugins. | The catalog, read and empty |
+| `harnesses.codex.plugins.noMatch` | No plugin matches “{words}”. | A search that found nothing |
+| `harnesses.codex.plugin.away` | Codex does not offer this one now. | Why Install is off |
+| `harnesses.codex.plugin.skills` | one: {count} skill; other: {count} skills | What an opened plugin holds, and what a thread gets (CONNECT-SCOPE-01) |
+| `harnesses.codex.plugin.hooks` | one: {count} hook; other: {count} hooks | The same |
+| `harnesses.codex.plugin.apps` | one: {count} app; other: {count} apps | The same |
+| `harnesses.codex.plugin.servers` | one: {count} MCP server; other: {count} MCP servers | The same |
+| `harnesses.codex.plugin.scheduled` | one: {count} scheduled task; other: {count} scheduled tasks | The same |
+| `harnesses.codex.plugin.readSkill` | Read this skill | Beside each of its skills |
+| `harnesses.codex.plugin.readSkill.doing` | Reading | The same while it runs, also while a server's resource is read |
+| `harnesses.codex.plugin.noText` | This skill has no text. | A skill read and empty |
+| `harnesses.codex.plugin.uninstall` | Uninstall | An installed plugin |
+| `harnesses.codex.plugin.uninstall.doing` | Uninstalling | The same while it runs |
+| `harnesses.codex.plugin.share` | Share privately | One of the person's own |
+| `harnesses.codex.plugin.share.doing` | Sharing | The same while it runs |
+| `harnesses.codex.plugin.updateShare` | Update the share | The same, once it is shared |
+| `harnesses.codex.plugin.shared` | Shared | Its mark |
+| `harnesses.codex.plugins.match` | Match your account | Plugins' last action |
+| `harnesses.codex.plugins.match.about` | Puts right what differs between Codex here and your account. | Its sentence |
+| `harnesses.codex.plugins.match.doing` | Matching | The same while it runs |
+| `harnesses.codex.plugins.matched` | one: {count} plugin changed.; other: {count} plugins changed. | What came of it |
+| `harnesses.codex.plugins.matchedNone` | Nothing differed. | The same |
+| `harnesses.codex.plugins.matchLeft` | one: {count} could not be changed.; other: {count} could not be changed. | The same |
+| `harnesses.codex.shared` | Shared plugins | A part's name |
+| `harnesses.codex.shared.none` | This account shares no plugins, and none is shared with it. | It, read and empty |
+| `harnesses.codex.shared.copy` | Get a copy | A shared plugin that is not here yet |
+| `harnesses.codex.shared.copy.doing` | Getting a copy | The same while it runs |
+| `harnesses.codex.shared.who` | Who can find it | The choice of one |
+| `harnesses.codex.shared.invited` | Only those invited | Its first value |
+| `harnesses.codex.shared.link` | Anyone with the link | Its second value |
+| `harnesses.codex.shared.everyone` | Everyone | Its third value |
+| `harnesses.codex.shared.delete` | Delete the share | Its last action |
+| `harnesses.codex.shared.delete.doing` | Deleting | The same while it runs |
+| `harnesses.codex.shared.delete.question` | Delete the share of “{plugin}”? Everyone it was shared with loses it, and this cannot be undone. | Its question |
+| `harnesses.codex.marketplaces` | Marketplaces | A part's name |
+| `harnesses.codex.marketplaces.none` | Codex has no marketplaces yet. | It, read and empty |
+| `harnesses.codex.marketplaces.source` | Git address or folder | The field to add one |
+| `harnesses.codex.marketplaces.plugins` | one: {count} plugin; other: {count} plugins | A marketplace with no folder of its own |
+| `harnesses.codex.apps` | Apps | A part's name |
+| `harnesses.codex.apps.count` | one: {works} of {count} app works now; other: {works} of {count} apps work now | Its line |
+| `harnesses.codex.apps.none` | Codex lists no apps. | It, read and empty |
+| `harnesses.codex.apps.works` | Works now | An app's word |
+| `harnesses.codex.apps.installed` | Installed | The same |
+| `harnesses.codex.app.from` | Comes with {names} | An opened app: the plugins that bring it |
+| `harnesses.codex.app.page` | Open its install page | The same |
+| `harnesses.codex.app.nothing` | Codex says nothing more of this app. | The same, for one it does not know |
+| `harnesses.codex.app.readsOnly` | Only reads | One of its tools, also a tool of an MCP server |
+| `harnesses.codex.experimental` | Experimental features | A part's name |
+| `harnesses.codex.experimental.none` | Codex has no experimental features now. | It, read and empty |
+| `harnesses.codex.experimental.fixed` | Codex sets this one in its own configuration. | A switch that went back |
+| `harnesses.codex.hooks` | Hooks | A part's name |
+| `harnesses.codex.hooks.none` | This project has no hooks. | It, read and empty |
+| `harnesses.codex.hooks.noProject` | Pick a project to see its hooks. | It, with No project picked |
+| `harnesses.codex.hooks.ran` | Ran lately | Over the last ones that ran |
+| `harnesses.codex.permissions` | Permission profiles | A part's name |
+| `harnesses.codex.permissions.none` | Codex has no permission profiles. | It, read and empty |
+| `harnesses.codex.permissions.allowed` | Allowed | One that Codex's rules allow |
+| `harnesses.codex.permissions.refused` | Not allowed by its rules | One they do not |
+| `harnesses.codex.configuration` | Configuration | A part's name |
+| `harnesses.codex.configuration.none` | Codex reads no configuration files. | It, read and empty |
+| `harnesses.codex.configuration.inUse` | In use | A file Codex reads |
+| `harnesses.codex.configuration.notUsed` | Not in use | One it passes over, followed by Codex's reason |
+| `harnesses.codex.configuration.layer` | File {number} | One that Codex gives no name |
+| `harnesses.codex.configuration.warnings` | What Codex warns of | Over its warnings |
+| `harnesses.codex.configuration.provider` | What its models' provider can do | Over the three below |
+| `harnesses.codex.configuration.webSearch` | Search the web | One of them |
+| `harnesses.codex.configuration.images` | Make pictures | The same |
+| `harnesses.codex.configuration.toolGroups` | Take tools in groups | The same |
+| `harnesses.codex.configuration.yes` | Yes | The value of each |
+| `harnesses.codex.configuration.no` | No | The same |
+| `harnesses.codex.configuration.whole` | The whole configuration | Folded, with Copy |
+| `harnesses.codex.process` | Its process | A part's name |
+| `harnesses.codex.process.memory` | Memory in use | One of its numbers |
+| `harnesses.codex.process.threads` | Open threads | The same |
+| `harnesses.codex.process.turns` | Running turns | The same |
+| `harnesses.codex.process.servers` | MCP connections | The same |
+| `harnesses.codex.process.orMore` | {number} or more | A number that was cut short |
+| `harnesses.codex.process.all` | All its numbers | Folded |
+| `harnesses.codex.failed.install` | Could not install “{name}”. | Under a plugin, followed by Codex's reason |
+| `harnesses.codex.failed.uninstall` | Could not uninstall “{name}”. | The same |
+| `harnesses.codex.failed.read` | Could not read “{name}”. | Under a plugin, a skill or an app, the same |
+| `harnesses.codex.failed.share` | Could not share “{name}”. | Under a plugin, the same |
+| `harnesses.codex.failed.updateShare` | Could not update the share of “{name}”. | The same |
+| `harnesses.codex.failed.match` | Could not match your account. | Under Match your account, the same |
+| `harnesses.codex.failed.copy` | Could not get a copy of “{name}”. | Under a shared plugin, the same |
+| `harnesses.codex.failed.who` | Could not change who can find “{name}”. | The same |
+| `harnesses.codex.failed.deleteShare` | Could not delete the share of “{name}”. | The same |
+| `harnesses.codex.failed.addMarketplace` | Could not add this marketplace. | Under the field, the same |
+| `harnesses.codex.failed.updateMarketplaces` | Could not update the marketplaces. | Under Update all, the same |
+| `harnesses.codex.failed.update` | Could not update “{name}”. | Under a marketplace, the same |
+| `harnesses.codex.failed.remove` | Could not remove “{name}”. | The same |
+| `harnesses.codex.failed.feature` | Could not change “{name}”. | Under an experimental feature, the same |
+
+### Codex's Windows sandbox (HARNESS-SANDBOX-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.sandbox` | Windows sandbox | A part's name |
+| `harnesses.sandbox.about` | With it, Codex keeps its commands inside the project's folder. | Its sentence |
+| `harnesses.sandbox.ready` | Set up | Its state |
+| `harnesses.sandbox.notSetUp` | Not set up yet | The same |
+| `harnesses.sandbox.again` | Needs setting up again | The same |
+| `harnesses.sandbox.setUp` | Set up | Its first action |
+| `harnesses.sandbox.setUpAdmin` | Set up as administrator | Its second action |
+| `harnesses.sandbox.setUpAdmin.about` | Windows asks for permission. | Under it |
+| `harnesses.sandbox.settingUp` | Setting up | Either while it runs |
+| `harnesses.sandbox.otherWay` | Your organisation allows only the other way. | Why one is off |
+| `harnesses.sandbox.noWay` | Your organisation allows neither way. | Why both are off |
+| `harnesses.sandbox.failed` | Could not set up the sandbox. | Under them, followed by Codex's reason |
+| `harnesses.sandbox.cutOff` | Codex stopped before it said how the setup ended. It may still be running. | The same |
+| `harnesses.sandbox.folders` | Codex cannot protect these folders, as everybody on this computer can write to them. | Over up to three folders |
+| `harnesses.sandbox.foldersMore` | one: {count} more; other: {count} more | After them |
+| `harnesses.sandbox.notAllChecked` | Codex could not check every folder for this. | The same, after a scan that did not finish |
+
+### Settings from other harnesses (HARNESS-SETTINGS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.takeOver` | Settings from other harnesses | A part's name |
+| `harnesses.takeOver.about` | Codex can take over what other harnesses on this computer are set up with. Nothing of theirs changes. | Its sentence |
+| `harnesses.takeOver.look` | Look for settings | Its first action |
+| `harnesses.takeOver.look.doing` | Looking | The same while it runs |
+| `harnesses.takeOver.lookFailed` | Could not look for settings. | Under it, followed by Codex's reason |
+| `harnesses.takeOver.none` | Codex found nothing to take over. | A look that found nothing |
+| `harnesses.takeOver.bringIn` | one: Bring in {count}; other: Bring in {count} | Its second action, for the ticked ones, and the button that brings servers in (CONNECT-BRING-01) |
+| `harnesses.takeOver.started` | Bringing in {names} | The line while it runs, nothing done yet |
+| `harnesses.takeOver.running` | Bringing in {names}: {done} done | The same |
+| `harnesses.takeOver.runningFailed` | Bringing in {names}: {failed} failed | The same |
+| `harnesses.takeOver.runningBoth` | Bringing in {names}: {done} done, {failed} failed | The same |
+| `harnesses.takeOver.done` | Brought in {names}: {done} done | The line at the end |
+| `harnesses.takeOver.doneFailed` | Brought in nothing of {names}: {failed} failed | The same, when none went through |
+| `harnesses.takeOver.doneBoth` | Brought in {names}: {done} done, {failed} failed | The same |
+| `harnesses.takeOver.couldNot` | Could not be brought in. | A failure that names no reason |
+| `harnesses.takeOver.step` | Failed at: {step} | Under a failure |
+| `harnesses.takeOver.failed` | Could not bring these in. | Under the action, for one that did not start, followed by Codex's reason |
+| `harnesses.takeOver.earlier` | Brought in earlier | Over the earlier ones |
+| `harnesses.takeOver.earlier.in` | one: {count} came in; other: {count} came in | One of them |
+| `harnesses.takeOver.earlier.failed` | one: {count} failed; other: {count} failed | The same, which opens the list of them |
+| `harnesses.takeOver.apps` | Apps seen in those chats | Over the apps |
+
+### Add a harness (HARNESS-ADD-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.add` | Add a harness | The list's last row |
+| `harnesses.add.about` | Any agent that speaks the open Agent Client Protocol. | Under it, opened |
+| `harnesses.add.fromList` | From the list of agents | The first way |
+| `harnesses.add.fromProgram` | A program on this computer | The second way |
+| `harnesses.add.search` | Search agents | The list's field |
+| `harnesses.add.reading` | Reading the list of agents | The list, from 200 ms on |
+| `harnesses.add.unread` | Could not read the list of agents. | The list, followed by the reason and Retry |
+| `harnesses.add.old` | Could not read the list of agents again. This one is from {date}. | Over the copy from before |
+| `harnesses.add.noMatch` | No agent matches “{words}”. | A search that found nothing |
+| `harnesses.add.licence` | Licence: {licence} | One agent |
+| `harnesses.add.download` | Comes as a download | The same |
+| `harnesses.add.npm` | Comes with npm | The same |
+| `harnesses.add.uv` | Comes with uv | The same |
+| `harnesses.add.website` | Its website | The same |
+| `harnesses.add.noNpm` | It needs npm, which comes with Node.js. | Why it cannot be added |
+| `harnesses.add.noUv` | It needs uv, which is not on this computer. | The same |
+| `harnesses.add.noChecksum` | The list has no checksum for it, so Trebell Code does not download it. You can get it yourself and add it as a program on this computer. | The same |
+| `harnesses.add.question` | Add {harness}? | The question before it is added |
+| `harnesses.add.question.about` | {harness} is made by {maker}, and Trebell Code has not tested it. It comes from {host} and is checked against the list. It then runs on this computer with your rights, and keeps to a thread's access level only where it asks first. | Under it, for a download |
+| `harnesses.add.question.package` | {harness} is made by {maker}, and Trebell Code has not tested it. It comes from {host}, at the version the list names. It then runs on this computer with your rights, and keeps to a thread's access level only where it asks first. | The same, with npm or uv |
+| `harnesses.add.testAndAdd` | Test and add | The form's button |
+| `harnesses.add.answered` | It answered as {name} {version} | The form, once it has |
+| `harnesses.add.noAnswer` | This program did not answer as an agent. | The same, followed by what it printed |
+| `harnesses.add.failed` | Could not add {harness}. | An agent or the form, followed by why |
+| `harnesses.add.remove` | Remove {harness} | Last in the row of an added one |
+| `harnesses.add.remove.question` | Remove {harness}? Its download, variables and saved secrets go. | Its question |
+| `harnesses.add.remove.program` | Remove {harness}? Its variables and saved secrets go. The program stays where it is. | The same, for a program of the person's own |
+
+### Time for checks (HARNESS-TIME-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.checkTime` | Time for checks | The setting's name |
+| `harnesses.checkTime.about` | For a slow computer. A harness that takes longer reads Not answering. | Its sentence |
+| `harnesses.checkTime.normal` | Normal | Its first value |
+| `harnesses.checkTime.twice` | Twice as long | Its second value |
+| `harnesses.checkTime.four` | Four times as long | Its third value |
+| `harnesses.checkTime.more` | Give it more time | A row whose check ran out of time |
+
+### Names of slow actions (SETTINGS-JOB-01)
+
+What `{job}` is in `notice.jobFailed`, "Not finished: Installing Codex."
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `harnesses.job.install` | Installing {harness} | The notice of one that failed out of sight |
+| `harnesses.job.update` | Updating {harness} | The same |
+| `harnesses.job.remove` | Removing the copy of {harness} | The same |
+| `harnesses.job.codexInstall` | Installing “{name}” in Codex | The same, for an action of Codex's own features |
+| `harnesses.job.codexUninstall` | Uninstalling “{name}” in Codex | The same |
+| `harnesses.job.codexShare` | Sharing “{name}” | The same |
+| `harnesses.job.codexUpdateShare` | Updating the share of “{name}” | The same |
+| `harnesses.job.codexCopy` | Getting a copy of “{name}” | The same |
+| `harnesses.job.codexWho` | Changing who can find “{name}” | The same |
+| `harnesses.job.codexDeleteShare` | Deleting the share of “{name}” | The same |
+| `harnesses.job.codexMatch` | Matching Codex to your account | The same |
+| `harnesses.job.codexMarketplaces` | Changing Codex's marketplaces | The same |
+| `harnesses.job.codexFeature` | Changing “{name}” in Codex | The same |
+| `harnesses.job.codexMemory` | Changing Codex's memory | The same |
+| `harnesses.job.codexSandbox` | Setting up Codex's Windows sandbox | The same |
+| `harnesses.job.codexTakeOver` | Bringing settings into Codex | The same |
+
+## Connections and Git (18-connections)
+
+`{server}`, `{tool}`, `{account}`, `{owner}`, `{project}`, `{option}` and `{names}` are what the person, a server or a host named, drawn as data; `{names}` stands for several with commas between them. `{harness}` is a harness's name (`harness.*`, or that of one the person added), `{host}` one of `git.host.*`. `{program}` is a program's name as the server gives it ("npx", "GitHub CLI", "tea"). `{example}` is what to write in a secret's place, `${NAME}` with the name the form proposes. `{size}`, `{time}` and `{version}` read by PRIN-VOICE-02.
+
+What a server, a service, a program or Git says shows as it comes and is not here.
+
+It uses these too, which stand elsewhere in this file: `action.retry`, `action.cancel`, `harness.*`, `sidebar.undo`, `notice.mcpSignIn`, `notice.mcpSignIn.action`; `action.add`, `action.edit`, `action.save`, `action.remove`, `action.replace`, `action.signIn`, `action.signOut`, `action.test`, `action.bringIn`, `action.refresh`, `action.copy`, `action.copied`, `action.open`, `action.show`, `action.hide` with their running forms; `settings.section.connections`, `settings.section.git` and their lines, `settings.section.projects` over an account's projects; `settings.more`, `settings.saveFailed`, `settings.takes.message`, `settings.value.on`, `settings.value.off`, `settings.value.none`, `settings.from.*`, `settings.key.*`, `settings.address.covered`, `settings.job.*`, `settings.readAt`, `settings.readFailed`, `settings.leave.*`, `settings.general.continue.classic`, `settings.look.library.addCount` on the form's button for several servers, `settings.chats.notAsked` for a harness that could not be asked for its servers, `settings.storage.now.noRule` and `settings.storage.now.worktrees` for Remove unused worktrees now, `notice.mcpSignIn.settings`, `notice.jobFailed` with `settings.job.name.signIn` or `git.job.clear` as its `{job}`; `harnesses.state.off`, `harnesses.state.starting`, `harnesses.state.signedOut`, `harnesses.state.notInstalled`, `harnesses.account.signedIn`, `harnesses.addKey`, `settings.field.name`, `harnesses.env.program`, `harnesses.env.variables`, `harnesses.env.variable.*`, `harnesses.env.options.about` under Options, `harnesses.env.server.bad` under an address, `harnesses.signIn.address`, `harnesses.signIn.wrongAddress`, `harnesses.signIn.notFinished`, `harnesses.signIn.terminal`, `harnesses.signIn.terminal.about` (also over a command that installs), `harnesses.command`, `harnesses.codex.noProject`, `harnesses.codex.plugins.yours`, `harnesses.codex.plugin.skills`, `harnesses.codex.plugin.readSkill.doing`, `harnesses.codex.app.readsOnly`, `harnesses.codex.memory.noThread`, `harnesses.takeOver.bringIn` on the button that brings servers in; `start.harness.named` where a profile is named after its harness; `settings.list.row`, `settings.field.address`, `settings.field.key`, `settings.signIn.failed`; `start.path.none`.
+
+### The list of servers (CONNECT-SERVERS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `connections.servers` | MCP servers | The setting's name |
+| `connections.servers.about` | Programs and web services that give agents more tools. One list for every harness. | Its sentence |
+| `connections.servers.reading` | Reading the servers | The list before its first answer, from 200 ms on |
+| `connections.servers.none` | No servers yet. Add one, or bring in those your harnesses already use. | The list, read and empty |
+| `connections.servers.add` | Add a server | The list's last line, and the form's name |
+| `connections.tools` | one: {count} tool; other: {count} tools | A row, once the server was asked |
+| `connections.only` | Only in {project} | A row, for a server that counts in one project alone |
+| `connections.for` | Harnesses that get it | Over the switches in an opened server |
+| `connections.for.own` | {harness} has it from its own settings. | Beside a harness's switch that is off for that reason |
+| `connections.state.unread` | Not asked yet | The state's word |
+| `connections.state.works` | Works | The same |
+| `connections.state.noKey` | Key missing | The same |
+| `connections.state.failed` | Not working | The same; also a code host's |
+| `connections.off.about` | No agent gets it. | Under Off |
+| `connections.unread.about` | No thread has used it since Trebell Code started. | Under Not asked yet |
+| `connections.signedOut.about` | It wants you to sign in. Until then threads go without it. | Under Signed out |
+| `connections.why.notSet` | one: {names} is not set. Until then threads go without it.; other: {names} are not set. Until then threads go without it. | Under Key missing, for `not-set` |
+| `connections.why.asksKey` | It wants a key. Until then threads go without it. | The same, `asks-key` |
+| `connections.why.keyRefused` | It refused the saved key. | The same, `key-refused` |
+| `connections.why.noProgram` | There is no program {program} on this computer. | Under Not working, for `no-program` |
+| `connections.why.ended` | It stopped as it started. | The same, `ended` |
+| `connections.why.timedOut` | one: It did not answer in {count} second.; other: It did not answer in {count} seconds. | The same, `timed-out` |
+| `connections.why.away` | Its address could not be reached. | The same, `away` |
+| `connections.why.refused` | It refused to answer. | The same, `refused` |
+| `connections.why.notMcp` | What answers there is not an MCP server. | The same, `not-mcp` |
+
+### Adding, changing and removing one (CONNECT-SERVER-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `connections.putIn` | Address, command or JSON | The form's first field |
+| `connections.putIn.about` | Put in what the server's own page gives. The rest fills itself in. | Under it |
+| `connections.putIn.found` | one: {count} server in it; other: {count} servers in it | Over the servers of a JSON with several |
+| `connections.field.program.about` | A path, which may start with ~, or the name of a program on this computer. | Under Program |
+| `connections.field.options` | Options | A field, for a program |
+| `connections.field.options.seen` | Other people who use this computer can read a program's options while it runs. | Under it, when an option names a secret |
+| `connections.field.counts` | Counts in | A field: for all projects, or one |
+| `connections.field.counts.all` | All projects | Its first value |
+| `connections.field.folder` | Folder | A field under More, for a program |
+| `connections.field.folder.own` | The thread's own | Its hint while it is empty |
+| `connections.field.headers` | Sent with each request | A field under More, for a web service |
+| `connections.field.headers.add` | Add a header | Its last line |
+| `connections.bad.nothing` | This is neither a web address, nor a command, nor the JSON of a server. | Under the first field, for `nothing-found` |
+| `connections.bad.noName` | A server needs a name. | Under Name, `no-name` |
+| `connections.bad.nameTaken` | Another server has this name. | The same, `name-taken` |
+| `connections.bad.nameOwn` | Trebell Code uses this name itself. | The same, `name-own` |
+| `connections.bad.addressKey` | The address has a secret in it. Save it under Variables, and write {example} in its place. | Under Address, `address-has-key` |
+| `connections.bad.noProgram` | Name the program. | Under Program, `no-command` |
+| `connections.bad.optionKey` | {option} has a secret in it. Save it under Variables, and write {example} in its place. | Under Options, `option-secret` |
+| `connections.bad.headerKey` | one: {names} has a secret in it. Save it under Variables, and write {example} in its place.; other: {names} have secrets in them. Save them under Variables, and write {example} in their place. | Under Sent with each request, `header-secret` |
+| `connections.bad.noVariable` | one: {names} is used here and does not stand under Variables.; other: {names} are used here and do not stand under Variables. | Under Options, Address or a header, `no-variable` |
+| `connections.bad.tooMany` | The list takes 100 servers at most. | The form, and where servers are brought in, `too-many` |
+| `connections.addFailed` | Could not add the server. | The form, followed by why |
+| `connections.remove` | Remove “{server}”? | The question |
+| `connections.remove.about` | Its set-up, its secrets and its sign-in go, and its tools with them, in every harness. | Under it |
+| `connections.removeFailed` | Could not remove “{server}”. | The row, followed by why |
+
+### Variables and secrets (CONNECT-KEYS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `connections.key.remove` | Threads go without {server} until a key is saved again. | Before a key goes |
+| `connections.variable.set` | Set on this computer | A variable as on this computer that is there |
+| `connections.variable.notSet` | Not set on this computer | The same, for one that is not |
+| `connections.variable.restart` | One you set now counts after Trebell Code restarts. | Under it |
+
+### Signing in (CONNECT-SIGNIN-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `connections.signIn.needsApp` | This service lets in only apps it knows. Make one on its site with the address below, and put its ID here. | Why a sign-in failed, for `needs-app` |
+| `connections.signIn.appRefused` | The service does not know this app. | The same, `app-refused` |
+| `connections.signIn.noPage` | This service names no page to sign in. It may want a key. | The same, `no-page` |
+| `connections.signIn.portTaken` | Another program holds the address the page comes back to. Close it, then try again. | The same, `port-taken` |
+| `connections.signIn.away` | The service could not be reached. | The same, `away` |
+| `connections.signIn.elsewhere` | Sign in to it in {harness}, or bring it in. | In place of Sign in, where the harness has no way for it from here |
+| `connections.signIn.done` | You are signed in. You can close this page. | The page the browser ends on |
+| `connections.signIn.notDone` | The sign-in did not go through. Go back to Trebell Code to see why. | The same, when it failed |
+| `connections.app` | An app of your own | The fold for a service that lets in only apps it knows |
+| `connections.app.address` | Address to give the service | In it, with Copy |
+| `connections.app.id` | App ID | A field |
+| `connections.app.secret` | App secret | The same |
+| `connections.app.scopes` | What it may do | The same |
+| `connections.app.scopes.about` | Left empty, the service decides. | Under it |
+
+### What a server offers (CONNECT-TOOLS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `connections.offers` | What it offers | The part of an opened server |
+| `connections.offers.reading` | Asking the server | It, from 200 ms on |
+| `connections.offers.none` | It offers no tools and no resources. | It, read and empty |
+| `connections.offers.most` | one: Trebell Native uses the first {count} tool of a server.; other: Trebell Native uses the first {count} tools of a server. | It, for a server with more |
+| `connections.offers.mostAll` | Trebell Native uses the first {most} tools of all its servers together. | It, when the servers that are on have more |
+| `connections.offers.resources` | Resources | Over its resources |
+| `connections.tool.changes` | Can change things | A tool that does not say that it only reads |
+| `connections.tool.json` | What it takes, as JSON | The one field of a tool a form cannot ask for |
+| `connections.tool.badJson` | This is not JSON. | Under it |
+| `connections.tool.ask` | Try {tool}? It can delete or overwrite things. | The question before a tool that says so |
+| `connections.try` | Try it | A tool's button |
+| `connections.try.doing` | Trying | The same while it runs |
+| `connections.try.failed` | {tool} did not work. | Under it, followed by what the server said |
+| `connections.try.nothing` | It answered with nothing. | Under it |
+| `connections.try.asked` | It asked for more while it ran. Only a thread can answer that. | Under it |
+| `connections.try.cut` | Only the first {size} show. | Under an answer that was too long |
+| `connections.resource.read` | Read | A resource's button |
+| `connections.auth.none` | Needs no sign-in | One of Codex's own servers |
+| `connections.auth.key` | Runs on a key | The same |
+| `connections.auth.unknown` | Sign-in unknown | The same |
+
+### Bringing servers in (CONNECT-BRING-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `connections.bringIn` | Bring in servers your harnesses already use | The setting's name, a line under the list |
+| `connections.bringIn.about` | Your harnesses' own settings stay as they are. | Its sentence |
+| `connections.bringIn.asking` | Asking {harness} | While it looks, and a harness's group while that one is asked (CONNECT-OWN-01) |
+| `connections.bringIn.none` | Your harnesses have no servers of their own. | Nothing found |
+| `connections.bringIn.have` | In your list already | A server that is there |
+| `connections.bringIn.asks` | one: {count} secret to type again; other: {count} secrets to type again | A server found |
+| `connections.bringIn.failed` | Could not add the servers. | Under the button, followed by why |
+| `connections.bringIn.gone` | {harness} has {names} no more. | Why, for `gone` |
+
+### Servers of the harnesses' own (CONNECT-OWN-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `connections.harnessServers` | Servers your harnesses bring along | The setting's name |
+| `connections.harnessServers.about` | From each harness's own settings. A switch here counts for Trebell Code's threads alone. | Its sentence |
+| `connections.shownFor` | Shown for | The picker over the lists, for the project they are read for |
+| `connections.ask` | Ask now | A harness that was not asked yet |
+| `connections.own.none` | {harness} has no servers of its own. | A harness's group, read and empty |
+| `connections.own.silent` | {harness} does not tell which it has. | A harness that gives no list |
+| `connections.own.unread` | Could not read this from {harness}. | A group whose read failed, followed by the reason and Retry |
+| `connections.from.project` | This project's | Where a server or a skill is from |
+| `connections.from.plugin` | From a plugin | The same |
+| `connections.from.account` | From your claude.ai account | The same |
+| `connections.from.organization` | From your organisation | The same |
+| `connections.from.harness` | Comes with {harness} | The same, for a skill |
+| `connections.noSwitch` | {harness} gives no way to switch it off from here. | Why a switch is off |
+| `connections.noSwitch.plugin` | It comes with a plugin. Switch that off in Codex's own features. | The same, for a server a plugin brings to Codex |
+| `connections.noSwitch.name` | Codex can switch off a server only when its name has nothing but letters, digits, _ and -. | The same, for a name with others |
+
+### Skills (CONNECT-SKILLS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `connections.skills` | Skills | The setting's name |
+| `connections.skills.about` | What agents have learned to do, and read about when the work needs it. | Its sentence |
+| `connections.skills.find` | Find a skill | The field over the list |
+| `connections.skills.noMatch` | No skill matches “{words}”. | A search that found nothing |
+| `connections.skills.none` | {harness} has no skills here. | A harness's group, read and empty |
+| `connections.skills.codex` | This is Codex's own setting, so it counts in the terminal too. | Over Codex's skills |
+| `connections.skills.kept` | Codex keeps this one as it is. | A switch that went back |
+| `connections.skillFolders` | More skill folders | The setting's name |
+| `connections.skillFolders.about` | Codex looks for skills in these too. | Its sentence |
+| `connections.skillFolders.add` | Add a folder | The list's last line |
+
+### Code hosts (CONNECT-HOSTS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `git.hosts` | Code hosts | The setting's name |
+| `git.hosts.about` | Where your projects are published. Each host's own program does the work. | Its sentence |
+| `git.version` | Git {version} | The list's head |
+| `git.missing` | Git is not on this computer. Trebell Code needs it for everything here. | The same, without it |
+| `git.host.github` | GitHub | A host's name |
+| `git.host.gitlab` | GitLab | The same |
+| `git.host.forgejo` | Forgejo or Gitea | The same |
+| `git.host.bitbucket` | Bitbucket | The same |
+| `git.host.azure` | Azure DevOps | The same |
+| `git.host.asking` | Asking {host} | A row before its first answer |
+| `git.host.notReady` | Not ready | The state's word, for `needs-part` |
+| `git.host.tokenMissing` | Token missing | The same, for Bitbucket |
+| `git.host.tokenRefused` | Token refused | The same |
+| `git.host.notReached` | Not reached | The same, `away` |
+| `git.host.signedOut.about` | {program} is here, and no account is signed in. | Under Signed out |
+| `git.host.notInstalled.about` | Trebell Code works with {host} through {program}. | Under Not installed |
+| `git.host.needsPart.about` | {program} is here without its part for Azure DevOps. | Under Not ready |
+| `git.host.tokenMissing.about` | Bitbucket has no program of its own, so it takes a token. | Under Token missing |
+| `git.host.tokenRefused.about` | Bitbucket refused the saved token. | Under Token refused |
+| `git.host.failed.about` | {program} ended with an error. | Under Not working, followed by its words |
+| `git.host.notReached.about` | {host} could not be reached, so the sign-in could not be checked. | Under Not reached |
+| `git.host.setUp` | How to set up | The main action of a host that is not installed or not ready |
+| `git.host.page` | Open its page | Where there is no command to install it with |
+| `git.host.counts` | This is the sign-in of {program} itself, so it counts in the terminal too. | Before Sign in |
+| `git.host.ownServer` | For a server of your own, name it: {command} | Under the command |
+| `git.host.otherProgram` | Trebell Code does not use the sign-in of fj. Add this server with tea. | Forgejo's row, with fj signed in alone |
+
+### Bitbucket (CONNECT-BITBUCKET-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `git.bitbucket` | Bitbucket token | The setting's name, and the field's |
+| `git.bitbucket.add` | Add a token | The row's main action without one |
+| `git.bitbucket.replace` | Replace the token | The same, for one that was refused |
+| `git.bitbucket.page` | Make a token | Opens Atlassian's page |
+| `git.bitbucket.rights` | It needs these rights: read your account, read and change repositories and pull requests. | Under it |
+| `git.bitbucket.address` | Atlassian mail address | The first field |
+| `git.bitbucket.address.about` | Leave it empty for an access token of a repository or a project. | Under it |
+| `git.bitbucket.saved` | A token is saved | The row, once there is one |
+| `git.bitbucket.gitOwn` | For pull requests and publishing. Git pushes and pulls with its own sign-in. | Under the fields |
+| `git.bitbucket.remove` | Trebell Code cannot read or open pull requests on Bitbucket until a token is saved again. | Before the token goes |
+
+### GitHub accounts (CONNECT-GITHUB-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `git.accounts` | GitHub accounts | The setting's name |
+| `git.accounts.about` | One for work and one for yourself. Which one counts goes by the owner of a repository, or by the project. | Its sentence |
+| `git.accounts.main` | {account}, for everything else | The account GitHub's own program has active |
+| `git.accounts.add` | Add an account | The list's last line |
+| `git.accounts.owners` | Owners | An added account's owners |
+| `git.accounts.owners.about` | Repositories of these users and organisations go by this account. | Under it |
+| `git.accounts.owners.add` | Add an owner | Its field |
+| `git.accounts.owners.moved` | {owner} went by {account} before. | Under it, for one that another account had |
+| `git.accounts.project` | GitHub account | The setting's name in Projects |
+| `git.accounts.byOwner` | By its owner | Its first value |
+| `git.accounts.gives` | {account}, for {owner} | Beside it |
+| `git.accounts.notOnGitHub` | This project is not on GitHub. | Why GitHub account is off in Projects |
+| `git.accounts.one` | Add a second account in Git first. | The same, while there is one account |
+| `git.accounts.commits` | Commits keep the name and the mail address Git has. | Under the accounts |
+| `git.accounts.elsewhere` | Threads on an OpenCode server of your own, in a WSL system or on a linked computer go by the account that is signed in there. | In Projects, while such a place is in use |
+| `git.accounts.tooOld` | This needs {program} {version} or newer. | Why Add an account is off |
+| `git.accounts.twice` | {account} is here already. | After a sign-in to an account that is in the list |
+| `git.accounts.signedOut` | {account} is signed out. | An account's line, and why something failed that would go to GitHub as that account |
+| `git.accounts.remove` | Remove {account}? | The question |
+| `git.accounts.remove.about` | It is signed out here, and its projects go by the other account again. | Under it |
+| `git.accounts.removeFailed` | Could not remove {account}. | Its line, followed by the program's words |
+
+### Commit and pull request texts, merging, pulling (CONNECT-GIT-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `git.style` | Commit and pull request texts | The setting's name |
+| `git.style.about` | How the texts Trebell Code writes for you should read. | Its sentence |
+| `git.style.repository` | Like the repository | Its first value |
+| `git.style.repository.about` | Follows the last commits and the guidance files of the project. | Under it |
+| `git.style.conventional` | Conventional Commits | Its second value |
+| `git.style.conventional.about` | Commits read like “feat: add a search”. Pull request titles stay free. | Under it |
+| `git.style.own` | Your own words | Its third value |
+| `git.style.own.field` | Your instructions | The box under it |
+| `git.style.own.empty` | Until you write some, the texts describe the change in plain words. | Under the box while it is empty |
+| `git.style.writer` | Written by {writer} | Under the setting, leading to `models.shortTexts` |
+| `git.templates` | Follow pull request templates | The setting's name |
+| `git.templates.about` | A description fills in the repository's own template, where it has one on GitHub. | Its sentence |
+| `git.merge` | Merge pull requests by | The setting's name |
+| `git.merge.about` | What Merge does unless you pick another way there. | Its sentence |
+| `git.merge.squash` | Squash | Its first value |
+| `git.merge.commit` | Merge commit | Its second value |
+| `git.merge.rebase` | Rebase | Its third value |
+| `git.pull` | Pull projects by themselves | The setting's name |
+| `git.pull.about` | Brings a project up to date while it is on its main branch and has nothing of yours in it. | Its sentence |
+
+### Worktrees (CONNECT-WORKTREE-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `git.worktree` | New threads work in | The setting's name (M4) |
+| `git.worktree.about` | A worktree is a copy of the project on a branch of its own, so threads do not get in each other's way. | Its sentence (M4) |
+| `git.worktree.current` | The project's folder | Its first value (M4) |
+| `git.worktree.own` | A worktree of their own | Its second value (M4) |
+| `git.submodules` | Submodules in a new worktree | The setting's name |
+| `git.submodules.about` | How deep the repositories inside a repository come along. | Its sentence |
+| `git.submodules.all` | All levels | Its first value |
+| `git.submodules.first` | First level | Its second value |
+| `git.clear` | Remove worktrees | The setting's name |
+| `git.clear.about` | When a worktree goes by itself. With no rule, never. | Its sentence |
+| `git.clear.days` | one: After {count} day without use; other: After {count} days without use | A rule, with its number in a field |
+| `git.clear.merged` | Once its branch is merged | A rule |
+| `git.clear.deleted` | Once its last thread is deleted | The same |
+| `git.clear.unchanged` | When nothing was changed in it | The same |
+| `git.clear.safe` | Only worktrees Trebell Code made, and none with changes that are not committed. The branch stays. | Under the rules |
+| `git.clear.ignored` | What Git ignores in it, such as .env, goes with the folder. | The same |
+| `git.clearNow` | Remove unused worktrees now | The setting's name |
+| `git.clearNow.about` | By the rules above. | Its sentence |
+| `git.clearNow.failed` | Could not look through the worktrees. | The row, followed by the reason |
+| `git.job.clear` | Removing unused worktrees | The name of Remove unused worktrees now in a notice |
+| `git.cleared.none` | No worktree fits a rule. | What came of Remove unused worktrees now, when nothing went |
+| `git.cleared.hidden` | It has changes that Git does not list. | Why one stays, for `hidden_changes` |
+| `git.cleared.nested` | Another repository is in it. | The same, `nested_repository` |
+| `git.cleared.unknown` | Git gave no answer, so it stays. | The same, `not_checked` |
+| `git.cleared.failed` | Git could not remove it. | The same, `error`, followed by Git's words |
+
+### A thread whose pull requests are done (CONNECT-REVIEW-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `git.settle` | Settle a thread when its pull requests are done | The setting's name |
+| `git.settle.about` | Moves a thread to Settled once every pull request linked to it is merged or closed. | Its sentence |
+
+## Models (19-providers)
+
+`{provider}` is a provider's short name (`provider.*`), `{harness}` a harness's (`harness.*`, or the name of one the person added), `{model}` a model's name as its picker has it, `{names}` names with commas between them, `{choice}` what a thread starts with, itself `composer.model.label` ("Trebell Native, GPT-6 Luna"), `start.harness.named` ("Trebell Native, Anthropic") or a harness's name alone. `{amount}`, `{newInput}`, `{storing}`, `{stored}` and `{output}` are sums of money. All of them, a limit's name, an ID, an address and a number are drawn as data.
+
+What a server sends shows as it comes and is not here: a provider's name in the list of providers ("OpenAI API"), a provider's, a program's or a gateway's own words, the server's words about a key file it cannot read.
+
+It uses these too, which stand elsewhere in this file: `action.retry`, `action.cancel`, `harness.*`, `provider.*`, `start.harness` ("Harness"), `start.harness.named`, `composer.model.label`, `composer.option.default` ("Default"), `composer.thinking`, `composer.thinking.level.*`, `composer.speed`, `composer.speed.standard`, `composer.speed.fast`, `composer.profile` ("Profile"), `format.money.underCent`, `format.tokens.*`, `format.duration.*`, `notice.nativeKey` and its action; `settings.section.models` and its line; `settings.more`, `settings.takes.thread`, `settings.readAt`, `settings.saveFailed`, `settings.key.*`; `action.add`, `action.edit`, `action.save`, `action.remove`, `action.replace`, `action.test`, `action.refresh`, `action.putBack` and their running forms; `harnesses.key` ("{provider} API key"), the name of `models.key`; `harnesses.key.stops`, how many threads a removed key stops; `harnesses.state.keyRefused` ("Key refused"); `harnesses.providerAndKey`; `settings.field.name` ("Name"); `harnesses.env.server.bad` ("This is not a web address."); `settings.field.address`, `settings.field.key`.
+
+### The section
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.reading` | Reading your providers and models | The section before its first answer, from 200 ms on |
+| `models.readFailed` | Could not read the providers. | In its place, followed by the reason and Retry |
+
+### The provider (PROVIDER-CHOOSE-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.provider` | Trebell Native's provider | The setting's name |
+| `models.provider.about` | Whose models new threads of Trebell Native use. A thread keeps the provider it runs on. | Its sentence |
+| `models.provider.others` | Other services | The heading of the picker's second part |
+| `models.provider.others.about` | Not the makers of the models. Their prices and terms are their own. | Under it |
+
+### The keys (PROVIDER-KEY-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.key.about` | Kept on this computer. It goes to {provider} and nowhere else. | The sentence of a provider's key |
+| `models.key.usedBy` | Also used by {names}. | Under it, naming the harness profiles that run on the key |
+| `models.key.usedForTexts` | Also used for short texts. | The same, when short texts are written with it |
+| `models.otherKeys` | Keys of other providers | The line that opens the other providers' keys |
+| `models.otherKeys.count` | one: {count} saved; other: {count} saved | Behind it, while there is one |
+| `models.otherKeys.about` | With a key of its own, a provider's models can be picked in any thread of Trebell Native. | Over the opened keys |
+| `models.key.remove` | Remove the {provider} API key? | The question before a key goes |
+| `models.key.remove.native` | Threads of Trebell Native on {provider} take no message until there is a key again. | A line under it |
+| `models.key.remove.harnesses` | No message goes to {names} until there is a key again. | The same, naming the harness profiles that run on the key |
+| `models.key.remove.texts` | No short texts are written until there is a key again. | The same, when short texts are written with it |
+| `models.key.remove.variable` | The key from the variable {name} is used then. | In place of those lines, when a variable of this computer holds one too |
+| `models.noKey` | {provider} has no API key. | At a choice whose provider has none; under a composer whose thread runs on it (COMPOSER-SEND-01) |
+
+### The models of a provider (PROVIDER-MODELS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.list.count` | one: {count} model with this key; other: {count} models with this key | The line under a key that works, which opens the list |
+| `models.list.fixed` | {provider} offers one model here: {model} | The same, for a service with one fixed model |
+| `models.list.none` | This key lists no model an agent can work with. | The same, for an empty list |
+| `models.list.reading` | Reading the models of {name} | The list, and a provider's line in a model picker, while they are read; `{name}` is a provider's or a harness's |
+| `models.list.failed` | Could not read the models of {name}. | The same, when the read fails, followed by the reason and Retry |
+| `models.list.context` | {tokens} context | A model's size of context |
+| `models.list.levels` | {lowest} to {highest} | A model's Thinking levels, from the lowest to the highest |
+| `models.list.yours` | Yours | A model the person added |
+
+### What new threads start with (PROVIDER-START-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.start` | New threads start with | The setting's name |
+| `models.start.last` | What you used last | Its first value |
+| `models.start.picked` | A harness and a model | Its second value, and the second choice's (PROVIDER-FALLBACK-01) |
+| `models.start.now` | Now {choice}. | Under the first value: what a new thread would start with |
+| `models.start.now.asks` | Now {choice}. You pick its model when you send. | The same, when no model would be there by itself |
+| `models.start.lastThere` | The one used last there | The first entry of the model picker beside a picked harness |
+| `models.model` | Model | The name of a model picker in Settings |
+| `models.unusable.off` | {harness} is switched off. | Under a start or a second choice that cannot be used now |
+| `models.unusable.gone` | That profile of {harness} is gone. | The same |
+| `models.unusable.model` | {harness} no longer offers {model}. | The same |
+| `models.unusable.start` | New threads start with what you used last. | After it, for `models.start` |
+| `models.unusable.fallback` | New threads start with the same one anyway. | After it, for `models.fallback` |
+
+### A second choice (PROVIDER-FALLBACK-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.fallback` | While the plan is used up, they start with | The setting's name |
+| `models.fallback.about` | When nothing is left of the plan a new thread would use, it starts here instead and says so. | Its sentence |
+| `models.fallback.same` | The same one anyway | Its first value |
+
+### Short texts (PROVIDER-TEXTS-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.texts` | Short texts are written by | The setting's name |
+| `models.texts.about` | Commit messages and pull request texts. A small, quick model does them well. | Its sentence |
+| `models.texts.harness` | The harness in use | Its first value |
+| `models.texts.harness.about` | The harness and the model of the thread a text is for. | Under it |
+| `models.texts.provider` | A provider's model | Its second value |
+| `models.texts.provider.about` | Your changes go to {provider} for this. | Under it, with a model picked |
+| `models.texts.program` | A program on this computer | Its third value |
+| `models.texts.program.about` | Your changes stay on this computer. | Under it |
+| `models.texts.asking` | Asking the program for its models | Under the address, once one was typed |
+| `models.texts.noModels` | It lists no models. | The same |
+| `models.texts.answered` | It answered in {duration}. | After Test |
+| `models.texts.answeredUnderSecond` | It answered in under 1s. | The same, for less than a second |
+| `models.texts.refused` | It refused the request. | After Test, and where a text was asked for, followed by its own words |
+| `models.texts.silent` | It did not answer. | The same, followed by the reason |
+| `models.texts.noModel` | It does not offer {model}. | The same |
+| `models.texts.empty` | It answered with nothing. | The same |
+| `models.texts.notHere` | This takes a program on this computer, at an address such as {address}. | Under the address |
+| `models.texts.cannotWrite` | {harness} cannot write short texts. Pick a model for them in Settings. | Where a text was asked for, in a thread of a harness that writes none |
+| `models.texts.toSettings` | Settings | The way from there to this setting |
+
+### Your models (PROVIDER-OWN-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.own` | Your models | The setting's name |
+| `models.own.about` | Each shows wherever a model of its harness is picked. | Its sentence |
+| `models.own.none` | No models of your own yet. Add one by its ID, or give a model a name you know it by. | The list with nothing in it |
+| `models.own.add` | Add a model | The way to add one |
+| `models.own.id` | Model ID | A field of the form |
+| `models.own.price` | Price | The form's fold with the four fields of a price |
+| `models.own.listed` | {harness} lists this model. Your name for it shows in its place. | Under the ID |
+| `models.own.unlisted` | Trebell Code cannot check this ID. The first message tells whether {harness} takes it. | The same |
+| `models.own.onList` | This model is on your list already. Saving changes that entry. | The same |
+| `models.own.noId` | Type the model's ID. | The same, when it is empty |
+| `models.own.needsProvider` | An OpenCode model needs its provider in front, as in provider/model. | The same |
+| `models.own.removed` | Model removed | The toast, with Undo |
+
+### Prices (PROVIDER-PRICE-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.prices` | Prices | The setting's name |
+| `models.prices.about` | Trebell Code knows the makers' public prices. Set your own where you pay something else. | Its sentence |
+| `models.prices.reading` | Reading the prices | The list before its first answer |
+| `models.prices.failed` | Could not read the prices. | In its place, followed by the reason and Retry |
+| `models.prices.none` | No model was used in the last 90 days. Find one to see its price. | The list with nothing in it |
+| `models.prices.find` | Find a model | The name and hint of its search field |
+| `models.prices.noMatch` | No model matches “{words}”. | The search with no match |
+| `models.price.short` | {newInput} new input, {output} output | A row's prices in short |
+| `models.price.shortInput` | {newInput} new input | The same, when output has no price |
+| `models.price.shortOutput` | {output} output | The same, when new input has none |
+| `models.price.byHarness` | {harness} says what each turn cost. | Where a row's cost comes from |
+| `models.price.yours` | Your price | The same |
+| `models.price.public` | Public price of {provider}, {date} | The same |
+| `models.price.none` | No price | The same; in Usage and in the closer look, in a cost's place |
+| `models.price.set` | Set a price | Beside it; in Usage and in the closer look |
+| `models.price.change` | Change the price | In the closer look, for a model that has one |
+| `models.price.newInput` | New input | A field of a price, and a row of the closer look |
+| `models.price.newInput.about` | Sent fresh with a request. | Under the field |
+| `models.price.storing` | Storing input | A field of a price, and a row of the closer look |
+| `models.price.storing.about` | New input the provider keeps for later requests. Empty counts as new input. | Under the field |
+| `models.price.stored` | Stored input | A field of a price, and a row of the closer look |
+| `models.price.stored.about` | Input the provider still had from an earlier request. Empty counts as new input. | Under the field |
+| `models.price.output` | Output | A field of a price, and a row of the closer look |
+| `models.price.output.about` | What the model wrote, its thinking too. | Under the field |
+| `models.price.unit` | Dollars for a million tokens | Over the fields |
+| `models.price.long` | Prompts over {tokens} tokens: {newInput} new input, {output} output | Under a public price |
+| `models.price.fast` | Fast: {newInput} new input, {output} output | The same |
+| `models.price.yours.about` | Your price counts for every length of prompt and every speed, and for past turns too. | Over the fields |
+| `models.price.harness.about` | {harness} names the cost of a turn itself. Your price counts only where it names none. | The same, for a harness that names its costs |
+| `models.price.badNumber` | A price is a number of 0 or more. | Under a field |
+| `models.price.empty` | Fill in new input, output or both. | Under the fields |
+
+### A model that counts as another (PROVIDER-SAME-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.countAs` | Count a model as another | The setting's name |
+| `models.countAs.about` | What ran on a preview or under another name is added to the model you know it by. A model can also be left out of the totals. | Its sentence |
+| `models.countAs.none` | Every model counts for itself. | The list with nothing in it |
+| `models.countAs.as` | Counts as {model} | An entry; a model in the latest turns |
+| `models.countAs.not` | Not counted | The same |
+| `models.countAs.pick` | Counts as | The name of the form's second picker |
+| `models.countAs.leaveOut` | Nothing, leave it out | Its last entry |
+| `models.countAs.others` | {names} counts as this model already. | Why a model cannot count as another, for one that others count as |
+| `models.countAs.othersMany` | {names} count as this model already. | The same, with several names |
+| `models.countAs.removed` | It counts for itself again | The toast, with Undo |
+
+### A closer look (PROVIDER-LOOK-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.look.share` | {tokens} of all tokens, {cost} of all cost | The model's share of the whole; both are percentages |
+| `models.look.shareTokens` | {tokens} of all tokens | The same, when no cost is known |
+| `models.look.shareSmall` | Under 1% | A share that is smaller |
+| `models.look.shareKnown` | Of the models whose cost is known. | After it, when some have none |
+| `models.look.tokens` | Tokens | The heading of the table's second column |
+| `models.look.cost` | Cost | The heading of its third |
+| `models.look.sum` | Together | Its last row |
+| `models.look.million` | A million of its tokens came to {amount}. | Under it, with a cost the harness named |
+| `models.look.millionAbout` | A million of its tokens came to about {amount}. | The same, with one worked out from prices |
+| `models.look.turns` | one: {count} turn, the last one {time}; other: {count} turns, the last one {time} | Its turns |
+| `models.look.noCost` | one: {count} turn has no cost.; other: {count} turns have no cost. | The same, when some have none |
+| `models.look.oneSum` | {harness} names one cost for a turn, so it cannot be split. | Beside the sum |
+| `models.look.plan` | Your plan covers these turns. This is what they cost by use. | Under the table |
+| `models.look.planSome` | one: Your plan covers {count} of these turns. This is what it cost by use.; other: Your plan covers {count} of these turns. This is what they cost by use. | The same, when it covers some of them |
+| `models.look.counted` | {names} counts as this model. | Which model is counted in with it |
+| `models.look.countedMany` | {names} count as this model. | The same, with several |
+| `models.look.countAs` | Count as another model | An action |
+| `models.look.leaveOut` | Leave out of the totals | An action |
+
+### Limits from a gateway (PROVIDER-GATEWAY-01)
+
+| Id | Text | Where it shows |
+|---|---|---|
+| `models.gateway` | Limits from a gateway | The setting's name |
+| `models.gateway.about` | If your company's gateway tells how much is left, its limits show in Usage beside the profile. | Its sentence |
+| `models.gateway.none` | No gateway yet. | The list with nothing in it |
+| `models.gateway.add` | Add a gateway | The way to add one |
+| `models.gateway.address.about` | The page of the gateway that answers how much is left. | Under the address |
+| `models.gateway.addressKey` | The address has a key in it. Save it under Key, and write {example} in its place. | The same, for one with a key or a password in it. `{example}` is `${KEY}`, drawn as data |
+| `models.gateway.key.about` | Only if it asks for one. | Under Key |
+| `models.gateway.key.open` | This address is not encrypted, so the key can be read on its way. | Under a key for an address that starts with http, on another computer |
+| `models.gateway.asking` | Asking the gateway | Save, while the address is asked |
+| `models.gateway.pick` | It answered, but not in a way Trebell Code knows. Pick the numbers. | Over the numbers of its answer |
+| `models.gateway.used` | Used | A number to be picked |
+| `models.gateway.limit` | Limit | The same |
+| `models.gateway.left` | Left | The same |
+| `models.gateway.resets` | Resets | The same, for a time |
+| `models.gateway.unnamed` | Limit of the gateway | The name of a limit the answer gives none for |
+| `models.gateway.refused` | The gateway refused this key. | Under the key, and at an entry, followed by its own words |
+| `models.gateway.silent` | The gateway did not answer. | Under the address, and at an entry, followed by the reason |
+| `models.gateway.elsewhere` | The gateway sends the request on to another address. | The same |
+| `models.gateway.page` | This address answers with a page, not with numbers. | The same |
+| `models.gateway.remove` | Remove the gateway of {profile}? | The question before one goes |
+| `models.gateway.remove.about` | Its address goes, and its key with it. | Under it |
 
 ## Shown by the scaffold until their items are built
 

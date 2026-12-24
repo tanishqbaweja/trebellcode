@@ -4,6 +4,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): LAYOUT-MODAL-01: Settings and Usage are windows of the new UI, whose insides are 09-settings' and 10-usage's; Escape takes one thing away at a time before it closes one, and the two are never open together. LAYOUT-NOTICES-01 gains a setting that could not be saved and a slow action that failed, both out of sight, says where every action leads, tells of a version as soon as it is out, says why a harness is not ready in the new UI's words, has three actions for an MCP server that needs a sign-in, and tells of Trebell Native's key by the provider the shown composer sends to; the budget's notice waits for the owner. LAYOUT-SHELL-01, LAYOUT-HEADER-01 and LAYOUT-HOME-01: Home is Welcome until the first run was finished, and Welcome has an address of its own. LAYOUT-START-01: three suggestions under an empty draft, a line when a thread starts on the second choice because a plan is used up, and a typed path is checked before it becomes a project. LAYOUT-PANEL-01 and LAYOUT-EMPTY-01: Overview holds the servers and skills of a thread, and of a draft. Reason: 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers.
 - 2026-12-24 (S2-codex): LAYOUT-NOTICES-01: words about the app's harness show only while the shown composer sends to it.
 - 2026-12-24 (S2-sends): LAYOUT-START-01 gains the harness picker and shows the message on its way when a harness takes time to start. LAYOUT-EMPTY-01 loses the note for a harness that is not Native, since Home always offers a new thread.
 - 2026-12-24 (M1-LEDGER): LAYOUT-HEADER-01: a rename that did not go says so beside the title, with why (check e).
@@ -32,14 +33,14 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   ```
 
   The middle column is the main column. Settings and Usage open over it all as large modals (LAYOUT-MODAL-01); from M4, Projects and All threads replace the main column's content; the palette and the find bar are overlays (08-palette-and-find).
-- **States:** sidebar shown, hidden, or open over the page (LAYOUT-NARROW-01) / right panel closed, docked, maximized or overlay / terminal drawer closed or open (M4) / the main column showing a thread, a draft (LAYOUT-START-01) or a page (M4).
+- **States:** sidebar shown, hidden, or open over the page (LAYOUT-NARROW-01) / right panel closed, docked, maximized or overlay / terminal drawer closed or open (M4) / the main column showing a thread, a draft (LAYOUT-START-01), Welcome (M3, 11-welcome) or a page (M4).
 - **Data:** the regions' sizes (LAYOUT-SIZE-01); the desktop window opens at 1600 by 980 and is never smaller than 1180 by 720 (`desktop/main.mjs:868-871`), with no frame of its own (`:872`).
 - **Rules:**
   - Regions never overlap. Only overlays may cover another region: menus, pickers, the palette, modals, toasts and the right panel's overlay in a narrow window.
   - The conversation's last row is never under the composer.
   - The page never scrolls as a whole: each region scrolls inside itself.
   - A region that hides keeps its state (its tab, its scroll) for when it shows again.
-  - The page's address names its screen: `/next/` is Home and `/next/thread/<thread id>` a thread, so a reload shows the same screen.
+  - The page's address names its screen: `/next/` is Home, `/next/thread/<thread id>` a thread and, from M3, `/next/welcome` Welcome opened again (WELCOME-AGAIN-01), so a reload shows the same screen.
 - **Checks:**
   - a. Given a 1600 by 980 window and a thread open with the right panel open, then the bounding boxes of the sidebar, header, notices lane, conversation lane, composer and right panel do not overlap, and the document's scroll width and height equal its client width and height.
   - b. Given a thread longer than the lane, when it is scrolled to its end, then the last row's bottom is above the composer's top.
@@ -131,7 +132,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 - **Milestone:** M1 (the project and title, rename, the panel button, the window controls), M4 (the terminal button; the classic header's other actions move to the Overview tab and the palette).
 - **What the person sees:** one row across the main column. On the left: the sidebar button while the sidebar is hidden, the project's name ("General chat" for a thread with no project), then the thread's title. Pressing the title renames it in place: Enter saves, Escape leaves it as it was. On the right: the right panel button (Mod+Alt+B), the terminal button for a thread in a project (M4), and in the desktop app the window's controls, Minimize, Maximize (Restore while the window is maximized) and Close. The header's empty space drags the frameless desktop window, and a double click on it maximizes or restores the window.
-- **States:** a thread / a draft (the title reads "New thread") / renaming / in the desktop app or in a browser tab / window maximized or not.
+- **States:** a thread / a draft (the title reads "New thread") / Welcome (M3: the title reads "Welcome", without a project's name, and cannot be renamed) / renaming / in the desktop app or in a browser tab / window maximized or not.
 - **Data:** the thread's title and project from the feed (WIRE-FEED-03); a rename (`thread/name/set`, `src/agent-relay.mjs:2400`); the window controls and their maximized state (`desktop/preload.cjs:10-19`, sent as the window changes, `desktop/main.mjs:912`); `rightPanelToggle`, Mod+Alt+B (`ui/src/keybindings.js:23`), `terminal`, Ctrl+Shift+T (`:15`).
 - **Rules:**
   - A title that does not fit ends with an ellipsis and shows whole in its tooltip; it never wraps.
@@ -150,15 +151,31 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 ### LAYOUT-NOTICES-01 The notices lane
 
-- **Milestone:** M1 (connection, server version, Native's key, the harness not ready), M3 (MCP sign-in, update ready).
-- **What the person sees:** under the header and above the conversation, a lane of notices about the app or the open thread, one line each, with what happened and one action: the connection to Trebell's server is lost and being made again; the server speaks another version of the new UI's protocol, older or newer (WIRE-HELLO-01); Trebell Native has no usable key; the active harness is not ready; and from M3 an MCP server that needs a sign-in, and an update ready to install. Two notices show at most; more fold into one line ("2 more") that opens them. The lane pushes the conversation down and never covers it; with no notices it takes no room.
+- **Milestone:** M1 (connection, server version, Native's key, the harness not ready), M3 (an MCP sign-in, a setting that could not be saved, a slow action that failed, an update).
+- **What the person sees:** under the header and above the conversation, a lane of notices about the app or the open thread, one line each, with what happened and one action: the connection to Trebell's server is lost and being made again; the server speaks another version of the new UI's protocol, older or newer (WIRE-HELLO-01); Trebell Native has no usable key; the active harness is not ready; and from M3 an MCP server that needs a sign-in, a setting that could not be saved and a slow action that failed (each only while its row is out of sight), and an update that is out or ready. Two notices show at most; more fold into one line ("2 more") that opens them. The lane pushes the conversation down and never covers it; with no notices it takes no room.
+
+  From M3 each of these leads to its place:
+
+  | Notice | Its action | Leads to |
+  |---|---|---|
+  | Trebell Native has no usable key | Settings | `models.key`, at the provider it is about |
+  | The harness is not ready | Settings | that harness's row, opened |
+  | An MCP server needs a sign-in | Sign in, which signs in from the notice; Switch off, which switches that server off, with Undo; and Settings | that server in `connections.servers` |
+  | "Could not save “Times”." | Open | that setting, with the failure under it |
+  | "Not finished: Bringing in chats." | Open | the row of that action |
+  | "80% of your budget for December is used." (waits for the owner with USAGE-BUDGET-01) | Open, and Dismiss | the budget in Usage |
+  | "Trebell Code 2.2.0 is out." | What is new, and Dismiss | `about.update` |
+  | "An update of Trebell Code is ready." | Restart to update | the question of SETTINGS-ABOUT-01 |
 - **States:** empty / one or two notices / more than two, folded / a notice dismissed.
 - **Data:** the socket's state (WIRE-SOCKET-01, WIRE-RESYNC-02); the hello's answer (WIRE-HELLO-01); `agentRuntimeReady`, `agentRuntimeStatus` and `providerReady` in `/api/bootstrap` (`src/gui-server.mjs:1501-1505`).
 - **Rules:**
   - A notice goes away by itself once its cause ends (the connection is back, a key is added).
-  - Only a notice with no end of its own can be dismissed, and it stays dismissed while the page is open.
-  - Notices are ordered: the connection first, then the server's version, then setup.
-  - Native's key and a harness that is not ready are for a person who writes to that harness: they show only while the shown composer sends to it, or no composer shows.
+  - Only a notice with no end of its own can be dismissed, and it stays dismissed while the page is open; a new version's stays dismissed for that version, after a reload too (`trebell-next:update`).
+  - Notices are ordered: the connection first, then the server's version, then setup, then what failed, then the budget, then an update.
+  - Native's key and a harness that is not ready are for a person who writes to that harness: they show only while the shown composer sends to it, or no composer shows. Native's key is that of the provider the shown draft or thread runs on, whose list of models says whether there is one (`ready`, `GET /api/models?harness=native&provider=`), and with no composer on screen that of the provider picked in Settings. Its action opens that provider's key (M3).
+  - The notice of a harness that is not ready goes on with the sentence of its state (HARNESS-STATE-01), and the notice of a slow action that failed with the reason (M3).
+  - The notice of a failure goes once its setting or action was opened from it, once a later try worked, or when it is dismissed.
+  - An MCP server that needs a sign-in is told of over the thread that went without it, once: the notice goes when the server is signed in or switched off, and with the next message sent without it (CONNECT-SIGNIN-01).
   - A failed refresh of the active harness or provider shows its own notice with Retry. It blocks a new message but leaves the loaded thread and draft in place.
   - The conversation keeps the row being read in its place when the lane changes.
 - **Checks:**
@@ -167,7 +184,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - c. Given the person reading a row mid-thread, when a notice arrives, then that row stays where it was on screen.
   - d. Given a reconnected socket and no valid setup answer, then the notice offers Retry. Once a fresh setup succeeds the notice goes and the unsent draft is still there.
   - e. Given Trebell Native without a key, when the person picks Codex for a new thread, then the notice about the key goes, and it is back once they pick Native again.
-- **Test hooks:** `data-tb="notices"`; `data-tb="notice"` with `data-tb-kind="connection|server-version|setup-unconfirmed|native-key|harness-not-ready|mcp-sign-in|update"`; `data-tb="notice.setupRetry"`; `data-tb="notices.more"`.
+- **Test hooks:** `data-tb="notices"`; `data-tb="notice"` with `data-tb-kind="connection|server-version|setup-unconfirmed|native-key|harness-not-ready|mcp-sign-in|save-failed|job-failed|budget|update"`, `data-tb-server` on an MCP server's and `data-tb-at="80|100"` on the budget's; `data-tb="notice.setupRetry"`, `data-tb="notice.signIn"`, `data-tb="notice.switchOff"`, `data-tb="notice.settings"`; `data-tb="notices.more"`.
 - **Sources:** `src/gui-server.mjs:1486-1517`; LEDGER-REC-1, LEDGER-REC-5.
 
 ### LAYOUT-LANE-01 The conversation lane
@@ -206,7 +223,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 ### LAYOUT-PANEL-01 The right panel
 
 - **Milestone:** M1 (the panel's frame with its Overview tab), M4 (the other tabs and their content).
-- **What the person sees:** a panel at the window's right edge with a row of tabs: Overview, Files, Diff, Git, Browser, Context, Goal, Agents, Runtime. Overview comes first and holds the thread's details (06-right-panel). Docked, the panel sits beside the main column at its stored width. Maximized, it takes the main column's room as well, and the conversation waits behind it, as it was, until the panel is restored. In a narrow window it is an overlay (LAYOUT-NARROW-01). Mod+Alt+B shows and hides it; in the desktop app Mod+W closes it; its Maximize (Restore) and Close buttons end the tab row.
+- **What the person sees:** a panel at the window's right edge with a row of tabs: Overview, Files, Diff, Git, Browser, Context, Goal, Agents, Runtime. Overview comes first and holds the thread's details (06-right-panel). From M3 it holds, under them, the servers and skills the thread's agent gets (CONNECT-SCOPE-01). Docked, the panel sits beside the main column at its stored width. Maximized, it takes the main column's room as well, and the conversation waits behind it, as it was, until the panel is restored. In a narrow window it is an overlay (LAYOUT-NARROW-01). Mod+Alt+B shows and hides it; in the desktop app Mod+W closes it; its Maximize (Restore) and Close buttons end the tab row.
 - **States:** closed / docked / maximized / overlay; the tab shown.
 - **Data:** the classic's tabs (`ui/src/components/RightPanel.jsx:5-14`) and their rules: Diff, Context and Git off for a thread with no project, Agents only for a harness that can delegate (`ui/src/App.jsx:5642`); `rightPanelToggle`, `rightPanelClose` and `rightPanelMaximize` (`ui/src/keybindings.js:21`, `:23-24`); whether the harness delegates (`delegation`, `src/runtime-capabilities.mjs:36`).
 - **Rules:**
@@ -219,7 +236,8 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - b. Given the panel docked, when the person presses its Maximize, then it fills the main column's room as well and its button reads Restore; Restore brings back the conversation where it was.
   - c. Given M1, then the tab row holds Overview alone.
   - d. Given a thread with no project and the tabs of M4, then Diff, Context and Git show as off, each with its reason.
-- **Test hooks:** `data-tb="layout.panel"` with `data-tb-state`; `data-tb="panel.tab"` with `data-tb-tab="overview|files|diff|git|browser|context|goal|agents|runtime"`; `data-tb="panel.maximize"`, `data-tb="panel.close"`.
+  - e. Given an open thread and M3, then Overview has the part "Servers and skills" with its counts, and opening it starts no server.
+- **Test hooks:** `data-tb="layout.panel"` with `data-tb-state`; `data-tb="panel.tab"` with `data-tb-tab="overview|files|diff|git|browser|context|goal|agents|runtime"`; `data-tb="panel.maximize"`, `data-tb="panel.close"`; `data-tb="panel.connections"` (CONNECT-SCOPE-01).
 - **Sources:** `ui/src/components/RightPanel.jsx:5-14`; `ui/src/App.jsx:5638-5642`; LEDGER-PANEL-126, LEDGER-PANEL-129, LEDGER-PANEL-131, LEDGER-PANEL-132.
 
 ### LAYOUT-TERMINAL-01 The terminal drawer
@@ -262,7 +280,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 ### LAYOUT-HOME-01 Home
 
 - **Milestone:** M1 (a draft in the project used last; the start screen with no project), M3 (Welcome on a first run).
-- **What the person sees:** Home is where the new UI opens when its address names no thread. It is a new draft in the project used last, shown on the start screen (LAYOUT-START-01). With no project yet, the start screen offers to open a folder or to start a General chat. New thread (Ctrl+N) opens a draft in the shown thread's project, or in the project used last when no thread shows. On a first run (M3) Home is Welcome (11-welcome).
+- **What the person sees:** Home is where the new UI opens when its address names no thread. It is a new draft in the project used last, shown on the start screen (LAYOUT-START-01). With no project yet, the start screen offers to open a folder or to start a General chat. New thread (Ctrl+N) opens a draft in the shown thread's project, or in the project used last when no thread shows. From M3 Home is Welcome until the first run was finished once, by its Start or by the first message sent (WELCOME-PAGE-01).
 - **States:** a draft in a project / no projects / first run (M3).
 - **Data:** the projects, the one opened last first (`GET /api/projects`, `src/gui-server.mjs:2747`; ordered by `lastOpenedAt`, `src/trebell-state.mjs:392`); the active project (`activeProjectId`, `src/trebell-state.mjs:51`); a first run (`onboardingComplete`, `src/trebell-state.mjs:63`, set when projects exist, `:244`); `newChat`, Ctrl+N (`ui/src/keybindings.js:2`).
 - **Rules:**
@@ -272,13 +290,14 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - a. Given projects A (opened last) and B, when `/next/` opens, then the start screen shows with A picked.
   - b. Given no projects, when `/next/` opens, then the start screen offers Open a folder and General chat.
   - c. Given a thread of project B open, when the person presses Ctrl+N, then the start screen shows with B picked, and no request that creates anything is sent.
+  - d. Given M3 and a fresh home, then Home is Welcome; Ctrl+N shows the start screen; Home is Welcome again until Start was pressed or a message sent, and the start screen from then on.
 - **Test hooks:** `data-tb="home"`; `data-tb="start"` (LAYOUT-START-01).
 - **Sources:** `src/trebell-state.mjs:392`; `ui/src/keybindings.js:2`.
 
 ### LAYOUT-START-01 The start screen
 
-- **Milestone:** M1.
-- **What the person sees:** a new draft shows its composer in the middle of the main column, under a heading: "What do you want to build?" in a project, and "What do you want to think through?" in a General chat. Under the heading, the project picker: the projects opened most recently, "Open a folder" (the desktop's folder picker, or a path field in a browser tab), and "General chat" (no project). Beside it, the harness picker (COMPOSER-HARNESS-02). The first send turns the draft into a thread: the composer moves to its docked place at the speed of the panel animation setting (at once by default), the person's message shows at the top of the conversation, and the working line under it. When the harness takes longer than 300 ms to start the thread, the message and its working line show here already, over the composer, in place of the heading and the pickers, as the conversation will show them (CONV-LIVE-01).
+- **Milestone:** M1, M3 (the second choice, the suggestions, a typed path checked).
+- **What the person sees:** a new draft shows its composer in the middle of the main column, under a heading: "What do you want to build?" in a project, and "What do you want to think through?" in a General chat. Under the heading, the project picker: the projects opened most recently, "Open a folder" (the desktop's folder picker, or a path field in a browser tab), and "General chat" (no project). Beside it, the harness picker (COMPOSER-HARNESS-02). While the plan of the harness a new thread would start in is used up and Settings has a second choice, one line under the pickers says so, with the way back to the first (PROVIDER-FALLBACK-01, M3). The first send turns the draft into a thread: the composer moves to its docked place at the speed of the panel animation setting (at once by default), the person's message shows at the top of the conversation, and the working line under it. When the harness takes longer than 300 ms to start the thread, the message and its working line show here already, over the composer, in place of the heading and the pickers, as the conversation will show them (CONV-LIVE-01). From M3 three suggestions stand under the composer while the draft is empty (WELCOME-SUGGEST-01).
 - **States:** a project picked / General chat / no projects / the projects loading / the projects failed to load / sending / failed before the thread existed (the draft back, with the reason).
 - **Data:** the projects (`GET /api/projects`, `src/gui-server.mjs:2747`); a folder opened as a project (`POST /api/projects`, the same route; the desktop's folder picker, `pickDirectory`, `desktop/preload.cjs:21`); the General chat's folder (`POST /api/general-workspace`, `src/gui-server.mjs:2389`), which the submit asks for itself; the submit with a new-thread target (WIRE-SUBMIT-01); `panelAnimationMs` (`src/trebell-state.mjs:40`).
 - **Rules:**
@@ -288,6 +307,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - The project and the harness belong to the draft. A thread keeps both for good, so its composer offers neither.
   - The screen fits the room the window leaves, nothing cut (LEDGER-WELCOME-9).
   - The picker never says there are no projects when it does not know: until the projects come it reads "Loading projects", and a read that fails reads "Could not load the projects." with the reason and Retry, which reads them again. The no-projects state shows only for a list it has read.
+  - From M3 a path typed in a browser tab is checked before it becomes a project (`check`, S3-81): where no folder is, the field says so and keeps the words.
 - **Checks:**
   - a. Given project "parser" picked, then the heading reads "What do you want to build?" and the picker names "parser".
   - b. Given the person picks General chat, then the heading reads "What do you want to think through?", and a send's submit names a General chat as its target.
@@ -295,18 +315,21 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - d. Given the desktop's folder picker answering a folder's path, when the person picks Open a folder, then the folder is added as a project and the picker names it.
   - e. Given `GET /api/projects` scripted to fail, then the picker reads "Could not load the projects." with the reason and Retry, and not that there are no projects; Retry reads them again and the picker lists them.
   - f. Given a harness that reports it is starting for two seconds before the thread exists, then the start screen shows the message with "Starting Claude Code" under it; a refusal then brings back the heading, the pickers and the draft, with the reason.
-- **Test hooks:** `data-tb="start"`, `data-tb="start.heading"`, `data-tb="start.projectPicker"`, `data-tb="start.project"` with `data-tb-project`, `data-tb="start.openFolder"`, `data-tb="start.general"`, `data-tb="start.projectsLoading"`, `data-tb="start.projectsFailed"` with `data-tb="start.projectsRetry"`. Also `data-tb="start.harnessPicker"`, `data-tb="start.harness"` (COMPOSER-HARNESS-02) and `data-tb="start.sending"`.
+- **Test hooks:** `data-tb="start"`, `data-tb="start.heading"`, `data-tb="start.projectPicker"`, `data-tb="start.project"` with `data-tb-project`, `data-tb="start.openFolder"`, `data-tb="start.general"`, `data-tb="start.projectsLoading"`, `data-tb="start.projectsFailed"` with `data-tb="start.projectsRetry"`. Also `data-tb="start.harnessPicker"`, `data-tb="start.harness"` (COMPOSER-HARNESS-02) and `data-tb="start.sending"`. From M3 `data-tb="start.usedUp"`, `data-tb="start.useFirst"`, `data-tb="start.suggest"` with `data-tb-value`, and `data-tb="start.path"`.
 - **Sources:** `ui/src/App.jsx:5593-5598` (the classic's empty thread and its headings); LEDGER-WELCOME-9, LEDGER-PROJ-9.
 
 ### LAYOUT-MODAL-01 Settings and Usage
 
 - **Milestone:** M3 (the modals), M1 (the way to the classic UI's Settings meanwhile).
-- **What the person sees:** from M3, Settings and Usage open as large modals over the view the person was in, which waits behind them as it was. Escape, the close button or a press outside closes them, and the person is back where they were, with the keyboard where it was. Ctrl+, opens Settings. Until M3, Settings and Usage in the sidebar open a small dialog saying they are in the classic UI in this version, with "Open the classic UI" and "Cancel".
+- **What the person sees:** from M3, Settings and Usage open as large modals over the view the person was in, which waits behind them as it was. Escape, the close button or a press outside closes them, and the person is back where they were, with the keyboard where it was. What stands in them is SETTINGS-WINDOW-01's and USAGE-WINDOW-01's. Ctrl+, opens Settings. Until M3, Settings and Usage in the sidebar open a small dialog saying they are in the classic UI in this version, with "Open the classic UI" and "Cancel".
 - **States:** closed / open (M3) / the dialog (M1 and M2).
 - **Data:** `settings`, Ctrl+, (`ui/src/keybindings.js:37`); the classic's Settings and Usage pages (`ui/src/App.jsx:386-389`); the desktop's UI choice (S1-14) for "Open the classic UI".
 - **Rules:**
   - A modal leaves a margin of the view around it, and its content scrolls inside it.
   - Nothing behind a modal reacts to the person, and a turn running behind it goes on streaming.
+  - Escape takes away the first of these that is there: an open picker or question, a shortcut being recorded, a half-typed value, the words in a search, the window. The close button and a press outside close the window, after its question when a form in it is half filled.
+  - The two are never open together: a way from one into the other closes the first.
+  - The small dialog of M1 and M2 goes with its string (`dialog.classicSettings`) once both windows are built.
 - **Checks:**
   - a. Given M3 and a thread open, when the person presses Ctrl+, and then Escape, then Settings opens over the thread and closes back to it, with the keyboard where it was.
   - b. Given M1, when the person picks Settings and then Cancel, then nothing else changes.
@@ -321,7 +344,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 - **Milestone:** M1.
 - **What the person sees:** a region with nothing to show says what it would show and how to get there, with Trebell's mascot small where a whole region is empty:
   - a thread this window cannot read: the lane names its harness and says the thread opens in the classic UI, with "Back to classic" (PRIN-NATIVE-01);
-  - the right panel with no thread open: "Open a thread to see its details here";
+  - the right panel with no thread open: "Open a thread to see its details here"; on the start screen, from M3, the servers and skills the draft will get stand under it (CONNECT-SCOPE-01);
   - a thread with no turn yet (a send stopped before its turn started): the start screen's heading over its centred composer, with the draft;
   - the sidebar's own empty states are 02-sidebar's.
 - **States:** one per region and case above.

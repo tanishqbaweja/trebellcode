@@ -2,12 +2,13 @@
 
 The parts the new UI is built from, each with the items it serves and the `data-tb` hooks its tests use, and the few rules every part follows: how it is named for tests, how a press acts once, its tooltip, and how its menus and dialogs take the keyboard. A part is built once and used wherever its items need it; its look comes from the tokens (PRIN-LOOK-01), and its words from `strings.md`.
 
-This part holds the parts of M1. Later chapters add theirs.
+This part holds the parts of M1 and of M3. Later chapters add theirs.
 
 Lines in this chapter's data and sources lines are as of `land-218` at `d6177073`.
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): The catalogue of M3: the parts every section of Settings shares, those of 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers, and what they add to parts of M1. The dialog of LAYOUT-MODAL-01 (`dialog.classicSettings`) goes when they are built. Reason: the spec of step 3.
 - 2026-12-24 (S2-rows): The conversation's table names the plan's hooks, a harness's retry line and an opened read's path; the model picker's, a model's own description.
 - 2026-12-22 (U2-consent): A permission question in a form card uses the existing Allow buttons.
 - 2026-12-22 (U2-3 review): COMPONENT-PRESS-01 keeps one held press from acting on a different send or turn.
@@ -177,3 +178,161 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | A card's notes | Where it waits, how many more, an answer not sent, a request now in another window | REQUEST-PLACE-01, REQUEST-ANSWER-01 | `request.waitingIn`, `request.more`, `request.notSent`, `request.sendAgain`, `request.moved` |
 | Palette | The command palette | PALETTE-OPEN-01, PALETTE-LIST-01, PALETTE-RUN-01 | `palette`, `palette.field`, `palette.group`, `palette.item`, `palette.none`, `palette.projectsFailed`, `palette.retry` |
 | Tooltip | A part's whole text or name, and its key | COMPONENT-TIP-01 | `tooltip` |
+
+## The catalogue of M3
+
+The parts of step 3: Settings, Usage and Welcome. The setting row, the choice, the list with its form, the key, the fold, the source line, the slow action, the covered address and the lines for reading and failing are built once, for 09-settings; the other chapters use them as they are, and their rows below name only what is their own.
+
+### Shared by every section of Settings (09-settings)
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Settings window | The modal with its rail and its open section | SETTINGS-WINDOW-01, LAYOUT-MODAL-01 | `modal.settings` with `data-tb-layer="dialog"` and `data-tb-state="opening\|failed\|open\|aside"`, `settings.section` with `data-tb-section`, `settings.back`, `modal.close` |
+| Search of settings | The field and its results in the rail | SETTINGS-SEARCH-01 | `settings.search`, `settings.searchClear`, `settings.result` with `data-tb-setting`, `settings.noResult`, `data-tb-marked` on a marked row |
+| Setting row | One setting: name, sentence, lines and control | SETTINGS-ROW-01, SETTINGS-SAVE-01 | `settings.row` with `data-tb-setting` and `data-tb-state="as-came\|changed\|saving\|failed\|off\|unread"`, `settings.option` with `data-tb-value`, `settings.offReason`, `settings.takesEffect`, `settings.error`, `settings.retry` |
+| Slider | A number on a line, saved once it rests | SETTINGS-MOTION-01, SETTINGS-TYPE-01 | `settings.sliderValue` |
+| Fold | "More" at a section's end | SETTINGS-FOLD-01 | `settings.more` with `data-tb-changed` |
+| Put back and the changes | One setting, or all, as they came | SETTINGS-CHANGED-01 | `settings.putBack`, `settings.changed` with `data-tb-count`, `settings.changedItem` with `data-tb-setting`, `settings.putAllBack`, `dialog.putAllBack` |
+| Source line | Where a value comes from, and who differs | SETTINGS-SOURCE-01 | `settings.source` with `data-tb-source="trebell\|computer\|place"`, `settings.differ` with `data-tb-count`, `settings.differItem` with `data-tb-project` or `data-tb-environment`, `settings.useGeneral` |
+| List with entries | Entries that open in their place, with a form to add one | SETTINGS-LIST-01 | `settings.list` with `data-tb-setting`, `settings.entry` with `data-tb-entry` and `data-tb-state`, `settings.add`, `settings.form`, `settings.formSave`, `settings.formCancel`, `settings.fieldError` with `data-tb-field`, `settings.remove`, `toast.undo` |
+| Leave question | Before a half filled form is lost | SETTINGS-WINDOW-01 | `dialog.leave`, `dialog.confirm`, `dialog.cancel` |
+| Key | Typed, tested, kept, never shown | SETTINGS-KEY-01 | `settings.key` with `data-tb-state="none\|typed\|testing\|saved\|variable\|refused\|untested\|unreadable"`, `settings.keyField`, `settings.keySave`, `settings.keyTest`, `settings.keyReplace`, `settings.keyRemove` |
+| Covered address | An account's address, with Show | SETTINGS-ADDRESS-01 | `settings.address` with `data-tb-state="covered\|shown"`, `settings.addressShow` |
+| Slow action | A job's line under its button, with the page to open again, a field for a code, and a code to type on the page, with Copy | SETTINGS-JOB-01, HARNESS-SIGNIN-01 | `job` with `data-tb-job` and `data-tb-state="waiting\|running\|needs-you\|done\|failed\|cancelled"`, `job.clock`, `job.open`, `job.code`, `job.show`, `job.cancel` |
+| Reading and failing | A section or a part that reads, refreshes or failed | SETTINGS-ERROR-01 | `settings.reading`, `settings.refreshing`, `settings.readFailed`, `settings.retry`, `settings.refresh`, `settings.readAt` |
+
+### The sections of 09-settings
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Sample line | A clock time, a date or a font as it reads now | SETTINGS-TIME-01, SETTINGS-TYPE-01 | `settings.sample`, `settings.fontSample` |
+| Cover | The bar over a private detail | SETTINGS-PRIVATE-01 | `cover` with `data-tb-kind="mail\|network\|key\|money"`; `data-tb-private` on the root element |
+| Questions before an action | Unpin and Archive, when they ask | SETTINGS-ASK-01, COMPONENT-DIALOG-01 | `dialog.unpin`, `dialog.archive`, beside M1's `dialog.delete` |
+| Theme picker | Themes with a sample of each | SETTINGS-LOOK-01 | `settings.themeSample`; `data-tb-theme` and `data-tb-theme-id` on the root element |
+| Theme editor | The card a theme is made in | SETTINGS-THEMES-01 | `settings.themeEditor`, `settings.themeColour` with `data-tb-role`, `settings.themePoint` |
+| Theme files and folder | What came of each file; the folder and what it could not use | SETTINGS-THEMES-01 | `settings.themeFile` with `data-tb-state="reading\|done\|asks\|refused"`, `settings.themeFolder`, `settings.themeFolderFile` with `data-tb-why` |
+| Theme library | The search for themes others made | SETTINGS-LIBRARY-01 | `settings.library` with `data-tb-state`, `settings.libraryItem` with `data-tb-theme-id` and `data-tb-state="new\|added\|older"`, `settings.libraryAdd` |
+| Font picker | A font with its size and sample | SETTINGS-TYPE-01 | `settings.font` with `data-tb-font="interface\|conversation\|code\|terminal"`; `data-tb-density` on the root element |
+| Sound picker | A sound with Play | SETTINGS-ALERTS-01 | `settings.play` with `data-tb-value` |
+| Shortcut list | Every command, its keys and when they work | SETTINGS-KEYS-01 | `shortcuts.find`, `shortcuts.findByKeys`, `shortcuts.row` with `data-tb-command` and `data-tb-state="as-came\|changed\|none\|broken\|taken"`, `shortcuts.key` with `data-tb-key`, `shortcuts.recording`, `shortcuts.add`, `shortcuts.remove`, `shortcuts.take`, `shortcuts.when`, `shortcuts.asText`, `shortcuts.problem` |
+| Window pictures | Take one now, those that wait, and a key two things share | SETTINGS-DESKTOP-01 | `desktop.takeOne` with `data-tb-state="idle\|taking"`, `desktop.pending` with `data-tb-count`, `desktop.sameKey` with `data-tb-command` |
+| One project's settings | The picker and its two groups | SETTINGS-PROJECTS-01 | `projects.pick` with `data-tb-project` or `data-tb-environment`, `projects.group` with `data-tb-group="own\|general"` |
+| Folders and chats found | The folders of the chats other harnesses keep, ticked or here already, and what came of bringing them in; in Projects a folder opens to its chats, and in Welcome the rest shows after the first ten | SETTINGS-CHATS-01, WELCOME-PROJECTS-01 | `chats.look`, `chats.folder` with `data-tb-path`, `data-tb-ticked="true\|false\|none"`, `data-tb-state="new\|here"` and, in Projects, `aria-expanded`, `chats.all`, `chats.chat` with `data-tb-chat`, `data-tb-harness` and `data-tb-state="new\|here\|coming\|failed"`, `chats.bringIn` with `data-tb-count`, `chats.result`, `chats.failed` with `data-tb-why` |
+| What is kept | One line for each kind, and the question before old steps go | SETTINGS-STORAGE-01 | `storage.held` with `data-tb-what="database\|files\|terminals\|worktrees\|usage"` and `data-tb-state="reading\|read\|failed"`, `dialog.deleteSteps` |
+| Version and update | The version, what is new and where the update stands | SETTINGS-ABOUT-01 | `about.version`, `about.copyVersion`, `about.update` with `data-tb-state` and `data-tb-percent`, `about.checkNow`, `about.download`, `about.install`, `about.new`, `dialog.update` |
+| Facts and health | What leaves the computer, the facts of a report, each harness's log | SETTINGS-REPORT-01 | `about.leaves`, `about.report` with `data-tb-state="idle\|copied\|refused"`, `about.reportText`, `about.healthItem` with `data-tb-harness` or `data-tb-provider`, and `data-tb-state`, `about.logLine` |
+| Licences | The list, its search and one text | SETTINGS-LICENCES-01 | `licences.search`, `licences.count`, `licences.item` with `data-tb-package` and `data-tb-state="closed\|reading\|shown\|failed"`, `licences.text` |
+
+### The Usage window (10-usage)
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Usage window | The modal with its head and its four parts, each read and failing for itself | USAGE-WINDOW-01, LAYOUT-MODAL-01 | `modal.usage` with `data-tb-layer="dialog"` and `data-tb-state="opening\|failed\|open"`, `usage.part` with `data-tb-part="left\|used\|turns\|records"` and `data-tb-state="unread\|reading\|read\|refreshing\|failed"`, `modal.close`, `settings.refresh`, `settings.readAt`, `data-tb-marked` on what another place led to |
+| Account card | One account: its harness and profile, plan, covered address, limits, what goes on after them, and who said it when | USAGE-LEFT-01, USAGE-CODEX-01, USAGE-PLANS-01, PROVIDER-GATEWAY-01 | `usage.account` with `data-tb-account`, `data-tb-harness` and `data-tb-state="reading\|read\|after-turn\|reset-since\|nothing\|no-limits\|too-old\|failed"`, `usage.stopped` with `data-tb-why="limit\|credits\|workspace\|other"` and `data-tb-then="extra\|credits\|none"`, `usage.from` with `data-tb-from="harness\|turn\|gateway"`, `usage.page` |
+| Limit line | A limit's name, its bar with the mark of even use, its share, its reset and its pace; the budget's row is one too | USAGE-LEFT-01, USAGE-PACE-01, USAGE-BUDGET-01 | `usage.limit` with `data-tb-limit`, `data-tb-used`, `data-tb-even` and `data-tb-tone="usual\|low\|critical\|none"`, `usage.pace` with `data-tb-state="lasts\|runs-out"` |
+| Line of those without a card | Harnesses that say nothing, run on a key, a service or an address, or are signed out | USAGE-LEFT-01 | `usage.without` with `data-tb-why="silent\|key\|service\|endpoint\|own-provider\|signed-out"` |
+| Which way round | What is left or What is used, for every limit | USAGE-PACE-01 | `settings.row` with `data-tb-setting="usage.limitsAs"`, `settings.option` with `data-tb-value="left\|used"` |
+| Codex's extras | Its credits, and the fold with its own figures and its workspace's messages | USAGE-CODEX-01 | `usage.credits` with `data-tb-kind="amount\|unlimited\|some\|none"`, `usage.codexMore` with `aria-expanded`, `usage.codexFigure` with `data-tb-figure="lifetime\|peak\|streak\|longest\|thread"`, `usage.codexMessage` |
+| Earned reset | Its count, its button, its question and what came of it | USAGE-RESET-01 | `usage.reset` with `data-tb-count` and `data-tb-state="earned\|using\|done"`, `usage.resetUse`, `dialog.useReset`, `usage.resetSaid` with `data-tb-outcome` |
+| Budget | The person's own amount for a month (waits for the owner) | USAGE-BUDGET-01 | `usage.budget` with `data-tb-used` and `data-tb-state="none\|set\|low\|over"` |
+| Pickers of the sums | The time, the place, and cost or tokens | USAGE-USED-01 | `usage.time` and `usage.place` with `data-tb-value`, `usage.unit` with `data-tb-value="cost\|tokens"` |
+| Figure | One number with the lines under it | USAGE-USED-01, USAGE-SAVED-01 | `usage.figure` with `data-tb-figure="cost\|tokens\|newInput\|stored\|output\|turns"`, `usage.figureLine` with `data-tb-says="plans\|noPrice\|oneNumber\|kept\|saved\|thinking\|outside"` and, for what was saved, `data-tb-state="saved\|none\|part\|unknown"`, `usage.none` |
+| Chart | Bars by the hour, day, week or month, split by harness, with the names over it, a tooltip at each bar and the table | USAGE-CHART-01 | `usage.chart` with `data-tb-by="hour\|day\|week\|month"` and `data-tb-unit`, `usage.bar` with `data-tb-start`, `usage.barPart` with `data-tb-harness`, `usage.chartName` with `data-tb-harness` and `aria-pressed`, `tooltip`, `usage.numbers` with `aria-expanded` |
+| Chart colours | One token for each harness, in both modes | USAGE-CHART-01, PRIN-LOOK-01 | `--chart-native`, `--chart-codex`, `--chart-claude`, `--chart-cursor`, `--chart-grok`, `--chart-opencode`, `--chart-antigravity`, `--chart-muse` |
+| Model row | A model in one harness, with its share; opened it is the closer look of 19-providers | USAGE-MODELS-01, PROVIDER-LOOK-01 | `usage.model` with `data-tb-model`, `data-tb-share` and `aria-expanded`, `usage.modelsAll`, `models.setPrice` |
+| Closer look | A model's row opened in its place: its share, its tokens and cost by kind, its price | PROVIDER-LOOK-01, USAGE-MODELS-01 | `models.look` with `data-tb-model` and `data-tb-state="split\|sum\|no-price"`, `models.lookKind` with `data-tb-kind="newInput\|storing\|stored\|output\|sum"`, `models.lookCountAs`, `models.lookLeaveOut`; the row itself is `usage.model` |
+| Turn row | One of the newest 100, opened to its models | USAGE-TURNS-01 | `usage.turn` with `data-tb-turn-id`, `data-tb-kind="turn\|compaction\|text"` and `aria-expanded`, `usage.turnModel` with `data-tb-model`, `usage.turnOpen` |
+| Chats outside | A switch for each harness, with what was counted | USAGE-OUTSIDE-01, WELCOME-ASK-01 | `settings.row` with `data-tb-setting="usage.outside"`, `usage.outsideSaid` with `data-tb-harness` and `data-tb-state="off\|not-allowed\|counting\|counted\|failed"`, `job` with `data-tb-job="usage.outside"` |
+| Records | Since when, how long, and clearing them | USAGE-HISTORY-01 | `usage.records` with `data-tb-count` and `data-tb-since`, `usage.clear` with `data-tb-state="idle\|clearing\|failed"`, `dialog.clearUsage`; in Storage `dialog.keepUsage` |
+
+### Welcome (11-welcome)
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Welcome | The page in the main column, its three parts, Start or Done, and the line beside it | WELCOME-PAGE-01, WELCOME-AGAIN-01 | `welcome` with `data-tb-state="first\|again\|starting\|failed"`, `welcome.part` with `data-tb-part="harnesses\|projects\|access"`, `welcome.start`, `welcome.done`, `welcome.says` with `data-tb-why="setting-up\|coming-in\|none-ready"`, `welcome.failed`, `dialog.leave` |
+| Harness line | A harness with its state, its tick and its main action; Trebell Native's is open, with its provider and key | WELCOME-HARNESS-01 | `welcome.harness` with `data-tb-harness`, `data-tb-state` and `data-tb-ticked="true\|false\|none"`, `harness.main`, `welcome.setUp` with `data-tb-count` and `data-tb-state="idle\|running"`, `welcome.setUpSays` |
+| Question about chats | Yes or No for one harness, then its answer with Change; also in Projects and Usage | WELCOME-ASK-01 | `chats.ask` with `data-tb-harness` and `data-tb-state="unasked\|yes\|no\|saving\|failed"`, `chats.askYes`, `chats.askNo`, `chats.askChange`; in Projects `settings.row` with `data-tb-setting="projects.mayRead"` |
+
+### Harnesses (17-harnesses)
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Harness row | One harness on one line (mark, name, state, version, what it runs on, its main action), which opens in its place | HARNESS-LIST-01, HARNESS-STATE-01 | `harness.row` with `data-tb-harness`, `data-tb-state`, `data-tb-why`, `data-tb-note` and `aria-expanded`; `harness.main` with `data-tb-action="provider\|install\|page\|update\|signIn\|addKey\|replaceKey\|refresh\|cancel\|none"`; `harness.version` with `data-tb-program="own\|google\|copy"` for Antigravity; `harness.runsOn` |
+| What a row says | The sentence of its state, the program's own words, a command to copy | HARNESS-LIST-01, HARNESS-STATE-01 | `harness.about`, `harness.said`, `harness.command` |
+| Why it failed | An install, an update, a removal, a sign-in or an added harness that failed, with what helps | HARNESS-INSTALL-01, HARNESS-UPDATE-01, HARNESS-SIGNIN-01, HARNESS-ADD-01 | `harness.failure` with `data-tb-code`, `harness.failure.page` |
+| Newer version | What is out, how it is put in place, and all at once | HARNESS-UPDATE-01, HARNESS-AUTO-01 | `harness.newer` with `data-tb-state="update\|by-hand\|held\|unmoved\|server-old"`, `harness.updateAll`, `harness.auto` with `data-tb-state="date\|work\|press\|done\|failed"` |
+| Trebell Code's own copy | A downloaded program, and its removal | HARNESS-INSTALL-01, HARNESS-ANTIGRAVITY-01 | `harness.removeCopy`, `dialog.removeCopy` |
+| Sign-in | The button, Codex's code way and the command for a terminal; the wait is the slow action's line | HARNESS-SIGNIN-01, SETTINGS-JOB-01 | `harness.signIn`, `harness.signIn.useCode`, `harness.signIn.terminal` |
+| Account | The plan with its covered address, another account, signing out | HARNESS-SIGNIN-01, SETTINGS-ADDRESS-01 | `harness.account`, `harness.otherAccount`, `harness.signOut`, `dialog.signOut` |
+| OpenCode's providers | The providers OpenCode can connect, their ways, and Disconnect | HARNESS-SIGNIN-01 | `harness.providers` with `data-tb-state="reading\|listed\|failed"`, `harness.provider` with `data-tb-provider` and `data-tb-state="connected\|open"`, `harness.provider.search`, `harness.provider.way` with `data-tb-way`, `harness.provider.disconnect` |
+| Profile | An entry of Profiles, in place of `settings.entry`, and the form that adds one | HARNESS-PROFILE-01, HARNESS-STATE-01 | `harness.profile` with `data-tb-profile`, `data-tb-state`, `data-tb-why` and `data-tb-note`; `harness.profile.add`, `harness.profile.shares`, `harness.profile.terms`, `dialog.removeProfile` |
+| Colour mark | The small round mark of a profile, wherever the profile is named | HARNESS-PROFILE-01, SIDEBAR-ROW-01, COMPOSER-HARNESS-02, COMPOSER-HARNESS-03 | `harness.colour` with `data-tb-colour="blue\|teal\|olive\|yellow\|orange\|brown\|pink\|grey"` |
+| Variable | One entry of Variables | HARNESS-ENV-01 | `profile.variable` with `data-tb-name` and `data-tb-state="value\|computer\|secret"` |
+| Google Cloud's fields | Project, region and key of an Antigravity profile | HARNESS-ANTIGRAVITY-01 | `profile.cloud` with `data-tb-field="project\|region\|key"` |
+| More time | The next step of Time for checks, in a row that ran out of it | HARNESS-TIME-01 | `harness.moreTime` |
+| Add a harness | The list of agents with its search, and the form for a program | HARNESS-ADD-01 | `harness.add` with `data-tb-state="closed\|reading\|read\|failed"`, `harness.add.search`, `harness.add.agent` with `data-tb-agent` and `data-tb-state="can\|added\|cannot"`, `harness.add.program` with `data-tb-state="idle\|testing\|refused"`, `dialog.addHarness`, `dialog.removeHarness` |
+
+### Codex's own features (17-harnesses)
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Codex's own features | The fold, with the profile and the project it is for | HARNESS-CODEX-01 | `codex.own` with `aria-expanded`, `codex.profile`, `codex.project` |
+| Entry and its actions | A plugin, a share, a marketplace, an app, a feature, a hook, a file of the configuration | HARNESS-CODEX-01 | `codex.entry` with `data-tb-id`, `codex.action` with `data-tb-call` and `data-tb-state="idle\|running\|refused\|cut-off"`, `codex.detail`, `codex.skill`, `dialog.emptyMemory`, `dialog.deleteShare` |
+| Search of plugins | The field, where to search, and more results | HARNESS-CODEX-01 | `codex.search`, `codex.searchIn`, `codex.more` |
+| Windows sandbox | Its state, its two ways to set it up, and the folders it cannot protect | HARNESS-SANDBOX-01 | `codex.part` with `data-tb-state="ready\|notConfigured\|updateRequired\|running\|unknown"`, `codex.sandbox.setUp` with `data-tb-mode="unelevated\|elevated"`, `codex.sandbox.folders` |
+| Settings from other harnesses | What Codex found, with its ticks, and the earlier ones | HARNESS-SETTINGS-01 | `codex.found` with `data-tb-kind`, `codex.bringIn`, `codex.broughtIn` with `data-tb-id` and `aria-expanded`, `codex.notBroughtIn` |
+
+### MCP servers and skills (18-connections)
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Server row | An entry of `settings.list` (`connections.servers`), with what it says beside the shared parts: its main action, the sentence of its state, the server's own words | CONNECT-SERVERS-01 | `settings.entry` with `data-tb-entry` and `data-tb-state="off\|unread\|starting\|works\|signed-out\|signing-in\|no-key\|failed"`; `connection.main` with `data-tb-action="signIn\|addKey\|refresh\|cancel\|none"`; `connection.about` with `data-tb-why`; `connection.said` |
+| Harnesses that get it | A switch for each harness, in an opened server | CONNECT-SERVERS-01 | `connection.for` with `data-tb-harness` |
+| Server form | The field that takes an address, a command or JSON, and the fields it fills in; also Edit | CONNECT-SERVER-01, SETTINGS-LIST-01 | `connection.putIn` with `data-tb-kind="web\|program\|json\|none"`, `connection.field` with `data-tb-field`, `dialog.removeServer` |
+| Variable | One entry of a server's Variables, drawn as a profile's (HARNESS-ENV-01) | CONNECT-KEYS-01, CONNECT-SERVER-01 | `connection.variable` with `data-tb-name`, `data-tb-state="value\|computer\|secret"` and `data-tb-set="true\|false"` |
+| Sign-in to a server | The button, signing out, and an app of the person's own; the wait is the slow action's line | CONNECT-SIGNIN-01, SETTINGS-JOB-01 | `connection.signIn`, `connection.signOut`, `connection.app` with `data-tb-field="address\|id\|secret\|scopes"` |
+| What it offers | Its tools and resources, a tool's fields and what it answered | CONNECT-TOOLS-01, REQUEST-FORM-01 | `connection.offers` with `data-tb-state="unread\|asking\|read\|none\|failed"`, `connection.tool` with `data-tb-tool` and `data-tb-reads="true\|false"`, `connection.resource` with `data-tb-uri`, `connection.try` with `data-tb-state="idle\|running\|answered\|failed"`, `connection.answer`, `dialog.tryTool` |
+| Servers found | What the harnesses use already, with ticks | CONNECT-BRING-01 | `connection.bringIn` with `data-tb-state="idle\|asking\|found\|none"`, `connection.found` with `data-tb-name` and `data-tb-harness`, `connection.asks` with `data-tb-count`, `connection.already` |
+| A harness's own | One harness's, or one profile's, servers or skills | CONNECT-OWN-01, CONNECT-SKILLS-01 | `connection.own` with `data-tb-harness`, `data-tb-profile` and `data-tb-state="unread\|asking\|read\|none\|failed"`, `connection.from` with `data-tb-from="yours\|project\|plugin\|account\|organisation\|harness"`, `connection.ask`, `connection.shownFor` with `data-tb-project` |
+| Skills | The search over them, and folders with more | CONNECT-SKILLS-01 | `connection.findSkill`, `connection.addFolder` |
+
+### Git and code hosts (18-connections)
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Host row | One code host on one line, which opens to what is missing and what to do | CONNECT-HOSTS-01, CONNECT-BITBUCKET-01 | `host.row` with `data-tb-host="github\|gitlab\|forgejo\|bitbucket\|azure-devops"` and `data-tb-state="works\|signed-out\|not-installed\|needs-part\|no-token\|token-refused\|failed\|away\|asking\|signing-in"`, `host.setUp`, `host.signIn`, `host.command`, `host.page` |
+| Git's version | The head of the list | CONNECT-HOSTS-01 | `host.git` with `data-tb-state="works\|missing\|failed"` |
+| Account | An account of a host; for GitHub with its owners | CONNECT-HOSTS-01, CONNECT-GITHUB-01 | `host.account` with `data-tb-id` and `data-tb-state="works\|signed-out\|signing-in"`, `host.owner` with `data-tb-owner`, `host.addAccount`, `dialog.removeAccount` |
+| Bitbucket's token | The page to make one, and the address beside the key's own field | CONNECT-BITBUCKET-01, SETTINGS-KEY-01 | `host.tokenPage`, `host.tokenAddress` |
+| Texts in the person's own words | The box, and who writes the texts | CONNECT-GIT-01 | `git.instructions`, `git.writer` |
+| Rules for worktrees | Four ticks, one with a number, and what the button did | CONNECT-WORKTREE-01 | `git.rule` with `data-tb-rule="days\|merged\|deleted\|unchanged"`, `git.days`, `git.cleared` with `data-tb-count`, `git.kept` with `data-tb-why` |
+
+### Models (19-providers)
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Provider picker | The nine providers in two groups, each with how its key stands | PROVIDER-CHOOSE-01 | `settings.option` with `data-tb-value` (the provider's id) and `data-tb-key="saved\|variable\|refused\|none"` |
+| Provider's key | The shared key, one for each provider, with who else stands on it and the question before it goes | PROVIDER-KEY-01, SETTINGS-KEY-01 | `settings.key` with `data-tb-provider`, `models.keyUsedBy`, `dialog.removeKey` with `data-tb-provider` |
+| Keys of other providers | A line that opens the other eight | PROVIDER-KEY-01 | `models.otherKeys` with `aria-expanded` and `data-tb-count` |
+| Provider's models | A line with their number, which opens the list | PROVIDER-MODELS-01 | `models.list` with `data-tb-provider`, `data-tb-count` and `data-tb-state="reading\|listed\|fixed\|empty\|failed"`, `models.listItem` with `data-tb-model` |
+| Harness and model | The start screen's harness picker with the model picker of the harness picked, side by side in a setting | PROVIDER-START-01, PROVIDER-FALLBACK-01 | `models.pick` with `data-tb-for="start\|fallback"`, `data-tb-harness`, `data-tb-profile`, `data-tb-provider` and `data-tb-model`, `models.now`, `models.unusable` with `data-tb-why="off\|gone\|model-gone"` |
+| Writer of short texts | A provider's model, or a program with its address, and Test | PROVIDER-TEXTS-01 | `settings.option` with `data-tb-value="harness\|provider\|program"`, `models.textsModel` with `data-tb-provider`, `data-tb-model` and `data-tb-state="asking\|listed\|none\|failed"`, `models.textsAddress`, `models.textsTest` with `data-tb-state="idle\|testing\|answered\|failed"` and `data-tb-code` |
+| Model of the person's own | An entry and its form, with the line that says what the ID is | PROVIDER-OWN-01, SETTINGS-LIST-01 | `settings.entry` with `data-tb-entry` (`<harness>:<provider>:<id>`) and `data-tb-state="added\|named"`, `models.idSays` with `data-tb-why="listed\|unlisted\|on-list"` |
+| Price | Four fields for a million tokens, where the price comes from, and the maker's other prices | PROVIDER-PRICE-01 | `settings.entry` with `data-tb-entry` and `data-tb-state="harness\|yours\|public\|none"`, `models.findPrice`, `models.priceField` with `data-tb-field="newInput\|storing\|stored\|output"`, `models.priceMore` with `data-tb-for="long\|fast"`, `models.setPrice` |
+| Counts as | A model and the one it counts as, or none | PROVIDER-SAME-01 | `settings.entry` with `data-tb-state="counts-as\|left-out"`, `models.countAsPick` |
+| Gateway | A profile, an address, a key, and the numbers of an answer to pick from | PROVIDER-GATEWAY-01, SETTINGS-KEY-01 | `settings.entry` with `data-tb-entry` (the profile) and `data-tb-state="read\|unread"`, `models.gatewayNumber` with `data-tb-field="used\|limit\|left\|resets"`, `dialog.removeGateway` |
+
+### What step 3 adds to parts of M1
+
+| Part | What it is | Items | Hooks |
+|---|---|---|---|
+| Notices lane | A setting that could not be saved and a slow action that failed, each only out of sight; a server that needs a sign-in, with its three actions; the budget at 80% and at its end (waits for the owner) | LAYOUT-NOTICES-01, SETTINGS-SAVE-01, SETTINGS-JOB-01, CONNECT-SIGNIN-01, USAGE-BUDGET-01 | `notice` with `data-tb-kind="save-failed\|job-failed\|mcp-sign-in\|budget"`, `data-tb-server` on a sign-in's and `data-tb-at="80\|100"` on the budget's; `notice.signIn`, `notice.switchOff`, `notice.settings` |
+| Start screen | The line under the pickers while a plan is used up; three suggestions under an empty draft; the path field | LAYOUT-START-01, PROVIDER-FALLBACK-01, WELCOME-SUGGEST-01, WELCOME-PROJECTS-01 | `start.usedUp` with `data-tb-harness`, `data-tb-limit` and `data-tb-state="moved\|stays"`, `start.useFirst`, `start.suggest` with `data-tb-value="explain\|fix\|build\|plan\|research\|spec"`, `start.path` |
+| Thread row | The colour of the thread's profile, on its harness chip | SIDEBAR-ROW-01, HARNESS-PROFILE-01 | `harness.colour` |
+| Right panel's Overview | The servers and skills a thread or a draft gets | LAYOUT-PANEL-01, CONNECT-SCOPE-01 | `panel.connections` with `data-tb-state="closed\|reading\|read\|none\|failed"` and `data-tb-count`, `panel.connection` with `data-tb-entry`, `data-tb-kind="server\|skill"`, `data-tb-from="came\|computer\|system\|project\|thread"` and `data-tb-state`, `panel.connectionUseProject` |
+| Conversation list | The line over a chat that was brought in shortened, and the one under a message that was cut | CONV-HISTORY-01, SETTINGS-CHATS-01 | `conv.broughtIn` with `data-tb-count`, `message.cut` |
+| Fold line | A turn whose steps were deleted by the rule of Storage | CONV-FOLD-01, SETTINGS-STORAGE-01 | `turn.stepsRemoved` with `data-tb-count` |
+| Notice in the turn | A server the turn went without | CONV-NOTICE-01, CONNECT-REACH-01 | `turn.notice` with `data-tb-kind="server"`, `data-tb-server` and `data-tb-why` |
+| Limit line in a turn | Which limit is used up, when it resets, and the way to Usage | CONV-LIMIT-01, USAGE-LEFT-01 | `turn.limit` with `data-tb-limit`, `limit.usage` |
+| Model picker | A model the installed version of its harness does not know, off, with the version it needs; a closed line for each other provider with a key, whose models are read when it opens | COMPOSER-MODEL-01, HARNESS-VERSION-01, PROVIDER-MODELS-01 | `composer.model.needs` with `data-tb-model`; `composer.model.provider` with `data-tb-provider`, `data-tb-state="closed\|reading\|open\|failed"` and `aria-expanded` |
+| Context meter | What the turn and the thread cost, in its tooltip | COMPOSER-CONTEXT-01, USAGE-COUNT-01 | `composer.context` with `data-tb-cost` |

@@ -4,6 +4,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): PRIN-NATIVE-01: a thread of Trebell Native keeps its provider, as every thread keeps its harness, its profile and its model; the provider picked in Settings is where new threads start, and a pick there no longer leaves open threads without their model. PRIN-ATTENTION-01: alerts and sounds are two settings, the window plays the sounds itself, and a turn that finished well can be left out. PRIN-DENSITY-01 and PRIN-LOOK-01 gain the values of Settings (Tight, the person's themes and fonts, contrast) and eight colours for charts, one for each harness. PRIN-KEYS-01: one command can have several keys. Reason: 09-settings, 10-usage and 19-providers (PROVIDER-CHOOSE-01).
 - 2026-12-24 (S2-sends): PRIN-NATIVE-01: every thread runs in its own harness and profile, and a window can work in all of them at once. The active harness is only the app's default, which a first new thread starts from. Reply in Cursor and Switch to Trebell Native are gone: a thread's composer is there when it opens. Reason: the goal's step 2, one way of working for every harness.
 - 2026-12-22 (U2-3): PRIN-NATIVE-01 keeps reading a thread separate from the deliberate press to reply on its selected Cursor profile.
 
@@ -29,6 +30,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - Native is first in every list of harnesses, models and setup steps.
   - Native is named "Trebell Native", and each harness by the name the classic UI gives it (`ui/src/App.jsx:391`).
   - The app's active harness is a default: where a person's first new thread starts, and what classic windows follow. The new UI never changes it to open, read or send to a thread, and a thread never waits for it.
+  - The provider picked in Settings is one too. A thread of Trebell Native goes on with the provider its last message went to, and its composer lists that provider's models, until the person picks a model of another provider in it (PROVIDER-MODELS-01, M3).
   - A thread whose harness the agent socket lists in `relayThreads` shows its saved and live items in the same conversation, and one whose harness it lists in `harnessSends` too gets its composer with it (COMPOSER-HARNESS-01). Opening either starts nothing. Each grant belongs to the socket that gave it: a window whose new hello leaves one out goes back to reading, with the draft kept.
   - Use the owner in the feed or the thread's own record. Missing ownership does not mean Native, and missing access does not mean Full access. Do not infer either from a model list.
   - A model list belongs to one harness and one profile, or one of Native's providers, and is never used for another. Native's own list and key are what the server reports for Native, whichever harness is the default.
@@ -38,7 +40,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - b. Given that screen, when the person sends a message, and another in an open Native thread, then both run in Trebell Native and the footer still names Codex.
   - c. Given Native is active and `providerReady` is false, when `/next/` opens, then the notices lane shows the missing key notice.
   - d. Given a Claude Code thread, when the person opens it and sends, then no `thread/resume` is sent, and one submit goes to Claude Code in the profile the thread keeps.
-  - e. Given providers A and B offering the same model id, if the active provider changes to B during a drop, Enter while the new setup is being read sends nothing. After the read, the next message uses B. A failed read offers Retry, not A.
+  - e. Given providers A and B offering the same model id and a new draft on A, if B is picked in Settings during a drop, Enter while the new setup is being read sends nothing. After the read the draft's message goes to B, and one in an open thread that ran on A goes to A. A failed read offers Retry, and nothing goes to A in its place.
   - f. Given a harness this socket can read but not send to, opening the thread shows that harness's work, its name and "Back to classic", with no composer.
 - **Test hooks:** `data-tb="harness.otherThread"`, `data-tb="harness.relayThread"`, `data-tb="notice"` with `data-tb-kind="native-key"`.
 - **Sources:** `src/gui-server.mjs:1486-1517`; `src/trebell-state.mjs:53`; `src/runtime-capabilities.mjs:35-37`; LAYOUT-EMPTY-01; LAYOUT-NOTICES-01.
@@ -88,7 +90,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 - **Rules:**
   - A command's shortcut is shown in its tooltip and menu entry.
   - No shortcut fires while an input method composes, and plain keys never trigger a command while the focus is in a text field.
-  - The new UI reads the same rules the classic reads, and writes them only in the classic's shape (WIRE-COEXIST-02).
+  - The new UI reads the same rules the classic reads, a command can have several keys, and from M3 Settings writes them one command at a time (SETTINGS-KEYS-01).
   - Every control reachable by mouse is reachable by Tab, in reading order, inside its area.
 - **Checks:**
   - a. Given the person's rule binding `sidebarToggle` to Ctrl+Alt+S, when they press Ctrl+Alt+S in the new UI, then the sidebar hides, and Ctrl+B does nothing.
@@ -178,7 +180,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 ### PRIN-LOOK-01 Colour, type and shape by role
 
-- **Milestone:** M1 (tokens, dark and light), M3 (contrast and theme settings).
+- **Milestone:** M1 (tokens, dark and light), M3 (the person's themes, one for dark and one for light, their fonts and sizes, contrast: SETTINGS-LOOK-01, SETTINGS-TYPE-01).
 - **What the person sees:** Trebell's look as its website has it: warm charcoal (dark) and paper (light), one green accent, Gabarito for titles, Inter for the interface, JetBrains Mono for code, and a few deliberate touches: a thin rail down a running turn with one tick per step, the mascot small in empty states, numbers in tabular figures. This is direction A, which the build follows until the owner picks a direction; changing it changes the tokens, not the items.
 - **States:** dark / light (and later the person's themes, M3).
 - **Data:** the tokens file (`ui-next/src/theme/tokens.css`, U1-1); the appearance settings `appearance` and `appearanceMode` (`src/trebell-state.mjs:38-39`); the classic writes its first-frame key whenever it applies them (`ui/src/App.jsx:2037`), the new UI only its own (WIRE-COEXIST-01); Inter and JetBrains Mono are already Trebell's packages (`package.json:70-71`), Gabarito comes with U1-1.
@@ -190,6 +192,8 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - Every text role meets 4.5:1 contrast on each surface it sits on, in dark and light.
   - No purple or violet, no glow, gradient, shimmer or ambient background.
   - A status is never told by colour alone: each has its mark or word too.
+  - What the look sets is what a person's theme and fonts replace, token by token (M3), with two tokens more, `--font-conv` and `--fs-code`. The limits on colour (no purple, one green accent) are for Trebell Code's own themes. In every theme text reaches 7:1 and every other text role, the accent and the states 4.5:1 on canvas, sidebar and card, the focus ring 3:1 (SETTINGS-LOOK-01).
+  - Charts have eight colours of their own, one for each harness (`--chart-native` to `--chart-muse`, USAGE-CHART-01). They stand for the harness and for nothing else, and a theme of the person's own keeps those of its mode.
   - The first frame takes the appearance cached in the new UI's own key (LAYOUT-LOADING-01). Once the settings answer, their appearance wins at once, with no transition, and is cached: it may differ when the look was changed in the classic since, which writes only its own key (WIRE-COEXIST-01).
 - **Checks:**
   - a. Given the UI's source, when the look check runs, then no colour value (hex, `rgb`, `hsl`, `oklch`) appears outside the tokens file.
@@ -201,7 +205,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 ### PRIN-DENSITY-01 Density
 
 - **Milestone:** M1 (comfortable), M3 (the compact setting).
-- **What the person sees:** a comfortable layout by default: sidebar rows 32 px tall on an 8 px spacing grid, interface text at the look's interface size (`--fs-ui`, 13.5 px in direction A), conversation text at 15 px, the conversation in a reading width of about 44 rem. A compact setting (M3) tightens rows and text through the tokens. One line per tool step, and one line for a finished turn's folded work.
+- **What the person sees:** a comfortable layout by default: sidebar rows 32 px tall on an 8 px spacing grid, interface text at the look's interface size (`--fs-ui`, 13.5 px in direction A), conversation text at 15 px, the conversation in a reading width of about 44 rem. Spacing in Settings (M3) offers Tight beside it, `compact` in the tokens: rows of 28 px, headings of 24 px, three quarters of the spaces between things and a conversation line height of 1.5 (SETTINGS-TYPE-01). One line per tool step, and one line for a finished turn's folded work.
 - **States:** comfortable / compact.
 - **Data:** the tokens file (U1-1); the conversation width setting (M3, LAYOUT-LANE-01).
 - **Rules:**
@@ -246,7 +250,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - No notification for a snoozed or archived thread.
   - A notification names the thread and what it needs. In M1 a click brings the window back; from M4 it opens that thread (S4-5).
   - The title reads "Trebell Code", and "(n) Trebell Code" while n threads need the person.
-  - Notifications off means nothing is sent to the desktop; sound only when its setting is on.
+  - Alerts off means nothing is sent to the desktop. With sounds on, the window plays one of its own for the same events, with alerts or without. With "Also when a turn finishes well" off, a turn that finished well calls nobody (SETTINGS-ALERTS-01, M3).
 - **Checks:**
   - a. Given the new UI on the e2e bridge stub and a Native thread asking for an approval, then `notify` is called once, with that event's id; when the thread is then renamed and the socket drops and reconnects, so the record comes back with the same `attention.id` in a changed frame and in the list read again, then `notify` is not called again.
   - b. Given a snoozed thread whose turn finishes, then no notification is asked for.

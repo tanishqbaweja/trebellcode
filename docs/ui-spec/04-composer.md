@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): COMPOSER-HARNESS-02 and COMPOSER-PICKS-01: a draft starts as "New threads start with" in Settings says, for its project too, or on the second choice while a plan is used up; harnesses that are switched off are not offered, and a profile shows its colour. The classic UI's Default model counts in the classic UI alone. COMPOSER-HARNESS-03: the picker is named Profile, as a profile is not an account, and serves Codex too. COMPOSER-MODEL-01: the picker of a Trebell Native thread lists the models of the thread's own provider, then opens those of every other provider with a key; a model the installed version of a harness does not know stands last with the version it needs, and a project's own models are listed. COMPOSER-SEND-01 and COMPOSER-SLASH-01: Configure and `/model` open Settings at the provider's key or the harness's row, and a skill that is switched off is not in the menu. COMPOSER-CONTEXT-01: the meter's tooltip says what the turn and the thread cost. COMPOSER-DRAFT-01: a draft keeps the servers and skills switched for it. Reason: 10-usage (USAGE-COUNT-01), 17-harnesses, 18-connections (CONNECT-SKILLS-01, CONNECT-SCOPE-01) and 19-providers.
 - 2026-12-24 (S2-codex): COMPOSER-HARNESS-01 takes Codex in: its thread's own level and speed, which Codex keeps, and its speeds by Codex's names.
 - 2026-12-24 (S2-rows): COMPOSER-MODEL-01: what a harness says of a model shows under its name. COMPOSER-SLASH-01: a command's description takes one line, whole in its tooltip. COMPOSER-CONTEXT-01: a thread opened again shows its newest reading at once. COMPOSER-QUEUE-01: a queued message whose start failed says why until it goes, and a note about a message goes with it.
 - 2026-12-24 (S2-sends): One composer for every harness. New: COMPOSER-HARNESS-01 (a harness's own models, options, working mode, agent and commands), COMPOSER-HARNESS-02 (where a new thread runs) and COMPOSER-HARNESS-03 (the account a thread goes on with). COMPOSER-SEND-01 loses the reasons of a harness switch. COMPOSER-SLASH-01, COMPOSER-FOLLOW-01 and COMPOSER-QUEUE-01 cover every harness. Replaces U2-3's reply step for Cursor alone.
@@ -117,6 +118,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The keys of `trebell-next:drafts` hold no file's contents, only the attached files' paths on the server.
   - New thread never throws away an unsent new draft (LEDGER-COMP-44). Pressed again on the start screen, or in a thread, for the draft's own project, it keeps the draft as it is, with its files and its picks. For another project it opens an empty draft and keeps the first one aside: Restore unsent draft brings it back, in its own project.
   - Save the Home destination (folder and environment, or General chat) with the text and file references. A reload uses the window's session storage. A restart uses the last shared copy. A second window that only selects a different folder does not redirect the writer's saved draft. Never persist temporary access picks with the draft.
+  - What was switched for a draft in the right panel (CONNECT-SCOPE-01, M3) is kept with it, goes with its submit, and goes away with it.
 - **Checks:**
   - a. Given "Fix A" typed in thread A and "Fix B" in thread B, when the person switches between them and reloads, then each shows its own draft.
   - b. Given a send on its way in thread A, when the person opens thread B, then B's composer is free and its own, and a send from B goes to B.
@@ -129,9 +131,9 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### COMPOSER-PICKS-01 Picks made while Trebell starts or a thread opens
 
 - **Milestone:** M1.
-- **What the person sees:** a model, access level or Thinking level the person picks while Trebell is still starting, while the models load or while a thread opens stays picked: what the server or the thread then answers never takes it back. A new draft starts from the last model the person used with that harness, else the project's default, else the model list's own; a thread shows its own model and access level, those its last turn ran with.
+- **What the person sees:** a model, access level or Thinking level the person picks while Trebell is still starting, while the models load or while a thread opens stays picked: what the server or the thread then answers never takes it back. A new draft starts from the last model the person used with that harness, else the project's default, else the model list's own; from M3 it starts from the model `newThread` names when it starts in that harness, else from the last model the person used with that harness, for Trebell Native with that provider, else from the model list's own (PROVIDER-START-01). A thread shows its own model and access level, those its last turn ran with.
 - **States:** none of its own.
-- **Data:** the last model per harness, kept in the new UI's own key `trebell-next:composer` (the classic's is `trebell-last-model:<harness>`, `ui/src/App.jsx:476`, WIRE-COEXIST-01); the project's and the settings' defaults (`defaultModel`, `defaultPermissionMode`, `src/trebell-state.mjs:26-27`; a project's scoped settings, `GET /api/scoped-settings`); a thread's model and access level, from its last turn (`model`, `permissionProfile`, WIRE-SHAPE-01); the classic keeps the person's picks over late defaults (`pickedModesRef`, `ui/src/App.jsx:2489`).
+- **Data:** the last model per harness, kept in the new UI's own key `trebell-next:composer` (the classic's is `trebell-last-model:<harness>`, `ui/src/App.jsx:476`, WIRE-COEXIST-01); the project's and the settings' defaults (`defaultModel`, in whose place `newThread` counts from M3, S3-62, and `defaultPermissionMode`, `src/trebell-state.mjs:26-27`; a project's scoped settings, `GET /api/scoped-settings`); a thread's model and access level, from its last turn (`model`, `permissionProfile`, WIRE-SHAPE-01); the classic keeps the person's picks over late defaults (`pickedModesRef`, `ui/src/App.jsx:2489`).
 - **Rules:**
   - A pick of the person's own wins over any default that answers after it.
   - A thread's own model is never replaced by a model list that lands later (LEDGER-THREAD-70), unless the list does not offer it, and then the composer says so (COMPOSER-MODEL-01).
@@ -209,7 +211,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **What the person sees:** a draft that starts with / opens a menu of commands that can run where the person is, each with what it does:
   - `/compact`: compact the thread's context (a thread is open and its harness can compact; COMPOSER-CONTEXT-01);
   - `/plan`: put the plan request in the draft, "Create a clear execution plan, then carry it out.", followed by what was typed after `/plan`, ready to send;
-  - `/model`: Trebell Native's models come from its provider, so it opens the dialog that says Settings are in the classic UI in this version (LAYOUT-MODAL-01), and Settings' provider page from M3. On another harness it opens the composer's model picker, and says it chooses the model; with no model listed it opens the same dialog;
+  - `/model`: Trebell Native's models come from its provider, so it opens the dialog that says Settings are in the classic UI in this version (LAYOUT-MODAL-01). On another harness it opens the composer's model picker, and says it chooses the model; with no model listed it opens the same dialog. From M3 it opens Settings on Trebell Native at its provider's key when none works, else at its provider, and on another harness that lists no model at that harness's row;
   - on a harness with a Plan mode, `/plan` turns that mode on for the next message and keeps what was typed after it;
   - `/palette`: open the command palette (08-palette-and-find);
   - `/new`: open a new draft (SIDEBAR-NEW-01).
@@ -227,6 +229,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A command that reaches the server and fails says so in the note line, and the draft is kept.
   - Each name shows once. Where Trebell and the harness both have a command of a name that can run here, Trebell's runs. A harness Trebell cannot compact keeps its own `/compact`, if it lists one.
   - A harness's command is its own message: picking it completes the word, what follows is its argument, and it goes as typed. Typed out in full, Enter sends it.
+  - A skill that is off for the thread or the draft is not in the menu, and is there again as soon as it is switched on (CONNECT-SKILLS-01, M3).
 - **Checks:**
   - a. Given an open Native thread, when the person types "/", then the menu offers `/compact`, `/plan`, `/model`, `/palette` and `/new`; on the start screen it offers no `/compact`.
   - b. Given "/pl", when the person presses Enter, then the draft reads "/plan" and nothing runs; Enter again puts "Create a clear execution plan, then carry it out." in the draft.
@@ -242,23 +245,27 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### COMPOSER-MODEL-01 The model picker
 
-- **Milestone:** M1 (Trebell Native's models), M2 (each harness's models and its runtime profiles, the harness chosen in the picker), M4 (several models at once).
-- **What the person sees:** the picker names the harness and the model: "Trebell Native, GPT-5.6". It opens a list of the models of the provider Trebell Native calls, chosen in Settings, newest first, a model's versions highest first and Anthropic's one entry per model family, with the checked model in view however far down the list it is. ArrowUp and ArrowDown move, and Enter or a click picks a model and gives the keyboard back to the text box; Escape closes the list and leaves the keyboard on the picker. Ctrl+Shift+M opens it. When the provider names no default model and nothing was picked, the first send opens the list with the keyboard on the newest model, keeps the draft until a model is picked, and then sends with it; a provider with a default, or with one model, has it picked already. A thread whose model the list no longer offers says so in the note line and asks for a model.
+- **Milestone:** M1 (Trebell Native's models), M2 (each harness's models and its runtime profiles, the harness chosen in the picker), M3 (the thread's own provider and the other providers with a key, a project's own models, models that need a newer version), M4 (several models at once).
+- **What the person sees:** the picker names the harness and the model: "Trebell Native, GPT-5.6". For Trebell Native it opens a list of the models of the provider the thread runs on, for a draft the one it starts on (until M3 the one chosen in Settings), newest first, a model's versions highest first and Anthropic's one entry per model family, with the checked model in view however far down the list it is. Under them stands one closed line for each other provider with a key: a press on it, or ArrowRight, reads and shows that provider's models, and ArrowLeft closes it (PROVIDER-MODELS-01, M3). From M3 a model the maker offers and the installed version of the harness does not know stands last, switched off, with "Needs Codex 0.183.0"; a press on it opens that harness's row in Settings. ArrowUp and ArrowDown move, and Enter or a click picks a model and gives the keyboard back to the text box; Escape closes the list and leaves the keyboard on the picker. Ctrl+Shift+M opens it. When the provider names no default model and nothing was picked, the first send opens the list with the keyboard on the newest model, keeps the draft until a model is picked, and then sends with it; a provider with a default, or with one model, has it picked already. A thread whose model the list no longer offers says so in the note line and asks for a model.
 - **States:** a model picked / none picked yet (the provider names no default) / loading / no models / failed to load / open.
-- **Data:** the models and the default, `GET /api/models` (`src/gui-server.mjs:3762-3769`), with `defaultModel`, `ready` and `error`; Native's provider (`modelProvider`, `src/trebell-state.mjs:62`); the order and the landing model (`newestModelsFirst` and `landingModel`, `ui/src/model-choice.js:7-21`); a new chat lands on the catalog's default, gpt-6-luna on OpenAI where listed (LEDGER-COMP-156, LEDGER-COMP-157); `modelPicker`, Mod+Shift+M (`ui/src/keybindings.js:43`); the model goes to the submit as `model` with `provider` (WIRE-SUBMIT-01).
+- **Data:** the models and the default, `GET /api/models` (`src/gui-server.mjs:3762-3769`), with `defaultModel`, `ready` and `error`; Native's provider (`modelProvider`, `src/trebell-state.mjs:62`); the order and the landing model (`newestModelsFirst` and `landingModel`, `ui/src/model-choice.js:7-21`); a new chat lands on the catalog's default, gpt-6-luna on OpenAI where listed (LEDGER-COMP-156, LEDGER-COMP-157); `modelPicker`, Mod+Shift+M (`ui/src/keybindings.js:43`); the model goes to the submit as `model` with `provider` (WIRE-SUBMIT-01). From M3 the thread's own provider, `modelProvider` in its record; each provider's models, `GET /api/models?harness=native&provider=`, kept for each provider while the page is open; `needsUpdate` (S3-33); and, in a project with models of its own, the list for its `path` and `environmentId` (S3-32).
 - **Rules:**
   - Trebell Native and its models come first wherever models are listed (PRIN-NATIVE-01).
   - The list shows every model once.
   - What a harness says of a model (what it is for, what it costs) shows whole under its name, in the harness's words. A model it says nothing of shows its name alone.
   - A pick is the composer's: it changes the next message's model, for this thread or draft.
   - An open thread keeps its own model (COMPOSER-PICKS-01).
+  - A model of another provider takes the draft, or the thread with its next message, to that provider, which the submit names, with the Thinking level and speed saved for that model (M3).
+  - A model shows by the name the person gave it (PROVIDER-OWN-01, M3).
+  - A model that needs a newer version is never picked by itself and never sent (HARNESS-VERSION-01, M3).
+  - When a project's own models could not be read, the harness's common list stands with the reason (HARNESS-MODELS-01, M3).
 - **Checks:**
   - a. Given Native on Anthropic, then the list reads Anthropic's models newest first, one entry per family.
   - b. Given a list of 60 models with the 50th checked, when the person opens the picker, then the 50th is in view and highlighted.
   - c. Given a provider with no default model and nothing picked, when the person sends "Hi", then the list opens with the newest model highlighted, nothing is sent, and once the person picks one the message goes with it.
   - d. Given the list open, when the person presses Escape, then it closes and the keyboard is on the picker.
   - e. Given Antigravity describing one of its models, then the open list shows that text under the model's name.
-- **Test hooks:** `data-tb="composer.model"` with `data-tb-model` and `aria-expanded`; `data-tb="composer.model.option"` with `data-tb-model` and `aria-checked`; `data-tb="composer.model.about"`.
+- **Test hooks:** `data-tb="composer.model"` with `data-tb-model` and `aria-expanded`; `data-tb="composer.model.option"` with `data-tb-model` and `aria-checked`; `data-tb="composer.model.about"`; `data-tb="composer.model.needs"` with `data-tb-model`; `data-tb="composer.model.provider"` with `data-tb-provider`, `data-tb-state="closed|reading|open|failed"` and `aria-expanded`.
 - **Sources:** `src/gui-server.mjs:3762-3769`; `ui/src/model-choice.js:7-35`; `ui/src/keybindings.js:43`; PRIN-NATIVE-01; LEDGER-COMP-24, LEDGER-COMP-25, LEDGER-COMP-28, LEDGER-COMP-31, LEDGER-COMP-34, LEDGER-COMP-152, LEDGER-COMP-156, LEDGER-COMP-157, LEDGER-COMP-158, LEDGER-THREAD-70.
 
 ### COMPOSER-EFFORT-01 Thinking and Speed
@@ -323,33 +330,36 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### COMPOSER-HARNESS-02 Where a new thread runs
 
-- **Milestone:** M2.
-- **What the person sees:** the start screen names the harness the new thread will run in, beside its project: "Harness Trebell Native". It opens a list of Trebell Native first, then each harness with a profile that is turned on; a harness with several profiles has one entry for each, named under it, and reads "Claude Code, Work" once picked. A pick keeps the text, the files and the access level, and the composer's models, mode and agent become the picked harness's. The next new thread starts from the last pick.
+- **Milestone:** M2, M3 (harnesses that are switched off, the start set in Settings, the second choice).
+- **What the person sees:** the start screen names the harness the new thread will run in, beside its project: "Harness Trebell Native". It opens a list of Trebell Native first, then each harness that is switched on for this project and has a profile that is turned on (HARNESS-USE-01), those the person added last and by name; a harness with several profiles has one entry for each, named under it, with its colour's mark, and reads "Claude Code, Work" once picked. A pick keeps the text, the files and the access level, and the composer's models, mode and agent become the picked harness's. The next new thread starts from the last pick, unless “New threads start with” in Settings names a harness (PROVIDER-START-01). While the plan it would use is used up, it starts on the second choice and says so (PROVIDER-FALLBACK-01).
 - **States:** Trebell Native / another harness / one of its profiles / off while the message is on its way.
-- **Data:** `GET /api/harnesses` (WIRE-COEXIST-02); the last pick, `lastStart` in `trebell-next:composer` (WIRE-COEXIST-01); the app's default harness (`agentRuntime` in `/api/bootstrap`); the submit's `harness` and `profile` (WIRE-SUBMIT-01).
+- **Data:** `GET /api/harnesses` (WIRE-COEXIST-02); the last pick, `lastStart` in `trebell-next:composer` (WIRE-COEXIST-01); the app's default harness (`agentRuntime` in `/api/bootstrap`); the submit's `harness` and `profile` (WIRE-SUBMIT-01); `newThread` and `planFallback` (S3-62), the first as it counts in the draft's project (`GET /api/scoped-settings`); `usedUp` on each profile of `GET /api/harnesses`.
 - **Rules:**
-  - Without a pick, a draft starts where the last one was picked in this browser, else in the app's default harness, else in Trebell Native, each only while the server offers it.
+  - Without a pick, a draft starts in the harness `newThread` names (M3), else where the last one was picked in this browser, else in the app's default harness, else in Trebell Native, each only while it is offered in the draft's project.
   - Picking one changes neither the app's default nor any other thread, and starts nothing. A harness that cannot run says why in the note line, with the draft kept.
   - A model, mode or agent picked for one harness is not carried to another.
 - **Checks:**
   - a. Given Claude Code with the profiles Personal and Work, when the person picks Work and sends, then one submit names `claude` and that profile, and a reload starts the next draft in Claude Code, Work.
   - b. Given OpenCode as the app's default and no earlier pick, then the first draft starts in OpenCode.
-  - c. Given Muse Code not installed, when the person picks it, then the note line gives the server's reason, Send is off and the text stays.
-- **Test hooks:** `data-tb="start.harnessPicker"` with `data-tb-harness`; `data-tb="start.harness"` with `data-tb-harness` and `data-tb-profile`.
+  - c. Given Muse Code not installed, when the person picks it, then the note line reads "Muse Code is not ready. Muse Code is not on this computer." with the way to its row (until M3 the server's reason), Send is off and the text stays.
+  - d. Given `newThread` at Claude Code for the project "parser" and Codex picked last in this browser, then a draft in parser starts in Claude Code and one in another project in Codex.
+- **Test hooks:** `data-tb="start.harnessPicker"` with `data-tb-harness`; `data-tb="start.harness"` with `data-tb-harness` and `data-tb-profile`; `data-tb="harness.colour"` in both.
 - **Sources:** `src/harness-profile.mjs`; LAYOUT-START-01; LEDGER-COMP-62, LEDGER-COMP-63.
 
-### COMPOSER-HARNESS-03 The account a thread goes on with
+### COMPOSER-HARNESS-03 The profile a thread goes on with
 
-- **Milestone:** M2.
-- **What the person sees:** a Claude Code thread whose profile shares its folder with another one shows an Account picker with both. Picking the other goes on with the same thread in that account from its next message. If that account cannot be used, the note line says why and the thread stays as it was.
-- **States:** one account (no picker) / several / checking the picked one / off while a turn runs.
+- **Milestone:** M2 (Claude Code, the picker named Account), M3 (named Profile, with Codex and the colours).
+- **What the person sees:** a Codex or Claude Code thread whose profile shares its folder with another one shows a Profile picker with both, each with its colour's mark and what it runs on. Picking the other goes on with the same thread in that profile, on its account, from its next message. If that profile cannot be used, the note line says why and the thread stays as it was.
+- **States:** one profile (no picker) / several / checking the picked one / off while a turn runs.
 - **Data:** the profiles that can take a thread over (`continues` in `GET /api/harnesses`); `thread/runtimeInstance/set`, which checks the picked one, and `thread/runtimeInstance/updated`.
 - **Rules:**
-  - Only a press on an account switches it, never a refusal, a sign-out or a turned-off profile.
+  - Only a press on a profile switches it, never a refusal, a sign-out or a turned-off profile.
   - A profile with a folder of its own is not offered, since it does not have the conversation.
+  - For Codex the shared folder is the settings folder: each profile keeps a sign-in folder of its own (HARNESS-PROFILE-01).
 - **Checks:**
   - a. Given Personal and Work on one folder and Client on its own, then the picker offers Personal and Work; when Work is signed out, picking it says so and keeps Personal and the draft.
-- **Test hooks:** `data-tb="composer.profile"` with `data-tb-profile`.
+  - b. Given two Codex profiles that share chats, when the person picks the other in an open thread, then its next message goes to the other account and its model list is that account's.
+- **Test hooks:** `data-tb="composer.profile"` with `data-tb-profile`; `data-tb="harness.colour"`.
 - **Sources:** `src/agent-relay.mjs` (`thread/runtimeInstance/set`); LEDGER-COMP-91.
 
 ## Sending
@@ -363,9 +373,9 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - the draft is empty and holds no file;
   - the draft is over the limit (COMPOSER-TEXT-01);
   - files are still uploading ("Waiting for the attached files to upload");
-  - for a Native thread, the provider's setup is being checked, or its check failed. Retry checks again. A thread of another harness never waits for it;
+  - for a Native thread, the setup of its provider (from M3 the one the thread runs on) is being checked, or its check failed. Retry checks again. A thread of another harness never waits for it;
   - the thread is opening ("Opening the thread"), or its read failed ("Could not open this thread." and Retry);
-  - the models are loading ("Loading the models"), or there is none to use: the list is empty or failed to load, said with the server's reason and Configure, which opens LAYOUT-MODAL-01's dialog in M1.
+  - the models are loading ("Loading the models"), or there is none to use: the list is empty or failed to load, said with the server's reason and Configure, which opens LAYOUT-MODAL-01's dialog in M1 and M2, and from M3 Settings at the key of the provider the thread runs on, or at the harness's row. For a provider without a key the reason then reads "Anthropic has no API key." (`models.noKey`).
 
   A send pressed while a file picked from the @ menu attaches waits for it, and its tooltip says so. A command typed out in full runs whatever Send waits for (COMPOSER-SLASH-01).
 - **States:** ready / off (with its reason) / waiting for an attaching file / sending (until the submission's turn starts).
@@ -464,20 +474,22 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### COMPOSER-CONTEXT-01 The context meter and Compact
 
 - **Milestone:** M1 (Trebell Native's reading, updated after each model call), M2 (every harness's), M3 (its cost, with Usage).
-- **What the person sees:** the meter reads how full the model's context window is, as a share: "18%". Its tooltip gives the tokens the last model call read against the window ("49.1k of 272k tokens") and the turn's total so far. It moves after each model call while a turn runs. Pressing it, or `/compact`, compacts the thread: the conversation shows the compaction divider (CONV-COMPACT-01), and a second press while it runs does nothing. A thread with no reading yet shows the meter empty, with no share.
+- **What the person sees:** the meter reads how full the model's context window is, as a share: "18%". Its tooltip gives the tokens the last model call read against the window ("49.1k of 272k tokens") and the turn's total so far. From M3 two lines more say what they cost, each only while it is known: "This turn cost about $0.42" and "This thread cost about $3.10 so far". It moves after each model call while a turn runs. Pressing it, or `/compact`, compacts the thread: the conversation shows the compaction divider (CONV-COMPACT-01), and a second press while it runs does nothing. A thread with no reading yet shows the meter empty, with no share.
 - **States:** no reading / a reading / compacting.
-- **Data:** `thread/tokenUsage/updated` with `tokenUsage` `{total, last, modelContextWindow, cost}` (`src/agent-relay.mjs:2185-2200`), sent after each model call to windows with `phases` on (WIRE-USAGE-01); Native's reading is its last answered request, not the turn's sum (LEDGER-COMP-155); a compaction, `thread/compact/start` (`src/agent-relay.mjs:2902`); whether the harness can compact (`compaction`, `src/runtime-capabilities.mjs:36`).
+- **Data:** `thread/tokenUsage/updated` with `tokenUsage` `{total, last, modelContextWindow, cost}` (`src/agent-relay.mjs:2185-2200`), sent after each model call to windows with `phases` on (WIRE-USAGE-01); Native's reading is its last answered request, not the turn's sum (LEDGER-COMP-155); a compaction, `thread/compact/start` (`src/agent-relay.mjs:2902`); whether the harness can compact (`compaction`, `src/runtime-capabilities.mjs:36`); `cost` beside `tokenUsage` (S3-79, WIRE-USAGE-01).
 - **Rules:**
   - The share is the last call's input (`last.inputTokens`) over `modelContextWindow`, read by PRIN-VOICE-02; with no window known, the meter shows the tokens alone.
   - A thread opened again, or after a reload, shows its newest reading at once, that of a turn still running included (WIRE-USAGE-01).
   - A reading belongs to its thread: another thread's frames never move this thread's meter, and readings that came while the page was hidden show when it is visible again.
   - Compact sends one request however it is pressed (COMPONENT-PRESS-01).
+  - A cost the harness named has no "about", one below a cent reads "under $0.01", and a thread with a turn that has no price "This thread cost at least $3.10 so far" (M3).
 - **Checks:**
   - a. Given a Native turn of three model calls reading 40k, 45k and 49.1k tokens against 272k, then after each the meter reads 15%, 17% and 18%, and its tooltip ends with the turn's total.
   - b. Given a reading for thread A, when the person opens thread B, then B's meter shows B's reading or none.
   - c. Given a double click on the meter, then one `thread/compact/start` is sent, and the divider shows.
   - d. Given a Claude Code thread whose last request read 32k of 200k tokens, when the window reloads, then the meter reads 16% before anything else is sent.
-- **Test hooks:** `data-tb="composer.context"` with `data-tb-share` (whole percent) and `data-tb-state="empty|reading|compacting"`.
+  - e. Given `cost` with $0.42 worked out for the turn and $3.10 for the thread, then the tooltip ends with both lines; given neither known, then with the tokens, as before.
+- **Test hooks:** `data-tb="composer.context"` with `data-tb-share` (whole percent), `data-tb-state="empty|reading|compacting"` and `data-tb-cost` (the turn's amount, or empty).
 - **Sources:** `src/agent-relay.mjs:2185-2200`, `:2902`; WIRE-USAGE-01; CONV-COMPACT-01; LEDGER-COMP-26, LEDGER-COMP-42, LEDGER-COMP-56, LEDGER-COMP-155, LEDGER-CONV-173.
 
 ## Later

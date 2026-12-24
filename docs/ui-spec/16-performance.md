@@ -4,6 +4,7 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): PERF-P6 covers Usage and Welcome too. Reason: USAGE-WINDOW-01, WELCOME-PAGE-01.
 - 2026-12-13 (R1-3): PERF-BUDGET-02: code colouring is measured, with its own limit in B11-next, in the item that adds the library, not in U1-3 (none is installed for the new UI yet). Reason: U1-3's questions, as settled for U1-3.
 - 2026-12-13 (R1-3): PERF-P8: a row's height is estimated from its kind and its length (lines of text at the lane's width, lines of code), not from its kind alone: U1-4's census measured replies of 40 to 520 px and code blocks of 84 to 797 px within one kind. Reason: U1-4.
 - First written for `spec-M1-1`.
@@ -178,8 +179,8 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 
 ### PERF-P6 Nothing animates or asks at idle
 
-- **Milestone:** M1 (the chat, the start screen, the error screen), M3 (the Settings modal), M4 (the panels).
-- **What is measured:** on a chat after a finished turn, on the start screen, on the error screen and, from M3, with the Settings modal open: once the page has settled for 1.5 s with the pointer away, no animation with infinite iterations runs; then for 10 s, the page sends no HTTP request and no request on its sockets. What the server pushes does not count.
+- **Milestone:** M1 (the chat, the start screen, the error screen), M3 (Settings, Usage and Welcome), M4 (the panels).
+- **What is measured:** on a chat after a finished turn, on the start screen, on the error screen and, from M3, with Settings or Usage open and on Welcome: once the page has settled for 1.5 s with the pointer away, no animation with infinite iterations runs; then for 10 s, the page sends no HTTP request and no request on its sockets. What the server pushes does not count.
 - **States:** idle.
 - **Data:** the classic's B15 (`ui/e2e/perf-budgets.spec.js:16`, `:23-38`) and its polling budgets (`:114-155`); LEDGER-PERF-48; PRIN-MOTION-01.
 - **Rules:**
