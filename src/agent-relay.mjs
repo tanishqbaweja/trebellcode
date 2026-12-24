@@ -3230,7 +3230,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       return nativeQueueStarting.has(thread.id)||submissions.underWay(thread.id)?"starting":"idle";
     },
     pending:threadId=>{
-      const kinds=new Set();for(const pending of pendingServer.values())if(pending.threadId===String(threadId)&&PENDING_KINDS[pending.method])kinds.add(PENDING_KINDS[pending.method]);
+      // A card the person may leave (trebellOptional: a step Codex's reviewer refused) holds nothing up, so the thread does not wait on them.
+      const kinds=new Set();for(const pending of pendingServer.values())if(pending.threadId===String(threadId)&&PENDING_KINDS[pending.method]&&pending.params?.trebellOptional!==true)kinds.add(PENDING_KINDS[pending.method]);
       return PENDING_ORDER.find(kind=>kinds.has(kind))||null;
     },
     watched:feedWatched,

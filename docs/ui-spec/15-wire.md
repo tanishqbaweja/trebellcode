@@ -671,7 +671,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A thread that does not run is only read, from one app-server for all such threads of a profile: opening it starts no process and no queued message. It is followed once a turn of it runs, whoever started that turn, or to send to it.
   - Codex's messages are `textSegment` items under Codex's own ids: `commentary` and `partial_answer` read commentary, `final_answer` final. A thought is a `reasoning` item whose `content` holds Codex's summary parts and the model's own words, each a part, in the order they came. Codex's plan is the turn's `plan` (WIRE-PLAN-01), and the text of its Plan mode a `plan` item, whose text streams as a segment's does.
   - Codex numbers no piece of text. The server keeps each open item's text and gives every delta the offset it starts at.
-  - What Codex does not store with a turn, the server keeps: the model and access level it ran with, its plan, its retries, its notices and its last usage (`src/codex-turn-notes.mjs`). A later read carries them.
+  - What Codex does not store with a turn, the server keeps: the model and access level it ran with, its plan, its retries, its notices, what stopped it when the person did not, and its last usage (`src/codex-turn-notes.mjs`). A later read carries them, each notice where it came.
+  - Codex tells of the message that started a turn just after the turn's start. The server gives both as one `turn/started` with the message in it, as for every other harness; what Codex said before stands under the message. When something else comes first, or the turn's end or a Stop, the start goes ahead of it.
 - **States:** at rest / followed / its app-server gone.
 - **Data:** Codex's app-server protocol as version 0.179.0 describes it (`codex app-server generate-json-schema`); the threads' records in Trebell's own state, whose `threadSnapshot` every list of threads reads and which the server now writes too.
 - **Rules:**
@@ -679,6 +680,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - The end of a turn holds every item of it. For a turn that was joined on its way, the server reads the steps from before from Codex first. A message joined in its middle starts with "…" until its end gives it whole.
   - A stored message shows as the person typed it, with its files apart: without the lines Codex keeps them by, and without the instruction a goal's first message has.
   - A turn that Codex still names running, which nothing here runs, reads stopped.
+  - A turn whose end came before Codex's answer to its start is over: the late answer does not have the thread working again.
   - When an app-server goes during a turn, the turn ends failed with what the app-server said, and the next message starts one again.
   - A Codex from before pages gives a thread whole. The server pages it.
 - **Example:** Codex tells of a piece of text by its item alone. The frame of it says where it starts:

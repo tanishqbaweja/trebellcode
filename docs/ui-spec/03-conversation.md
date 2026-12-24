@@ -8,6 +8,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): CONV-LIVE-02: what the line says while the person is asked something (check h). CONV-ERROR-01: Codex's own error words read as sentences.
+- 2026-12-24 (S2-codex): CONV-ROWS-01: which message opens a turn, and that no two rows have one key.
 - 2026-12-24 (S2-codex): CONV-SCROLL-03: rows above a message just sent can be scrolled back to in a short conversation too (check d). CONV-ERROR-01: a turn something other than the person stopped says what stopped it (check e).
 - 2026-12-24 (S2-codex): CONV-TEXT-01: a plan that a harness proposes in Plan mode is the turn's answer. CONV-LIVE-03: a connected tool's own words on how far it is show under its running step.
 - 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
@@ -61,6 +63,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - One item is one row. An item listed twice in a turn is one row, where it first stood; one with no id has none; the same id in two turns is two rows. A step group (CONV-GROUP-01) is the one row that stands for several items, and only inside an opened fold.
   - Every row keeps one key from its first frame to its last: an item's key is its thread, turn and id; a message sent from this window keeps its client id's key from the press on (CONV-MSG-01). The turn's line (the working line, then the fold line) takes its key from the turn's message: the message's client id when it has one (from the press of Send, before the turn exists, and read back from the message's `clientId` after a reload), else the turn's id (a turn a classic window sent, or one imported). The live tool line's key is its turn's, as it shows only once the turn runs. The virtual list keeps measured heights by key (`docs/ui-spec/notes/virtual-list.md`), so a row whose key changed is a new row.
   - An item belongs to the turn that names it: a step that ends after the next turn started still shows in its own turn.
+  - The message that opens a turn is its first message, whatever the harness or Trebell said in the turn before it: a notice, the context, a compaction. A message after the turn's own work was sent into it, also in a turn its harness began by itself. No two rows ever have one key.
   - An item of a kind the UI does not know shows as one step line naming its kind (WIRE-SHAPE-02).
   - A row that breaks while drawing shows in its place as one line saying so, with Reload for that row; the rows around it draw as before, and no error screen shows (LAYOUT-ERROR-01's contained break).
 - **Checks:**
@@ -445,10 +448,11 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - while Trebell Native waits on its model: "Calling GPT-5.6" with that call's clock, then "GPT-5.6 is answering" once the call's text or reasoning starts to come (the text itself grows in its own row above);
   - while Native waits to send a call again: the wait, with its countdown (CONV-RETRY-01);
   - while the turn runs its tools: the step that started last among those still open (running or waiting for approval), in the words of that step's row and with its status mark (CONV-STEP-01, CONV-STEP-03), and, when other steps are open beside it, how many: "Read src/parser.mjs and 2 more". Between two steps of the phase, with none open, it names the step that ended last, with its done, failed or stopped mark;
+  - while the person is asked something and no step is open: "Waiting for you", as the working line says;
   - after a Stop, what it named when the Stop came, until the turn ends; once the Stop goes unanswered, the unanswered note with Force stop (CONV-STOP-01).
 
   The line goes when the turn ends. Each step keeps its own row above it, with its clock and its output; the line is where the eye finds what runs now.
-- **States:** a call waiting / a call answering / a wait / steps open (one, or several) / between steps / stop unanswered.
+- **States:** a call waiting / a call answering / a wait / steps open (one, or several) / between steps / waiting for the person / stop unanswered.
 - **Data:** the phases `model-call {model, provider, call, startedAtMs}`, `retry-wait`, `working {startedAtMs}`, `stopping` and `stop-unanswered` (WIRE-PHASE-01, WIRE-PHASE-02; S1-7b), from Native's loop (`native.model.requested`, `src/native-agent-loop.mjs:2209`); the turn's items as they start and end (`item/started`, `item/completed`, `src/agent-relay.mjs:2125-2145`; WIRE-SEGMENT-01 for a call's text), with each step's words and status (CONV-STEP-01, CONV-STEP-03); Native runs the read calls that are safe side by side together, 8 at once by default (`parallelLimit`, `src/native-agent-loop.mjs:1524-1525`; `platformToolParallelSafe`, `src/platform-tool-catalog.mjs:60-66`); the `liveTurn` of a thread opened while its turn runs, with its phase and its open items (WIRE-RESUME-01); today a Native call shows only once it has waited 30 s, as a row (`src/agent-relay.mjs:1729-1741`).
 - **Rules:**
   - The line is one row for the whole turn: its key is its turn's, from the turn's first phase to its end, and it stays the turn's last row; its words change, its place does not, and it never collapses to nothing while the turn runs (PRIN-CALM-01).
@@ -467,7 +471,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - e. Given a write waiting on its approval, then the line names "Write w3.txt" with the status "waiting for approval", and its mark does not move.
   - f. Given a thread opened while a command runs, then the line names that command at once, from the resume.
   - g. Given the turn's end, then the line is gone.
-- **Test hooks:** `data-tb="turn.live"` with `data-tb-key`, `data-tb-state="call|answering|retry|step|unanswered"`, `data-tb-step-id` (the item it names, while it names a step) and `data-tb-more` (how many other steps are open); `data-tb-clock` on its clock; `data-tb-loop` on its mark while it pulses.
+  - h. Given a question that waits with no step open, then the line reads "Waiting for you" and its mark does not move; given a card the person may leave (a step Codex's own reviewer refused), then the turn's lines go on saying what the turn does.
+- **Test hooks:** `data-tb="turn.live"` with `data-tb-key`, `data-tb-state="call|answering|retry|step|waiting|unanswered"`, `data-tb-step-id` (the item it names, while it names a step) and `data-tb-more` (how many other steps are open); `data-tb-clock` on its clock; `data-tb-loop` on its mark while it pulses.
 - **Sources:** `src/native-agent-loop.mjs:1524-1525`, `:2209`; `src/platform-tool-catalog.mjs:60-66`; `src/agent-relay.mjs:1729-1741`, `:2125-2145`; WIRE-PHASE-01; WIRE-PHASE-02; WIRE-RESUME-01; PRIN-CALM-01; LEDGER-CONV-12.
 
 ### CONV-LIVE-03 Text and tools as they happen

@@ -1,7 +1,7 @@
 import { isPlanItem, isTextItem, isUserMessageItem, type ItemKind, type TurnRetry } from "../protocol/wire";
 import { insertRequests, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
-import { itemKey, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
+import { itemKey, openingClientId, openingMessage, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
 import { reasoningItemText } from "./reasoning-text";
 import { stepAction, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } from "./steps";
 
@@ -370,8 +370,11 @@ function besideItems(threadId: string, turn: TurnRecord, tKey: string, items: re
   return placed;
 }
 
-/** The rows of one turn: its message, its line, its send's notices, its items as its fold shows them, its end and its live tool line. */
-function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord[], place: TurnPlace): ConversationRow[] {
+/**
+ * The rows of one turn: its message, its line, its send's notices, its items as its fold shows them, its end and its live tool line.
+ * opening: the message that opens it, or null for none (openingMessage).
+ */
+function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord[], opening: ItemRecord | null, place: TurnPlace): ConversationRow[] {
   const tKey = turnKey(threadId, turn.id);
   const ended = turn.status !== "inProgress";
   const work: ConversationRow[] = [];
@@ -394,7 +397,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     const own = rowKey("item", threadId, turn.id, item.id);
     if (item.type === "userMessage") {
       // A wake turn has no opening message. Its first steer stays where it arrived and cannot take over the turn's line.
-      if (message !== null || item.id.startsWith("steer-")) {
+      if (item !== opening) {
         work.push({ kind: "message", key: own, itemKey: key, turnKey: tKey, sendId: null, turnId: turn.id, steered: true });
         stays.add(own);
         continue;
@@ -534,12 +537,15 @@ export function sendRows(threadId: string, send: SendRecord, state: TrebellState
 
 /**
  * Whether a send of this window waits for its turn in the thread: a send whose turn has not started, or a submission on its way whose
- * turn the store does not hold yet. A message steered into the running turn starts no turn of its own, so it is not one.
+ * turn the store does not hold yet. A message steered into the running turn starts no turn of its own, so it is not one. Nor is one whose
+ * turn already holds its message: its submission names that turn a moment later, after the turn's end when that comes at once.
  */
-function sendWaits(threadId: string, state: TrebellState, sends: readonly SendRecord[]): boolean {
+function sendWaits(threadId: string, state: TrebellState, sends: readonly SendRecord[], turnOfClientId: ReadonlyMap<string, string>): boolean {
   if (sends.length > 0) return true;
+  const started = new Set(Object.values(state.sends.byClientId).map(send => (turnOfClientId.has(send.clientMessageId) ? send.submissionId : null)));
   return Object.values(state.submissions.byId).some(
     submission =>
+      !started.has(submission.id) &&
       submission.threadId === threadId &&
       submission.state === "running" &&
       !submission.steps.some(step => step.step === "steer" || step.step === "queue") &&
@@ -599,14 +605,11 @@ function turnSendsOf(state: TrebellState, threadId: string, order: readonly stri
   const byClientId = new Map<string, string>();
   const unnamed = new Set<string>();
   for (const tKey of order) {
-    const items = turnItems(state, tKey);
-    const first = items.byKey[items.keys[0] ?? ""];
-    const clientId = first?.type === "userMessage" ? first["clientId"] : null;
-    if (typeof clientId === "string" && clientId && first) byClientId.set(clientId, first.turnId);
-    else {
-      const turnId = state.turns.byKey[tKey]?.id;
-      if (turnId !== undefined) unnamed.add(turnId);
-    }
+    const clientId = openingClientId(turnItems(state, tKey));
+    const turnId = state.turns.byKey[tKey]?.id;
+    if (turnId === undefined) continue;
+    if (clientId !== null) byClientId.set(clientId, turnId);
+    else unnamed.add(turnId);
   }
   const sentAs = new Map<string, string>();
   if (unnamed.size === 0) return { byClientId, sentAs };
@@ -661,7 +664,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     const noticesByTurn = sendNotices(threadId, state, turnOfClientId);
     const requests = requestsByTurn(state, threadId);
     const owner = threadOwner(state, threadId);
-    const waiting = sendWaits(threadId, state, sends);
+    const waiting = sendWaits(threadId, state, sends, turnOfClientId);
     const choices = selectChoices(threadId)(state);
     const byTurn = new Map<string, readonly ConversationRow[]>();
     const seen = new Set<string>();
@@ -689,7 +692,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
         return;
       }
       const items = keys.map(key => byKey[key]).filter((item): item is ItemRecord => item !== undefined);
-      const rows = kept(held?.rows, turnRows(threadId, turn, items, place));
+      const rows = kept(held?.rows, turnRows(threadId, turn, items, openingMessage({ keys, byKey }), place));
       turns.set(tKey, { ...place, turn, keys, items, rows });
       byTurn.set(turn.id, rows);
     });

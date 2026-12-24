@@ -128,6 +128,13 @@ test("WIRE-CODEX-03, LEDGER-COMP-76, LEDGER-COMP-179: a model, level or speed pi
   await w.script({feedbackFails:"Uploads are turned off.",keepsModel:true});clean(window,frameIssues);
 });
 
+test("WIRE-CODEX-02, WIRE-FEED-03: while a Codex command waits for a yes its step and its thread say so, and a step the reviewer refused, which holds nothing up, has the thread go on working",slow,async t=>{
+  const w=await world(t,{steps:[{run:"npm publish",ask:true,output:"done\n"},{refuse:"rm -rf ../shared"},{wait:"go"},{say:"Done."}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent;
+  const card=await asked(window),marks=()=>window.frames.filter(frame=>frame.method==="item/tool/progress"&&frame.params.item.type==="commandExecution").map(frame=>frame.params.item.awaitingApproval),listed=async()=>(await window.request("trebell/threads/list",{})).threads[0];
+  await until(()=>marks().length===1,"the step to say that it waits");assert.deepEqual(marks(),[true]);assert.deepEqual([(await listed()).run,(await listed()).pending],["working","approval"]);
+  window.reply(card.id,{decision:"accept"});const refused=await asked(window);assert.equal(refused.params.trebellOptional,true);assert.deepEqual(marks(),[true,false]);assert.deepEqual([(await listed()).run,(await listed()).pending],["working",null]);
+  await w.release("go");const turn=await w.ended(window,sent.turnId);assert.ok(turn.items.every(item=>!item.awaitingApproval));clean(window,frameIssues);
+});
 test("WIRE-CODEX-02: Codex's questions, an MCP form and a request nobody answers before Stop reach the window's own cards, and Stop takes the open one down",slow,async t=>{
   const w=await world(t,{scripts:{Ask:[{request:"item/tool/requestUserInput",params:{isBlocking:true,questions:[{id:"q",header:"Where",question:"Which folder?",options:[{label:"src",description:""}]}]},then:"Got "},{request:"mcpServer/elicitation/request",params:{serverName:"docs",mode:"form",message:"Your name?",requestedSchema:{type:"object",properties:{name:{type:"string"}}},_meta:null},then:"Form "}],Hold:[{run:"rm -r out",ask:true}]}}),window=await w.open();
   const sent=await w.send(window,w.draft("m-1",w.project,{text:"Ask me"})),{threadId}=sent;

@@ -23,6 +23,11 @@ async function draftInCodex(page,w,text){
   await expect(hook(page,"composer.model")).toHaveText("Codex, GPT-6-ASTRA");await expect(hook(page,"notice")).toHaveCount(0);await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-state","ready");
 }
 const choice=(page,name)=>page.getByRole("menuitemradio",{name,exact:true}),opened=async page=>{for(const line of [ended(page),hook(page,"turn.group")])if(await line.count()&&await line.getAttribute("aria-expanded")==="false")await line.click()};
+// The rows of the conversation stand one under the other, each once.
+const tidy=page=>expect.poll(()=>page.locator("[data-tb-follow]").evaluate(el=>{
+  const rows=[...el.querySelectorAll("[data-index]")].sort((a,b)=>a.dataset.index-b.dataset.index).map(row=>({key:row.querySelector("[data-tb-row-id]")?.dataset.tbRowId,box:row.getBoundingClientRect()}));
+  return {over:rows.filter((row,index)=>index&&row.box.top<rows[index-1].box.bottom-1).map(row=>row.key),twice:rows.length-new Set(rows.map(row=>row.key)).size};
+})).toEqual({over:[],twice:0});
 const option=(page,decision)=>page.locator(`[data-tb="request.option"][data-tb-decision="${decision}"]`);
 
 test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread shows its thoughts, text, plan, command, edit and answer live and in order, half way through a reload too, and the same afterwards",async({page})=>{
@@ -38,7 +43,7 @@ test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread sho
       await expect(hook(page,"reasoning.line")).toContainText("Reading the parser");await expect(item(page,"textSegment","commentary")).toHaveText(words);
       await expect(hook(item(page,"commandExecution"),"step.tail")).toHaveText("offset: expected 0, got 1");await expect(hook(page,"plan.strip")).toContainText("Run the tests");
     };
-    await live();await page.reload();await live();await w.release("tests");
+    await live();await tidy(page);await page.reload();await live();await tidy(page);await w.release("tests");
     await expect(ended(page)).toHaveAttribute("data-tb-state","ended");await expect(final(page)).toHaveText("The offset starts at zero now.");await opened(page);
     const kinds=()=>page.locator('[data-tb="turn.item"]').evaluateAll(rows=>rows.map(row=>row.dataset.tbKind));
     const order=await kinds();expect(order.filter(kind=>kind!=="reasoning")).toEqual(["userMessage","textSegment","commandExecution","fileChange","textSegment"]);
@@ -68,8 +73,11 @@ test("WIRE-CODEX-02, REQUEST-APPROVAL-01, REQUEST-QUESTION-01: Codex's command, 
     await draftInCodex(page,w,"Set the project up");await input(page).press("Enter");
     const approval=hook(page,"request.approval"),question=hook(page,"request.question");
     await expect(approval).toContainText("Command needs approval");await expect(approval).toContainText("Installs the packages.");await expect(hook(page,"request.command")).toHaveText("npm ci");
+    // What the turn does at that moment is wait, and both of its lines and the step say so.
+    const live=hook(page,"turn.live");await expect(hook(page,"turn.working")).toContainText("Waiting for you");await expect(live).toContainText("npm ci");await expect(live).toContainText("Waiting for approval");await expect(item(page,"commandExecution")).toContainText("Waiting for approval");
     await expect(option(page,"acceptForSession")).toHaveText("Allow commands this session");await option(page,"accept").click();
     await expect(question).toContainText("Codex asks");await expect(question).toContainText("Which runner?");await expect(hook(page,"question.own")).toHaveCount(1);await expect(hook(page,"question.own")).toHaveAttribute("type","password");await expect(hook(page,"question.attach")).toHaveCount(0);
+    await expect(live).toHaveText("Waiting for you");
     await question.getByRole("button",{name:/node --test/}).click();await hook(page,"question.own").fill("npm_secret");await hook(page,"question.submit").click();
     await expect(approval).toContainText("docs asks you to open a page");await expect(approval).toContainText("Sign in to read the docs.");await expect(hook(page,"request.link")).toHaveAttribute("href",link);await expect(hook(page,"request.link")).toHaveAttribute("rel","noopener noreferrer");
     await approval.getByRole("button",{name:"I have done it"}).click();await expect(final(page)).toHaveText("All set.");
@@ -174,11 +182,11 @@ test("CONV-ERROR-01 e, CONV-LIMIT-01, CONV-NOTICE-01, LEDGER-CONV-62, LEDGER-CON
   const hooked={run:{id:"hook-1",eventName:"userPromptSubmit",source:"project",status:"stopped",entries:[{kind:"stop",text:"Commit messages must name a ticket."}]}},out=status=>({fail:`exceeded retry limit, last status: ${status}`,info:{responseTooManyFailedAttempts:{httpStatusCode:status}}});
   await app(page,{mcpFailure:"linear",scripts:{Hooked:[{say:"On it.",phase:"commentary"},{tell:"hook/completed",params:hooked},{stopped:true}],Limit:[out(429)],Server:[out(500)],Quiet:[{think:["Nothing to do"]}]}},async w=>{
     await draftInCodex(page,w,"Hooked");await send(page).click();const lines=()=>page.locator('[data-tb="turn.end"],[data-tb="turn.limit"],[data-tb="turn.error"]');
-    const said=[["turn.end","stopped","The project's UserPromptSubmit hook stopped this turn: Commit messages must name a ticket."],["turn.limit","reset-unknown",/Usage/],["turn.error",null,/500/],["turn.end","noReply","The turn finished without a reply."]];
+    const said=[["turn.end","stopped","The project's UserPromptSubmit hook stopped this turn: Commit messages must name a ticket."],["turn.limit","reset-unknown","Exceeded retry limit, last status: 429. See Usage for your Codex limits."],["turn.error",null,"Exceeded retry limit, last status: 500"],["turn.end","noReply","The turn finished without a reply."]];
     // The list draws the rows about the view: the newest line is read as it comes, and the older ones again from the top.
     const check=async(row,[line,state,words])=>{await expect(row).toContainText(words);await expect(row).toHaveAttribute("data-tb",line);if(state)await expect(row).toHaveAttribute("data-tb-state",state)},linear=()=>expect(hook(page,"turn.notice")).toContainText('The MCP server "linear" did not start');
     const fromTheTop=async()=>{await page.locator("[data-tb-follow]").hover();await page.mouse.wheel(0,-5000);await linear();for(const [index,line] of said.slice(0,2).entries())await check(lines().nth(index),line)};
-    await check(lines().last(),said[0]);await linear();
+    await check(lines().last(),said[0]);await linear();await expect(item(page,"textSegment","commentary")).toHaveText("On it.");await tidy(page);
     for(const [index,text] of ["Limit","Server","Quiet"].entries()){await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-state","ready");await send(page).click();await check(lines().last(),said[index+1])}
     await check(lines().nth(-2),said[2]);await fromTheTop();
     await page.reload();await check(lines().last(),said[3]);await check(lines().nth(-2),said[2]);await fromTheTop();

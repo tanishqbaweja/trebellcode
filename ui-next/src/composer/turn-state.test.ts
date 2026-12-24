@@ -226,6 +226,16 @@ test("CONV-STOP-01: a running turn's send is the one its opening message names, 
   assert.notEqual(turnStopKey("th-a", "c-3"), sendStopKey("c-3"), "a turn's key is never a send's");
 });
 
+test("CONV-STOP-01, COMPOSER-SEND-01: a send is on its way no more once its turn holds its message, also when the harness said something in the turn before it", () => {
+  let state = emptyTimeline();
+  state = apply(state, withSendStarted(state, send("c-1", "th-a")));
+  assert.equal(composerSendId(asState(state), "th-a"), "c-1");
+  state = apply(state, withTurnRecord(state, "th-a", turn("tu-1")));
+  state = apply(state, withItems(state, "th-a", "tu-1", [{ type: "notice", id: "n-1", title: "A tool did not start.", tone: "warning" }, message("tu-1", "c-1")], "insert"));
+  assert.equal(composerSendId(asState(state), "th-a"), null);
+  assert.equal(composerTurnSendId(asState(state), "th-a"), "c-1");
+});
+
 test("COMPOSER-FOLLOW-01: the send on its way went as sent, queued or steered, which the button's word keeps", () => {
   let state = emptyTimeline();
   assert.equal(composerSendMode(asState(state), "th-a"), null);

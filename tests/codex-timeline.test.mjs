@@ -59,6 +59,36 @@ test("WIRE-CODEX-01: a turn streams in order: the person's message, a thought, t
   assert.equal(timeline.running(),null);assert.deepEqual(timeline.lastTurn(),{id:"u1",status:"completed"});
 });
 
+test("WIRE-CODEX-01: a turn a message starts begins for the windows with that message in it, and what Codex said before it stands under it; without the message, the start goes ahead of whatever comes",()=>{
+  const {timeline,say,begin}=followed(),message={type:"userMessage",id:"m1",clientId:"c-1",content:[{type:"text",text:"Go"}]};
+  const failed=name=>say("mcpServer/startupStatus/updated",{turnId:undefined,name,status:"failed",trebellThreadNotice:`${name} did not start.`});
+  timeline.expect({model:"gpt-6-astra",permissionProfile:"edits",message:true});assert.deepEqual(failed("linear"),[]);
+  assert.deepEqual(begin(),[],"it waits for its message");assert.equal(timeline.running(),"u1");assert.deepEqual(failed("github"),[]);
+  const [first,second,...said]=say("item/started",{item:message,startedAtMs:T0});
+  assert.deepEqual([first.method,first.params.turn.items.map(item=>[item.id,item.clientId]),first.params.turn.permissionProfile,second.params.phase.kind],["turn/started",[["m1","c-1"]],"edits","working"]);
+  assert.deepEqual(said.map(frame=>frame.params.item.title),["linear did not start.","github did not start."]);
+  assert.deepEqual(brief(say("item/completed",{item:message,completedAtMs:T0})),[["completed","m1",null]]);
+  assert.deepEqual(timeline.live().items.map(item=>item.id),["m1","mcp-start-linear","mcp-start-github"]);
+  // An older Codex that tells of no message: the turn shows from the first thing it does, its end or a Stop.
+  for(const [next,method] of [[({started})=>started({type:"reasoning",id:"r1",summary:[],content:[]}),"item/started"],[({end})=>end(),"turn/completed"],[({timeline,keep})=>keep(timeline.stop("stopping")),"trebell/turn/phase"]]){
+    const other=followed();other.timeline.expect({message:true});assert.deepEqual(other.begin(),[]);
+    const frames=next(other);assert.deepEqual([frames[0].method,frames.at(-1).method],["turn/started",method]);
+  }
+  // One that no message of a window started waits for nothing.
+  const own=followed();assert.equal(own.begin()[0].method,"turn/started");
+});
+
+test("WIRE-CODEX-02, CONV-LIVE-02: a step whose card waits says so until it is answered, by its own id or as the open call of the app that asks, and none begins before its turn",()=>{
+  const {timeline,keep,begin,started,completed,end}=followed(),waits=(step,on)=>keep(timeline.awaits(step,on)).map(frame=>[frame.method,frame.params.item.id,frame.params.item.awaitingApproval,frame.params.item.status]);begin();
+  const [first]=started({type:"commandExecution",id:"c1",command:"npm publish",status:"inProgress"},{startedAtMs:T0-40});assert.equal(first.params.startedAtMs,timeline.live().startedAtMs);
+  assert.deepEqual(waits({itemId:"c1"},true),[["item/tool/progress","c1",true,"inProgress"]]);assert.deepEqual(waits({itemId:"c1"},true),[],"once");assert.equal(timeline.live().items[0].awaitingApproval,true);
+  assert.deepEqual(waits({itemId:"c1"},false),[["item/tool/progress","c1",false,"inProgress"]]);
+  started({type:"mcpToolCall",id:"m1",server:"codex_apps",tool:"create_issue",status:"inProgress",arguments:{},result:null,error:null});
+  assert.deepEqual(waits({itemId:"elsewhere",server:"codex_apps"},true),[["item/tool/progress","m1",true,"inProgress"]]);assert.deepEqual(waits({server:"linear"},true),[],"another app has no call open");
+  completed({type:"commandExecution",id:"c1",command:"npm publish",status:"completed",aggregatedOutput:"",exitCode:0});assert.deepEqual(waits({itemId:"c1"},true),[],"it ended");
+  assert.ok(end({status:"interrupted"}).at(-1).params.turn.items.every(item=>!item.awaitingApproval));assert.deepEqual(waits({itemId:"m1"},true),[],"so did its turn");
+});
+
 test("WIRE-CODEX-01: a message Codex gives no phase shows whole as it comes, and is what follows it says: a step on the way, or the answer",()=>{
   const {timeline,sent,say,begin,end,started,completed}=followed();begin();
   started({type:"agentMessage",id:"a1",text:""});say("item/agentMessage/delta",{itemId:"a1",delta:"Let me "});
@@ -107,7 +137,7 @@ test("WIRE-CODEX-01, LEDGER-CONV-104: a retry reads retrying with its count, the
   retry("Reconnecting... 1/5");assert.deepEqual(timeline.live().retries.map(entry=>[entry.state,entry.afterItemId]),[["recovered","m1"],["running","a1"]]);
   assert.deepEqual(say("error",{willRetry:false,error:{message:"usage limit",codexErrorInfo:"usageLimitExceeded"}}),[]);
   const {turn}=end({status:"failed",error:null}).at(-1).params;
-  assert.deepEqual([turn.status,turn.error,turn.retries.map(entry=>entry.state)],["failed",{message:"usage limit · See Usage for your Codex limits.",usageLimit:true},["recovered","stopped"]]);
+  assert.deepEqual([turn.status,turn.error,turn.retries.map(entry=>entry.state)],["failed",{message:"Usage limit. See Usage for your Codex limits.",usageLimit:true},["recovered","stopped"]]);
 });
 
 test("WIRE-CODEX-01, LEDGER-CONV-96, LEDGER-CONV-103: a turn Codex starts by itself is one of its own: the one before keeps its failure and its steps, and what Codex said between the two stands in the new one",()=>{

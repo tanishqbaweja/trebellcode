@@ -30,7 +30,7 @@ import type {
   TurnStartedParams,
 } from "../protocol/wire";
 import type { ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
-import { itemKey, readsThread, threadOwner, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
+import { itemKey, openingClientId, readsThread, threadOwner, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
 import {
   cacheAfterOpen,
   cacheAfterTouch,
@@ -855,8 +855,7 @@ export class TimelineAdapter {
           (submission?.threadId && submission.threadId !== threadId) || (submission?.turnId && submission.turnId !== turnId)) return release();
         const key = turnKey(threadId, turnId);
         const items = state.items.byThread[threadId]?.[key];
-        const first = items?.byKey[items.keys[0] ?? ""];
-        const opening = first?.type === "userMessage" ? first["clientId"] : null;
+        const opening = items ? openingClientId(items) : null;
         if ((outcome && !state.turns.byKey[key]) || (opening && opening !== clientMessageId) || !this.interrupt(threadId, turnId, release)) release();
       },
       (error: unknown) => release(refusedWords(error)),

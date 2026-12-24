@@ -16,9 +16,10 @@ test("WIRE-CODEX-01, LEDGER-CONV-62: a turn one of the person's hooks stopped sa
   const hook={run:{id:"hook-1",eventName:"userPromptSubmit",source:"project",status:"stopped",entries:[{kind:"stop",text:"Commit messages must name a ticket."}]}};
   const w=await world(t,{mcpFailure:"linear",steps:[{say:"On it.",phase:"commentary"},{tell:"hook/completed",params:hook},{stopped:true}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent;
   const says="The project's UserPromptSubmit hook stopped this turn: Commit messages must name a ticket.",missing='The MCP server "linear" did not start: spawn ENOENT. Its tools are not available in this thread.';
-  const live=await w.ended(window,sent.turnId);assert.deepEqual([live.status,live.error,notices(live)],["cancelled",{message:says},[missing]]);
-  await window.close();const later=await w.open(),read=await newest(later,threadId);assert.deepEqual([read.status,read.error,notices(read)],["cancelled",{message:says},[missing]]);
-  await w.restart();const again=await newest(await w.open(),threadId);assert.deepEqual([again.status,again.error,notices(again)],["cancelled",{message:says},[missing]]);
+  // What was said stands where it came, read back too: before the turn's work, under the message.
+  const order=turn=>turn.items.map(item=>item.type),live=await w.ended(window,sent.turnId);assert.deepEqual([live.status,live.error,notices(live),order(live)],["cancelled",{message:says},[missing],["userMessage","notice","textSegment"]]);
+  await window.close();const later=await w.open(),read=await newest(later,threadId);assert.deepEqual([read.status,read.error,notices(read),order(read)],["cancelled",{message:says},[missing],order(live)]);
+  await w.restart();const again=await newest(await w.open(),threadId);assert.deepEqual([again.status,again.error,notices(again),order(again)],["cancelled",{message:says},[missing],order(live)]);
   clean(window,frameIssues);
 });
 

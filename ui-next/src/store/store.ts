@@ -408,6 +408,29 @@ export function turnItems(state: Pick<TrebellState, "turns" | "items">, tKey: st
   return (threadId === undefined ? undefined : state.items.byThread[threadId]?.[tKey]) ?? NO_TURN_ITEMS;
 }
 
+// What can stand in a turn before the message that opens it: what the harness or Trebell says as the turn begins, and a compaction made first.
+const BEFORE_MESSAGE: ReadonlySet<string> = new Set(["notice", "context", "sessionHandoff", "contextCompaction"]);
+
+/**
+ * The message that opens a turn, or null while it has not come and for a turn its harness began by itself. A message after the turn's own
+ * work, and one a harness marks as steered, was sent into the running turn.
+ */
+export function openingMessage({ keys, byKey }: Pick<TurnItems, "keys" | "byKey">): ItemRecord | null {
+  for (const key of keys) {
+    const item = byKey[key];
+    if (item === undefined || BEFORE_MESSAGE.has(item.type)) continue;
+    return item.type === "userMessage" && !item.id.startsWith("steer-") ? item : null;
+  }
+  return null;
+}
+
+/** The client id the message that opens a turn carries, the id of the send of a window that started it, or null. */
+export function openingClientId(items: Pick<TurnItems, "keys" | "byKey">): string | null {
+  const message = openingMessage(items);
+  const clientId = message?.type === "userMessage" ? message["clientId"] : null;
+  return typeof clientId === "string" && clientId ? clientId : null;
+}
+
 /** An item of a turn, by the turn's key and the item's. */
 export const itemAt = (state: Pick<TrebellState, "turns" | "items">, tKey: string, key: string): ItemRecord | undefined => turnItems(state, tKey).byKey[key];
 
