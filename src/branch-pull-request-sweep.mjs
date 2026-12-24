@@ -13,9 +13,10 @@ export const BRANCH_REVIEW_INTERVAL_MS=60_000,BRANCH_REVIEW_MAX_RETRY_MS=10*60_0
 const reviewFields=review=>{if(!review||typeof review!=="object")return review??null;const {detectedAt:_detectedAt,...rest}=review;return rest};
 const sameReview=(left,right)=>isDeepStrictEqual(reviewFields(left),reviewFields(right));
 
-export function createBranchPullRequestSweep({state,repositoryIdentity,listPullRequests,pullRequestForBranch,inEnvironment=(_environmentId,run)=>run(),now=()=>Date.now(),intervalMs=BRANCH_REVIEW_INTERVAL_MS,maxRetryMs=BRANCH_REVIEW_MAX_RETRY_MS}){
+export function createBranchPullRequestSweep({state,repositoryIdentity,listPullRequests,pullRequestForBranch,inEnvironment=(_environmentId,run)=>run(),now=()=>Date.now(),intervalOf=()=>BRANCH_REVIEW_INTERVAL_MS,maxRetryMs=BRANCH_REVIEW_MAX_RETRY_MS}){
   const checks=new Map();
-  const retryAfter=failures=>failures>0?Math.min(maxRetryMs,intervalMs*2**(failures-1)):intervalMs;
+  // intervalOf: how long after its last read a thread's review is read again, by the thread's meta.
+  const retryAfter=(failures,interval)=>failures>0?Math.max(interval,Math.min(maxRetryMs,interval*2**(failures-1))):interval;
   const succeeded=({threadId,meta,place},detected,at)=>{
     checks.set(threadId,{at,failures:0,place});
     if(meta.lastBranchPullRequestSyncAt&&meta.branchPullRequestSyncError==null&&sameReview(meta.branchPullRequest,detected))return 0;
@@ -35,8 +36,9 @@ export function createBranchPullRequestSweep({state,repositoryIdentity,listPullR
       listed.add(threadId);
       const place=[meta.environmentId||"local",meta.cwd,meta.branch].join("|"),check=checks.get(threadId);
       if(!force){
-        if(check?.place===place){if(at-check.at<retryAfter(check.failures))continue}
-        else if(at-Number(meta.lastBranchPullRequestSyncAt||0)<intervalMs)continue;
+        const interval=intervalOf(meta);
+        if(check?.place===place){if(at-check.at<retryAfter(check.failures,interval))continue}
+        else if(at-Number(meta.lastBranchPullRequestSyncAt||0)<interval)continue;
       }
       candidates.push({threadId,meta,place,environmentId:meta.environmentId||null,cwd:String(meta.cwd)});
     }

@@ -401,4 +401,9 @@ export const SETTINGS_STRINGS = {
   "settings.shortcuts.cmd.previewResetZoom": "Show the page at its own size",
   "settings.shortcuts.cmd.cycleAppearance": "Switch between dark and light",
   "settings.shortcuts.cmd.cycleTheme": "Next theme",
+  "settings.access.browser": "Agents may use Trebell's browser",
+  "settings.access.browser.about": "A browser window of their own, to read pages and to try what they build. For {harnesses}.",
+  "settings.access.browser.others": "A browser that a harness or an MCP server brings along has its own switch, in Harnesses or Connections.",
+  "settings.access.computer": "Agents may use this computer's screen, mouse and keyboard",
+  "settings.access.computer.about": "They can look at the screen in any access level, and use the mouse and keyboard only at Full access. For {harnesses}.",
 } as const satisfies Record<string, StringEntry>;

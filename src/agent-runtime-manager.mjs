@@ -528,7 +528,7 @@ export class AgentRuntimeManager{
   // refreshEnvironmentPath), which Settings' own listing does; the desktop app's server gives it, and tests their own or none.
   // claudeManagedFolder: the folder of the settings an administrator manages for Claude Code on this machine (claude-managed-mcp.mjs),
   // which a test gives as a folder of its own.
-  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null,nativeState=()=>({ready:true})}={}){this.state=state;this.nativeState=nativeState;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
+  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,releasesAge=()=>undefined,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null,nativeState=()=>({ready:true})}={}){this.state=state;this.nativeState=nativeState;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.releasesAge=releasesAge;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
   #providers=null;
   // A provider's key for a harness on API key (ProviderManager.keyFor): the key saved in Settings, else Native's environment variable.
   providerKey(providerId){
@@ -1129,10 +1129,10 @@ export class AgentRuntimeManager{
   }
   // What Settings says of a newer Muse Code release, as #updateAdvisory says it of the others: the newest
   // release of the profile's channel beside the version it runs, an update that Meta's launcher runs, or how to update one it does not.
-  async #museUpdateAdvisory(instance,status,{waitMs=null}={}){
+  async #museUpdateAdvisory(instance,status,{waitMs=null,maxAge}={}){
     if(!status?.installed||this.processSpawner(instance))return null;
     const current=parseMuseVersion(status.version),env=this.childEnv(instance),channel=museChannel(env);
-    const latest=current?await this.#latestRelease(museChannelUrl(channel),{wait:waitMs!=null,waitMs,read:()=>latestMuseRelease(this.fetchImpl,channel)}):null;
+    const latest=current?await this.#latestRelease(museChannelUrl(channel),{wait:waitMs!=null,waitMs,maxAge,read:()=>latestMuseRelease(this.fetchImpl,channel)}):null;
     const newer=Boolean(latest&&museVersionOrder(current,latest)<0),launcher=this.#museLauncher(instance);
     const advisory={current,latest,newer,canUpdate:false,command:null,binary:launcher.real,message:null};
     if(!current)return advisory;
@@ -1159,10 +1159,10 @@ export class AgentRuntimeManager{
   // The newest release kept under key: npm's registry's for a package, or the one read gives (npm's own answer, Muse Code's
   // channel, kept by its URL), kept two hours once read and two minutes when it could not be read (Trebell's own: an update notice
   // needs no fresher answer, and a read that failed, most often on a dropped connection, is tried again soon); reads at once share
-  // one. wait:false
+  // one. maxAge: how old a kept one may be instead, for a look nobody asked for (#learnUpdate). wait:false
   // answers from what is kept and reads nothing; waitMs waits for a read
   // on its way only that long after it began, then answers what was kept before while the read goes on for the next answer.
-  async #latestRelease(key,{wait=true,fresh=false,waitMs=null,read=()=>registryRelease(this.fetchImpl,key)}={}){
+  async #latestRelease(key,{wait=true,fresh=false,waitMs=null,maxAge,read=()=>registryRelease(this.fetchImpl,key)}={}){
     const kept=this.#releases.get(key);
     const waited=entry=>{
       if(waitMs==null)return entry.pending;
@@ -1170,10 +1170,10 @@ export class AgentRuntimeManager{
       return Promise.race([entry.pending,new Promise(resolve=>{timer=setTimeout(()=>resolve(entry.version),left)})]).finally(()=>clearTimeout(timer));
     };
     if(!fresh&&kept?.pending)return wait?await waited(kept):kept.version;
-    if(!fresh&&kept&&this.now()<kept.until)return kept.version;
+    if(!fresh&&kept&&(maxAge===undefined||!kept.version?this.now()<kept.until:this.now()-kept.at<maxAge))return kept.version;
     if(!wait)return kept?.version??null;
     const entry={version:kept?.version??null,started:Date.now()};
-    entry.pending=Promise.resolve().then(read).catch(()=>null).then(version=>{if(this.#releases.get(key)===entry)this.#releases.set(key,{version,until:this.now()+(version?7_200_000:120_000)});return version});
+    entry.pending=Promise.resolve().then(read).catch(()=>null).then(version=>{if(this.#releases.get(key)===entry)this.#releases.set(key,{version,at:this.now(),until:this.now()+(version?7_200_000:120_000)});return version});
     this.#releases.set(key,entry);
     return await waited(entry);
   }
@@ -1248,8 +1248,8 @@ export class AgentRuntimeManager{
   // the person updates one Trebell does not), command}. Only a harness Trebell updates has one, when it is there; an OpenCode on a
   // server of its own has the one of this machine's opencode, whose version its row shows and its Update installs. waitMs (Settings'
   // own listing): the newest release is read when its last answer is gone, and waited for that long after its read began.
-  async #updateAdvisory(instance,status,{waitMs=null}={}){
-    if(instance?.kind==="muse")return this.#museUpdateAdvisory(instance,status,{waitMs});
+  async #updateAdvisory(instance,status,{waitMs=null,maxAge}={}){
+    if(instance?.kind==="muse")return this.#museUpdateAdvisory(instance,status,{waitMs,maxAge});
     if(!UPDATABLE.has(instance?.kind)||!status?.installed)return null;
     // A version its --version check did not give (Codex's from its account read) is no version an update could start from: the
     // update's own check would not answer either.
@@ -1261,7 +1261,7 @@ export class AgentRuntimeManager{
     // update: Update installs that release again, which no release read is needed for.
     const recorded=!current&&!remote&&this.#unfinishedInstalls.get(instance.id)===true&&owner.method==="npm"?npmRecordedVersion(owner.prefix,packageName,{platform:this.platform}):null;
     if(recorded)return {current:null,latest:recorded,newer:true,canUpdate:true,command:shownCommand("npm",npmInstallArgs(packageName,recorded,owner.prefix),this.platform),binary:owner.real,message:null};
-    const release=current?this.#releaseRead(instance,current,owner):null,found=release?await this.#latestRelease(release.key,{wait:waitMs!=null,waitMs,read:release.read}):null;
+    const release=current?this.#releaseRead(instance,current,owner):null,found=release?await this.#latestRelease(release.key,{wait:waitMs!=null,waitMs,maxAge,read:release.read}):null;
     // An OpenCode's newest release counts within its own line.
     const latest=found&&(instance.kind!=="opencode"||parsedSemver(found)?.major===line)?found:null,newer=Boolean(latest&&current&&compareSemver(parsedSemver(current),parsedSemver(latest))<0);
     const advisory={current,latest,newer,canUpdate:false,command:null,binary:owner.real,message:null};
@@ -1429,19 +1429,25 @@ export class AgentRuntimeManager{
       let status=await this.probe(instance,{environmentId:null,fresh:true,refresh});
       // A server that is still starting is waited out, so that its answer changes the state with nobody asking again.
       if(status.serverStarting)status=await this.probe(instance,{environmentId:null,fresh:true,starting:true});
-      void this.#learnUpdate(instance,status);
+      void this.#learnUpdate(instance,status,{asked:refresh||asked});
     })().catch(error=>{this.#learn(instance,null,{id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,version:null,account:null,message:String(error?.message||error),found:{version:"spawn",said:error?.message}})})
       .finally(()=>{this.#checks.delete(instance.id);this.#tell({status:this.knownStatus(instance)})});
     this.#checks.set(instance.id,check);return check;
   }
-  // The newest release beside the version a check read: what is known of it now, then its answer once it comes.
-  async #learnUpdate(instance,status){
-    for(const waitMs of [0,60_000]){
-      const update=await this.#updateAdvisory(instance,status,{waitMs}).catch(()=>null),entry=this.#known.get(instance.id);
+  // The newest release beside the version a check read: what is known of it now, then its answer once it comes. Unless the person asked, it
+  // is looked for at the pace they picked for the background, or not at all (releasesAge, SETTINGS-BACKGROUND-01).
+  async #learnUpdate(instance,status,{asked}){
+    const maxAge=asked?undefined:this.releasesAge();
+    for(const waitMs of maxAge===null?[null]:[0,60_000]){
+      const update=await this.#updateAdvisory(instance,status,{waitMs,maxAge}).catch(()=>null),entry=this.#known.get(instance.id);
       if(!entry||entry.profile!==JSON.stringify(instance))return;
       if(JSON.stringify(entry.update)!==JSON.stringify(update)){entry.update=update;this.#tell({status:this.knownStatus(instance)})}
       if(!update||update.latest)return;
     }
+  }
+  /** Looks for newer releases of the harnesses whose version is known, with no harness started for it, and tells what it finds. */
+  async lookForReleases(){
+    await Promise.all(this.instances().map(async instance=>{const value=this.harnessOff(instance)?null:this.#known.get(instance.id)?.value;if(value?.installed)await this.#learnUpdate(instance,value,{asked:false})}));
   }
   /** What is known of a profile that runs on this computer now, or null for one that runs in another environment. */
   statusHere(instance,environmentId){return instance&&this.#here(environmentId)?this.knownStatus(instance):null}

@@ -79,6 +79,7 @@ import { compareSectionOrder, sectionMovePlacement, sectionRanks, threadSectionI
 import { trebellHome } from "./paths.mjs";
 import { userResponseTimeout } from "./user-response-timeout.mjs";
 import { CARRY_ON_PROMPT, RESTART_CONTINUATION_PROMPT } from "./restart-continuation.mjs";
+import { developerTextWithout, threadStartWithout } from "./tool-switches.mjs";
 import { AGENT_SOCKET_FEATURES, answerHello, timelineRead, timelineTurnStatus, windowFrame } from "./window-hello.mjs";
 import { windowRequests } from "./window-requests.mjs";
 import { threadViewParams } from "./ui-protocol/timeline.mjs";
@@ -1214,6 +1215,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A stored null means this computer. Only threads without a recorded environment inherit the current selection.
   const readSettings=()=>state?.settings?.()||{};
   const threadEnvironmentId=thread=>resolveThreadEnvironment(thread,readSettings);
+  // The groups of Trebell's own tools the person keeps from agents where a thread works (SETTINGS-ACCESS-01).
+  const toolsOffFor=thread=>state?.toolsOffIn?.({path:thread.cwd??null,environmentId:threadEnvironmentId(thread)??null})??[];
   // The text a file of a thread's project holds now, for the card of a write that gives only the new one (withPresentText): null when the
   // file is not there, undefined when that cannot be told (a remote environment's, a large or a binary file).
   const presentText=thread=>async path=>{
@@ -1686,6 +1689,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(legacy.retiredProvider||isRetiredProviderModel(model))model=null;
     }
     let session=sessions.get(thread.id);
+    // The groups of Trebell's own tools the person keeps from agents where the thread works. The thread goes on keeping its own.
+    const keptFrom=thread?.runtime==="native"?toolsOffFor(thread):[],without=keptFrom.filter(name=>(thread.providerMeta?.dynamicToolNamespaces||[]).includes(name)).join(" ");
+    if(session instanceof NativeAgentSession&&session.__trebellWithout!==without&&!session.turnActive){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
     if(session instanceof NativeAgentSession){
       const environmentId=sessionEnvironment(thread);
       const currentServers=nativeMcpServersForSession(state?.settings?.().mcpServers||[],{environmentId}),currentFingerprint=JSON.stringify(currentServers);
@@ -1731,7 +1737,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const common={cwd:runtimeCwd,env:runtimeManager.childEnv(instance,{version:status.version||null}),authMethod:runtimeManager.authMethod?.(instance)||"sign-in",permissionMode:effectivePermissionMode,onPermission:request=>context.permission(thread,request),onQuestion:request=>context.userQuestion(thread,request),onUpdate:params=>handleUpdate(thread.id,params),version};
     if(instance.kind==="native"){
       if(typeof nativeProviderTurn!=="function")throw new Error("Trebell Native provider transport is unavailable");
-      const namespaceNames=new Set(thread.providerMeta?.dynamicToolNamespaces||[]),projectless=Boolean(thread.providerMeta?.projectless);
+      const namespaceNames=new Set((thread.providerMeta?.dynamicToolNamespaces||[]).filter(name=>!keptFrom.includes(name))),developerText=developerTextWithout(thread.providerMeta?.developerInstructions,keptFrom),projectless=Boolean(thread.providerMeta?.projectless);
       const nativeProviderId=thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null;
       const stableOutputTools=providerFeatureEnabled(nativeProviderId,"promptCaching")||providerFeatureEnabled(nativeProviderId,"explicitCacheControl");
       // Native's tools (native-configuration.mjs): background processes always, the specialized namespaces the thread's messages chose.
@@ -1876,7 +1882,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // Each call the loop sends ends a wait to send it again: the call's phase comes back (callSentAgain).
         providerTurn:request=>{callSentAgain(thread.id);return nativeProviderTurn(request)},initialMessages:[
           {role:"system",content:nativeSystemPrompt({tools,permissionMode:effectivePermissionMode,projectless})},
-          ...(thread.providerMeta?.developerInstructions?[{role:"developer",content:String(thread.providerMeta.developerInstructions)}]:[]),
+          ...(developerText?[{role:"developer",content:developerText}]:[]),
           ...(compactedMessage?[compactedMessage]:[]),
           ...nativeMessagesFromThread(thread,{afterTurnId:compactionBoundary?.throughTurnId||null}),
         ],onEvent:event=>{
@@ -1905,7 +1911,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           journal?.record?.({runtime:"native",provider:providerId,environmentId:current?.providerMeta?.environmentId??null,threadId:thread.id,turnId:activeTurnId,category,name:event.name,status:event.status,data:event.data||{}});
         },
       });
-      runtime.__trebellMcpFingerprint=JSON.stringify(mcpServers);runtime.__attachedFiles=attachedFiles;
+      runtime.__trebellMcpFingerprint=JSON.stringify(mcpServers);runtime.__trebellWithout=without;runtime.__attachedFiles=attachedFiles;
       const started=await runtime.start({providerSessionId:thread.providerSessionId||null,model:model||thread.model||null});
       if(compactSignal?.aborted||generation!==sessionGeneration||sessions.has(thread.id)){
         await runtime.close().catch(()=>{});compactSignal?.throwIfAborted();throw restartedWhileStarting();
@@ -3226,7 +3232,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(thread.runtime!=="native")return {supported:false,reason:"runtime_does_not_support_dynamic_tool_expansion",thread,added:[],namespaces:[]};
     if(thread.status?.type==="active")throw new Error("Stop the running turn before expanding thread tools.");
     // Background processes are always Native's (nativeToolNamespaceOptions), so asking for them adds nothing and restarts nothing.
-    const requested=expandableNativeToolNamespaces(requestedNamespaces).filter(name=>name!=="trebell_process");
+    // A group the person keeps from agents is one no window has, whichever window asks for it (SETTINGS-ACCESS-01).
+    const keptFrom=toolsOffFor(thread),requested=expandableNativeToolNamespaces(requestedNamespaces).filter(name=>name!=="trebell_process"&&!keptFrom.includes(name));
     const current=expandableNativeToolNamespaces(thread.providerMeta?.dynamicToolNamespaces||[]),currentSet=new Set(current),added=requested.filter(name=>!currentSet.has(name));
     if(!added.length)return {supported:true,thread,added:[],namespaces:current};
     const activeSession=sessions.get(thread.id);if(activeSession instanceof NativeAgentSession&&activeSession.turnActive)throw new Error("Stop the running turn before expanding thread tools.");
@@ -3612,12 +3619,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const environmentId=Object.prototype.hasOwnProperty.call(params,"environmentId")?(params.environmentId||null):(state?.settings?.().activeEnvironmentId||null);
       const permissionMode=agentPermissionModeFromStart(params);
       const effectiveCwd=internal.preparedCwd||runtimeManager.runtimeCwd(params.cwd||process.cwd(),environmentId);
-      const dynamicToolNamespaces=runtime==="native"?expandableNativeToolNamespaces((params.dynamicTools||[]).filter(item=>item?.type==="namespace"&&item.name).map(item=>String(item.name))):[];
+      const {dynamicTools,developerInstructions}=threadStartWithout(params,runtime==="native"?toolsOffFor({cwd:effectiveCwd,providerMeta:{environmentId}}):[]);
+      const dynamicToolNamespaces=runtime==="native"?expandableNativeToolNamespaces((dynamicTools||[]).filter(item=>item?.type==="namespace"&&item.name).map(item=>String(item.name))):[];
       const seed=threadStore.create({runtime,cwd:effectiveCwd,providerSessionId:"",model:params.model||null,agent:params.agent||null,providerMeta:{
         runtimeInstanceId:instance.id,environmentId,permissionProfile:permissionMode,
         ...(runtime==="native"?{
           modelProvider:normalizeProviderId(params.modelProvider||state?.settings?.().modelProvider),
-          dynamicToolNamespaces,projectless:Boolean(params.projectless),developerInstructions:String(params.developerInstructions||""),threadSource:String(params.threadSource||"trebell-code"),
+          dynamicToolNamespaces,projectless:Boolean(params.projectless),developerInstructions:String(developerInstructions||""),threadSource:String(params.threadSource||"trebell-code"),
         }:{}),
       }});
       threadStore.update(seed.id,{runtimeInstanceId:instance.id});
