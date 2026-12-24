@@ -75,7 +75,8 @@ export function startConnection(): () => void {
       adapter.receive(message);
     },
   });
-  const inbox = new RequestInbox(trebellStore, adapter, socket);
+  // The composers load after the first paint, and their drafts with them.
+  const inbox = new RequestInbox(trebellStore, adapter, socket, undefined, (threadId, words) => void import("../app/app-composer").then(({ keepWords }) => keepWords(threadId, words)));
   const tools = windowTools(socket);
   const stopAttention = followAttention(trebellStore);
   socket.start();

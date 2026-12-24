@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import type { TimelineAdapter } from "../adapter/timeline-adapter";
 import { METHOD_NOT_FOUND, type AgentSocket, type RpcServerRequest } from "../socket/agent-socket";
+import type { SubmitDraft } from "../protocol/wire";
 import { itemKey, threadOwner, turnItems, type TrebellState, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { approvalOf, fields, questionsOf, text, type Prompt } from "./answers";
@@ -10,8 +11,10 @@ import { QuestionSheet, validateFiles, type ValidateFiles } from "./question-she
 const FORM_REFUSAL = "The new UI of Trebell Code cannot show forms yet, so this form was not filled in.";
 
 type Wire = Pick<AgentSocket, "answer" | "refuse">;
+type Leave = (threadId: string, words: SubmitDraft) => void;
 type Finish = (request: RpcServerRequest, result: unknown, line: string) => boolean;
-type Press = { readonly decision: string } | "submit" | "decline" | "cancel";
+/** A press of a card's button. A refusal can say why (note) and end the turn (stop), REQUEST-REFUSE-01. */
+type Press = { readonly decision: string; readonly note?: string; readonly stop?: boolean } | "submit" | "decline" | "cancel";
 interface Sending {
   readonly busy: boolean;
   readonly retry: { readonly press: Press; readonly reason: string } | null;
@@ -24,6 +27,10 @@ export class RequestSession {
   readonly sheet: QuestionSheet | null;
   readonly form: FormSheet | null;
   readonly sending = createStore<Sending>(() => ({ busy: false, retry: null }));
+  /** What the person writes to go with a refusal. It lives as long as the request, wherever its card shows. */
+  readonly note = createStore<{ readonly text: string }>(() => ({ text: "" }));
+  /** Whether the words written here go with the answer on its way. */
+  #given = false;
   readonly #finish: Finish;
   readonly #environment: () => string | null;
   readonly #validate: ValidateFiles;
@@ -50,6 +57,17 @@ export class RequestSession {
     }
   }
 
+  /**
+   * What the person wrote here that went to nobody, as a draft for the composer: the note to a step that was allowed, stopped or settled, the
+   * answer to a question that was cancelled or went away. A form's entries belong to their form alone.
+   */
+  unsent(): SubmitDraft | null {
+    if (this.#given) return null;
+    if (this.sheet) return this.sheet.unsent();
+    const text = this.note.getState().text.trim();
+    return text ? { text, attachments: [], contextChips: [] } : null;
+  }
+
   close(): void {
     this.request = null;
     this.#attempt.abort();
@@ -57,9 +75,10 @@ export class RequestSession {
     this.form?.close();
   }
 
-  async answer(press: Press): Promise<void> {
+  /** Whether the answer left this window. */
+  async answer(press: Press): Promise<boolean> {
     const { signal } = this.#attempt;
-    if (signal.aborted || this.sending.getState().busy) return;
+    if (signal.aborted || this.sending.getState().busy) return false;
     const request = this.request;
     const failed = (reason: string): void => this.sending.setState({ busy: false, retry: { press, reason } });
     let result: unknown;
@@ -67,20 +86,22 @@ export class RequestSession {
     if (typeof press === "object") {
       const options = this.prompt.kind === "approval" ? this.prompt.options : this.form?.consent;
       const offered = options?.find(option => option.decision === press.decision);
-      if (!offered) return;
-      result = this.prompt.kind === "approval" ? { decision: offered.decision }
+      if (!offered) return false;
+      const note = press.note?.trim();
+      this.#given = !!note;
+      result = this.prompt.kind === "approval" ? { decision: offered.decision, ...(note ? { note } : {}), ...(press.stop ? { stop: true } : {}) }
         : { action: "accept", content: null, _meta: offered.decision === "acceptForSession" ? { persist: "session" } : null };
-      line = offered.answered;
+      line = press.stop ? t("request.answered.stop") : note ? t("request.answered.note", { note }) : offered.answered;
     } else if (this.form) {
       if (press === "submit") {
         const content = this.form.content();
-        if (!content) return;
+        if (!content) return false;
         result = { action: "accept", content, _meta: null };
         line = t("request.answered.question");
       } else if (press === "decline" || press === "cancel") {
         result = this.form.acp ? { action: press, _meta: null } : { action: press, content: null, _meta: null };
         line = t(press === "decline" ? "request.answered.declined" : "request.answered.cancelled");
-      } else return;
+      } else return false;
     } else if (press === "cancel" && this.sheet) {
       result = { answers: {} };
       line = t("request.answered.cancelled");
@@ -90,12 +111,18 @@ export class RequestSession {
         if (request) result = await this.sheet.result(this.#validate, this.#environment(), signal);
       } catch (error) {
         if (!signal.aborted) failed(error instanceof Error && error.message ? error.message : t("error.noMessage"));
-        return;
+        return false;
       }
       line = t("request.answered.question");
-    } else return;
-    if (signal.aborted) return;
-    if (!request || request !== this.request || !this.#finish(request, result, line)) failed(t("sidebar.harness.disconnected"));
+      this.#given = true;
+    } else return false;
+    if (signal.aborted) return false;
+    const sent = !!request && request === this.request && this.#finish(request, result, line);
+    if (!sent) {
+      this.#given = false;
+      failed(t("sidebar.harness.disconnected"));
+    }
+    return sent;
   }
 }
 
@@ -135,6 +162,12 @@ interface Held {
   readonly signature: string;
 }
 
+/** The waiting approval of a thread that a message can refuse, the first one shown (REQUEST-REFUSE-01). */
+export function refusable(state: TrebellState, threadId: string | null): RequestSession | null {
+  const card = threadId === null ? undefined : state.requestCards[threadId]?.find(item => item.state === "waiting" && item.session.prompt.kind === "approval" && item.session.prompt.refusal.note);
+  return card?.state === "waiting" ? card.session : null;
+}
+
 // The adapter owns pending requests and its working line. The window also keeps the place and eventual line of each card. Only a
 // waiting card holds its live request and private answers. A drop clears the adapter's socket-bound requests, not these cards.
 export class RequestInbox {
@@ -142,17 +175,20 @@ export class RequestInbox {
   readonly #adapter: TimelineAdapter;
   readonly #wire: Wire;
   readonly #validate: ValidateFiles;
+  readonly #leave: Leave;
   readonly #held = new Map<string, Held>();
   readonly #seen = new Set<string>();
   readonly #moved = new Map<string, Place>();
   readonly #unplaced = new Map<string, Place>();
   readonly #unsubscribe: () => void;
 
-  constructor(store: TrebellStore, adapter: TimelineAdapter, wire: Wire, validate = validateFiles) {
+  /** leave: takes the words written in a card that ended without them. */
+  constructor(store: TrebellStore, adapter: TimelineAdapter, wire: Wire, validate = validateFiles, leave: Leave = () => undefined) {
     this.#store = store;
     this.#adapter = adapter;
     this.#wire = wire;
     this.#validate = validate;
+    this.#leave = leave;
     this.#unsubscribe = store.subscribe((state, previous) => {
       if (state.requests !== previous.requests) {
         for (const [id, held] of this.#held) {
@@ -273,10 +309,12 @@ export class RequestInbox {
   }
 
   #end(place: Place, state: Exclude<RequestCard["state"], "waiting">, line: string): void {
-    this.#held.get(place.id)?.session.close();
+    const session = this.#held.get(place.id)?.session, words = session?.unsent();
+    session?.close();
     this.#held.delete(place.id);
     this.#moved.delete(place.id);
     this.#put({ ...place, state, line });
+    if (words) this.#leave(place.threadId, words);
   }
 
   // An initialized request may predate the resume that names its turn. Pin it once, never to the next turn after an idle read.

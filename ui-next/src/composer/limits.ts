@@ -4,6 +4,8 @@
 
 /** The longest draft Send takes, in characters (COMPOSER-TEXT-01): a longer one is never cut, and Send is off until it is shortened. */
 export const MAX_DRAFT_CHARS = 200_000;
+/** The longest message that can go as a step's refusal (REQUEST-REFUSE-01), as the server takes its note. */
+export const MAX_NOTE_CHARS = 4000;
 /** A paste of this many characters or more attaches as a text file of its own (COMPOSER-PASTE-01). */
 export const LONG_PASTE_CHARS = 32_768;
 /** The files a draft holds (COMPOSER-ATTACH-01): files past that are left out, and the note line says how many. */

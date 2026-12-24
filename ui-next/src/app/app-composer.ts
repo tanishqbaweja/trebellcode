@@ -1,6 +1,8 @@
-import { giveBackEndedDrafts } from "../composer/sent-drafts";
+import { threadDraftKey } from "../composer/drafts";
+import { giveBackEndedDrafts, withDraftBack } from "../composer/sent-drafts";
 import { pageComposerSession, type ComposerSession } from "../composer/session";
 import { composerSendId } from "../composer/turn-state";
+import type { SubmitDraft } from "../protocol/wire";
 import { trebellStore } from "../store/store";
 import { prepareNewDraft } from "./draft-send";
 import { currentDraftRequest, watchNewDraft } from "./new-draft";
@@ -32,6 +34,11 @@ export function appComposerSession(): ComposerSession {
   });
   session = composer;
   return composer;
+}
+
+/** Words written in a request's card that ended without them go to its thread's composer, in front of what is there (REQUEST-REFUSE-01). */
+export function keepWords(threadId: string, words: SubmitDraft): void {
+  appComposerSession().drafts.update(threadDraftKey(threadId), held => withDraftBack(held, words, null));
 }
 
 /** Starts the app's composers' session, once: its drafts persisted, and the drafts of the sends that end before their turn given back. */

@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): REQUEST-QUESTION-01: a question keeps its lines and its code, a choice can carry a sketch and is picked by its number, an answer of the person's own can run over several lines and take a pasted picture, and what was written for a question that goes away moves to the composer.
 - 2026-12-24 (S2-asks): REQUEST-REFUSE-01: a refusal can say why, which the agent reads in every harness, or stop the turn. A message written while a card waits can be the refusal.
 - 2026-12-24 (S2-asks): REQUEST-APPROVAL-01: a card shows the command or the files with the lines that change for every harness, names what a screen does not draw, says how much of a long command and of a scrolling part is left, and lists the access Codex asks for.
 - 2026-12-24 (S2-asks): REQUEST-LEVEL-01 gives each access level one meaning in every harness, with what each harness is told. REQUEST-LEVEL-02 says what Auto lets pass and why it asks: Trebell no longer says yes to nearly everything that Cursor, Antigravity, OpenCode and Trebell Native ask about in Auto.
@@ -193,10 +194,10 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### REQUEST-QUESTION-01 The question card
 
-- **Milestone:** M1 (`item/tool/requestUserInput`), M2 (the digit keys that pick an option).
-- **What the person sees:** a card titled with the harness that asks ("Claude Code asks"), holding each question of the request: its short header, the question, and its options, each with its label and the line that explains it; one option is picked, or several where the question takes several. Under the options, a field for an answer of the person's own and Attach files for files to go with that answer, both left out for a question that takes only its own options. Submit is off until every question that needs an answer has one (an option, words of the person's own or a file), and its tooltip says so; Cancel answers with no answers. A card with more questions of the same thread waiting says how many.
+- **Milestone:** M1 (`item/tool/requestUserInput`), M2 (the digit keys that pick an option, the question's own lines and code, a sketch with an option, an answer of several lines).
+- **What the person sees:** a card titled with the harness that asks ("Claude Code asks"), holding each question of the request: its short header, the question, and its options, each with its label and the line that explains it; one option is picked, or several where the question takes several. The question stands as the agent wrote it, with its lines and its lists, and its code in the code face. The first nine options carry their number. An option that comes with a sketch or a piece of code shows it under itself, its lines whole. Under the options, a field for an answer of the person's own, which grows with what is written in it, and Attach files for files to go with that answer, both left out for a question that takes only its own options. Submit is off until every question that needs an answer has one (an option, words of the person's own or a file), and its tooltip says so; Cancel answers with no answers. A card with more questions of the same thread waiting says how many.
 - **States:** waiting / answering / answered / cancelled / the answer not sent (REQUEST-ANSWER-01).
-- **Data:** the request's `questions`, each `{id, header, question, options, allowMultiple, required, allowCustomAnswer}` (WIRE-REQUEST-01's example; `src/agent-relay.mjs:3082-3090`); the answer `{answers:{<id>:{answers:[...]}}}`, and Cancel's `{answers:{}}` (`ui/src/App.jsx:4977-4978`); an option answers with its `value` where it has one, else its label (`choiceValue`, `ui/src/components/QuestionModal.jsx:29`); files, uploaded as the composer's are (COMPOSER-ATTACH-01) and checked before the answer goes (`POST /api/attachments/validate`, `src/gui-server.mjs:3751`), which names a document by the file its text was extracted to; the classic's dialog (`ui/src/components/QuestionModal.jsx:32-104`).
+- **Data:** the request's `questions`, each `{id, header, question, options, allowMultiple, required, allowCustomAnswer}`, an option with its `label`, `description`, `value` and `preview` (WIRE-REQUEST-01's example; `src/agent-relay.mjs:3082-3090`); the answer `{answers:{<id>:{answers:[...]}}}`, and Cancel's `{answers:{}}` (`ui/src/App.jsx:4977-4978`); an option answers with its `value` where it has one, else its label (`choiceValue`, `ui/src/components/QuestionModal.jsx:29`); files, uploaded as the composer's are (COMPOSER-ATTACH-01) and checked before the answer goes (`POST /api/attachments/validate`, `src/gui-server.mjs:3751`), which names a document by the file its text was extracted to; the classic's dialog (`ui/src/components/QuestionModal.jsx:32-104`).
 - **Rules:**
   - A question marked `secret` hides what is typed and takes no files. Its answer goes to the harness and shows nowhere in the window.
   - A question that takes only its own options (`allowCustomAnswer` false) shows no field and no Attach files, and answers with the option picked.
@@ -204,6 +205,10 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Files go with their own question's answer only: up to 100 files across the card, a file refused for its size is named while the files taken stay, and a remove takes only its own file.
   - A question can be answered immediately without files. Picking files blocks Submit from the start of loading the file helper through upload. New text stays with that question. An earlier upload or removal never clears a later picker error.
   - Escape with the keyboard in the card is its Cancel (REQUEST-ANSWER-01).
+  - The agent's words are text, never markup: only what stands between backticks is drawn as code.
+  - A digit picks the option of that number, in the question that has the keyboard, else in the first one without an answer. In a field, or with a menu or a dialog open, a digit is only a digit. The keyboard then goes on to the next question without an answer, or to Submit. In a question that takes several options it stays where it is.
+  - In the field, Enter sends once every question that needs an answer has one, and goes on to the next one until then. Shift+Enter starts a new line. A picture pasted there goes with that answer. A paste that has words stays words.
+  - What the person wrote and attached for a question that ends without it (its turn was stopped, the agent no longer waits, another window took it, the person cancelled it) moves to the composer of its thread, in front of what is there. The options picked, a file still on its way and an answer marked `secret` do not.
 - **Checks:**
   - a. Given a question with options "node --test" and "vitest", when the person picks "node --test" and presses Submit, then the answer is `{"answers":{"q1":{"answers":["node --test"]}}}`.
   - b. Given two questions and only the first answered, then Submit is off and its tooltip says every question needs an answer.
@@ -211,7 +216,12 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given a Word document attached to an answer, then it is named with the file its text was extracted to.
   - e. Given a double click on Submit, then one answer is sent, and the next question's card answers nothing.
   - f. Given a file picked while the upload helper loads, cancelling the question prevents any upload from starting. The next question gets neither its files nor its answer.
-- **Test hooks:** `data-tb="request.question"` with `data-tb-request-id`; `data-tb="question.option"` with `aria-pressed`; `data-tb="question.own"`; `data-tb="question.attach"`; `data-tb="question.file"`; `data-tb="question.submit"`; `data-tb="question.cancel"`.
+  - g. Given a question of several lines with a list and a piece of code, then each line stands on its own and the code is in the code face.
+  - h. Given a question with three options and the keyboard in no field, when the person presses 2, then the second is picked and the keyboard is on Submit. Given the keyboard in the composer, then 2 is typed there.
+  - i. Given an answer of two lines and a picture pasted into it, when the person presses Enter, then both go with it.
+  - j. Given words typed and a file attached, when the turn is stopped, then both are in the composer of that thread.
+  - k. Given an option with a `preview`, then its lines stand under that option, unbroken.
+- **Test hooks:** `data-tb="request.question"` with `data-tb-request-id`; `data-tb="question.part"`; `data-tb="question.option"` with `aria-pressed`; `data-tb="question.preview"`; `data-tb="question.own"`; `data-tb="question.attach"`; `data-tb="question.file"`; `data-tb="question.submit"`; `data-tb="question.cancel"`.
 - **Sources:** `ui/src/components/QuestionModal.jsx:29-104`; `ui/src/App.jsx:3232`, `:4977-4978`; `src/agent-relay.mjs:3082-3090`; WIRE-REQUEST-01; LEDGER-REQ-1, LEDGER-REQ-3, LEDGER-REQ-4, LEDGER-REQ-10, LEDGER-REQ-12.
 
 ### REQUEST-ANSWER-01 Answering a card

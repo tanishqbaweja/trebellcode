@@ -1,9 +1,10 @@
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useStore } from "zustand";
 import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { desktopPicker, fileSource } from "../composer/browser-files";
 import { MAX_FILES } from "../composer/limits";
+import { inField } from "../keys/focus";
 import { pressOnce } from "../press/press-once";
 import { harnessName } from "../sidebar/rows";
 import { threadOwner, useTrebell } from "../store/store";
@@ -84,12 +85,12 @@ function Actions({ children }: { readonly children: ReactNode }) {
   return <div className={styles.actions}>{useContext(CardBelow) && <Below />}{children}</div>;
 }
 
-function Code({ hook, children }: { readonly hook: string; readonly children: ReactNode }) {
+function Code({ hook, sketch = false, children }: { readonly hook: string; readonly sketch?: boolean; readonly children: ReactNode }) {
   const box = useRef<HTMLPreElement>(null);
   const [below, look] = useBelow(box);
   return (
     <div className={styles.part}>
-      <pre ref={box} className={styles.code} data-tb={hook} data-tb-data="" tabIndex={0} onScroll={look}>{children}</pre>
+      <pre ref={box} className={sketch ? `${styles.code} ${styles.sketch}` : styles.code} data-tb={hook} data-tb-data="" tabIndex={0} onScroll={look}>{children}</pre>
       {below && <Below />}
     </div>
   );
@@ -142,16 +143,35 @@ function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
 
 function DecisionButtons({ options, session }: { readonly options: readonly Decision[]; readonly session: RequestSession }) {
   const { busy, retry } = useStore(session.sending);
+  const { text } = useStore(session.note);
   const choice = typeof retry?.press === "object" ? retry.press.decision : null;
-  return options.map(({ decision, label }) => (
-    <button type="button" key={decision} className={decision === "accept" ? styles.main : undefined} data-tb="request.option" data-tb-decision={decision}
-      data-tb-data="" aria-pressed={choice === null ? undefined : choice === decision} disabled={busy} onClick={requestPress(() => void session.answer({ decision }))}>
-      {label}
-    </button>
-  ));
+  return options.map(({ decision, label }) => {
+    // Words written for the agent go with the refusal, and its button says so.
+    const note = decision === "decline" && text.trim() ? text : undefined;
+    return (
+      <button type="button" key={decision} className={decision === "accept" ? styles.main : undefined} data-tb="request.option" data-tb-decision={decision}
+        data-tb-data="" aria-pressed={choice === null ? undefined : choice === decision} disabled={busy} onClick={requestPress(() => void session.answer({ decision, note }))}>
+        {note ? t("request.denyNote", { option: label }) : label}
+      </button>
+    );
+  });
+}
+
+function Note({ session }: { readonly session: RequestSession }) {
+  const { busy } = useStore(session.sending);
+  const { text } = useStore(session.note);
+  return (
+    <textarea className={styles.own} rows={1} maxLength={4000} autoComplete="off" disabled={busy} data-tb="request.note" aria-label={t("request.note")} placeholder={t("request.note")}
+      value={text} onChange={event => session.note.setState({ text: event.target.value })} onKeyDown={event => {
+        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        if (!event.repeat && text.trim()) void session.answer({ decision: "decline", note: text });
+      }} />
+  );
 }
 
 function ApprovalBody({ approval, session }: { readonly approval: Approval; readonly session: RequestSession }) {
+  const { busy } = useStore(session.sending);
   return (
     <>
       {approval.reason && <p className={styles.reason} data-tb-data="">{approval.reason}</p>}
@@ -166,7 +186,9 @@ function ApprovalBody({ approval, session }: { readonly approval: Approval; read
       {approval.moreFiles > 0 && <p className={styles.reason} data-tb="request.moreFiles">{t("request.moreFiles", { count: approval.moreFiles })}</p>}
       {approval.link && <p className={styles.reason}><a href={approval.link} target="_blank" rel="noopener noreferrer" data-tb="request.link" data-tb-data="">{approval.link}</a></p>}
       {approval.options.map(option => option.warning && <p key={option.decision} className={styles.note} data-tb-data="">{option.label} {option.warning}</p>)}
+      {approval.refusal.note && <Note session={session} />}
       <Actions>
+        {approval.refusal.stop && <button type="button" data-tb="request.stop" disabled={busy} onClick={requestPress(() => void session.answer({ decision: "decline", stop: true }))}>{t("request.denyStop")}</button>}
         <DecisionButtons options={approval.options} session={session} />
       </Actions>
     </>
@@ -278,26 +300,94 @@ function FormBody({ form, session, busy }: { readonly form: FormSheet; readonly 
   );
 }
 
+/** An agent's words as it wrote them: their lines, and what stands between backticks in the code face. */
+function Said({ text }: { readonly text: string }) {
+  return text.split(/(\n?```[\s\S]*?(?:```\n?|$)|`[^`\n]+`)/).map((part, at) => at % 2 === 0 ? part : part.includes("```")
+    ? <code key={at} className={styles.block}>{part.replace(/^\n?```(?:[^\n]*\n)?|\n?```\n?$/g, "")}</code> : <code key={at}>{part.slice(1, -1)}</code>);
+}
+
+const partsOf = (card: Element): HTMLElement[] => [...card.querySelectorAll<HTMLElement>('[data-tb="question.part"]')];
+const optionsOf = (part: Element | undefined): HTMLElement[] => [...part?.querySelectorAll<HTMLElement>('[data-tb="question.option"]') ?? []];
+
+/** After an answer the keyboard goes on to the first question without one, or to Submit. */
+function goOn(sheet: QuestionSheet, card: Element): void {
+  // Submit can take the keyboard only once it is on.
+  requestAnimationFrame(() => {
+    const open = partsOf(card)[sheet.questions.findIndex((_, index) => !sheet.answered(index))];
+    (open?.querySelector<HTMLElement>("button, textarea, input") ?? card.querySelector<HTMLElement>('[data-tb="question.submit"]'))?.focus();
+  });
+}
+
+/**
+ * A digit picks the choice of that number while the keyboard is in no field (REQUEST-QUESTION-01): in the question that has it, else in the
+ * first one without an answer.
+ */
+function useDigits(sheet: QuestionSheet, busy: boolean, body: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    if (busy) return;
+    const pick = (event: KeyboardEvent): void => {
+      const card = body.current?.closest("section");
+      if (!card || event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || !/^[1-9]$/.test(event.key) || inField() || document.querySelector("[data-tb-layer]")) return;
+      const parts = partsOf(card), held = parts.findIndex(part => part.contains(document.activeElement));
+      const at = held >= 0 ? held : Math.max(0, sheet.questions.findIndex((_, index) => !sheet.answered(index)));
+      const question = sheet.questions[at], option = question?.options[Number(event.key) - 1];
+      if (!question || !option) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      sheet.choose(question, option.value);
+      // Several can be picked where a question takes several, so the keyboard stays there.
+      if (question.multiple) optionsOf(parts[at])[Number(event.key) - 1]?.focus();
+      else goOn(sheet, card);
+    };
+    window.addEventListener("keydown", pick, true);
+    return () => window.removeEventListener("keydown", pick, true);
+  }, [sheet, busy, body]);
+}
+
 function QuestionBody({ sheet, session, busy }: { readonly sheet: QuestionSheet; readonly session: RequestSession; readonly busy: boolean }) {
   const parts = useStore(sheet.parts);
+  const first = useRef<HTMLFieldSetElement>(null);
+  useDigits(sheet, busy, first);
+  const enter = (event: ReactKeyboardEvent): void => {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (sheet.complete && !sheet.uploading) void session.answer("submit");
+    else goOn(sheet, event.currentTarget.closest("section")!);
+  };
   const reason = sheet.uploading ? t("composer.off.uploading") : !sheet.complete ? t("request.question.needsAnswer") : undefined;
   return (
     <>
       {sheet.questions.map((q, index) => {
         const { selected, draft } = parts[index]!;
+        const own = {
+          className: styles.own, autoComplete: "off", "data-tb": "question.own", "aria-label": t("request.question.own"), placeholder: t("request.question.own"), value: draft.text,
+          onKeyDown: enter, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => sheet.write(q, event.target.value),
+        };
         return (
-          <fieldset key={q.id} className={styles.part} disabled={busy}>
-            <legend data-tb-data="">{q.header && <small>{q.header}</small>}{q.question}</legend>
-            {q.options.map(option => (
-              <button type="button" key={option.value} className={styles.option} data-tb="question.option" aria-pressed={selected.includes(option.value)}
-                onClick={requestPress(() => sheet.choose(q, option.value))} data-tb-data="">
-                {option.label}{option.description && <small>{option.description}</small>}
-              </button>
+          <fieldset key={q.id} ref={index ? undefined : first} className={styles.part} disabled={busy} data-tb="question.part">
+            <legend data-tb-data="">{q.header && <small>{q.header}</small>}<Said text={q.question} /></legend>
+            {q.options.map((option, at) => (
+              <div key={option.value}>
+                <button type="button" className={styles.option} data-tb="question.option" aria-pressed={selected.includes(option.value)} aria-keyshortcuts={at < 9 ? String(at + 1) : undefined}
+                  onClick={requestPress(() => sheet.choose(q, option.value))} data-tb-data="">
+                  {at < 9 && <span className={styles.number} aria-hidden="true">{at + 1}</span>}
+                  <span>{option.label}{option.description && <small><Said text={option.description} /></small>}</span>
+                </button>
+                {option.preview && <Code hook="question.preview" sketch>{option.preview}</Code>}
+              </div>
             ))}
             {q.custom && (
               <>
-                <input className={styles.own} type={q.secret ? "password" : "text"} autoComplete="off" data-tb="question.own" aria-label={t("request.question.own")} placeholder={t("request.question.own")}
-                  value={draft.text} onChange={event => sheet.write(q, event.target.value)} />
+                {q.secret ? <input {...own} type="password" /> : (
+                  <textarea {...own} rows={1} onPaste={event => {
+                    // A picture on the clipboard goes with the answer. Text stays text, even where a picture of it comes along.
+                    const files = [...event.clipboardData.files];
+                    if (!files.length || event.clipboardData.getData("text/plain")) return;
+                    event.preventDefault();
+                    void sheet.attach(q, files.map(fileSource));
+                  }} />
+                )}
                 {!q.secret && <div className={styles.files}>
                   {draft.files.map(file => (
                     <span className={styles.file} data-tb="question.file" key={file.id}>

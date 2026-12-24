@@ -43,6 +43,8 @@ export interface Approval {
   /** A page the person is asked to open first, by its address. */
   readonly link: string | null;
   readonly options: readonly Decision[];
+  /** What a refusal can carry: words for the agent, and the end of the turn. */
+  readonly refusal: { readonly note: boolean; readonly stop: boolean };
 }
 
 export interface Question {
@@ -54,7 +56,15 @@ export interface Question {
   readonly custom: boolean;
   /** An answer nobody else should read: a password or a key. */
   readonly secret: boolean;
-  readonly options: readonly { readonly value: string; readonly label: string; readonly description: string }[];
+  readonly options: readonly Choice[];
+}
+
+export interface Choice {
+  readonly value: string;
+  readonly label: string;
+  readonly description: string;
+  /** A sketch or a piece of code that shows what the choice would be. */
+  readonly preview: string;
 }
 
 export type Prompt = Approval | FormSheet | { readonly kind: "question"; readonly questions: readonly Question[] };
@@ -104,8 +114,9 @@ export function approvalOf(params: Readonly<Record<string, unknown>>): Approval 
   const given = text(params.trebellLink), link = webAddress(given);
   // The host is what the person decides on, so words about it never stand in its place.
   const reason = [text(target.host), text(params.reason), link ? "" : given].filter(Boolean).join("\n") || text(params.path);
+  const refusal = options.some(option => option.decision === "decline") ? list(params.trebellRefusal) : [];
   const moreFiles = files.length > 0 ? number(params.trebellFileChangesMore) : 0;
-  return { kind: "approval", title, reason, access: list(params.trebellAccess).map(text), command, parts: parts.length ? parts : [command], files, moreFiles, link, options };
+  return { kind: "approval", title, reason, access: list(params.trebellAccess).map(text), command, parts: parts.length ? parts : [command], files, moreFiles, link, options, refusal: { note: refusal.includes("note"), stop: refusal.includes("stop") } };
 }
 
 export function questionsOf(params: Readonly<Record<string, unknown>>): Prompt | null {
@@ -119,7 +130,7 @@ export function questionsOf(params: Readonly<Record<string, unknown>>): Prompt |
     const options = list(q.options).flatMap(value => {
       const option = fields(value);
       const label = text(option.label);
-      return label ? [{ label, value: text(option.value) || label, description: text(option.description) }] : [];
+      return label ? [{ label, value: text(option.value) || label, description: text(option.description), preview: text(option.preview) }] : [];
     });
     questions.push({ id, header: text(q.header), question: text(q.question), required: q.required !== false, multiple: q.allowMultiple === true, custom: q.allowCustomAnswer !== false, secret: q.secret === true, options });
   }

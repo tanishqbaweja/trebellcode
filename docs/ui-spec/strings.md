@@ -574,6 +574,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.hint` | Type a message, / for commands, @ for files | The empty text box (COMPOSER-TEXT-01) |
 | `composer.queue` | Queue | The button with a draft while a turn runs, by the setting (COMPOSER-FOLLOW-01) |
 | `composer.queue.tooltip` | Send after this turn completes | Its tooltip |
+| `composer.deny` | Deny with this | Beside Queue or Steer while a step's approval waits: the message goes as its refusal (REQUEST-REFUSE-01) |
 | `composer.steer` | Steer | The same button, by the setting |
 | `composer.steer.tooltip` | Send into the running turn | Its tooltip |
 | `composer.off.connecting` | Connecting to Trebell's server | Send's tooltip while it is off (COMPOSER-SEND-01) |
@@ -684,6 +685,9 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.file.secret` | Its lines are not shown here, since it can hold passwords or keys. | Under such a file |
 | `request.moreFiles` | one: {count} more file; other: {count} more files | Under the files an approval names, where the change touches more |
 | `request.deny` | Deny | An approval card's buttons |
+| `request.note` | Say why, or what to do instead | An approval card, the line a refusal's words are written in (REQUEST-REFUSE-01) |
+| `request.denyNote` | {option} with this note | The refusing button while that line holds words; option: its own word (Deny, Reject) |
+| `request.denyStop` | Deny and stop | An approval card's button that ends the turn too |
 | `request.allowSession` | Allow session | The same |
 | `request.allowCommands` | Allow commands this session | The same, where the session covers commands |
 | `request.allowEdits` | Allow edits this session | The same, where the session covers edits |
@@ -693,6 +697,8 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.answered.allowOnce` | Allowed once | An answered card's line (REQUEST-ANSWER-01, CONV-REQ-01) |
 | `request.answered.allowSession` | Allowed for this session | The same |
 | `request.answered.deny` | Denied | The same |
+| `request.answered.note` | Denied, and told the agent: {note} | A card's line once it was refused with a note |
+| `request.answered.stop` | Denied, and the turn stopped | The same, with "Deny and stop" |
 | `request.answered.option` | Answered: {option} | The same, for the harness's own choice |
 | `request.answered.question` | Answered | The same, for a question or form |
 | `request.answered.cancelled` | Cancelled | The same, for a question or form cancelled |

@@ -11,6 +11,7 @@ import { formatSize } from "../format/sizes";
 import { countComposer } from "../perf";
 import { pressOnce } from "../press/press-once";
 import type { SubmitDraft, TokenUsage } from "../protocol/wire";
+import { refusable } from "../requests/inbox";
 import { useTrebellStore, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { desktopPicker, droppedSources, fileSource, holdsFiles } from "./browser-files";
@@ -19,7 +20,7 @@ import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, 
 import { contextReading, contextShown, contextTip } from "./context-meter";
 import type { Draft, DraftFile, NoteLine } from "./drafts";
 import type { FileKind } from "./files";
-import { MAX_DRAFT_CHARS } from "./limits";
+import { MAX_DRAFT_CHARS, MAX_NOTE_CHARS } from "./limits";
 import { sameProject, type ComposerProject } from "./mentions";
 import { onModelPickerCommand } from "./model-picker-command";
 import { pasteRoute } from "./paste";
@@ -214,6 +215,7 @@ export function Composer(props: ComposerProps) {
   const sendMode = useTrebellStore(store, state => composerSendMode(state, threadId));
   const sending = sendId !== null;
   const compacting = useTrebellStore(store, state => composerCompacting(state, threadId));
+  const asked = useTrebellStore(store, state => refusable(state, threadId));
   const usage = useTrebellStore(store, state => (threadId === null ? null : (state.usage.byThread[threadId]?.usage ?? null)));
   // A Stop pressed is the Stop of the turn that runs, or before the turn exists of the send on its way, which carries on to the turn
   // that send starts: it reads Stopping until that turn ends or that send has gone, and the next turn or send has a Stop of its own.
@@ -354,6 +356,15 @@ export function Composer(props: ComposerProps) {
     }
     input.current?.focus();
     return true;
+  };
+  // A message can be the refusal of the step whose card waits (REQUEST-REFUSE-01): its words alone, as the card's own line takes them.
+  const refusing = button.kind === "send" && button.state === "ready" && button.mode !== "send" && !draft.files.length && draft.text.length <= MAX_NOTE_CHARS ? asked : null;
+  const refuse = (): void => {
+    if (!refusing || session.drafts.get(draftKey) !== draft) return;
+    void refusing.answer({ decision: "decline", note: draft.text }).then(sent => {
+      if (sent && session.drafts.get(draftKey) === draft) session.drafts.clear(draftKey);
+    });
+    input.current?.focus();
   };
   const openPickerOf =
     (name: Exclude<OpenPicker, null>) =>
@@ -587,6 +598,7 @@ export function Composer(props: ComposerProps) {
             )}
             <span className={styles.end}>
               <ContextMeter threadId={props.onCompact ? threadId : null} usage={usage} compacting={compacting} onCompact={editor.compact} />
+              {refusing && <button type="button" className={styles.retry} data-tb="composer.deny" onClick={pressOnce(refuse)}>{t("composer.deny")}</button>}
               <SendButton
                 target={button.kind === "stop" ? stopKeys.at(-1) : turnId ?? draftKey}
                 draft={draft}

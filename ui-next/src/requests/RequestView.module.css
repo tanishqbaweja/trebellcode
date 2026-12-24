@@ -195,6 +195,29 @@
   padding: 0;
   border: 0;
 }
+.part legend {
+  white-space: pre-wrap;
+}
+/* Code in an agent's question, and the lines of a longer piece of it. */
+.part legend code,
+.option code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+.block {
+  display: block;
+  margin-block: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+  font-weight: normal;
+}
+/* A sketch is drawn with its characters, so its lines are never broken. */
+.sketch {
+  margin-top: var(--space-1);
+  white-space: pre;
+  word-break: normal;
+}
 .part legend,
 .fieldTitle {
   padding: 0;
@@ -218,9 +241,22 @@
 .part [aria-invalid="true"] {
   border-color: var(--fail);
 }
-.card button.option,
+.card button.option {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  white-space: pre-wrap;
+}
+.number {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
 .own {
   display: block;
+}
+.card button.option,
+.own {
   width: 100%;
   margin-top: var(--space-2);
   text-align: start;
@@ -229,8 +265,14 @@
 .own {
   background: var(--canvas);
 }
+/* A field as high as what is written in it. */
 textarea.own {
+  field-sizing: content;
+  max-height: var(--report-max-h);
   resize: vertical;
+}
+.card > .own {
+  margin-top: 0;
 }
 .files,
 .note {
