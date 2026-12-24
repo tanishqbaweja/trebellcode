@@ -45,6 +45,8 @@ export const textSegmentItem=z.object({
   text:z.string(),
   reply:z.object({itemId,offset:z.int().nonnegative()}).nullable(),
   superseded:z.object({reason:supersededReason}).nullable(),
+  // The stretch is a plan the harness proposes (CONV-PROPOSAL-01).
+  plan:z.literal(true).optional(),
 }).refine(item=>item.superseded===null||item.reply===null,{message:"A superseded segment's reply is null: its text is no part of the reply",path:["reply"]});
 
 // The turn's reply as one text: a turn stored before segments, an imported one, and Codex's messages from M2.

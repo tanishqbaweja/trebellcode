@@ -61,6 +61,16 @@ test("COMPOSER-PASTE-01: a copy from an office suite, its text, its HTML and a p
 const READY: ComposerStatus = { connected: true, sending: false, sendingMode: null, turn: "none", followUpMode: "queue", models: { state: "ready", reason: null }, thread: "read" };
 const draft = (text: string, files = 0, uploading = 0): DraftMeasure => ({ length: text.length, blank: text.trim() === "", files, uploading });
 
+test("CONV-PROPOSAL-01 d: with nothing typed or attached the button carries the plan out, once it could send", () => {
+  const planned: ComposerStatus = { ...READY, proposal: true };
+  assert.deepEqual(composerButton(planned, draft("")), { kind: "carryOut" });
+  assert.equal(composerButton(planned, draft("Wait")).kind, "send");
+  assert.equal(composerButton(planned, draft("", 1)).kind, "send");
+  assert.deepEqual(composerButton({ ...planned, connected: false }, draft("")).reason, "connecting");
+  for (const waits of [{ thread: "opening" }, { models: { state: "loading", reason: null } }, { setupBlock: "checking" }] as const) assert.equal(composerButton({ ...planned, ...waits }, draft("")).kind, "send");
+  assert.equal(composerButton({ ...planned, turn: "running" }, draft("")).kind, "stop");
+});
+
 test("COMPOSER-SEND-01: Send is ready for a draft with text or a file, and off, with its reason, while the draft is empty, over the limit or its files upload", () => {
   assert.deepEqual(composerButton(READY, draft("Fix the offsets")), { kind: "send", mode: "send", state: "ready", reason: null });
   assert.deepEqual(composerButton(READY, draft("", 1)), { kind: "send", mode: "send", state: "ready", reason: null }, "a file alone can be sent");

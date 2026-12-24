@@ -2,6 +2,7 @@ import { isNoticeItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { ItemRecord } from "../store/records";
 import { itemAt, type TrebellState } from "../store/store";
 import { replyParts } from "./charts";
+import { planIsLong } from "./proposed-plan";
 import { isAnswer, type ConversationRow } from "./rows";
 import { runningTail } from "./step-details";
 import { stepStatus, type ToolItem } from "./steps";
@@ -50,6 +51,12 @@ const MARK_PX = 24;
 const TEXT_PAD_PX = 8;
 // The finished answer's 24 px action strip takes the place of the row and text's two bottom paddings.
 const REPLY_EXTRA_PX = 16;
+// A proposed plan's frame: its name, the line of what one can do with it and their borders; its beginning, where it is folded; and the
+// line that unfolds it (CONV-PROPOSAL-01).
+const PLAN_PX = 26 + 37 + 2;
+const PLAN_FOLDED_PX = 336;
+const PLAN_MORE_PX = 24;
+const PLAN_SIDES_PX = 34;
 // A chart's card: its name, its frame and the space over it (ChartCard.module.css).
 const CHART_PX = 376;
 const CHART_WIDE_PX = 536;
@@ -268,6 +275,10 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
         return ROW_PAD_PX + 8 + UI_LINE_PX + (open ? TEXT_PAD_PX + textHeight(textOf(item), lanePx) : 0);
       }
       const { text: words, charts } = replyParts(textOf(item), true);
+      if (row.proposal !== null) {
+        const plan = textHeight(words, lanePx - PLAN_SIDES_PX) + 12;
+        return ROW_PAD_PX + PLAN_PX + (row.proposal === "folded" ? Math.min(plan, PLAN_FOLDED_PX) : plan) + (planIsLong(words) ? PLAN_MORE_PX : 0);
+      }
       const text = Math.max(TEXT_LINE_PX, textHeight(words, lanePx)) + charts.reduce((sum, chart) => sum + (chart.mode === "wide" ? CHART_WIDE_PX : CHART_PX), 0);
       const actions = item && isAnswer(item) && state.turns.byKey[row.turnKey]?.status !== "inProgress";
       return ROW_PAD_PX + TEXT_PAD_PX + text + (row.restartCut ? 4 + SMALL_LINE_PX : 0) + (actions ? REPLY_EXTRA_PX : 0);

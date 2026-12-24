@@ -70,7 +70,8 @@ function refuse(message){throw new TypeError("A stored text segment "+message)}
  * the turn's reply item that holds this text and where the text starts in it ({itemId, offset}, offset counted in the reply as stored),
  * or null; superseded marks text that was shown and then replaced ({reason}), whose reply is then null, as it is no part of the reply.
  */
-export function storedTextSegment({turnId,number,phase,text,reply=null,superseded=null}={}){
+// plan: the text is a plan the harness proposes.
+export function storedTextSegment({turnId,number,phase,text,reply=null,superseded=null,plan=false}={}){
   if(typeof turnId!=="string"||!turnId)refuse("belongs to a turn: turnId is its id.");
   if(!Number.isInteger(number)||number<1)refuse("is numbered from 1 in its turn.");
   if(!SEGMENT_PHASES.includes(phase))refuse(`is stored once it closes, so its phase is one of ${SEGMENT_PHASES.join(", ")}.`);
@@ -78,7 +79,7 @@ export function storedTextSegment({turnId,number,phase,text,reply=null,supersede
   if(reply!==null&&(typeof reply?.itemId!=="string"||!reply.itemId||!Number.isInteger(reply.offset)||reply.offset<0))refuse("names its reply as {itemId, offset}, offset a whole number from 0, or as null.");
   if(superseded!==null&&!SUPERSEDED_REASONS.includes(superseded?.reason))refuse(`marks replaced text with a reason, one of ${SUPERSEDED_REASONS.join(", ")}.`);
   if(superseded&&reply)refuse("that was replaced is no part of the reply, so its reply is null.");
-  return {type:TEXT_SEGMENT,id:textSegmentId(turnId,number),phase,text,reply:reply&&{itemId:reply.itemId,offset:reply.offset},superseded:superseded&&{reason:superseded.reason}};
+  return {type:TEXT_SEGMENT,id:textSegmentId(turnId,number),phase,text,reply:reply&&{itemId:reply.itemId,offset:reply.offset},superseded:superseded&&{reason:superseded.reason},...(plan?{plan:true}:{})};
 }
 
 // A turn's items without its segments: the same list when it has none, so a reader of a thread stored before segments, or of one that

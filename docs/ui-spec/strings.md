@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): `conv.proposal` and its nine, and `composer.carryOut` and its two, for a plan the agent proposes (CONV-PROPOSAL-01).
 - 2026-12-24 (S2-flow): `conv.message.waits`, for a message sent into a turn that its harness has not read yet (CONV-MSG-01).
 - 2026-12-24 (S2-flow): `conv.live.servers`, for a harness that still starts MCP servers (CONV-LIVE-02).
 - 2026-12-24 (S2-flow): `conv.limit.*`, what is known of a used-up allowance (CONV-LIMIT-01).
@@ -529,6 +530,16 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.reply.copyName` | Copy the reply | Its name |
 | `conv.reply.copied` | Copied | The same, for 1.5 s after a copy |
 | `conv.reply.copyFailed` | Copy failed | The same, when the clipboard refuses |
+| `conv.proposal` | Proposed plan | The name of the card of a plan the agent proposes (CONV-PROPOSAL-01) |
+| `conv.proposal.more` | Show all of it | Opens a long plan that is folded to its beginning |
+| `conv.proposal.less` | Show less | Folds it again |
+| `conv.proposal.copy` | Copy the plan | The name of its Copy |
+| `conv.proposal.save` | Save as a file | Saves the plan where the person keeps files |
+| `conv.proposal.add` | Add to the project | Writes the plan into the project's plans folder |
+| `conv.proposal.added` | In the project as {path} | Where it is, once it is written |
+| `conv.proposal.addFailed` | Not added to the project: {reason} | The server's reason, when it could not be written |
+| `conv.proposal.answer` | Answer a point | Opens the list of the plan's points |
+| `conv.proposal.points` | The plan's points | That list's name |
 | `conv.reply.fork` | Fork | The final reply's Fork (M4) |
 | `conv.reply.quote` | Quote | The final reply's Quote (M4) |
 
@@ -647,6 +658,9 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.continue.tooltip` | Go on from where the last turn stopped, without a message | Its tooltip |
 | `composer.continuing` | Continuing | The same button once pressed, until the turn runs |
 | `composer.continue.failed` | The turn could not go on. | The note line when the server refused it, followed by the reason |
+| `composer.carryOut` | Carry it out | The button with nothing typed behind a turn that ended with a proposed plan (CONV-PROPOSAL-01) |
+| `composer.carryOut.tooltip` | Tell the agent to do what its plan says | Its tooltip |
+| `composer.carryOut.message` | Carry out the plan. | The message it sends |
 | `composer.queue` | Queue | The button with a draft while a turn runs, by the setting (COMPOSER-FOLLOW-01) |
 | `composer.queue.tooltip` | Send after this turn completes | Its tooltip |
 | `composer.steer` | Steer | The same button, by the setting |

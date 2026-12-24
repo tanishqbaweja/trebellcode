@@ -13,7 +13,8 @@ import { MAX_DRAFT_CHARS } from "./limits";
 //   - the models are loading, or there is none to use (a follow-up goes to the running turn's model, so it needs no model list).
 // With the draft empty, while the turn runs, a send is on its way or a compaction that can be stopped runs, the button is Stop, and
 // Stopping once it was pressed or the server says the turn is stopping. With the draft empty and nothing running behind a turn that was
-// stopped or failed, it is Continue, which carries that turn on without a message (COMPOSER-CONTINUE-01).
+// stopped or failed, it is Continue, which carries that turn on without a message (COMPOSER-CONTINUE-01). Behind a turn that ended with a
+// plan its harness proposes, it is Carry it out, which sends that as the person's message (CONV-PROPOSAL-01).
 
 /** The models the composer sends with (COMPOSER-MODEL-01): ready, loading, or none to use, with the server's reason. */
 export interface ModelsState {
@@ -35,6 +36,8 @@ export interface ComposerStatus {
   readonly followUpMode: "queue" | "steer";
   /** The thread's last turn was stopped or failed and can go on: offered, or pressed and on its way. */
   readonly carryOn?: "offered" | "pressed" | null;
+  /** The thread's last turn ended with a plan to carry out. */
+  readonly proposal?: boolean;
   readonly setupBlock?: "checking" | "unconfirmed" | null;
   readonly models: ModelsState;
   /** The composer's thread: read, opening, or failed to open (thread-picks.ts); a new draft's is read, as it has none to read. */
@@ -54,10 +57,11 @@ export interface DraftMeasure {
 export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "opening" | "open-failed" | "models-loading" | "no-models" | NonNullable<ComposerStatus["setupBlock"]>;
 export type SendMode = "send" | "queue" | "steer";
 
-/** The button: Stop or Continue, which have no reason to be off, or Send (Queue, Steer) in its state with the reason it is off. */
+/** The button: Stop, Continue or Carry it out, which have no reason to be off, or Send (Queue, Steer) in its state with the reason it is off. */
 export type ComposerButton =
   | { readonly kind: "stop"; readonly stopping: boolean; readonly reason?: undefined }
   | { readonly kind: "continue"; readonly pressed: boolean; readonly reason?: undefined }
+  | { readonly kind: "carryOut"; readonly reason?: undefined }
   | { readonly kind: "send"; readonly mode: SendMode; readonly state: "ready" | "off" | "sending" | "waiting"; readonly reason: SendReason | null };
 
 /** The button, from the composer's status, its draft and whether the person pressed Stop for the turn that runs. */
@@ -65,6 +69,7 @@ export function composerButton(status: ComposerStatus, draft: DraftMeasure, stop
   const empty = draft.blank && draft.files === 0;
   if (empty && (status.turn !== "none" || status.sending || status.compacting)) return { kind: "stop", stopping: stopPressed || status.turn === "stopping" };
   if (empty && status.carryOn && status.connected && !status.setupBlock && status.thread === "read") return { kind: "continue", pressed: status.carryOn === "pressed" };
+  if (empty && status.proposal && status.connected && !status.setupBlock && status.thread === "read" && status.models.state === "ready") return { kind: "carryOut" };
   // The word says what a press does: Send, or while the turn runs Queue or Steer by the setting. While a press is on its way it keeps
   // that press's word, whatever the turn or the setting does meanwhile (COMPOSER-FOLLOW-01); without it, the turn's state gives it.
   const turnMode: SendMode = status.turn === "none" ? "send" : draft.command ? "queue" : status.followUpMode;

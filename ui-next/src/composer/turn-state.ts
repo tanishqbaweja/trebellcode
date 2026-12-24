@@ -1,3 +1,4 @@
+import { isProposal, isTextItem } from "../protocol/wire";
 import { openingClientId, turnItems, turnKey, type TrebellState } from "../store/store";
 
 // What the composer reads of its thread from the store (CONV-STOP-01, COMPOSER-SEND-01, COMPOSER-FOLLOW-01, COMPOSER-CONTEXT-01): whether
@@ -41,6 +42,24 @@ export function turnToContinue(state: TrebellState, threadId: string | null): st
   if (!turn || tKey === undefined || (turn.status !== "cancelled" && turn.status !== "failed") || turn.id.startsWith("import-")) return null;
   const { keys, byKey } = turnItems(state, tKey);
   if (keys.length > 0 && keys.every(key => byKey[key]?.type === "contextCompaction")) return null;
+  return composerSendId(state, threadId) === null ? turn.id : null;
+}
+
+// What can stand after a plan without being work on it.
+const NO_WORK: ReadonlySet<string> = new Set(["reasoning", "notice", "context", "contextCompaction"]);
+
+/**
+ * The id of the thread's last turn when it ended with a plan its harness proposes (CONV-PROPOSAL-01), or null: the agent has done nothing
+ * after the plan, and no message of the person's waits behind it.
+ */
+export function turnToCarryOut(state: TrebellState, threadId: string | null): string | null {
+  const tKey = threadId === null ? undefined : state.turns.byThread[threadId]?.at(-1);
+  const turn = tKey === undefined ? undefined : state.turns.byKey[tKey];
+  if (!turn || tKey === undefined || turn.status !== "completed" || turn.id.startsWith("import-")) return null;
+  const { keys, byKey } = turnItems(state, tKey);
+  const items = keys.flatMap(key => byKey[key] ?? []);
+  const plan = items.findLastIndex(isProposal);
+  if (plan < 0 || !items.slice(plan + 1).every(item => isTextItem(item) || NO_WORK.has(item.type))) return null;
   return composerSendId(state, threadId) === null ? turn.id : null;
 }
 

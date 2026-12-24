@@ -2556,13 +2556,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // One segment is open at a time: one the writer left open closes as commentary before the next starts. key: the writer's name for it
   // (Native's segment id), else its item id. A relay stretch remembers where it began in the reply (start) and among the turn's
   // items (at), so a thought, a steer or a running call stored before it closes cannot overtake it. Native's thoughts wait in later.
-  function startSegment(turn,key=null,start=null){
+  // plan: a plan the harness proposes.
+  function startSegment(turn,key=null,start=null,plan=false){
     if(turn.open)closeSegment(turn,turn.open,{phase:"commentary"});
     turn.count++;const id=textSegmentId(turn.turnId,turn.count);
     // A header before a tool may still be waiting for its value. It already owns a position in the live turn.
     const at=start==null?null:(peekThread(turn.threadId)?.turns?.find(entry=>entry.id===turn.turnId)?.items?.length??0)+turn.stretches.filter(part=>!part.item).length;
-    const segment=turn.open={key:key??id,number:turn.count,id,text:"",shown:"",pending:false,timer:null,later:[],stored:false,start,at,startedAtMs:now()};
-    emitSegment("item/started",{threadId:turn.threadId,turnId:turn.turnId,item:{type:TEXT_SEGMENT,id,phase:null,text:"",reply:null,superseded:null},startedAtMs:segment.startedAtMs});
+    const segment=turn.open={key:key??id,number:turn.count,id,text:"",shown:"",pending:false,timer:null,later:[],stored:false,start,at,plan,startedAtMs:now()};
+    emitSegment("item/started",{threadId:turn.threadId,turnId:turn.turnId,item:{type:TEXT_SEGMENT,id,phase:null,text:"",reply:null,superseded:null,...(plan?{plan:true}:{})},startedAtMs:segment.startedAtMs});
     return segment;
   }
   // A segment's text only grows while it is open, and the turn's live record keeps it as it grows (openTurnItems).
@@ -2616,7 +2617,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const reply=part.reason?null:{itemId:`assistant-${turn.turnId}`,offset};
       const previous=part.item;
       if(previous&&previous.text===slice&&previous.phase===part.phase&&previous.reply?.offset===reply?.offset)continue;
-      part.item=storedTextSegment({turnId:turn.turnId,number:part.number,phase:part.phase,text:slice,reply,superseded:part.reason?{reason:part.reason}:null});
+      part.item=storedTextSegment({turnId:turn.turnId,number:part.number,phase:part.phase,text:slice,reply,superseded:part.reason?{reason:part.reason}:null,plan:part.plan});
       writeSegment(turn,part.item,part.at);
     }
     return {reply:prefix,open,pending};
@@ -2625,8 +2626,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(segment.start!=null){
       if(segment.timer)clearTimeout(segment.timer);
       turn.open=null;
-      const {id,number,start,at,shown,startedAtMs}=segment;
-      turn.stretches.push({id,number,start,end:start+segment.text.length,at,phase,reason,shown,startedAtMs});
+      const {id,number,start,at,shown,plan,startedAtMs}=segment;
+      turn.stretches.push({id,number,start,end:start+segment.text.length,at,phase,reason,shown,plan,startedAtMs});
       syncStretches(turn,{ending});
     }else{
       flushSegment(turn,segment);if(turn.open===segment)turn.open=null;
@@ -2691,20 +2692,22 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // it; text: as the merged reply took it, after the blank line the relay puts before the first piece after a tool call
   // (agentTextAfterToolCall), which starts no stretch's text; at: where said starts in the turn's merged reply (the session's
   // __assistant). A piece that goes on with text no tool call cut (another turn's call set the blank line) keeps the line. The turn's end
-  // closes the last stretch, final when the turn completed (endSegments).
-  function relaySegmentText(session,threadId,turnId,said,text,at){
+  // closes the last stretch, final when the turn completed (endSegments). plan: the piece is a plan the harness proposes, which is a stretch
+  // of its own whatever stands beside it.
+  function relaySegmentText(session,threadId,turnId,said,text,at,plan=false){
     const turn=segmentsOfTurn(session,threadId,turnId);
     if(turn.open?.pendingCut&&/[^\0]/.test(text)){
       turn.open.pendingCut=false;
       if(!/^\0*[\p{L}\p{N}\p{M}\p{Pc}\u200d\udc00-\udfff]/u.test(text))closeSegment(turn,turn.open,{phase:"commentary"});
     }
+    if(turn.open&&turn.open.plan!==plan)closeSegment(turn,turn.open,{phase:"commentary"});
     turn.reply=session.__assistant;
     offerMergedReply(turn);
     if(turn.open)return growSegment(turn,turn.open,text,session);
     let waiting=turn.waiting;if(waiting)waiting.text+=text;else waiting=turn.waiting={text:said,at};
     if(!waiting.text.trim())return;
     turn.waiting=null;
-    growSegment(turn,startSegment(turn,null,waiting.at),waiting.text,session);
+    growSegment(turn,startSegment(turn,null,waiting.at,plan),waiting.text,session);
   }
 
   // Trebell Native's model-call text (NativeAgentSession streamSegments): the session names each segment, which opens with its first text,
@@ -2784,10 +2787,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const turn=own(session?.__segments)?session.__segments:null,segment=turn?.open;
     for(const part of turn?.stretches??[]){
       if(part.item)continue;
-      items.push({at:part.at,item:{type:TEXT_SEGMENT,id:part.id,startedAtMs:part.startedAtMs,phase:null,text:part.shown,reply:null,superseded:null},open:true,kept:true,segmentsOnly:true});
+      items.push({at:part.at,item:{type:TEXT_SEGMENT,id:part.id,startedAtMs:part.startedAtMs,phase:null,text:part.shown,reply:null,superseded:null,...(part.plan?{plan:true}:{})},open:true,kept:true,segmentsOnly:true});
     }
     if(segment){
-      items.push({at:segment.at,item:{type:TEXT_SEGMENT,id:segment.id,startedAtMs:segment.startedAtMs,phase:null,text:whole?segment.text:segment.shown,reply:null,superseded:null},open:true,kept:true,segmentsOnly:true});
+      items.push({at:segment.at,item:{type:TEXT_SEGMENT,id:segment.id,startedAtMs:segment.startedAtMs,phase:null,text:whole?segment.text:segment.shown,reply:null,superseded:null,...(segment.plan?{plan:true}:{})},open:true,kept:true,segmentsOnly:true});
       for(const later of segment.later)items.push({item:later.item,open:false,kept:true,segmentsOnly:isNativeReasoning(later.item,turnId)});
     }
     const run=own(session?.__nativeReasoning)?session.__nativeReasoning.open:null;
@@ -2925,7 +2928,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // Where the harness's own text starts in the merged reply: after the break the relay put before it, if any.
       const at=String(session?.__assistant||"").length+String(text).length-String(said).length;
       if(session)session.__assistant=(session.__assistant||"")+text;
-      if(session&&text&&turnId&&lastTurn.status==="inProgress"){saveLiveReply(threadId,turnId,session);if(segmentedSessions.has(session))relaySegmentText(session,threadId,turnId,String(said),String(text),at)}
+      if(session&&text&&turnId&&lastTurn.status==="inProgress"){saveLiveReply(threadId,turnId,session);if(segmentedSessions.has(session))relaySegmentText(session,threadId,turnId,String(said),String(text),at,update.plan===true)}
     }else if(type==="agent_thought_chunk"){
       const text=update.content?.type==="text"?String(update.content.text||""):"";
       if(text&&turnId&&lastTurn.status==="inProgress")appendReasoning(threadId,turnId,text,update.messageId?String(update.messageId):null);

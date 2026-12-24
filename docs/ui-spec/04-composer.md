@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): COMPOSER-SEND-01: behind a turn that ended with a proposed plan the empty composer's button is Carry it out (CONV-PROPOSAL-01).
 - 2026-12-24 (S2-flow): COMPOSER-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): COMPOSER-FOLLOW-01: a message that just missed its turn goes next (check c), and a command of the agent's is queued during a turn (check f).
 - 2026-12-24 (S2-codex): COMPOSER-HARNESS-02: Codex as the app's default counts once the first run is done, since every fresh install names it (check d).
@@ -372,6 +373,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - for a Native thread, the provider's setup is being checked, or its check failed. Retry checks again. A thread of another harness never waits for it;
   - the thread is opening ("Opening the thread"), or its read failed ("Could not open this thread." and Retry);
   - the models are loading ("Loading the models"), or there is none to use: the list is empty or failed to load, said with the server's reason and Configure, which opens LAYOUT-MODAL-01's dialog in M1.
+
+  With nothing typed or attached the button is Continue behind a turn that was stopped or failed (COMPOSER-CONTINUE-01), and Carry it out behind one that ended with a plan the agent proposes (CONV-PROPOSAL-01).
 
   A send pressed while a file picked from the @ menu attaches waits for it, and its tooltip says so. A command typed out in full runs whatever Send waits for (COMPOSER-SLASH-01).
 - **States:** ready / off (with its reason) / waiting for an attaching file / sending (until the submission's turn starts).

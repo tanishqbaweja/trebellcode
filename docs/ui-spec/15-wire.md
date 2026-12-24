@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): WIRE-SEGMENT-01: a stretch that is a plan the harness proposes says so (check f).
 - 2026-12-24 (S2-flow): WIRE-COEXIST-04: the server wakes snoozed threads, settles those whose pull requests are done and carries on Codex turns a restart cut off, while no classic window is open. `serverRuns` is gone: a classic window needs no word of it.
 - 2026-12-24 (S2-flow): WIRE-CODEX-01: a message sent into a Codex turn is an item at once, `steer-<client id>`, with `waits` until Codex reads it. WIRE-CONTINUE-01: a message its harness never took in is sent again after a Stop too (check d).
 - 2026-12-24 (S2-flow): WIRE-CODEX-04: what Codex is asked for beside a person's message. WIRE-PHASE-01: a `working` phase names the MCP servers that are still starting.
@@ -223,7 +224,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | Kind | What it is | Fields the new UI reads |
   |---|---|---|
   | `userMessage` | The person's message | `content` (text, and `localImage`, `localAudio` or `mention` paths), `clientId`, `notSent` |
-  | `textSegment` | One stretch of the model's text (new), which only a window with `segments` reads | `phase`, `text`, `reply`, `superseded` (WIRE-SEGMENT-01) |
+  | `textSegment` | One stretch of the model's text (new), which only a window with `segments` reads | `phase`, `text`, `reply`, `superseded`, `plan` (WIRE-SEGMENT-01) |
   | `agentMessage` | The turn's reply as one text (for turns stored before segments, and Codex's messages from M2); a window without `segments` reads it for every turn that has a reply (WIRE-SEGMENT-03) | `text`, `phase` |
   | `reasoning` | The model's reasoning | `summary`, `content` |
   | `plan` | A plan the harness wrote as an item of its turn (Codex's, M2) | `text` |
@@ -274,6 +275,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `phase`: `commentary` for text the model wrote on its way (a Native call that also asked for tools; a relay stretch a tool call closed), `final` for the text that is the turn's answer (the Native call whose text is the reply; a relay turn's last stretch), and null while the segment is open.
   - `reply`: the turn's reply item that holds this text and where the text starts in it, `{itemId, offset}`, or null. Native's final segment names `assistant-<turnId>` at offset 0; each stretch of a relay turn names the merged reply and its offset there (S2-2), so a search hit in the reply maps to its stretch. `offset` counts in the reply as stored, which the store trims at both ends (`src/agent-relay.mjs:1780`). A superseded segment's `reply` is null: its text is no part of the reply.
   - `superseded`: null, or the mark of WIRE-SEGMENT-02.
+  - `plan`: true for a plan the harness proposes (CONV-PROPOSAL-01), from its `item/started` on; no other stretch has it. Such a plan is a stretch of its own whatever text stands beside it. Codex has an item for it, `plan`, instead.
 - **States:** open (streaming) / completed / superseded.
 - **Data:** which Native calls make text the person may see: not a completion check, not a compaction, not a call with a JSON schema, not one that forces a tool (`nativeDraftEligible`, `src/native-agent-session.mjs:59-63`); today a Native draft shows only once it reads as an answer and nothing of it is stored (`:28-30`, `:572-606`), and the stream sink stops passing text at the first tool call (`src/provider-manager.mjs:445-458`); a relay turn's text goes into one reply, a blank line after each tool call (`src/agent-relay.mjs:110-117`, `:2106-2118`); the open stretch is kept in the turn's live record (S1-8), today only the merged reply (`src/agent-relay.mjs:1848-1873`). As of `86814b1f`, a segment's frames go only to the windows with `segments` (`emitSegment`, `src/agent-relay.mjs:1842-1845`), and every other window's frames carry no segment (`emit`, `:1812-1838`).
 - **Rules:**
@@ -297,6 +299,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given a call that forces a tool, then it makes no segment.
   - d. Given a stored thread with segments, then each reader listed above gives output byte for byte equal to the same thread without them.
   - e. Given a header split over two tool calls, the deltas for each stretch join to its completed text, the value stays hidden and a crash before the value arrives keeps both positions (`tests/relay-text-segments.test.mjs`).
+  - f. Given a plan Claude Code, Cursor or Grok Build proposes between words of its own, then it is one stretch with `plan`, live, stored and to a window that joins, and the reply a classic window reads is unchanged (`tests/harness-proposals.test.mjs`).
 - **Test hooks:** schema `textSegmentItem`.
 - **Sources:** `src/native-agent-session.mjs:28-30`, `:59-63`, `:572-606`; `src/provider-manager.mjs:445-458`; `src/agent-relay.mjs:110-117`, `:2106-2118`; as of `86814b1f`, `src/agent-relay.mjs:1812-1845`; LEDGER-CONV-14, LEDGER-CONV-15.
 

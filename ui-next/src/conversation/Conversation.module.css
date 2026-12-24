@@ -714,3 +714,85 @@
   color: var(--text-3);
   line-height: var(--lh-ui);
 }
+
+/* A plan its harness proposes (CONV-PROPOSAL-01): the one part of a reply in a frame of its own, since the person works with it. */
+.plan {
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--text);
+}
+
+.planName,
+.planNote {
+  padding: var(--space-2) var(--space-4) 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+
+.plan .text {
+  padding: var(--space-1) var(--space-4) var(--space-2);
+}
+
+/* The end of what shows fades out, whatever colour the frame has. */
+.planFolded {
+  max-height: 336px;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 calc(100% - var(--space-7)), transparent);
+}
+
+.planMore {
+  height: var(--space-5);
+  margin-inline: var(--space-3);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.planMore:hover {
+  color: var(--text);
+}
+
+.planFoot {
+  min-height: 37px;
+  border-top: var(--border-w) solid var(--border);
+}
+
+.planActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.planActions > .replyCopy {
+  height: 28px;
+  font-size: inherit;
+}
+
+.planActions > .replyCopy[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.planActions > time {
+  margin-inline-start: auto;
+}
+
+.planNote {
+  padding-block: 0 var(--space-2);
+}
+
+.planNote:empty {
+  display: none;
+}

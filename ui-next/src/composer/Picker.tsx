@@ -37,6 +37,8 @@ export interface PickerProps {
   /** The heading the options go under, which names their group too; none for a list of one kind. */
   readonly group?: { readonly name: string; readonly heading: ReactNode } | null;
   readonly options: readonly PickerOption[];
+  /** The options are things to do, none of which is the one picked now, so no place is kept for a check. */
+  readonly actions?: boolean;
   readonly open: boolean;
   /** Where the keyboard goes as the list opens: the checked option (else the first), or the first. */
   readonly start?: "checked" | "first";
@@ -72,10 +74,10 @@ function place(list: HTMLElement, button: HTMLElement): void {
   list.style.visibility = "visible";
 }
 
-const optionsIn = (list: HTMLElement | null): HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+const optionsIn = (list: HTMLElement | null): HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
 
 export function Picker(props: PickerProps) {
-  const { hook, data, children, listName, group = null, options, open, start = "checked", onOpen, onPick, off = null, tip = null, shortcut } = props;
+  const { hook, data, children, listName, group = null, options, actions = false, open, start = "checked", onOpen, onPick, off = null, tip = null, shortcut } = props;
   const button = useRef<HTMLButtonElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
   const listId = `picker-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -161,15 +163,15 @@ export function Picker(props: PickerProps) {
     <button
       key={option.value}
       type="button"
-      role="menuitemradio"
-      aria-checked={option.checked}
+      role={actions ? "menuitem" : "menuitemradio"}
+      aria-checked={actions ? undefined : option.checked}
       tabIndex={-1}
       className={styles.option}
       data-tb={option.hook}
       {...option.data}
       onClick={pressOnce(() => pick(option.value))}
     >
-      <CheckIcon className={styles.check} aria-hidden="true" focusable="false" />
+      {!actions && <CheckIcon className={styles.check} aria-hidden="true" focusable="false" />}
       <span className={styles.words}>{option.children}</span>
     </button>
   ));

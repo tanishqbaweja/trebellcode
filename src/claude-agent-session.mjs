@@ -1397,11 +1397,12 @@ export class ClaudeAgentSession{
     return {limitReached:true,evidence:claudeUsageLimitHint(ranInto)};
   }
 
-  #emitText(turn,text,messageId){
+  // plan: the text is a plan Claude proposes, a stretch of its own in the reply.
+  #emitText(turn,text,messageId,{plan=false}={}){
     if(!text)return;
     const value=turn.separator&&turn.emittedText?"\n\n"+text:text;
     turn.separator=false;turn.emittedText=true;
-    this.#emit({sessionUpdate:"agent_message_chunk",content:{type:"text",text:value},messageId:messageId||null});
+    this.#emit({sessionUpdate:"agent_message_chunk",content:{type:"text",text:value},messageId:messageId||null,...(plan?{plan:true}:{})});
   }
   #emitThought(text,messageId){if(text)this.#emit({sessionUpdate:"agent_thought_chunk",content:{type:"text",text},messageId:messageId||null})}
   // live: the process whose root turn made the call; a subagent's own calls come without it.
@@ -1894,7 +1895,7 @@ export class ClaudeAgentSession{
       const turn=this.turn&&!this.turn.settled?this.turn:null;
       if(plan){
         this.#emit({sessionUpdate:"plan_update",plan:{type:"markdown",content:plan}});
-        if(turn){turn.separator=turn.emittedText;this.#emitText(turn,plan,toolUseID)}
+        if(turn){turn.separator=turn.emittedText;this.#emitText(turn,plan,toolUseID,{plan:true})}
       }
       // The plan shown ends the turn (interrupt): Claude's answer to the refusal would be a second paid request that repeats the plan
       // in the same reply. A call with no plan to show is refused as before, and Claude goes on.

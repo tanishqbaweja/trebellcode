@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): The conversation's table names a proposed plan.
 - 2026-12-24 (S2-steps): The conversation's table names a picture from the web.
 - 2026-12-24 (S2-rows): The conversation's table names the plan's hooks, a harness's retry line, an opened read's path and a reply's chart; the model picker's, a model's own description.
 - 2026-12-22 (U2-consent): A permission question in a form card uses the existing Allow buttons.
@@ -155,6 +156,7 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | Live tool line and rail | What runs now; one tick a step | CONV-LIVE-02, CONV-LIVE-03 | `turn.live`, `turn.rail`, `rail.tick` |
 | Stop | The composer's Stop and Force stop | CONV-STOP-01 | `turn.stop`, `turn.forceStop`, `turn.stopNote` |
 | Reply actions | Copy and the time | CONV-REPLY-01 | `reply.actions`, `reply.copy`, `reply.time` |
+| Proposed plan | A plan the agent proposes, with what to do with it | CONV-PROPOSAL-01 | `plan.proposal`, `plan.more`, `plan.save`, `plan.add`, `plan.answer`, `plan.point`, `plan.note` |
 | History line | Earlier turns | CONV-HISTORY-01 | `history.more`, `history.loadEarlier`, `history.retry` |
 | A row that broke | One row that could not be drawn | CONV-ROWS-01 | `row.failed`, `row.reload` |
 

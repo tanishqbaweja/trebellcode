@@ -18,7 +18,7 @@ import {
 } from "../store/timeline";
 import { DraftStore } from "./drafts";
 import { ComposerSession } from "./session";
-import { composerCompacting, composerSendId, composerSending, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, sendStopKey, turnStopKey, turnToContinue } from "./turn-state";
+import { composerCompacting, composerSendId, composerSending, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, sendStopKey, turnStopKey, turnToCarryOut, turnToContinue } from "./turn-state";
 
 // What the composer reads of a thread from the store (CONV-STOP-01, COMPOSER-SEND-01, COMPOSER-CONTEXT-01): whether its turn runs or
 // stops, whether a send of this window to it is on its way before its turn starts, and whether its context is being compacted.
@@ -254,6 +254,32 @@ test("COMPOSER-CONTINUE-01: only the thread's last turn can go on, once it was s
   state = apply(state, withSendStarted(state, send("c-next", "th-a")));
   assert.equal(turnToContinue(asState(state), "th-a"), null);
   assert.equal(turnToContinue(asState(state), null), null);
+});
+
+test("CONV-PROPOSAL-01 d: a plan is offered to carry out behind the thread's last turn alone, when that turn ended by itself and did nothing after the plan", () => {
+  let state = emptyTimeline();
+  const plan = { type: "textSegment", id: "plan", phase: "commentary", text: "# Plan", reply: null, superseded: null, plan: true } as TimelineItem;
+  const words = { type: "textSegment", id: "words", phase: "final", text: "Say what to change.", reply: null, superseded: null } as TimelineItem;
+  const step = { type: "commandExecution", id: "call", command: "npm test", status: "completed" } as TimelineItem;
+  const ending = (id: string, items: readonly TimelineItem[], status: "completed" | "cancelled" | "failed" = "completed") => {
+    state = apply(state, withTurnRecord(state, "th-a", { id, status: "inProgress", items: [] }));
+    state = apply(state, withItems(state, "th-a", id, items, "insert"));
+    assert.equal(turnToCarryOut(asState(state), "th-a"), null, "not while it runs");
+    state = apply(state, withTurnRecord(state, "th-a", { id, status, items: [] }, { ended: true }));
+    return turnToCarryOut(asState(state), "th-a");
+  };
+  assert.equal(turnToCarryOut(asState(state), "th-a"), null);
+  assert.equal(ending("tu-1", [plan, words]), "tu-1");
+  assert.equal(ending("tu-2", [{ type: "plan", id: "codex", text: "# Plan" } as TimelineItem]), "tu-2", "Codex's own item");
+  assert.equal(ending("tu-3", [step, plan]), "tu-3");
+  assert.equal(ending("tu-4", [plan, step, words]), null, "the agent went on to do it");
+  assert.equal(ending("tu-5", [words]), null);
+  assert.equal(ending("tu-6", [plan], "cancelled"), null, "Continue is offered there");
+  assert.equal(ending("tu-7", [{ ...plan, superseded: { reason: "replaced" } } as TimelineItem]), null);
+  assert.equal(ending("tu-8", [plan]), "tu-8");
+  state = apply(state, withSendStarted(state, send("c-next", "th-a")));
+  assert.equal(turnToCarryOut(asState(state), "th-a"), null, "a message of the person's is on its way");
+  assert.equal(turnToCarryOut(asState(state), null), null);
 });
 
 test("COMPOSER-FOLLOW-01 c: a steer that missed its turn is an ordinary send from the moment the server says so: on its way as Send until the turn it starts is there", () => {

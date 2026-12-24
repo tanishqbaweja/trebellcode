@@ -17,7 +17,7 @@ import { desktopPicker, droppedSources, fileSource, holdsFiles } from "./browser
 import type { NativeModel, NativeModels } from "./catalog";
 import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, type AccessLevel } from "./choices";
 import { contextReading, contextShown, contextTip } from "./context-meter";
-import type { Draft, DraftFile, NoteLine } from "./drafts";
+import { EMPTY_DRAFT, type Draft, type DraftFile, type NoteLine } from "./drafts";
 import type { FileKind } from "./files";
 import { MAX_DRAFT_CHARS } from "./limits";
 import { sameProject, type ComposerProject } from "./mentions";
@@ -34,7 +34,7 @@ import { agentCommandIn, commandToken, type ComposerCommands } from "./slash";
 import { useComposerInput } from "./use-composer-input";
 import { threadAccess, threadAgent, threadLevels, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
 import { bindStop } from "./turn-commands";
-import { composerCompacting, composerCompaction, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, turnToContinue } from "./turn-state";
+import { composerCompacting, composerCompaction, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, turnToCarryOut, turnToContinue } from "./turn-state";
 import styles from "./Composer.module.css";
 
 // The composer (04-composer): the text box and its keys (COMPOSER-TEXT-01, COMPOSER-KEYS-01), the thread's own draft (COMPOSER-DRAFT-01),
@@ -314,8 +314,10 @@ export function Composer(props: ComposerProps) {
       session.drafts.update(draftKey, held => ({ ...held, note: { kind: "command", lines: [{ id: "composer.continue.failed", reason }] } }));
     }).finally(() => { setCarriedOn(null); });
   };
+  // The last turn when it ended with a plan to carry out (CONV-PROPOSAL-01), for the model shown.
+  const plannedTurn = useTrebellStore(store, state => (props.relay && !editing ? turnToCarryOut(state, threadId) : null));
   const button = composerButton(
-    { connected, sending, sendingMode: sendMode, turn, compacting: compaction !== null, carryOn: stoppedTurn === null ? null : carriedOn === stoppedTurn ? "pressed" : "offered", followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
+    { connected, sending, proposal: plannedTurn !== null && shownModel !== null, sendingMode: sendMode, turn, compacting: compaction !== null, carryOn: stoppedTurn === null ? null : carriedOn === stoppedTurn ? "pressed" : "offered", followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
     // The command that runs stays in the text box until it ends, and is no message.
     { length: draft.text.length, blank: !/\S/.test(draft.text) || (compaction !== null && draft.text.trim() === commandToken("compact")), files: draft.files.length, uploading,
       command: props.relay !== undefined && agentCommandIn(draft.text, { plans: props.relay.plans, listed: models.commands ?? [] }) !== null },
@@ -368,6 +370,14 @@ export function Composer(props: ComposerProps) {
     if (chosen !== null && button.mode === "send") session.picks.used(runtime, chosen.id);
     onSend({ draftKey, threadId, draft: sent, followUp: button.mode === "send" ? null : button.mode, picks: sendPicks(chosen) });
     return "sent";
+  };
+  // The plan is carried out by a message of the person's own, which the thread shows, out of the harness's Plan mode where it has one.
+  const carryOut = (): void => {
+    if (session.drafts.get(draftKey) !== draft) return;
+    if (mode !== null) session.picks.pickMode(draftKey, "default");
+    session.drafts.clear(draftKey);
+    onSend({ draftKey, threadId, draft: submitDraftOf({ ...EMPTY_DRAFT, text: t("composer.carryOut.message") }), followUp: null, picks: { ...sendPicks(shownModel), ...(mode === null ? {} : { mode: "default" as const }) } });
+    input.current?.focus();
   };
   // A model picked: this composer's, and the harness's last model. A send that waited for it goes with it now. The keyboard goes to the
   // text box either way.
@@ -617,12 +627,12 @@ export function Composer(props: ComposerProps) {
             <span className={styles.end}>
               <ContextMeter threadId={props.onCompact ? threadId : null} usage={usage} compacting={compacting} onCompact={editor.compact} />
               <SendButton
-                target={button.kind === "stop" ? stopKeys.at(-1) : button.kind === "continue" ? stoppedTurn ?? undefined : turnId ?? draftKey}
+                target={button.kind === "stop" ? stopKeys.at(-1) : button.kind === "continue" ? stoppedTurn ?? undefined : button.kind === "carryOut" ? plannedTurn ?? undefined : turnId ?? draftKey}
                 draft={draft}
                 checkingTurn={checkingTurn}
                 button={waiting && button.kind === "send" ? { ...button, state: "waiting" as const } : button}
                 attaching={attaching?.mention} overBy={overBy} harness={harness} models={modelsState}
-                onPress={() => { if (button.kind === "stop") stop(); else if (button.kind === "continue") carryOn(); else if (!waiting && button.state === "ready") editor.pressSend(); }}
+                onPress={() => { if (button.kind === "stop") stop(); else if (button.kind === "continue") carryOn(); else if (button.kind === "carryOut") carryOut(); else if (!waiting && button.state === "ready") editor.pressSend(); }}
               />
             </span>
           </>}
@@ -754,7 +764,7 @@ function SendButton({ button, target, draft, checkingTurn, attaching, overBy, ha
   const action = button.kind === "send" ? button.mode : button.kind;
   const held = useRef<{ action: string; target?: string; draft: Draft; enabled: boolean } | null>(null);
   const begin = () => {
-    held.current = { action, target, draft, enabled: button.kind === "stop" ? !button.stopping && !checkingTurn : button.kind === "continue" ? !button.pressed : button.state === "ready" };
+    held.current = { action, target, draft, enabled: button.kind === "stop" ? !button.stopping && !checkingTurn : button.kind === "continue" ? !button.pressed : button.kind === "carryOut" || button.state === "ready" };
   };
   const press = {
     onPointerDown: begin,
@@ -790,6 +800,13 @@ function SendButton({ button, target, draft, checkingTurn, attaching, overBy, ha
       <button type="button" className={styles.send} data-tb="turn.continue" data-tb-state={button.pressed ? "pressed" : "offered"} aria-disabled={button.pressed ? true : undefined}
         title={button.pressed ? undefined : t("composer.continue.tooltip")} {...press}>
         {t(button.pressed ? "composer.continuing" : "composer.continue")}
+      </button>
+    );
+  }
+  if (button.kind === "carryOut") {
+    return (
+      <button type="button" className={styles.send} data-tb="turn.carryOut" title={t("composer.carryOut.tooltip")} {...press}>
+        {t("composer.carryOut")}
       </button>
     );
   }

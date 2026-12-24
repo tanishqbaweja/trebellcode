@@ -1,4 +1,4 @@
-import { Component, createContext, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, lazy, memo, Suspense, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { ArrowsInLineVerticalIcon } from "@phosphor-icons/react/dist/csr/ArrowsInLineVertical";
 import { ArrowsLeftRightIcon } from "@phosphor-icons/react/dist/csr/ArrowsLeftRight";
 import { BrainIcon } from "@phosphor-icons/react/dist/csr/Brain";
@@ -41,6 +41,7 @@ import { TAIL_LINES } from "./estimate";
 import { limitWords } from "./limit-words";
 import { harnessOf, liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { planProgress, PlanSteps } from "./Plan";
+import { planIsLong } from "./proposed-plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
 import type { ChangesRow, ChoiceRow, CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer, rowKey } from "./rows";
@@ -70,6 +71,8 @@ export interface ConversationScope {
   readonly onParse: ((length: number) => void) | null;
   /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
   readonly onForceStop: ((turnId: string) => void) | null;
+  /** Puts words into the message box, where whoever shows the conversation has one (CONV-MARK-01). */
+  readonly onCompose?: ((words: string) => void) | null;
 }
 
 export const ConversationScopeContext = createContext<ConversationScope | null>(null);
@@ -601,10 +604,10 @@ function ReplacedAttempt({ rowKey, reason, children }: { readonly rowKey: string
   );
 }
 
-/** Only a finished answer reads the turn's end. Older turns can lack it, in which case Copy still works. */
-function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: string }) {
+/** When a finished answer's turn ended. Older turns can lack it. */
+function ReplyTime({ turnKey: key }: { readonly turnKey: string }) {
   const { store } = useScope();
-  const end = useTrebellStore(store, state => state.turns.byKey[row.turnKey]?.completedAt ?? null);
+  const end = useTrebellStore(store, state => state.turns.byKey[key]?.completedAt ?? null);
   const offset = useTrebellStore(store, state => state.connection.clockOffsetMs ?? 0);
   const at = end === null ? null : new Date(end * 1000);
   const full = at && fullDateTime(at.getTime());
@@ -618,15 +621,51 @@ function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: str
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, midnight.getTime() - offset - Date.now()));
     return () => window.clearTimeout(timer);
   }, [today, now, offset]);
+  return at && full ? (
+    <time className={styles.oneLine} data-tb="reply.time" data-tb-data="" dateTime={at.toISOString()} title={full}>
+      {today ? new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(at) : full}
+    </time>
+  ) : null;
+}
+
+/** What a finished answer offers (CONV-REPLY-01). */
+function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: string }) {
   return (
     <div className={`${styles.lane} ${styles.facts} ${styles.replyActions}`} data-tb="reply.actions" data-tb-turn-id={row.turnId}>
       <CopyButton text={text} name={t("conv.reply.copyName")} hook="reply.copy" />
-      {at && full && (
-        <time className={styles.oneLine} data-tb="reply.time" data-tb-data="" dateTime={at.toISOString()} title={full}>
-          {today ? new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(at) : full}
-        </time>
-      )}
+      <ReplyTime turnKey={row.turnKey} />
     </div>
+  );
+}
+
+// What a person does with a plan is code of its own, which the first finished one loads (PERF-BUDGET-02). Its place is kept meanwhile.
+const PlanActions = lazy(() => import("./PlanActions").then(part => ({ default: part.PlanActions })));
+
+/** The frame of a plan its harness proposes (CONV-PROPOSAL-01): the plan, folded when it is long and no longer the newest, and what to do with it. */
+function ProposedPlan({ row, text, done, running, children }: { readonly row: TextRow; readonly text: string; readonly done: boolean; readonly running: boolean; readonly children: ReactNode }) {
+  const { store, threadId, onCompose = null } = useScope();
+  const folder = useTrebellStore(store, state => recordFolder(state.threads.byId[threadId])?.path ?? null);
+  const environmentId = useTrebellStore(store, state => recordFolder(state.threads.byId[threadId])?.environmentId ?? null);
+  const folded = row.proposal === "folded";
+  return (
+    <section className={styles.plan} aria-label={t("conv.proposal")} data-tb="plan.proposal" data-tb-state={folded ? "folded" : "whole"}>
+      <p className={styles.planName} aria-hidden="true">{t("conv.proposal")}</p>
+      <div className={folded ? styles.planFolded : undefined}>{children}</div>
+      {done && planIsLong(text) && (
+        <button type="button" className={styles.planMore} data-tb="plan.more" aria-expanded={!folded} onClick={() => store.getState().choose(threadId, row.key, folded)}>
+          {t(folded ? "conv.proposal.more" : "conv.proposal.less")}
+        </button>
+      )}
+      <div className={styles.planFoot}>
+        {done && (
+          <Suspense fallback={null}>
+            <PlanActions text={text} turnId={row.turnId} folder={folder} environmentId={environmentId} onAnswer={onCompose}>
+              {!running && <ReplyTime turnKey={row.turnKey} />}
+            </PlanActions>
+          </Suspense>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -656,7 +695,7 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const environmentId = useTrebellStore(store, state => (charts.length ? recordFolder(state.threads.byId[threadId])?.environmentId ?? null : null));
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
   const answer = item !== null && isAnswer(item);
-  const actions = answer && !running;
+  const actions = answer && !running && row.proposal === null;
   const replaced = item && isSegmentItem(item) ? item.superseded : null;
   const wrap = useRef<HTMLDivElement>(null);
   const lostFocus = useRef(false);
@@ -686,7 +725,9 @@ function TextRowView({ row }: { readonly row: TextRow }) {
               {t("conv.text.restartCut")}
             </p>
           )}
-          {replaced ? <ReplacedAttempt rowKey={row.key} reason={replaced.reason}>{body}</ReplacedAttempt> : body}
+          {replaced ? <ReplacedAttempt rowKey={row.key} reason={replaced.reason}>{body}</ReplacedAttempt>
+            : row.proposal === null ? body
+            : <ProposedPlan row={row} text={text} done={done} running={running}>{body}</ProposedPlan>}
         </div>
       </div>
       {actions && <ReplyActions row={row} text={text} />}

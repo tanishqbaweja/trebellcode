@@ -1,7 +1,8 @@
-import { isPlanItem, isTextItem, isUserMessageItem, type ContextRoom, type ItemKind, type TurnRetry } from "../protocol/wire";
+import { isProposal, isTextItem, isUserMessageItem, type ContextRoom, type ItemKind, type TurnRetry } from "../protocol/wire";
 import { insertRequests, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, openingClientId, openingMessage, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
+import { planIsLong } from "./proposed-plan";
 import { reasoningItemText } from "./reasoning-text";
 import { stepAction, stepLines, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } from "./steps";
 
@@ -66,6 +67,8 @@ export interface TextRow {
   readonly turnId: string;
   /** A reply a restart of Trebell cut off: it reads as commentary under a note, and is never the turn's answer. */
   readonly restartCut: boolean;
+  /** A plan its harness proposes (CONV-PROPOSAL-01), shown whole or, a long one of an earlier turn, by its beginning; null for any other text. */
+  readonly proposal: "whole" | "folded" | null;
 }
 
 /** The model's reasoning: one quiet line that opens to the whole thought (CONV-REASON-01). */
@@ -291,7 +294,7 @@ export function isRestartCut(item: ItemRecord): boolean {
  * proposes in Plan mode is what the person asked for, so it is an answer too.
  */
 export function isAnswer(item: ItemRecord): boolean {
-  if (isPlanItem(item)) return item.text.trim() !== "";
+  if (isProposal(item)) return true;
   if (item.type === "textSegment") return item.phase === "final" && item.superseded === null;
   return item.type === "agentMessage" && !isRestartCut(item);
 }
@@ -446,7 +449,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     if (isTextItem(item)) {
       // A relay may hold the first words across a reconnect. Keep the item for its deltas, without an empty row.
       if (place.relay && !item.text) continue;
-      work.push({ kind: "text", key: own, itemKey: key, turnKey: tKey, turnId: turn.id, restartCut: isRestartCut(item) });
+      const proposal = !isProposal(item) ? null : (place.choices[own] ?? (!ended || place.newest || !planIsLong(item.text))) ? "whole" : "folded";
+      work.push({ kind: "text", key: own, itemKey: key, turnKey: tKey, turnId: turn.id, restartCut: isRestartCut(item), proposal });
       if (isAnswer(item)) stays.add(own);
       continue;
     }

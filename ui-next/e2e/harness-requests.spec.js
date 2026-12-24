@@ -94,7 +94,7 @@ test("REQUEST-QUESTION-01, LEDGER-REQ-32: an OpenCode question that takes only i
     await color.getByRole("button",{name:/Blue/}).click();await hook(name,"question.own").fill("Nightfall");await card.press("Submit");
     await ended("finished");await expect(rows.answer).toHaveText("Made the Nightfall theme with Blue accents.");
     expect(stand.fake.called("POST /question/que_theme/reply").map(call=>call.body)).toEqual([{answers:[["Blue"],["Nightfall"]]}]);
-    await unfold();const step=rows.step("Asked 2 questions");await hook(step,"step.toggle").click();
+    await unfold();const step=rows.step("Asked you 2 questions");await hook(step,"step.toggle").click();
     await expect(hook(step,"step.output")).toHaveJSProperty("textContent","Which accent color should the theme use?\nAnswer: Blue\nWhat should the theme be called?\nAnswer: Nightfall");
   });
 });
@@ -156,7 +156,7 @@ test("REQUEST-QUESTION-01, CONV-STEP-02, LEDGER-REQ-35: an answer OpenCode 2 ref
     tool("failed",{error:{type:"unknown",message:fake.called(`DELETE ${FORM}`)[0]?.query?.message||""}});await finish.promise;keep("The theme keeps its amber.");answer(emit,sessionID,"The theme keeps its amber.");
   }},async({thread,open,say,rows,ended,unfold,card,stand,reload})=>{
     await open(thread());await say("Make me a theme");await hook(card.view,"question.own").fill("Ultraviolet");await card.press("Submit");
-    const step=rows.step("Asked 1 question");await expect(step).toHaveAttribute("data-tb-state","failed");await hook(step,"step.toggle").click();
+    const step=rows.step("Asked you a question");await expect(step).toHaveAttribute("data-tb-state","failed");await hook(step,"step.toggle").click();
     await expect(hook(step,"step.output")).toHaveJSProperty("textContent",SHOWN);await expect(step).not.toContainText("Continue without it");
     await expect(rows.error).toHaveCount(0);await expect(rows.line).toHaveAttribute("data-tb-state","working");await expect(rows.stop).toBeEnabled();
     expect(stand.fake.called(`DELETE ${FORM}`).map(call=>call.query.message)).toEqual([`The user's answer could not be given: ${REFUSED}. Continue without it, and tell the user what you would need from them.`]);

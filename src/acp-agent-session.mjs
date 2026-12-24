@@ -1188,10 +1188,11 @@ export class AcpAgentSession{
     return antigravityChoiceAnswer(question.choices,answers?.[question.prompt.id]?.[0]);
   }
 
-  // Shows a plan the agent proposed (Cursor create_plan, Grok exit_plan_mode) as part of the turn's reply.
-  #emitPlanText(markdown){
+  // Shows a plan the agent proposed (Cursor create_plan, Grok exit_plan_mode) as part of the turn's reply, marked as the plan it is. written:
+  // false for the words that stand in for a plan the agent never wrote.
+  #emitPlanText(markdown,written=true){
     const body=text(markdown);if(!body)return;
-    this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"\n\n"+body+"\n"}}});
+    this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"\n\n"+body+"\n"},...(written?{plan:true}:{})}});
   }
 
   #emitTodos(todos,merge){
@@ -1261,7 +1262,7 @@ export class AcpAgentSession{
     }
     if(this.runtime==="grok"&&(method==="x.ai/ask_user_question"||method==="_x.ai/ask_user_question"))return this.#grokAskUserQuestion(params);
     if(this.runtime==="grok"&&(method==="x.ai/exit_plan_mode"||method==="_x.ai/exit_plan_mode")){
-      this.#emitPlanText(text(unwrapGrokParams(params)?.planContent)||GROK_EMPTY_PLAN);
+      const plan=text(unwrapGrokParams(params)?.planContent);this.#emitPlanText(plan||GROK_EMPTY_PLAN,plan!=="");
       return {outcome:"abandoned",feedback:GROK_PLAN_FEEDBACK};
     }
     if(this.runtime==="cursor"){

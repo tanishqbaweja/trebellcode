@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): CONV-PROPOSAL-01, new: a plan a harness proposes stands in a card of its own, to copy, save, add to the project, answer point by point and carry out.
 - 2026-12-24 (S2-flow): CONV-MSG-01: a message sent into a turn waits in view until its harness reads it, where the harness says so (check g). CONV-LIVE-02: the MCP servers a Codex turn still waits for are named (check j).
 - 2026-12-24 (S2-flow): CONV-LIMIT-01: a Codex limit is named, with the time it resets and what would help (check c). CONV-RETRY-01: a Codex turn whose model has no room waits and goes on by itself (check e).
 - 2026-12-24 (S2-steps): CONV-CHOICE-01, new: a line says where the thread went on with another model or Thinking level. CONV-LIVE-02: the live line says when the agent only waits for its helpers, and for how many (check i).
@@ -760,7 +761,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-FOLD-02 What stays in view after the fold
 
 - **Milestone:** M1.
-- **What the person sees:** under a folded turn's line these stay in view, each in its place in the turn: every message the person sent in the turn (the first above the line, any steered in below it); its notices: the context line, warnings and a handoff (CONV-NOTICE-01); its requests: an answered request's line, and the warning for a form that cannot be shown (CONV-REQ-01); its failed steps, each on its own line (CONV-STEP-03); the final reply; the turn's error or end line (CONV-ERROR-01); and what the turn did to files (CONV-CHANGES-01). Everything else folds: commentary (a reply a restart cut off with it), reasoning, the steps that did not fail, and replaced attempts. A turn with no reply shows its error or end line where the reply would be. A running turn the person folded also keeps its live tool line and any request still waiting in view.
+- **What the person sees:** under a folded turn's line these stay in view, each in its place in the turn: every message the person sent in the turn (the first above the line, any steered in below it); its notices: the context line, warnings and a handoff (CONV-NOTICE-01); its requests: an answered request's line, and the warning for a form that cannot be shown (CONV-REQ-01); its failed steps, each on its own line (CONV-STEP-03); the final reply; a plan the harness proposed (CONV-PROPOSAL-01); the turn's error or end line (CONV-ERROR-01); and what the turn did to files (CONV-CHANGES-01). Everything else folds: commentary (a reply a restart cut off with it), reasoning, the steps that did not fail, and replaced attempts. A turn with no reply shows its error or end line where the reply would be. A running turn the person folded also keeps its live tool line and any request still waiting in view.
 - **States:** as CONV-FOLD-01.
 - **Data:** the items' kinds, phases and statuses (WIRE-SHAPE-02, WIRE-SEGMENT-01; CONV-STEP-03); the turn's answer, its one final segment that is not superseded, or its `agentMessage` reply for a turn without segments (WIRE-SEGMENT-03); an answered request's line (CONV-REQ-01).
 - **Rules:**
@@ -776,6 +777,28 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - f. Given a turn in which the person allowed a write's approval, then after the fold the request's answered line shows, and the write's step does not.
 - **Test hooks:** the rows' own (`data-tb="turn.item"`, `data-tb="turn.error"`, `data-tb="turn.notice"`, `data-tb="turn.request"`); a test counts the rows drawn.
 - **Sources:** WIRE-SEGMENT-03; CONV-STEP-03; CONV-NOTICE-01; CONV-REQ-01; LEDGER-CONV-26, LEDGER-CONV-40, LEDGER-CONV-246, LEDGER-CONV-247.
+
+### CONV-PROPOSAL-01 A plan the agent proposes
+
+- **Milestone:** M2 (Codex, Claude Code, Cursor, Grok Build).
+- **What the person sees:** when a harness proposes a plan and leaves it to the person, the plan stands in a card of its own in the turn, named "Proposed plan", apart from the words before and after it. It grows as it is written. Under a finished one: Copy; Save as a file; Add to the project, which writes it into the project's `plans` folder and says where; Answer a point, a list of the plan's headings and entries, each of which goes into the message box as a quote to write under; and, once the turn has ended, its time. A long plan is whole while it is in the thread's newest turn. Behind a later turn it folds to its beginning, with Show all of it. While a thread ends with such a plan, the empty message box's button reads "Carry it out": a press sends "Carry out the plan." as the person's message, out of the harness's Plan mode.
+- **States:** growing / whole / folded to its beginning; not added / being added / added, with its path / not added, with why.
+- **Data:** Codex's `plan` item; a `textSegment` with `plan` (WIRE-SEGMENT-01) in the other harnesses; the thread's folder and environment; `PUT /api/workspace/file` with no version, which never writes over a file; the submit (WIRE-SUBMIT-01).
+- **Rules:**
+  - A plan the harness keeps for its own work is CONV-PLAN-01's. Trebell's own words in place of a plan the harness never wrote are no plan.
+  - The card stays in view when its turn folds, and a turn that ended with a plan is not one without a reply.
+  - The file is named after the plan's first heading. The same plan added again is the file that is there; another plan of that name, or one the person has changed since, gets a number.
+  - Answer a point adds after what the message box holds, gives it the keyboard and sends nothing.
+  - Carry it out shows only behind the thread's last turn, when that turn ended by itself and did nothing after the plan, with a model to send with. Anything typed or attached makes the button Send again, and Enter in the empty box does nothing.
+  - The person's own press on a long plan holds while the page is open.
+- **Checks:**
+  - a. Given a plan proposed after some words and followed by others, then the card holds the plan alone, the words before it fold with the turn's work, and it is the same after a reload, in each of the four harnesses.
+  - b. Given a finished plan, then Copy gives its Markdown, Save as a file gives a `.md` file of it, and Add to the project writes it once and never over a file the person has changed.
+  - c. Given "Two things." in the message box, when the person answers a point, then the box holds both, with the keyboard after the quote.
+  - d. Given a plan written in Plan mode, when the person presses Carry it out, then the harness gets "Carry out the plan." outside Plan mode, and the button does not come back once the work is done.
+  - e. Given a plan of forty steps, then it is whole until a later turn, folds behind it, and opens on a press.
+- **Test hooks:** `data-tb="plan.proposal"` with `data-tb-state="whole|folded"`; `plan.more`; `plan.save`; `plan.add` with `data-tb-state="idle|adding|added|failed"`; `plan.answer`; `plan.point`; `plan.note`; `data-tb="turn.carryOut"`; `reply.actions`, `reply.copy` and `reply.time` as in CONV-REPLY-01.
+- **Sources:** P-014; `src/claude-agent-session.mjs` (`ExitPlanMode`); `src/acp-agent-session.mjs` (`cursor/create_plan`, `x.ai/exit_plan_mode`); `tests/harness-proposals.test.mjs`, `ui-next/src/conversation/proposed-plan.test.ts`, `ui-next/e2e/proposed-plans.spec.js`.
 
 ### CONV-REPLY-01 The final reply's actions
 

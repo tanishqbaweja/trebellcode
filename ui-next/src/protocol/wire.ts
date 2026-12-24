@@ -81,6 +81,9 @@ export const isPlanItem = (item: TimelineItem): item is PlanItem => item.type ==
 export const isReasoningItem = (item: TimelineItem): item is ReasoningItem => item.type === "reasoning";
 export const isCommandItem = (item: TimelineItem): item is CommandExecutionItem => item.type === "commandExecution";
 export const isSegmentItem = (item: TimelineItem): item is TextSegmentItem => item.type === "textSegment";
+/** A plan its harness proposes (CONV-PROPOSAL-01): an item of its own in Codex, a stretch of the reply that says so in the other harnesses. */
+export const isProposal = (item: TimelineItem): item is PlanItem | TextSegmentItem =>
+  (isPlanItem(item) || (isSegmentItem(item) && item.plan === true && item.superseded === null)) && item.text.trim() !== "";
 // A check of type alone does not narrow an item: an item of a kind the window does not know has a type of any string. These guards do.
 export const isUserMessageItem = (item: TimelineItem): item is UserMessageItem => item.type === "userMessage";
 export const isContextItem = (item: TimelineItem): item is ContextItem => item.type === "context";
