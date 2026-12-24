@@ -6,7 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
-- 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start.
+- 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start. CONV-TEXT-03's for a reply's charts.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
 - 2026-12-22 (S2-1): CONV-LIVE-01 names the startup operation reported by the harness, without repeating process output or a sign-in address.
@@ -369,6 +369,9 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 
 | Id | Text | Where it shows |
 |---|---|---|
+| `conv.chart.loading` | Loading the chart {file} | A reply's chart until its page has loaded (CONV-TEXT-03) |
+| `conv.chart.missing` | Chart not found: {file} | The same, whose file is gone |
+| `conv.chart.failed` | Could not show the chart {file} | The same, whose file cannot be read |
 | `conv.compaction.running` | Compacting the thread's context | The compaction divider while it runs (CONV-COMPACT-01) |
 | `conv.compaction.done` | Compacted the thread's context | The same once done |
 | `conv.compaction.failed` | Could not compact the thread's context | The same when it failed, followed by the reason |

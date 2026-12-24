@@ -8,7 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
-- 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
+- 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-TEXT-03, new: a chart in a reply. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
 - 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
@@ -134,6 +134,25 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - d. Given a code line wider than the lane, then the block scrolls sideways and the lane does not.
 - **Test hooks:** `data-tb="code.block"` with `data-tb-state="open|closed"`; `data-tb="code.copy"` with `data-tb-state="idle|copied|refused"`.
 - **Sources:** `ui/src/components/ChatMarkdown.jsx:23-60`; `ui/src/markdown-blocks.js:1-68`; `ui/src/clipboard.js:1-20`; LEDGER-CONV-1, LEDGER-CONV-3, LEDGER-CONV-189.
+
+### CONV-TEXT-03 A chart in a reply
+
+- **Milestone:** M2.
+- **What the person sees:** a chart the model made and named in its reply shows as a card under the reply's words: the chart's file name, and below it the chart itself, which can be used as a page can. The directive that named it never shows, not even while it is being written. Until the chart has loaded the card says that it is loading, at the size the chart will take. A chart that is gone or cannot be read says so in the card, by its file name and never by a path.
+- **States:** loading / shown / missing / failed.
+- **Data:** the reply's text, whose directive `::codex-inline-vis{path="..." mode="wide"}`, or an older thread's content reference, names an HTML file by its path in the thread's folder or by its name (`ui/src/visualization-utils.js`, the reader both windows share); `HEAD` and `GET /api/visualization` with the thread's folder, environment and id (`src/gui-server.mjs:3509-3535`), whose answer to a file that went in between tells the card so.
+- **Rules:**
+  - The charts stand under the words in the order the reply names them. Copy copies the words alone.
+  - The frame runs the chart's own scripts and nothing else: no access to the app, no requests, no way out of the frame.
+  - Only an `.html` or `.htm` file is a chart. Any other directive is text.
+  - The card keeps its height from its first drawing, so the rows below do not move when the chart comes.
+- **Checks:**
+  - a. Given a reply that names a chart in the thread's folder, then the card shows the chart under the words, its name over it, and the directive shows nowhere, live and after a reload.
+  - b. Given a chart whose file does not exist, or goes between the card's question and its frame, then the card reads "Chart not found: gone.html", with no path in it.
+  - c. Given a path that cannot be read as a chart, then the card reads "Could not show the chart" and its name.
+  - d. Given a chart the server is slow to send, then the card reads "Loading the chart" and its name until the chart shows, at the same height.
+- **Test hooks:** `data-tb="reply.chart"` with `data-tb-state="loading|shown|missing|failed"`.
+- **Sources:** `ui/src/visualization-utils.js`; `src/gui-server.mjs:3509-3535`; LEDGER-CONV-53, LEDGER-CONV-262.
 
 ### CONV-REASON-01 The reasoning line
 

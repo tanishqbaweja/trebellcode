@@ -1,4 +1,4 @@
-import { Component, createContext, memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { ArrowsInLineVerticalIcon } from "@phosphor-icons/react/dist/csr/ArrowsInLineVertical";
 import { ArrowsLeftRightIcon } from "@phosphor-icons/react/dist/csr/ArrowsLeftRight";
 import { BrainIcon } from "@phosphor-icons/react/dist/csr/Brain";
@@ -23,7 +23,10 @@ import { attachmentName } from "../../../src/attachment-line.mjs";
 import { clockText, durationText } from "../format/durations";
 import { formatTokens } from "../format/tokens";
 import { writeClipboardText } from "../markdown/clipboard";
+import { recordFolder } from "../app/new-draft";
 import { useMarkdown } from "../markdown/load";
+import { ChartCard } from "./ChartCard";
+import { chartName, replyParts } from "./charts";
 import { pressOnce } from "../press/press-once";
 import { isContextItem, isNoticeItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
@@ -652,11 +655,14 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store, onParse } = useScope();
+  const { store, threadId, onParse } = useScope();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => textDone(state, row.turnKey, row.itemKey));
   const markdown = useMarkdown();
-  const text = item && isTextItem(item) ? item.text : "";
+  const said = item && isTextItem(item) ? item.text : "";
+  const { text, charts } = useMemo(() => replyParts(said, done), [said, done]);
+  const folder = useTrebellStore(store, state => (charts.length ? state.threads.byId[threadId]?.cwd ?? null : null));
+  const environmentId = useTrebellStore(store, state => (charts.length ? recordFolder(state.threads.byId[threadId])?.environmentId ?? null : null));
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
   const answer = item !== null && isAnswer(item);
   const actions = answer && !running;
@@ -677,6 +683,7 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const body = (
     <div ref={trackText} className={styles.text} dir="auto" data-tb-data="">
       {markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />}
+      {charts.map((chart, index) => <ChartCard key={`${chartName(chart)}\n${String(index)}`} chart={chart} threadId={threadId} folder={folder} environmentId={environmentId} />)}
     </div>
   );
   return (
