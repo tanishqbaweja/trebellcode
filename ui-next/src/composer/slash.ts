@@ -8,6 +8,8 @@ import { composerCompacting } from "./turn-state";
 export interface ComposerCommands {
   readonly newChat?: () => void;
   readonly commandPalette?: () => void;
+  /** Sends the harness's maker the thread and its logs with the person's words. Only Codex has a way for it. */
+  readonly feedback?: (reason: string) => Promise<void>;
 }
 
 export const commandDescriptions = {
@@ -16,6 +18,7 @@ export const commandDescriptions = {
   model: "composer.slash.model",
   palette: "composer.slash.palette",
   new: "composer.slash.new",
+  feedback: "composer.slash.feedback",
 } as const;
 export type SlashCommand = keyof typeof commandDescriptions;
 const COMMANDS = Object.keys(commandDescriptions) as SlashCommand[];
@@ -35,7 +38,7 @@ export interface HarnessCommands {
 
 /** Trebell's own commands that can run here. */
 export function commandOptions(prefix: string, compact: boolean, page: ComposerCommands): SlashCommand[] {
-  return COMMANDS.filter(name => name.startsWith(prefix) && (name !== "compact" || compact) && (name !== "palette" || page.commandPalette) && (name !== "new" || page.newChat));
+  return COMMANDS.filter(name => name.startsWith(prefix) && (name !== "compact" || compact) && (name !== "palette" || page.commandPalette) && (name !== "new" || page.newChat) && (name !== "feedback" || page.feedback));
 }
 
 /** The harness's commands beside them. Where both have one of the same name, Trebell's runs, as it does everywhere in the app. */

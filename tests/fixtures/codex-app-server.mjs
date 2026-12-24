@@ -7,13 +7,16 @@
 import { createServer } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { WebSocketServer } from "ws";
 
 const [root,...args]=process.argv.slice(2);
 if(args[0]==="--version"){console.log("codex-cli 0.179.0");process.exit(0)}
-const listen=args[0]==="app-server"?String(args[args.indexOf("--listen")+1]||""):"";
-if(!root||!listen.startsWith("ws://"))process.exit(1);
+// Without an address it answers one connection on its own input and output, as Trebell reads an account.
+const listen=args[0]!=="app-server"?null:args.includes("--listen")?String(args[args.indexOf("--listen")+1]||""):"stdio";
+if(!root||!/^(?:ws:\/\/|stdio$)/.test(listen||""))process.exit(1);
 const scenario=JSON.parse(readFileSync(join(root,"scenario.json"),"utf8")),folder=join(root,"threads");mkdirSync(folder,{recursive:true});
+if(scenario.broken){console.error("Error: "+scenario.broken);process.exit(1)}
 const secondsNow=()=>Math.floor(Date.now()/1000),delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const note=(file,entry)=>appendFileSync(join(root,file),JSON.stringify({pid:process.pid,...entry})+"\n");
 let made=0;const newId=kind=>`${kind}-${process.pid}-${++made}`;
@@ -74,6 +77,9 @@ async function step(thread,turn,given){
     const id=newId("edit"),entry={type:"fileChange",id,status:"inProgress",changes:[{path:given.edit,kind:{type:"update",move_path:null},diff:"@@ -1 +1 @@\n-export const offset=1;\n+export const offset=0;"}]};started(entry);
     if(given.ask??thread.policy==="untrusted"){const answer=await ask(thread.id,"item/fileChange/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
     completed({...entry,status:"completed"});
+  }else if(given.refuse){
+    const action={type:"command",source:"shell",command:given.refuse,cwd:thread.cwd},at=Date.now(),said={turnId:turn.id,reviewId:newId("review"),targetItemId:null,startedAtMs:at,action};
+    send("item/autoApprovalReview/started",{...said,review:{status:"inProgress"}});send("item/autoApprovalReview/completed",{...said,completedAtMs:at+5,decisionSource:"agent",review:{status:"denied",riskLevel:"high",rationale:given.why||null}});
   }else if(given.propose){
     const id=newId("plan");started({type:"plan",id,text:""});await streamed(turn,given.propose,delta=>send("item/plan/delta",{itemId:id,delta}));completed({type:"plan",id,text:given.propose});
   }else if(given.mcp){
@@ -86,7 +92,9 @@ async function step(thread,turn,given){
   else if(given.tell)send(given.tell,given.params||{});
   else if(given.usage)send("thread/tokenUsage/updated",{tokenUsage:{total:counts(thread.tokens=(thread.tokens||0)+given.usage),last:counts(given.usage),modelContextWindow:given.window||200_000}});
   else if(given.fail){turn.error={message:given.fail,codexErrorInfo:given.info??null,additionalDetails:null};send("error",{willRetry:false,error:turn.error});throw new Error("failed")}
-  else if(given.die){console.error("thread 'main' panicked at the stand-in's request");process.exit(101)}
+  else if(given.stopped)throw new Stopped();
+  // What it said before it dies is on its way first.
+  else if(given.die){await delay(50);console.error("thread 'main' panicked at the stand-in's request");process.exit(101)}
 }
 const counts=n=>({totalTokens:n,inputTokens:n,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0,reasoningOutputTokens:0});
 const turnView=(turn,items=[])=>({id:turn.id,status:turn.status,items,itemsView:"full",error:turn.error||null,startedAt:turn.startedAt,completedAt:turn.completedAt||null,durationMs:turn.durationMs??null});
@@ -97,7 +105,7 @@ async function play(thread,turn,input,clientId,steps){
   if(input.length)person(input,clientId);live.steer=person;
   const from=Date.now();
   try{for(const given of steps)await step(thread,turn,given);turn.status="completed"}
-  catch(error){turn.status=turn.stop?"interrupted":"failed";if(!turn.stop&&!turn.error)turn.error={message:error.message,codexErrorInfo:null}}
+  catch(error){turn.status=error instanceof Stopped?"interrupted":"failed";if(turn.status==="failed"&&!turn.error)turn.error={message:error.message,codexErrorInfo:null}}
   for(const [id,asked] of [...asks])if(asked.threadId===thread.id){asks.delete(id);tell(thread.id,"serverRequest/resolved",{requestId:id})}
   turn.completedAt=secondsNow();turn.durationMs=Date.now()-from;thread.updatedAt=secondsNow();live.turn=null;save(thread);
   tell(thread.id,"turn/completed",{turn:turnView(turn)});tell(thread.id,"thread/status/changed",{status:{type:"idle"}});
@@ -119,8 +127,8 @@ const METHODS={
   "account/read":()=>({account:{type:"chatgpt",email:"person@example.com",planType:"pro"},requiresOpenaiAuth:true}),
   "config/read":()=>({config:{service_tier:scenario.serviceTier??null}}),
   "model/list":()=>({data:(scenario.models||[["gpt-6-astra",["low","medium","high"],"medium"],["gpt-5.6-sol",["low","medium"],"low"]]).map(([id,efforts,level],index)=>({id,model:id,displayName:id.toUpperCase(),description:"A test model",hidden:false,isDefault:index===0,supportedReasoningEfforts:efforts.map(reasoningEffort=>({reasoningEffort,description:""})),defaultReasoningEffort:level,serviceTiers:[{id:"priority",name:"Fast",description:"Quicker"}],inputModalities:["text","image"]})),nextCursor:null}),
-  "collaborationMode/list":()=>({data:[{mode:"default",name:"Default",model:null,reasoning_effort:null},{mode:"plan",name:"Plan",model:null,reasoning_effort:"medium"}]}),
-  "skills/list":()=>({data:[]}),"threadSection/list":()=>({data:sections.read(),nextCursor:null}),
+  "collaborationMode/list":()=>{if(scenario.modesFail)throw refuse(scenario.modesFail,-32603);return {data:[{mode:"default",name:"Default",model:null,reasoning_effort:null},{mode:"plan",name:"Plan",model:null,reasoning_effort:"medium"}]}},
+  "skills/list":()=>({data:[]}),"threadSection/list":()=>{if(scenario.sectionsFail)throw refuse(scenario.sectionsFail,-32603);return {data:sections.read(),nextCursor:null}},
   "threadSection/create":params=>({section:sections.add({id:newId("section"),name:params.name})}),
   "thread/section/move":params=>{const thread=need(params.threadId);thread.section=sections.read().find(section=>section.id===params.sectionId)||null;save(thread);announce("thread/section/changed",{threadId:thread.id,sectionId:params.sectionId});return {}},
   "project/list":()=>{if(scenario.projectsFail)throw refuse(scenario.projectsFail,-32603);return {data:codexProjects.read(),nextCursor:null}},
@@ -131,7 +139,7 @@ const METHODS={
   "thread/delete":params=>{const thread=need(params.threadId);unlinkSync(pathOf(thread.id));loaded.delete(thread.id);announce("thread/deleted",{threadId:thread.id});return {}},
   "thread/fork":(params,connection)=>{const source=need(params.threadId),thread=save({...source,id:newId("thread"),name:null,section:null,createdAt:secondsNow(),updatedAt:secondsNow()});hear(connection,thread);return {thread:threadView(thread),...settingsView(thread)}},
   "thread/goal/get":()=>({goal:null}),
-  "userVerification/verify":()=>({proof:{credentialId:"device-key",signature:"signed"}}),
+  "userVerification/verify":()=>{if(scenario.noProof)throw refuse(scenario.noProof,-32603);return {proof:{credentialId:"device-key",signature:"signed"}}},
   "thread/list":params=>page(readdirSync(folder).filter(name=>name.endsWith(".json")).map(name=>stored(name.slice(0,-5))).filter(thread=>thread&&!thread.archived===!params.archived).sort((a,b)=>a.updatedAt-b.updatedAt).map(thread=>threadView(thread)),params,thread=>thread.id),
   "thread/start":(params,connection)=>{
     const thread=save({id:newId("thread"),name:null,preview:"",cwd:params.cwd,model:params.model||"gpt-6-astra",createdAt:secondsNow(),updatedAt:secondsNow(),turns:[],projectId:params.projectId??null,effort:null,serviceTier:params.serviceTier??null});hear(connection,thread);
@@ -149,17 +157,26 @@ const METHODS={
   "thread/items/read":params=>({data:(need(params.threadId).turns.find(turn=>turn.id===params.turnId)?.items||[]).filter(entry=>params.itemIds.includes(entry.id)).map(entry=>({turnId:params.turnId,item:entry}))}),
   "thread/name/set":params=>{const thread=need(params.threadId);thread.name=params.name;save(thread);tell(thread.id,"thread/name/updated",{threadName:params.name});return {}},
   "thread/unsubscribe":(params,connection)=>{connection.follows.delete(params.threadId);return {status:"unsubscribed"}},
-  "turn/start":params=>{
+  "turn/start":async params=>{
     const live=running(params.threadId),{thread}=live,text=textOf(params.input);
     // A message to a turn that runs goes into it.
     if(live.turn){live.steer?.(params.input,params.clientUserMessageId);return {turn:turnView(live.turn)}}
+    if(scenario.refuses&&text.includes(scenario.refuses.words)){while(scenario.refuses.hold&&!existsSync(join(root,"release-"+scenario.refuses.hold)))await delay(5);throw refuse(scenario.refuses.message,-32603)}
     if(!thread.preview)thread.preview=text.slice(0,200);
     // As Codex does, "untrusted" asks before an edit and before a command it does not know only to read (trusted), and any other does not.
     if(params.approvalPolicy)thread.policy=params.approvalPolicy;
     const mode=params.collaborationMode;Object.assign(thread,{model:params.model||thread.model,effort:mode?.settings?.reasoning_effort??params.effort??thread.effort,mode:mode?.mode??thread.mode});if(params.serviceTier!==undefined&&params.serviceTier!==null)thread.serviceTier=params.serviceTier;
     const turn=begin(thread,params.input,params.clientUserMessageId,scriptFor(text));tell(thread.id,"thread/settings/updated",{threadSettings:{...settingsView(thread),effort:thread.effort??null}});
-    return {turn:{...turnView(turn),startedAt:scenario.queued?null:secondsNow()}};
+    // The answer says the turn as it began it, however late it comes.
+    const answer={turn:{...turnView(turn),startedAt:scenario.queued?null:secondsNow()}};if(scenario.lateAnswer)while(live.turn)await delay(2);
+    return answer;
   },
+  "turn/settings/update":params=>{
+    const live=running(params.threadId);if(scenario.keepsModel)throw refuse("step model switching is disabled");
+    if(live.turn?.id!==params.turnId)return {status:"targetUnavailable"};Object.assign(live.turn,{model:params.model||live.turn.model});return {status:"applied"};
+  },
+  "feedback/upload":params=>{if(scenario.feedbackFails)throw refuse(scenario.feedbackFails,-32603);return {threadId:params.threadId}},
+  "thread/approveGuardianDeniedAction":()=>({}),
   "turn/steer":params=>{const live=running(params.threadId);if(live.turn?.id!==params.expectedTurnId)throw refuse("no active turn to steer");live.steer(params.input,params.clientUserMessageId);return {turnId:live.turn.id}},
   "turn/interrupt":async params=>{
     const live=running(params.threadId);if(live.turn?.id!==params.turnId||live.turn.startedAt===null)throw refuse("no active turn to interrupt");
@@ -174,18 +191,24 @@ const METHODS={
 };
 
 // ---- The server
-const http=createServer((req,res)=>res.writeHead(req.url==="/readyz"?200:404).end()),wss=new WebSocketServer({noServer:true});
-http.on("upgrade",(req,socket,head)=>wss.handleUpgrade(req,socket,head,ws=>{
-  const connection={follows:new Set(),send:value=>{if(ws.readyState===1)ws.send(JSON.stringify(value))}};connections.add(connection);ws.on("close",()=>connections.delete(connection));
-  ws.on("message",async raw=>{
-    const message=JSON.parse(String(raw));
-    if(message.id!=null&&!message.method)return settled(message.id,message.result??{error:message.error});
-    if(message.method!=="initialized")note("requests.log",{method:message.method,params:message.params??null});
-    if(message.id==null)return;
-    try{
-      const run=METHODS[message.method];if(!run)throw refuse(`Invalid request: unknown variant \`${message.method}\``);
-      connection.send({id:message.id,result:await run(message.params||{},connection)});
-    }catch(error){connection.send({id:message.id,error:{code:error.code||-32603,message:error.message}})}
-  });
-}));
-http.listen(Number(new URL(listen).port),"127.0.0.1");
+async function take(connection,raw){
+  const message=JSON.parse(String(raw));
+  if(message.id!=null&&!message.method)return settled(message.id,message.result??{error:message.error});
+  if(message.method!=="initialized"&&listen!=="stdio")note("requests.log",{method:message.method,params:message.params??null,home:process.env.CODEX_HOME||null});
+  if(message.id==null)return;
+  try{
+    const run=METHODS[message.method];if(!run)throw refuse(`Invalid request: unknown variant \`${message.method}\``);
+    connection.send({id:message.id,result:await run(message.params||{},connection)});
+  }catch(error){connection.send({id:message.id,error:{code:error.code||-32603,message:error.message}})}
+}
+if(listen==="stdio"){
+  const connection={follows:new Set(),send:value=>process.stdout.write(JSON.stringify(value)+"\n")};connections.add(connection);
+  createInterface({input:process.stdin}).on("line",line=>void take(connection,line)).on("close",()=>process.exit(0));
+}else{
+  const http=createServer((req,res)=>res.writeHead(req.url==="/readyz"?200:404).end()),wss=new WebSocketServer({noServer:true});
+  http.on("upgrade",(req,socket,head)=>wss.handleUpgrade(req,socket,head,ws=>{
+    const connection={follows:new Set(),send:value=>{if(ws.readyState===1)ws.send(JSON.stringify(value))}};connections.add(connection);
+    ws.on("close",()=>connections.delete(connection));ws.on("message",raw=>take(connection,raw));
+  }));
+  http.listen(Number(new URL(listen).port),"127.0.0.1");
+}

@@ -3,7 +3,7 @@ import { attachmentName } from "./attachment-line.mjs";
 import { codexThreadSettings } from "./codex-messages.mjs";
 import { ensureRuntimeProject, normalizedPath } from "./codex-projects.mjs";
 import { codexDenial, codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
-import { codexItem, codexTurn, createCodexTimeline } from "./codex-timeline.mjs";
+import { codexItem, codexTurn, createCodexTimeline, withNotices } from "./codex-timeline.mjs";
 import { guardianDeniedEvent } from "./guardian-denied-event.mjs";
 import { compactThreadSnapshot } from "./thread-snapshot.mjs";
 import { turnInput } from "./turn-start-params.mjs";
@@ -33,13 +33,14 @@ const plainly=error=>text(error?.message||error).replace(/\s+/g," ");
  * runs(threadId): whether the server saw a turn of the thread start on an app-server that still lives; ended(threadId): why its app-server
  * went, in words, or null; loaded(threadId): whether it has one now; switchProfile(threadId, instanceId): the thread goes on in another
  * profile of the same Codex home; deleted(threadId): Trebell's own records of a deleted thread go; project(cwd): Trebell's project of a
- * folder; profile(): the profile Codex's threads are listed for; atHand(): whether Codex runs already. state: the threads' records; notes: what Codex does not keep of a turn
- * (src/codex-turn-notes.mjs).
+ * folder; profile(): the profile Codex's threads are listed for; atHand(): whether Codex runs already; documentTexts(paths): of files the
+ * person attached, {path, textPath} for each whose text was put in a file. state: the threads' records; notes: what Codex does not keep of a
+ * turn (src/codex-turn-notes.mjs).
  * send(method, params): a frame for every window that reads Codex threads; ask({threadId, turnId, method, params, permissionMode}):
  * {answer, cancel}, one request of the person, which waits for a window that can take it. touch(threadId): what the thread feed shows of it
  * changed; turnEnded(threadId, turn): its queue may go on.
  */
-export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS}){
+export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,documentTexts=null,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS}){
   const follows=new Map(),starting=new Map(),taken=new Map(),initialize={
     clientInfo:{name:"trebell-code",title:"Trebell Code",version},
     capabilities:{experimentalApi:true,mcpServerOpenaiFormElicitation:true,extensions:{"openai/form":{},"openai/elicitation":{form:{}}}},
@@ -150,9 +151,9 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       if(method==="turn/started"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,permissionProfile:params.turn.permissionProfile});snapshot(threadId,{updatedAt:seconds(now())})}
       else if(method==="trebell/turn/plan")notes.keep(threadId,turnId,{plan:params.plan});
       else if(method==="thread/tokenUsage/updated")follow.usage=params.tokenUsage;
-      else if(method==="item/completed"&&params.item.type==="notice")notes.keep(threadId,turnId,{notices:[...(notes.get(threadId,turnId)?.notices||[]).filter(notice=>notice.id!==params.item.id),params.item].slice(-20)});
+      else if(method==="item/completed"&&params.item.type==="notice")notes.keep(threadId,turnId,{notices:[...(notes.get(threadId,turnId)?.notices||[]).filter(notice=>notice.id!==params.item.id),{...params.item,after:follow.timeline.before(params.item.id)}].slice(-20)});
       else if(method==="item/completed"&&params.item.type==="userMessage"&&params.item.clientId)keepTaken(params.item.clientId,threadId,turnId);
-      else if(method==="turn/completed"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,...(params.turn.retries?{retries:params.turn.retries}:{}),...(follow.usage?{usage:follow.usage}:{})});snapshot(threadId,{updatedAt:seconds(now())})}
+      else if(method==="turn/completed"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,...(params.turn.retries?{retries:params.turn.retries}:{}),...(params.turn.status==="cancelled"&&params.turn.error?{stoppedBy:params.turn.error}:{}),...(follow.usage?{usage:follow.usage}:{})});snapshot(threadId,{updatedAt:seconds(now())})}
       send(method,params);
       if(method==="turn/started"||method==="turn/completed"||method==="trebell/turn/phase")touch(threadId);
       if(method==="turn/completed"){follow.usedAt=now();turnEnded(threadId,params.turn)}
@@ -216,13 +217,15 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   }
 
   // ---- What the windows read
-  // Trebell's own notes go back into a turn Codex gives: what it ran with, its plan, and its notices at its end.
+  // Trebell's own notes go back into a turn Codex gives: what it ran with, its plan, and its notices where they came.
   function shown(threadId,turn){
     const live=follows.get(threadId)?.timeline;if(live?.running()===String(turn?.id))return live.live();
     const note=notes.get(threadId,turn?.id)||{},wire=codexTurn(turn,{typed:()=>metaOf(threadId).goal?.objective||null,extra:{model:note.model??null,...(note.modelLabel?{modelLabel:note.modelLabel}:{}),permissionProfile:note.permissionProfile??null,...(note.plan?{plan:note.plan}:{}),...(note.retries?{retries:note.retries}:{})}});
     // Codex left a turn open that nothing runs any more (its app-server went, or another program ran it): it reads stopped.
     if(wire.status==="inProgress"&&!runs(threadId))wire.status="cancelled";
-    const known=new Set(wire.items.map(item=>item.id));return {...wire,items:[...wire.items,...(note.notices||[]).filter(notice=>!known.has(notice.id))]};
+    // Nor does it keep what stopped a turn when the person did not: a hook, or its app-server's end.
+    if(wire.status==="cancelled"&&!wire.error&&note.stoppedBy)wire.error=note.stoppedBy;
+    return {...wire,items:withNotices(wire.items,note.notices)};
   }
   const via=(threadId,method,params)=>{const live=follows.get(threadId);return live&&!live.closed?live.ready.then(()=>call(live,method,params)):read(threadId,method,params)};
   async function turns(threadId,{limit=TURNS_READ,cursor=null,sortDirection="desc",itemsView="full"}={}){
@@ -264,6 +267,9 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(!request&&method!=="item/tool/call")return reply({error:{code:-32601,message:`Unsupported Trebell client request: ${method}`}});
     const asked=ask({threadId:follow.threadId,turnId:params?.turnId??null,method:request?.method??method,params:request?.params??params,permissionMode:metaOf(follow.threadId).permissionProfile||"supervised"});
     follow.asks.set(key,asked);
+    // The step a card is about says that it waits, as every harness's does (CONV-LIVE-02).
+    const step={itemId:params?.itemId??params?.callId??null,server:params?.serverName??null},waits=on=>{if(request?.method==="item/tool/requestApproval")emit(follow,follow.timeline.awaits(step,on))};
+    asked.over=()=>waits(false);waits(true);
     let result;
     try{
       const given=await asked.answer;if(!follow.asks.has(key))return;
@@ -273,7 +279,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       if(!follow.asks.has(key))return;
       result=request?codexUnanswered({method,params}):{contentItems:[{type:"inputText",text:plainly(error)||"The window could not run this tool."}],success:false};
     }
-    follow.asks.delete(key);reply({result});
+    follow.asks.delete(key);waits(false);reply({result});
   }
   // A step Codex's own reviewer refused can be allowed until the next turn begins. Codex waits for no answer, so none keeps its app-server.
   const REFUSED="refused ";
@@ -288,7 +294,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   function withdraw(follow,requestId){
     const key=JSON.stringify(requestId),asked=follow.asks.get(key);
     if(!asked){follow.resolved.add(key);if(follow.resolved.size>200)follow.resolved.delete(follow.resolved.values().next().value);return}
-    follow.asks.delete(key);asked.cancel();
+    follow.asks.delete(key);asked.over?.();asked.cancel();
   }
 
   // ---- What the windows send
@@ -323,7 +329,9 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       // Codex takes a turn/start in a running turn as a message into it. A resume can start what waits in Codex's own queue.
       if(made.timeline.running()!==null)throw fault("Codex is already at work in this thread. Queue the message, or send it into the running turn.");
       const level=permissionProfile||metaOf(threadId).permissionProfile||"supervised",typed=(params.input||[]).find(part=>part?.type==="text")?.text;
-      const go=target=>{target.timeline.expect({model:params.model||null,modelLabel:text(modelLabel)||null,permissionProfile:level});return call(target,"turn/start",{threadId,...params,...(clientId?{clientUserMessageId:clientId}:{}),_trebellPermissionMode:level},{timeoutMs:START_MS})};
+      const go=target=>{target.timeline.expect({model:params.model||null,modelLabel:text(modelLabel)||null,permissionProfile:level,message:true});
+        // A turn Codex starts by itself later takes nothing of one it refused.
+        return call(target,"turn/start",{threadId,...params,...(clientId?{clientUserMessageId:clientId}:{}),_trebellPermissionMode:level},{timeoutMs:START_MS}).catch(error=>{target.timeline.expect({});throw error})};
       const kept=metaOf(threadId).threadSnapshot||{};if(!kept.name&&!kept.preview&&typed)snapshot(threadId,{preview:codexItem({type:"userMessage",id:"draft",content:[{type:"text",text:typed}]}).content[0]?.text||null});
       const answered=await using(made,()=>go(made)).catch(async error=>{
         // Another window let the thread go in between, and its app-server with it.
@@ -336,16 +344,17 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     }finally{starting.delete(threadId);touch(threadId)}
   }
   // A message from the queue comes as the queue keeps every harness's: its files apart from its text. Codex opens a file its text names.
-  function queuedInput(input){
+  async function queuedInput(input){
     const parts=Array.isArray(input)?input:[],files=parts.filter(part=>part?.path),words=parts.filter(part=>part?.type==="text").map(part=>String(part.text??"")).join("\n");
     if(!files.length||files.every(part=>words.includes(String(part.path))))return parts;
-    const names=new Map(files.map(part=>[String(part.path),part.name]));
-    return turnInput("codex",words,files.map(part=>part.path),{displayName:path=>attachmentName(names.get(path)||path)});
+    // A document's line names the file its text was put in, as it does in a message that starts a turn.
+    const names=new Map(files.map(part=>[String(part.path),part.name])),texts=new Map(((await documentTexts?.(files.map(part=>String(part.path))).catch(()=>null))||[]).filter(file=>file?.textPath).map(file=>[String(file.path),String(file.textPath)]));
+    return turnInput("codex",words,files.map(part=>part.path),{displayName:path=>attachmentName(names.get(path)||path),textPath:path=>texts.get(String(path))??null});
   }
   async function steer(threadId,{input,expectedTurnId},{clientId=null}={}){
     const made=await follow(threadId),turnId=text(expectedTurnId)||made.timeline.running();
     if(!turnId||made.timeline.running()!==turnId)throw fault("Codex has no such turn running.",-32602);
-    const steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:queuedInput(input),...(clientId?{clientUserMessageId:clientId}:{})}));
+    const given=await queuedInput(input),steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:given,...(clientId?{clientUserMessageId:clientId}:{})}));
     if(clientId)keepTaken(clientId,threadId,turnId);
     return {turnId:text(steered?.turnId)||turnId};
   }

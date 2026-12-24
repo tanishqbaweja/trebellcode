@@ -5,7 +5,7 @@ import { appSavedPicks, panelAnimationMs, readAppSettings } from "../app/app-set
 import { dockDraft } from "../app/draft-arrival";
 import { draftProject, locationOf } from "../app/draft-project";
 import { followDraftSend, restorePrevious, usePreviousDraft } from "../app/draft-send";
-import { startOf, useHarnessChoices } from "../app/harness-choices";
+import { startOf, useChoicesRead, useHarnessChoices } from "../app/harness-choices";
 import { useSendsTo } from "../app/shown-harness";
 import { useHarnessModels } from "../app/harness-models";
 import { lazyPart } from "../app/lazy-part";
@@ -67,7 +67,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   const choices = useHarnessChoices();
   const picked = useSyncExternalStore(listener => session.picks.subscribe(NEW_DRAFT_KEY, listener), () => session.picks.get(NEW_DRAFT_KEY).startIn);
   const active = useStore(setup, state => state.harness);
-  const runsIn = startOf(choices, picked, session.picks.lastStart, active);
+  const runsIn = startOf(choices, picked, session.picks.lastStart, active, useChoicesRead());
   const native = runsIn.harness === "native";
   useSendsTo(runsIn.harness);
   const nativeModels = useNativeModels(NEW_DRAFT_KEY, native);

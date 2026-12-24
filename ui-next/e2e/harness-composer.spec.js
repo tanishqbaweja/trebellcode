@@ -3,7 +3,7 @@ import { agentStandIn, feedRecord, rpcError, standInFeed, storedThread, WITH_FEE
 import { hook } from "./helpers.js";
 
 // A thread of another harness has the same composer as a Trebell Native one, in its own harness and profile, whichever harness the app has
-// active: here that is Codex throughout, which this window cannot send to. All API and socket answers come from this fixture.
+// active: here that is Codex throughout, on a server that takes no sends for it. All API and socket answers come from this fixture.
 const names={claude:"Claude Code",cursor:"Cursor",grok:"Grok Build",opencode:"OpenCode",antigravity:"Antigravity",muse:"Muse Code"};
 const harnesses=Object.keys(names),senders=["native",...harnesses];
 const threadId="review",model="parser-fast",submit="trebell/turn/submit",features=[...WITH_FEED,"submit"];
@@ -420,8 +420,8 @@ test("COMPOSER-HARNESS-02, PRIN-NATIVE-01: a new thread starts in the harness an
   socket.frame("trebell/submission/failed",{submissionId:"send-1",threadId:null,reason:"refused",error:{code:"thread-not-started",message:"Claude Code is not signed in."},draft:params.draft});
   await expect(input(page)).toHaveValue("Fix the offsets");await expect(hook(page,"composer.note")).toContainText("Claude Code is not signed in.");await expect(waiting).toHaveCount(0);
   await expect(picker(page)).toContainText("Claude Code, Work");
-  await page.reload();await expect(picker(page)).toContainText("Claude Code, Work");
-  expect(lists.filter(asked=>asked.harness==="native").length,"Native's list is not read again for a draft that goes elsewhere").toBe(1);
+  const before=lists.length;await page.reload();await expect(picker(page)).toContainText("Claude Code, Work");await expect(hook(page,"composer.model")).toHaveText("Claude Code, Parser Fast");
+  expect(lists.slice(before),"only the remembered account's list is read, not Native's nor another account's").toEqual([{harness:"claude",profile:"work"}]);
   await picker(page).click();await starts(page,"native").click();await expect(hook(page,"composer.mode")).toHaveCount(0);
   expect(requests.filter(req=>req.includes("agent-runtimes"))).toEqual([]);noSideEffects();
 });

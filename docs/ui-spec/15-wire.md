@@ -538,6 +538,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** Native's loop reports each call (`native.model.requested`, `src/native-agent-loop.mjs:2209`) and each retry, with its delay and whether it was a rate limit, the network or the provider's server (`native.model.retrying`, `:2258`); today those reach only the trace journal (`src/agent-relay.mjs:1545`), and a Native call unanswered for 30 s shows as a wait row (`:1726-1737`, `nativeProviderWaitNoticeMs` at `:907`); S1-7b.
 - **Rules:**
   - The phases of the turn's work come only from what the loop reports, never from a timer. The one phase a timer makes is `stop-unanswered`, 15 s after a Stop the turn has not answered (WIRE-PHASE-02).
+  - A turn that goes on with another model, picked by the person or by its harness, names it in `model` and `modelLabel` beside its phase. The turn's line and the live line name that one from then on.
   - Startup before `turn/started` has no turn id. Report it as a phase of the matching submission (WIRE-SUBMIT-02), never as a phase of the preceding turn.
   - For timeline windows the phases stand in for the classic's wait row and for the `error` frames with `willRetry` that Native's waits send today (`src/agent-relay.mjs:1577-1581`, the wait row at `:1735`): a window with `phases` on gets Native's waits only as `retry-wait` phases. Classic windows keep today's frames and wait row and never get a phase.
 - **Example:**
@@ -672,7 +673,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A thread that does not run is only read, from one app-server for all such threads of a profile: opening it starts no process and no queued message. It is followed once a turn of it runs, whoever started that turn, or to send to it.
   - Codex's messages are `textSegment` items under Codex's own ids: `commentary` and `partial_answer` read commentary, `final_answer` final. A thought is a `reasoning` item whose `content` holds Codex's summary parts and the model's own words, each a part, in the order they came. Codex's plan is the turn's `plan` (WIRE-PLAN-01), and the text of its Plan mode a `plan` item, whose text streams as a segment's does.
   - Codex numbers no piece of text. The server keeps each open item's text and gives every delta the offset it starts at.
-  - What Codex does not store with a turn, the server keeps: the model and access level it ran with, its plan, its retries, its notices and its last usage (`src/codex-turn-notes.mjs`). A later read carries them.
+  - What Codex does not store with a turn, the server keeps: the model and access level it ran with, its plan, its retries, its notices, what stopped it when the person did not, and its last usage (`src/codex-turn-notes.mjs`). A later read carries them, each notice where it came.
+  - Codex tells of the message that started a turn just after the turn's start. The server gives both as one `turn/started` with the message in it, as for every other harness; what Codex said before stands under the message. When something else comes first, or the turn's end or a Stop, the start goes ahead of it.
 - **States:** at rest / followed / its app-server gone.
 - **Data:** Codex's app-server protocol as version 0.179.0 describes it (`codex app-server generate-json-schema`); the threads' records in Trebell's own state, whose `threadSnapshot` every list of threads reads and which the server now writes too.
 - **Rules:**
@@ -680,6 +682,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - The end of a turn holds every item of it. For a turn that was joined on its way, the server reads the steps from before from Codex first. A message joined in its middle starts with "…" until its end gives it whole.
   - A stored message shows as the person typed it, with its files apart: without the lines Codex keeps them by, and without the instruction a goal's first message has.
   - A turn that Codex still names running, which nothing here runs, reads stopped.
+  - A turn whose end came before Codex's answer to its start is over: the late answer does not have the thread working again.
   - When an app-server goes during a turn, the turn ends failed with what the app-server said, and the next message starts one again.
   - A Codex from before pages gives a thread whole. The server pages it.
 - **Example:** Codex tells of a piece of text by its item alone. The frame of it says where it starts:
@@ -719,6 +722,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - Every connection that follows the thread is asked, a classic window too, and the first answer settles it. When Codex says it is settled, or the turn ends, the card goes.
   - A call of a window's tool goes to one window only: the one that sent the turn, else the first it reaches.
   - A device check without its proof is answered as cancelled, never as a yes.
+  - A step that Codex's own reviewer refused comes as a card too, "Let Codex do it anyway?", with the step, Leave it refused and Allow anyway. Codex does not wait for it (`trebellOptional`): the turn goes on, and the card goes once the next turn begins. The `notice` above it says what was refused and why, so the card says neither again. A yes goes to Codex as `thread/approveGuardianDeniedAction`.
   - The access level of a message is its own. Codex cannot tell Auto-accept edits from Supervised, so the server keeps the level it was sent with and answers by that. The message names it as `_trebellPermissionMode`, which stays with Trebell.
   - Supervised asks before every command and every edit, whichever window sends: Codex is told `untrusted`, which lets only commands pass that it knows to read alone. Auto-accept edits is told the same, and Trebell allows the edits of the project's files, since Codex's `on-request` would run commands in the project's folder too without asking (REQUEST-LEVEL-01). A message that names no level, on a thread that has none, is Supervised.
 - **Example:** none beyond WIRE-REQUEST-01's.
@@ -738,6 +742,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Rules:**
   - Codex keeps a thread's model, level, speed and mode, and goes on with them. A message whose level nobody picked names the thread's own while it stays on its model, else the model's own default. A speed nobody picked is not named: the thread's, or the person's own Codex settings', holds.
   - Stop waits for Codex to begin the turn, then ends it. A thread with an active goal has the goal paused first, or Codex would start its next turn.
+  - `thread/settings/update` during a turn goes to that turn as well (`turn/settings/update`), with a `model` if one was picked. `changed` in the answer says whether the turn took it, and a changed model is a `notice` in the turn.
+  - `trebell/thread/feedback` with `{threadId, reason}` has Codex send OpenAI the thread and its logs. Only the person's `/feedback` asks for it.
   - Compact runs as a turn of Codex's own.
   - A message whose answer was lost is never sent to Codex twice: the server keeps which turn took it.
   - An app-server serves its thread for as long as any window follows the thread. One window that lets the thread go, or picks another harness, profile or environment for itself, ends nobody else's turn. One that nobody follows stops after ten minutes at rest, as every harness's session does.

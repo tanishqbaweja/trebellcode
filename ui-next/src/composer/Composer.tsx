@@ -94,6 +94,14 @@ export interface ComposerStop {
   readonly release: (refused?: string) => void;
 }
 
+/** What a Codex thread goes on with: its level and speed, and for the turn that runs another model with those of its own. */
+export interface ThreadLevels {
+  readonly effort?: string | null;
+  readonly serviceTier?: string | null;
+  readonly model?: string;
+  readonly modelLabel?: string | null;
+}
+
 export interface ComposerProps {
   readonly session: ComposerSession;
   readonly store: TrebellStore;
@@ -113,8 +121,8 @@ export interface ComposerProps {
   readonly pickers?: ReactNode;
   /** Another harness than Trebell Native: which one, whether it has a Plan mode, can take a message into its running turn, and can end a compaction between turns. */
   readonly relay?: { readonly runtime: ComposerRuntime; readonly plans: boolean; readonly steers: boolean; readonly stopsCompaction?: boolean };
-  /** Keeps a level or speed picked in a Codex thread as the thread's own, which Codex goes on with. */
-  readonly onLevels?: (levels: { readonly effort?: string | null; readonly serviceTier?: string | null }) => void;
+  /** Keeps a level or speed picked in a Codex thread as the thread's own, which Codex goes on with; a model too while its turn runs. */
+  readonly onLevels?: (levels: ThreadLevels) => void;
   /** The current harness's catalog. */
   readonly models: NativeModels;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
@@ -353,6 +361,9 @@ export function Composer(props: ComposerProps) {
     if (asking) {
       setAsking(false);
       send(chosen);
+    } else if (turn !== "none" && chosen !== null) {
+      const { thinking: effort, speed: serviceTier } = sendPicks(chosen);
+      props.onLevels?.({ model: chosen.id, modelLabel: chosen.label, ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}) });
     }
     input.current?.focus();
     return true;

@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import reactCompiler from "babel-plugin-react-compiler";
 import { defineConfig } from "vite";
 import { bundledNotices } from "../scripts/bundled-notices.mjs";
+import { drawnIconWeights } from "../scripts/drawn-icon-weights.mjs";
 
 // The new UI (ui-next) is built for /next/, where Trebell's GUI server serves it beside the classic UI (src/gui-server.mjs), so /next
 // without a slash and every route under /next/ load the same page.
@@ -35,7 +36,8 @@ export default defineConfig({
   // not its name, which Babel would look up from the folder the build was started in.
   // The build writes the notices of the packages it bundles into dist (third-party-notices.json): the libraries only the new UI uses are
   // development dependencies, which the desktop package does not carry, so the Licenses page lists them from there.
-  plugins: [react({ babel: { plugins: [[reactCompiler, {}]] } }), bundledNotices()],
+  // Of each icon only the weights the UI draws are bundled.
+  plugins: [react({ babel: { plugins: [[reactCompiler, {}]] } }), drawnIconWeights(), bundledNotices()],
   define: {
     __TB_BUILD_ID__: JSON.stringify(buildId()),
     __TB_VERSION__: JSON.stringify(version),

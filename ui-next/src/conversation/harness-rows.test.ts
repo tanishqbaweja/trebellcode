@@ -4,7 +4,7 @@ import { TimelineAdapter } from "../adapter/timeline-adapter";
 import type { ServerMessage } from "../adapter/timeline-adapter";
 import type { TimelineItem, TimelineTurn, TurnRetry } from "../protocol/wire";
 import { createTrebellStore, turnItemList, turnItems, turnKey, type TrebellStore } from "../store/store";
-import { withItems, withThread, withTurnRecord } from "../store/timeline";
+import { withItems, withSendAnswered, withSendStarted, withSubmissionPhase, withThread, withTurnRecord } from "../store/timeline";
 import { liveLine } from "./lines";
 import { rowKey, threadRowsSelector, type ConversationRow } from "./rows";
 import { stepStatus, type ToolItem } from "./steps";
@@ -32,6 +32,47 @@ const live = (store: TrebellStore) => {
   assert.ok(turn);
   return liveLine(state, THREAD, turn, turnItems(state, key).keys, turnItemList(state, key));
 };
+
+/** A thread whose person has just pressed Send on their message. */
+function sentIn(runtime: string): TrebellStore {
+  const store = createTrebellStore();
+  store.setState(withThread(store.getState(), { id: THREAD, runtime, status: { type: "idle" } }));
+  store.setState(withSendStarted(store.getState(), { clientMessageId: "c-1", threadId: THREAD, draft: { text: "Watch the build", attachments: [], contextChips: [] }, harness: runtime, model: "gpt-6-astra", modelLabel: "GPT-6 Astra", permissionMode: "supervised", followUp: null, submissionId: null, refused: false, reason: null, unanswered: false }));
+  return store;
+}
+
+test("CONV-FOLD-01 b: a turn stopped before the submission of its message had named it is the thread's newest all the same, and stays open", () => {
+  const store = sentIn("codex"), select = threadRowsSelector(THREAD);
+  const open = () => select(store.getState()).find((row): row is Extract<ConversationRow, { kind: "turnLine" }> => row.kind === "turnLine")?.open;
+  store.setState(withSendAnswered(store.getState(), "c-1", "sub-1"));
+  store.setState(withSubmissionPhase(store.getState(), { submissionId: "sub-1", step: "turn", state: "running", atMs: 1, threadId: THREAD }));
+  store.setState(withTurnRecord(store.getState(), THREAD, { id: "one", status: "inProgress", items: [] }));
+  store.setState(withItems(store.getState(), THREAD, "one", [{ ...ask, clientId: "c-1" } as TimelineItem, said("begun", "On it.", "commentary")], "insert"));
+  assert.equal(open(), true);
+  store.setState(withTurnRecord(store.getState(), THREAD, { id: "one", status: "cancelled", items: [], error: { message: "The project's Stop hook stopped this turn." } }, { ended: true }));
+  assert.equal(open(), true);
+  store.setState(withSubmissionPhase(store.getState(), { submissionId: "sub-1", step: "turn", state: "done", atMs: 2, threadId: THREAD, turnId: "one" }));
+  assert.equal(open(), true);
+  // The thread's next message folds it, before its own turn starts.
+  store.setState(withSendStarted(store.getState(), { ...Object.values(store.getState().sends.byClientId)[0]!, clientMessageId: "c-2", submissionId: null }));
+  assert.equal(open(), false);
+});
+
+test("CONV-MSG-01, CONV-ROWS-01: a turn in which its harness said something before the person's message came takes that message's send at once: the message and its line stay one row each, first, and what was said stands under them", () => {
+  const store = sentIn("codex");
+  const sent = rowsOf(store).map(row => row.key);
+  assert.equal(sent.length, 2);
+  const missing: TimelineItem = { type: "notice", id: "mcp-start-linear", title: "The MCP server did not start.", tone: "warning" };
+  store.setState(withTurnRecord(store.getState(), THREAD, { id: "one", status: "inProgress", items: [] }));
+  store.setState(withItems(store.getState(), THREAD, "one", [missing, { ...ask, clientId: "c-1" } as TimelineItem], "insert"));
+  const rows = rowsOf(store);
+  assert.deepEqual(rows.map(row => row.key).slice(0, 2), sent, "the same two rows");
+  assert.equal(new Set(rows.map(row => row.key)).size, rows.length, "no two rows have one key");
+  assert.deepEqual(kinds(store), ["ask", "turnLine", "mcp-start-linear"]);
+  // A turn its harness began by itself has no message that opened it: one sent into it stays where it went in.
+  const own = threadWith({ status: "inProgress", items: [command("tests", "completed", { exitCode: 0 }), { ...ask, id: "sent-in" } as TimelineItem] }, "codex");
+  assert.deepEqual(rowsOf(own).map(row => (row.kind === "message" ? row.steered : row.kind)), ["turnLine", "step", true, "live"]);
+});
 
 test("CONV-RETRY-01: each request a harness sends again stands where it came, counts as no step, folds with the work, and the live line waits with the one that runs", () => {
   const items = [ask, said("intro", "Reading.", "commentary"), command("tests", "completed", { exitCode: 0 })];
@@ -81,6 +122,12 @@ test("CONV-LIMIT-01: a turn a usage limit ended ends with its limit line, any ot
   const ends = (error: TimelineTurn["error"]) => rowsOf(threadWith({ status: "failed", items: [ask], error })).flatMap(row => (row.kind === "end" ? [row.state] : []));
   assert.deepEqual(ends({ message: "Used up until 2:30pm.", usageLimit: true }), ["limit"]);
   assert.deepEqual(ends({ message: "Insufficient balance." }), ["failed"]);
+});
+
+test("CONV-ERROR-01, LEDGER-CONV-62: a turn something other than the person stopped ends with what stopped it, and one the person stopped with no line of its own", () => {
+  const store = (error: TimelineTurn["error"]) => threadWith({ status: "cancelled", items: [ask, said("begun", "On it.", "commentary")], error });
+  assert.deepEqual(rowsOf(store({ message: "The project's Stop hook stopped this turn." })).flatMap(row => (row.kind === "end" ? [row.state] : [])), ["stopped"]);
+  assert.ok(!rowsOf(store(null)).some(row => row.kind === "end"));
 });
 
 // ---- Work that goes on past its turn, as frames come and as a read gives it.

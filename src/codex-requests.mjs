@@ -142,12 +142,13 @@ function windowRequest({method,params={}}){
 }
 /**
  * A step that Codex's own reviewer refused (item/autoApprovalReview/completed), as a card the person can allow it on after all. Codex does
- * not wait for this answer: its turn goes on without the step, and a yes lets it try again.
+ * not wait for this answer: its turn goes on without the step, and a yes lets it try again. The notice right above says that it was refused
+ * and why, so the card only asks.
  */
-export function codexDenial({threadId,turnId,targetItemId,action={},review={}}){
+export function codexDenial({threadId,turnId,targetItemId,action={}}){
   const step=guardianActionSummary(action),access=accessWords(action.permissions);
   return approvalCard({
-    threadId,...(turnId?{turnId:text(turnId)}:{}),trebellTitle:"Codex's reviewer refused a step",...(text(review.rationale)?{reason:text(review.rationale)}:{}),command:step,...(access.length?{trebellAccess:access}:{}),...(action.cwd?{cwd:text(action.cwd)}:{}),
+    threadId,...(turnId?{turnId:text(turnId)}:{}),trebellTitle:"Let Codex do it anyway?",trebellOptional:true,command:step,...(access.length?{trebellAccess:access}:{}),...(action.cwd?{cwd:text(action.cwd)}:{}),
     toolCall:{toolCallId:text(targetItemId)||"codex",kind:"other",title:step},approvalOptions:[{decision:"decline",label:"Leave it refused"},{decision:"accept",label:"Allow anyway"}],
   });
 }

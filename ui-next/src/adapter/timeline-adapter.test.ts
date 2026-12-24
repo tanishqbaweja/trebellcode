@@ -1255,17 +1255,31 @@ test("COMPOSER-HARNESS-01: what a harness says of its session and its models rea
   assert.deepEqual(store.getState().modelChanges, { antigravity: 2 });
 });
 
+test("WIRE-PHASE-01: a turn that goes on with another model names it at once, and a phase that names none leaves the model as it was", () => {
+  const { store, adapter } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  adapter.receive({ method: "turn/started", params: { threadId: THREAD, turn: { id: "tu-1", status: "inProgress", startedAt: 1, startedAtMs: 1000, model: "gpt-6-astra", modelLabel: "GPT-6 Astra", items: [] } } });
+  const shown = () => { const turn = store.getState().turns.byKey[store.getState().turns.byThread[THREAD]?.[0] ?? ""]; return [turn?.model, turn?.modelLabel, turn?.phase?.kind]; };
+  const say = (more: object) => adapter.receive({ method: "trebell/turn/phase", params: { threadId: THREAD, turnId: "tu-1", phase: { kind: "working", startedAtMs: 1000 }, ...more } });
+  say({ model: "gpt-5.6-sol", modelLabel: "GPT-5.6 Sol" });
+  assert.deepEqual(shown(), ["gpt-5.6-sol", "GPT-5.6 Sol", "working"]);
+  say({});
+  assert.deepEqual(shown(), ["gpt-5.6-sol", "GPT-5.6 Sol", "working"]);
+  say({ model: "gpt-5.6-mini", modelLabel: null });
+  assert.deepEqual(shown(), ["gpt-5.6-mini", null, "working"]);
+});
+
 test("WIRE-CODEX-03: a level picked in a Codex thread shows at once and is kept on the server, and what another window or Codex itself picks is read", async () => {
   const { store, adapter, of } = handSocket();
   adapter.connected(SUBMIT_FEATURES);
   const thread = (id: string) => ({ id, runtime: "codex", model: "gpt-6-astra", status: { type: "idle" as const }, settings: { effort: "medium", collaborationMode: { mode: "plan" } } });
   store.setState({ threads: { byId: { [THREAD]: thread(THREAD), other: thread("other") }, order: [] } });
-  adapter.keepLevels(THREAD, { effort: "high" });
+  const kept = adapter.keepLevels(THREAD, { effort: "high" });
   const [told] = of("thread/settings/update");
   assert.deepEqual(told?.params, { threadId: THREAD, effort: "high" });
   assert.deepEqual(store.getState().threads.byId[THREAD]?.settings, { effort: "high", collaborationMode: { mode: "plan" } });
   told?.unanswered("closed");
-  await settle();
+  assert.equal(await kept, false);
   assert.deepEqual(store.getState().threads.byId[THREAD]?.settings, { effort: "high", collaborationMode: { mode: "plan" } }, "the next message names it");
   adapter.receive({ method: "thread/settings/updated", params: { threadId: THREAD, model: "gpt-6-mini", settings: { effort: null, serviceTier: "priority" } } });
   adapter.receive({ method: "thread/settings/updated", params: { threadId: "never-opened", model: "gpt-6-mini", settings: { effort: "low" } } });

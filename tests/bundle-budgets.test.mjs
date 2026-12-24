@@ -252,7 +252,9 @@ test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
 // 2026-12-10, the scaffold of U1-1): first-load JS 247.8 / 78.3 KB, first-load CSS 16.7 / 5.4 KB, lazy JS 3.7 / 1.3 KB.
 // 2026-12-21: M1 measured first-load JS 479.4 / 151.3 KB, CSS 35.8 / 8.9 KB and lazy app JS 556.5 / 179.1 KB.
 // Set each limit to that measurement plus 5%, without rounding the allowance up.
-const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:37.59,gzipKB:9.345},lazyJs:{rawKB:584.325,gzipKB:188.055}};
+// 2026-12-24: with the threads of every harness in, and the gallery and the icon weights nobody sees out, the first load measures 492.5 /
+// 156.8 KB, within its limit, and the lazy app JS 458.6 / 152.8 KB. Its limit goes down to that plus 5%.
+const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:37.59,gzipKB:9.345},lazyJs:{rawKB:481.53,gzipKB:160.44}};
 const nextBuildDir=join(repoRoot,".trebell-budgets-next"),nextOutDir=join(nextBuildDir,"ui-next-dist");
 
 test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},async()=>{

@@ -304,7 +304,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ## Later
 
-- **M2:** Codex's auto review denials (a request row with Allow anyway and Dismiss); the digit keys that pick a question's option.
+- **M2:** the digit keys that pick a question's option.
 - **M4:** an app request's own approval and its close button (LEDGER-REQ-37 to LEDGER-REQ-41).
 
 ## The ledger's request rows of M1

@@ -30,7 +30,7 @@ import type {
   TurnStartedParams,
 } from "../protocol/wire";
 import type { ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
-import { itemKey, readsThread, threadOwner, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
+import { itemKey, openingClientId, readsThread, threadOwner, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
 import {
   cacheAfterOpen,
   cacheAfterTouch,
@@ -53,6 +53,7 @@ import {
   withoutCompaction,
   withoutThreads,
   withPhase,
+  withTurnModel,
   withPlan,
   withRequest,
   withRetry,
@@ -854,8 +855,7 @@ export class TimelineAdapter {
           (submission?.threadId && submission.threadId !== threadId) || (submission?.turnId && submission.turnId !== turnId)) return release();
         const key = turnKey(threadId, turnId);
         const items = state.items.byThread[threadId]?.[key];
-        const first = items?.byKey[items.keys[0] ?? ""];
-        const opening = first?.type === "userMessage" ? first["clientId"] : null;
+        const opening = items ? openingClientId(items) : null;
         if ((outcome && !state.turns.byKey[key]) || (opening && opening !== clientMessageId) || !this.interrupt(threadId, turnId, release)) release();
       },
       (error: unknown) => release(refusedWords(error)),
@@ -957,11 +957,17 @@ export class TimelineAdapter {
 
   /**
    * The level or speed picked for what a Codex thread goes on with (WIRE-CODEX-03). It shows at once, and the next message names it, so a
-   * server that could not be told now gets it then.
+   * server that could not be told now gets it then. model: the one the running turn should go on with. Answers whether that turn took it.
    */
-  keepLevels(threadId: string, levels: { readonly effort?: string | null; readonly serviceTier?: string | null }): void {
-    this.#write(state => withThreadPatch(state, threadId, { settings: { ...asRecord(state.threads.byId[threadId]?.settings), ...levels } }));
-    this.#request("thread/settings/update", { threadId, ...levels }).catch(() => {});
+  async keepLevels(threadId: string, { model, modelLabel, ...levels }: { readonly effort?: string | null; readonly serviceTier?: string | null; readonly model?: string; readonly modelLabel?: string | null }): Promise<boolean> {
+    if (!model) this.#write(state => withThreadPatch(state, threadId, { settings: { ...asRecord(state.threads.byId[threadId]?.settings), ...levels } }));
+    const answer = await this.#request("thread/settings/update", { threadId, ...levels, ...(model ? { model, modelLabel: modelLabel ?? null } : {}) }).catch(() => null);
+    return asRecord(answer)?.["changed"] === true;
+  }
+
+  /** /feedback on a Codex thread: Codex sends OpenAI the thread and its logs, with the person's words. */
+  async sendFeedback(threadId: string, reason: string): Promise<void> {
+    await this.#request("trebell/thread/feedback", { threadId, reason: reason || null });
   }
 
   /** Goes on with a thread in another profile of its harness. The server checks that one first and says why it cannot be used. */
@@ -1414,7 +1420,10 @@ export class TimelineAdapter {
       }
       case "trebell/turn/phase": {
         const phase = params as TurnPhaseParams | null;
-        if (isId(phase?.threadId) && isId(phase.turnId) && phase.phase) this.#write(state => withPhase(state, phase.threadId, phase.turnId, phase.phase));
+        if (!isId(phase?.threadId) || !isId(phase.turnId) || !phase.phase) return;
+        this.#write(state => withPhase(state, phase.threadId, phase.turnId, phase.phase));
+        const { model, modelLabel } = phase;
+        if (isId(model)) this.#write(state => withTurnModel(state, phase.threadId, phase.turnId, model, modelLabel ?? null));
         return;
       }
       case "trebell/turn/plan": {
