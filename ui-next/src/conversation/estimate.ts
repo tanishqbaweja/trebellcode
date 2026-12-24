@@ -1,4 +1,4 @@
-import { isTextItem, isUserMessageItem } from "../protocol/wire";
+import { isNoticeItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { ItemRecord } from "../store/records";
 import { itemAt, type TrebellState } from "../store/store";
 import { isAnswer, type ConversationRow } from "./rows";
@@ -271,6 +271,20 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       const message = state.turns.byKey[row.turnKey]?.error?.message ?? "";
       return ROW_PAD_PX + 8 + Math.max(1, wrappedLines(message, lanePx - MARK_PX, UI_TEXT_PX)) * UI_LINE_PX;
     }
+    case "retry": {
+      // While it waits its words show whole; then it is one line, which opens to them.
+      const turn = state.turns.byKey[row.turnKey];
+      const retry = turn?.retries?.find(entry => entry.id === row.retryId);
+      const waits = retry?.state === "running" && turn?.status === "inProgress";
+      const lines = wrappedLines(retry?.message ?? "", lanePx - MARK_PX, UI_TEXT_PX);
+      const open = turn !== undefined && state.view.byThread[turn.threadId]?.choices[row.key] === true;
+      return ROW_PAD_PX + 8 + (waits ? Math.max(1, lines) : 1 + (open ? lines : 0)) * UI_LINE_PX;
+    }
+    case "notice": {
+      // What a harness says to the person shows whole. Every other notice is one line.
+      const item = itemAt(state, row.turnKey, row.itemKey);
+      return ROW_PAD_PX + 8 + (item && isNoticeItem(item) ? Math.max(1, wrappedLines(item.title, lanePx - MARK_PX, UI_TEXT_PX)) : 1) * UI_LINE_PX;
+    }
     case "compaction":
       return ROW_PAD_PX + 16 + UI_LINE_PX + (row.reason ? wrappedLines(row.reason, lanePx, UI_TEXT_PX) * UI_LINE_PX : 0);
     case "step": {
@@ -294,7 +308,6 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
     case "group":
     case "reasoning":
     case "sendNotice":
-    case "notice":
     case "unknown":
       // A turn's line, the live tool line, a group line, a closed thought, a notice and a step line are one line whatever their length.
       return ROW_PAD_PX + 8 + UI_LINE_PX;

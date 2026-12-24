@@ -998,7 +998,7 @@ export class MuseAgentSession{
   // retry row, as Native's wait for the network shows, and the turn goes on.
   #retryScheduled(method,params){
     const model=method==="turn/modelRetryScheduled",message=model?museModelRetryNotice(params):museRetryNotice(params);
-    if(message)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",willRetry:true,message}});
+    if(message)this.onUpdate?.({sessionId:this.sessionId,retryAtMs:Date.now()+params.retryDelayMs,update:{sessionUpdate:"runtime_error",willRetry:true,message}});
     else this.#skipped(method,model?"it names no readable attempt or delay":"it names no readable attempt, delay or reason");
   }
   // An informational notice Trebell cannot read is skipped with a log line, and the session goes on.

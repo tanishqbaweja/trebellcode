@@ -455,6 +455,9 @@ export function acpPlanEvent(update={}){
   return null;
 }
 
+// How many retries of its requests a turn keeps (WIRE-RETRY-01), the latest ones.
+const TURN_RETRIES=50;
+
 function usageFromPromptResult(result,fallback=null,now=()=>Date.now()){
   const openCode=result?.raw?.info?.tokens;
   if(openCode){
@@ -1253,6 +1256,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const stopped=threadStore.addItem(threadId,turnId,ended);if(stopped)emit("item/completed",{threadId,turnId,item:stopped,completedAtMs:now()});
       }
     }
+    if(retrying.get(String(threadId))?.turnId===turnId)endRetry(threadId,status==="completed"?"recovered":"stopped");
     const finished=threadStore.finishTurn(threadId,turnId,{status,error});clearRetryWatch(threadId);endTurnPhases(threadId,turnId);
     const waits=turnEndWaits.get(String(threadId));if(waits){turnEndWaits.delete(String(threadId));for(const ended of waits)ended(true)}
     return finished;
@@ -2122,7 +2126,29 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   function clearRetryWatch(threadId){const watch=retryWatches.get(String(threadId));if(watch){clearTimeout(watch.timer);retryWatches.delete(String(threadId))}}
   // The harness at work on the turn after its retry: the request got through, and the watch ends.
-  function heardFrom(threadId){clearRetryWatch(threadId)}
+  function heardFrom(threadId){clearRetryWatch(threadId);endRetry(threadId,"recovered")}
+  // The retries of a running turn's request, each kept with its turn (WIRE-RETRY-01) in the place it came, for the windows that read
+  // segments: a harness that says again that it sends the same request again changes the one still running, and one that comes after the
+  // turn went on is another. retrying: the one still running, by thread, so a chunk of a reply looks nothing up. What a classic window gets
+  // of them stays the error frame alone (its live retry row).
+  const retrying=new Map();
+  function keepRetry(threadId,turnId,{message,retryAtMs=null}){
+    const id=String(threadId),turn=peekThread(id)?.turns?.find(entry=>entry?.id===turnId);if(!turn)return;
+    const at=now(),kept=Array.isArray(turn.retries)?turn.retries:[],held=retrying.get(id),running=held?.turnId===turnId?kept.find(entry=>entry.id===held.id):null;
+    const retry={id:running?.id??`retry-${kept.length?Number(kept.at(-1).id.slice("retry-".length))+1:1}`,message,state:"running",
+      afterItemId:running?running.afterItemId:liveTurnFor(PLAN_READER,id,turnId)?.items.at(-1)?.id??null,startedAtMs:running?.startedAtMs??at,updatedAtMs:at,retryAtMs:Number.isFinite(retryAtMs)&&retryAtMs>at?Math.round(retryAtMs):null};
+    writeRetry(id,turnId,kept,retry);retrying.set(id,{turnId,id:retry.id});
+  }
+  // One that got through is recovered, and one its turn ended with stopped, or recovered where the turn completed.
+  function endRetry(threadId,state){
+    const id=String(threadId),held=retrying.get(id);if(!held)return;retrying.delete(id);
+    const kept=peekThread(id)?.turns?.find(entry=>entry?.id===held.turnId)?.retries,running=kept?.find(entry=>entry.id===held.id);
+    if(running)writeRetry(id,held.turnId,kept,{...running,state,updatedAtMs:now(),retryAtMs:null});
+  }
+  function writeRetry(threadId,turnId,kept,retry){
+    const at=kept.findIndex(entry=>entry.id===retry.id),retries=at<0?[...kept,retry].slice(-TURN_RETRIES):kept.map((entry,index)=>index===at?retry:entry);
+    threadStore.updateTurn(threadId,turnId,{retries});emitSegment("trebell/turn/retry",{threadId,turnId,retry});
+  }
   // A wait of the thread's turn on the person that ended: the watch's clock starts again from here.
   function waitEnded(threadId){const watch=retryWatches.get(String(threadId));if(watch)watch.heardAt=now()}
   // Whether the thread's turn waits on the person: an approval, a question or a form of its own not answered yet (personWait).
@@ -2922,8 +2948,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }else if(type==="runtime_error"&&update.willRetry===true){
       // A harness retrying the turn's request itself (Muse Code's turn/retryScheduled) has not stopped: the turn goes on, and its retry
       // row says so, as Native's wait for the network does.
-      emit("error",{threadId,turnId,willRetry:true,message:update.message||"Retrying the turn's request."});
-      if(turnId&&lastTurn.status==="inProgress")watchRetry(threadId,turnId,update.message,update.retryDelayMs);
+      // The provider's own words can repeat a key they refused.
+      const message=redactSecretText(String(update.message||"Retrying the turn's request."),{environment:threadStore.env});
+      emit("error",{threadId,turnId,willRetry:true,message});
+      if(turnId&&lastTurn.status==="inProgress"){
+        watchRetry(threadId,turnId,update.message,update.retryDelayMs);
+        // When it goes again: the harness's own time for it (beside the update, retryAtMs), or its delay from now.
+        keepRetry(threadId,turnId,{message,retryAtMs:Number(params.retryAtMs)||(Number(update.retryDelayMs)>0?now()+Number(update.retryDelayMs):null)});
+      }
     }else if(type==="runtime_error"){
       // A dead ACP process leaves the thread: the next turn starts the harness again and resumes the conversation, and its open
       // approval or question cards are withdrawn.

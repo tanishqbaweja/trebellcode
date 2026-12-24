@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-rows): The conversation's table names the plan's hooks, a harness's retry line and an opened read's path.
 - 2026-12-22 (U2-consent): A permission question in a form card uses the existing Allow buttons.
 - 2026-12-22 (U2-3 review): COMPONENT-PRESS-01 keeps one held press from acting on a different send or turn.
 - 2026-12-22 (U2-2): Added the in-thread form card and its field, error and action hooks.
@@ -141,9 +142,10 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | Person's message | A bubble with its files | CONV-MSG-01 | `turn.item`, `message.file`, `message.steered`, `message.notSent` |
 | Text | Commentary and the final reply, in Markdown | CONV-TEXT-01, CONV-TEXT-02, CONV-STREAM-01 | `turn.item`, `md.block`, `md.link`, `md.linkText`, `code.block`, `code.copy`, `text.restartCut` |
 | Reasoning line | The reasoning, one line, opened on a press | CONV-REASON-01 | `reasoning.line`, `reasoning.toggle`, `reasoning.text` |
-| Step | One tool step, opened on a press | CONV-STEP-01 to CONV-STEP-03 | `step.label`, `step.status`, `step.clock`, `step.toggle`, `step.body`, `step.command`, `step.output`, `step.tail`, `step.facts`, `step.change`, `step.diff`, `step.cut`, `step.why` |
+| Step | One tool step, opened on a press | CONV-STEP-01 to CONV-STEP-03 | `step.label`, `step.status`, `step.clock`, `step.toggle`, `step.body`, `step.command`, `step.path`, `step.output`, `step.tail`, `step.facts`, `step.change`, `step.diff`, `step.cut`, `step.why` |
 | Group | Steps grouped in an opened fold | CONV-GROUP-01 | `turn.group` |
-| Notices, errors, waits, limits | Lines in the turn | CONV-NOTICE-01, CONV-ERROR-01, CONV-RETRY-01, CONV-LIMIT-01 | `turn.notice`, `turn.error`, `turn.retry`, `turn.limit`, `turn.end` |
+| Plan | The plan or to-do list a harness keeps, in its turn and over the composer | CONV-PLAN-01 | `turn.plan`, `plan.toggle`, `plan.step`, `plan.strip` |
+| Notices, errors, waits, limits | Lines in the turn | CONV-NOTICE-01, CONV-ERROR-01, CONV-RETRY-01, CONV-LIMIT-01 | `turn.notice`, `turn.error`, `turn.retry`, `retry.toggle`, `retry.message`, `turn.limit`, `turn.end` |
 | Compaction divider, replaced attempt | Between turns; replaced text | CONV-COMPACT-01, CONV-REPLACED-01 | `conv.compaction`, `turn.replaced` |
 | Working line and fold line | The turn's line | CONV-LIVE-01, CONV-FOLD-01 | `turn.working`, `turn.meta` |
 | Live tool line and rail | What runs now; one tick a step | CONV-LIVE-02, CONV-LIVE-03 | `turn.live`, `turn.rail`, `rail.tick` |

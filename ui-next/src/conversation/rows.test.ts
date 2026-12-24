@@ -54,6 +54,8 @@ function brief(row: ConversationRow): string {
       return `group ${String(row.steps)}${row.failed ? ` (${String(row.failed)} failed)` : ""}${row.open ? " open" : ""}`;
     case "plan":
       return `plan ${row.turnId}`;
+    case "retry":
+      return `retry ${row.retryId}`;
     case "notice":
       return `notice ${id(row.itemKey)}`;
     case "sendNotice":

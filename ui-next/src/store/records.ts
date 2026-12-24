@@ -7,6 +7,7 @@ import type {
   TurnError,
   TurnPhaseValue,
   TurnPlan,
+  TurnRetry,
   TurnStatus,
 } from "../protocol/wire";
 
@@ -47,6 +48,8 @@ export interface TurnRecord {
   readonly itemsWhole: boolean;
   /** The plan or to-do list its harness keeps for the turn (WIRE-PLAN-01), its last revision whole; null while it gave none. */
   readonly plan?: TurnPlan | null;
+  /** The requests its harness sent again by itself (WIRE-RETRY-01), in the order they came. */
+  readonly retries?: readonly TurnRetry[];
 }
 
 /** An item of a turn: its kind (type), its id, unique within its turn, the fields of its kind (WIRE-SHAPE-02), and where it is. */

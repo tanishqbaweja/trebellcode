@@ -208,6 +208,11 @@ export function toolText(item: ToolItem): string | null {
   return texts.length > 0 ? texts.join("\n") : null;
 }
 
+/** The whole path of the file or folder an OpenCode read read, or null: its line names it too, but ends where it does not fit. */
+export function readPath(item: ToolItem): string | null {
+  return item.type === "dynamicToolCall" && item["textOutput"] === true ? text(args(item)?.["filePath"]).trim() || null : null;
+}
+
 /** Why a step did not run, in the server's words (its refusal), or null. */
 export function refusalText(item: ToolItem): string | null {
   const said = text(record(item["refusal"])?.["text"]).trim();

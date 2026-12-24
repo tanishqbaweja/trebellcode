@@ -1,5 +1,6 @@
 import { PROTOCOL_VERSION, helloParams } from "./ui-protocol/hello.mjs";
 import { RELAY_THREAD_OWNERS, canViewRelayThreads, harnessSendList } from "./relay-thread-view.mjs";
+import { settledTurnItems } from "./timeline-items.mjs";
 
 // What a window gets from the server by what it says in its hello (docs/ui-spec/15-wire.md WIRE-HELLO-01, WIRE-HELLO-02): the hello's
 // answer, the flag the server keeps with the window's socket, and what that flag decides: the frames the window gets, the shape of its
@@ -22,7 +23,7 @@ export const CODEX_SOCKET_FEATURES=Object.freeze([]);
 // The feature each notification of the new UI's protocol needs (WIRE-HELLO-01's table): a window gets one only once its hello switched
 // that feature on. A method no feature names (a progress note, which version 1 does not send) reaches no window.
 const TREBELL_FRAME_FEATURES=Object.freeze({
-  "trebell/turn/phase":"phases","trebell/turn/plan":"segments",
+  "trebell/turn/phase":"phases","trebell/turn/plan":"segments","trebell/turn/retry":"segments",
   "trebell/submission/phase":"submit","trebell/submission/failed":"submit",
   "trebell/threads/changed":"threadFeed",
 });
@@ -87,7 +88,11 @@ export function windowFrame(hello,frame,shape=null){
 const TIMELINE_TURN_STATUSES=Object.freeze({interrupted:"cancelled"});
 /** A stored turn's status as a timeline read gives it (a turn a restart cut off reads cancelled), for an answer that names it alone. */
 export const timelineTurnStatus=status=>Object.hasOwn(TIMELINE_TURN_STATUSES,String(status))?TIMELINE_TURN_STATUSES[status]:status;
-const timelineTurn=turn=>Object.hasOwn(TIMELINE_TURN_STATUSES,String(turn?.status))?{...turn,status:timelineTurnStatus(turn.status)}:turn;
+// An ended turn's step of work that nothing follows any more settles with its turn (settledTurnItems).
+function timelineTurn(turn){
+  const status=timelineTurnStatus(turn?.status),items=status==="inProgress"?turn?.items:settledTurnItems(turn?.items);
+  return status===turn?.status&&items===turn?.items?turn:{...turn,status,...(items===turn.items?{}:{items})};
+}
 // The same list when no turn changed, so an answer that needs no change is passed on as it is.
 function timelineTurns(turns){
   if(!Array.isArray(turns))return turns;

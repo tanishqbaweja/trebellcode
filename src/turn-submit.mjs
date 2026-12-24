@@ -562,9 +562,10 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       // A running turn's follow-up takes the thread's settings, not the submit's model. It does check its files. If the turn
       // ends during that check a queue send goes as an ordinary turn and a steer cannot go into a different turn.
       let running=busy(record.threadId,record);
-      // A turn that a restart cut off is continued first, and a thread whose state is not known takes nothing.
+      // A turn that a restart cut off is continued first. A thread whose last turn failed takes the next message as any other does, and one
+      // whose state is not known takes nothing.
       if(record.relay&&!running&&harnesses.recovering(record.threadId))return refuse(record,"turn-running","Trebell is still continuing this thread's last turn after a restart. Send the message again once that turn has ended.");
-      if(record.relay&&!running&&thread.status?.type!=="idle")return refuse(record,"not-connected",`Reopen the ${harnessName(asked.harness)} thread and check its status before sending.`);
+      if(record.relay&&!running&&!["idle","systemError"].includes(thread.status?.type))return refuse(record,"not-connected",`Reopen the ${harnessName(asked.harness)} thread and check its status before sending.`);
       if(running&&!asked.followUp)return refuse(record,"turn-running","A turn is running in this thread. Queue the message or steer it into the turn, or send it once the turn ends.");
       if(asked.followUp==="steer"&&running&&!running.turnId)return refuse(record,"steer-refused","The turn had not started yet, so the message did not go into it. Send it again once the turn runs, or queue it.");
       if(running){

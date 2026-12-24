@@ -17,6 +17,7 @@ export type ReasoningItem = z.infer<typeof items.reasoningItem>;
 export type CommandExecutionItem = z.infer<typeof items.commandExecutionItem>;
 export type ContextItem = z.infer<typeof items.contextItem>;
 export type SessionHandoffItem = z.infer<typeof items.sessionHandoffItem>;
+export type NoticeItem = z.infer<typeof items.noticeItem>;
 export type ToolStatus = z.infer<typeof items.toolStatus>;
 /** An item of a kind the contract names, each kind with its own fields. */
 export type KnownTimelineItem = z.infer<typeof items.knownTimelineItem>;
@@ -63,6 +64,8 @@ export type SubmitParams = z.infer<typeof submit.submitParams>;
 
 export type TurnPlan = z.infer<typeof timeline.turnPlan>;
 export type TurnPlanParams = z.infer<typeof timeline.turnPlanUpdated>;
+export type TurnRetry = z.infer<typeof timeline.turnRetry>;
+export type TurnRetryParams = z.infer<typeof timeline.turnRetryUpdated>;
 
 export type ToolCallParams = z.infer<typeof requests.toolCallParams>;
 export type ServerRequestResolvedParams = z.infer<typeof requests.serverRequestResolved>;
@@ -76,3 +79,4 @@ export const isSegmentItem = (item: TimelineItem): item is TextSegmentItem => it
 export const isUserMessageItem = (item: TimelineItem): item is UserMessageItem => item.type === "userMessage";
 export const isContextItem = (item: TimelineItem): item is ContextItem => item.type === "context";
 export const isSessionHandoffItem = (item: TimelineItem): item is SessionHandoffItem => item.type === "sessionHandoff";
+export const isNoticeItem = (item: TimelineItem): item is NoticeItem => item.type === "notice";

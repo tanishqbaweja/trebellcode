@@ -7,6 +7,8 @@
 // a turn's own items when the store cuts its items short. Trebell Native's reasoning items go with its segments: only a window that
 // reads segments gets them, and the classic view leaves them out too.
 
+import { timelineItem, timelineItems } from "./timeline-items.mjs";
+
 export const TEXT_SEGMENT="textSegment";
 // phase: commentary for text the model wrote on its way, final for the text that answers. A segment is stored once it closes, so a
 // stored one always has its phase (an open one lives in the turn's live record).
@@ -86,8 +88,9 @@ export function withoutTextSegments(items){
 // A turn as every reader before segments reads it: without its segments and without Native's reasoning items. The same turn when it
 // has neither.
 export function turnWithoutTextSegments(turn){
-  // Nor does it hold the plan the turn keeps beside its items (WIRE-PLAN-01), which such a reader gets as its frames alone.
-  if(turn&&typeof turn==="object"&&Object.hasOwn(turn,"plan")){const {plan:_plan,...rest}=turn;turn=rest}
+  // Nor does it hold the plan and the retries the turn keeps beside its items (WIRE-PLAN-01, WIRE-RETRY-01), which such a reader gets as
+  // its frames alone.
+  if(turn&&typeof turn==="object"&&(Object.hasOwn(turn,"plan")||Object.hasOwn(turn,"retries"))){const {plan:_plan,retries:_retries,...rest}=turn;turn=rest}
   const items=turn?.items,id=turnIdOf(turn);
   if(!Array.isArray(items)||!items.some(item=>segmentsWindowOnly(item,id)))return turn;
   return {...turn,items:items.filter(item=>!segmentsWindowOnly(item,id))};
@@ -104,12 +107,13 @@ export function threadWithoutTextSegments(thread){
 // A turn as a window whose hello switched segments on reads it (WIRE-SEGMENT-01 to WIRE-SEGMENT-03): its segments in their places, and
 // not the reply item its segments hold, whose text they give. A turn whose segments hold no reply keeps its reply item (a turn stored
 // before segments, an imported one, a relay harness's whose text the relay did not cut into stretches). A reply a restart cut off
-// stays unless the interrupted stretches name that numbered reply. The same turn when nothing changes.
+// stays unless the interrupted stretches name that numbered reply. An item whose stored form says less than what it is comes in the
+// timeline's own (timelineItems). The same turn when nothing changes.
 export function turnWithSegments(turn){
-  const items=turn?.items;if(!Array.isArray(items)||!items.some(holdsReply))return turn;
-  const held=heldReplyIds(items);
-  const kept=items.filter(item=>!(item?.type==="agentMessage"&&held.has(item.id)));
-  return kept.length===items.length?turn:{...turn,items:kept};
+  const items=turn?.items;if(!Array.isArray(items))return turn;
+  const held=items.some(holdsReply)?heldReplyIds(items):null;
+  const kept=timelineItems(held?items.filter(item=>!(item?.type==="agentMessage"&&held.has(item.id))):items);
+  return kept.length===items.length&&kept.every((item,index)=>item===items[index])?turn:{...turn,items:kept};
 }
 export function turnsWithSegments(turns){
   if(!Array.isArray(turns))return turns;
@@ -135,8 +139,11 @@ export function segmentsAnswer(method,result){
   const next=withSegmentsIn(result);if(!next||typeof next!=="object"||method!=="thread/turns/list"||!Array.isArray(next.data))return next;
   const data=turnsWithSegments(next.data);return data===next.data?next:{...next,data};
 }
-/** A frame's params as a window that reads segments gets them: the thread or turn it carries in the segments view. */
-export function segmentsFrame(_method,params){return withSegmentsIn(params)}
+/** A frame's params as a window that reads segments gets them: the thread, turn or item it carries in the segments view. */
+export function segmentsFrame(_method,params){
+  const next=withSegmentsIn(params),item=params?.item?timelineItem(params.item):params?.item;
+  return item===params?.item||item===null?next:{...next,item};
+}
 
 // The thread store bounds every array it writes (AgentThreadStore's redaction bound, 10,000 entries) by cutting its end. A turn whose
 // items pass the bound loses Native's reasoning items and its segments first, so the cut never takes one of the turn's own items, its

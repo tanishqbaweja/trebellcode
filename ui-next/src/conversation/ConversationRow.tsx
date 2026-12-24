@@ -25,7 +25,7 @@ import { formatTokens } from "../format/tokens";
 import { writeClipboardText } from "../markdown/clipboard";
 import { useMarkdown } from "../markdown/load";
 import { pressOnce } from "../press/press-once";
-import { isContextItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
+import { isContextItem, isNoticeItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
 import { RequestView } from "../requests/RequestView";
 import type { RequestRow } from "../requests/rows";
@@ -37,9 +37,9 @@ import { TAIL_LINES } from "./estimate";
 import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
-import type { CompactionRow, ConversationRow, EndRow, GroupRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
+import type { CompactionRow, ConversationRow, EndRow, GroupRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
-import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, lastLines, nativeEditChanges, readableText, refusalText, toolText, type ChangeKind, type DiffLine } from "./step-details";
+import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, lastLines, nativeEditChanges, readableText, readPath, refusalText, toolText, type ChangeKind, type DiffLine } from "./step-details";
 import { STEP_ACTIONS, stepAction, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
 import styles from "./Conversation.module.css";
 
@@ -143,6 +143,8 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
       return <GroupRowView row={row} />;
     case "plan":
       return <PlanRowView row={row} />;
+    case "retry":
+      return <RetryRowView row={row} />;
     case "notice":
       return <NoticeRowView row={row} />;
     case "sendNotice":
@@ -182,6 +184,47 @@ function PlanRowView({ row }: { readonly row: PlanRow }) {
           <span className={styles.status}>{planProgress(plan).words}</span>
         </button>
         {open && <div className={styles.planBody}><PlanSteps plan={plan} /></div>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A request its harness sends again by itself (CONV-RETRY-01): while it waits, what the harness says of it, the time until it goes being
+ * the live tool line's; once the turn went on or ended, one line saying so, which opens to what the harness had said.
+ */
+function RetryRowView({ row }: { readonly row: RetryRow }) {
+  useDraw(row.key);
+  const { store, threadId } = useScope();
+  const running = useTurnRunning(row.turnId);
+  const retry = useTrebellStore(store, state => state.turns.byKey[row.turnKey]?.retries?.find(entry => entry.id === row.retryId) ?? null);
+  const open = useOpened(row.key);
+  if (!retry) return null;
+  // A turn that ended waits for nothing, also one a restart of Trebell cut off in its wait.
+  const state = retry.state === "running" && !running ? "stopped" : retry.state;
+  const hooks = { "data-tb-row-id": row.key, "data-tb": "turn.retry", "data-tb-state": state, "data-tb-turn-id": row.turnId };
+  if (state === "running") {
+    return (
+      <div className={styles.row} {...hooks}>
+        <div className={workLane(running, styles.error)}>
+          <WarningIcon className={`${styles.mark} ${styles.warningMark}`} aria-hidden="true" focusable="false" />
+          <p className={styles.errorText} role="status">
+            {t("conv.retry")} <span dir="auto" data-tb-data="">{retry.message}</span>
+          </p>
+        </div>
+      </div>
+    );
+  }
+  const Caret = open ? CaretDownIcon : CaretRightIcon;
+  return (
+    <div className={styles.row} {...hooks}>
+      <div className={workLane(running, styles.reasoning)}>
+        <button type="button" className={styles.toggle} data-tb="retry.toggle" aria-expanded={open} aria-label={t(open ? "conv.retry.hide" : "conv.retry.show")}
+          onClick={pressOnce(() => store.getState().choose(threadId, row.key, !open))}>
+          <Caret className={styles.mark} aria-hidden="true" focusable="false" />
+          <span>{t(state === "recovered" ? "conv.retry.recovered" : "conv.retry.stopped")}</span>
+        </button>
+        {open && <p className={styles.why} dir="auto" data-tb="retry.message" data-tb-data="">{retry.message}</p>}
       </div>
     </div>
   );
@@ -301,6 +344,13 @@ function Clock({ from, rowKey, hook, label }: { readonly from: number; readonly 
       {clockText(seconds * 1000)}
     </span>
   );
+}
+
+/** The time until a server time, never below 0:00, drawn again once a second. */
+function Countdown({ at, rowKey }: { readonly at: number; readonly rowKey: string }) {
+  const seconds = useSeconds(at, true);
+  useTickDraw(rowKey, seconds);
+  return <span className={styles.clock} data-tb-clock={at} data-tb-data="">{clockText(seconds * 1000)}</span>;
 }
 
 /**
@@ -853,8 +903,10 @@ function StepBody({ item, status }: { readonly item: ToolItem; readonly status: 
   const changes = status === "done" ? (item.type === "fileChange" ? fileChangeRows(item["changes"]) : edit ? fileChangeRows(edit) : []) : [];
   const answer = changes.length === 0 && !why ? toolText(item) : null;
   const text = answer === null ? null : cutStart(answer);
+  const path = readPath(item);
   return (
     <div className={styles.body} data-tb="step.body">
+      {path !== null && <p className={`${styles.facts} ${styles.errorText}`} data-tb="step.path" data-tb-data="">{path}</p>}
       {changes.map((change, index) => (
         <div key={`${change.path}\n${String(index)}`} className={styles.change} data-tb="step.change" data-tb-change-kind={change.kind || undefined}>
           <p className={styles.facts}>
@@ -990,7 +1042,7 @@ function LiveLineView({ row }: { readonly row: LiveRow }) {
     >
       <div className={`${styles.lane} ${styles.live} ${line.state === "unanswered" ? styles.liveNote : ""}`}>
         <WorkMark pulsing={line.pulsing} />
-        {line.state === "retry" ? (
+        {line.state === "retry" && line.reason !== null ? (
           <WaitWords line={line} rowKey={row.key} />
         ) : line.state === "unanswered" ? (
           <span className={styles.noteWords}>{line.words}</span>
@@ -998,6 +1050,7 @@ function LiveLineView({ row }: { readonly row: LiveRow }) {
           <OneLine text={many ? t("conv.live.steps", { step: line.words, count: line.more }) : line.words} data={line.data && !many} />
         )}
         {line.clockFrom !== null && <CallClock from={line.clockFrom} />}
+        {line.reason === null && line.retryAtMs !== null && <Countdown at={line.retryAtMs} rowKey={row.key} />}
         {line.stepStatus !== null && <StepStatusView status={line.stepStatus} durationMs={null} />}
         {line.state === "unanswered" && onForceStop && (
           <button type="button" className={styles.reload} data-tb="turn.forceStop" onClick={pressOnce(() => onForceStop(row.turnId))}>
@@ -1021,6 +1074,19 @@ function NoticeRowView({ row }: { readonly row: NoticeRow }) {
           <span className={styles.oneLine}>{t("conv.context", { count: item.files })}</span>
           <span className={styles.tokens}>{t("conv.context.tokens", { count: formatTokens(item.tokens) })}</span>
         </p>
+      </div>
+    );
+  }
+  // What the harness itself says to the person shows whole: a hook's reason for dropping their message is all the turn has to say.
+  if (item && isNoticeItem(item)) {
+    const warning = item.tone === "warning";
+    const Mark = warning ? WarningIcon : WarningCircleIcon;
+    return (
+      <div className={styles.row} {...itemHooks(row, item, "notice")}>
+        <div className={`${styles.lane} ${styles.error}`} data-tb="turn.notice" data-tb-kind="harness" data-tb-tone={item.tone}>
+          <Mark className={`${styles.mark} ${warning ? styles.warningMark : ""}`} role={warning ? "img" : undefined} aria-label={warning ? t("conv.notice.warning") : undefined} aria-hidden={warning ? undefined : "true"} focusable="false" />
+          <p className={styles.errorText} dir="auto" data-tb-data="">{item.title}</p>
+        </div>
       </div>
     );
   }
@@ -1058,10 +1124,14 @@ function EndRowView({ row }: { readonly row: EndRow }) {
       </div>
     );
   }
+  // A usage limit is no failure of the work: its line reads as a warning, in the harness's words, which say when it resets where the
+  // harness told (CONV-LIMIT-01).
+  const limit = row.state === "limit";
+  const Mark = limit ? WarningIcon : WarningCircleIcon;
   return (
-    <div className={styles.row} data-tb-row-id={row.key} data-tb="turn.error" data-tb-turn-id={row.turnId}>
+    <div className={styles.row} data-tb-row-id={row.key} data-tb={limit ? "turn.limit" : "turn.error"} data-tb-state={limit ? "reset-unknown" : undefined} data-tb-turn-id={row.turnId}>
       <div className={`${styles.lane} ${styles.error}`}>
-        <WarningCircleIcon className={`${styles.mark} ${styles.errorMark}`} aria-hidden="true" focusable="false" />
+        <Mark className={`${styles.mark} ${limit ? styles.warningMark : styles.errorMark}`} aria-hidden="true" focusable="false" />
         {message ? (
           <p className={styles.errorText} dir="auto" data-tb-data="">
             {message}

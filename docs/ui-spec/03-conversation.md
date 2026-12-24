@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn.
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
 - 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
@@ -179,6 +180,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - a command: the command line it really ran, its exit code, its folder and its duration (each only when the server reported it, the duration in the unit that fits, PRIN-VOICE-02), then its output in the code face, its last part when it is long, with a count of what is left out above it; while it runs, the output grows;
   - a file change: every file with what happened to it (added, changed, deleted, moved) and its diff, a long diff cut with a count of the lines left out; a new file reads as all added lines; a change that failed or was declined claims no change;
   - one of Trebell's tools: the text it answered with, as text (a repository search's hits grouped by file);
+  - a harness's read: the whole path of the file or folder it read, then its lines or entries as text, without the harness's own markup;
   - an MCP tool or any other: its arguments and its result as readable text;
   - a step that did not run: why, in the server's words.
 - **States:** closed / opened / opened while running.
@@ -196,7 +198,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - c. Given a Native `search_code` call that answered with its hits grouped by file, when opened, then it shows that text, not JSON.
   - d. Given a diff of 2,000 lines, when opened, then it shows its first lines and says how many lines are left out.
   - e. Given a command printing a line every 500 ms, when the person opens it while it runs, then the output grows, and it keeps growing once the person closes and opens it again.
-- **Test hooks:** `data-tb="step.toggle"` with `aria-expanded`; `data-tb="step.body"`; `data-tb="step.command"`, `data-tb="step.facts"`, `data-tb="step.output"`, `data-tb="step.change"` with `data-tb-change-kind`, `data-tb="step.diff"`, `data-tb="step.cut"`.
+- **Test hooks:** `data-tb="step.toggle"` with `aria-expanded`; `data-tb="step.body"`; `data-tb="step.command"`, `data-tb="step.path"`, `data-tb="step.facts"`, `data-tb="step.output"`, `data-tb="step.change"` with `data-tb-change-kind`, `data-tb="step.diff"`, `data-tb="step.cut"`.
 - **Sources:** `ui/src/components/TurnActivityCard.jsx:105-128`; `ui/src/activity-item.js:51-54`, `:104-148`; `ui/src/activity-details.js:13-134`; LEDGER-CONV-21, LEDGER-CONV-22, LEDGER-CONV-24, LEDGER-CONV-45, LEDGER-CONV-137, LEDGER-CONV-138, LEDGER-CONV-139, LEDGER-CONV-142, LEDGER-CONV-157.
 
 ### CONV-STEP-03 What a step's status says
@@ -221,7 +223,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** the item's `status` (WIRE-SHAPE-02; the relay's `pending` and `stopped`, `src/ui-protocol/items.mjs:10-17`); a command's `exitCode`; a call that did not run says why in its `refusal` (`agentToolRefusal`, `src/agent-relay.mjs:366-377`); a Native command a Stop cut off, and one whose card the Stop answered (`stoppedUpdate`, `src/agent-relay.mjs:2134-2145`); the classic's status words (`ui/src/components/TurnActivityCard.jsx:79-85`) and its rule that a step of an ended turn no longer runs (`settledRow`, `ui/src/activity-item.js:65-76`).
 - **Rules:**
   - The status shown is the server's; the UI never makes a step failed, done or stopped from a clock.
-  - When its turn ends, a step the server still lists as running reads done, and one still `pending` reads not run, as the server stores them; a step the server says runs on past its turn keeps its status.
+  - When its turn ends, a step the server still lists as running reads done, and one still `pending` reads not run, as the server stores them.
+  - Work a harness goes on with past its turn (a command in the background, a watcher, a workflow and its agents) keeps its step running on the turn that started it, whatever turns come after, also after a reload. Its progress and its output go on changing that step, and only its own end settles it. A step whose harness is gone, as after a restart of Trebell, settles with its turn.
   - A step reads the same live and read back after a reload or a reopen.
   - A failed step stays in view after its turn folds, on its own line in its place (CONV-FOLD-02), and under the Hide finished steps setting (CONV-VIS-01).
 - **Checks:**
@@ -277,22 +280,25 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **What the person sees:** a notice is one quiet line in the turn, with a mark of its kind:
   - the repository context the message went with: "Trebell context, 14 files", with its size in tokens;
   - a step of the send that failed but let the turn go on, in the server's words ("Could not save a checkpoint, so this turn's file changes cannot be put back."), marked as a warning;
-  - the thread moving to a new session or harness, in the server's words.
+  - the thread moving to a new session or harness, in the server's words;
+  - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up.
 
-  Every notice stays in view after the turn folds, in its place (CONV-FOLD-02). A notice is one line and does not open.
+  Every notice stays in view after the turn folds, in its place (CONV-FOLD-02). A notice does not open, and but for a harness's own words it is one line.
 - **States:** information / warning.
-- **Data:** the `context` item with `files` and `tokens`, stored with its turn as the turn starts and only when the context added something (`trebellContextItem`, `src/agent-relay.mjs:436-442`, added at `:2783-2786`); the submission's `checkpoint` and `context` steps that failed, with `detail.notice` (WIRE-SUBMIT-02, S1-10b); the `sessionHandoff` item and its `title` (WIRE-SHAPE-02).
+- **Data:** the `context` item with `files` and `tokens`, stored with its turn as the turn starts and only when the context added something (`trebellContextItem`, `src/agent-relay.mjs:436-442`, added at `:2783-2786`); the submission's `checkpoint` and `context` steps that failed, with `detail.notice` (WIRE-SUBMIT-02, S1-10b); the `sessionHandoff` item and its `title`, and the `notice` item with its `title` and `tone` (WIRE-SHAPE-02).
 - **Rules:**
   - The context line's words are the UI's, from the item's `files` and `tokens` (PRIN-VOICE-02); the item's own `title` is not shown. The item holds those two counts only (`files` is how many entries the packet held, `tokens` an estimate), so the line names no file.
   - A send's notice belongs to the turn the submission started and shows first among its items, under the working line. It is not stored: it shows in the window that sent, not after a reload or in another window.
   - A turn without context has no context line.
+  - A harness's own words are no step of the turn and no answer: they count in neither, also where the harness repeats them as its result.
 - **Checks:**
   - a. Given a send in a project whose context step reports 14 files and 3,200 tokens, then the turn shows "Trebell context, 14 files" with "3.2k tokens" first among its items, live and after a reload.
   - b. Given a checkpoint step that fails with its notice, then the turn shows the notice as a warning, and it is still in view after the turn folds.
   - c. Given a General chat's turn, then no context line shows.
   - d. Given a finished turn with its context line, a handoff line and steps, then after the fold the context line and the handoff line are still in view, the steps are not, and pressing the context line opens nothing.
-- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"` or `sessionHandoff`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|sessionHandoff"` and `data-tb-tone="info|warning"`.
-- **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-183, LEDGER-CONV-258.
+  - e. Given a Claude Code hook that drops the person's message with a reason, then the turn shows that reason once, as a warning, live, folded and after a reload, and has no step and no answer.
+- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"`, `sessionHandoff` or `notice`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|harness|sessionHandoff"` and `data-tb-tone="info|warning"`.
+- **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258.
 
 ### CONV-ERROR-01 How a turn ends without an answer
 
@@ -316,19 +322,22 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-RETRY-01 Waits and retries
 
 - **Milestone:** M1 (Trebell Native's waits, as phases), M2 (the retry rows of the other harnesses).
-- **What the person sees:** while Trebell Native waits to send a model call again, the live tool line (CONV-LIVE-02) says who it waits on and why, with a countdown to the next try: "OpenAI is limiting requests. Trying again in 0:04.", "Waiting for the network. Trying again in 0:04.", "OpenAI answered with a server error. Trying again in 0:04.", "OpenAI is busy. Trying again in 0:04.", and the try it is on ("Try 2 of 4"). When the call is sent again, the line goes back to the call. Nothing of a wait is a failed step. From M2, a harness that retries its own request shows one retry line in its turn, which settles once the turn goes on ("Recovered after a retry") or ends.
+- **What the person sees:** while Trebell Native waits to send a model call again, the live tool line (CONV-LIVE-02) says who it waits on and why, with a countdown to the next try: "OpenAI is limiting requests. Trying again in 0:04.", "Waiting for the network. Trying again in 0:04.", "OpenAI answered with a server error. Trying again in 0:04.", "OpenAI is busy. Trying again in 0:04.", and the try it is on ("Try 2 of 4"). When the call is sent again, the line goes back to the call. Nothing of a wait is a failed step. From M2, a harness that sends its own request again shows a line in the turn, where it came: "Retrying." with what the harness says of it. The live tool line says "Waiting to send the request again" meanwhile and, where the harness says when it goes, counts down to it. Once the turn goes on the line reads "Recovered after a retry", and in a turn that ended first "Stopped while retrying"; pressed, it opens to what the harness had said.
 - **States:** waiting (with its reason and countdown) / the call sent again / (M2) a retry line running, recovered or stopped.
-- **Data:** the phase `retry-wait {reason, attempt, maxAttempts, retryAtMs, startedAtMs}` with `reason` one of `rate-limit`, `network`, `server`, `provider` (WIRE-PHASE-01, S1-7b), from Native's loop (`native.model.retrying`, `src/native-agent-loop.mjs:2258`); with `phases` on, the waits come as phases in place of the `error` frames with `willRetry` that classic windows get (`src/agent-relay.mjs:1580-1584`, `:1738`); the provider's name (`MODEL_PROVIDERS`, `src/provider-manager.mjs:17-125`); (M2) `error` with `willRetry` (`src/agent-relay.mjs:2203-2206`) and the classic's one retry row per turn (`retryActivityRow`, `settledRetryRows`, `ui/src/activity-item.js:78-102`).
+- **Data:** the phase `retry-wait {reason, attempt, maxAttempts, retryAtMs, startedAtMs}` with `reason` one of `rate-limit`, `network`, `server`, `provider` (WIRE-PHASE-01, S1-7b), from Native's loop (`native.model.retrying`, `src/native-agent-loop.mjs:2258`); with `phases` on, the waits come as phases in place of the `error` frames with `willRetry` that classic windows get (`src/agent-relay.mjs:1580-1584`, `:1738`); the provider's name (`MODEL_PROVIDERS`, `src/provider-manager.mjs:17-125`); (M2) the turn's `retries` and `trebell/turn/retry` (WIRE-RETRY-01).
 - **Rules:**
   - The countdown counts to `retryAtMs` through the hello's clock offset (PRIN-THIN-01), and never below 0:00.
   - The wait's words come from the phase's fields, in the UI's strings; the provider is named by Trebell's name for it, or as "Your model provider" when Trebell has none.
   - A wait is not a step: it adds no tick to the rail and no count to the fold line.
+  - A harness that says again that it waits for the same request changes the line it has. A request that fails after the turn went on has a line of its own.
+  - A harness's retry line folds with its turn's work.
 - **Checks:**
   - a. Given a scripted provider that refuses with a rate limit asking for 4 s, then the live tool line reads "OpenAI is limiting requests. Trying again in 0:04.", counting down, and then names the call sent again.
   - b. Given a scripted network failure, then the live tool line reads "Waiting for the network. Trying again in" and its countdown, and the turn goes on once the call gets through.
   - c. Given the same waits, then no step reads failed and the rail has no tick for them.
-- **Test hooks:** `data-tb="turn.live"` with `data-tb-state="retry"` and `data-tb-reason="rate-limit|network|server|provider"`; `data-tb-clock` on the countdown; (M2) `data-tb="turn.retry"` with `data-tb-state="running|recovered|stopped"`.
-- **Sources:** `src/native-agent-loop.mjs:2258`; `src/agent-relay.mjs:878-904`, `:1580-1584`, `:1729-1741`, `:2203-2206`; `ui/src/activity-item.js:78-102`; WIRE-PHASE-01; LEDGER-CONV-11, LEDGER-CONV-12, LEDGER-CONV-41, LEDGER-CONV-161, LEDGER-CONV-181, LEDGER-CONV-258.
+  - d. Given (M2) an OpenCode 2 turn whose request OpenCode sends again in 30 s, then the turn shows the retry with what OpenCode says and the live tool line a clock counting down, also in a window that opens the thread meanwhile; once OpenCode answers the line reads recovered, live and after a reload.
+- **Test hooks:** `data-tb="turn.live"` with `data-tb-state="retry"` and `data-tb-reason="rate-limit|network|server|provider"`; `data-tb-clock` on the countdown; (M2) `data-tb="turn.retry"` with `data-tb-state="running|recovered|stopped"`, `data-tb="retry.toggle"` and `data-tb="retry.message"`.
+- **Sources:** `src/native-agent-loop.mjs:2258`; `src/agent-relay.mjs:878-904`, `:1580-1584`, `:1729-1741`, `:2203-2206`; `ui/src/activity-item.js:78-102`; WIRE-PHASE-01; WIRE-RETRY-01; LEDGER-CONV-11, LEDGER-CONV-12, LEDGER-CONV-41, LEDGER-CONV-79, LEDGER-CONV-86, LEDGER-CONV-161, LEDGER-CONV-181, LEDGER-CONV-258.
 
 ### CONV-LIMIT-01 A usage limit and its reset time
 
@@ -338,12 +347,13 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** a turn a usage limit ended carries `usageLimit` on its error and on its `error` notification (`src/agent-relay.mjs:1975-1978`; Codex's, `src/gui-server.mjs:4024-4026`); the reset time is in the harness's own message today (Muse Code's, `src/muse-agent-session.mjs:1083-1094`) and is sent as a field from S3-2.
 - **Rules:**
   - Until the reset time comes as a field, the line shows the harness's message as it comes and no time of its own.
+  - An empty balance never resets, so a turn it ended has an error line in the harness's words.
   - The time shows in the person's locale (PRIN-VOICE-02).
 - **Checks:**
   - a. Given (M2) a Claude Code turn that ends with `usageLimit` and the message "Claude usage limit reached. Resets at 2:30pm.", then the turn ends with the limit line holding that message, and no error line.
   - b. Given a Native turn its provider fails for lack of credit, then it ends with an error line, not a limit line.
 - **Test hooks:** `data-tb="turn.limit"` with `data-tb-state="reset-known|reset-unknown"`.
-- **Sources:** `src/agent-relay.mjs:1975-1978`; `src/gui-server.mjs:4024-4026`; `src/muse-agent-session.mjs:1083-1094`.
+- **Sources:** `src/agent-relay.mjs:1975-1978`; `src/gui-server.mjs:4024-4026`; `src/muse-agent-session.mjs:1083-1094`; LEDGER-CONV-61, LEDGER-CONV-79, LEDGER-CONV-88.
 
 ### CONV-COMPACT-01 The compaction divider
 

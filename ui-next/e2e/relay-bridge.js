@@ -54,19 +54,25 @@ export const readFileCall=(id,path)=>({id,namespace:"trebell_workspace",name:"re
 /**
  * Hands the page's agent socket to the relay: each socket the page opens gets one of its own on the relay. Returns the links, each
  * page socket with its relay socket, the messages the page sent on it and those the relay sent the page, and drop(), which closes the
- * page's newest socket as a lost connection does (its relay socket closes with it). answer: given each request the page sends, the answer
+ * page's newest socket as a lost connection does (its relay socket closes with it); down() drops it and refuses the page's next ones, as
+ * a server that is gone does, until up(). hold(matches) keeps the relay's answers to the page's requests that match (answers), until its
+ * release() gives them to the page. answer: given each request the page sends, the answer
  * the page gets in the relay's place ({result} or {error}), or null to hand the request to the relay, as a server that fails one read does.
  */
 export async function bridgeToRelay(page,harness,{answer=null}={}){
-  const links=[];
+  const links=[],holds=[];let refusing=false;
   await page.routeWebSocket(/\/api\/agent\/ws$/,ws=>{
+    if(refusing){ws.close().catch(()=>{});return}
     const upstream=new WebSocket(harness.wsUrl),waiting=[],link={ws,upstream,sent:[],received:[],closed:false};
     links.push(link);
     upstream.on("open",()=>{for(const message of waiting.splice(0))upstream.send(message)});
     upstream.on("message",data=>{
       if(link.closed)return;
-      try{link.received.push(JSON.parse(String(data)))}catch{}
-      try{ws.send(String(data))}catch{}
+      let came=null;try{came=JSON.parse(String(data));link.received.push(came)}catch{}
+      const send=()=>{try{ws.send(String(data))}catch{}};
+      const held=came&&!came.method?holds.find(hold=>hold.waiting.delete(came.id)):null;
+      if(held){held.answers.push(came);held.sends.push(send);return}
+      send();
     });
     upstream.on("close",()=>{if(link.closed)return;link.closed=true;ws.close().catch(()=>{})});
     upstream.on("error",()=>{});
@@ -74,6 +80,7 @@ export async function bridgeToRelay(page,harness,{answer=null}={}){
       const text=String(message);
       let sent=null;
       try{sent=JSON.parse(text);link.sent.push(sent)}catch{}
+      if(sent?.method&&sent.id!==undefined)holds.find(hold=>!hold.released&&hold.matches(sent))?.waiting.add(sent.id);
       const given=answer&&sent&&sent.id!==undefined&&typeof sent.method==="string"?answer(sent):null;
       if(given){ws.send(JSON.stringify({id:sent.id,...given}));return}
       if(upstream.readyState===WebSocket.OPEN)upstream.send(text);else waiting.push(text);
@@ -90,6 +97,12 @@ export async function bridgeToRelay(page,harness,{answer=null}={}){
       const link=links.at(-1);if(!link||link.closed)return;
       link.closed=true;try{link.upstream.close()}catch{}
       await link.ws.close();
+    },
+    async down(){refusing=true;await this.drop()},
+    up(){refusing=false},
+    hold(matches){
+      const hold={matches,waiting:new Set(),answers:[],sends:[],released:false,release(){hold.released=true;hold.waiting.clear();for(const send of hold.sends.splice(0))send()}};
+      holds.push(hold);return hold;
     },
   };
 }

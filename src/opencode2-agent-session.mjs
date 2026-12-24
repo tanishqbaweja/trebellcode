@@ -775,7 +775,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     const data=event?.data||{},own=sessionID===this.sessionId,retry=Math.max(1,Math.floor(Number(data.attempt)||0)-1),created=Number(event?.created)||Date.now();
     const claude=claudePlanLimit(data.error?.message),error=claude?{...data.error,message:claude.said}:data.error;
     const reason=openCodeRetryStop({type:"retry",attempt:retry,next:Number(data.at),message:error},{now:created,model:own?this.model:null});
-    if(!reason){this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",willRetry:true,message:openCodeRetryNotice({message:error,model:own?this.model:null,retry,waitMs:Number(data.at)-created,subagent:!own})}});return}
+    if(!reason){this.onUpdate?.({sessionId:this.sessionId,retryAtMs:Number(data.at)||null,update:{sessionUpdate:"runtime_error",willRetry:true,message:openCodeRetryNotice({message:error,model:own?this.model:null,retry,waitMs:Number(data.at)-created,subagent:!own})}});return}
     const limit=isUsageLimit(data.error,claude)?{usageLimit:true,...(claude?.resetAt?{resetAt:claude.resetAt}:{})}:{};
     turn.stopError=Object.assign(new Error(own?reason:`A subagent's model request failed: ${reason}`),limit);turn.settle?.();
     for(const id of own?[this.sessionId]:[sessionID,this.sessionId])void Promise.resolve(this.client?.session?.interrupt?.({sessionID:id})).catch(()=>{});
