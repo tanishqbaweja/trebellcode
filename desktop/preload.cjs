@@ -46,6 +46,15 @@ contextBridge.exposeInMainWorld("trebellDesktop", {
     reset: () => invoke("desktop:zoom:reset"),
     previewKeys: (open) => ipcRenderer.send("desktop:zoom:preview-keys", Boolean(open)),
   },
+  // How this computer writes times: {locale, hour12}, and each change of it.
+  region: {
+    get: () => invoke("region:get"),
+    onChanged: (handler) => {
+      const listener=(_event,region)=>handler(region);
+      ipcRenderer.on("region:changed",listener);
+      return () => ipcRenderer.removeListener("region:changed",listener);
+    },
+  },
   background: {
     get: () => invoke("desktop:background:get"),
     set: (enabled) => invoke("desktop:background:set", enabled),
@@ -64,6 +73,10 @@ contextBridge.exposeInMainWorld("trebellDesktop", {
   snapshots: {
     get: () => invoke("snapshot:get"),
     configure: (config) => invoke("snapshot:configure", config),
+    // Takes only what changes, and answers with the settings and what was refused (refused: {code, reason} or null).
+    change: (fields) => invoke("snapshot:change", fields),
+    // Lets the shortcut go while another is recorded, and takes it again.
+    hold: (on) => invoke("snapshot:hold", on),
     pending: () => invoke("snapshot:pending"),
     read: (id) => invoke("snapshot:read", id),
     ack: (id) => invoke("snapshot:ack", id),

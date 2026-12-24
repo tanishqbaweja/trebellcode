@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, Notification, Tray, Menu, nativeImage, desktopCapturer, screen, clipboard, globalShortcut } from "electron";
+import { app, BrowserWindow, ipcMain, shell, dialog, Notification, Tray, Menu, nativeImage, desktopCapturer, screen, clipboard, globalShortcut, powerMonitor } from "electron";
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -9,12 +9,16 @@ import { extendConnectAttemptTimeout } from "../src/connect-attempt-timeout.mjs"
 import { hydrateLoginShellEnvironment } from "../src/login-shell-environment.mjs";
 import { parseFirefoxProfiles, readFirefoxCookieDatabase } from "./firefox-import.mjs";
 import { chromiumCookieDatabase, discoverHeliumProfiles, readHeliumProfileCookies } from "./chromium-import.mjs";
-import { DEFAULT_SNAPSHOT_CONFIG, normalizeSnapshotConfig } from "./snapshot-config.mjs";
+import { DEFAULT_SNAPSHOT_CONFIG } from "./snapshot-config.mjs";
+import { createSnapshotSettings } from "./snapshot-settings.mjs";
 import { captureCueLifetime, captureCuePage } from "./capture-cue.mjs";
 import { listEditors, startEditor } from "./editor-discovery.mjs";
 import { createUpdaterController } from "./updater-controller.mjs";
+import { watchPower } from "./power-watch.mjs";
+import { readRegion, watchRegion } from "./region.mjs";
+import { watchUpdates } from "./update-watch.mjs";
 import { decodePowerShellJsonBase64, decodePowerShellStderr } from "./powershell-output.mjs";
-import { desktopUiForLaunch, loadDesktopPrefsFile, saveDesktopPrefsChange } from "./desktop-prefs.mjs";
+import { desktopPrefsNotSaved, desktopUiForLaunch, loadDesktopPrefsFile, saveDesktopPrefsChange } from "./desktop-prefs.mjs";
 import { watchClassicCommit, watchFirstFrame } from "./ui-start.mjs";
 import { guardAgentBrowserSession } from "./agent-browser-permissions.mjs";
 import { externalUrl, isAppUrl } from "./navigation-policy.mjs";
@@ -43,7 +47,13 @@ let agentBrowser=null;
 let agentBrowserRuntime={startedAt:Date.now(),consoleErrors:[],networkFailures:[],viewports:[]};
 let tray=null;
 let backgroundEnabled=false;
-let snapshotConfig={...DEFAULT_SNAPSHOT_CONFIG};
+// The settings of window pictures and the key that takes one. A hidden test run holds its keys here, never the computer's.
+const hiddenKeys={held:new Map(),taken:new Set(),register(key,run){if(this.taken.has(key))return false;this.held.set(key,run);return true},unregister(key){this.held.delete(key)}};
+if(process.env.TREBELL_TEST_HIDDEN==="1")globalThis.__trebellKeys=hiddenKeys;
+const snapshots=createSnapshotSettings({config:DEFAULT_SNAPSHOT_CONFIG,keys:process.env.TREBELL_TEST_HIDDEN==="1"?hiddenKeys:globalShortcut,take:captureFromShortcut,save:config=>desktopPrefsNotSaved(desktopPrefsPath(),{snapshotConfig:config})});
+// Whether the computer is on battery or locked, for a server that starts, and the look for a new version, both once the app is ready.
+let powerNow=null,updateWatch=null;
+const region=watchRegion({read:()=>readRegion({locale:app.getSystemLocale()}),tell:now=>{try{liveWindowWebContents(windowRef)?.send("region:changed",now)}catch{}}});
 let browserRecordingGrantUntil=0;
 let updaterController=null;
 
@@ -79,7 +89,7 @@ function configureUpdater(){
       quitting=true;shutdownCleaned=true;
       disposeAgentBrowser({destroy:true});
       try{tray?.destroy();tray=null}catch{}
-      try{if(registeredSnapshotShortcut)globalShortcut.unregister(registeredSnapshotShortcut);registeredSnapshotShortcut=null}catch{}
+      try{snapshots.letGo()}catch{}
       const activeGui=gui;gui=null;await Promise.resolve(activeGui?.close?.()).catch(()=>{});
     },
     onInstallLaunchFailure:()=>recoverAfterFailedUpdateInstall(),
@@ -183,7 +193,7 @@ function trayMenuTemplate(){
 // Hidden test runs reach the tray's items through this, since no API reads a tray's menu back, without an icon in the taskbar.
 if(process.env.TREBELL_TEST_HIDDEN==="1")globalThis.__trebellTrayMenuTemplate=trayMenuTemplate;
 function ensureTray(){
-  if(tray)return tray;
+  if(tray||process.env.TREBELL_TEST_HIDDEN==="1")return tray;
   tray=new Tray(trayIcon());
   tray.setToolTip("Trebell Code");
   tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate()));
@@ -197,9 +207,11 @@ function backgroundLoginSettings(){
   return app.getLoginItemSettings({args:BACKGROUND_LOGIN_ARGS});
 }
 
+// A choice that cannot be saved is not taken: Settings says why, and everything stays as it was.
 function setBackgroundEnabled(value){
-  backgroundEnabled=Boolean(value);
-  saveDesktopPrefs({...loadDesktopPrefs(),backgroundEnabled});
+  const enabled=Boolean(value),reason=desktopPrefsNotSaved(desktopPrefsPath(),{backgroundEnabled:enabled});
+  if(reason)throw new Error(reason);
+  backgroundEnabled=enabled;
   if(app.isPackaged)app.setLoginItemSettings({
     openAtLogin:backgroundEnabled,
     args:BACKGROUND_LOGIN_ARGS,
@@ -654,6 +666,7 @@ function playSnapshotSound(kind){
 }
 
 function showSnapshotFeedback(meta){
+  const snapshotConfig=snapshots.state();
   if(process.env.TREBELL_TEST_HIDDEN==="1")return;
   if(snapshotConfig.playSound)playSnapshotSound(snapshotConfig.sound);
   if(!snapshotConfig.flash&&!snapshotConfig.animations)return;
@@ -675,7 +688,7 @@ function captureActiveSnapshot(){
   return snapshotCapture=takeActiveSnapshot().finally(()=>{snapshotCapture=null});
 }
 async function takeActiveSnapshot(){
-  const info=await activeWindowInfo({includeText:Boolean(snapshotConfig.includeText)});
+  const info=await activeWindowInfo({includeText:Boolean(snapshots.state().includeText)});
   if(!info)throw new Error("Active-window capture is unavailable on this platform.");
   const display=screen.getDisplayMatching(info.bounds||{x:0,y:0,width:1,height:1});
   const scale=Math.max(1,Number(display?.scaleFactor)||1);
@@ -700,36 +713,12 @@ async function takeActiveSnapshot(){
   return meta;
 }
 
-let registeredSnapshotShortcut=null;
 // A press of the SnapShot shortcut, the one saved and the one kept when a change to another is refused alike: a SnapShot it could
 // not take says why in a notification, and a press while its SnapShot is being taken (again, or held as its key repeats) takes
 // nothing more and says nothing.
 function captureFromShortcut(){if(!snapshotCapture)captureActiveSnapshot().catch(error=>{
   if(Notification.isSupported())new Notification({title:"Trebell SnapShot",body:error.message||String(error),silent:true,icon:appIcon()}).show();
 })}
-function applySnapshotConfig(input={}, {persist=true}={}){
-  const next=normalizeSnapshotConfig(input,snapshotConfig);
-  const previous={...snapshotConfig};
-  if(registeredSnapshotShortcut){globalShortcut.unregister(registeredSnapshotShortcut);registeredSnapshotShortcut=null}
-  if(next.enabled){
-    // Electron answers false for a shortcut another app holds, and throws a TypeError for one it cannot read: no key after its
-    // modifiers (the field left as CommandOrControl+Shift+ while its key is retyped) or a key it does not know (PrintScr). Either way
-    // the shortcut before it is registered again, so the one Settings shows as kept still takes SnapShots.
-    let ok=false,unreadable=null;
-    try{ok=globalShortcut.register(next.shortcut,captureFromShortcut)}catch(error){unreadable=error}
-    if(!ok){
-      if(previous.enabled&&previous.shortcut)try{if(globalShortcut.register(previous.shortcut,captureFromShortcut))registeredSnapshotShortcut=previous.shortcut}catch{}
-      if(unreadable instanceof TypeError)throw new Error(`Shortcut ${next.shortcut} is not a valid shortcut. A shortcut is modifiers and one key, such as CommandOrControl+Shift+S.`);
-      if(unreadable)throw new Error(`Shortcut ${next.shortcut} could not be registered: ${unreadable.message||unreadable}`);
-      throw new Error(`Shortcut ${next.shortcut} is already reserved by another application.`);
-    }
-    registeredSnapshotShortcut=next.shortcut;
-  }
-  snapshotConfig=next;
-  if(persist)saveDesktopPrefs({...loadDesktopPrefs(),snapshotConfig});
-  return {...snapshotConfig,registered:Boolean(registeredSnapshotShortcut)};
-}
-
 function primaryComputerPoint(x,y){
   const display=screen.getPrimaryDisplay();
   const scale=Math.max(1,Number(display.scaleFactor)||1);
@@ -837,7 +826,7 @@ function guiServerOptions(){
 async function startGuiServer(){
   if(gui)return gui;
   guiStart??=(async()=>{
-    try{await loginShellRead;gui=await createGuiServer(guiServerOptions());return gui}
+    try{await loginShellRead;gui=await createGuiServer(guiServerOptions());if(powerNow)gui.power(powerNow());return gui}
     finally{guiStart=null}
   })();
   return guiStart;
@@ -850,7 +839,7 @@ async function recoverAfterFailedUpdateInstall(){
     if(windowRef&&!windowRef.isDestroyed())await windowRef.loadURL(server.url);
   }catch(error){console.error("Could not restart Trebell after updater launch failure:",error)}
   if(backgroundEnabled&&!tray)try{ensureTray()}catch(error){console.error("Could not restore Trebell tray after updater launch failure:",error)}
-  if(snapshotConfig.enabled&&!registeredSnapshotShortcut)try{applySnapshotConfig(snapshotConfig,{persist:false})}catch(error){console.error("Could not restore SnapShot shortcut after updater launch failure:",error)}
+  const {refused}=snapshots.change({},{persist:false});if(refused)console.error("Could not restore SnapShot shortcut after updater launch failure:",refused.reason);
 }
 
 // One start of the main window at a time: a Dock click (activate) while the first window is still on its way (the login shell's
@@ -932,6 +921,9 @@ async function openWindow(){
   // The page's Maximize turns into Restore while the window is maximised, however it got there: the button, a double click on the
   // title bar, Win+Up or a snap.
   for(const name of ["maximize","unmaximize"])windowRef.on(name,()=>{try{if(windowRef&&!windowRef.isDestroyed())windowRef.webContents.send("window:maximized",windowRef.isMaximized())}catch{}});
+  // Windows says that one of its settings changed, the region's among them, and never which (WM_SETTINGCHANGE).
+  if(process.platform==="win32")windowRef.hookWindowMessage(0x001A,()=>region.changed());
+  windowRef.on("focus",()=>region.changed());
   windowRef.on("close",(event)=>{
     if(backgroundEnabled&&!quitting){event.preventDefault();windowRef?.hide();ensureTray()}
   });
@@ -999,8 +991,12 @@ if(!lock){
   handle("desktop:update:check",()=>checkDesktopUpdate());
   handle("desktop:update:download",()=>downloadDesktopUpdate());
   handle("desktop:update:install",()=>installDesktopUpdate());
-  handle("snapshot:get",()=>({...snapshotConfig,registered:Boolean(registeredSnapshotShortcut),platform:process.platform,pending:pendingSnapshots().length}));
-  handle("snapshot:configure",(_event,config={})=>applySnapshotConfig(config));
+  handle("region:get",()=>region.get());
+  handle("snapshot:get",()=>({...snapshots.state(),platform:process.platform,pending:pendingSnapshots().length}));
+  // The classic UI reads every answer as saved, so there what was refused is an error. The new UI is told beside the settings as they stay.
+  handle("snapshot:configure",(_event,config={})=>{const {refused,...state}=snapshots.change(config);if(refused)throw new Error(refused.reason);return state});
+  handle("snapshot:change",(_event,fields={})=>snapshots.change(fields));
+  handle("snapshot:hold",(_event,on)=>snapshots.record(Boolean(on)));
   handle("snapshot:pending",()=>pendingSnapshots());
   handle("snapshot:read",(_event,id)=>readSnapshot(id));
   handle("snapshot:ack",(_event,id)=>ackSnapshot(id));
@@ -1079,12 +1075,14 @@ if(!lock){
     if(process.platform==="win32")app.setAppUserModelId("com.trebell.code");
     const prefs=loadDesktopPrefs();
     backgroundEnabled=Boolean(prefs.backgroundEnabled);
-    snapshotConfig={...snapshotConfig,...(prefs.snapshotConfig||{})};
-    if(snapshotConfig.enabled){try{applySnapshotConfig(snapshotConfig,{persist:false})}catch(error){snapshotConfig={...snapshotConfig,enabled:false};saveDesktopPrefs({...prefs,snapshotConfig});console.error("SnapShot shortcut disabled:",error.message)}}
+    const {refused}=snapshots.change(prefs.snapshotConfig||{},{persist:false});
+    if(refused){snapshots.change({...prefs.snapshotConfig,enabled:false});console.error("SnapShot shortcut disabled:",refused.reason)}
     if(backgroundEnabled)ensureTray();
+    powerNow=watchPower({monitor:powerMonitor,tell:says=>{gui?.power(says);if(says.woke)updateWatch?.look()}});
     await createWindow();
     configureUpdater();
-    if(app.isPackaged)setTimeout(()=>checkDesktopUpdate().catch(()=>{}),4000).unref?.();
+    // While the server is not there, as an update goes in, there is no pace and no look.
+    if(app.isPackaged)updateWatch=watchUpdates({pace:()=>gui?.backgroundPace()??null,check:checkDesktopUpdate,checkedAt:()=>updaterController?.getState().checkedAtMs??null});
   }).catch((error)=>{
     console.error(error);
     app.quit();
@@ -1107,7 +1105,7 @@ if(!lock){
     shutdownCleaned=true;
     disposeAgentBrowser({destroy:true});
     try{tray?.destroy();tray=null}catch{}
-    try{if(registeredSnapshotShortcut)globalShortcut.unregister(registeredSnapshotShortcut);registeredSnapshotShortcut=null}catch{}
+    try{snapshots.letGo()}catch{}
     Promise.resolve(gui?.close?.())
       .catch(()=>{})
       .finally(()=>app.quit());

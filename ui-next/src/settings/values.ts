@@ -54,7 +54,7 @@ const without = <Value,>(record: Readonly<Record<string, Value>>, key: string): 
 export const nextUiOf = (settings: Settings | null): Settings => (isRecord(settings?.["nextUi"]) ? settings["nextUi"] : {});
 
 /** The settings the server keeps several values of under one key. A change names its own value alone, and leaves the others as they are. */
-const SEVERAL: readonly string[] = ["storageCleanup"];
+const SEVERAL: readonly string[] = ["storageCleanup", "backgroundChecks"];
 /** What a change makes of those keys, over what they hold. */
 const joined = (settings: Settings, patch: Patch): Patch =>
   Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, SEVERAL.includes(key) && isRecord(settings[key]) && isRecord(value) ? { ...settings[key], ...value } : value]));

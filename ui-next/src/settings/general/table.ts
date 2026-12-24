@@ -1,12 +1,17 @@
+import { BACKGROUND_CAME, patchedBackgroundChecks } from "../../../../src/background-checks.mjs";
 import { isClock } from "../../format/times";
 import { asksFirst, ASKS_AS_IT_CAME, openAtOf, visibilityOf } from "../next-ui";
 import { sameValue } from "../same-value";
 import type { Setting } from "../table";
-import { nextUiOf } from "../values";
+import { nextUiOf, type Settings } from "../values";
 
 // General: how threads behave (SETTINGS-GENERAL-01, SETTINGS-ASK-01, SETTINGS-TIME-01).
 const FULL = 85;
 const SHARES = [80, FULL, 90, 95];
+/** What Trebell looks at by itself, as it is saved, with what came in the place of what is not (SETTINGS-BACKGROUND-01). */
+const checksOf = (settings: Settings) => patchedBackgroundChecks(settings["backgroundChecks"] ?? {}, null) ?? BACKGROUND_CAME;
+/** Only the desktop app hears that the computer went on battery or was locked. */
+const inDesktop = (): boolean => "trebellDesktop" in globalThis;
 const at = (percent: string) => ({ value: percent, name: "settings.general.compact.at", values: { percent: `${percent}%` } }) as const;
 
 export const GENERAL: readonly Setting[] = [
@@ -55,5 +60,23 @@ export const GENERAL: readonly Setting[] = [
     read: settings => (settings["autoCompactContext"] === false ? "off" : String(typeof settings["autoCompactThresholdPercent"] === "number" ? settings["autoCompactThresholdPercent"] : FULL)),
     change: value => (value === "off" ? { autoCompactContext: false } : { autoCompactContext: true, autoCompactThresholdPercent: Number(value) }),
     words: "context window shorten summarise tokens",
+  },
+  {
+    id: "general.background", name: "settings.general.background", about: "settings.general.background.about", place: "more", came: BACKGROUND_CAME.pace,
+    control: { kind: "choice", options: [{ value: "sparing", name: "settings.general.background.sparing" }, { value: "normal", name: "settings.general.background.normal" }, { value: "full", name: "settings.general.background.full" }] },
+    read: settings => checksOf(settings).pace, change: value => ({ backgroundChecks: { pace: value } }),
+    words: "battery polling refresh power",
+  },
+  {
+    id: "general.rest", name: "settings.general.rest", about: "settings.general.rest.about", place: "more", came: BACKGROUND_CAME.rest,
+    control: { kind: "switches", switches: [{ value: "battery", name: "settings.general.rest.battery" }, { value: "locked", name: "settings.general.rest.locked" }] },
+    off: () => (inDesktop() ? null : { id: "settings.general.rest.browserTab" }),
+    read: settings => checksOf(settings).rest, change: value => ({ backgroundChecks: { rest: value } }),
+    words: "battery lock sleep laptop",
+  },
+  {
+    id: "general.versions", name: "settings.general.versions", about: "settings.general.versions.about", place: "more", came: true, control: { kind: "switch" },
+    read: settings => checksOf(settings).harnessVersions, change: value => ({ backgroundChecks: { harnessVersions: value } }),
+    words: "update upgrade new version",
   },
 ];
