@@ -20,6 +20,7 @@ import {
 } from "./workspace.mjs";
 import { spawn } from "node:child_process";
 import { codexBin, codexHome, packageRoot, trebellHome } from "./paths.mjs";
+import { settingsSources } from "./settings-sources.mjs";
 import { stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.mjs";
 import { CheckpointService } from "./checkpoint-service.mjs";
 import { TerminalManager } from "./terminal-manager.mjs";
@@ -3062,6 +3063,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         }catch(error){return json(res,400,{error:error.message})}
       }
     }
+    if(url.pathname==="/api/settings/sources"&&req.method==="GET")return json(res,200,settingsSources(state));
     if(url.pathname==="/api/scoped-settings"){
       if(req.method==="GET"){
         try{
@@ -3087,7 +3089,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?requestedEnvironmentId(body.environmentId,{fallback:false}):requestedEnvironmentId(null);
           state.updateEnvironmentDefaults(environmentId,patch,resetKeys);const defaults=state.environmentDefaults(environmentId);
           return json(res,200,{scope:"environment",environmentId,defaults,overrides:{},effective:defaults});
-        }catch(error){return json(res,400,{error:error.message});}
+        }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code==="setting-not-saved"?{code:error.code}:{})});}
       }
     }
     if(url.pathname==="/api/worktree/cleanup"&&req.method==="POST"){
