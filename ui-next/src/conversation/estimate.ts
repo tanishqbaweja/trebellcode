@@ -5,7 +5,7 @@ import { replyParts } from "./charts";
 import { planIsLong } from "./proposed-plan";
 import { isAnswer, type ConversationRow } from "./rows";
 import { runningTail } from "./step-details";
-import { stepStatus, type ToolItem } from "./steps";
+import { stepPictures, stepStatus, type ToolItem } from "./steps";
 import { textBlocks } from "./text-blocks";
 
 // A row's height before the virtual list has drawn and measured it (PERF-P8 as changed by R1-3): from what the row is and how long it is,
@@ -312,7 +312,8 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       const item = itemAt(state, row.turnKey, row.itemKey) as unknown as ToolItem | undefined;
       const running = item !== undefined && state.turns.byKey[row.turnKey]?.status === "inProgress" && stepStatus(item, false) === "running";
       const tail = running ? runningTail(item, TAIL_LINES) : "";
-      return ROW_PAD_PX + 8 + UI_LINE_PX + (tail ? 4 + tail.split("\n").length * CODE_LINE_PX : 0);
+      // A row of small pictures under it, each as tall as --picture-h (CONV-PICTURE-01).
+      return ROW_PAD_PX + 8 + UI_LINE_PX + (tail ? 4 + tail.split("\n").length * CODE_LINE_PX : 0) + (item && stepPictures(item).length > 0 ? 96 + 8 : 0);
     }
     case "plan": {
       // Its line, and while it is open one line for each step.

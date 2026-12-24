@@ -12,6 +12,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 - 2026-12-24 (S2-flow): CONV-PROPOSAL-01, new: a plan a harness proposes stands in a card of its own, to copy, save, add to the project, answer point by point and carry out.
 - 2026-12-24 (S2-flow): CONV-MSG-01: a message sent into a turn waits in view until its harness reads it, where the harness says so (check g). CONV-LIVE-02: the MCP servers a Codex turn still waits for are named (check j).
 - 2026-12-24 (S2-flow): CONV-LIMIT-01: a Codex limit is named, with the time it resets and what would help (check c). CONV-RETRY-01: a Codex turn whose model has no room waits and goes on by itself (check e).
+- 2026-12-24 (S2-steps): CONV-FILE-01, new: a link to a file opens the file under the reply. It changes CONV-TEXT-01, where such a link was plain text. CONV-MARK-01, new: the marks Codex writes into a reply become links to files, next steps and templates.
+- 2026-12-24 (S2-steps): CONV-PICTURE-01, new: the pictures a step's tool answered with, a picture it looked at and one it made show in the step, small, and large once pressed.
 - 2026-12-24 (S2-steps): CONV-CHOICE-01, new: a line says where the thread went on with another model or Thinking level. CONV-LIVE-02: the live line says when the agent only waits for its helpers, and for how many (check i).
 - 2026-12-24 (S2-steps): CONV-COMPACT-01: the divider counts the time and says how full the context was before and is after, and a compaction a harness makes by itself has one too, in every harness that tells of it (checks f to h).
 - 2026-12-24 (S2-steps): CONV-NOTICE-01: a turn says when another model answered than the one picked and when it did not run fast, an agent's note about itself is no part of its reply, and Codex's warnings and the lines its hooks print show in their thread (checks g to i).
@@ -116,7 +118,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-TEXT-01 The model's text: commentary and the final reply
 
 - **Milestone:** M1 (Trebell Native's model calls), M2 (each stretch of a relay harness's text, S2-2; Codex's messages).
-- **What the person sees:** the model's text as Markdown, full width in the lane with no bubble, where it was written. Text the model wrote on its way (commentary) reads in the same face as the reply, a step lighter in colour, so the eye finds the answer. The text that is the turn's answer (the final reply) reads at full strength and stays in view after the turn folds. Markdown shows headings, emphasis, lists, links, tables and code blocks; a single line break in the text stays a line break, so text written one item per line keeps its lines. A link opens only when it is an absolute web or mail link, in a new tab that cannot reach back to the app; any other link reads as plain text with its target in the tooltip. Text a turn had written when Trebell restarted while it ran stays where it was, read as commentary under a quiet note, "Cut off when Trebell restarted", and never stands as the turn's answer.
+- **What the person sees:** the model's text as Markdown, full width in the lane with no bubble, where it was written. Text the model wrote on its way (commentary) reads in the same face as the reply, a step lighter in colour, so the eye finds the answer. The text that is the turn's answer (the final reply) reads at full strength and stays in view after the turn folds. Markdown shows headings, emphasis, lists, links, tables and code blocks; a single line break in the text stays a line break, so text written one item per line keeps its lines. A web or mail link opens in a new tab that cannot reach back to the app; a link to a file opens that file under the reply (CONV-FILE-01); any other link reads as plain text with its target in the tooltip. Text a turn had written when Trebell restarted while it ran stays where it was, read as commentary under a quiet note, "Cut off when Trebell restarted", and never stands as the turn's answer.
 - **States:** open (streaming, its phase not known yet) / commentary / final / superseded (CONV-REPLACED-01) / cut off by a restart.
 - **Data:** the `textSegment` item with its `phase` (`commentary`, `final`, or null while open) and `text` (WIRE-SEGMENT-01, S1-7a); the turn's reply as a final segment (WIRE-SEGMENT-03); a turn stored before segments, or imported, has its `agentMessage` reply only, which reads as its final text (WIRE-SEGMENT-03); a reply a restart cut off, an `agentMessage` whose id is the turn's reply id followed by `-restart` and a count, `assistant-<turnId>-restart<n>`, which the store keeps when Trebell starts again after it stopped while the turn ran (`keepCutReply`, `src/agent-thread-store.mjs:22-28`, called at `:223-226`), and which timeline reads give, as WIRE-SEGMENT-03 holds back only `assistant-<turnId>`; the classic's Markdown: GitHub-flavoured, raw HTML kept as text, unsafe links dropped (`ui/src/components/ChatMarkdown.jsx:10-21`), single line breaks kept (`ui/src/markdown-breaks.js:1-31`), only absolute web and mail links (`ui/src/markdown-links.js:1-8`).
 - **Rules:**
@@ -127,7 +129,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - Raw HTML in the text shows as text, never as markup.
   - The Markdown renderer is loaded before the first reply draws, and a reply is never shown as plain Markdown source first (PERF-P7).
 - **Checks:**
-  - a. Given a reply holding a heading, bold text, a list, a table, a link to `https://example.com`, a link to `src/parser.mjs` and a code block, then each shows as such, the web link opens in a new tab with no opener, and `src/parser.mjs` reads as text with its target in the tooltip.
+  - a. Given a reply holding a heading, bold text, a list, a table, a link to `https://example.com`, a link to `src/parser.mjs` and a code block, in a thread with no folder, then each shows as such, the web link opens in a new tab with no opener, and `src/parser.mjs` reads as text with its target in the tooltip.
   - b. Given a reply "one\ntwo\nthree", then it shows three lines.
   - c. Given a Native turn with a commentary segment and a final segment, then the commentary's row has `data-tb-phase="commentary"` and the final's `final`, and only the final shows after the fold.
   - d. Given a thread imported from history, then each turn's `agentMessage` reply shows as its final text.
@@ -135,6 +137,40 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - f. Given a Native turn stored with `assistant-tu-8-restart1` holding "The offsets are" and, after it, a final segment "The offsets now count from the start of the line.", when the thread opens, then "The offsets are" reads as commentary under "Cut off when Trebell restarted", the final segment is the turn's answer, and after the fold only the answer of the two is in view.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="textSegment"` (or `agentMessage`) and `data-tb-phase="open|commentary|final"`; `data-tb="text.restartCut"` on the note over a reply a restart cut off; `data-tb="md.link"` on a link that opens, `data-tb="md.linkText"` on one shown as text.
 - **Sources:** `ui/src/components/ChatMarkdown.jsx:10-21`, `:79-84`; `ui/src/markdown-breaks.js:1-31`; `ui/src/markdown-links.js:1-8`; `src/agent-thread-store.mjs:22-28`, `:223-226`; WIRE-SEGMENT-01, WIRE-SEGMENT-03; LEDGER-CONV-1, LEDGER-CONV-7, LEDGER-CONV-14, LEDGER-CONV-207, LEDGER-CONV-209, LEDGER-CONV-263.
+
+### CONV-FILE-01 A file the reply names
+
+- **Milestone:** M2.
+- **What the person sees:** a link in the model's text to a file, `src/parser.js`, a whole path or either with a line (`src/parser.js:12`), is pressed as any link is. It opens the file under the reply: its name and line, its text with line numbers and in its colours, scrolled to that line. A long file shows the part around the line and says how many lines are left out. Another press on the link, or Close, closes it; a link to another file shows that one in its place.
+- **States:** closed / reading / shown / it could not be read.
+- **Data:** the link's target; `GET /api/workspace/file` with the thread's folder and environment.
+- **Rules:**
+  - A target is a file when it is a whole path or ends in a name with an extension, and names no address, no place in the text and no script.
+  - A thread with no folder has no files to open, so such a link reads as plain text.
+  - A file that is not there, or lies outside the thread's folder, says so in the server's words.
+  - The view is code of its own, which the first file a person opens loads.
+- **Checks:**
+  - a. Given a reply that links `parser.js:2` and a file that is not there, then a press on the first shows the file's lines under the reply with its second line in view, a press on the other says that it could not be read, and another press closes it.
+- **Test hooks:** `data-tb="md.file"`; `data-tb="reply.file"` with `data-tb-state="reading|shown|failed"`, `reply.file.text`, `reply.file.cut`, `reply.file.close`.
+- **Sources:** `ui-next/src/markdown/file-links.ts`; `ui-next/src/conversation/ReplyFile.tsx`.
+
+### CONV-MARK-01 The marks Codex writes into a reply
+
+- **Milestone:** M2.
+- **What the person sees:** none of the marks Codex writes into its text for the program that shows it (`::name{...}`, or a name and its data between two object replacement characters). A mark that names a file reads as a link to it, where it stands. The next steps it suggests are buttons under the reply, and the templates it offers cards, each with what it is for. A press puts its words into the message box, after what is there, for the person to change and send.
+- **States:** a reply without marks / with marks that read as text or links / with next steps or templates.
+- **Data:** the text of a Codex thread's messages; a chart's mark is CONV-TEXT-03's.
+- **Rules:**
+  - A mark is read by what it holds, whatever its name is: a `path` or a `file` is a file's, with its `line` or `start`. A mark whose name speaks of a step, a suggestion, a prompt, a task or a template offers what its `prompt` says, or what its list holds.
+  - What a mark says of the agent's own Git work shows nothing: the turn's steps show it. Any other mark gives the words it holds, and none when it holds none.
+  - Two colons and a brace in code, or in a thread of any other harness, are text.
+  - A mark that is still streaming is not shown until it is whole.
+  - A press sends nothing.
+- **Checks:**
+  - a. Given a Codex reply with a mark for `parser.js` line 2, two suggested next steps, a template and a Git mark, then the text reads without them, the file opens from its place in the text, the steps are two buttons and the template a card, live and after a reload; a press on a step after the person typed "Then" leaves both in the message box, and no message goes.
+  - b. Given the same text in a code block, or in a thread of Claude Code's, then it shows as it was written.
+- **Test hooks:** `data-tb="reply.offers"`; `data-tb="reply.offer"` with `data-tb-kind="step|template"`.
+- **Sources:** `ui-next/src/conversation/marks.ts`; `ui-next/src/conversation/ReplyOffers.tsx`; LEDGER-CONV-262.
 
 ### CONV-TEXT-02 Code blocks and their Copy
 
@@ -286,6 +322,24 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - e. Given a command printing a line every 500 ms, when the person opens it while it runs, then the output grows, and it keeps growing once the person closes and opens it again.
 - **Test hooks:** `data-tb="step.toggle"` with `aria-expanded`; `data-tb="step.body"`; `data-tb="step.command"`, `data-tb="step.path"`, `data-tb="step.facts"`, `data-tb="step.output"`, `data-tb="step.change"` with `data-tb-change-kind`, `data-tb="step.diff"`, `data-tb="step.given"`, `data-tb-hue` on a coloured word of an output, `data-tb-line` on a numbered line, `data-tb="step.note"`, `data-tb="step.log"`, `data-tb="step.copyPath"`, `data-tb="step.hits"` with a `data-tb="step.hit"` each, `data-tb="step.page"`, `data-tb="step.link"`, `data-tb="step.cut"`.
 - **Sources:** `ui/src/components/TurnActivityCard.jsx:105-128`; `ui/src/activity-item.js:51-54`, `:104-148`; `ui/src/activity-details.js:13-134`; LEDGER-CONV-21, LEDGER-CONV-22, LEDGER-CONV-24, LEDGER-CONV-45, LEDGER-CONV-137, LEDGER-CONV-138, LEDGER-CONV-139, LEDGER-CONV-142, LEDGER-CONV-157.
+
+### CONV-PICTURE-01 The pictures of a step
+
+- **Milestone:** M2.
+- **What the person sees:** a screenshot a tool took, a picture the agent looked at and one it made show under the step's line, in a row and small, all at one height. A press on one shows it large in its place, and another press small again. A picture that takes a while to make reads as a step that runs, "Make an image" with its clock, until it is there.
+- **States:** small / large / it cannot be loaded.
+- **Data:** a step's `pictures` (WIRE-PICTURE-01); the `path` of an `imageView` and of an `imageGeneration` that completed (WIRE-SHAPE-02).
+- **Rules:**
+  - They show with the step, before it is opened, and fold with it. Each loads once it is near the view.
+  - Their height is kept from the start, so nothing below moves as they load. Which are large is the person's choice, kept as the choice to open a step is.
+  - The text a tool answered with beside them stays in the opened step, and no picture shows there as data.
+  - They come from the thread's own server, never from the web. A picture on the web in the model's words is CONV-TEXT-04's.
+- **Checks:**
+  - a. Given a Claude Code tool that answered with two screenshots, a wide one and a tall one, then both show small under the step, 96 px high, and stay after a reload; given a Codex turn that looked at a file of the project, then its step shows that file.
+  - b. Given a press on a small picture, then it shows large in its place and the other stays small; given one that is not there any more, then its place says that it could not be loaded.
+  - c. Given a picture Codex makes for a while, then its step runs with a clock and shows no picture until Codex has saved it.
+- **Test hooks:** `data-tb="step.pictures"`; `data-tb="step.picture"` with `data-tb-state="small|large|failed"`.
+- **Sources:** `ui-next/src/conversation/StepPictures.tsx`; `src/tool-pictures.mjs`; WIRE-PICTURE-01.
 
 ### CONV-CHANGES-01 What a turn did to files
 
