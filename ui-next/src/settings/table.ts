@@ -1,7 +1,8 @@
-import type { StringId, StringValues } from "../strings/strings";
+import { t, type StringId, type StringValues } from "../strings/strings";
 import { ACCESS } from "./access/table";
 import { GENERAL } from "./general/table";
 import { GIT } from "./git/table";
+import { MODELS } from "./models/table";
 import { PROJECTS } from "./projects/table";
 import { sameValue } from "./same-value";
 import type { Patch, Settings } from "./values";
@@ -31,7 +32,9 @@ export type Control =
   /** A whole number typed in a field, brought within its limits. empty: the field may be empty, and one under min is empty too. */
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly wrong: StringId; readonly empty?: StringId; readonly unit?: StringId }
   /** A text typed in a field. lines: it has several, and takes the row's whole width under the words. most: how many letters it takes. */
-  | { readonly kind: "text"; readonly placeholder?: StringId; readonly lines?: number; readonly most?: number };
+  | { readonly kind: "text"; readonly placeholder?: StringId; readonly lines?: number; readonly most?: number }
+  /** One value, picked with a control that parts.tsx gives (Pick), such as a list that says more of each value than its name. */
+  | { readonly kind: "part" };
 /** A choice's or a text's value, a switch's state, which of several switches are on, or a number, null for none. */
 export type SettingValue = string | boolean | number | null | Readonly<Record<string, boolean>>;
 
@@ -46,6 +49,8 @@ interface Described {
   readonly id: string;
   readonly name: StringId;
   readonly about?: StringId;
+  /** What its name and its sentence hold, such as a harness or a provider: fixed, or by what another setting is. */
+  readonly named?: StringValues | ((settings: Settings) => StringValues);
   /** With the few settings most people make, or in the fold at the section's end (SETTINGS-FOLD-01). */
   readonly place: "first" | "more";
   /** When a change takes effect, where that is not at once. */
@@ -61,6 +66,8 @@ interface Described {
 }
 /** A setting that is one value among the app's settings. */
 export interface ValueSetting extends Described {
+  /** The person's own, such as whose models they use: it never counts as changed, and nothing puts it back. */
+  readonly theirs?: boolean;
   readonly control: Control;
   readonly came: SettingValue;
   readonly read: (settings: Settings) => SettingValue;
@@ -75,10 +82,14 @@ export interface OwnSetting extends Described {
 }
 export type Setting = ValueSetting | OwnSetting;
 
-export const SETTINGS: readonly Setting[] = [...GIT, ...ACCESS, ...GENERAL, ...PROJECTS];
+export const SETTINGS: readonly Setting[] = [...MODELS, ...GIT, ...ACCESS, ...GENERAL, ...PROJECTS];
 
+/** What a setting's name and its sentence hold now. */
+export const heldBy = ({ named }: Setting, settings: Settings): StringValues | undefined => (typeof named === "function" ? named(settings) : named);
+/** A setting's name as it is written. */
+export const nameOf = (setting: Setting, settings: Settings = {}): string => t(setting.name, heldBy(setting, settings));
 export const isOwn = (setting: Setting): setting is OwnSetting => setting.control.kind === "own";
 /** Whether a setting is not as it came. */
-export const isChanged = (setting: Setting, settings: Settings): boolean => (isOwn(setting) ? (setting.changed?.(settings) ?? false) : !sameValue(setting.read(settings), setting.came));
+export const isChanged = (setting: Setting, settings: Settings): boolean => (isOwn(setting) ? (setting.changed?.(settings) ?? false) : !setting.theirs && !sameValue(setting.read(settings), setting.came));
 /** The settings that are there now, of some. */
 export const present = (settings: readonly Setting[], values: Settings): readonly Setting[] => settings.filter(setting => setting.shows?.(values) !== false);

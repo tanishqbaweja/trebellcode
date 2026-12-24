@@ -21,6 +21,8 @@ export interface SettingsSource extends SavedPicksSource {
   read(): Promise<void>;
   /** Takes what the settings say now of what a send goes with, but for the picks this source keeps itself. */
   follow(settings: unknown): void;
+  /** Takes the picks as a pick of another provider for Trebell Native moved them: the other harnesses' stand under its name from then on. */
+  moved(settings: unknown): void;
   saveOption(model: string, option: string, value: string | null): void;
 }
 
@@ -123,6 +125,12 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
       if (read.state !== "ready") return;
       const { efforts, tiers, options: held } = read;
       read = { ...savedPicksOf(settings), efforts, tiers, ...(held ? { options: held } : {}) };
+      update();
+    },
+    moved: settings => {
+      if (read.state !== "ready" || !settings || typeof settings !== "object") return;
+      const now = savedPicksOf({ ...settings });
+      read = { ...read, ...("modelReasoningEfforts" in settings ? { efforts: now.efforts } : {}), ...("modelServiceTiers" in settings ? { tiers: now.tiers } : {}), ...(now.options ? { options: now.options } : {}) };
       update();
     },
     get: () => shown,

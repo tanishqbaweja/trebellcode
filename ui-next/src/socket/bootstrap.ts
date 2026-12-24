@@ -1,5 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import { confirmNativeProvider, resetNativeModels } from "../app/native-models";
+import type { ProviderRow } from "../app/providers";
 import { trebellStore } from "../store/store";
 
 interface Setup {
@@ -14,11 +15,13 @@ interface Setup {
   provider: string | null;
   providerName: string | null;
   needsKey: boolean;
+  /** Every provider with the state of its key, as last read; null before that. */
+  providers: readonly ProviderRow[] | null;
   refresh: "checking" | "current" | "failed";
 }
 
 export const setup = createStore<Setup>(() => ({
-  harness: null, firstRunDone: false, environmentId: undefined, status: "", ready: false, starting: false, provider: null, providerName: null, needsKey: false, refresh: "checking",
+  harness: null, firstRunDone: false, environmentId: undefined, status: "", ready: false, starting: false, provider: null, providerName: null, needsKey: false, providers: null, refresh: "checking",
 }));
 
 /**
@@ -34,12 +37,13 @@ export function nativeSendBlock(state: Setup): "checking" | "unconfirmed" | null
 }
 
 /** Trebell Native runs in the app itself. Only its own check, made while it is the default harness, or a missing key can hold it up. */
-const nativeUsable = (state: Setup): boolean => !state.needsKey && (state.harness !== "native" || state.ready);
+const nativeUsable = (state: Pick<Setup, "needsKey" | "harness" | "ready">): boolean => !state.needsKey && (state.harness !== "native" || state.ready);
 
 /** Recheck at dispatch too, in case the provider changed between render and the press. */
 export function canSendNative(provider: string | null): boolean {
   const state = setup.getState();
-  return !nativeSendBlock(state) && nativeUsable(state) && (!state.provider || state.provider === provider);
+  // A thread or a draft on another provider than the one picked stands on that one's own list, which only a key opens.
+  return !nativeSendBlock(state) && (nativeUsable(state) || (provider !== null && provider !== state.provider));
 }
 let generation = 0;
 
@@ -59,7 +63,7 @@ async function readProviderName(provider: string | null, requested: number): Pro
     if (requested !== generation || !Array.isArray(providers)) return;
     const id = provider ?? text(selected);
     const match = providers.find(item => record(item).id === id);
-    setup.setState({ providerName: text(record(match).name) ?? id });
+    setup.setState({ providerName: text(record(match).name) ?? id, providers: providers as ProviderRow[] });
   } catch {
     // Keep the provider id if the list cannot be read. A later bootstrap will try again.
   }
@@ -78,7 +82,7 @@ function applyBootstrap(data: Record<string, unknown>): void {
   const previous = setup.getState();
   const providerName = provider && provider === previous.provider ? previous.providerName : null;
   const environmentId = data.activeEnvironment === null ? null : text(record(data.activeEnvironment).id) ?? undefined;
-  const next: Setup = { harness, firstRunDone: data.onboardingComplete === true, environmentId, status, ready, starting, provider, providerName, needsKey, refresh: "current" };
+  const next: Partial<Setup> & Pick<Setup, "needsKey" | "harness" | "ready"> = { harness, firstRunDone: data.onboardingComplete === true, environmentId, status, ready, starting, provider, providerName, needsKey, refresh: "current" };
   const usable = nativeUsable(next);
   // A thread may already be reading the first catalog. Only another provider or an unusable setup invalidates that read.
   if (previous.harness === null ? !usable : previous.provider !== provider || nativeUsable(previous) !== usable) resetNativeModels(usable, provider);

@@ -131,7 +131,11 @@
   scrollbar-gutter: stable;
 }
 
+/* A section's name, with when it was read at the line's end, and its sentence under both. */
 .head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
   max-width: var(--lane-w);
   padding-inline-end: var(--space-6);
 }
@@ -140,12 +144,15 @@
   font: var(--fw-title) var(--fs-title) / var(--lh-title) var(--font-title);
 }
 
-.head p {
+.head > p {
+  grid-column: 1 / -1;
   color: var(--text-2);
 }
 
 .back {
   display: flex;
+  grid-column: 1 / -1;
+  justify-self: start;
   align-items: center;
   gap: var(--space-1);
   margin: 0 0 var(--space-3) calc(-1 * var(--space-1));

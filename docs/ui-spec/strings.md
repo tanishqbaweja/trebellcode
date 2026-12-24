@@ -6,7 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
-- 2026-12-25 (S3-4): `settings.key.cannotTell`, for a saved key whose test could not be made, and two of the gallery's page of Settings.
+- 2026-12-25 (S3-4): `settings.key.cannotTell`, for a saved key whose test could not be made, and two of the gallery's page of Settings. The strings of a harness's key are in `ui-next/src/strings/harnesses.ts` and those of Models in `ui-next/src/strings/providers.ts`.
 - 2026-12-24 (S3-1): the strings General and the Settings window use are in the UI's own module, `ui-next/src/strings/settings.ts`, which the string module takes in. `settings.elsewhere`, `start.folderFailed`, `start.restore` and the gallery's page of Settings are new here, `dialog.classicSettings` says what is still in the classic UI, `settings.general.continue.classic` is gone, and five counted strings write their two forms as the others do. A test holds every string of the module to this file.
 - 2026-12-24 (M3-spec): The strings of step 3: a section each for 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers, and what they add to the shared actions, the notices, the start screen, the right panel, the numbers, the conversation, the sidebar, the composer and the palette. `composer.profile`, `composer.profile.running` and `composer.profile.switching` name a profile, no longer an account. `conv.retry.recovered` and `conv.retry.stopped`, which stood here twice, stand once. Reason: the spec of step 3.
 - 2026-12-24 (S2-flow): `conv.proposal` and its nine, and `composer.carryOut` and its two, for a plan the agent proposes (CONV-PROPOSAL-01).

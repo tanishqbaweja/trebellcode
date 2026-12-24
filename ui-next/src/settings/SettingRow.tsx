@@ -1,14 +1,14 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
-import { t } from "../strings/strings";
+import { t, type StringValues } from "../strings/strings";
 import { Choice, Field, numberOf, Switch } from "./controls";
 import { useParts } from "./parts";
 import { hasOwn } from "./places";
 import { sameValue } from "./same-value";
 import { useScope, useShown } from "./scope";
 import { Source, Differ } from "./source";
-import { isChanged, isOwn, type OwnSetting, type Setting, type SettingValue, type ValueSetting, type Words } from "./table";
+import { heldBy, isChanged, isOwn, type OwnSetting, type Setting, type SettingValue, type ValueSetting, type Words } from "./table";
 import { valueWords } from "./value-words";
 import { useSettings, type Failure, type Patch, type Settings } from "./values";
 import styles from "./SettingsBody.module.css";
@@ -48,6 +48,7 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
   readonly children: ReactNode;
 }) {
   const { id, name, about, control, takes, project } = setting;
+  const held = useHeld(setting);
   const { Line, Below } = useParts(id);
   const wide = isWide(setting);
   const group = control.kind === "switches";
@@ -55,8 +56,8 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
     <div className={wide ? `${styles.row} ${styles.wide}` : styles.row} data-tb="settings.row" data-tb-setting={id} data-tb-state={state} data-tb-marked={marked || undefined}
       role={group ? "group" : undefined} aria-labelledby={group ? `${words}n` : undefined}>
       <div className={styles.words}>
-        <p id={`${words}n`} className={styles.name}>{t(name)}</p>
-        {about && <p id={`${words}a`}>{t(about)}</p>}
+        <p id={`${words}n`} className={styles.name}>{t(name, held)}</p>
+        {about && <p id={`${words}a`}>{t(about, held)}</p>}
         {Line && <Line />}
         {project && <Source setting={setting} keys={project} />}
         {takes && <p data-tb="settings.takesEffect">{t(takes)}</p>}
@@ -74,6 +75,13 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
   );
 }
 
+/** What a setting's name and sentence hold now. A value that is the same as before is the same object, so its row is not drawn for it. */
+function useHeld(setting: Setting): StringValues | undefined {
+  const { values } = useScope();
+  const held = useStore(values.store, state => JSON.stringify(heldBy(setting, state.shown ?? {})));
+  return useMemo(() => (held === undefined ? undefined : JSON.parse(held) as StringValues), [held]);
+}
+
 /** The change that takes a place's own value away, so the general one counts there again. */
 const takenAway = (keys: readonly string[]): Patch => Object.fromEntries(keys.map(key => [key, undefined]));
 
@@ -85,6 +93,7 @@ export function changeHere(setting: ValueSetting, value: SettingValue, inPlace: 
 
 function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonly marked: boolean }) {
   const { id, name, control, came, project } = setting;
+  const { Pick } = useParts(id);
   const words = useId();
   const { place, values } = useScope();
   const shown = useShown();
@@ -120,6 +129,7 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   );
   return (
     <Row setting={setting} words={words} marked={marked} state={state} reason={reason} slow={slow} failure={failure} onRetry={() => values.retry(id)} back={back}>
+      {control.kind === "part" && Pick && <Pick {...shared} value={value} onChange={change} />}
       {control.kind === "choice" && <Choice {...shared} control={control} value={value as string} name={t(name)} onChange={change} />}
       {control.kind === "switch" && <Switch {...shared} on={value === true} onChange={change} />}
       {control.kind === "number" && (

@@ -14,6 +14,8 @@
 // string, the only ones that start so.
 
 import { CONNECTIONS_STRINGS } from "./connections";
+import { HARNESSES_STRINGS } from "./harnesses";
+import { PROVIDERS_STRINGS } from "./providers";
 import { SETTINGS_STRINGS } from "./settings";
 
 export interface Plural {
@@ -822,6 +824,8 @@ const STRINGS = {
   "action.replace": "Replace",
   "action.test": "Test",
   "action.test.doing": "Testing",
+  "action.refresh": "Refresh",
+  "action.refresh.doing": "Refreshing",
   "action.back": "Back",
   "action.open": "Open",
   "action.putBack": "Put back",
@@ -836,6 +840,8 @@ const STRINGS = {
   "sidebar.deleted": "Thread deleted",
   ...SETTINGS_STRINGS,
   ...CONNECTIONS_STRINGS,
+  ...HARNESSES_STRINGS,
+  ...PROVIDERS_STRINGS,
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

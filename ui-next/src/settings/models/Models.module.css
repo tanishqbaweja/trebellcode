@@ -1,0 +1,110 @@
+/* A line that opens what stands under it, with how much that is behind it. */
+.fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-h);
+  margin-inline-start: calc(-1 * var(--space-1));
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text-2);
+  text-align: start;
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.fold svg {
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+}
+
+.count {
+  color: var(--text-3);
+}
+
+.models,
+.others {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  justify-self: stretch;
+}
+
+.others {
+  gap: var(--space-2);
+  padding-inline-start: var(--space-4);
+}
+
+.other {
+  display: grid;
+  gap: var(--space-1);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-2);
+  border-radius: var(--radius-ctl);
+}
+
+.other[data-tb-marked] {
+  background: var(--raised);
+}
+
+/* Each model on a line of its own: its name, its ID, and what it takes. */
+.list {
+  display: grid;
+  grid-template-columns: minmax(8rem, auto) minmax(8rem, auto) minmax(0, 1fr);
+  width: 100%;
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  list-style: none;
+}
+
+.list li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  gap: 0 var(--space-4);
+  align-items: baseline;
+  padding: var(--space-1) 0;
+  overflow-wrap: anywhere;
+}
+
+.model small {
+  margin-inline-start: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.id,
+.takes {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.id {
+  grid-column: 2;
+}
+
+.takes {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 3;
+  gap: 0 var(--space-3);
+}
+
+@media (width <= 720px) {
+  .list,
+  .list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .id,
+  .takes {
+    grid-column: 1;
+  }
+}

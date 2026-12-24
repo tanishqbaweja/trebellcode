@@ -2492,7 +2492,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   function providerState(id){
     const {name,official,hasKey,keySource,keyVariable,keyCheck,test}=providers.status(id),profiles=profilesOnKey(agentRuntimes.instances(),id).filter(item=>item.enabled!==false).map(item=>item.id);
     const inCodex=[...codexRunningTurns.keys()].filter(threadId=>profiles.includes(String(state.threadMeta(threadId).runtimeInstanceId||""))).length;
-    return {id,name,official,hasKey,keySource,keyVariable,keyCheck,test:mock&&hasKey?{ok:true,atMs:Date.now(),status:200,reason:null}:test,
+    return {id,name,official,fixedModels:Boolean(providers.get(id).staticModels),hasKey,keySource,keyVariable,variableBehind:providers.variableBehind(id),keyCheck,test:mock&&hasKey?{ok:true,atMs:Date.now(),status:200,reason:null}:test,
       usedBy:{native:id===selectedProvider,profiles,shortTexts:false,threads:(agentRelay?.workingOn?.({provider:id,instanceIds:profiles}).length||0)+inCodex}};
   }
   async function sourceControlWritingContext(cwd,environmentId,{includeRepositoryInstructions=false,includeReviewTemplate=false}={}){
@@ -2804,7 +2804,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     }
     if(url.pathname==="/api/providers"){
       if(req.method==="GET"){
-        return json(res,200,{selected:selectedProvider,providers:providers.definitions().map(item=>({...item,...providerState(item.id)})),status:providers.status(selectedProvider),ready:providerReady()});
+        return json(res,200,{selected:selectedProvider,providers:providers.definitions().map(item=>({...item,...providerState(item.id)})),status:providers.status(selectedProvider),ready:providerReady(),keysUnreadable:providers.keysUnreadable});
       }
       if(req.method==="POST"){
         try{

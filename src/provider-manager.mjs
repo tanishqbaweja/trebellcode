@@ -837,6 +837,8 @@ export class ProviderManager {
     return file.value;
   }
 
+  /** Why no key can be saved, in words that name the file, or null while one can. */
+  get keysUnreadable(){return this.#keysUnwritable()?.message??null}
   #keysUnwritable(){
     if(!this.unreadable)return null;
     return Object.assign(new Error(`Trebell Code could not read the API keys it saved in ${this.unreadable.path} (${this.unreadable.reason}), so it saves no key over them. Fix or remove that file, then restart Trebell Code.`),{code:"PROVIDER_KEYS_UNREADABLE",path:this.unreadable.path});
@@ -866,6 +868,11 @@ export class ProviderManager {
 
   // Where Settings says the key in use comes from (never the key): keySource "settings" or "environment", and keyVariable, the
   // environment variable it is read from.
+  /** The variable of this computer whose key counts once the saved one is removed; null where none does, or its key is the one in use. */
+  variableBehind(providerId){
+    const provider=this.get(providerId);
+    return this.secrets[provider.id]?(provider.envKeys||[provider.envKey]).find(name=>this.env[name])??null:null;
+  }
   #keyOrigin(provider){
     const {source,variable}=this.#keySource(provider);
     return {keySource:source,keyVariable:variable};
@@ -977,11 +984,12 @@ export class ProviderManager {
         :busy?`${provider.name} could not check the key you typed right now (${reason.replace(/[.!?]$/,"")}). It was not saved, and the earlier key stays in use. Try again in ${status===429?"a minute":"a few minutes"}.`
         :status?`${provider.name} refused the key you typed (${reason.replace(/[.!?]$/,"")}). It was not saved, and the earlier key stays in use.`
         :`The key you typed could not be checked: ${sentence(reason)} It was not saved, and the earlier key stays in use.`;
-      const keyCheck={status,message,at:new Date(this.nowFn()).toISOString()};
+      const why=this.#keyReason(key,error),code=saysNothingOfKey(provider,status)?"key-not-tested":"key-refused";
+      const keyCheck={status,message,at:new Date(this.nowFn()).toISOString(),code,reason:why};
       if(kept)this.keyChecks.delete(provider.id);else this.keyChecks.set(provider.id,keyCheck);
       // For a window of the new UI, which says it in words of its own: what happened, the provider's own words, and whether a key saved
       // before goes on (PROVIDER-KEY-01).
-      throw Object.assign(new Error(keyCheck.message),{keyCheck,keptKey:kept,code:saysNothingOfKey(provider,status)?"key-not-tested":"key-refused",status,reason:this.#keyReason(key,error)});
+      throw Object.assign(new Error(keyCheck.message),{keyCheck,keptKey:kept,code,status,reason:why});
     }
     this.setKey(provider.id,key);this.#keyDid(provider,key,untold);
     return raw==null?await this.models(provider.id):this.#catalog(provider,raw);
