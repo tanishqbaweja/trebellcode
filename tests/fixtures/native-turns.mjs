@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attachAgentRelay } from "../../src/agent-relay.mjs";
+import { attachAgentRelay, GUI_RELAY_TEXT_SEGMENTS } from "../../src/agent-relay.mjs";
 import { AgentRuntimeManager } from "../../src/agent-runtime-manager.mjs";
 import { AgentThreadStore } from "../../src/agent-thread-store.mjs";
 import { ContextEngine } from "../../src/context-engine.mjs";
@@ -26,7 +26,7 @@ export async function nativeTurns(t,{provider="openai",model="gpt-6-luna",settin
   let calls=0;
   const nativeProviderTurn=async request=>{const step=steps.shift();if(!step)throw new Error("An answer too many was asked for.");const value=await step(request);return {id:`answer-${++calls}`,provider:request.provider,model:request.model,...value}};
   const server=createServer((_request,response)=>{response.writeHead(404);response.end()});
-  const relay=attachAgentRelay(server,{runtimeManager:new AgentRuntimeManager({state,env}),threadStore:store,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,version:"test",...options});
+  const relay=attachAgentRelay(server,{runtimeManager:new AgentRuntimeManager({state,env}),threadStore:store,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,harnessTextSegments:GUI_RELAY_TEXT_SEGMENTS,version:"test",...options});
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const open=async(hello=nextHello())=>{const window=await openWindow(`ws://127.0.0.1:${server.address().port}/api/agent/ws`,hello);windows.push(window);return window};
   let closed=null;const close=()=>closed??=(async()=>{for(const window of windows)await window.close();await relay.close().catch(()=>{});await new Promise(resolve=>server.close(()=>resolve()));store.close?.();state.close()})();

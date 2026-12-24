@@ -53,7 +53,7 @@ export function threadMetaCatalogProjection(item={}){
 const PART_COLUMNS=Object.freeze(["record_id","part","at","kind","runtime","profile","provider","model","environment_id","thread_id","turn_id","speed","over_tokens","billed","split","outside","new_input","storing","stored","output","thinking","whole","cost_usd"]);
 // A record as the sums read it: a row for each of its parts, with its tokens by kind whichever way its harness counts them. A turn that came with
 // one number has it in whole, and nothing by kind. The cost its harness named stands at the first part.
-function usagePartRows(record){
+export function usagePartRows(record){
   const native=record.runtime==="native",split=isSplit(record),named=record.cost?.currency==="USD"&&Number.isFinite(Number(record.cost.amount))?Number(record.cost.amount):null;
   const parts=split&&record.parts?.length?record.parts:[{speed:null,over:0,usage:record.usage}];
   return parts.map(({speed,over,usage},part)=>{

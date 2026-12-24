@@ -8,7 +8,7 @@ import { normalizeMcpServers } from "./mcp-registry.mjs";
 import { redactSecretValue, withoutSecretEnvironment } from "./secret-redactor.mjs";
 import { normalizeRecipes } from "./recipes.mjs";
 import { normalizeProjectHooks } from "./project-hooks.mjs";
-import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection } from "./sqlite-state-collections.mjs";
+import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection,usagePartRows } from "./sqlite-state-collections.mjs";
 import { normalizeRuntimeReasoningEffort } from "./model-reasoning-effort.mjs";
 import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
@@ -75,6 +75,7 @@ const DEFAULT_STATE = Object.freeze({
 function clone(value){ return JSON.parse(JSON.stringify(value)); }
 // How many usage records go at once as old ones are deleted.
 const USAGE_LOT=500;
+const NOTHING=Object.freeze([]);
 // How much stored thread-meta text the store keeps in memory: the most recently used 64 threads, at most 2 M characters in all.
 const THREAD_META_CACHE=Object.freeze({entries:64,chars:2*1024*1024});
 function parseThreadMeta(text){try{return JSON.parse(text||"null")}catch{return null}}
@@ -192,7 +193,7 @@ export class TrebellStateStore {
     this.env=env;
     this.path=join(trebellHome(env),"ui-state.json");
     mkdirSync(dirname(this.path),{recursive:true});
-    this.needsRewrite=false;
+    this.needsRewrite=false;this.usageVersion=0;
     this.state=this.#load();
     this.collections=null;
     try{
@@ -655,7 +656,7 @@ export class TrebellStateStore {
    * harness gave one number for all its tokens. kind: compaction or text for what is no turn.
    */
   recordUsage(entry={}){
-    const usage=entry.usage||{};const now=Number(entry.at)||Date.now();
+    this.usageVersion++;const usage=entry.usage||{};const now=Number(entry.at)||Date.now();
     const record={
       id:String(entry.id||`${entry.runtime||"unknown"}:${entry.threadId||"unknown"}:${entry.turnId||"unknown"}`),
       runtime:String(entry.runtime||"unknown"),provider:entry.provider?String(entry.provider):null,model:entry.model?String(entry.model):null,
@@ -695,6 +696,10 @@ export class TrebellStateStore {
     // storedTurns: every turn Trebell holds, whatever the period and environments asked for; what Clear local history clears.
     return {days:horizon,total,models,runtimes,daily,environments,environmentIds:selected?[...selected]:null,records:clone(records),storedTurns:this.collections?this.collections.usageCount():this.state.usageRecords.length};
   }
+  /** The parts of a thread's records, a row for each (usagePartRows). usageVersion is another number once any record changed. */
+  threadParts(threadId){const id=String(threadId||"");return this.collections?this.collections.threadParts(id):this.state.usageRecords.filter(item=>item.threadId===id).flatMap(usagePartRows)}
+  /** What a cost hangs on beside the public prices: the person's models with their prices, and which count as another. The same objects until one changes. */
+  turnPrices(){const {customModels,modelsCountAs}=this.state.settings;return {own:Array.isArray(customModels)?customModels:NOTHING,countAs:Array.isArray(modelsCountAs)?modelsCountAs:NOTHING}}
   threadUsage(threadId,{since=0}={}){
     const id=String(threadId||""),start=Math.max(0,Number(since)||0),records=this.collections?this.collections.threadRecords(id,start):this.state.usageRecords.filter(item=>item.threadId===id&&Number(item.at||0)>=start);
     const total={totalTokens:0,inputTokens:0,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0,reasoningOutputTokens:0,costUsd:0,costKnown:0};
@@ -710,6 +715,7 @@ export class TrebellStateStore {
    * sum and list too, and go once the goal has ended, so that no goal gets its budget anew. Without SQLite they go with the others.
    */
   clearUsage(){
+    this.usageVersion++;
     if(this.collections)return this.collections.clearUsage({spared:id=>this.#goalCounts(id)});
     const count=this.state.usageRecords.length;this.state.usageRecords=[];this.state.usageClearedAtMs=Date.now();this.#save();return count;
   }
@@ -733,14 +739,14 @@ export class TrebellStateStore {
     const from=this.#usageFrom(this.state.settings.usageKeepDays,now);let removed=0;
     if(this.collections){
       if(from!==null)for(;;){
-        const took=this.collections.removeUsageBefore(from,{limit:USAGE_LOT,spared:id=>this.#goalCounts(id)});removed+=took;
+        const took=this.collections.removeUsageBefore(from,{limit:USAGE_LOT,spared:id=>this.#goalCounts(id)});removed+=took;if(took)this.usageVersion++;
         if(took<USAGE_LOT||signal?.aborted)break;await new Promise(resolve=>setTimeout(resolve,5));
       }
       this.collections.forgetEndedGoals(id=>this.#goalCounts(id));return removed;
     }
     if(from===null)return 0;
     const kept=this.state.usageRecords.filter(item=>(item.at||0)>=from);removed=this.state.usageRecords.length-kept.length;
-    if(removed){this.state.usageRecords=kept;this.#save()}
+    if(removed){this.usageVersion++;this.state.usageRecords=kept;this.#save()}
     return removed;
   }
   recordVerification(entry={}){

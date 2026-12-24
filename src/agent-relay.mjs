@@ -28,6 +28,7 @@ import { NOT_APPROVED_TEXT } from "./muse-rows.mjs";
 import { NativeAgentSession, nativeCompactionMessage, nativeContextReading, nativeMessagesFromThread } from "./native-agent-session.mjs";
 import { addNativeUsage, nativeLoopPhase } from "./native-turn-phases.mjs";
 import { harnessBilling } from "./harness-auth.mjs";
+import { createThreadCosts } from "./thread-costs.mjs";
 import { partsOf, withRequest } from "./turn-cost.mjs";
 import { createNativeBuiltins, safeWorkspacePath } from "./native-builtins.mjs";
 import { LIVE_TOOL_OUTPUT_LIMIT, nativeRun, withoutNativeCommandOutput } from "./native-command-output.mjs";
@@ -2220,6 +2221,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(turnPhases.get(id)?.turnId===turnId)turnPhases.delete(id);
     if(turnUsage.get(id)?.turnId===turnId)turnUsage.delete(id);
   }
+  // What each thread's turns came to, said beside their tokens to the windows that take phases (WIRE-USAGE-01), and by a frame of its own where
+  // it changes with no word on the tokens.
+  const threadCosts=typeof state?.threadParts==="function"?createThreadCosts({parts:id=>state.threadParts(id),version:()=>state.usageVersion,prices:()=>state.turnPrices(),
+    tell:(threadId,cost)=>emitFeature("phases","trebell/thread/cost",{threadId,cost})}):null;
+  // The cost once the turn that runs used so much, as its record will hold it (keepUse), or null while nothing was counted.
+  function costSoFar(threadId,turnId,use){
+    if(!threadCosts)return null;
+    const thread=threadMetadata(threadId);threadCosts.runs(threadId,turnId,{runtime:thread?.runtime,provider:agentProviderIdentity(thread),model:thread?.model||null,at:now(),cost:null,...use});
+    return threadCosts.of(threadId);
+  }
   // The speed a model call of Native's ran at, as its provider reported it: fast, or null for any other.
   const nativeSpeed=data=>[data.providerTelemetry?.serviceTier,data.usage?.speed].includes("fast")?"fast":null;
   // What a Native turn's loop reports, for the windows whose hello switched phases on: each model call and each wait before one is sent
@@ -2244,7 +2255,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(session&&counted)session.__calls={turnId,total:next.total,parts:next.parts};
       // The update a turn's end sends (NativeAgentSession's usage_update), read the same way, so the last call's frame is the end's.
       const tokenUsage=tokenUsageOf({usage:{input_tokens:next.total.inputTokens,output_tokens:next.total.outputTokens,reasoning_tokens:next.total.reasoningOutputTokens,cache_read_input_tokens:next.total.cachedInputTokens,cache_write_input_tokens:next.total.cacheWriteInputTokens},used:next.total.totalTokens,size:session?.contextWindow||0,...(next.reading?{context:next.reading}:{})});
-      next.tokenUsage=tokenUsage;emitFeature("phases","thread/tokenUsage/updated",{threadId:id,turnId,tokenUsage});threadCompactions.read(id,tokenUsage);
+      const cost=counted?costSoFar(id,turnId,{usage:next.total,parts:next.parts}):threadCosts?.of(id)??null;
+      next.tokenUsage=tokenUsage;emitFeature("phases","thread/tokenUsage/updated",{threadId:id,turnId,tokenUsage,...(cost?{cost}:{})});threadCompactions.read(id,tokenUsage);
     }
   }
 
@@ -2448,6 +2460,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A compaction the person asked for between two turns, where the harness says what it took. It is no turn.
   function keepCompactionUse(thread,session,rows){
     const id=newId();for(const [index,row] of (rows??[]).entries())keepUse(thread,session,{kind:"compaction",turnId:`compaction:${id}`,part:`compaction:${id}${index?`:${row.model}`:""}`,model:row.model||(threadMetadata(thread.id)||thread).model||null,usage:row.usage,cost:row.cost});
+    if(rows?.length)threadCosts?.ended(thread.id);
   }
   function settlePrompt({thread,turn,session,promptPromise,model=null,context=null,resend=null,generation=sessionGeneration}){
     // A turn is filed under the model that ran it where its result says (Claude Code's modelUsage: Plan mode with Haiku picked runs
@@ -2457,7 +2470,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // that failed is recorded from what its failure carries.
     // An OpenCode turn is its steps (takeTurnUse), its subagents' among them. What a forced Stop or the retry watch ended used counts as well.
     // half: the turn goes on after a restart, whose record is another, so what it used until then is kept beside that.
-    const persistUsage=(result,failure=null,{half=false}={})=>{
+    const persistUsage=(...of)=>{keepTurnUse(...of);threadCosts?.ended(thread.id,turn.id)};
+    const keepTurnUse=(result,failure=null,{half=false}={})=>{
       const current=threadMetadata(thread.id)||thread,raw=result?.raw||failure?.raw||null,own=turn.id+(half?`:until-${now()}`:"");
       const ran=turnModelFromUsage(session,raw?.modelUsage),asked=current.model||model||null;
       const rows=session.takeTurnUse?.()??result?.usageRows??failure?.usageRows??claudeTurnUsageRows(result?.usageByModel||failure?.usageByModel,raw?.total_cost_usd);
@@ -3183,7 +3197,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A harness that gives one number for what its context holds (used) does not say what of it was new, stored or written.
       if(runtimeSession&&own)runtimeSession.__usage={turnId,usage:own,cost:update.cost||null,at:now(),split:Boolean(update.usage)};
       tokenReadings.set(threadId,tokenUsage);
-      emit("thread/tokenUsage/updated",{threadId,turnId,tokenUsage});threadCompactions.read(threadId,tokenUsage);
+      const use=own&&{usage:own,cost:update.cost||null,split:Boolean(update.usage),parts:partsOf(runtimeSession?.__calls?.turnId===turnId?runtimeSession.__calls.parts:update.parts,own)};
+      const cost=use&&turnId&&lastTurn.status==="inProgress"?costSoFar(threadId,turnId,use):threadCosts?.of(threadId)??null;
+      const said={threadId,turnId,tokenUsage},priced=cost?{method:"thread/tokenUsage/updated",params:{...said,cost}}:undefined;
+      emit("thread/tokenUsage/updated",said,hello=>hello.features.has("phases")?priced:undefined);threadCompactions.read(threadId,tokenUsage);
     }else if(type==="startup"){
       // What a harness that starts with the turn's message does meanwhile, and the MCP servers it says are still starting (WIRE-PHASE-01).
       const phase=phaseOf(threadId,turnId),same=phase?.kind==="working"&&(phase.startup??null)===(update.startup??null)&&String(phase.servers??"")===String(update.servers??"");
@@ -3340,6 +3357,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // The thread keeps the reading of its last ended turn. One that runs has given a newer one (WIRE-USAGE-01).
     const reading=running&&timeline?turnUsage.get(String(thread.id))?.tokenUsage||tokenReadings.get(thread.id):null;
     if(reading)live.thread={...(live.thread||resumed.thread),tokenUsage:reading};
+    const cost=context?.hello?.features.has("phases")?threadCosts?.of(thread.id):null;if(cost)live.thread={...(live.thread||resumed.thread),cost};
     return {...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText&&!readsSegments(context)?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{}),...(liveTurn?{liveTurn}:{}),...(sending?{sending}:{})};
   }
   // internal: what only the server passes with a request it makes itself, never a window (the submit's, src/turn-submit.mjs): the
@@ -3461,7 +3479,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       let text=null;
       for(const context of socketContexts){if(!readsCodex(context))continue;const sent=windowFrame(context.hello,{method,params});if(sent)context.ws.send(text??=JSON.stringify(sent))}
     },
-    ask:askForCodex,touch:threadId=>threadFeed?.touch(threadId),
+    ask:askForCodex,touch:threadId=>threadFeed?.touch(threadId),cost:threadId=>threadCosts?.of(threadId)??null,
     turnEnded(threadId,turn){if(turn?.status==="completed")queueMicrotask(()=>void autoStartNextQueued(threadId,codexSenders.get(threadId)?.()??null))},
   });
   // A submitted message goes to its thread's own harness and profile, whichever harness the app has active. A classic start can fall back
@@ -3711,7 +3729,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession instanceof ClaudeAgentSession){closedSessions.add(runtimeSession);const deleted=runtimeSession.delete();cancelThreadRequests(params.threadId);await deleted.catch(()=>{})}else if(runtimeSession)await closeThreadSession(runtimeSession,params.threadId).catch(()=>{});
       for(const [id,entry] of queuedWindows)if(entry.threadId===params.threadId)queuedWindows.delete(id);
       for(const row of agentQueue(state,params.threadId))queueNotStarted.delete(row.id);
-      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);outside.forget(params.threadId);state?.keepClaudeTotals?.(params.threadId,null);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
+      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);outside.forget(params.threadId);threadCosts?.forget(params.threadId);state?.keepClaudeTotals?.(params.threadId,null);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
     if(method==="thread/section/move")return {thread:moveToSection(params)};
     if(method==="thread/settings/update"){
@@ -4318,6 +4336,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const compaction=threadCompactions.native(thread.id,{id:`native-compact-${newId()}`,summary:result.summary,throughTurnId:throughTurn.id,retainedTurnIds:retainedTurns.map(item=>item.id),createdAt:now(),model:result.model||thread.model||null,provider:result.provider||thread.providerMeta?.modelProvider||null,sourceMessageCount:result.sourceMessageCount||0,retainedRecentMessageCount:result.retainedRecentMessageCount||0,continuityChars:result.continuityChars||0});
         const current=threadMetadata(thread.id)||thread;threadStore.update(thread.id,{providerMeta:{...(current.providerMeta||{}),nativeCompaction:compaction},...(signal?{tokenUsage:null}:{})});
         if(result.usage)state?.recordUsage?.({id:`native:${thread.id}:compaction:${compaction.id}`,kind:"compaction",runtime:"native",provider:compaction.provider,model:compaction.model,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:`compaction:${compaction.id}`,usage:result.usage,billed:"use",parts:withRequest(null,result.usage,session.__compactionSpeed??null),at:compaction.createdAt});
+        threadCosts?.ended(thread.id);
         journal?.record?.({runtime:"native",provider:compaction.provider,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,category:"context",name:"native.compaction.completed",status:"completed",data:{compactionId:compaction.id,throughTurnId:compaction.throughTurnId,retainedTurnIds:compaction.retainedTurnIds,sourceMessageCount:compaction.sourceMessageCount,retainedRecentMessageCount:compaction.retainedRecentMessageCount,continuityChars:compaction.continuityChars,summaryChars:compaction.summary.length}});
         threadCompactions.tellNative(thread.id,compaction);return {ok:true,compaction};
       }
@@ -4661,7 +4680,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     await Promise.all(running.map(threadId=>request(null,"turn/interrupt",{threadId}).catch(error=>log("Could not stop a turn whose key was removed: "+(error?.message||error)))));
     return running.length;
   }
-  return {reset:closeSessions,closeRuntimeSessions,workingOn,stopNativeTurns,
+  return {reset:closeSessions,closeRuntimeSessions,
+    /** A price was saved, or usage records went: the windows are told what their threads came to where that is another now. */
+    costsChanged:()=>threadCosts?.changed(),workingOn,stopNativeTurns,
   // A frame of the server's own for the windows whose hello switched feature on.
   tell:emitFeature,
   // What the server does with a thread by itself asks these (src/automations.mjs). windows: whether a classic window is open on this socket, and one

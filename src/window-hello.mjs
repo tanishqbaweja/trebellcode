@@ -25,7 +25,7 @@ export const CODEX_SOCKET_FEATURES=Object.freeze([]);
 // The feature each notification of the new UI's protocol needs (WIRE-HELLO-01's table): a window gets one only once its hello switched
 // that feature on. A method no feature names (a progress note, which version 1 does not send) reaches no window.
 const TREBELL_FRAME_FEATURES=Object.freeze({
-  "trebell/turn/phase":"phases","trebell/turn/plan":"segments","trebell/turn/retry":"segments","trebell/turn/changes":"segments",
+  "trebell/turn/phase":"phases","trebell/thread/cost":"phases","trebell/turn/plan":"segments","trebell/turn/retry":"segments","trebell/turn/changes":"segments",
   "trebell/submission/phase":"submit","trebell/submission/failed":"submit",
   "trebell/threads/changed":"threadFeed","trebell/harness/changed":"harnesses","trebell/job/changed":"jobs",
 });

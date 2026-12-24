@@ -2658,6 +2658,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           }
           const next=state.updateSettings(patch);
           // Records that are too old by the time just set go now, as a job every window sees (USAGE-HISTORY-01).
+          if("customModels" in patch)agentRelay?.costsChanged?.();
           if("usageKeepDays" in patch&&state.usageOlderThan(next.usageKeepDays)>0)startStorageJob("clean",{jobs,cleanup:storageCleanup,database:threadDatabase});
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
           if("modelProvider" in patch && patch.modelProvider!==previous){
@@ -3050,7 +3051,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const environmentIds=requested.length?requested.map(value=>!value||value==="local"?null:value):undefined;
         return json(res,200,state.usage({days:Number(url.searchParams.get("days")||30),limit:Number(url.searchParams.get("limit")||1000),environmentIds}));
       }
-      if(req.method==="DELETE")return json(res,200,{ok:true,cleared:state.clearUsage()});
+      if(req.method==="DELETE"){const cleared=state.clearUsage();agentRelay?.costsChanged?.();return json(res,200,{ok:true,cleared})}
     }
     // How many records a time of so many days would delete, for the question before it is set.
     if(url.pathname==="/api/usage/keep"&&req.method==="GET")return json(res,200,{records:state.usageOlderThan(url.searchParams.get("days"))});
