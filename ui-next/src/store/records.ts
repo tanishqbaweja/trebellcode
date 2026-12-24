@@ -115,6 +115,8 @@ export interface SendRecord {
    * and its draft goes back to the composer, though its turn may still start.
    */
   readonly unanswered: boolean;
+  /** A delivery report on this window's steer. Only its matching completed submission can give the draft back. */
+  readonly notSentIn?: string;
 }
 
 /**

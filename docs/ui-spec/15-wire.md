@@ -8,15 +8,16 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-22 (U2-4): WIRE-SHAPE-02 carries the server's delivery note on a steered message, including a report after Force stop or on a later read.
 - 2026-12-22 (U2-consent): WIRE-REQUEST-01 gives the existing Claude Code permission question and the only answer that requests a session grant.
 - 2026-12-22 (S2-1): WIRE-PHASE-01, WIRE-SUBMIT-02 and WIRE-SUBMIT-05 report a real session start before a turn exists and let the returning sender rejoin it without another prompt.
 - 2026-12-22 (S2-3b catalog): WIRE-COEXIST-02 checks the original local selection before and after reading the models for a reply. A second window's choice cannot supply this window's list.
 - 2026-12-22 (M2 integration): WIRE-REQUEST-01 checks both negative answer shapes. Neither a decline nor a cancellation carries values from the form.
 - 2026-12-22 (U2-2): WIRE-REQUEST-01 distinguishes an ACP form's decline or cancel from the other agent-socket forms. The server's methods and routing are unchanged.
 - 2026-12-22 (S2-picks): WIRE-COEXIST-02 scopes external model levels by harness and Cursor's model settings by individual option. Two windows changing different fields must keep both changes.
-
 - 2026-12-22 (S2-3b review): WIRE-HELLO-01 and WIRE-SUBMIT-01 limit this grant to this computer. A fork joining startup cannot change the send's access. After restart the same profile checks apply before continuing a submitted turn.
 - 2026-12-22 (S2-3b): WIRE-HELLO-01 and WIRE-SUBMIT-01 separate the Cursor send grant from transcript access. The server takes an ordinary message for an existing idle thread only on its own selected profile and environment. This does not turn on a Send button.
+
 - 2026-12-22 (S2-3a review): WIRE-SUBMIT-01 checks a masked opening id in its stored form, refuses to revive a removed queue row, and requires the message and receipt to be saved before a submit can queue or interrupt a live turn.
 - 2026-12-22 (S2-3a): WIRE-SUBMIT-01 recovers a lost first Native thread assignment after a restart or expiry. The server saves the assignment with the message, so a retry need not create a second thread or send the message twice.
 
@@ -225,6 +226,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Rules:**
   - A kind the window does not know shows as one step line naming its kind; it is never dropped in silence and never stops the conversation from drawing.
   - The text of a `userMessage` is the person's own words as stored, with secrets redacted by the server (`src/agent-thread-store.mjs:302`).
+  - `item/notSent {threadId, turnId, itemId, notSent}` names a steered message and gives the server's sentence. It can arrive after the item's completion or the turn's own end. A later read can also supply the missing sentence. An older completion cannot erase it, or change another turn's message that has the same item id (`itemNotSent` in `src/ui-protocol/stream.mjs`).
 - **Example:**
 
   ```

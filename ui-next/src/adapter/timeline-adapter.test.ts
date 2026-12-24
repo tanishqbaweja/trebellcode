@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { threadAccess } from "../composer/thread-picks";
-import { DraftStore, threadDraftKey } from "../composer/drafts";
+import { DraftStore, NEW_DRAFT_KEY, threadDraftKey } from "../composer/drafts";
 import { giveBackEndedDrafts } from "../composer/sent-drafts";
 import { composerSendId } from "../composer/turn-state";
 import { FramePlayer, type FrameSequence, type FrameStep } from "../player/frame-player";
@@ -27,6 +27,7 @@ import {
   TU_7,
 } from "../player/sequences";
 import { createTrebellStore, itemAt, itemKey, itemTimesAt, selectItem, selectItemKeys, selectThreadOrder, selectTurn, selectTurnKeys, turnKey, type TrebellState, type TrebellStore } from "../store/store";
+import { withSendStarted } from "../store/timeline";
 import type { SubmitParams } from "../protocol/wire";
 import { RpcAnswerError, RpcUnansweredError } from "../socket/agent-socket";
 import { placeDelta } from "./offset-rule";
@@ -945,7 +946,148 @@ function handSocket(newestTurnsOnOpen = false) {
   });
   return { store, adapter, asked, of: (method: string): Asked[] => asked.filter(request => request.method === method) };
 }
+
+// The relay completes the steer as soon as it queues it. Stop reports which messages were not taken later.
+function completedSteer(features = TIMELINE_FEATURES) {
+  const socket = handSocket(true);
+  const { store, adapter } = socket;
+  const thread = { id: THREAD, runtime: "claude", status: { type: "idle" as const } };
+  store.setState({ threads: { byId: { [THREAD]: thread }, order: [] } });
+  store.getState().patchConnection({ status: "ready", protocol: 1, features, relayThreads: ["claude"] });
+  adapter.connected(features);
+  const path = { threadId: THREAD, turnId: "running", itemId: "steer-7" };
+  const opening = { type: "userMessage", id: "ask", content: [{ type: "text", text: "Check the parser" }] };
+  const reply = { type: "agentMessage", id: "reply", text: "Checking." };
+  const steer = { type: "userMessage", id: path.itemId, clientId: "client-7", content: [{ type: "text", text: "Run tests too" }] };
+  const notSent = "Not sent: Claude Code had not taken this message in when the turn was stopped.";
+  const completed = { method: "item/completed", params: { threadId: THREAD, turnId: path.turnId, item: steer, completedAtMs: 42 } };
+  const stopped = { id: path.turnId, status: "cancelled", items: [opening, reply, steer] };
+  const saved = { ...stopped, items: [opening, reply, { ...steer, notSent }] };
+  adapter.receive({ method: "turn/started", params: { threadId: THREAD, turn: { id: path.turnId, status: "inProgress", items: [opening, reply] } } });
+  adapter.receive(completed);
+  return { ...socket, thread, path, completed, stopped, saved, notSent };
+}
+
+test("CONV-MSG-01: a late Force stop note changes only the named user item, even with the same id in a later turn and another thread", () => {
+  const { store, adapter, path, stopped, notSent } = completedSteer();
+  const { threadId, turnId, itemId } = path;
+  adapter.receive({ method: "turn/completed", params: { threadId, turn: stopped } });
+  adapter.receive({ method: "turn/completed", params: { threadId, turn: { ...stopped, id: "later" } } });
+  adapter.receive({ method: "turn/completed", params: { threadId: "elsewhere", turn: stopped } });
+  const before = store.getState();
+  const tell = (params: unknown) => adapter.receive({ method: "item/notSent", params });
+  for (const bad of [undefined, "", true]) tell({ ...path, notSent: bad });
+  for (const id of ["missing", "reply"]) tell({ ...path, itemId: id, notSent });
+  assert.equal(store.getState().items, before.items, "invalid notices neither create nor mark items");
+  assert.equal(field(before, turnId, itemId, "notSent"), undefined, "a stop alone is not a delivery report");
+  tell({ ...path, notSent });
+  const state = store.getState();
+  const key = turnKey(threadId, turnId);
+  assert.equal(field(state, turnId, itemId, "notSent"), notSent);
+  assert.equal(state.items.byThread[threadId]?.[key]?.keys, before.items.byThread[threadId]?.[key]?.keys);
+  assert.equal(state.items.byThread[threadId]?.[key]?.times, before.items.byThread[threadId]?.[key]?.times);
+  assert.equal(state.items.byThread[threadId]?.[turnKey(threadId, "later")], before.items.byThread[threadId]?.[turnKey(threadId, "later")]);
+  assert.equal(state.items.byThread["elsewhere"], before.items.byThread["elsewhere"]);
+  assert.equal(state.turns.byKey[key]?.status, "cancelled");
+});
+
+for (const read of ["reconnect during the turn", "reconnect after Force stop", "read ahead", "earlier page"]) {
+  test(`CONV-MSG-01: ${read} recovers a missed note on an already completed item`, async () => {
+    const { store, adapter, of, thread, path, completed, stopped, saved, notSent } = completedSteer();
+    const { threadId, turnId, itemId } = path;
+    const later = { id: "later", status: "completed", items: [] };
+    if (read !== "reconnect during the turn") adapter.receive({ method: "turn/completed", params: { threadId, turn: stopped } });
+    if (read === "earlier page") adapter.receive({ method: "turn/completed", params: { threadId, turn: later } });
+    const before = store.getState().items.byThread[threadId]?.[turnKey(threadId, turnId)];
+    adapter.dropped();
+    if (read !== "read ahead") adapter.showThread(threadId);
+    adapter.connected(TIMELINE_FEATURES);
+    if (read === "read ahead") assert.ok(adapter.readAhead(threadId));
+    else {
+      const view = of("trebell/thread/view")[0];
+      assert.deepEqual(view?.params, { threadId });
+      view?.answer({ thread });
+      await settle();
+    }
+    if (read === "earlier page") {
+      of("thread/turns/list")[0]?.answer({ data: [later], nextCursor: "older" });
+      await settle();
+      assert.ok(adapter.readEarlier(threadId));
+      assert.deepEqual(of("thread/turns/list")[1]?.params, { ...NEWEST_TURNS, cursor: "older" });
+    } else {
+      // These pre-notice frames wait for the read. Neither may undo the newer saved sentence on release.
+      adapter.receive(completed);
+      adapter.receive({ method: "turn/completed", params: { threadId, turn: stopped } });
+    }
+    of("thread/turns/list").at(-1)?.answer({ data: [saved], nextCursor: null });
+    await settle();
+    const state = store.getState();
+    assert.equal(field(state, turnId, itemId, "notSent"), notSent);
+    assert.equal(state.sync.byThread[threadId], "current");
+    assert.equal(state.turns.byKey[turnKey(threadId, turnId)]?.status, "cancelled");
+    assert.equal(state.items.byThread[threadId]?.[turnKey(threadId, turnId)]?.times, before?.times);
+    assert.deepEqual(itemIds(state, turnId), ["ask", "reply", itemId]);
+    assert.deepEqual(of("thread/resume"), []);
+  });
+}
+
 const SUBMIT_FEATURES: readonly string[] = [...TIMELINE_FEATURES, "submit"];
+
+for (const missed of [false, true]) {
+  test(`CONV-MSG-01: the sender gets its steer back once after navigating away, from ${missed ? "history" : "item/notSent"}`, async t => {
+    const { store, adapter, of, thread, path, stopped, saved, notSent } = completedSteer(SUBMIT_FEATURES);
+    const drafts = new DraftStore(null), key = threadDraftKey(THREAD);
+    t.after(giveBackEndedDrafts(store, drafts));
+    t.after(() => drafts.flush());
+    const file = { path: "H:/attachments/1-log.txt", name: "log.txt", mime: "text/plain", size: 91 };
+    const newer = { ...file, path: "H:/attachments/2-log.txt", id: "new", state: "attached", kind: "file" } as const;
+    const draft = { text: "Run tests too", attachments: [file], contextChips: [{ type: "mention" as const, path: "test.js" }] };
+    // Stand in for a send this window owns. The relay viewer itself has no composer or submit action.
+    store.setState(withSendStarted(store.getState(), {
+      clientMessageId: "client-7", threadId: THREAD, harness: "claude", draft, followUp: "steer", submissionId: "s-7",
+      model: null, modelLabel: null, permissionMode: "supervised", refused: false, reason: null, unanswered: false,
+    }));
+    const phase = { method: "trebell/submission/phase", params: { submissionId: "s-7", threadId: THREAD, turnId: path.turnId, step: "steer", state: "done", atMs: 43 } };
+    adapter.receive(phase);
+    drafts.update(key, held => ({ ...held, text: "Keep my edits", files: [newer], chips: [{ type: "mention", path: "notes.txt" }] }));
+    drafts.setText(NEW_DRAFT_KEY, "Home draft");
+    adapter.receive({ method: "turn/completed", params: { threadId: THREAD, turn: stopped } });
+    const reconnect = async (marked: boolean) => {
+      adapter.dropped();
+      adapter.showThread(THREAD);
+      adapter.connected(SUBMIT_FEATURES);
+      adapter.showThread(null);
+      of("trebell/thread/view").at(-1)?.answer({ thread });
+      await settle();
+      of("thread/turns/list").at(-1)?.answer({ data: [marked ? saved : stopped], nextCursor: null });
+      await settle();
+      assert.equal(adapter.shownThread, null);
+      assert.equal(store.getState().sync.byThread[THREAD], "current");
+    };
+    const notice = { method: "item/notSent", params: { ...path, notSent } };
+    await reconnect(missed);
+    if (!missed) {
+      assert.equal(drafts.get(key).text, "Keep my edits");
+      adapter.receive(notice);
+    }
+    const back = drafts.get(key);
+    assert.equal(back.text, "Run tests too\n\nKeep my edits");
+    assert.deepEqual(back.files.map(({ id: _id, ...fields }) => fields), [
+      { ...file, kind: "file", state: "attached" }, { ...file, path: newer.path, kind: "file", state: "attached" },
+    ]);
+    assert.deepEqual(back.chips.map(chip => chip.path), ["test.js", "notes.txt"]);
+    drafts.clear(key);
+    drafts.setText(key, "A different message");
+    const edited = drafts.get(key);
+    adapter.receive(notice);
+    adapter.receive(phase);
+    await reconnect(true);
+    assert.equal(drafts.get(key), edited, "neither a duplicate event nor a later read restores a discarded draft");
+    assert.equal(drafts.get(NEW_DRAFT_KEY).text, "Home draft");
+    assert.deepEqual(of("trebell/turn/submit"), []);
+  });
+}
+
 const sendState = (store: TrebellStore, clientMessageId: string): string => {
   const send = store.getState().sends.byClientId[clientMessageId];
   if (!send) return "none";

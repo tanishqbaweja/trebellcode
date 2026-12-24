@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
 - 2026-12-22 (U2-consent): CONV-REQ-01 keeps a permission-only question with the forms and names the scope of an Allow.
 - 2026-12-22 (S2-1): CONV-LIVE-01 follows the actual start of a submitted Cursor session on the same working line before a turn exists.
 - 2026-12-22 (M2 integration): CONV-LIVE-01 keeps the access level without a model name. CONV-LIVE-02 shows a relay's current tools even if the harness reports no model phase.
@@ -77,7 +78,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - The message's text is the server's copy once it comes, with secrets redacted by the server (WIRE-SHAPE-02's rule).
   - Files show by name only, each with a mark of its kind; the full path is in the name's tooltip. They show the same live, after the thread is opened again and after a reload.
   - A message is never cut short; a very long one scrolls with the conversation.
-  - The note on a message not sent comes only from the server, as it comes (M2); the conversation never makes one up, so in M1 a steered message reads "Sent during the turn" to the end of its turn and after it.
+  - The note on a message not sent comes only from the server. It takes the place of "Sent during the turn" and appears below that message with its files, even folded or after a reload. A Stop alone does not imply failed delivery.
+  - Only the window that owns the matching steer and submission returns its original draft to the same thread. The note's turn, the thread's harness and the client id must match. Keep newer edits and files. A duplicate frame, a later page or another window reading the stopped turn never returns the same draft a second time.
   - Edit from here (rewinding the thread to before a message) is M4, with the checkpoints (LEDGER-CONV-114 to LEDGER-CONV-120); M1 offers no action on the bubble.
 - **Checks:**
   - a. Given a draft "Fix the offsets" with `log.txt` attached, when the person sends, then the bubble reads "Fix the offsets" with `log.txt` under it in the next frame; when the server's copy comes, the bubble keeps its key; after a reload it reads the same.

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { SubmitDraft } from "../protocol/wire";
+import type { SubmitDraft, UserMessageItem } from "../protocol/wire";
 import type { SendRecord } from "../store/records";
-import { createTrebellStore, type TrebellStore } from "../store/store";
-import { withItems, withSendAnswered, withSendStarted, withSendUnanswered, withSubmissionFailed, withSubmissionPhase, withSubmissionUnknown, withTurnRecord } from "../store/timeline";
+import { createTrebellStore, itemKey, turnKey, type TrebellStore } from "../store/store";
+import { withItemFields, withItems, withSendAnswered, withSendStarted, withSendUnanswered, withSubmissionFailed, withSubmissionPhase, withSubmissionUnknown, withThread, withTurnRecord } from "../store/timeline";
 import { NEW_DRAFT_KEY, threadDraftKey, DraftStore } from "./drafts";
 import { giveBackEndedDrafts, textBefore } from "./sent-drafts";
 
@@ -126,6 +126,56 @@ test("COMPOSER-FOLLOW-01: a steer found inside the resumed turn is not returned 
   change(store, state => withSendUnanswered(state, "c-2"));
   assert.equal(drafts.get(key).text, "Write a test too");
   assert.equal(drafts.get(key).files.length, 0);
+});
+
+test("CONV-MSG-01: only the sending window's matching steer comes back, never a text match or another turn's send", t => {
+  const { store, drafts, stop } = setUp();
+  t.after(stop);
+  t.after(() => drafts.flush());
+  const threadId = "th-a", turnId = "tu-a", key = threadDraftKey(threadId);
+  change(store, state => withThread(state, { id: threadId, runtime: "claude", status: { type: "active" } }));
+  const record = (clientMessageId: string, patch: Partial<SendRecord> = {}, targetTurn = turnId, step: "steer" | "turn" | "queue" = "steer") => {
+    const submissionId = `sub-${clientMessageId}`;
+    const send = { ...sendOf(clientMessageId, threadId, "steer"), harness: "claude", submissionId, ...patch };
+    change(store, state => withSendStarted(state, send));
+    change(store, state => withSubmissionPhase(state, { submissionId, step, state: "done", atMs: 4, threadId: send.threadId, turnId: targetTurn }));
+  };
+  const marked = (clientId: string | null, text = DRAFT.text): UserMessageItem => ({
+    type: "userMessage", id: `steer-${String(clientId)}`, clientId, content: [{ type: "text", text }], notSent: "Not sent: this message was still waiting.",
+  });
+  const opening: UserMessageItem = { type: "userMessage", id: "ask", content: [{ type: "text", text: "Read the parser" }] };
+  const coldTurn = { id: "cold", status: "cancelled" as const, items: [opening, marked("someone-else")] };
+  change(store, state => withTurnRecord(state, threadId, coldTurn, { ended: true, whole: true }));
+  change(store, state => withItems(state, threadId, coldTurn.id, coldTurn.items, "insert"));
+  assert.equal(drafts.get(key).text, "", "reading another sender's history creates no draft");
+  drafts.setText(key, "Keep this");
+  const held = drafts.get(key);
+  record("mine");
+  record("elsewhere", { threadId: "th-b" });
+  record("different-owner", { harness: "muse" });
+  record("different-turn", {}, "tu-b");
+  record("new-message", { followUp: null }, turnId, "turn");
+  record("queued", { followUp: "queue" }, turnId, "queue");
+  record("started-instead", {}, turnId, "turn");
+  const others = [null, "another-window", "elsewhere", "different-owner", "different-turn", "new-message", "queued", "started-instead"];
+  change(store, state => withItems(state, threadId, turnId, [opening, ...others.map(id => marked(id)), { type: "agentMessage", id: "reply", text: "" }], "insert"));
+  assert.equal(drafts.get(key), held);
+  assert.equal(drafts.get(threadDraftKey("th-b")).text, "");
+  assert.equal(drafts.get(NEW_DRAFT_KEY).text, "");
+
+  // A streamed change to the current reply must not walk unrelated turns looking for missed notices.
+  const turns = store.getState().items.byThread[threadId]!;
+  const coldKey = turnKey(threadId, "cold"), cold = turns[coldKey]!;
+  let reads = 0;
+  const watched = { ...cold, get byKey() { reads++; return cold.byKey; } };
+  store.setState({ items: { byThread: { [threadId]: { ...turns, [coldKey]: watched } } } });
+  reads = 0;
+  change(store, state => withItemFields(state, [[turnKey(threadId, turnId), itemKey(threadId, turnId, "reply"), { text: "Checking" }]]));
+  assert.equal(reads, 0);
+
+  change(store, state => withItems(state, threadId, turnId, [marked("mine", "Server copy")], "insert"));
+  assert.equal(drafts.get(key).text, `${DRAFT.text}\n\nKeep this`, "return the local draft, not the server's copy");
+  assert.deepEqual(drafts.get(key).files.map(file => file.path), DRAFT.attachments.map(file => file.path));
 });
 
 test("COMPOSER-SENT-01: a send whose turn started, and one still on its way, give nothing back", () => {

@@ -252,7 +252,9 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       const files = item && isUserMessageItem(item) ? item.content.filter(part => part.type !== "text").length : draft ? draft.attachments.length + draft.contextChips.length : 0;
       const said = item ? textOf(item) : (draft?.text ?? "");
       const text = Math.max(1, wrappedLines(said, lanePx * BUBBLE_SHARE - BUBBLE_SIDES_PX)) * TEXT_LINE_PX;
-      return ROW_PAD_PX + BUBBLE_PAD_PX + text + (files > 0 ? 4 + files * SMALL_LINE_PX : 0) + (row.steered ? 4 + SMALL_LINE_PX : 0);
+      const note = item && isUserMessageItem(item) ? item.notSent : null;
+      const lines = typeof note === "string" && note ? wrappedLines(note, lanePx * BUBBLE_SHARE, 12) : 1;
+      return ROW_PAD_PX + BUBBLE_PAD_PX + text + (files > 0 ? 4 + files * SMALL_LINE_PX : 0) + (row.steered ? 4 + lines * SMALL_LINE_PX : 0);
     }
     case "text": {
       const item = itemAt(state, row.turnKey, row.itemKey);

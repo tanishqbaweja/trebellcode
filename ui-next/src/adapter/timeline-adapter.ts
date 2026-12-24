@@ -207,6 +207,7 @@ interface Resumed {
 const TIMELINE_FRAMES: ReadonlySet<string> = new Set([
   "item/started",
   "item/completed",
+  "item/notSent",
   "item/agentMessage/delta",
   "item/reasoning/textDelta",
   "item/commandExecution/outputDelta",
@@ -243,6 +244,21 @@ const threadOf = (message: HeldFrame): string | null => {
 const ended = (turn: TurnRecord | undefined): boolean => turn !== undefined && turn.status !== "inProgress";
 /** Whether the store holds a turn as ended with every item it has. */
 const endedWhole = (turn: TurnRecord | undefined): boolean => ended(turn) && turn?.itemsWhole === true;
+
+// A Force stop can finish the turn before the harness reports a missed steer. Older completed turns normally
+// need no work on a page read. Only reopen an item with a delivery note missing from this window's copy.
+function needsEnd(state: TimelineSlices, threadId: string, turn: TimelineTurn): boolean {
+  if (turn.status === "inProgress") return false;
+  const key = turnKey(threadId, turn.id);
+  if (!endedWhole(state.turns.byKey[key])) return true;
+  if (turn.status !== "cancelled" || !Array.isArray(turn.items)) return false;
+  const held = state.items.byThread[threadId]?.[key];
+  return turn.items.some(item => {
+    if (item.type !== "userMessage" || !isId(item["notSent"])) return false;
+    const previous = held?.byKey[itemKey(threadId, turn.id, item.id)];
+    return previous?.type === "userMessage" && !previous["notSent"];
+  });
+}
 // Whether a turn's end gives every item of the turn: a turn/completed always does, and so does a page's turn unless the page gives it
 // lighter than whole (its itemsView, WIRE-HISTORY-01).
 const givesWhole = (turn: TimelineTurn): boolean => Array.isArray(turn.items) && (asRecord(turn)?.["itemsView"] ?? "full") === "full";
@@ -1232,6 +1248,14 @@ export class TimelineAdapter {
         return this.#itemStarted(params as ItemStartedParams | null);
       case "item/completed":
         return this.#itemCompleted(params as ItemCompletedParams | null);
+      case "item/notSent": {
+        const { threadId, turnId, itemId, notSent } = params ?? {};
+        if (!isId(threadId) || !isId(turnId) || !isId(itemId) || !isId(notSent)) return;
+        const item = this.#item(threadId, turnId, itemKey(threadId, turnId, itemId));
+        if (item?.type !== "userMessage" || item["notSent"]) return;
+        this.#write(state => withItems(state, threadId, turnId, [{ ...item, notSent }], "replace"));
+        return;
+      }
       case "item/agentMessage/delta":
         return this.#delta(params as AgentMessageDeltaParams | null, "text");
       case "item/reasoning/textDelta": {
@@ -1674,7 +1698,7 @@ export class TimelineAdapter {
         // The page's turns that have ended, which the window does not hold as ended with every item yet; a running one is the resume's
         // to give.
         const page = turns || [];
-        const ending = page.filter(turn => turn.status !== "inProgress" && !endedWhole(state.turns.byKey[turnKey(threadId, turn.id)]));
+        const ending = page.filter(turn => needsEnd(state, threadId, turn));
         const endingIds = new Set(ending.map(turn => turn.id));
         const compactedBefore = storedCompactionId(state.threads.byId[threadId]);
         this.#write(
@@ -1767,7 +1791,7 @@ export class TimelineAdapter {
             this.#dirty.delete(key);
           }
         }
-        const ending = turns.filter(turn => turn.status !== "inProgress" && !endedWhole(state.turns.byKey[turnKey(threadId, turn.id)]));
+        const ending = turns.filter(turn => needsEnd(state, threadId, turn));
         this.#write(
           next => withTurnOrder(next, threadId, turns.map(turn => turn.id)),
           ...running.flatMap((turn): Step[] => [next => withTurnRecord(next, threadId, turn), next => withItems(next, threadId, turn.id, Array.isArray(turn.items) ? turn.items : [], "replace", { order: "server" })]),
@@ -1788,7 +1812,7 @@ export class TimelineAdapter {
   // written it, and the history goes on from the page's cursor.
   #writeOlder(threadId: string, turns: readonly TimelineTurn[], cursor: string | null): void {
     const state = this.#store.getState();
-    const ending = turns.filter(turn => turn.status !== "inProgress" && !endedWhole(state.turns.byKey[turnKey(threadId, turn.id)]));
+    const ending = turns.filter(turn => needsEnd(state, threadId, turn));
     this.#write(
       next => withOlderTurns(next, threadId, turns.map(turn => turn.id)),
       ...ending.flatMap(turn => this.#endSteps(threadId, turn)),

@@ -1,6 +1,6 @@
 import type { SubmitDraft } from "../protocol/wire";
 import type { SendRecord } from "../store/records";
-import { turnItems, type TrebellState, type TrebellStore } from "../store/store";
+import { threadOwner, turnItems, type TrebellState, type TrebellStore } from "../store/store";
 import { PASTE_NAME } from "./attach";
 import { NEW_DRAFT_KEY, newFileId, threadDraftKey, type Draft, type DraftChip, type DraftFile, type DraftNote, type DraftStore } from "./drafts";
 import { fileKind } from "./files";
@@ -53,6 +53,12 @@ export function endedSend(state: TrebellState, send: SendRecord): EndedSend | nu
   if (submission?.state === "failed") {
     const failure = submission.failure;
     return ended(submission.draft ?? send.draft, { kind: "not-sent", lines: [{ id: "composer.notSent", ...(failure?.message ? { reason: failure.message } : {}) }] }, failure?.files ?? []);
+  }
+  // The receipt and the delivery report can arrive in either order. Only this sender has the original draft.
+  if (send.notSentIn && send.followUp === "steer" && threadId && send.threadId === threadId && submission?.threadId === threadId &&
+    submission.state === "done" && submission.turnId === send.notSentIn && send.harness === threadOwner(state, threadId) &&
+    submission.steps.some(step => step.step === "steer" && step.state === "done")) {
+    return ended(send.draft, { kind: "not-sent", lines: [{ id: "composer.notSent" }] });
   }
   const unknown = send.unanswered || submission?.state === "unknown";
   if (!unknown || turnHolds(state, threadId, send)) return null;

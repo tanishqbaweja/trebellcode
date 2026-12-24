@@ -16,6 +16,8 @@ export const itemStarted=z.object({...turnFrame,item:timelineItem,startedAtMs:z.
   .refine(({item})=>item.type!=="textSegment"||(item.text===""&&item.phase===null),{message:"A text segment starts with no text and no phase",path:["item"]});
 export const itemCompleted=z.object({...turnFrame,item:timelineItem,completedAtMs:z.number()})
   .refine(({item})=>item.type!=="textSegment"||item.phase!==null,{message:"A text segment completes with its phase set",path:["item","phase"]});
+// A harness can report that a steer was never taken, even after Force stop ended its turn.
+export const itemNotSent=z.object({...turnFrame,itemId:id,notSent:z.string().min(1)});
 export const agentMessageDelta=z.object({...turnFrame,itemId:id,offset,delta:z.string()});
 // A reasoning offset counts within its content part.
 export const reasoningTextDelta=z.object({...turnFrame,itemId:id,contentIndex:z.int().nonnegative(),offset,delta:z.string()});

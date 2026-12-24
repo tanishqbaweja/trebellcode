@@ -132,6 +132,18 @@ test("the contract refuses frames that break the spec's rules",()=>{
   assert.deepEqual(issues(frame("thread/compacted",{threadId:"th-41"})),[],"a classic frame the contract does not name is only checked as a message");
 });
 
+test("CONV-MSG-01: item/notSent names the thread, turn and item and carries the server's sentence",()=>{
+  const params={threadId:"th-41",turnId:"tu-8",itemId:"steer-4e1a",notSent:"Not sent: Claude Code had not taken this message in when the turn was stopped."};
+  assert.ok(Object.hasOwn(wire.SERVER_NOTIFICATIONS,"item/notSent"));
+  assert.deepEqual(issues(frame("item/notSent",params)),[]);
+  for(const field of Object.keys(params)){
+    for(const value of [undefined,"",true]){
+      const errors=issues(frame("item/notSent",{...params,[field]:value}));
+      assert.ok(errors.some(line=>line.startsWith(`params.${field}:`)),`${field} must be a nonempty string`);
+    }
+  }
+});
+
 test("a person's message that a stopped turn never took in carries the server's sentence as its notSent, which the contract reads as text",()=>{
   // The relay stores and sends the sentence itself (markNotTaken in src/agent-relay.mjs), so the development check reads it as it comes.
   const notSent="Not sent: Claude Code had not taken this message in when the turn was stopped.";

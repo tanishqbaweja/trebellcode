@@ -67,6 +67,20 @@ test("PERF-P8: within one kind, rows are estimated by their length: the long rep
   assert.ok(Math.max(...heights) / Math.min(...heights) > 10, "heights within the kind spread over a factor of ten");
 });
 
+test("CONV-MSG-01: the virtual height includes the wrapped server sentence instead of a fixed steer marker", async () => {
+  const message = (id: string) => ({ type: "userMessage", id, content: [{ type: "text", text: "Check" }] });
+  const notSent = "Not sent: Claude Code had not taken this message in when the turn was stopped.";
+  const turn = { id: "stopped", status: "cancelled", items: [message("ask"), message("steer-1"), { ...message("steer-2"), notSent }] };
+  const state = (await play([
+    { at: 0, connection: "ready", features: ["timeline"] },
+    { at: 1, frame: { method: "turn/completed", params: { threadId: THREAD, turn } } },
+  ])).getState();
+  const [sent, missed] = threadRowsSelector(THREAD)(state).filter(row => row.kind === "message" && row.steered);
+  assert.ok(sent && missed);
+  assert.equal(estimateRow(missed, state, 704), estimateRow(sent, state, 704), "one line replaces one line");
+  assert.ok(estimateRow(missed, state, 200) > estimateRow(sent, state, 200), "only the note wraps in the narrow lane");
+});
+
 test("PERF-P8: replaced attempts take one line even in a narrow lane, and only the answer reserves room for actions", async () => {
   const store = await play(REPLACED_ATTEMPT);
   const rows = threadRowsSelector(THREAD);

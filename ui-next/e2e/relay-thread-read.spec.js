@@ -89,6 +89,55 @@ for(const [owner,name] of Object.entries(names))test(`SIDEBAR-OPEN-01: ${name} s
   check();
 });
 
+for(const force of [false,true])test(`CONV-MSG-01: ${force?"Force stop":"Stop"} replaces only the steer marker with the relay's words, folded and after reload`,async({page})=>{
+  const drafts=force?{"thread:claude":{text:"My own draft",files:[],chips:[]}}:{};
+  await page.addInitScript(drafts=>{
+    if(!localStorage.getItem("trebell-next:drafts"))localStorage.setItem("trebell-next:drafts",JSON.stringify({drafts}));
+  },drafts);
+  const {socket,turn,call,check,update}=await watch(page,{view:(_id,answer)=>answer.liveTurn?.status==="cancelled"?{thread:answer.thread}:answer});
+  await expect(item(page,call.id)).toBeVisible();
+  const file={type:"mention",path:"H:/attachments/1-log.txt",name:"log.txt"};
+  const steer={...message("steer-7","Also run the tests"),clientId:force?"another-window":null};
+  steer.content.push(file);
+  const path={threadId:"claude",turnId:turn.id};
+  const notSent=force?"Not sent: the follow-up was still waiting behind a command.":"Not sent: Claude Code had not taken this message in when the turn was stopped.";
+  const notify=()=>socket.frame("item/notSent",{...path,itemId:steer.id,notSent});
+  socket.frame("item/completed",{...path,item:steer,completedAtMs:Date.now()});
+  const bubble=item(page,steer.id),line=page.locator(`[data-tb="turn.working"][data-tb-turn-id="${turn.id}"]`);
+  await expect(bubble).toHaveAttribute("data-tb-state","steered");
+  await expect(hook(bubble,"message.steered")).toHaveText("Sent during the turn");
+  const key=await bubble.getAttribute("data-tb-row-id");
+  const marked=async()=>{
+    await expect(bubble).toHaveAttribute("data-tb-state","notSent");
+    await expect(bubble).toHaveAttribute("data-tb-row-id",key);
+    await expect(hook(bubble,"message.notSent")).toBeVisible();
+    await expect(hook(bubble,"message.notSent")).toHaveJSProperty("textContent",notSent);
+    await expect(hook(bubble,"message.steered")).toHaveCount(0);
+    await expect(bubble).toContainText("Also run the tests");
+    await expect(hook(bubble,"message.file").locator("[title]")).toHaveAttribute("title",file.path);
+    await expect(item(page,question.id)).toHaveAttribute("data-tb-state","sent");
+    await expect(hook(page,"composer.input")).toHaveCount(0);
+  };
+  const items=[question,reason,before,{...call,status:"completed"},{...words,phase:"commentary"}];
+  const stopped={...turn,status:"cancelled",durationMs:5000,items:[...items,steer]};
+  const saved={...stopped,items:[...items,{...steer,notSent}]};
+  if(!force){notify();await marked()}
+  socket.frame("turn/completed",{threadId:path.threadId,turn:force?stopped:saved});
+  await expect(line).toHaveAttribute("data-tb-outcome","stopped");
+  await line.click();
+  await expect(line).toHaveAttribute("aria-expanded","false");
+  if(force){
+    await expect(bubble).toHaveAttribute("data-tb-state","steered");
+    notify();
+  }
+  await marked();
+  update(saved);
+  await page.reload();
+  await marked();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem("trebell-next:drafts")).drafts)).toEqual(drafts);
+  check();
+});
+
 test("WIRE-RESYNC-02: a relay thread catches up after a drop, and a second server without that view gets no session start",async({page})=>{
   let allowed=["claude"];
   const {socket,turn,call,check,update}=await watch(page,{advertised:()=>allowed});

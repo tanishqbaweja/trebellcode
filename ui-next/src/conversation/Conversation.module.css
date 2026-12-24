@@ -48,6 +48,15 @@
   line-height: var(--lh-ui);
 }
 
+.notSent {
+  max-width: 75%;
+  padding-top: var(--space-1);
+  color: var(--needs);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  overflow-wrap: anywhere;
+}
+
 .bubble {
   max-width: 75%;
   padding: var(--space-2) var(--space-3);

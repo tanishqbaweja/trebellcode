@@ -2,7 +2,7 @@ import { helloError, helloParams, helloResult } from "./hello.mjs";
 import { KNOWN_KIND_MESSAGE } from "./items.mjs";
 import { approvalParams, elicitationParams, elicitationResult, serverRequestResolved, toolCallParams, toolCallResult, userInputParams, userInputResult } from "./requests.mjs";
 import { initializedParams, initializeParams, initializeResult, notFoundError, rpcAnswer, rpcErrorBody, rpcNotification, rpcRequest } from "./rpc.mjs";
-import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult, itemCompleted, itemReadParams, itemReadResult, itemStarted, reasoningTextDelta, threadStatusChanged, tokenUsageUpdated, toolProgress, turnCompleted, turnInterruptParams, turnInterruptResult, turnPhase, turnStarted } from "./stream.mjs";
+import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult, itemCompleted, itemNotSent, itemReadParams, itemReadResult, itemStarted, reasoningTextDelta, threadStatusChanged, tokenUsageUpdated, toolProgress, turnCompleted, turnInterruptParams, turnInterruptResult, turnPhase, turnStarted } from "./stream.mjs";
 import { cancelParams, cancelResult, queueChanged, submissionFailed, submissionPhase, submissionReadParams, submissionReadResult, submitParams, submitResult } from "./submit.mjs";
 import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadReadParams, threadReadResult, threadViewParams, turnsListParams, turnsListResult } from "./timeline.mjs";
 import { threadNameSetParams, threadNameSetResult, threadNameUpdated, threadSeenParams, threadSeenResult, threadsChanged, threadsListParams, threadsListResult } from "./feed.mjs";
@@ -45,6 +45,7 @@ export const WINDOW_NOTIFICATIONS=Object.freeze({"initialized":initializedParams
 export const SERVER_NOTIFICATIONS=Object.freeze({
   "item/started":itemStarted,
   "item/completed":itemCompleted,
+  "item/notSent":itemNotSent,
   "item/agentMessage/delta":agentMessageDelta,
   "item/reasoning/textDelta":reasoningTextDelta,
   "item/commandExecution/outputDelta":commandOutputDelta,

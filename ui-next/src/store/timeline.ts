@@ -1,4 +1,4 @@
-import { isSegmentItem, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
+import { isSegmentItem, isUserMessageItem, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
 import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
 import { CACHE_THREADS, itemKey, turnKey, type CacheState, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
 
@@ -263,6 +263,8 @@ export function withPhase(state: Slices, threadId: string, turnId: string, phase
 // A superseded segment keeps its mark (WIRE-SEGMENT-02): a replaced attempt never stands as the turn's answer again, so a later copy of
 // it without the mark (an item read, a turn's stored items) changes its text and fields but not the mark, and its reply stays null.
 function keepMark(held: ItemRecord | undefined, next: ItemRecord): ItemRecord {
+  // Force stop can settle before a delivery report. A pre-report completion held across a read cannot undo it.
+  if (held && isUserMessageItem(held) && held.notSent && isUserMessageItem(next) && !next.notSent) return { ...next, notSent: held.notSent };
   if (held && isSegmentItem(held) && held.superseded && isSegmentItem(next) && !next.superseded) return { ...next, superseded: held.superseded, reply: null } as ItemRecord;
   return next;
 }
@@ -311,6 +313,7 @@ export function withItems(
   // The turn's items are copied only once an item changes: a frame that repeats what the store holds copies nothing.
   let byKey: Record<string, ItemRecord> | null = null;
   let times: Record<string, ItemTimes> | null = null;
+  let returned: Record<string, SendRecord> | undefined;
   const keys: string[] = [];
   for (const item of items) {
     const key = itemKey(threadId, turnId, item.id);
@@ -324,19 +327,31 @@ export function withItems(
       }
     }
     const held = (byKey ?? turn.byKey)[key];
+    const missed = isUserMessageItem(item) && typeof item.notSent === "string" && item.notSent.length > 0;
     if (held && mode === "insert" && !replaceHeld?.(key)) {
-      // A segment can complete twice. Its turn's stored copy can be the first we see of the second completion (WIRE-SEGMENT-02).
-      if (!replaceHeld || !isSegmentItem(item) || !item.superseded || !isSegmentItem(held) || held.superseded) continue;
+      // The final record can supply a missing mark even for an item already completed on this socket.
+      const newlyMissed = missed && isUserMessageItem(held) && !held.notSent;
+      const replaced = isSegmentItem(item) && item.superseded && isSegmentItem(held) && !held.superseded;
+      if (!replaceHeld || (!newlyMissed && !replaced)) continue;
     }
     const next = held && mode === "merge" ? ({ ...held, ...item, threadId, turnId } as ItemRecord) : record(threadId, turnId, item);
     byKey ??= { ...turn.byKey };
     byKey[key] = keepMark(held, next);
+    // Flag only our own matching send. The draft watcher need not search other turns on a streaming delta.
+    if (missed && item.clientId && item.id.startsWith("steer-")) {
+      const send = state.sends.byClientId[item.clientId];
+      if (send?.threadId === threadId && send.followUp === "steer" && !send.notSentIn) {
+        returned ??= { ...state.sends.byClientId };
+        returned[item.clientId] = { ...send, notSentIn: turnId };
+      }
+    }
   }
   const heldOrder = turn.keys;
   const nextOrder = order === "server" ? mergedOrder(keys, heldOrder) : mergedOrder(heldOrder, keys);
   const sameOrder = nextOrder.length === heldOrder.length && nextOrder.every((key, index) => key === heldOrder[index]);
   if (!byKey && !times && sameOrder) return known;
-  return { ...known, items: withTurnItems(state.items, threadId, tKey, { keys: sameOrder ? heldOrder : nextOrder, byKey: byKey ?? turn.byKey, times: times ?? turn.times }) };
+  const itemsState = withTurnItems(state.items, threadId, tKey, { keys: sameOrder ? heldOrder : nextOrder, byKey: byKey ?? turn.byKey, times: times ?? turn.times });
+  return { ...known, items: itemsState, ...(returned ? { sends: { byClientId: returned } } : {}) };
 }
 
 /**

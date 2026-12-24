@@ -90,6 +90,22 @@ test("a turn's items are whole only once its end comes with them all: a running 
   assert.equal(whole(), false, "a turn run again after a restart runs again");
 });
 
+test("CONV-MSG-01: a turn's stored note repairs a completed steer and survives an older item completion", () => {
+  const threadId = "th-41", turnId = "tu-9", key = turnKey(threadId, turnId);
+  const first: TimelineItem = { type: "userMessage", id: "user-9", content: [{ type: "text", text: "Check the files" }] };
+  const steer: TimelineItem = { type: "userMessage", id: "steer-9", clientId: "c-9", content: [{ type: "text", text: "Also check the docs" }] };
+  const marked = { ...steer, notSent: "Not sent: the message was still waiting." };
+  const empty = emptyTimeline();
+  const held = apply(empty, withItems(empty, threadId, turnId, [first, steer], "replace"));
+  const read = apply(held, withItems(held, threadId, turnId, [first, marked], "insert", { replaceHeld: () => false }));
+  const replay = apply(read, withItems(read, threadId, turnId, [steer], "replace"));
+  for (const state of [read, replay]) {
+    assert.deepEqual(itemAt(state, key, itemKey(threadId, turnId, steer.id)), { ...marked, threadId, turnId });
+    assert.equal(state.items.byThread[threadId]?.[key]?.keys, held.items.byThread[threadId]?.[key]?.keys);
+    assert.equal(itemAt(state, key, itemKey(threadId, turnId, first.id)), itemAt(held, key, itemKey(threadId, turnId, first.id)));
+  }
+});
+
 test("a superseded segment keeps its mark when a later copy without it comes, and its reply stays null (WIRE-SEGMENT-02)", () => {
   let state = emptyTimeline();
   state = apply(state, withItems(state, "th-41", "tu-9", [segment("s2", { phase: "final", text: "The offsets count from the line's start.", superseded: { reason: "replaced" } })], "replace"));

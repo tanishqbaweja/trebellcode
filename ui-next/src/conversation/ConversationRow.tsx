@@ -371,11 +371,12 @@ function MessageRowView({ row }: { readonly row: MessageRow }) {
   useDraw(row.key);
   const running = useTurnRunning(row.turnId);
   const { text, files } = item && isUserMessageItem(item) ? messageParts(item.content) : send ? draftParts(send.draft) : { text: "", files: [] };
-  const state = row.sendId !== null ? "sending" : row.steered ? "steered" : "sent";
+  const note = row.steered && item && isUserMessageItem(item) && typeof item.notSent === "string" ? item.notSent : null;
+  const state = row.sendId !== null ? "sending" : note ? "notSent" : row.steered ? "steered" : "sent";
   return (
     <div className={styles.row} {...itemHooks(row, item, "userMessage")} data-tb-state={state}>
       <div className={row.steered ? workLane(running, styles.message) : `${styles.lane} ${styles.message}`}>
-        {row.steered && (
+        {row.steered && !note && (
           <p className={styles.steered} data-tb="message.steered">
             {t("conv.message.steered")}
           </p>
@@ -402,6 +403,7 @@ function MessageRowView({ row }: { readonly row: MessageRow }) {
             </ul>
           )}
         </div>
+        {note && <p className={styles.notSent} data-tb="message.notSent" data-tb-data="" role="status" dir="auto">{note}</p>}
       </div>
     </div>
   );
