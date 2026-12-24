@@ -22,6 +22,11 @@ import { claudeResult, scriptedClaudeSdk } from "./scripted-claude-sdk.mjs";
 
 export const HARNESSES=Object.freeze(["claude","cursor","grok","opencode","antigravity","muse"]);
 export const STEERED=Object.freeze(["claude","opencode","muse"]);
+// What Google's own Antigravity program (agy acp 1.6.2, signed out) says of itself. The stand-in is the server before it unless a test
+// gives it this.
+export const AGY_PROGRAM=Object.freeze({protocolVersion:1,agentInfo:{name:"Antigravity ACP Server",version:"1.6.2"},
+  agentCapabilities:{loadSession:true,promptCapabilities:{image:true,audio:true,embeddedContext:true},sessionCapabilities:{resume:{},close:{},load:{},list:{},additionalDirectories:{},fork:{}},mcpCapabilities:{http:true},
+    auth:{logout:{}},_meta:{antigravity:{tier:true,systemPrompt:{append:true},autoReview:true,turnUsage:true}}}});
 export const SUBMIT="trebell/turn/submit";
 export const asking=(kinds=HARNESSES)=>({...nextHello(),harnessSends:kinds});
 const say=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}});

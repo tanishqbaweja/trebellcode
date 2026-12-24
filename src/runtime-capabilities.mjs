@@ -49,7 +49,7 @@ const RUNTIME_CAPABILITY_OVERRIDES=Object.freeze({
   // Grok compacts with its own /compact command. Grok and Antigravity have no rewind of their own: a
   // revert cuts the thread and starts a fresh session.
   grok:Object.freeze({fork:"runtime",rewind:true,compaction:true,mcpInjection:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
-  antigravity:Object.freeze({fork:"runtime",rewind:true,mcpInjection:true,clientFilesystem:true,detachedTasks:true,multiModelFanout:true,delegation:true,videoAttachments:false}),
+  antigravity:Object.freeze({fork:"runtime",rewind:true,mcpInjection:true,clientFilesystem:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
   // Muse Code takes a message into its running turn (turn/steer), Trebell's MCP servers into its sessions, and reports its tokens,
   // context and the work it runs past a turn. It compacts with session/compact, between turns, which a Stop ends. A fork is a thread
   // whose next message starts a fresh Muse Code session with the earlier messages handed over; it has no rewind (rollback unavailable),

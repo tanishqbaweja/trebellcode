@@ -6,7 +6,7 @@ import { AcpClient, defaultAcpClientCapabilities } from "./acp-client.mjs";
 import { ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_SIGN_IN_NEEDED } from "./antigravity-auth.mjs";
 import { acpStartFailure } from "./acp-start-exit.mjs";
 import { acpApplyValue, acpConfigSelect, acpReadOnlyMode, acpSetupWithConfigOptions, acpSetupWithValue } from "./acp-session-config.mjs";
-import { cursorEffortChange, cursorFastChange, cursorPickedChange, GROK_INITIALIZE_META } from "./acp-model-catalog.mjs";
+import { antigravityLevels, cursorEffortChange, cursorFastChange, cursorPickedChange, GROK_INITIALIZE_META } from "./acp-model-catalog.mjs";
 import { acpToolFrame, mergeAcpToolUpdate } from "./acp-tool-state.mjs";
 import { AcpTaskList } from "./acp-task-list.mjs";
 import { CursorLostBackendReply } from "./cursor-transport-failure.mjs";
@@ -21,6 +21,7 @@ import { documentKind } from "./document-reading.mjs";
 import { attachmentName, PROMPT_AUDIO_PATH, PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH, unreadableAttachment } from "./prompt-attachments.mjs";
 import { runtimeHarnessLabel, runtimeInstructions } from "./runtime-instructions.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
+import { fileText, utf16Text } from "./text-encodings.mjs";
 import { filesOfCall } from "./tool-subject.mjs";
 
 // Generic ACP session used for Cursor, Grok Build, Antigravity and remote-environment OpenCode,
@@ -107,6 +108,10 @@ function acpDocumentLine(part){
 export function acpDocumentTextParts(parts){
   return (Array.isArray(parts)?parts:[]).flatMap(part=>part?.type==="resource_link"&&part[PROMPT_TEXT_PATH]?[part,acpDocumentLine(part)]:[part]);
 }
+// Google's own Antigravity program (`agy acp`, from version 1.5 on) names itself so. The server Trebell ran before it says it is
+// antigravity-acp, and has no Thinking level of its own.
+const isAgyProgram=result=>Boolean(result?.agentCapabilities?._meta?.antigravity)||text(result?.agentInfo?.name)==="Antigravity ACP Server";
+
 // ---- What an Antigravity message carries as content
 // Antigravity's initialize offers, in promptCapabilities, the content it takes besides text and file links: images, audio and
 // embedded context. Its tools open nothing outside the workspace folders (1.2.1 also refuses a folder granted with
@@ -132,6 +137,9 @@ const ANTIGRAVITY_LIMITS=Object.freeze({
   // window of 1,048,576 tokens at about 4 characters each. The 100 MB is the file input page's. The Gemini API's image and audio
   // pages give a whole request 20 MB and Vertex AI's page gives no figure; only a live call could tell which one holds.
   requestBytes:96*MB,
+  // What Google's own program takes inline (its page on ACP, antigravity.google/docs/ide/extensions/acp): 20 MiB of one picture, sound or
+  // video, and 30 MiB of them all in one message. It refuses a message that holds more.
+  mediaBytes:20*MiB,messageMediaBytes:30*MiB,
 });
 // The image types Google lists for Gemini's image input (the Vertex AI page above, and ai.google.dev/gemini-api/docs/
 // image-understanding). An image of any other type, a GIF or a BMP, is named by its saved file instead.
@@ -139,6 +147,12 @@ const ANTIGRAVITY_IMAGE_TYPES=new Set(["image/png","image/jpeg","image/webp","im
 // Audio goes by extension, in any case: what the composer sends as audio (App.jsx inputsFor: .mp3, .wav, .m4a, .ogg and .flac) and
 // .aac, which it sends as a file link, each under the media type registered for it.
 const AUDIO_MEDIA=new Map(Object.entries({".mp3":"audio/mpeg",".wav":"audio/wav",".m4a":"audio/mp4",".ogg":"audio/ogg",".flac":"audio/flac",".aac":"audio/aac"}));
+// The videos Google's models take (ai.google.dev/gemini-api/docs/video-understanding, Supported video formats), by the extensions such
+// files have.
+const VIDEO_MEDIA=new Map(Object.entries({
+  ".mp4":"video/mp4",".m4v":"video/mp4",".mov":"video/mov",".mpeg":"video/mpeg",".mpg":"video/mpg",".avi":"video/avi",".flv":"video/x-flv",
+  ".webm":"video/webm",".wmv":"video/wmv",".3gp":"video/3gpp",
+}));
 // A linked file goes embedded when what it holds is text, whatever its name (embeddableText), labelled text/plain unless its
 // extension names a format with a media type of its own that tells a reader how the text is laid out: Markdown (RFC 7763), HTML,
 // CSS, CSV (RFC 4180), JSON (RFC 8259), JSON Lines (the format's own page), XML (RFC 7303) and YAML (RFC 9512).
@@ -153,32 +167,35 @@ const extensionOf=path=>extname(path).toLowerCase();
 const asBase64=bytes=>4*Math.ceil(bytes/3);
 const onTheLine=bytes=>({line:bytes,request:bytes});
 const readByAntigravity=bytes=>({line:0,request:asBase64(bytes)});
+// A picture, a sound or a video of so many bytes, which goes inside the message.
+const inlineMedia=bytes=>({...onTheLine(asBase64(bytes)),media:bytes});
 
-// The room one message has left on the line and in the request. admits only asks; claim takes the room when the part fits both.
+// The room one message has left on the line, in the request and, for Google's own program, for what goes inline. admits only asks; claim
+// takes the room when the part fits them all.
 class MessageRoom{
   #line=ANTIGRAVITY_LIMITS.lineBytes;
   #request=ANTIGRAVITY_LIMITS.requestBytes;
-  admits(cost){return cost.line<=this.#line&&cost.request<=this.#request}
+  #media=Infinity;#each=Infinity;
+  constructor(program=false){if(program){this.#each=ANTIGRAVITY_LIMITS.mediaBytes;this.#media=ANTIGRAVITY_LIMITS.messageMediaBytes}}
+  admits({line,request,media=0}){return line<=this.#line&&request<=this.#request&&media<=this.#each&&media<=this.#media}
   claim(cost){
     if(!this.admits(cost))return false;
-    this.#line-=cost.line;this.#request-=cost.request;
+    this.#line-=cost.line;this.#request-=cost.request;this.#media-=cost.media??0;
     return true;
   }
 }
 
 const embeddedText=(path,mimeType,body)=>({type:"resource",resource:{uri:pathToFileURL(path).href,mimeType,text:body}});
-const UTF8_EXACT=new TextDecoder("utf-8",{fatal:true});
 
-// The text of a file that may go embedded, or null. It must be a regular file of at most textBytes that reads as UTF-8 (a leading
-// byte-order mark dropped), hold no NUL unless nul allows one, have at most textCharacters, and fit in the message as a JSON string.
+// The text of a file that may go embedded, or null. It must be a regular file of at most textBytes that reads as UTF-8 or UTF-16 (a
+// leading byte-order mark dropped), hold no NUL unless nul allows one, have at most textCharacters, and fit in the message as a JSON string.
 async function embeddableText(path,room,{nul}){
   const info=await stat(path).catch(()=>null);
   if(!info?.isFile()||info.size>ANTIGRAVITY_LIMITS.textBytes)return null;
   const bytes=await readFile(path).catch(()=>null);
   if(!bytes||bytes.length>ANTIGRAVITY_LIMITS.textBytes)return null;
-  let body;
-  try{body=UTF8_EXACT.decode(bytes)}catch{return null}
-  if(body.length>ANTIGRAVITY_LIMITS.textCharacters||(!nul&&body.includes("\0")))return null;
+  const body=fileText(bytes,{nul});
+  if(body===null||body.length>ANTIGRAVITY_LIMITS.textCharacters)return null;
   return room.claim(onTheLine(Buffer.byteLength(JSON.stringify(body))))?body:null;
 }
 
@@ -206,8 +223,9 @@ async function agyImage(part,{takes,room}){
     return [{type:"text",text:saved?attachmentLine("image",basename(saved),saved):unsentImageLine()}];
   }
   const data=String(part.data||"");
-  if(Buffer.byteLength(data,"base64")>ANTIGRAVITY_LIMITS.imageBytes)throw unsendableImage(saved,true);
-  if(!room.claim(onTheLine(data.length)))throw unsendableImage(saved,false);
+  const size=Buffer.byteLength(data,"base64");
+  if(size>ANTIGRAVITY_LIMITS.imageBytes)throw unsendableImage(saved,true);
+  if(!room.claim({...onTheLine(data.length),media:size}))throw unsendableImage(saved,false);
   return [part];
 }
 
@@ -228,9 +246,20 @@ async function agyAudio(part,{takes,room}){
   const audio=takes.audio?audioFileOf(part):null;
   if(!audio)return null;
   const unreadable=error=>{throw unreadableAttachment("file",audio.path,error)};
-  const bytes=await bytesWithRoom(audio.path,room,size=>onTheLine(asBase64(size)),unreadable);
-  if(!bytes||!room.claim(onTheLine(asBase64(bytes.length))))return [part];
+  const bytes=await bytesWithRoom(audio.path,room,inlineMedia,unreadable);
+  if(!bytes||!room.claim(inlineMedia(bytes.length)))return [part];
   return [part,{type:"audio",mimeType:audio.media,data:bytes.toString("base64")}];
+}
+
+// A short video goes to Google's own program as itself, after the link that names it, while the message has room for it. A longer one, one
+// in a format the models do not take, and any video for the server before that program, which takes none, goes as the link alone.
+async function agyVideo(part,{takes,room}){
+  const path=takes.video&&part?.type==="resource_link"?fileUriPath(part.uri):null,media=path&&VIDEO_MEDIA.get(extensionOf(path));
+  if(!media)return null;
+  const unreadable=error=>{throw unreadableAttachment("file",path,error)};
+  const bytes=await bytesWithRoom(path,room,inlineMedia,unreadable);
+  if(!bytes||!room.claim(inlineMedia(bytes.length)))return [part];
+  return [part,{type:"resource",resource:{uri:pathToFileURL(path).href,mimeType:media,blob:bytes.toString("base64")}}];
 }
 
 // A document (document-text.mjs) stays a link, followed by the line naming the file its text was extracted to; with embedded
@@ -262,7 +291,7 @@ async function agyLinkedFile(part,{takes,room}){
   return body===null?null:[embeddedText(path,TEXT_MEDIA.get(extension)||"text/plain",body)];
 }
 
-const AGY_CONTENT_RULES=[agyImage,agyAudio,agyDocument,agyLinkedFile];
+const AGY_CONTENT_RULES=[agyImage,agyAudio,agyVideo,agyDocument,agyLinkedFile];
 async function antigravityContentFor(part,message){
   for(const rule of AGY_CONTENT_RULES){
     const sent=await rule(part,message);
@@ -270,9 +299,10 @@ async function antigravityContentFor(part,message){
   }
   return [part];
 }
-export async function antigravityPromptParts(parts,promptCapabilities={}){
+// program: Google's own program takes them, not the server before it.
+export async function antigravityPromptParts(parts,promptCapabilities={},{program=false}={}){
   const offered=Object(promptCapabilities??{});
-  const message={takes:{image:offered.image===true,audio:offered.audio===true,embedded:offered.embeddedContext===true},room:new MessageRoom()};
+  const message={takes:{image:offered.image===true,audio:offered.audio===true,embedded:offered.embeddedContext===true,video:program&&offered.embeddedContext===true},room:new MessageRoom(program)};
   const content=[];
   for(const part of Array.isArray(parts)?parts:[])content.push(...await antigravityContentFor(part,message));
   return content;
@@ -381,10 +411,12 @@ function shortenOnWord(said,max){
 // fs/read_text_file serves a file as text, so a file of binary data (an image, an archive, a compiled file) is refused saying so, where
 // reading it as text turned it into broken text that filled the model's context with nothing it could read. Binary data is told from
 // text as the Diff tab tells it in a new file: by a NUL byte, which no text holds (the Diff tab looks at the first 8000 bytes, all it
-// reads of a file; a read here has the whole file). Any other file is served as before, read as UTF-8: a byte UTF-8 cannot read, as in
-// a file saved in Latin-1 or Windows-1252, becomes a replacement character, and a byte-order mark stays.
+// reads of a file; a read here has the whole file). A file saved as UTF-16, which holds a NUL for every Latin letter, is text all the same
+// and served as such. Any other file is read as UTF-8: a byte UTF-8 cannot read, as in a file saved in Latin-1 or Windows-1252, becomes a
+// replacement character, and a byte-order mark stays.
 export function acpTextFileContent(bytes,path){
-  const data=Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes);
+  const data=Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes),wide=utf16Text(data);
+  if(wide!==null)return wide;
   if(data.includes(0))throw Object.assign(new Error(`${path} holds binary data, not text, so Trebell does not serve it as text.`),{code:-32602});
   return data.toString("utf8");
 }
@@ -585,6 +617,8 @@ export class AcpAgentSession{
     this.activePrompt=null;this.preparing=null;this.wake=null;this.userWaits=new Set();this.tools=new Map();this.todos=new Map();this.taskList=new AcpTaskList({runtime,cwd});
     this.reasoningEffort=null;this.grokEffort=null;this.grokEffortSet=false;this.defaultMode=null;
     this.serviceTier=undefined;this.modelOptions={};this.collaborationMode="default";
+    // The Thinking level each Antigravity model came with, before Trebell changed it.
+    this.modelLevels=new Map();
     this.grokCompletions=new Map();
     // The slash commands the harness lists (initialize or available_commands_update), by name.
     this.commandNames=new Set();
@@ -813,13 +847,15 @@ export class AcpAgentSession{
     const given=Array.isArray(content)?content:[],commandParts=acpSlashCommandPrompt(given,this.commandNames),command=Boolean(commandParts);
     // A lone /compact, the relay's or the person's, compacts the harness's context and the runtime notes in it (its text alone).
     const compacting=command&&commandParts.length===1&&text(commandParts[0]?.text)==="/compact";
-    const parts=this.runtime==="antigravity"&&!this.remoteIo?await antigravityPromptParts(commandParts||given,this.initializeResult?.agentCapabilities?.promptCapabilities):acpDocumentTextParts(commandParts||given);
+    const parts=this.runtime==="antigravity"&&!this.remoteIo?await this.#antigravityParts(commandParts||given):acpDocumentTextParts(commandParts||given);
     // The notes go again once the harness compacted them away, or once the session's model, a switch of Trebell's or one the harness
     // reports, is not the one they named.
     const model=this.#modelLabel();
     if(!command&&(!this.runtimeContextSent||this.runtimeContextModel!==model))parts.push({type:"text",text:runtimeInstructions({harness:this.label,model})});
     return {parts,command,compacting,model};
   }
+
+  #antigravityParts(parts){return antigravityPromptParts(parts,this.initializeResult?.agentCapabilities?.promptCapabilities,{program:isAgyProgram(this.initializeResult)})}
 
   // The harness compacted its context, Trebell's runtime notes with it: the next ordinary prompt carries them again.
   #compacted(){this.compactions++;this.runtimeContextSent=false}
@@ -961,6 +997,16 @@ export class AcpAgentSession{
     if(!this.sessionSetup)return;
     if(this.runtime==="grok"&&this.model&&(this.reasoningEffort||this.grokEffortSet))return this.#applyModel(this.model);
     if(this.runtime==="cursor")return this.#applyCursorOptions();
+    if(this.runtime==="antigravity")return this.#applyAntigravityLevel();
+  }
+
+  // The Thinking level the turn asks for, where the session's model has it; with none asked for, the one the model came with, once Trebell
+  // put it on another.
+  async #applyAntigravityLevel(){
+    const {option,values,current}=antigravityLevels(this.sessionSetup),model=acpConfigSelect(this.sessionSetup,"model").current;if(!option)return;
+    if(!this.modelLevels.has(model))this.modelLevels.set(model,current);
+    const level=values.has(this.reasoningEffort)?this.reasoningEffort:this.modelLevels.get(model);
+    if(level&&level!==current)await this.#changeSetting({option,value:values.get(level),label:"Thinking level"});
   }
 
   // Cursor's per-model settings after its model, in this order: the chosen effort, the Fast switch once a turn has named a
@@ -968,14 +1014,14 @@ export class AcpAgentSession{
   // that step, since Cursor can answer a change with a new list.
   async #applyCursorOptions(){
     const current=()=>this.sessionSetup?.configOptions;
-    if(this.reasoningEffort)await this.#changeCursorSetting(cursorEffortChange(current(),this.reasoningEffort));
-    if(this.serviceTier!==undefined)await this.#changeCursorSetting(cursorFastChange(current(),this.serviceTier==="fast"));
-    for(const [id,picked] of Object.entries(this.modelOptions))await this.#changeCursorSetting(cursorPickedChange(current(),id,picked));
+    if(this.reasoningEffort)await this.#changeSetting(cursorEffortChange(current(),this.reasoningEffort));
+    if(this.serviceTier!==undefined)await this.#changeSetting(cursorFastChange(current(),this.serviceTier==="fast"));
+    for(const [id,picked] of Object.entries(this.modelOptions))await this.#changeSetting(cursorPickedChange(current(),id,picked));
   }
 
   // Sends one planned change unless the option already holds that value. The session's copy of the option then shows the
-  // value, also when Cursor answers without its option list.
-  async #changeCursorSetting(change){
+  // value, also when the harness answers without its option list.
+  async #changeSetting(change){
     if(!change||String(change.option.currentValue??"")===String(change.value))return;
     const {option,value,label}=change;
     try{await this.setConfigOption(option.id,value)}
@@ -991,7 +1037,11 @@ export class AcpAgentSession{
   #targetMode(agent){
     const {choices}=acpConfigSelect(this.sessionSetup,"mode");if(!choices.length||this.runtime==="grok")return null;
     const offered=value=>{const wanted=text(value).toLowerCase();return wanted?choices.find(choice=>choice.value===text(value))?.value||choices.find(choice=>choice.value.toLowerCase()===wanted)?.value||null:null};
-    if(this.runtime==="antigravity")return offered(this.permissionMode==="full"?"yolo":this.permissionMode==="edits"?"auto_edit":"default");
+    if(this.runtime==="antigravity"){
+      // Google's own program has other names for them, and none for Full access: Trebell answers what it still asks at that level.
+      const names={full:["yolo","accept-edits"],edits:["auto_edit","accept-edits"],auto:["auto"]}[this.permissionMode]??[];
+      return [...names,"default"].map(offered).find(Boolean)??null;
+    }
     if(this.permissionMode==="read-only"){
       const readOnly=acpReadOnlyMode(this.runtime,this.sessionSetup);
       if(!readOnly)throw new SessionRefusalError(`${this.label} does not offer a read-only mode, so the turn was not sent.`);
@@ -1170,8 +1220,9 @@ export class AcpAgentSession{
     if(this.runtime==="antigravity"&&text(toolCall.toolCallId).startsWith("interaction_"))return this.#antigravityQuestion(toolCall,options);
     const id=text(toolCall.toolCallId),known=mergeAcpToolUpdate(id?this.tools.get(id):undefined,toolCall),kind=known.kind??params?.kind??null;
     // In Auto, Grok and Cursor decide routine actions themselves (Cursor by its --auto-review), so whatever they ask about is for the
-    // person. Antigravity asks about each step there, and Trebell lets the routine ones through (src/policy-engine.mjs).
-    const askUser=this.permissionMode==="auto"&&REVIEWS_ITSELF.has(this.runtime);
+    // person. So does Google's own Antigravity program in its Auto mode; the server before it asks about each step there, and Trebell lets the
+    // routine ones through (src/policy-engine.mjs).
+    const askUser=this.permissionMode==="auto"&&(REVIEWS_ITSELF.has(this.runtime)||(this.runtime==="antigravity"&&acpConfigSelect(this.sessionSetup,"mode").current==="auto"));
     const policyInput={action:known.title||"session/request_permission",rawInput:known.rawInput||params,workspace:this.cwd,requestedPaths:filesOfCall({...known,kind})};
     const automatic=askUser?null:acpPermissionChoice(options,this.permissionMode,kind,policyInput);
     if(automatic){

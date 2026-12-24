@@ -10,6 +10,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 - 2026-12-24 (M3-spec): What step 3 sends, all of it for windows that take the new features alone. New items: WIRE-USAGE-02, WIRE-JOB-01, WIRE-HARNESS-01 and WIRE-CONNECT-01, with the features `usage`, `jobs`, `harnesses`, `addedHarnesses` and `connections` in WIRE-HELLO-01; their examples stand as lists until the contract has their schemas. WIRE-SHAPE-01: which limit ended a turn, `stepsRemoved` on a turn, `broughtIn` on a thread and `cut` on a message. WIRE-SHAPE-02: `without` on a notice. WIRE-RESUME-01: what the thread goes without. WIRE-USAGE-01: what the turn and the thread cost. WIRE-CODEX-01: Codex's own list waits for the person's yes. WIRE-SUBMIT-01: a new thread's own switches; a harness that is switched off takes no new thread; a thread of Trebell Native keeps its provider. WIRE-SUBMIT-02 and WIRE-SUBMIT-04: the step `worktree` also makes a removed worktree again, and `worktree-failed` when it cannot. WIRE-COEXIST-01: the keys of Settings, Usage and the update notice, and the last model of Trebell Native kept for each provider. WIRE-COEXIST-02: a patch of `nextUi` is merged one key deep, a save that cannot be written changes nothing, and which shared keys Settings writes and how; `mcpServers` is a view. Reason: 09-settings (S3-10 to S3-19), 10-usage and 11-welcome (S3-2, S3-70 to S3-81), 17-harnesses (S3-20 to S3-36), 18-connections (S3-40 to S3-53) and 19-providers (S3-60 to S3-67).
 - 2026-12-24 (S2-flow): WIRE-SEGMENT-01: a stretch that is a plan the harness proposes says so (check f).
+- 2026-12-24 (S2-acp2): WIRE-ACP-02, new: what goes to Antigravity (videos, other encodings, a Thinking level of its own).
 - 2026-12-24 (S2-flow): WIRE-COEXIST-04: the server wakes snoozed threads, settles those whose pull requests are done and carries on Codex turns a restart cut off, while no classic window is open. `serverRuns` is gone: a classic window needs no word of it.
 - 2026-12-24 (S2-flow): WIRE-CODEX-01: a message sent into a Codex turn is an item at once, `steer-<client id>`, with `waits` until Codex reads it. WIRE-CONTINUE-01: a message its harness never took in is sent again after a Stop too (check d).
 - 2026-12-24 (S2-flow): WIRE-CODEX-04: what Codex is asked for beside a person's message. WIRE-PHASE-01: a `working` phase names the MCP servers that are still starting.
@@ -813,6 +814,24 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given a Claude Code turn still running after its second request, when a timeline window opens the thread, then the thread's `tokenUsage` is that request's, while a classic window reads none until the turn has ended.
 - **Test hooks:** schemas `tokenUsageUpdated` and `tokenUsage`; to come with S3-79: `threadCost`.
 - **Sources:** `src/native-agent-loop.mjs:2297`; `src/native-agent-session.mjs:911`, `:923`; `src/agent-relay.mjs:2146-2168`.
+
+### WIRE-ACP-02 What goes to Antigravity
+
+- **Milestone:** M2.
+- **What is sent, and when:** what a message to Antigravity carries, and the settings its turn runs with.
+- **States:** none.
+- **Data:** `antigravityPromptParts` in `src/acp-agent-session.mjs`; `src/text-encodings.mjs`; `antigravityModelLevels` in `src/acp-model-catalog.mjs`.
+- **Rules:**
+  - A text file goes as its text, saved as UTF-8 or as UTF-16 with or without its mark, also when Antigravity opens it itself through Trebell. A file that is no text goes as a link.
+  - A video in a format Google's models take (MP4, MOV, MPEG, AVI, FLV, WebM, WMV, 3GP) goes to Google's own program as itself beside its link, up to 20 MiB, with at most 30 MiB of pictures, sound and video in one message. Any other goes as the link alone.
+  - Google's own program offers a Thinking level beside the model. The model list names each model's own levels, read once by putting a session that asks nothing on each model, and the one it starts with. A level the model does not have is not sent, and with none picked the model has its own again.
+  - Each access level runs in the mode the program has for it. In its Auto mode the program decides what is routine, and what it still asks goes to the person.
+- **Checks:**
+  - a. Given a UTF-16 file, then Antigravity gets its text; given binary data, then the link.
+  - b. Given videos of 18, 13 and 12 MiB, then the first and the third go as themselves and the second as its link.
+  - c. Given three models with levels of their own, then each lists its own, and a turn runs at the one picked for its model.
+- **Test hooks:** `tests/text-encodings.test.mjs`, `tests/antigravity-video.test.mjs`, `tests/antigravity-levels.test.mjs`.
+- **Sources:** Google's page on its program's ACP server; ai.google.dev/gemini-api/docs/video-understanding; LEDGER-COMP-123, LEDGER-REQ-51, LEDGER-HARN-68.
 
 ## The submit
 

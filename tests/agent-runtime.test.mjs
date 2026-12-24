@@ -99,7 +99,7 @@ test("runtime capabilities describe adapter behavior without pretending unsuppor
   assert.equal(runtimeCapabilities("cursor").rewind,false,"Cursor offers no rollback");
   assert.equal(acp.delegation,true,"manual Trebell delegation stays available even when the runtime cannot invoke dynamic tools itself");
   assert.equal(acp.videoAttachments,true);
-  assert.equal(runtimeCapabilities("antigravity").videoAttachments,false,"Antigravity attachment limits belong in the capability contract, not UI runtime-name checks");
+  assert.equal(runtimeCapabilities("antigravity").videoAttachments,true,"what Antigravity takes of a video is its session's to say (WIRE-ACP-02), and any goes as its link at least");
 });
 
 test("runtime launch flags preserve Trebell permission-mode boundaries",()=>{

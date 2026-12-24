@@ -25,7 +25,7 @@ import { claudeCapabilities, claudeModelCatalog } from "./claude-capabilities.mj
 import { managedSettingsFolder } from "./claude-managed-mcp.mjs";
 import { CLAUDE_CAPABILITIES_TTL_MS } from "./claude-capabilities.mjs";
 import { defaultAcpClientCapabilities } from "./acp-client.mjs";
-import { acpProbeSession, acpSessionModelCatalog, antigravityModelCatalog, antigravitySeedCatalog, cursorModelCatalog, GROK_INITIALIZE_META, grokModelCatalog, withAcpProbe } from "./acp-model-catalog.mjs";
+import { acpProbeSession, acpSessionModelCatalog, antigravityModelCatalog, antigravityModelLevels, antigravitySeedCatalog, cursorModelCatalog, GROK_INITIALIZE_META, grokModelCatalog, withAcpProbe } from "./acp-model-catalog.mjs";
 import { acpRuntimeTempRoot } from "./acp-runtime-temp.mjs";
 import { acpCommandsFromAvailable } from "./acp-agent-session.mjs";
 import { readMuseModelCatalog } from "./muse-model-catalog.mjs";
@@ -1757,10 +1757,11 @@ export class AgentRuntimeManager{
     this.#modelListeners.add(listener);return()=>{this.#modelListeners.delete(listener)};
   }
   // Antigravity's list comes from its sessions: every session start reports it here.
-  rememberAcpSessionModels(instance,setup,{environmentId=undefined}={}){
+  // levels: the Thinking levels of each of its models, where they were read (antigravityModelLevels). They stay known.
+  rememberAcpSessionModels(instance,setup,{environmentId=undefined,levels={}}={}){
     if(instance?.kind!=="antigravity")return;
-    const catalog=antigravityModelCatalog(setup);if(!catalog.models.length)return;
     const environment=this.activeEnvironment(environmentId)?.id||null,key=this.#antigravityListKey(instance,environmentId);
+    const catalog=antigravityModelCatalog(setup,{...this.#antigravityModelLists.get(key)?.levels,...levels});if(!catalog.models.length)return;
     const served=this.#antigravityModelLists.get(key)||antigravitySeedCatalog(),signature=list=>JSON.stringify([list.models,list.preferred||null,list.metadata||[]]);
     this.#antigravityModelLists.set(key,catalog);
     if(signature(served)===signature(catalog))return;
@@ -1784,8 +1785,8 @@ export class AgentRuntimeManager{
         if(this.authMethod(instance)===HARNESS_API_KEY?!this.harnessKeys(instance).ready:!(await antigravitySignInState({env:this.env})).signedIn){this.#antigravityRefreshes.delete(key);return}
         const folder=await mkdtemp(join(tmpdir(),"trebell-antigravity-models-")),options=this.#acpProbeOptions(instance,environmentId);
         try{
-          const setup=await withAcpProbe(options,async(client,initialized)=>(await afterAntigravitySignIn(client,options.env,()=>acpProbeSession(client,initialized,{cwd:folder,timeoutMs:90_000}))).setup);
-          this.rememberAcpSessionModels(instance,setup,{environmentId});
+          const {setup,more}=await withAcpProbe(options,(client,initialized)=>afterAntigravitySignIn(client,options.env,()=>acpProbeSession(client,initialized,{cwd:folder,timeoutMs:90_000,read:antigravityModelLevels})));
+          this.rememberAcpSessionModels(instance,setup,{environmentId,levels:more||{}});
         }finally{await rm(folder,{recursive:true,force:true,maxRetries:10,retryDelay:200}).catch(()=>{})}
       })().catch(error=>{
         const ipv6=antigravityIpv6Failure(error);if(!ipv6)return;
