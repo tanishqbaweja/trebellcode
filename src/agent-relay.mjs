@@ -2005,7 +2005,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A harness's word on a compaction of its own. What the model writes after one starts anew, as after a step (cutSegments).
   function compactionStep(threadId,turnId,update,source){
     const writer=source||sessions.get(threadId);
-    if(turnId){if(writer)writer.__assistantBreak=true;cutSegments(writer,threadId,turnId,`compaction-${update.compactionId}`)}
+    // Trebell Native ends its own segments, each with its model call.
+    if(turnId&&!(writer instanceof NativeAgentSession)){if(writer)writer.__assistantBreak=true;cutSegments(writer,threadId,turnId,`compaction-${update.compactionId}`)}
     threadCompactions.step(threadId,turnId,update);
   }
   // A frame of the model's text as segments (an item/started, a delta or an item/completed of a textSegment) or of Native's reasoning:

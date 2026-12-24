@@ -1069,6 +1069,8 @@ export class NativeAgentSession{
             }
             // A completion-gate response forks off the coding lane, so what it holds never becomes the coding context.
             const contextReset=completionGate?null:providerContextReset(response);if(contextReset)forgetPresentObservations(contextReset);
+            // The person sees where the provider shortened the conversation, as they do Trebell's own compactions.
+            if(contextReset==="server_compaction")this.onUpdate({update:{sessionUpdate:"context_compaction",compactionId:randomUUID(),status:"completed"}});
             return response;
           }
           catch(error){
