@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { attachmentName } from "./attachment-line.mjs";
-import { codexThreadSettings } from "./codex-messages.mjs";
+import { codexLimitReached, codexPause } from "./codex-limits.mjs";
+import { codexErrorNotice, codexThreadSettings } from "./codex-messages.mjs";
 import { ensureRuntimeProject, normalizedPath } from "./codex-projects.mjs";
 import { codexDenial, codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
 import { codexItem, codexTurn, createCodexTimeline, withNotices } from "./codex-timeline.mjs";
@@ -17,7 +18,9 @@ import { turnInput } from "./turn-start-params.mjs";
 // A thread that does not run is only read, from the catalog app-server, which starts nothing. It is followed once a turn of it runs, or to
 // send to it. A followed thread left idle is let go, and its app-server stops when no other window follows it.
 
-const IDLE_MS=10*60_000,SWEEP_MS=60_000,ANSWER_MS=60_000,START_MS=150_000,EXIT_WORDS_MS=300,GONE_MS=5000,TURNS_READ=20,PROJECT_MS=5000,REFRESH_MS=60_000,LIST_PAGES=5;
+const IDLE_MS=10*60_000,SWEEP_MS=60_000,ANSWER_MS=60_000,START_MS=150_000,EXIT_WORDS_MS=300,GONE_MS=5000,TURNS_READ=20,PROJECT_MS=5000,REFRESH_MS=60_000,LIST_PAGES=5,LIMITS_MS=3000;
+// How long a turn waits, each time in a row, before it goes on by itself once a model has room again.
+const BUSY_WAITS_MS=[15_000,30_000,60_000,120_000];
 const text=value=>String(value??"").trim();
 const seconds=ms=>Math.floor(ms/1000);
 const fault=(message,code=-32000,rpcData=null)=>Object.assign(new Error(message),{code,...(rpcData?{rpcData}:{})});
@@ -41,7 +44,7 @@ const plainly=error=>text(error?.message||error).replace(/\s+/g," ");
  * {answer, cancel}, one request of the person, which waits for a window that can take it. touch(threadId): what the thread feed shows of it
  * changed; turnEnded(threadId, turn): its queue may go on.
  */
-export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,documentTexts=null,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS}){
+export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,documentTexts=null,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS,busyWaitsMs=BUSY_WAITS_MS}){
   const follows=new Map(),starting=new Map(),taken=new Map(),initialize={
     clientInfo:{name:"trebell-code",title:"Trebell Code",version},
     capabilities:{experimentalApi:true,mcpServerOpenaiFormElicitation:true,extensions:{"openai/form":{},"openai/elicitation":{form:{}}}},
@@ -84,7 +87,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   // ---- A window of the server's own on the thread's app-server
   function open(){
     // held: messages wait here while something they build on is still read. Null: each applies as it comes.
-    const follow={threadId:null,timeline:null,held:[],calls:new Map(),asks:new Map(),resolved:new Set(),usedAt:now(),busy:0,status:null,usage:null,begun:new Set(),waiters:new Set(),closed:false,ready:null};
+    const follow={threadId:null,timeline:null,held:[],calls:new Map(),asks:new Map(),resolved:new Set(),usedAt:now(),busy:0,status:null,usage:null,begun:new Set(),waiters:new Set(),closed:false,ready:null,wait:null,tries:0};
     follow.window=connect({initialize,onMessage:message=>receive(follow,message),onClose:()=>closed(follow)});
     return follow;
   }
@@ -130,8 +133,18 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       newestTurn(follow,2).then(turns=>timeline.fill(turns.find(turn=>turn.id===params.turn.id)?.items||[]),()=>timeline.fill([])).finally(()=>{if(!follow.closed)release(follow)});
       return false;
     }
+    if(method==="turn/completed"&&params.turn?.id&&params.turn.id===timeline.running()&&params.turn.status==="failed"){
+      const {turn}=params,pause=codexPause(turn.error);
+      // Which allowance is used up is Codex's to say, and the turn's end says it.
+      if(pause==="plan"&&turn.error.limit===undefined){
+        const told=limit=>{turn.error={...turn.error,limit}};follow.held=[message,...(held?follow.held:[])];
+        call(follow,"account/rateLimits/read",{excludeResetCreditDetails:true},{timeoutMs:LIMITS_MS}).then(answer=>told(codexLimitReached(answer,{now:now()})),()=>told(null)).finally(()=>{if(!follow.closed)release(follow)});
+        return false;
+      }
+      if((pause==="busy"||pause==="rate")&&waitToGoOn(follow,turn))return;
+    }
     switch(method){
-      case "turn/started":follow.begun.add(String(params.turn?.id));leaveRefused(follow);break;
+      case "turn/started":waitsNoMore(follow);follow.begun.add(String(params.turn?.id));leaveRefused(follow);break;
       case "item/autoApprovalReview/completed":if(params.review?.status==="denied")void refused(follow,params).catch(error=>log("A refused Codex step could not be allowed: "+plainly(error)));break;
       case "thread/status/changed":follow.status=params.status;break;
       case "thread/name/updated":snapshot(threadId,{name:params.threadName??params.name??null});send("thread/name/updated",{threadId,name:params.threadName??params.name??null});touch(threadId);return;
@@ -154,17 +167,35 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       else if(method==="thread/tokenUsage/updated")follow.usage=params.tokenUsage;
       else if(method==="item/completed"&&params.item.type==="notice")notes.keep(threadId,turnId,{notices:[...(notes.get(threadId,turnId)?.notices||[]).filter(notice=>notice.id!==params.item.id),{...params.item,after:follow.timeline.before(params.item.id)}].slice(-20)});
       else if(method==="item/completed"&&params.item.type==="userMessage"&&params.item.clientId)keepTaken(params.item.clientId,threadId,turnId);
-      else if(method==="turn/completed"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,...(params.turn.retries?{retries:params.turn.retries}:{}),...(params.turn.status==="cancelled"&&params.turn.error?{stoppedBy:params.turn.error}:{}),...(follow.usage?{usage:follow.usage}:{})});snapshot(threadId,{updatedAt:seconds(now())})}
+      else if(method==="turn/completed"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,...(params.turn.retries?{retries:params.turn.retries}:{}),...(params.turn.wentOn?{wentOn:true}:{}),...(params.turn.status==="cancelled"?{cancelled:true}:{}),...(params.turn.error?.limit?{limit:params.turn.error.limit}:{}),...(params.turn.status==="cancelled"&&params.turn.error?{stoppedBy:params.turn.error}:{}),...(follow.usage?{usage:follow.usage}:{})});snapshot(threadId,{updatedAt:seconds(now())})}
       send(method,params);
       if(method==="turn/started"||method==="turn/completed"||method==="trebell/turn/phase")touch(threadId);
-      if(method==="turn/completed"){follow.usedAt=now();turnEnded(threadId,params.turn)}
+      if(method==="turn/completed"){follow.usedAt=now();if(params.turn.status==="completed"&&!params.turn.wentOn)follow.tries=0;if(!params.turn.wentOn)turnEnded(threadId,params.turn)}
     }
   }
+  // ---- A model with no room
+  // The turn waits and then goes on, as Continue would have it, a few times in a row. One that got some work done starts the count afresh.
+  function waitToGoOn(follow,turn){
+    const {timeline}=follow;if(timeline.worked())follow.tries=0;
+    const waitMs=busyWaitsMs[follow.tries];if(waitMs===undefined||closing){follow.tries=0;return false}
+    const retryAtMs=now()+waitMs,why=codexErrorNotice({error:turn.error}).message.replace(/[.\s]+$/,"");follow.tries++;
+    emit(follow,timeline.hold(turn,{message:`${why}. Codex goes on by itself, try ${follow.tries} of ${busyWaitsMs.length}.`,retryAtMs}));
+    follow.wait=setTimeout(()=>void goOn(follow),waitMs);follow.wait.unref?.();return true;
+  }
+  const waitsNoMore=follow=>{const waited=follow.wait!==null;clearTimeout(follow.wait);follow.wait=null;return waited};
+  // picked: another model the person chose meanwhile. The turn that waits ends as the next one starts (codex-timeline.mjs).
+  async function goOn(follow,picked={}){
+    if(!waitsNoMore(follow)||follow.closed)return;
+    const {model,modelLabel,permissionProfile}=follow.timeline.held();
+    try{await startTurn(follow.threadId,{input:[],turnTrigger:CARRY_ON_TRIGGER,permissionProfile,modelLabel,...(model?{model}:{}),...picked})}
+    catch(error){log("A Codex turn could not go on by itself: "+plainly(error));if(!follow.closed)emit(follow,follow.timeline.letGo("failed"))}
+  }
+
   const keepTaken=(clientId,threadId,turnId)=>{taken.delete(clientId);taken.set(clientId,{threadId,turnId});if(taken.size>500)taken.delete(taken.keys().next().value)};
 
   function closed(follow){
     if(follow.closed)return;
-    follow.closed=true;for(const {reject,timer} of follow.calls.values()){clearTimeout(timer);reject(fault("Codex stopped before it could answer. Try again."))}
+    follow.closed=true;waitsNoMore(follow);for(const {reject,timer} of follow.calls.values()){clearTimeout(timer);reject(fault("Codex stopped before it could answer. Try again."))}
     follow.calls.clear();for(const {cancel} of follow.asks.values())cancel();follow.asks.clear();
     if(follow.threadId!==null&&follows.get(follow.threadId)===follow)follows.delete(follow.threadId);
     follow.held=null;
@@ -226,6 +257,11 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(wire.status==="inProgress"&&!runs(threadId))wire.status="cancelled";
     // Nor does it keep what stopped a turn when the person did not: a hook, or its app-server's end.
     if(wire.status==="cancelled"&&!wire.error&&note.stoppedBy)wire.error=note.stoppedBy;
+    // The failure of a turn that went on by itself was a wait, also when the person stopped that wait. A used-up allowance keeps what was
+    // known of it.
+    if(note.wentOn)Object.assign(wire,{status:"completed",error:null,wentOn:true});
+    else if(note.cancelled&&wire.status==="failed")Object.assign(wire,{status:"cancelled",error:null});
+    else if(wire.error?.usageLimit&&note.limit)wire.error={...wire.error,limit:note.limit};
     return {...wire,items:withNotices(wire.items,note.notices)};
   }
   const via=(threadId,method,params)=>{const live=follows.get(threadId);return live&&!live.closed?live.ready.then(()=>call(live,method,params)):read(threadId,method,params)};
@@ -328,8 +364,9 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     try{
       let made=await Promise.race([follow(threadId,{onStartup}),stopped]);checkSelection?.();
       // Codex takes a turn/start in a running turn as a message into it. A resume can start what waits in Codex's own queue.
-      if(made.timeline.running()!==null)throw fault("Codex is already at work in this thread. Queue the message, or send it into the running turn.");
+      if(made.timeline.running()!==null&&!made.timeline.held())throw fault("Codex is already at work in this thread. Queue the message, or send it into the running turn.");
       const level=permissionProfile||metaOf(threadId).permissionProfile||"supervised",typed=(params.input||[]).find(part=>part?.type==="text")?.text;
+      if(params.input?.length)made.tries=0;
       const go=target=>{target.timeline.expect({model:params.model||metaOf(threadId).codexSettings?.model||null,modelLabel:text(modelLabel)||null,permissionProfile:level,message:Boolean(params.input?.length)});
         // A turn Codex starts by itself later takes nothing of one it refused.
         return call(target,"turn/start",{threadId,...params,...(clientId?{clientUserMessageId:clientId}:{}),_trebellPermissionMode:level},{timeoutMs:START_MS}).catch(error=>{target.timeline.expect({});throw error})};
@@ -361,6 +398,8 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   }
   async function steer(threadId,{input,expectedTurnId},{clientId=null}={}){
     const made=await follow(threadId),turnId=text(expectedTurnId)||made.timeline.running();
+    // A message into a turn that waits for a model ends the wait: it goes on with that message (src/turn-submit.mjs goesNext).
+    if(made.timeline.held()?.id===turnId&&waitsNoMore(made))emit(made,made.timeline.letGo("wentOn"));
     if(!turnId||made.timeline.running()!==turnId)throw fault("Codex has no such turn running.",-32602);
     const given=await queuedInput(input),steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:given,...(clientId?{clientUserMessageId:clientId}:{})}));
     if(clientId)keepTaken(clientId,threadId,turnId);
@@ -369,6 +408,12 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   /** turn/interrupt: answered once Codex has stopped the turn, or as unanswered when it does not say so in time. */
   async function interrupt(threadId,turnId,{waitMs=15_000}={}){
     const made=await follow(threadId);
+    if(made.timeline.held()?.id===turnId){
+      // Nothing of a turn that waits runs in Codex. One that is about to go on is stopped as the turn it goes on in.
+      if(waitsNoMore(made)){made.tries=0;emit(made,made.timeline.letGo("stopped"));return {ok:true}}
+      await until(made,()=>made.timeline.running()!==turnId,waitMs);
+      const next=made.timeline.running();return next!==null&&next!==turnId?interrupt(threadId,next,{waitMs}):{ok:true};
+    }
     return using(made,async()=>{
       // Codex can stop a turn only once it has begun it.
       if(!made.begun.has(turnId))await until(made,()=>made.begun.has(turnId),waitMs);
@@ -410,6 +455,8 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       state.updateThreadMeta(threadId,{codexSettings:kept});send("thread/settings/updated",{threadId,model:record(threadId).model,settings:record(threadId).settings});
     }
     const made=follows.get(threadId),turnId=running(threadId);let changed=false;
+    // Another model picked while the turn waits for one: it goes on with that one now.
+    if(made&&text(model)&&made.timeline.held()&&made.wait!==null){void goOn(made,{model:text(model),modelLabel:text(modelLabel)||null,...(text(effort)?{effort:text(effort)}:{}),...(text(serviceTier)?{serviceTier:text(serviceTier)}:{})});return {thread:record(threadId),changed:true}}
     if(made&&!made.closed){
       const told={...(text(effort)?{effort:text(effort)}:{}),...(text(serviceTier)?{serviceTier:text(serviceTier)}:{})};
       if(Object.keys(told).length)await using(made,()=>call(made,"thread/settings/update",{threadId,...told})).catch(error=>log("Codex did not take a thread's settings: "+plainly(error)));

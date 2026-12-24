@@ -252,6 +252,7 @@ export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTu
     itemsWhole: ended && whole,
     plan: laterPlan(held?.plan, turn.plan),
     retries: laterRetries(held?.retries, turn.retries ?? []),
+    ...(turn.wentOn ? { wentOn: true } : {}),
   });
 }
 

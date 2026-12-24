@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): CONV-LIMIT-01: a Codex limit is named, with the time it resets and what would help (check c). CONV-RETRY-01: a Codex turn whose model has no room waits and goes on by itself (check e).
 - 2026-12-24 (S2-codex): CONV-LIVE-02: what the line says while the person is asked something (check h). CONV-ERROR-01: Codex's own error words read as sentences.
 - 2026-12-24 (S2-codex): CONV-ROWS-01: which message opens a turn, and that no two rows have one key.
 - 2026-12-24 (S2-codex): CONV-SCROLL-03: rows above a message just sent can be scrolled back to in a short conversation too (check d). CONV-ERROR-01: a turn something other than the person stopped says what stopped it (check e).
@@ -345,11 +346,13 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A wait is not a step: it adds no tick to the rail and no count to the fold line.
   - A harness that says again that it waits for the same request changes the line it has. A request that fails after the turn went on has a line of its own.
   - A harness's retry line folds with its turn's work.
+  - A Codex model with no room, or one that got too many requests in a short time, is waited for by Trebell: the turn stays open with a retry line, in Codex's words and with the try it is on, and a clock, and then goes on by itself with no message (WIRE-LIMIT-01). It gives up after four tries in a row, and the turn fails as Codex said. Stop ends the wait. A message sent into the turn goes at once, and so does the turn when the person picks another model.
 - **Checks:**
   - a. Given a scripted provider that refuses with a rate limit asking for 4 s, then the live tool line reads "OpenAI is limiting requests. Trying again in 0:04.", counting down, and then names the call sent again.
   - b. Given a scripted network failure, then the live tool line reads "Waiting for the network. Trying again in" and its countdown, and the turn goes on once the call gets through.
   - c. Given the same waits, then no step reads failed and the rail has no tick for them.
   - d. Given (M2) an OpenCode 2 turn whose request OpenCode sends again in 30 s, then the turn shows the retry with what OpenCode says and the live tool line a clock counting down, also in a window that opens the thread meanwhile; once OpenCode answers the line reads recovered, live and after a reload.
+  - e. Given a Codex turn whose model has no room, then the turn shows the wait with its clock and Stop, goes on by itself, and has no error line, live and after a reload.
 - **Test hooks:** `data-tb="turn.live"` with `data-tb-state="retry"` and `data-tb-reason="rate-limit|network|server|provider"`; `data-tb-clock` on the countdown; (M2) `data-tb="turn.retry"` with `data-tb-state="running|recovered|stopped"`, `data-tb="retry.toggle"` and `data-tb="retry.message"`.
 - **Sources:** `src/native-agent-loop.mjs:2258`; `src/agent-relay.mjs:878-904`, `:1580-1584`, `:1729-1741`, `:2203-2206`; `ui/src/activity-item.js:78-102`; WIRE-PHASE-01; WIRE-RETRY-01; LEDGER-CONV-11, LEDGER-CONV-12, LEDGER-CONV-41, LEDGER-CONV-79, LEDGER-CONV-86, LEDGER-CONV-161, LEDGER-CONV-181, LEDGER-CONV-258.
 
@@ -361,11 +364,13 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** a turn a usage limit ended carries `usageLimit` on its error and on its `error` notification (`src/agent-relay.mjs:1975-1978`; Codex's, `src/gui-server.mjs:4024-4026`); the reset time is in the harness's own message today (Muse Code's, `src/muse-agent-session.mjs:1083-1094`) and is sent as a field from S3-2.
 - **Rules:**
   - Until the reset time comes as a field, the line shows the harness's message as it comes and no time of its own.
-  - An empty balance never resets, so a turn it ended has an error line in the harness's words.
+  - An empty balance never resets, so a turn it ended has an error line in the harness's words. Too many requests in a short time are no used-up limit either (CONV-RETRY-01).
+  - What Codex says of its limits stands under its words in a smaller line: which one is used up ("The weekly limit is used up."), when it resets ("It resets at 14:30.", with the day when that is not today), and what would help: credits on the person's account, or the owner of their workspace. Of two that are used up it is the one that resets last. Nothing shows where Codex cannot say.
   - The time shows in the person's locale (PRIN-VOICE-02).
 - **Checks:**
   - a. Given (M2) a Claude Code turn that ends with `usageLimit` and the message "Claude usage limit reached. Resets at 2:30pm.", then the turn ends with the limit line holding that message, and no error line.
   - b. Given a Native turn its provider fails for lack of credit, then it ends with an error line, not a limit line.
+  - c. Given a Codex turn its weekly limit ended, on an account without credits, then the limit line names the weekly limit, the day and time it resets and that credits would help, live and after a reload.
 - **Test hooks:** `data-tb="turn.limit"` with `data-tb-state="reset-known|reset-unknown"`.
 - **Sources:** `src/agent-relay.mjs:1975-1978`; `src/gui-server.mjs:4024-4026`; `src/muse-agent-session.mjs:1083-1094`; LEDGER-CONV-61, LEDGER-CONV-79, LEDGER-CONV-88.
 

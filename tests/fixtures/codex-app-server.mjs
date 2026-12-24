@@ -50,7 +50,9 @@ function settled(id,result){const asked=asks.get(id);if(!asked)return;asks.delet
 // ---- A turn
 class Stopped extends Error{}
 const textOf=input=>(input||[]).filter(part=>part.type==="text").map(part=>part.text).join("\n");
-const scriptFor=text=>{const key=Object.keys(scenario.scripts||{}).find(words=>text.includes(words));return key?scenario.scripts[key]:scenario.steps||[{say:"Checked."}]};
+// A turn no message starts plays the next of goesOn, and its last one again and again after that.
+let carried=0;
+const scriptFor=text=>{if(!text&&scenario.goesOn)return scenario.goesOn[Math.min(carried++,scenario.goesOn.length-1)];const key=Object.keys(scenario.scripts||{}).find(words=>text.includes(words));return key?scenario.scripts[key]:scenario.steps||[{say:"Checked."}]};
 function item(thread,turn,entry){
   const index=turn.items.findIndex(held=>held.id===entry.id);if(index<0)turn.items.push(entry);else turn.items[index]=entry;save(thread);
 }
@@ -125,6 +127,7 @@ const running=id=>{const live=loaded.get(id);if(!live)throw refuse(`thread not f
 const METHODS={
   initialize:()=>({userAgent:"fake-codex/0.179.0",codexHome:process.env.CODEX_HOME||""}),
   "account/read":()=>({account:{type:"chatgpt",email:"person@example.com",planType:"pro"},requiresOpenaiAuth:true}),
+  "account/rateLimits/read":()=>{if(!scenario.rateLimits)throw refuse("chatgpt authentication required to read rate limits",-32600);return scenario.rateLimits},
   "config/read":()=>({config:{service_tier:scenario.serviceTier??null}}),
   "model/list":()=>({data:(scenario.models||[["gpt-6-astra",["low","medium","high"],"medium"],["gpt-5.6-sol",["low","medium"],"low"]]).map(([id,efforts,level],index)=>({id,model:id,displayName:id.toUpperCase(),description:"A test model",hidden:false,isDefault:index===0,supportedReasoningEfforts:efforts.map(reasoningEffort=>({reasoningEffort,description:""})),defaultReasoningEffort:level,serviceTiers:[{id:"priority",name:"Fast",description:"Quicker"}],inputModalities:["text","image"]})),nextCursor:null}),
   "collaborationMode/list":()=>{if(scenario.modesFail)throw refuse(scenario.modesFail,-32603);return {data:[{mode:"default",name:"Default",model:null,reasoning_effort:null},{mode:"plan",name:"Plan",model:null,reasoning_effort:"medium"}]}},

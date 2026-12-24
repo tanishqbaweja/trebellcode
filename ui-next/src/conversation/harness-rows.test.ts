@@ -124,6 +124,14 @@ test("CONV-LIMIT-01: a turn a usage limit ended ends with its limit line, any ot
   assert.deepEqual(ends({ message: "Insufficient balance." }), ["failed"]);
 });
 
+test("CONV-RETRY-01, WIRE-LIMIT-01: a turn its harness went on from by itself never reads as finished without a reply, and one that only waited is that wait alone", () => {
+  const retries = [{ id: "retry-1", message: "The model is at capacity.", state: "recovered" as const, afterItemId: null, startedAtMs: 5, updatedAtMs: 9, retryAtMs: 9 }];
+  const kinds = (turn: Partial<TimelineTurn>) => rowsOf(threadWith({ status: "completed", items: [ask, said("half", "Half of it.", "commentary")], retries, ...turn })).map(row => row.kind);
+  assert.deepEqual(kinds({ wentOn: true }), ["message", "turnLine"]);
+  assert.deepEqual(kinds({}), ["message", "turnLine", "end"]);
+  assert.deepEqual(kinds({ wentOn: true, items: [] }), ["retry"]);
+});
+
 test("CONV-ERROR-01, LEDGER-CONV-62: a turn something other than the person stopped ends with what stopped it, and one the person stopped with no line of its own", () => {
   const store = (error: TimelineTurn["error"]) => threadWith({ status: "cancelled", items: [ask, said("begun", "On it.", "commentary")], error });
   assert.deepEqual(rowsOf(store({ message: "The project's Stop hook stopped this turn." })).flatMap(row => (row.kind === "end" ? [row.state] : [])), ["stopped"]);

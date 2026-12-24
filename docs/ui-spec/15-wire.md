@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): WIRE-LIMIT-01: what is known of a used-up allowance, and a Codex turn that goes on by itself once its model has room.
 - 2026-12-24 (S2-flow): WIRE-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): WIRE-SUBMIT-02: a `steer` step that is skipped, for a message whose turn was over. WIRE-SUBMIT-04: `steer-refused` is for a turn the person stopped or that failed.
 - 2026-12-24 (S2-codex): Codex's threads come to the new UI on the agent socket, in the timeline every harness's come in: WIRE-CODEX-01 (reading and following them), WIRE-CODEX-02 (Codex's requests) and WIRE-CODEX-03 (sharing a thread with a classic window). WIRE-SOCKET-01 and WIRE-HELLO-02: the new UI never opens the Codex socket. WIRE-HELLO-01, WIRE-RESUME-01, WIRE-SUBMIT-01 and WIRE-COEXIST-03 take Codex in. WIRE-SHAPE-02: a running MCP call's `progress`. Reason: a second socket would have needed a second protocol, a second way to send and a second state machine in the window, while the server needs the thread's state to send anyway.
@@ -635,6 +636,29 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given Trebell started again, then the turn still has its plan.
 - **Test hooks:** schemas `turnPlan`, `turnPlanUpdated`.
 - **Sources:** `tests/relay-turn-plan.test.mjs`; CONV-PLAN-01; LEDGER-CONV-48, LEDGER-CONV-55, LEDGER-CONV-56, LEDGER-CONV-80, LEDGER-CONV-83, LEDGER-CONV-160.
+
+### WIRE-LIMIT-01 A used-up allowance, and a model with no room
+
+- **Milestone:** M2.
+- **What is sent, and when:** Codex names why a request failed for good, and the server tells three cases apart.
+  - An allowance of the plan is used up (`usageLimitExceeded`, or retries that ran out on HTTP 429). The server asks that app-server for the account's limits (`account/rateLimits/read`, 3 s at most) and then gives the turn's end, whose `error` has `usageLimit` and, where Codex says it, `limit: {windowMins, resetsAtMs, more}`: the window of the allowance that resets last, when, and who could add credits (`self`, `owner` or null).
+  - The model has no room, or got too many requests in a short time (`serverOverloaded`, `rateLimitExceeded`). The turn does not end: it gets a retry that runs (WIRE-RETRY-01) with `retryAtMs`, after 15 s, 30 s, 60 s and 120 s in a row. Then Codex goes on in a turn of its own that no message starts, as with Continue (WIRE-CONTINUE-01). The turn that waited completes as that one starts, with `wentOn: true`, no error, and its retry `recovered`.
+  - Anything else, a limit on money too, fails the turn as before.
+- **States:** a used-up allowance, known or not / waiting / gone on / given up.
+- **Data:** `src/codex-limits.mjs`; `hold` and `letGo` in `src/codex-timeline.mjs`; `waitToGoOn` and `goOn` in `src/codex-threads.mjs`; the turn's notes (`wentOn`, `limit`, `cancelled`), since Codex stores each of these turns as failed.
+- **Rules:**
+  - A turn that got some work done since the last wait starts the count afresh. The try after the last wait fails as Codex said, and nothing more starts by itself.
+  - `turn/interrupt` on a turn that waits ends it, cancelled, without asking Codex. One that comes as the turn goes on stops the turn it goes on in.
+  - `turn/steer` into a turn that waits is answered as missed, and the message starts the next turn at once (COMPOSER-FOLLOW-01). A `thread/settings/update` that names a model lets the turn go on at once with that model.
+  - The thread reads at work until it goes on, and its queue waits. A classic window gets Codex's own frames.
+  - A wait lasts only as long as its app-server: when that goes, or Trebell stops, the turn has failed as Codex said.
+- **Checks:**
+  - a. Given a model with no room twice, then the turn waits twice and goes on, three turns with one message, the first two `wentOn` with a recovered retry each, live, in a later read and after a restart.
+  - b. Given a model that never has room, then the turn fails with Codex's words after the last try.
+  - c. Given a turn that waits, then Stop cancels it with no request to Codex, a steered message goes at once, and another model picked meanwhile takes over.
+  - d. Given a used-up allowance, then the turn's error names its window and when it resets, live and in a later read, and has no `limit` where Codex cannot say.
+- **Test hooks:** schema `usageLimit`; `tests/codex-threads-limits.test.mjs`, `tests/codex-limits.test.mjs`.
+- **Sources:** OpenAI's page on the app-server (errors, rate limits); CONV-LIMIT-01; CONV-RETRY-01.
 
 ### WIRE-RETRY-01 A request a harness sends again
 

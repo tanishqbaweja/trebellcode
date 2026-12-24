@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): `conv.limit.*`, what is known of a used-up allowance (CONV-LIMIT-01).
 - 2026-12-24 (S2-flow): `composer.continue` and its three, for COMPOSER-CONTINUE-01; `queue.sendNow.command`, for a queued command of the agent's.
 - 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
@@ -363,6 +364,16 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.notice.warning` | Warning | The name of a warning's mark |
 | `conv.error.noMessage` | The turn failed without saying why. | A failed turn with no message (CONV-ERROR-01) |
 | `conv.end.noReply` | The turn finished without a reply. | A turn that completed with no reply |
+| `conv.limit.month` | The monthly limit is used up. | Under a usage limit's line, which allowance it is, as far as the harness says (CONV-LIMIT-01) |
+| `conv.limit.week` | The weekly limit is used up. | The same |
+| `conv.limit.day` | The daily limit is used up. | The same |
+| `conv.limit.days` | The {count}-day limit is used up. | The same, for a window of some days |
+| `conv.limit.hours` | The {count}-hour limit is used up. | The same, of some hours |
+| `conv.limit.minutes` | The {count}-minute limit is used up. | The same, of some minutes |
+| `conv.limit.resetsToday` | It resets at {time}. | When it is back, on the same day |
+| `conv.limit.resetsOn` | It resets on {day} at {time}. | When it is back, on another day |
+| `conv.limit.more.self` | With credits on your account {harness} can go on sooner. | Where the person's account has none |
+| `conv.limit.more.owner` | The owner of your workspace can add credits or raise the limit. | Where only the workspace's owner can |
 | `conv.wait.rateLimit` | {provider} is limiting requests. Trying again in {countdown}. | The live tool line during a wait (CONV-RETRY-01) |
 | `conv.wait.network` | Waiting for the network. Trying again in {countdown}. | The same |
 | `conv.wait.server` | {provider} answered with a server error. Trying again in {countdown}. | The same |

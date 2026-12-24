@@ -273,12 +273,13 @@ const isImported = (turn: TurnRecord): boolean => turn.id.startsWith("import-");
 /**
  * How a turn ended without an answer, or null: a turn the person stopped says so on its fold line alone, and a running one has not ended. A turn
  * whose items the window does not all hold may have an answer it lacks, so it never reads as finished without a reply until a read gives
- * it whole; one whose end came with its items keeps its end through a drop and the reads after it (CONV-SYNC-02).
+ * it whole; one whose end came with its items keeps its end through a drop and the reads after it (CONV-SYNC-02). One its harness went on
+ * from by itself has its reply in a turn after it.
  */
 export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow["state"] | null {
   if (turn.status === "failed") return turn.error?.usageLimit === true ? "limit" : "failed";
   if (turn.status === "cancelled" && turn.error?.message) return "stopped";
-  if (turn.status !== "completed" || isImported(turn) || !turn.itemsWhole) return null;
+  if (turn.status !== "completed" || isImported(turn) || turn.wentOn || !turn.itemsWhole) return null;
   return items.some(isAnswer) || compactsOnly(items) ? null : "noReply";
 }
 
@@ -451,6 +452,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   if (place.requests.length) insertRequests(work, place.requests, stays);
   // A compaction its harness ran as a turn of its own is no turn to the person: once done, its divider is all there is of it.
   if (turn.status === "completed" && message === null && compactsOnly(items)) return work;
+  // One that waited for a model once more before it did anything is that wait alone.
+  if (turn.wentOn && items.length === 0) return work;
   const lineKey = turnLineKey(threadId, turn.id, clientId);
   const choice = place.choices[lineKey];
   const byRule = openByRule(turn, place);

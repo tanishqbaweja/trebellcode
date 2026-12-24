@@ -50,6 +50,8 @@ export interface TurnRecord {
   readonly plan?: TurnPlan | null;
   /** The requests its harness sent again by itself (WIRE-RETRY-01), in the order they came. */
   readonly retries?: readonly TurnRetry[];
+  /** The turn failed for want of room, and its harness went on by itself in the turn after it (WIRE-LIMIT-01). */
+  readonly wentOn?: boolean;
 }
 
 /** An item of a turn: its kind (type), its id, unique within its turn, the fields of its kind (WIRE-SHAPE-02), and where it is. */

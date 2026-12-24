@@ -15,10 +15,11 @@ export const THREAD_STATUS_TYPES=Object.freeze(threadStatusType.options);
 export const threadStatus=z.object({type:threadStatusType,activeFlags:z.array(z.string()).optional()});
 
 // A turn stopped with Stop is cancelled. Its error is null, or the failure's {message}, with usageLimit when a usage limit of its harness's
-// ended it (src/agent-relay.mjs).
+// ended it (src/agent-relay.mjs), and what is known of that limit (WIRE-LIMIT-01, src/codex-limits.mjs).
 export const turnStatus=z.enum(["inProgress","completed","failed","cancelled"]);
 export const TURN_STATUSES=Object.freeze(turnStatus.options);
-export const turnError=z.object({message:z.string(),usageLimit:z.boolean().optional()}).nullable();
+export const usageLimit=z.object({windowMins:z.number().positive().nullable(),resetsAtMs:z.number().nullable(),more:z.enum(["self","owner"]).nullable()});
+export const turnError=z.object({message:z.string(),usageLimit:z.boolean().optional(),limit:usageLimit.optional()}).nullable();
 
 // What the turn is doing, which each phase frame replaces and the turn's end ends.
 const retryReason=z.enum(["rate-limit","network","server","provider"]);
@@ -55,6 +56,8 @@ export const timelineTurn=z.object({
   permissionProfile:nullableString.optional(),
   plan:turnPlan.nullable().optional(),
   retries:z.array(turnRetry).optional(),
+  // The turn failed for want of room, and its harness went on by itself in the turn after it (WIRE-LIMIT-01).
+  wentOn:z.boolean().optional(),
   items:z.array(timelineItem),
 });
 // The running turn a timeline resume answers with: every item so far in order, open items with their text so far, and its phase.

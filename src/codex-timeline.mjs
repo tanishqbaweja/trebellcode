@@ -1,5 +1,6 @@
 import { attachmentName } from "./attachment-line.mjs";
 import { codexMessageAsTyped } from "./codex-goal-start.mjs";
+import { codexPause } from "./codex-limits.mjs";
 import { codexErrorNotice, codexTurnFailure, splitCodexAttachmentText } from "./codex-messages.mjs";
 import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
 import { LIVE_TOOL_OUTPUT_LIMIT } from "./native-command-output.mjs";
@@ -89,10 +90,13 @@ const TURN_STATUS={inProgress:"inProgress",completed:"completed",failed:"failed"
 function asSentences(words){
   const said=words.replace(/[.\s]*\s·\s/g,". ");return /^[a-z]+ /.test(said)?said[0].toUpperCase()+said.slice(1):said;
 }
-/** Why a turn failed, in the classic's words, and whether a usage limit did it; null for one that did not fail. */
+/**
+ * Why a turn failed, in the classic's words, and whether a used-up allowance did it, with what is known of that (limit); null for one that
+ * did not fail. Too many requests in a short time is no used-up allowance, whatever the classic calls it.
+ */
 export function codexTurnError(turn){
-  const failure=codexTurnFailure(turn);
-  if(failure)return {message:asSentences(failure.title),...(failure.kind==="usage_limit"||turn.error?.usageLimit?{usageLimit:true}:{})};
+  const failure=codexTurnFailure(turn),pause=codexPause(turn?.error);
+  if(failure)return {message:asSentences(pause==="rate"?failure.message:failure.title),...(pause==="plan"?{usageLimit:true,...(turn.error.limit?{limit:turn.error.limit}:{})}:{})};
   // A stopped turn says why only when something other than the person stopped it (a hook, the app-server's end).
   return turn?.status!=="completed"&&turn?.error?.message?{message:text(turn.error.message)}:null;
 }
@@ -143,12 +147,12 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   const wireItem=entry=>entry.open&&entry.startedAtMs?{...entry.item,startedAtMs:entry.startedAtMs}:entry.item;
   const wireTurn=()=>({
     id:turn.id,status:turn.status,startedAt:seconds(turn.startedAtMs),startedAtMs:turn.startedAtMs,completedAt:turn.completedAtMs?seconds(turn.completedAtMs):null,durationMs:turn.durationMs,
-    error:turn.error,model:turn.model,...(turn.modelLabel?{modelLabel:turn.modelLabel}:{}),permissionProfile:turn.permissionProfile,...(turn.plan?{plan:turn.plan}:{}),...(turn.retries.length?{retries:turn.retries}:{}),items:[...turn.entries.values()].map(wireItem),
+    error:turn.error,model:turn.model,...(turn.modelLabel?{modelLabel:turn.modelLabel}:{}),permissionProfile:turn.permissionProfile,...(turn.plan?{plan:turn.plan}:{}),...(turn.retries.length?{retries:turn.retries}:{}),...(turn.wentOn?{wentOn:true}:{}),items:[...turn.entries.values()].map(wireItem),
   });
   function begin(id,{startedAt=null,startedAtMs=null,model=null,modelLabel=null,permissionProfile=null,seen=true}={}){
     const at=now(),said=startedAtMs??(startedAt?startedAt*1000:null);
     // Codex says when in whole seconds. One that started just now started now.
-    turn={id:text(id),status:"inProgress",startedAtMs:said!==null&&Math.abs(at-said)>2000?said:at,completedAtMs:null,durationMs:null,error:null,lastError:null,model,modelLabel,permissionProfile,plan:null,retries:[],phase:null,entries:new Map(),whole:seen,unnamed:null};
+    turn={id:text(id),status:"inProgress",startedAtMs:said!==null&&Math.abs(at-said)>2000?said:at,completedAtMs:null,durationMs:null,error:null,lastError:null,model,modelLabel,permissionProfile,plan:null,retries:[],phase:null,entries:new Map(),whole:seen,unnamed:null,held:null,wentOn:false};
     expected={};unsaid=false;
   }
   // The turn's start with the items it has by now, then the notices that waited for it. Nothing once it was said.
@@ -248,6 +252,24 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     for(const [id,entry] of turn.entries){if(id===text(noticeId))break;if(entry.item.type!=="notice")last=id}
     return last;
   }
+  // Codex ended the turn for want of room, and it is to go on by itself: it runs on for the windows, waiting, until it does (letGo).
+  function hold(given,{message,retryAtMs}){
+    const at=now(),frames=[...opened(),...name("commentary")];turn.held=given;
+    // Nothing of it works meanwhile: what the failure cut off reads stopped.
+    for(const entry of turn.entries.values())if(entry.open){
+      entry.open=false;entry.completedAtMs=at;if(typeof entry.item.status==="string"&&!SETTLED_ITEM_STATUSES.has(entry.item.status))entry.item={...entry.item,status:"stopped"};
+      frames.push(inTurn("item/completed",{item:entry.item,completedAtMs:at}));
+    }
+    const held=waits();
+    return [...frames,...kept(held?{...held,message,retryAtMs,updatedAtMs:Math.max(at,held.updatedAtMs+1)}:{id:`retry-${turn.retries.length+1}`,message,state:"running",afterItemId:[...turn.entries.keys()].at(-1)??null,startedAtMs:at,updatedAtMs:at,retryAtMs})];
+  }
+  /** Ends the turn that waits: Codex goes on in a turn after it ("wentOn"), the person stopped it ("stopped"), or it failed as Codex said ("failed"). */
+  function letGo(how){
+    const given=turn?.held;if(!given)return [];
+    turn.held=null;turn.wentOn=how==="wentOn";if(turn.wentOn)return end({...given,status:"completed",error:null});
+    // Codex has said that the thread rests, which was kept back while the turn waited.
+    return [...end(how==="failed"?given:{...given,status:"interrupted",error:null}),frame("thread/status/changed",{status:{type:"idle"}})];
+  }
   function end(given){
     const at=now(),frames=[...opened(),...name("final"),...settleRetry(given?.status==="completed"?"recovered":"stopped")];
     turn.status=TURN_STATUS[given?.status]??"completed";if(turn.status==="inProgress")turn.status="completed";
@@ -286,10 +308,10 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     const turnId=params.turnId??params.turn?.id;
     if(method==="turn/started"&&params.turn?.id){
       if(running(turnId))return [];
-      const {message=false,...fields}=expected;begin(turnId,{startedAt:params.turn.startedAt,...fields});unsaid=true;
-      return message?[]:opened();
+      const over=letGo("wentOn"),{message=false,...fields}=expected;begin(turnId,{startedAt:params.turn.startedAt,...fields});unsaid=true;
+      return message?over:[...over,...opened()];
     }
-    if(method==="thread/status/changed")return [frame("thread/status/changed",{status:codexThreadStatus(params.status)})];
+    if(method==="thread/status/changed")return turn?.held&&params.status?.type==="idle"?[]:[frame("thread/status/changed",{status:codexThreadStatus(params.status)})];
     if(method==="mcpServer/startupStatus/updated")return params.trebellThreadNotice?notice(`mcp-start-${text(params.name)}`,text(params.trebellThreadNotice),"warning"):[];
     // What Codex's own reviewer let through needs no word: the step itself shows. A refusal, or no answer in time, is why a step is missing.
     if(method==="item/autoApprovalReview/completed"){
@@ -304,7 +326,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
       return [frame("thread/tokenUsage/updated",{turnId:turnId??null,tokenUsage:{total:counts(total),last:counts(last),modelContextWindow:params.tokenUsage.modelContextWindow||null,cost:null}})];
     }
     // The rest is about the turn that runs. A word on another, or one that comes once it ended, changes nothing: its end gave it whole.
-    if(!running(turnId))return [];
+    if(!running(turnId)||turn.held)return [];
     if(unsaid){
       if(params.item?.type!=="userMessage")return [...opened(),...take({method,params})];
       // The start holds the message, so its own start has nothing to add.
@@ -379,7 +401,12 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     /** A Stop was sent, or Codex left it unanswered (WIRE-PHASE-02). */
     stop(kind){return turn?.status==="inProgress"?[...opened(),phase({kind,startedAtMs:now()})]:[]},
     /** Ends the turn that runs without Codex's word: its app-server went. */
-    cutOff(message){return turn?.status==="inProgress"?end({id:turn.id,status:"failed",error:{message}}):[]},
+    cutOff(message){return turn?.status!=="inProgress"?[]:turn.held?letGo("failed"):end({id:turn.id,status:"failed",error:{message}})},
+    hold,letGo,
+    /** The turn that waits to go on by itself, or null. */
+    held:()=>turn?.held?{id:turn.id,model:turn.model,modelLabel:turn.modelLabel,permissionProfile:turn.permissionProfile}:null,
+    /** Whether the running turn did anything besides taking its message. */
+    worked:()=>Boolean(turn&&[...turn.entries.values()].some(entry=>!["userMessage","notice"].includes(entry.item.type))),
     notice,before,
   };
 }

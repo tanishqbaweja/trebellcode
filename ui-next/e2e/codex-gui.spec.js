@@ -212,6 +212,29 @@ test("CONV-ERROR-01 e, CONV-LIMIT-01, CONV-NOTICE-01, LEDGER-CONV-62, LEDGER-CON
   });
 });
 
+test("CONV-RETRY-01 e, WIRE-LIMIT-01 a: a Codex model with no room is waited for in the open, with a clock and Stop, and the turn goes on by itself",async({page})=>{
+  const busy={fail:"Selected model is at capacity. Please try a different model.",info:"serverOverloaded"};
+  await app(page,{scripts:{"Fix the parser":[{say:"Half of it.",phase:"commentary"},busy]},goesOn:[[{say:"The other half."}]]},async w=>{
+    const live=hook(page,"turn.live"),lines=hook(page,"turn.working");await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");
+    await expect(hook(page,"turn.retry")).toHaveText("Retrying. Selected model is at capacity. Please try a different model. Codex goes on by itself, try 1 of 2.");
+    await expect(live).toHaveAttribute("data-tb-state","retry");await expect(live).toContainText("Waiting to send the request again");await expect(live.locator("[data-tb-clock]")).toBeVisible();await expect(hook(page,"turn.stop")).toBeVisible();
+    const check=async()=>{await expect(final(page)).toHaveText("The other half.");await expect(lines).toHaveCount(2);await expect(page.locator('[data-tb="turn.end"],[data-tb="turn.error"],[data-tb="turn.continue"]')).toHaveCount(0);await expect(item(page,"userMessage")).toHaveCount(1);await tidy(page)};
+    await check();await page.reload();await check();await lines.first().click();await expect(hook(page,"turn.retry")).toContainText("Recovered after a retry");await expect(item(page,"textSegment","commentary")).toHaveText("Half of it.");
+    // Stop ends the wait too.
+    await input(page).fill("Fix the parser");await input(page).press("Enter");await expect(live).toHaveAttribute("data-tb-state","retry");await hook(page,"turn.stop").click();
+    await expect(hook(page,"turn.continue")).toHaveText("Continue");await expect(live).toHaveCount(0);expect(await w.requests("turn/start")).toHaveLength(3);
+  },{options:{busyWaitsMs:[2500,2500]}});
+});
+
+test("CONV-LIMIT-01 c, WIRE-LIMIT-01 d: a Codex turn that a used-up allowance ended says which one, when it resets and what would help, live and after a reload",async({page})=>{
+  const resetsAt=Math.floor(Date.now()/1000)+5*86_400,window=(usedPercent,windowDurationMins)=>({usedPercent,windowDurationMins,resetsAt});
+  await app(page,{steps:[{fail:"You've hit your usage limit.",info:"usageLimitExceeded"}],rateLimits:{rateLimits:{limitId:"codex",primary:window(40,300),secondary:window(100,10_080),credits:{hasCredits:false,unlimited:false,balance:"0"}}}},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");const line=hook(page,"turn.limit");
+    const check=async()=>{await expect(line).toHaveAttribute("data-tb-state","reset-known");await expect(line).toContainText("You've hit your usage limit. See Usage for your Codex limits.");await expect(hook(line,"limit.known")).toHaveText(/^The weekly limit is used up\. It resets on \S.* at \S.*\. With credits on your account Codex can go on sooner\.$/)};
+    await check();await page.reload();await check();
+  });
+});
+
 test("LEDGER-REC-5: a Codex that dies during a turn says so in the turn, keeps what it wrote, and the next message goes on in a new Codex",async({page})=>{
   await app(page,{scripts:{"Try again":[{say:"Back at work."}]},steps:[{say:"Half of it.",phase:"commentary"},{wait:"death"},{die:true}]},async w=>{
     await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Half of it.");await w.release("death");

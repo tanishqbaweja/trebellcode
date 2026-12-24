@@ -34,7 +34,8 @@ import type { ItemRecord, SendRecord } from "../store/records";
 import { itemAt, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
-import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
+import { limitWords } from "./limit-words";
+import { harnessOf, liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
 import type { CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
@@ -1129,8 +1130,10 @@ function SendNoticeRowView({ row }: { readonly row: SendNoticeRow }) {
 
 function EndRowView({ row }: { readonly row: EndRow }) {
   useDraw(row.key);
-  const { store } = useScope();
+  const { store, threadId } = useScope();
   const message = useTrebellStore(store, state => state.turns.byKey[row.turnKey]?.error?.message ?? "");
+  const allowance = useTrebellStore(store, state => state.turns.byKey[row.turnKey]?.error?.limit);
+  const harness = useTrebellStore(store, state => harnessOf(state, threadId));
   if (row.state === "noReply") {
     return (
       <div className={styles.row} data-tb-row-id={row.key} data-tb="turn.end" data-tb-state="noReply" data-tb-turn-id={row.turnId}>
@@ -1142,17 +1145,21 @@ function EndRowView({ row }: { readonly row: EndRow }) {
   // harness told (CONV-LIMIT-01). Neither is a stop by one of the person's hooks.
   const limit = row.state === "limit", warns = limit || row.state === "stopped";
   const Mark = warns ? WarningIcon : WarningCircleIcon;
+  const known = limit ? limitWords(allowance, harness, Date.now()) : "";
   return (
-    <div className={styles.row} data-tb-row-id={row.key} data-tb={limit ? "turn.limit" : warns ? "turn.end" : "turn.error"} data-tb-state={limit ? "reset-unknown" : warns ? "stopped" : undefined} data-tb-turn-id={row.turnId}>
+    <div className={styles.row} data-tb-row-id={row.key} data-tb={limit ? "turn.limit" : warns ? "turn.end" : "turn.error"} data-tb-state={limit ? (allowance?.resetsAtMs == null ? "reset-unknown" : "reset-known") : warns ? "stopped" : undefined} data-tb-turn-id={row.turnId}>
       <div className={`${styles.lane} ${styles.error}`}>
         <Mark className={`${styles.mark} ${warns ? styles.warningMark : styles.errorMark}`} aria-hidden="true" focusable="false" />
-        {message ? (
-          <p className={styles.errorText} dir="auto" data-tb-data="">
-            {message}
-          </p>
-        ) : (
-          <p className={styles.errorText}>{t("conv.error.noMessage")}</p>
-        )}
+        <div className={styles.errorText}>
+          {message ? (
+            <p dir="auto" data-tb-data="">
+              {message}
+            </p>
+          ) : (
+            <p>{t("conv.error.noMessage")}</p>
+          )}
+          {known && <p className={styles.why} data-tb="limit.known">{known}</p>}
+        </div>
       </div>
     </div>
   );
