@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { askedQuestions, questionItem, storedQuestion } from "../src/asked-questions.mjs";
+import { answerNotTaken, askedQuestions, questionItem, storedQuestion } from "../src/asked-questions.mjs";
 import { questionItem as questionSchema } from "../src/ui-protocol/items.mjs";
 
 const RUNNER={id:"q1",header:"Test runner",question:"Which runner should the new test use?",options:[{label:"node --test",description:"Built in"},{label:"vitest",value:"runner-2"},"jest"]};
@@ -39,4 +39,12 @@ test("REQUEST-KEPT-01, WIRE-SHAPE-02: the kept question is an item of the timeli
 test("REQUEST-KEPT-01: what a thread keeps of one request is bounded",()=>{
   const {questions}=askedQuestions(Array.from({length:30},(_,index)=>({id:"q"+index,question:"w".repeat(9000),options:Array.from({length:80},()=>({label:"l".repeat(900)}))})),{q0:{answers:["s".repeat(90_000)]}});
   assert.equal(questions.length,20);assert.equal(questions[0].question.length,4001);assert.equal(questions[0].others.length,50);assert.equal(questions[0].others[0].length,401);assert.equal(questions[0].said.length,20_001);
+});
+
+test("REQUEST-KEPT-01: a call that failed with its answer says why, cut to a length, and says it plainly where its harness gives no words",()=>{
+  const answered=askedQuestions([RUNNER],{q1:{answers:["jest"]}}),noted=answerNotTaken(answered,"The form was gone.");
+  assert.deepEqual(noted,{...answered,note:"The form was gone."});assert.equal(answerNotTaken(noted,"Something else."),noted,"the first reason stands");
+  assert.equal(answerNotTaken(answered,"x".repeat(600)).note.length,501);assert.equal(answerNotTaken(answered,"").note,"The agent did not get this answer.");
+  for(const other of [askedQuestions([RUNNER]),askedQuestions([RUNNER],null),null])assert.equal(answerNotTaken(other,"The form was gone."),other);
+  assert.equal(questionSchema.parse(questionItem({id:"i",status:"failed",asked:noted})).note,"The form was gone.");
 });
