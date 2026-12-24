@@ -48,11 +48,13 @@ function classicSubmitServices(root){
 // finish within milliseconds, so their pills read under a second ("done · 0.1s"), or "done" for one that took no time at all.
 // submit: the submit's services in place of the classic page's answers (classicSubmitServices), each by its name; journal: the relay's
 // journal, for a test that reads what the relay was asked (its recordProtocol hears every request, the submit's own among them).
+// restart() is Trebell quit and started again: the relay closes, and another opens on the same home, at an address of its own (wsUrl).
 export async function startRelayHarness({replies=[],submit={},journal=null}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-relay-history-")),home=join(root,"home"),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
-  const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env),threads=[];
+  const runtimeManager=new AgentRuntimeManager({state,env}),threads=[];
+  let threadStore=new AgentThreadStore(env);
   const providerMeta={runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:"auto",projectless:false,environmentId:null};
   const seedThread=(name,turns=[])=>{
     const thread=threadStore.create({runtime:"native",cwd:repo,providerSessionId:"relay-history-"+(threads.length+1),model:"gpt-5.6",name,preview:name,providerMeta});
@@ -70,16 +72,23 @@ export async function startRelayHarness({replies=[],submit={},journal=null}={}){
     const toolCalls=value.toolCalls||[];
     return {id:"relay-history-"+calls,provider:request.provider,model:request.model,text:value.text||"",toolCalls,finishReason:toolCalls.length?"tool_calls":"stop",usage:{}};
   };
-  const relayServer=createServer((_req,res)=>{res.writeHead(404);res.end()});
-  const relay=attachAgentRelay(relayServer,{runtimeManager,threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,version:"relay-history-fixture",submitServices:{...classicSubmitServices(root),...submit},...(journal?{journal}:{})});
-  const relayPort=await freePort();await new Promise((resolve,reject)=>relayServer.listen(relayPort,"127.0.0.1",resolve).once("error",reject));
+  const start=async()=>{
+    const server=createServer((_req,res)=>{res.writeHead(404);res.end()});
+    const relay=attachAgentRelay(server,{runtimeManager,threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,version:"relay-history-fixture",submitServices:{...classicSubmitServices(root),...submit},...(journal?{journal}:{})});
+    const port=await freePort();await new Promise((resolve,reject)=>server.listen(port,"127.0.0.1",resolve).once("error",reject));
+    return {server,relay,port};
+  };
+  let running=await start();
+  const stop=async()=>{await running.relay.close();await new Promise(resolve=>running.server.close(()=>resolve()))};
   return {
     // state: the relay's own state store, which a page can keep its thread meta in (routeRelayApp's metaStore), as the GUI server does.
     // root: the folder the run's repository, home and General chat folder are in.
-    root,repo,state,threadStore,threads,seedThread,wsUrl:`ws://127.0.0.1:${relayPort}/api/agent/ws`,providerCalls:()=>calls,
+    root,repo,state,threads,seedThread,providerCalls:()=>calls,
+    get threadStore(){return threadStore},get wsUrl(){return `ws://127.0.0.1:${running.port}/api/agent/ws`},
     // The thread's turns as the relay stores them.
     turns:thread=>threadStore.get(thread.id)?.turns||[],
-    async close(){await relay.close();await new Promise(resolve=>relayServer.close(()=>resolve()));await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})},
+    async restart(){await stop();threadStore.close();threadStore=new AgentThreadStore(env);threadStore.reconcileRestart();running=await start()},
+    async close(){await stop();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})},
   };
 }
 

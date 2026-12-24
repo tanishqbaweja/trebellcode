@@ -1,11 +1,13 @@
+import { sharedRuntimeCapabilities } from "../../../src/runtime-capabilities.mjs";
 import { requestNewDraft } from "../app/new-draft";
 import { dismissMenus } from "../keys/focus";
 import { clearFailure, runAction } from "./actions";
 import { currentRoute, navigate, useRoute, watchRoute } from "../router/router";
 import { HOME } from "../router/routes";
+import type { ThreadFeedRecord } from "../protocol/wire";
 import { NARROW_NARROW } from "../shell/sizes";
 import { appTimeline } from "../socket/connection";
-import { readsThread, trebellStore, type TrebellState, type TrebellStore } from "../store/store";
+import { changesThread, readsThread, trebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { AgeClock } from "./age-clock";
 import { followSeen } from "./seen";
 import type { SidebarSource } from "./source";
@@ -59,6 +61,14 @@ export function showMain(store: TrebellStore, ready?: () => void): void {
   } else ready?.();
 }
 
+/** Whether a thread's harness can copy its conversation. One that says so session by session is known once the thread is read. */
+function forks(state: TrebellState, record: ThreadFeedRecord): boolean {
+  const can = sharedRuntimeCapabilities(record.harness).fork as boolean | "runtime";
+  if (can !== "runtime") return can;
+  const meta = state.threads.byId[record.id]?.providerMeta as { initialize?: { agentCapabilities?: { sessionCapabilities?: { fork?: unknown } } } } | undefined;
+  return meta?.initialize?.agentCapabilities?.sessionCapabilities?.fork != null;
+}
+
 function createAppSource(store: TrebellStore): SidebarSource {
   return {
     store,
@@ -90,7 +100,7 @@ function createAppSource(store: TrebellStore): SidebarSource {
       if (currentRoute().name !== "home") navigate(HOME);
     },
     retryList: () => void appTimeline()?.readThreads(),
-    offers: (action, record) => record.harness === "native" || action === "copyId",
+    offers: (action, record) => action === "copyId" || (changesThread(store.getState(), record.id) && (action !== "fork" || forks(store.getState(), record))),
     act: runAction,
   };
 }

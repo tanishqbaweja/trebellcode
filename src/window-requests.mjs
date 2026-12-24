@@ -11,7 +11,8 @@ export function windowRequests(windows,requests,isOpen){
   }
   function offer(id,pending,wait=true){
     if(pending.holder)return;
-    const accepts=window=>isOpen(window)&&takesRequest(window.hello,pending.method);
+    // only: the windows that read the thread the request is about, for a thread not every window has.
+    const accepts=window=>isOpen(window)&&takesRequest(window.hello,pending.method)&&(!pending.only||pending.only(window));
     let holder=pending.sender;
     if(!accepts(holder)||!holder.initialized){
       holder=null;

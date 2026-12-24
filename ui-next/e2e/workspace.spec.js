@@ -56,6 +56,158 @@ test("LAYOUT-HEADER-01, KEYS-LAYER-01: the feed names the project and title, ren
   await page.keyboard.press("Control+n");await expect(title).toHaveText("New thread");
 });
 
+test("LAYOUT-HEADER-01 e: a rename the server refuses says why beside the title, which stays as it was, one made with the connection down says that, and once it is back the same rename goes",async({page})=>{
+  let refuse=true,wait=null;
+  const {socket,change}=await workspace(page,{overrides:{
+    "thread/name/set":({threadId,name})=>{if(refuse)throw rpcError("Thread name store is read-only");change(threadId,{title:name});return {thread:thread(threadId)}},
+    "trebell/threads/list":async(params,feed)=>{await wait?.promise;return feed.list(params)},
+  }});
+  const title=hook(page,"header.title"),edit=hook(page,"header.titleEdit"),failed=hook(page,"header.renameFailed");
+  const rename=async name=>{await title.click();await edit.fill(name);await edit.press("Enter");await expect(title).toBeFocused()};
+  await rename("Ship the release");
+  await expect(failed).toHaveText("Could not rename the thread. Thread name store is read-only");
+  // A narrow header cuts the line short, so all of it is on hover too.
+  await expect(failed).toHaveAttribute("title","Could not rename the thread. Thread name store is read-only");
+  await expect(title).toHaveText("Fix the parser");await expect(row(page,"a")).toContainText("Fix the parser");
+  // The socket is down until its handshake, which waits here.
+  await page.routeWebSocket(/\/api\/agent\/ws$/,ws=>{ws.onMessage(()=>{})});
+  await socket.sockets[0].close();
+  await expect(hook(page,"layout.shell")).not.toHaveAttribute("data-tb-connection","ready");
+  await rename("Ship it now");
+  await expect(failed).toHaveText("Could not rename the thread: the connection to Trebell's server is down.");
+  await expect(title).toHaveText("Fix the parser");
+  expect(socket.sent("thread/name/set")).toHaveLength(1);
+  await title.click();await expect(edit).toBeFocused();await page.keyboard.press("Escape");await expect(failed).toHaveCount(0);
+});
+
+test("LAYOUT-HEADER-01, COMPONENT-PRESS-01: Enter held on the title opens one edit and saves nothing, a double click opens it with the name selected, so what is typed takes its place",async({page})=>{
+  const {socket}=await workspace(page);
+  const title=hook(page,"header.title"),edit=hook(page,"header.titleEdit");
+  const selected=()=>edit.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd));
+  await title.focus();await page.keyboard.down("Enter");await expect(edit).toBeFocused();
+  for(let repeat=0;repeat<8;repeat+=1)await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(edit).toHaveCount(1);await expect(edit).toBeFocused();await expect(edit).toHaveValue("Fix the parser");
+  expect(await selected()).toBe("Fix the parser");
+  await page.keyboard.press("Escape");await expect(title).toBeFocused();
+  await title.dblclick();await expect(edit).toBeFocused();
+  expect(await selected()).toBe("Fix the parser");
+  await page.keyboard.type("Release day");await expect(edit).toHaveValue("Release day");
+  expect(socket.sent("thread/name/set")).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect.poll(()=>socket.sent("thread/name/set").map(x=>x.params)).toEqual([{threadId:"a",name:"Release day"}]);
+});
+
+test("SIDEBAR-OPEN-01, LAYOUT-LOADING-01: a thread that is slow to open is the current one at once, named by the header and said to be opening, with no start screen and nothing of the thread left, whose own late answer changes nothing",async({page})=>{
+  const slow=hold(),late=hold();
+  const {socket,change}=await workspace(page,{overrides:{
+    "thread/resume":async({threadId})=>{if(threadId==="b")await slow.promise;if(threadId==="c")await late.promise;return {thread:thread(threadId)}},
+    "thread/turns/list":async({threadId})=>{if(threadId==="b")await slow.promise;if(threadId==="c")await late.promise;return {data:[turn({a:1,b:2,c:3,d:4}[threadId])],nextCursor:null}},
+  }});
+  change("b",{title:"Tidy the changelog"});change("c",{title:"Port the reader"});
+  await expect(hook(page,"turn.item").first()).toContainText("Question 1");
+  await input(page).fill("My draft in a");
+  // Every frame of the open, from the press on.
+  await page.evaluate(()=>{
+    window.seen=[];
+    const look=()=>{window.seen.push([document.querySelector('[data-tb="thread"]')?.dataset.tbThreadId??null,document.querySelector('[data-tb="start"]')!==null,document.querySelector('[data-tb="conv"]')?.textContent.includes("Question 1")??false]);window.next=requestAnimationFrame(look)};
+    look();
+  });
+  await row(page,"b").click();
+  await expect(row(page,"b")).toHaveAttribute("aria-current","page");
+  await expect(hook(page,"header.title")).toHaveText("Tidy the changelog");
+  await expect(hook(page,"lane.opening")).toHaveText("Opening thread");
+  await expect(input(page)).toHaveValue("");
+  const frames=await page.evaluate(()=>{cancelAnimationFrame(window.next);return window.seen});
+  expect(frames.some(([,start])=>start),"no start screen in any frame").toBe(false);
+  expect(frames.filter(([shown,,old])=>shown==="b"&&old),"nothing of the thread left under the new one's name").toEqual([]);
+  // Pressed again while it opens, the thread is asked for once.
+  await row(page,"b").click();
+  expect(socket.sent("thread/resume").map(x=>x.params.threadId)).toEqual(["a","b"]);
+  // Another one opened meanwhile takes its place, then a new thread, then the one after that: the last asked for stays, whichever answers
+  // first.
+  await row(page,"c").click();await page.keyboard.press("Control+n");
+  await expect(hook(page,"start")).toBeVisible();
+  late.release();await page.waitForTimeout(300);
+  await expect(hook(page,"start")).toBeVisible();await expect(hook(page,"thread")).toHaveCount(0);
+  await row(page,"d").click();
+  await expect(hook(page,"turn.item").first()).toContainText("Question 4");
+  slow.release();await page.waitForTimeout(300);
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","d");
+  await expect(hook(page,"turn.item").first()).toContainText("Question 4");
+  await expect(row(page,"d")).toHaveAttribute("aria-current","page");
+  await row(page,"a").click();await expect(input(page)).toHaveValue("My draft in a");
+});
+
+test("CONV-SYNC-03 f: what happens to a thread's turns while it opens shows once and as it is: a turn that ends keeps its measured time and leaves the next message to start a turn, one that starts runs with its step, a queued message the harness starts shows once, and a turn started again keeps the steps it had",async({page})=>{
+  const ask=(id,text)=>({type:"userMessage",id,content:[{type:"text",text}]});
+  const step=(id,status="inProgress")=>({type:"commandExecution",id,command:`npm run ${id}`,status,aggregatedOutput:""});
+  const run=(id,items,patch={})=>({id,status:"inProgress",startedAtMs:Date.now()-60_000,model:"gpt-5.6",permissionProfile:"supervised",items,...patch});
+  const ended={status:"completed",durationMs:4_000};
+  let socket=null;
+  const send=(method,threadId,params)=>socket.frame(method,{threadId,...params});
+  // What the harness does between the window's request and its answer, which still holds the turn as it was when it was asked.
+  const live={b:()=>run("run-b",[ask("ask-b","Move the tables"),step("step-b")]),d:()=>run("run-d",[ask("ask-d","Move the rest")])};
+  const during={
+    b(){
+      send("item/completed","b",{turnId:"run-b",item:step("step-b","completed"),completedAtMs:Date.now()});
+      send("turn/completed","b",{turn:run("run-b",[],ended)});
+    },
+    c(){
+      send("turn/started","c",{turn:run("run-c",[])});
+      send("item/completed","c",{turnId:"run-c",item:ask("ask-c","Run the tests"),completedAtMs:Date.now()});
+      send("item/started","c",{turnId:"run-c",item:step("step-c"),startedAtMs:Date.now()});
+    },
+    d(){
+      send("turn/completed","d",{turn:run("run-d",[],ended)});
+      send("turn/started","d",{turn:run("next-d",[])});
+      send("item/completed","d",{turnId:"next-d",item:ask("ask-next","A queued follow-up"),completedAtMs:Date.now()});
+    },
+  };
+  // The page that follows is read once all of that has happened.
+  const cut=[ask("ask-cut","Build it"),step("step-cut","completed")];
+  const pages={
+    b:()=>[run("run-b",[ask("ask-b","Move the tables"),step("step-b","completed")],ended)],
+    c:()=>[run("run-c",[ask("ask-c","Run the tests"),step("step-c")])],
+    d:()=>[run("next-d",[ask("ask-next","A queued follow-up")]),run("run-d",[ask("ask-d","Move the rest")],ended)],
+    "extra-4":()=>[run("run-cut",[...cut,step("step-again")])],
+  };
+  ({socket}=await workspace(page,{count:5,overrides:{
+    "thread/resume":({threadId})=>{
+      const turn=live[threadId]?.();
+      const answer={thread:{...thread(threadId),status:turn?{type:"active",activeFlags:[]}:{type:"idle"}},...(turn?{liveTurn:turn}:{})};
+      during[threadId]?.();
+      return answer;
+    },
+    "thread/turns/list":({threadId})=>{
+      if(threadId==="extra-4"){
+        send("turn/started",threadId,{turn:run("run-cut",[])});
+        send("item/started",threadId,{turnId:"run-cut",item:step("step-again"),startedAtMs:Date.now()});
+      }
+      return pages[threadId]?{data:pages[threadId](),nextCursor:null}:pageOfTurns;
+    },
+  }}));
+  await expect(hook(page,"turn.item").first()).toBeVisible();
+  const line=id=>page.locator(`[data-tb="turn.working"][data-tb-turn-id="${id}"]`),item=id=>page.locator(`[data-tb="turn.item"][data-tb-item-id="${id}"]`);
+  const stop=hook(page,"turn.stop");
+  await row(page,"b").click();
+  await expect(line("run-b")).toHaveAttribute("data-tb-state","ended");
+  await expect(line("run-b")).toContainText("Finished in 4s, 1 step");
+  await expect(item("ask-b")).toHaveCount(1);await expect(stop).toHaveCount(0);
+  await input(page).fill("And the indexes");await input(page).press("Enter");
+  await expect.poll(()=>socket.sent("trebell/turn/submit").map(({params})=>[params.target,params.followUp??null])).toEqual([[{threadId:"b"},null]]);
+  await row(page,"c").click();
+  await expect(line("run-c")).toHaveAttribute("data-tb-state","working");await expect(stop).toBeVisible();
+  await expect(item("ask-c")).toHaveCount(1);await expect(item("step-c")).toHaveCount(1);
+  await row(page,"d").click();
+  await expect(line("next-d")).toHaveAttribute("data-tb-state","working");await expect(line("run-d")).toHaveAttribute("data-tb-state","ended");
+  await expect(line("run-d")).toContainText("Finished in 4s");
+  await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]')).toHaveText(["Move the rest","A queued follow-up"]);
+  await row(page,"extra-4").click();
+  await expect(line("run-cut")).toHaveAttribute("data-tb-state","working");await expect(stop).toBeVisible();
+  for(const id of ["ask-cut","step-cut","step-again"])await expect(item(id)).toHaveCount(1);
+});
+
 test("LAYOUT-HEADER-01 d: the desktop bridge changes Maximize to Restore and each press goes to the window once",async({page})=>{
   await page.addInitScript(()=>{
     window.calls=[];window.trebellDesktop={maximized:async()=>true,onMaximized:fn=>{window.changed=fn;return ()=>{}},

@@ -349,7 +349,8 @@ export class TrebellStateStore {
       const key=nested?edit?.model:edit;
       const runtime=typeof key==="string"&&key.length<=500?/^([^:]+):[^:]*:.+$/.exec(key)?.[1]:null;
       if(!runtime)throw new Error("Invalid model key");
-      const choices=harnessTurnOptions(runtime);
+      // Codex takes a level and a speed too, in its own shapes (src/turn-start-params.mjs codexModelChoices).
+      const choices=runtime==="codex"?{reasoningEffort:null,serviceTier:null}:harnessTurnOptions(runtime);
       if(nested){
         // Context and thinking can change in different windows for the very same model. Only an explicitly
         // named option is an edit. Clone the row before the first change so a later refusal leaves it intact.

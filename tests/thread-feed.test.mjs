@@ -143,6 +143,21 @@ test("WIRE-FEED-01 b: 450 threads read in pages of 200 come in three pages, each
     assert.throws(()=>feed.list(params),error=>error.code===-32602,JSON.stringify(params));
 });
 
+test("WIRE-FEED-03: a thread whose time was written in milliseconds is listed as one in seconds is, each in its place, and one never updated by when it was made",async t=>{
+  const {repo,state,feed}=await feedOn(t);
+  const listed=(id,updatedAt,createdAt=updatedAt)=>state.updateThreadMeta(id,{runtime:"codex",runtimeInstanceId:"codex-default",cwd:repo,environmentId:null,
+    threadSnapshot:{id,name:id,cwd:repo,updatedAt,createdAt,status:{type:"notLoaded"},section:null,runtime:"codex"}});
+  listed("seconds",BASE_S+20);listed("milliseconds",(BASE_S+30)*1000);listed("older-milliseconds",(BASE_S+10)*1000);listed("never-updated",null,BASE_S+15);
+  assert.deepEqual(feed.list({}).threads.map(record=>[record.id,record.activityAtMs-BASE_S*1000]),[["milliseconds",30_000],["seconds",20_000],["never-updated",15_000],["older-milliseconds",10_000]]);
+});
+
+test("WIRE-FEED-01: an older record that names no harness is Codex's by its copy of the thread or by its profile's id, and one with another harness's profile is not",async t=>{
+  const {repo,state,feed}=await feedOn(t);
+  const older=(id,updatedAt,{runtime,...meta}={})=>state.updateThreadMeta(id,{cwd:repo,...meta,threadSnapshot:{id,preview:id,cwd:repo,updatedAt,...(runtime?{runtime}:{})}});
+  older("by-profile",BASE_S+30,{runtimeInstanceId:"codex-profile-2"});older("by-copy",BASE_S+20,{runtime:"codex"});older("claude-old",BASE_S+10,{runtimeInstanceId:"claude-default"});
+  assert.deepEqual(feed.list({}).threads.map(({id,harness,project})=>[id,harness,project.path]),[["by-profile","codex",repo],["by-copy","codex",repo]]);
+});
+
 test("WIRE-FEED-01 d: a thread that moves from a page the window has not read to one it has read, by a turn's end or by a write the feed is not told of, comes in a changed frame, and the pages and frames hold every thread once",async t=>{
   const {repo,threadStore,feed,frames}=await feedOn(t);
   const made=[];for(let index=0;index<450;index++)made.push(relayThread(threadStore,{cwd:repo,name:"Thread "+index,activeS:BASE_S-index}).id);

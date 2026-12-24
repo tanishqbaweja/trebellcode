@@ -5,11 +5,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { checkLedger, citation, citedTests, main, parseLedger, parseSources, specTests, suiteCounts, suiteTests, testsOutsideSpecs, testsOutsideUnitFiles, unitCounts, unitTests } from "../scripts/ui-ledger.mjs";
+import { carriedRows, checkLedger, citation, citedTests, main, parseLedger, parseSources, specTests, suiteCounts, suiteTests, testsOutsideSpecs, testsOutsideUnitFiles, unitCounts, unitTests } from "../scripts/ui-ledger.mjs";
 
 const exec=promisify(execFile);
 const root=fileURLToPath(new URL("..",import.meta.url));
-const fixtures=join(root,"tests","fixtures","ui-ledger"),suiteDir=join(fixtures,"e2e"),unitRoot=join(fixtures,"unit");
+const fixtures=join(root,"tests","fixtures","ui-ledger"),suiteDir=join(fixtures,"e2e"),unitRoot=join(fixtures,"unit"),carriedRoot=join(fixtures,"carried");
 const parsed=file=>specTests(readFileSync(join(suiteDir,file),"utf8"),file,{dir:suiteDir});
 const titled=(tests,title)=>{const found=tests.filter(item=>item.title===title);assert.equal(found.length,1,"one test titled "+title);return found[0]};
 const run=(...argv)=>{const lines=[];const code=main(argv,{log:line=>lines.push(line),cwd:root});return {code,output:lines.join("\n")}};
@@ -440,6 +440,99 @@ test("a run that names --dir and --root reads both suites and --check cites from
   assert.equal(missing.code,2);
   assert.match(missing.output,/^Cannot read the unit tests in /);
   assert.equal(run("--root").code,2);
+});
+
+test("a cell that names a test file and no title of it is reported, in the classic sources and in the new tests, since it cites nothing",()=>{
+  assert.deepEqual(parseSources('a.spec.js; b.spec.js "a title"').problems,["a.spec.js with no title after it; quote the test's title, or write (all n)"]);
+  assert.deepEqual(parseSources('a.spec.js "a title"; b.spec.js').problems,["b.spec.js with no title after it; quote the test's title, or write (all n)"]);
+  assert.deepEqual(parseSources('a.spec.js "a title"; a.spec.js').problems,["a.spec.js with no title after it; quote the test's title, or write (all n)"]);
+  assert.deepEqual(parseSources('a.spec.js b.spec.js (all 2)').problems,["a.spec.js with no title after it; quote the test's title, or write (all n)"]);
+});
+
+test("--check passes when every spec item a row names is a heading of a chapter and every new test names a test of the new UI or the server, and allows a row with neither",()=>{
+  const {code,output}=run("--check","--root",carriedRoot,"--ledger",join(carriedRoot,"ledger.md"));
+  assert.equal(code,0,output);
+  assert.match(output,/^The new UI's side: 3 of the rows name a spec item and 2 a new test\.$/m);
+  const [first,,third,fourth]=parseLedger(readFileSync(join(carriedRoot,"ledger.md"),"utf8")).rows;
+  assert.deepEqual([first.items,first.milestone,first.behaviour],[["CONV-PLAN-01","WIRE-PLAN-01"],"M1","A turn shows its plan."]);
+  assert.deepEqual(first.tests.map(ref=>ref.file),["ui-next/e2e/plans.spec.js","ui-next/e2e/plans.spec.js","ui-next/e2e/plans.spec.js","ui-next/src/composer/choices.test.ts","tests/turn-plan.test.mjs"]);
+  assert.deepEqual([third.items,third.tests,fourth.items,fourth.tests],[["CONV-PLAN-01"],[],[],[]]);
+});
+
+test("--check names every spec item that is no heading of a chapter or is marked Removed, and every new test whose file or title is not there, names two tests, counts wrong, never runs or cannot be read",()=>{
+  const ledger=join(carriedRoot,"ledger-gaps.md"),result=checkLedger([],readFileSync(ledger,"utf8"),{repository:carriedRoot});
+  assert.equal(result.ok,false);
+  assert.deepEqual(result.items,[
+    "LEDGER-FIX-1 (line 5): CONV-NONE-01 is no heading of a chapter in docs/ui-spec","LEDGER-FIX-1 (line 5): CONV-NAMED-01 is no heading of a chapter in docs/ui-spec",
+    "LEDGER-FIX-2 (line 6): CONV-OLD-01 is marked Removed in 03-conversation.md",
+  ]);
+  assert.deepEqual(result.tests,[
+    'LEDGER-FIX-4 (line 8): ui-next/e2e/missing.spec.js "anything": there is no such file',
+    'LEDGER-FIX-4 (line 8): ui/e2e/plans.spec.js "anything" is no test file of the new UI or the server (ui-next/e2e/*.spec.js, ui-next/src/**/*.test.ts or tests/*.test.mjs)',
+    'LEDGER-FIX-5 (line 9): ui-next/e2e/plans.spec.js "a plan nobody shows" matches no test',
+    'LEDGER-FIX-5 (line 9): ui-next/e2e/plans.spec.js "CONV-PLAN-01 a:"… matches 2 tests; a title names one',
+    "LEDGER-FIX-6 (line 10): tests/turn-plan.test.mjs (all 3): the file has 2 tests",
+    'LEDGER-FIX-7 (line 11): ui-next/e2e/plans.spec.js "CONV-PLAN-01 b: waits for a later item": the test "CONV-PLAN-01 b: waits for a later item" never runs, as it is marked skip',
+    'LEDGER-FIX-7 (line 11): ui-next/src/composer/choices.test.ts "a level still to come": the test "a level still to come" never runs, as it is marked todo',
+  ]);
+  assert.deepEqual(result.problems,[
+    'line 7 (LEDGER-FIX-3): spec item: cannot read "CONV-PLAN-01 (later)"; name items by their ids, separated by commas',
+    "line 12 (LEDGER-FIX-8): new test: ui-next/e2e/plans.spec.js with no title after it; quote the test's title, or write (all n)",
+    'line 13 (LEDGER-FIX-9): new test: cannot read "(a, the plan)"',
+    'line 14 (LEDGER-FIX-10): new test: "no test:" belongs to the classic sources; a new test is a test',
+  ]);
+  const {code,output}=run("--check","--root",carriedRoot,"--ledger",ledger);
+  assert.equal(code,1);
+  assert.match(output,/^Spec items that no chapter states \(3\):$/m);
+  assert.match(output,/^New tests that do not hold \(7\):$/m);
+  assert.doesNotMatch(output,/Every test is cited/);
+});
+
+test("--carried lists every row to keep of the milestones named that names no spec item or no new test, and exits with 1 until there is none, while a dropped row waits for nothing",()=>{
+  const ledger=join(carriedRoot,"ledger.md"),carried=(...argv)=>run("--carried",...argv,"--root",carriedRoot,"--ledger",ledger);
+  const done=carried("M1");
+  assert.equal(done.code,0,done.output);
+  assert.match(done.output,/^Ledger tests\/fixtures\/ui-ledger\/carried\/ledger\.md, rows to keep that name a spec item and a new test: M1 2 of 2\.$/m);
+  const left=carried("M1,M2");
+  assert.equal(left.code,1);
+  assert.deepEqual(left.output.split("\n"),[
+    "Ledger tests/fixtures/ui-ledger/carried/ledger.md, rows to keep that name a spec item and a new test: M1 2 of 2, M2 0 of 2.","",
+    "Rows the new UI does not carry yet (2):",
+    "  LEDGER-FIX-3 (line 7, M2): no new test. A row that names its spec item and still waits for its test, with a behaviour long enough that the…",
+    "  LEDGER-FIX-4 (line 8, M2): no spec item; no new test. A row that names neither.",
+  ]);
+  // With --check both reports show, and either one fails the run.
+  const both=carried("M2","--check");
+  assert.equal(both.code,1);
+  assert.match(both.output,/^The new UI's side: 3 of the rows name a spec item and 2 a new test\.$/m);
+  assert.match(both.output,/^Rows the new UI does not carry yet \(2\):$/m);
+  assert.equal(carried("M1","--check").code,0);
+});
+
+test("--carried counts a row as carried only when what it names holds, so the gate cannot pass on a test that is not there or a row it cannot read",()=>{
+  const ledger=join(carriedRoot,"ledger-gaps.md"),{code,output}=run("--carried","M1","--root",carriedRoot,"--ledger",ledger);
+  assert.equal(code,1);
+  assert.match(output,/rows to keep that name a spec item and a new test: M1 1 of 11\.$/m);
+  assert.match(output,/^ {2}LEDGER-FIX-1 \(line 5, M1\): CONV-NONE-01 is no heading of a chapter in docs\/ui-spec; CONV-NAMED-01 is no heading of a chapter in docs\/ui-spec\. An item that is no heading/m);
+  assert.match(output,/^ {2}LEDGER-FIX-4 \(line 8, M1\): ui-next\/e2e\/missing\.spec\.js "anything": there is no such file; ui\/e2e\/plans\.spec\.js "anything" is no test file/m);
+  assert.match(output,/^ {2}LEDGER-FIX-9 \(line 13, M1\): no new test; new test: cannot read "\(a, the plan\)"\. Words beside a file/m);
+  assert.doesNotMatch(output,/LEDGER-FIX-11/);
+  const lost="| id | milestone | status |\n|---|---|---|\n| LEDGER-FIX-1 | M1 | keep |\n",held="| id | classic sources | spec item | new test | milestone | status |\n|---|---|---|---|---|---|\n| LEDGER-FIX-2 | no test: tests/turn-plan.test.mjs:1 | CONV-PLAN-01 | tests/turn-plan.test.mjs (all 2) | M1 | keep |\n";
+  assert.equal(carriedRows(held,["M1"],{repository:carriedRoot}).ok,true);
+  assert.deepEqual(carriedRows(held+"\n"+lost,["M1"],{repository:carriedRoot}).lost,['line 7: LEDGER-FIX-1 is in a table with no "classic sources" column']);
+  assert.equal(carriedRows(held+"\n"+lost,["M1"],{repository:carriedRoot}).ok,false);
+});
+
+test("--carried refuses a milestone no row to keep has, a missing list and a company other than --check, so that a mistyped gate never passes",()=>{
+  const at=["--root",carriedRoot,"--ledger",join(carriedRoot,"ledger.md")];
+  const typo=run("--carried","M1,M11",...at);
+  assert.equal(typo.code,2);
+  assert.match(typo.output,/^No row to keep has the milestone "M11"\.$/m);
+  assert.equal(run("--carried","",...at).code,2);
+  assert.equal(run(...at,"--carried").code,2);
+  assert.equal(run("--carried","M1","--list",...at).code,2);
+  assert.match(run("--carried","M1","--json",...at).output,/--carried goes alone or with --check/);
+  assert.equal(run("--carried","M1","--root",carriedRoot,"--ledger",join(carriedRoot,"no-such-ledger.md")).code,2);
 });
 
 // The problem a use of the runner's test other than a call of it, or of one of its members by name, gives.

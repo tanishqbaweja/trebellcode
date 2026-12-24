@@ -1,0 +1,558 @@
+import { randomUUID } from "node:crypto";
+import { attachmentName } from "./attachment-line.mjs";
+import { codexThreadSettings } from "./codex-messages.mjs";
+import { ensureRuntimeProject, normalizedPath } from "./codex-projects.mjs";
+import { codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
+import { codexItem, codexTurn, createCodexTimeline } from "./codex-timeline.mjs";
+import { compactThreadSnapshot } from "./thread-snapshot.mjs";
+import { turnInput } from "./turn-start-params.mjs";
+
+// The Codex threads of the new UI (docs/ui-spec/15-wire.md WIRE-CODEX-01 to WIRE-CODEX-03). Codex keeps its threads in app-servers of its own,
+// one per thread that works, and speaks its own protocol. The server follows a thread for the windows: it is one more window on the Codex
+// relay (src/codex-relay.mjs connect), so every rule that holds for a window's Codex messages holds for these, and it gives the windows the
+// timeline every other harness's threads come in (src/codex-timeline.mjs).
+//
+// A thread that does not run is only read, from the catalog app-server, which starts nothing. It is followed once a turn of it runs, or to
+// send to it. A followed thread left idle is let go, and its app-server stops when no other window follows it.
+
+const IDLE_MS=10*60_000,SWEEP_MS=60_000,ANSWER_MS=60_000,START_MS=150_000,EXIT_WORDS_MS=300,GONE_MS=5000,TURNS_READ=20,PROJECT_MS=5000,REFRESH_MS=60_000,LIST_PAGES=5;
+const text=value=>String(value??"").trim();
+const seconds=ms=>Math.floor(ms/1000);
+const fault=(message,code=-32000,rpcData=null)=>Object.assign(new Error(message),{code,...(rpcData?{rpcData}:{})});
+const unreadable=message=>fault(message,-32602);
+// Codex's own ways of saying it does not know the method, for an older one that keeps no pages.
+const noMethod=error=>error?.code===-32601||/method not found|unknown variant/i.test(error?.message||"");
+const notLoaded=error=>/thread (?:is )?not (?:found|loaded)/i.test(error?.message||"");
+// Codex stores a thread with its first message: one that never got any has nothing there to archive or delete.
+const neverStored=error=>/no rollout found/i.test(error?.message||"");
+const plainly=error=>text(error?.message||error).replace(/\s+/g," ");
+
+/**
+ * connect: the relay's own window; read(threadId, method, params): a request to the catalog app-server of the thread's profile;
+ * runs(threadId): whether the server saw a turn of the thread start on an app-server that still lives; ended(threadId): why its app-server
+ * went, in words, or null; loaded(threadId): whether it has one now; switchProfile(threadId, instanceId): the thread goes on in another
+ * profile of the same Codex home; deleted(threadId): Trebell's own records of a deleted thread go; project(cwd): Trebell's project of a
+ * folder; profile(): the profile Codex's threads are listed for; atHand(): whether Codex runs already. state: the threads' records; notes: what Codex does not keep of a turn
+ * (src/codex-turn-notes.mjs).
+ * send(method, params): a frame for every window that reads Codex threads; ask({threadId, turnId, method, params, permissionMode}):
+ * {answer, cancel}, one request of the person, which waits for a window that can take it. touch(threadId): what the thread feed shows of it
+ * changed; turnEnded(threadId, turn): its queue may go on.
+ */
+export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS}){
+  const follows=new Map(),starting=new Map(),taken=new Map(),initialize={
+    clientInfo:{name:"trebell-code",title:"Trebell Code",version},
+    capabilities:{experimentalApi:true,mcpServerOpenaiFormElicitation:true,extensions:{"openai/form":{},"openai/elicitation":{form:{}}}},
+  };
+  let closing=false;
+
+  // ---- The thread's record
+  const metaOf=threadId=>state.threadMeta(threadId)||{};
+  const owns=threadId=>{const meta=metaOf(threadId);return text(meta.runtime||meta.threadSnapshot?.runtime).toLowerCase()==="codex"&&!meta.deletedAt};
+  const running=threadId=>follows.get(threadId)?.timeline?.running()??null;
+  function record(threadId){
+    const meta=metaOf(threadId),kept=meta.threadSnapshot||{},settings=meta.codexSettings||{},follow=follows.get(threadId),usage=follow?.usage??notes.latest(threadId,"usage");
+    const active=running(threadId)!==null||runs(threadId);
+    return {
+      id:threadId,runtime:"codex",providerSessionId:threadId,runtimeInstanceId:meta.runtimeInstanceId||null,cwd:text(meta.cwd)||text(kept.cwd)||null,
+      model:settings.model||kept.model||null,name:kept.name||null,preview:kept.preview||null,createdAt:Number(kept.createdAt)||0,updatedAt:Number(kept.updatedAt)||0,
+      // Codex says a thread is idle a moment after it ended the turn: whether one runs is known from the turns.
+      status:active?{type:"active",activeFlags:[]}:{type:follow?.status?.type==="systemError"?"systemError":"idle"},archived:Boolean(meta.archived),section:kept.section?.id?{id:text(kept.section.id),name:kept.section.name||null}:null,
+      // The mode, level and tier the thread goes on with until a turn names others.
+      settings:{collaborationMode:{mode:settings.mode||"default"},effort:settings.effort||null,serviceTier:settings.serviceTier||null},
+      providerMeta:{environmentId:meta.environmentId??null,runtimeInstanceId:meta.runtimeInstanceId||null,projectless:meta.projectless===true,permissionProfile:meta.permissionProfile||"supervised"},
+      ...(usage?{tokenUsage:usage}:{}),turns:[],
+    };
+  }
+  // The catalog's copy of the thread, which every list of threads reads. Only what changed is written.
+  function snapshot(threadId,patch){
+    const kept=metaOf(threadId).threadSnapshot||{},next=compactThreadSnapshot({...kept,id:threadId,runtime:"codex",...patch});
+    if(JSON.stringify(next)!==JSON.stringify(compactThreadSnapshot(kept)))state.updateThreadMeta(threadId,{threadSnapshot:next});
+  }
+  // An older Codex names no section: the one kept here stays.
+  const listed=(thread,kept={})=>({name:thread.name??null,preview:thread.preview??null,cwd:thread.cwd??null,model:thread.model??null,createdAt:thread.createdAt||0,updatedAt:thread.updatedAt||0,status:{type:"idle"},section:thread.section===undefined?kept.section??null:thread.section,projectId:thread.projectId??null});
+  function settle(threadId,source){
+    const settings=codexThreadSettings(threadId,source);if(!settings)return;
+    const mode=(source.threadSettings??source).collaborationMode?.mode,kept={model:settings.model,effort:settings.effort||null,serviceTier:settings.serviceTier||null,mode:mode==="plan"?"plan":"default"};
+    if(JSON.stringify(metaOf(threadId).codexSettings)===JSON.stringify(kept))return;
+    state.updateThreadMeta(threadId,{codexSettings:kept});
+    send("thread/settings/updated",{threadId,model:kept.model,settings:record(threadId).settings});
+  }
+
+  // ---- A window of the server's own on the thread's app-server
+  function open(){
+    // held: messages wait here while something they build on is still read. Null: each applies as it comes.
+    const follow={threadId:null,timeline:null,held:[],calls:new Map(),asks:new Map(),resolved:new Set(),usedAt:now(),busy:0,status:null,usage:null,begun:new Set(),waiters:new Set(),closed:false,ready:null};
+    follow.window=connect({initialize,onMessage:message=>receive(follow,message),onClose:()=>closed(follow)});
+    return follow;
+  }
+  function call(follow,method,params={},{timeoutMs=ANSWER_MS}={}){
+    if(follow.closed)return Promise.reject(fault("Codex stopped before it could answer. Try again."));
+    // Two connections must never share an id: a new thread's app-server is named by the id of the request that starts it.
+    const id="trebell-"+newId();
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>{follow.calls.delete(id);reject(fault(`Codex did not answer in ${Math.round(timeoutMs/1000)} s (${method}).`))},timeoutMs);timer.unref?.();
+      follow.calls.set(id,{resolve,reject,timer});follow.window.send({id,method,params});
+    });
+  }
+  async function using(follow,work){follow.busy++;try{return await work()}finally{follow.busy--;follow.usedAt=now()}}
+
+  function receive(follow,message){
+    if(message.id!=null&&!message.method){
+      const waiting=follow.calls.get(message.id);if(!waiting)return;
+      follow.calls.delete(message.id);clearTimeout(waiting.timer);
+      if(message.error)waiting.reject(fault(message.error.message||"Codex refused the request.",Number(message.error.code)||-32000));else waiting.resolve(message.result);
+      return;
+    }
+    const about=message.params?.threadId??message.params?.conversationId;
+    // An app-server runs its threads' sub-agents too, and Trebell tells every window of every thread.
+    if(follow.threadId!==null&&about!=null&&String(about)!==follow.threadId){
+      if(message.id!=null)follow.window.send({id:message.id,error:{code:-32601,message:`Unsupported Trebell client request: ${message.method}`}});
+      return;
+    }
+    if(message.id!=null)return void answer(follow,message).catch(error=>log("A Codex request could not be answered: "+plainly(error)));
+    if(message.method==="serverRequest/resolved")return withdraw(follow,message.params?.requestId);
+    if(follow.held){follow.held.push(message);return}
+    apply(follow,message);
+  }
+  function release(follow){
+    while(follow.held?.length){const message=follow.held.shift();if(apply(follow,message,true)===false)return}
+    follow.held=null;
+  }
+  // Applies one notification. Answers false when it has to wait for a page first: it goes back in front of the ones held behind it.
+  function apply(follow,message,held=false){
+    const {method,params={}}=message,{threadId,timeline}=follow;
+    if(method==="turn/completed"&&params.turn?.id&&params.turn.id===timeline.running()&&!timeline.whole()){
+      follow.held=[message,...(held?follow.held:[])];
+      // The turn was joined on its way, so its end is told with the steps from before too.
+      newestTurn(follow,2).then(turns=>timeline.fill(turns.find(turn=>turn.id===params.turn.id)?.items||[]),()=>timeline.fill([])).finally(()=>{if(!follow.closed)release(follow)});
+      return false;
+    }
+    switch(method){
+      case "turn/started":follow.begun.add(String(params.turn?.id));break;
+      case "thread/status/changed":follow.status=params.status;break;
+      case "thread/name/updated":snapshot(threadId,{name:params.threadName??params.name??null});send("thread/name/updated",{threadId,name:params.threadName??params.name??null});touch(threadId);return;
+      case "thread/settings/updated":settle(threadId,params);return;
+      case "thread/section/changed":void sectioned(threadId,params.sectionId).catch(()=>{});return;
+      case "thread/reverted":send("thread/reverted",{threadId});return;
+      case "thread/archived":follow.archived=true;follow.usedAt=0;touch(threadId);return;
+      case "thread/closed":case "thread/deleted":follow.usedAt=0;touch(threadId);return;
+    }
+    emit(follow,timeline.take(message));
+    for(const wake of [...follow.waiters])wake();
+  }
+  function emit(follow,frames){
+    const {threadId}=follow;
+    for(const {method,params} of frames){
+      const turnId=params.turnId??params.turn?.id;
+      // What Codex will not say of this turn later is kept before a window hears it.
+      if(method==="turn/started"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,permissionProfile:params.turn.permissionProfile});snapshot(threadId,{updatedAt:seconds(now())})}
+      else if(method==="trebell/turn/plan")notes.keep(threadId,turnId,{plan:params.plan});
+      else if(method==="thread/tokenUsage/updated")follow.usage=params.tokenUsage;
+      else if(method==="item/completed"&&params.item.type==="notice")notes.keep(threadId,turnId,{notices:[...(notes.get(threadId,turnId)?.notices||[]).filter(notice=>notice.id!==params.item.id),params.item].slice(-20)});
+      else if(method==="item/completed"&&params.item.type==="userMessage"&&params.item.clientId)keepTaken(params.item.clientId,threadId,turnId);
+      else if(method==="turn/completed"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,...(params.turn.retries?{retries:params.turn.retries}:{}),...(follow.usage?{usage:follow.usage}:{})});snapshot(threadId,{updatedAt:seconds(now())})}
+      send(method,params);
+      if(method==="turn/started"||method==="turn/completed"||method==="trebell/turn/phase")touch(threadId);
+      if(method==="turn/completed"){follow.usedAt=now();turnEnded(threadId,params.turn)}
+    }
+  }
+  const keepTaken=(clientId,threadId,turnId)=>{taken.delete(clientId);taken.set(clientId,{threadId,turnId});if(taken.size>500)taken.delete(taken.keys().next().value)};
+
+  function closed(follow){
+    if(follow.closed)return;
+    follow.closed=true;for(const {reject,timer} of follow.calls.values()){clearTimeout(timer);reject(fault("Codex stopped before it could answer. Try again."))}
+    follow.calls.clear();for(const {cancel} of follow.asks.values())cancel();follow.asks.clear();
+    if(follow.threadId!==null&&follows.get(follow.threadId)===follow)follows.delete(follow.threadId);
+    follow.held=null;
+    if(follow.timeline&&!closing&&follow.timeline.running()!==null){
+      // What the app-server said of its own end can come a moment after its connection closed.
+      setTimeout(()=>{
+        if(closing)return;
+        emit(follow,follow.timeline.cutOff(ended(follow.threadId)||"Codex stopped while this turn ran. Send a message to go on."));
+        send("thread/status/changed",{threadId:follow.threadId,status:{type:"idle"}});touch(follow.threadId);
+      },EXIT_WORDS_MS);
+    }else if(follow.threadId!==null)touch(follow.threadId);
+    for(const wake of [...follow.waiters])wake();
+  }
+  const begin=(follow,threadId)=>{follow.threadId=threadId;follow.timeline=createCodexTimeline({threadId,now,env,typed:()=>metaOf(threadId).goal?.objective||null});follows.set(threadId,follow)};
+  const newestTurn=async(follow,limit=1)=>(await call(follow,"thread/turns/list",{threadId:follow.threadId,limit,sortDirection:"desc",itemsView:"full"}))?.data||[];
+
+  /** The thread's follow, made when there is none: the thread loads on an app-server of its own, unless it has one already. */
+  async function follow(threadId,options={}){
+    // One that is being stopped goes first. Its process can take a moment longer to go than its connection, and refuses the next one.
+    const ending=follows.get(threadId);if(ending?.ending)await until(ending,()=>false,GONE_MS);
+    try{return await load(threadId,options)}
+    catch(error){
+      if(closing||error?.code!=null&&error.code!==-32000||!/ECONNREFUSED|ECONNRESET|stopped before it could answer|disconnected/i.test(error?.message||""))throw error;
+      await new Promise(resolve=>{setTimeout(resolve,EXIT_WORDS_MS).unref?.()});return load(threadId,options);
+    }
+  }
+  async function load(threadId,{onStartup=null}={}){
+    if(closing)throw fault("Trebell is shutting down.");
+    const held=follows.get(threadId);
+    if(held&&!held.closed){held.usedAt=now();await held.ready;return held}
+    onStartup?.(runs(threadId)?"resume":"launch");
+    const made=open();begin(made,threadId);
+    made.ready=(async()=>{
+      const {cwd}=metaOf(threadId),resumed=await call(made,"thread/resume",{threadId,...(cwd?{cwd}:{}),excludeTurns:true},{timeoutMs:START_MS});
+      settle(threadId,resumed||{});made.status=resumed?.thread?.status||null;
+      if(resumed?.thread)snapshot(threadId,listed(resumed.thread,metaOf(threadId).threadSnapshot));
+      if(resumed?.thread?.status?.type==="active"){
+        // Codex names neither the turn that runs nor its open steps: both come from its newest page.
+        const [turn]=await newestTurn(made).catch(()=>[]);
+        if(turn?.status==="inProgress"){
+          // A step whose start came while the page was read is told from its start.
+          const begun=new Set(made.held.filter(message=>message.method==="item/started").map(message=>message.params?.item?.id));
+          made.begun.add(String(turn.id));made.timeline.join({...turn,items:(turn.items||[]).filter(item=>!begun.has(item?.id))},{model:resumed.model||null,permissionProfile:metaOf(threadId).permissionProfile||null});
+        }
+      }
+      release(made);
+      if(resumed?.thread&&!resumed.thread.projectId)void filed(made).catch(()=>{});
+    })();
+    try{await made.ready}catch(error){made.window.close();throw error}
+    touch(threadId);return made;
+  }
+
+  // ---- What the windows read
+  // Trebell's own notes go back into a turn Codex gives: what it ran with, its plan, and its notices at its end.
+  function shown(threadId,turn){
+    const live=follows.get(threadId)?.timeline;if(live?.running()===String(turn?.id))return live.live();
+    const note=notes.get(threadId,turn?.id)||{},wire=codexTurn(turn,{typed:()=>metaOf(threadId).goal?.objective||null,extra:{model:note.model??null,...(note.modelLabel?{modelLabel:note.modelLabel}:{}),permissionProfile:note.permissionProfile??null,...(note.plan?{plan:note.plan}:{}),...(note.retries?{retries:note.retries}:{})}});
+    // Codex left a turn open that nothing runs any more (its app-server went, or another program ran it): it reads stopped.
+    if(wire.status==="inProgress"&&!runs(threadId))wire.status="cancelled";
+    const known=new Set(wire.items.map(item=>item.id));return {...wire,items:[...wire.items,...(note.notices||[]).filter(notice=>!known.has(notice.id))]};
+  }
+  const via=(threadId,method,params)=>{const live=follows.get(threadId);return live&&!live.closed?live.ready.then(()=>call(live,method,params)):read(threadId,method,params)};
+  async function turns(threadId,{limit=TURNS_READ,cursor=null,sortDirection="desc",itemsView="full"}={}){
+    if(String(cursor??"").startsWith("whole:")||!cursor&&wholeOnly.has(threadId))return wholeTurns(threadId,{limit,cursor,sortDirection});
+    let page;
+    try{page=await via(threadId,"thread/turns/list",{threadId,limit,sortDirection,itemsView,...(cursor?{cursor}:{})})}
+    catch(error){if(cursor||!noMethod(error))throw error;wholeOnly.add(threadId);return wholeTurns(threadId,{limit,cursor:null,sortDirection})}
+    return {data:(page?.data||[]).map(turn=>shown(threadId,turn)),nextCursor:page?.nextCursor||null,...(page?.backwardsCursor?{backwardsCursor:page.backwardsCursor}:{})};
+  }
+  // A Codex from before pages gives a thread whole. Its turns are paged here.
+  const wholeOnly=new Set();
+  async function wholeTurns(threadId,{limit,cursor,sortDirection}){
+    const {thread}=await via(threadId,"thread/read",{threadId,includeTurns:true}),all=[...(thread?.turns||[])];if(sortDirection!=="asc")all.reverse();
+    const from=cursor?Number(String(cursor).slice(6))||0:0,data=all.slice(from,from+limit);
+    return {data:data.map(turn=>shown(threadId,turn)),nextCursor:from+data.length<all.length?`whole:${from+data.length}`:null};
+  }
+  /** trebell/thread/view: the thread as a window opens it. Reading one that does not run starts nothing. */
+  async function view(threadId){
+    if(runs(threadId)&&!follows.has(threadId))await follow(threadId).catch(error=>log("A running Codex thread could not be followed: "+plainly(error)));
+    else await follows.get(threadId)?.ready?.catch(()=>{});
+    // The person works with Codex: what its other apps did shows in the list too.
+    refreshSoon(metaOf(threadId).runtimeInstanceId||profile());
+    const live=follows.get(threadId)?.timeline?.live();return {thread:{...record(threadId),historyMode:"paginated"},...(live?{liveTurn:live}:{})};
+  }
+  async function item(threadId,turnId,itemId){
+    const live=follows.get(threadId)?.timeline?.read(turnId,itemId);if(live)return live;
+    const missing=fault(`This thread has no item ${itemId}.`,-32602,{reason:"no-item"});
+    const page=await via(threadId,"thread/items/read",{threadId,turnId,itemIds:[itemId]}).catch(()=>{throw missing}),found=page?.data?.find(entry=>entry?.item?.id===itemId)?.item;
+    if(!found)throw missing;
+    return {item:codexItem(found,{phase:"final"}),open:false,turnStatus:"completed"};
+  }
+
+  // ---- Codex's requests of the person
+  async function answer(follow,message){
+    const {id,method,params}=message,key=JSON.stringify(id),reply=result=>{if(!follow.closed)follow.window.send({id,...result})};
+    // The relay looks at a request before it passes it on, so its withdrawal can come first.
+    if(follow.resolved.delete(key))return;
+    const request=codexWindowRequest({method,params});
+    if(!request&&method!=="item/tool/call")return reply({error:{code:-32601,message:`Unsupported Trebell client request: ${method}`}});
+    const asked=ask({threadId:follow.threadId,turnId:params?.turnId??null,method:request?.method??method,params:request?.params??params,permissionMode:metaOf(follow.threadId).permissionProfile||"supervised"});
+    follow.asks.set(key,asked);
+    let result;
+    try{
+      const given=await asked.answer;if(!follow.asks.has(key))return;
+      if(!request)result=given;
+      else result=request.answer(given,request.verify&&given?.decision==="accept"?await call(follow,"userVerification/verify",request.verify,{timeoutMs:5*60_000}).then(verified=>verified?.proof):undefined);
+    }catch(error){
+      if(!follow.asks.has(key))return;
+      result=request?codexUnanswered({method,params}):{contentItems:[{type:"inputText",text:plainly(error)||"The window could not run this tool."}],success:false};
+    }
+    follow.asks.delete(key);reply({result});
+  }
+  function withdraw(follow,requestId){
+    const key=JSON.stringify(requestId),asked=follow.asks.get(key);
+    if(!asked){follow.resolved.add(key);if(follow.resolved.size>200)follow.resolved.delete(follow.resolved.values().next().value);return}
+    follow.asks.delete(key);asked.cancel();
+  }
+
+  // ---- What the windows send
+  // Resolves once test() holds, or false after ms.
+  const until=(follow,test,ms)=>new Promise(resolve=>{
+    let timer=null;const check=()=>{if(!test()&&!follow.closed)return;follow.waiters.delete(check);clearTimeout(timer);resolve(!follow.closed)};
+    timer=setTimeout(()=>{follow.waiters.delete(check);resolve(false)},ms);timer.unref?.();follow.waiters.add(check);check();
+  });
+  /** thread/start: a new thread on an app-server of its own, in the profile asked for. */
+  async function startThread({runtimeInstanceId=null,environmentId=null,permissionProfile="supervised",projectless=false,...params},{onStartup=null}={}){
+    if(closing)throw fault("Trebell is shutting down.");
+    onStartup?.("launch");
+    const place=projectless||environmentId?null:await projectOf(runtimeInstanceId,params.cwd);
+    const made=open();made.ready=Promise.resolve();
+    try{
+      const started=await using(made,()=>call(made,"thread/start",{...params,...(place?.id?{projectId:place.id}:{}),_trebellInstanceId:runtimeInstanceId,_trebellEnvironmentId:environmentId,_trebellPermissionMode:permissionProfile},{timeoutMs:START_MS})),thread=started?.thread;
+      if(!thread?.id)throw fault("Codex started no thread.");
+      const threadId=String(thread.id);begin(made,threadId);
+      state.updateThreadMeta(threadId,{projectless:projectless===true,permissionProfile,threadSnapshot:compactThreadSnapshot({...listed(thread),id:threadId,runtime:"codex",createdAt:thread.createdAt||seconds(now()),updatedAt:thread.updatedAt||seconds(now())})});
+      settle(threadId,started);release(made);if(place?.fault)unfiled(made,place.fault);touch(threadId);
+      return {thread:record(threadId)};
+    }catch(error){made.window.close();throw error}
+  }
+  /** turn/start. Codex answers with the turn's id, at times before it begins it. modelLabel: the model's name, for the turn's line. */
+  async function startTurn(threadId,{permissionProfile=null,modelLabel=null,...params},{clientId=null,onStartup=null,onSend=null,checkSelection=null}={}){
+    if(starting.has(threadId))throw fault("Codex already has a message of this thread on its way.");
+    // A Stop does not wait for Codex to start. Once the message has gone, the turn it starts is stopped instead (interrupt).
+    const sending={stopped:false},stopped=new Promise((_,reject)=>{sending.interrupt=()=>{sending.stopped=true;reject(fault("Stop was pressed before the turn started."))}});stopped.catch(()=>{});
+    starting.set(threadId,sending);onSend?.(sending);touch(threadId);
+    try{
+      let made=await Promise.race([follow(threadId,{onStartup}),stopped]);checkSelection?.();
+      // Codex takes a turn/start in a running turn as a message into it. A resume can start what waits in Codex's own queue.
+      if(made.timeline.running()!==null)throw fault("Codex is already at work in this thread. Queue the message, or send it into the running turn.");
+      const level=permissionProfile||metaOf(threadId).permissionProfile||"supervised",typed=(params.input||[]).find(part=>part?.type==="text")?.text;
+      const go=target=>{target.timeline.expect({model:params.model||null,modelLabel:text(modelLabel)||null,permissionProfile:level});return call(target,"turn/start",{threadId,...params,...(clientId?{clientUserMessageId:clientId}:{}),_trebellPermissionMode:level},{timeoutMs:START_MS})};
+      const kept=metaOf(threadId).threadSnapshot||{};if(!kept.name&&!kept.preview&&typed)snapshot(threadId,{preview:codexItem({type:"userMessage",id:"draft",content:[{type:"text",text:typed}]}).content[0]?.text||null});
+      const answered=await using(made,()=>go(made)).catch(async error=>{
+        // Another window let the thread go in between, and its app-server with it.
+        if(!notLoaded(error))throw error;
+        made.window.close();made=await follow(threadId,{onStartup});return using(made,()=>go(made));
+      });
+      const turnId=text(answered?.turn?.id);if(!turnId)throw fault("Codex started no turn.");
+      if(clientId)keepTaken(clientId,threadId,turnId);
+      return {turn:{id:turnId,status:"inProgress"}};
+    }finally{starting.delete(threadId);touch(threadId)}
+  }
+  // A message from the queue comes as the queue keeps every harness's: its files apart from its text. Codex opens a file its text names.
+  function queuedInput(input){
+    const parts=Array.isArray(input)?input:[],files=parts.filter(part=>part?.path),words=parts.filter(part=>part?.type==="text").map(part=>String(part.text??"")).join("\n");
+    if(!files.length||files.every(part=>words.includes(String(part.path))))return parts;
+    const names=new Map(files.map(part=>[String(part.path),part.name]));
+    return turnInput("codex",words,files.map(part=>part.path),{displayName:path=>attachmentName(names.get(path)||path)});
+  }
+  async function steer(threadId,{input,expectedTurnId},{clientId=null}={}){
+    const made=await follow(threadId),turnId=text(expectedTurnId)||made.timeline.running();
+    if(!turnId||made.timeline.running()!==turnId)throw fault("Codex has no such turn running.",-32602);
+    const steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:queuedInput(input),...(clientId?{clientUserMessageId:clientId}:{})}));
+    if(clientId)keepTaken(clientId,threadId,turnId);
+    return {turnId:text(steered?.turnId)||turnId};
+  }
+  /** turn/interrupt: answered once Codex has stopped the turn, or as unanswered when it does not say so in time. */
+  async function interrupt(threadId,turnId,{waitMs=15_000}={}){
+    const made=await follow(threadId);
+    return using(made,async()=>{
+      // Codex can stop a turn only once it has begun it.
+      if(!made.begun.has(turnId))await until(made,()=>made.begun.has(turnId),waitMs);
+      if(made.timeline.running()!==turnId)return {ok:true};
+      emit(made,made.timeline.stop("stopping"));
+      // A goal starts its next turn as this one ends.
+      const {goal}=metaOf(threadId);if(goal?.native&&goal.status==="active")await call(made,"thread/goal/set",{threadId,status:"paused"}).catch(error=>log("A Codex goal could not be paused for a Stop: "+plainly(error)));
+      const answered=await call(made,"turn/interrupt",{threadId,turnId},{timeoutMs:10*60_000});
+      if(answered?.unanswered!==true||made.timeline.running()!==turnId)return {ok:true};
+      emit(made,made.timeline.stop("stop-unanswered"));return {ok:true,unanswered:true};
+    });
+  }
+  async function forceStop(threadId,turnId){
+    const made=follows.get(threadId);if(!made||made.timeline.running()!==turnId)return {ok:true,ended:false};
+    // The relay ends the turn for every window, this one too, before the app-server goes. The next message must not reach the one that goes.
+    const stopped=await using(made,()=>call(made,"turn/forceStop",{threadId,turnId}));
+    if(stopped?.ended)made.ending=true;return stopped;
+  }
+  /** thread/compact/start: Codex compacts in a turn of its own, which the answer names. */
+  async function compact(threadId){
+    const made=await follow(threadId);if(made.timeline.running()!==null)throw fault("Codex is at work in this thread. Compact it once the turn has ended.");
+    return using(made,async()=>{
+      // A short one can be over before Codex's answer is read.
+      const known=new Set(made.begun),fresh=()=>[...made.begun].find(id=>!known.has(id))??null;
+      await call(made,"thread/compact/start",{threadId});await until(made,()=>fresh()!==null,20_000);
+      const turnId=fresh();return {ok:true,...(turnId?{turn:{id:turnId,status:"inProgress"}}:{})};
+    });
+  }
+
+  /**
+   * thread/settings/update: what the thread goes on with. One that rests keeps it here, and its next turn names it. model: a model picked
+   * while a turn runs, for the steps still to come, where Codex can change it on the way (WIRE-CODEX-03).
+   */
+  async function keepSettings(threadId,{effort,serviceTier,model}){
+    const kept={...metaOf(threadId).codexSettings};
+    if(effort!==undefined)kept.effort=text(effort)||null;
+    if(serviceTier!==undefined)kept.serviceTier=text(serviceTier)||null;
+    if(effort!==undefined||serviceTier!==undefined){
+      state.updateThreadMeta(threadId,{codexSettings:kept});send("thread/settings/updated",{threadId,model:record(threadId).model,settings:record(threadId).settings});
+    }
+    const made=follows.get(threadId),turnId=running(threadId);let changed=false;
+    if(made&&!made.closed){
+      const told={...(text(effort)?{effort:text(effort)}:{}),...(text(serviceTier)?{serviceTier:text(serviceTier)}:{})};
+      if(Object.keys(told).length)await using(made,()=>call(made,"thread/settings/update",{threadId,...told})).catch(error=>log("Codex did not take a thread's settings: "+plainly(error)));
+      // An older Codex, or one without the feature, goes on with the model it has.
+      if(text(model)&&turnId)changed=await using(made,()=>call(made,"turn/settings/update",{threadId,turnId,model:text(model)})).then(()=>true,()=>false);
+    }
+    return {thread:record(threadId),changed};
+  }
+
+  /** thread/runtimeInstance/set: the server checks that the profile shares the thread's Codex home and runs, before anything of the thread stops. */
+  async function setProfile(threadId,instanceId){
+    if(running(threadId)!==null||starting.has(threadId))throw fault("Stop the running turn before switching Codex profiles.");
+    await switchProfile(threadId,instanceId);
+    // The app-server the thread ran on is another account's: the next message loads the thread on the new one.
+    follows.get(threadId)?.window.close();
+    const next=record(threadId);send("thread/runtimeInstance/updated",{threadId,runtimeInstanceId:next.runtimeInstanceId,thread:next});touch(threadId);
+    return {thread:next};
+  }
+
+  /** thread/delegate: a task Codex gives to a thread of its own, which the relay starts beside this one. */
+  const delegate=async(threadId,params)=>{const made=await follow(threadId);return using(made,()=>call(made,"thread/delegate",{...params,threadId},{timeoutMs:5*60_000}))};
+
+  // ---- Codex's project of a folder
+  // Codex's own apps list a thread under its project. One Codex cannot give, or gives late, never holds a thread up: the thread says so once.
+  const projects=new Map(),told=new Set();
+  function projectOf(instanceId,cwd){
+    if(!text(cwd))return Promise.resolve(null);
+    const key=JSON.stringify([instanceId||null,normalizedPath(cwd)]);let asked=projects.get(key);
+    if(!asked){
+      const late=new Promise((_,reject)=>{setTimeout(()=>reject(new Error("Codex did not answer in time.")),PROJECT_MS).unref?.()});
+      const client={request:(method,params)=>read(null,method,params,{instanceId})};
+      asked=Promise.race([ensureRuntimeProject(client,{trebellProject:project(cwd),cwd}),late]).then(found=>({id:found?.id||null}),error=>{projects.delete(key);return {id:null,fault:noMethod(error)?null:plainly(error)}});
+      projects.set(key,asked);
+    }
+    return asked;
+  }
+  function unfiled(follow,why){
+    const cwd=metaOf(follow.threadId).cwd,key=normalizedPath(cwd);log("Codex has no project for a thread's folder: "+why);if(told.has(key))return;told.add(key);
+    emit(follow,follow.timeline.notice("codex-project",`Codex could not list this thread under its project: ${why}`,"warning"));
+  }
+  // A thread from before its folder was a project gets it once the thread is followed.
+  async function filed(follow){
+    const {threadId}=follow,meta=metaOf(threadId);if(meta.projectless||meta.environmentId||!meta.cwd)return;
+    const place=await projectOf(meta.runtimeInstanceId||null,meta.cwd);if(follow.closed)return;
+    if(place?.fault)return unfiled(follow,place.fault);
+    if(place?.id)await call(follow,"thread/metadata/update",{threadId,projectId:place.id}).then(()=>snapshot(threadId,{projectId:place.id}),error=>{if(!noMethod(error)&&!neverStored(error))unfiled(follow,plainly(error))});
+  }
+
+  // ---- The thread's own actions, without starting an app-server for one that rests
+  // One app-server at a time changes a thread's files: its own, while it has one.
+  async function through(threadId,method,params){
+    if(!follows.has(threadId)&&loaded(threadId))await follow(threadId);
+    return via(threadId,method,params);
+  }
+  // What runs is stopped first, and a message on its way with it.
+  async function atRest(threadId){
+    starting.get(threadId)?.interrupt?.();
+    const turnId=running(threadId);if(turnId)await interrupt(threadId,turnId,{waitMs:GONE_MS}).catch(()=>{});
+  }
+  /** thread/archive and thread/unarchive. */
+  async function archive(threadId,archived){
+    if(archived)await atRest(threadId);
+    const held=follows.get(threadId);
+    // Codex lets an archived thread go, at times before its answer is read.
+    try{await through(threadId,archived?"thread/archive":"thread/unarchive",{threadId})}catch(error){if(!neverStored(error)&&!(archived&&held?.archived))throw error}
+    state.updateThreadMeta(threadId,{archived});if(archived)follows.get(threadId)?.window.close();
+    send(archived?"thread/archived":"thread/unarchived",{threadId});touch(threadId);
+    return {thread:record(threadId)};
+  }
+  /** thread/delete. The records Trebell keeps of the thread go with it. */
+  async function remove(threadId){
+    await atRest(threadId);
+    // Trebell's records go as Codex says it is gone, which can come before its answer.
+    try{await through(threadId,"thread/delete",{threadId})}catch(error){if(owns(threadId)&&!neverStored(error))throw error}
+    if(owns(threadId))deleted(threadId);
+    send("thread/deleted",{threadId});touch(threadId);
+    return {ok:true};
+  }
+  // Codex keeps its sections by ids of its own, and Trebell's by their names: Pinned, Snoozed and Settled.
+  async function codexSection(threadId,test,name=null){
+    const listed=await read(threadId,"threadSection/list",{limit:50}),found=(listed?.data||[]).find(test);
+    return found||(name?(await read(threadId,"threadSection/create",{name}))?.section||null:null);
+  }
+  async function sectioned(threadId,sectionId){
+    const section=text(sectionId)?await codexSection(threadId,item=>item?.id===sectionId):null;
+    snapshot(threadId,{section:section?{id:text(section.id),name:text(section.name)||null}:null});state.updateThreadMeta(threadId,{sectionName:text(section?.name)||"Active"});touch(threadId);
+  }
+  /** thread/section/move, to the section of that name, or out of any with null. */
+  async function move(threadId,name){
+    const wanted=text(name);let section=null;
+    try{
+      if(wanted){section=await codexSection(threadId,item=>item?.name===wanted,wanted);if(!section?.id)throw fault(`Codex could not make its section ${wanted}.`)}
+      await through(threadId,"thread/section/move",{threadId,sectionId:section?.id??null});
+    }catch(error){
+      // A Codex without sections, or a thread it has not stored yet: the section is Trebell's alone.
+      if(!noMethod(error)&&!neverStored(error))throw error;section=wanted?{id:wanted,name:wanted}:null;
+    }
+    snapshot(threadId,{section:section?{id:text(section.id),name:wanted}:null});state.updateThreadMeta(threadId,{sectionName:wanted||"Active"});touch(threadId);
+    return {thread:record(threadId)};
+  }
+  /** thread/fork: a copy of a thread at rest, made where such threads are read, so neither gets an app-server until a message goes to it. */
+  async function fork(threadId){
+    if(running(threadId)!==null||runs(threadId)||starting.has(threadId))throw fault("Stop the running Codex turn before forking this thread.");
+    const {cwd,runtimeInstanceId=null,environmentId=null,projectless=false,permissionProfile="supervised"}=metaOf(threadId);
+    const made=await read(threadId,"thread/fork",{threadId,...(cwd?{cwd}:{}),threadSource:"trebell-code",excludeTurns:true}),id=text(made?.thread?.id);
+    if(!id)throw fault("Codex made no copy of this thread.");
+    state.updateThreadMeta(id,{runtime:"codex",cwd:cwd||text(made.thread.cwd)||null,runtimeInstanceId,environmentId,projectless,permissionProfile,deletedAt:null,
+      threadSnapshot:compactThreadSnapshot({...listed(made.thread),section:null,preview:made.thread.preview||metaOf(threadId).threadSnapshot?.preview||null,id,runtime:"codex",createdAt:made.thread.createdAt||seconds(now()),updatedAt:seconds(now())})});
+    settle(id,made);read(threadId,"thread/unsubscribe",{threadId:id}).catch(()=>{});
+    send("thread/started",{thread:record(id)});touch(id);
+    return {thread:record(id)};
+  }
+  async function rename(threadId,name){
+    const given=text(name);if(!given)throw unreadable("A name is needed.");
+    await via(threadId,"thread/name/set",{threadId,name:given});snapshot(threadId,{name:given});send("thread/name/updated",{threadId,name:given});touch(threadId);
+    return {thread:record(threadId)};
+  }
+
+  /** Reads a profile's newest threads into the catalog the lists read, so those started or renamed outside Trebell show. */
+  async function refresh(instanceId=profile()){
+    let cursor=null;
+    for(let page=0;page<LIST_PAGES&&!closing;page++){
+      const answer=await read(null,"thread/list",{limit:100,sortKey:"updated_at",sortDirection:"desc",...(cursor?{cursor}:{})},{instanceId});
+      for(const thread of answer?.data||[]){
+        if(!thread?.id||thread.ephemeral)continue;const threadId=String(thread.id),meta=metaOf(threadId);if(meta.deletedAt||running(threadId)!==null)continue;
+        if(text(meta.runtime)&&meta.runtime!=="codex")continue;
+        if(!meta.runtime)state.updateThreadMeta(threadId,{runtime:"codex",runtimeInstanceId:instanceId,cwd:thread.cwd||null,...(thread.parentThreadId?{parentThreadId:String(thread.parentThreadId)}:{})});
+        snapshot(threadId,listed(thread,meta.threadSnapshot));
+      }
+      cursor=answer?.nextCursor||null;if(!cursor)return;
+    }
+  }
+  // The same in the background, for a window that shows the list: one read at a time for a profile, and none again within a minute.
+  const refreshes=new Map();
+  function refreshSoon(instanceId=profile()){
+    const last=refreshes.get(instanceId);if(closing||last&&(last.reading||now()-last.at<REFRESH_MS))return;
+    const entry={reading:true,at:now()};refreshes.set(instanceId,entry);
+    refresh(instanceId).catch(error=>log("Codex's threads could not be listed: "+plainly(error))).finally(()=>{entry.reading=false;entry.at=now()});
+  }
+
+  // Codex's own working modes, by profile: the level its Plan mode runs at is Codex's to say.
+  const modesOf=new Map();
+  async function modes(profile){
+    if(!modesOf.has(profile))modesOf.set(profile,read(null,"collaborationMode/list",{},{instanceId:profile}).then(answer=>(answer?.data||[]).filter(item=>item?.mode==="default"||item?.mode==="plan"),()=>{modesOf.delete(profile);return []}));
+    const given=await modesOf.get(profile);return given.length?given:null;
+  }
+
+  const sweep=setInterval(()=>{
+    for(const follow of [...follows.values()])if(!follow.busy&&!follow.asks.size&&!starting.has(follow.threadId)&&follow.held===null&&follow.timeline.running()===null&&now()-follow.usedAt>=idleMs)follow.window.close();
+  },sweepMs);sweep.unref?.();
+
+  return {
+    owns,record,view,turns,item,startThread,startTurn,steer,interrupt,forceStop,compact,rename,archive,remove,move,fork,refresh,refreshSoon,follow,modes,keepSettings,setProfile,delegate,
+    starting:threadId=>starting.has(threadId),
+    /** Follows a thread whose turn the server saw start, so its state is known before a message goes to it. */
+    async prepare(threadId){if(runs(threadId)||follows.has(threadId)||!metaOf(threadId).codexSettings)await follow(threadId)},
+    /** {id, status} of the thread's last turn, as far as the server followed it. */
+    lastTurn(threadId){
+      const last=follows.get(threadId)?.timeline?.lastTurn()??null;
+      return last?.status==="inProgress"||!runs(threadId)?last:{id:null,status:"inProgress"};
+    },
+    /** What the feed says of a thread beyond a turn running or not: a message on its way, a Stop under way. */
+    phase(threadId){const live=follows.get(threadId)?.timeline?.live();return live?.phase?.kind.startsWith("stop")?"stopping":live?"working":starting.has(threadId)?"starting":null},
+    activeTurn:running,
+    /** The turns that took a message with a client id, as a stored thread gives them: the newest of each thread. */
+    takes:threadId=>[...taken].filter(([,take])=>take.threadId===threadId).map(([clientId,{turnId}])=>({id:turnId,items:[{type:"userMessage",clientId}]})),
+    /** A turn of a thread began in another window: the windows of the new UI hear it from here on. */
+    /** A window shows the list. Codex's threads are read into it where Codex runs already, else once the person opens one of them. */
+    windowOpened(){if(atHand())refreshSoon()},
+    noticed(threadId){if(!closing&&!follows.has(threadId)&&owns(threadId))follow(threadId).catch(error=>log("A Codex thread could not be followed: "+plainly(error)))},
+    forget(threadId){follows.get(threadId)?.window.close();notes.forget(threadId)},
+    following:()=>[...follows.keys()],
+    close(){closing=true;clearInterval(sweep);for(const follow of [...follows.values()])follow.window.close()},
+  };
+}

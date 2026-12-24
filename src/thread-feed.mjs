@@ -232,11 +232,11 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",startingTit
     const projectless=meta.projectless===true,cwd=text(meta.cwd)||text(snapshot.cwd);
     const sectionName=text(snapshot.section?.name)||text(snapshot.section?.id)||(text(meta.sectionName)==="Active"?null:text(meta.sectionName));
     return {
-      id,harness:"codex",runtimeInstanceId:text(meta.runtimeInstanceId),title:text(snapshot.name)||text(snapshot.preview),
+      id,harness:"codex",runtimeInstanceId:text(meta.runtimeInstanceId),title:text(snapshot.name)||text(snapshot.preview)||text(startingTitle(id)),
       project:!projectless&&cwd?{path:cwd,environmentId:text(meta.environmentId)}:null,
       section:feedSection(sectionName,projectless),snoozedUntil:meta.snoozedUntil||null,archived:Boolean(meta.archived),
       parentThreadId:text(meta.parentThreadId)||text(meta.delegation?.parentThreadId),
-      run:status?.run||"idle",pending:status?.pending||null,
+      run:status?.run||"idle",...(status?.activeTurnId?{activeTurnId:status.activeTurnId}:{}),pending:status?.pending||null,
       lastError:feedLastError(ended),unseen:feedUnseen(ended,after),attention:feedAttention(id,ended,status?.asked||null),
       activityAtMs:entry.activityAtMs,pullRequests:feedPullRequests(meta),seq:sent.get(id)?.seq??0,
     };

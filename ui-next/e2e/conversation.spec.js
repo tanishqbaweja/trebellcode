@@ -525,6 +525,8 @@ test("CONV-ERROR-01 b: a turn that failed before any item of its own shows its f
     expect(keys.indexOf(lineKey("c-31"))).toBe(keys.indexOf(rowKey("message",THREAD,"c-31"))+1);
     expect(keys.indexOf(rowKey("end",THREAD,"tu-21"))).toBe(keys.indexOf(lineKey("c-31"))+1);
     await expect(lineOf(page,"tu-21")).toHaveAttribute("data-tb-outcome","failed");
+    // With no reply to head, the line still names what the turn ran with.
+    await expect(lineOf(page,"tu-21").locator('[data-tb="turn.meta"]')).toHaveText("Trebell Native, gpt-5.6, Supervised");
     await expect(page.locator('[data-tb="turn.error"][data-tb-turn-id="tu-21"]')).toContainText("OpenAI refused the API key");
   }
 });

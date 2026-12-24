@@ -1,5 +1,5 @@
 import {test,expect} from "@playwright/test";
-import {agentStandIn,feedRecord,standInFeed,storedThread,rpcError} from "./agent-stand-in.js";
+import {agentStandIn,feedRecord,standInFeed,storedThread,rpcError,WITH_FEED} from "./agent-stand-in.js";
 import {routeNativeModels} from "./relay-bridge.js";
 import {hook} from "./helpers.js";
 
@@ -11,16 +11,18 @@ async function pick(page,id,action,double=false){
   await row(page,id).press("Shift+F10");const item=page.locator(`[data-tb="sidebar.menu.item"][data-tb-action="${action}"]`);
   await expect(item).toBeVisible();if(double)await item.dblclick();else await item.click();
 }
-async function sidebar(page,{refuse=()=>false,hold=null,forkWait=null}={}){
-  const now=Date.now();const feed=standInFeed(["a","b","c"].map((id,i)=>feedRecord(id,{activityAtMs:now-i*1000})));
+async function sidebar(page,{refuse=()=>false,hold=null,forkWait=null,harness="native"}={}){
+  const now=Date.now();const feed=standInFeed(["a","b","c"].map((id,i)=>feedRecord(id,{activityAtMs:now-i*1000,...(id==="b"?{harness}:{})})));
   const meta=[],events=[];
-  const thread=id=>storedThread(id,{name:`Thread ${id}`,model:"gpt-5.6",providerMeta:{permissionProfile:"supervised",modelProvider:"agentrouter"}});
+  const thread=id=>storedThread(id,{name:`Thread ${id}`,...(id==="b"||id==="copy"?{runtime:harness}:{}),model:"gpt-5.6",providerMeta:{permissionProfile:"supervised",modelProvider:"agentrouter"}});
   const change=(id,patch)=>socket.frame("trebell/threads/changed",feed.change(id,patch));
-  const socket=await agentStandIn(page,{answer:async(method,params)=>{
+  const others=harness==="native"?{}:{features:[...WITH_FEED,"submit"],relayThreads:()=>[harness],harnessSends:()=>["native",harness]};
+  const socket=await agentStandIn(page,{...others,answer:async(method,params)=>{
     events.push(method);if(refuse(method,params))throw rpcError("Thread not found");const {threadId:id,sectionId}=params;
     switch(method){
       case "trebell/threads/list":return feed.list(params);
       case "thread/read":return {thread:thread(id)};
+      case "trebell/thread/view":return {thread:{...thread(id),historyMode:"paginated"}};
       case "thread/resume":if(hold)await hold(id);return {thread:thread(id)};
       case "thread/turns/list":return {data:[],nextCursor:null};
       case "thread/section/move":change(id,{section:{kind:sectionId?.toLowerCase()??"active",name:null}});return {thread:thread(id)};
@@ -29,7 +31,7 @@ async function sidebar(page,{refuse=()=>false,hold=null,forkWait=null}={}){
       case "thread/unarchive":change(id,{archived:false});return {thread:thread(id)};
       case "thread/fork":
         if(forkWait)await forkWait;
-        change("copy",feedRecord("copy",{activityAtMs:now+1000}));return {thread:thread("copy")};
+        change("copy",feedRecord("copy",{activityAtMs:now+1000,harness}));return {thread:thread("copy")};
     }
   }});
   await page.route(/\/api\/thread-meta$/,async route=>{
@@ -115,6 +117,53 @@ test("SIDEBAR-FAIL-01: refused moves and clipboard writes leave the row, a faile
   refuse=false;await pick(page,"a","pin");await expect(toast(page)).toContainText("Thread pinned");await expect(failure).toHaveCount(0);
 });
 
+test("SIDEBAR-FAIL-01 b: with the connection down an Archive and a Pin say so and send nothing, and Delete says so before it asks; the row and the shown thread stay",async({page})=>{
+  const {socket}=await sidebar(page);const failure=hook(page,"sidebar.failure");
+  await expect(hook(page,"composer.input")).toBeVisible();
+  // The next socket opens and gets no answer, so the window stays without a connection.
+  await page.routeWebSocket(/\/api\/agent\/ws$/,ws=>{ws.onMessage(()=>{})});
+  await socket.sockets[0].close();
+  await expect(hook(page,"layout.shell")).not.toHaveAttribute("data-tb-connection","ready");
+  for(const action of ["archive","pin","delete"]){
+    await pick(page,"b",action);
+    await expect(failure).toHaveAttribute("data-tb-action",action);
+    await expect(failure).toHaveText("The connection to Trebell's server is down, so nothing was changed.");
+    await expect(hook(page,"dialog.delete")).toHaveCount(0);
+    await expect(row(page,"b")).toBeVisible();
+  }
+  await expect(toast(page)).toHaveCount(0);
+  await expect(current(page)).toHaveAttribute("data-tb-thread-id","a");
+  for(const method of ["thread/archive","thread/section/move","thread/delete"])expect(socket.sent(method),method).toEqual([]);
+});
+
+test("SIDEBAR-FAIL-01, SIDEBAR-DELETE-01: a Delete the server refuses names the thread with the reason, from the mouse and from the keyboard, keeps it listed and writes nothing in the shown thread",async({page})=>{
+  const {socket}=await sidebar(page,{refuse:method=>method==="thread/delete"});
+  await expect(hook(page,"composer.input")).toBeVisible();
+  const shown=()=>current(page).innerText();const before=await shown();
+  for(const press of [()=>hook(page,"dialog.confirm").click(),async()=>{await hook(page,"dialog.confirm").focus();await page.keyboard.press("Enter")}]){
+    await pick(page,"b","delete");await press();
+    await expect(hook(page,"sidebar.failure")).toContainText("Could not delete “Thread b”.");
+    await expect(hook(page,"sidebar.failure")).toContainText("Thread not found");
+    await expect(hook(page,"dialog.delete")).toHaveCount(0);
+    await expect(row(page,"b")).toBeVisible();
+    await expect(row(page,"b")).toBeFocused();
+  }
+  expect(socket.sent("thread/delete")).toHaveLength(2);
+  expect(await shown(),"nothing written in the shown thread").toBe(before);
+});
+
+test("SIDEBAR-UNDO-01: an Undo toast counts down from 5, and one that takes another's place starts at 5 again",async({page})=>{
+  await sidebar(page);
+  await pick(page,"b","pin");
+  await expect(toast(page)).toHaveAttribute("data-tb-remaining","5");
+  await expect(toast(page)).toHaveAttribute("data-tb-remaining","3",{timeout:4000});
+  await pick(page,"c","archive");
+  await expect(toast(page)).toContainText("Thread archived");
+  await expect(toast(page)).toHaveAttribute("data-tb-remaining","5");
+  await expect(toast(page)).toHaveAttribute("data-tb-remaining","4",{timeout:2000});
+  await expect(toast(page)).toHaveCount(0,{timeout:8000});
+});
+
 test("SIDEBAR-FORK-01: a double press forks once with the source model, provider, folder and access and opens the copy",async({page})=>{
   const {socket}=await sidebar(page);await pick(page,"b","fork",true);
   await expect(row(page,"copy")).toHaveAttribute("aria-current","page");await expect(hook(page,"sidebar.row").first()).toHaveAttribute("data-tb-thread-id","copy");
@@ -136,6 +185,17 @@ for(const action of ["archive","pin"])test(`SIDEBAR-UNDO-01: a failed metadata w
   if(action==="archive")await expect.poll(()=>socket.sent("thread/unarchive").length).toBe(1);
   else await expect(section(page,"pinned")).toHaveCount(0);
   await expect(row(page,"a")).toBeVisible();await expect(hook(page,"sidebar.failure")).toHaveCount(0);
+});
+
+test("SIDEBAR-MENU-01 e, SIDEBAR-FORK-01: a Codex thread is pinned, renamed, settled from the keyboard and forked as a Native one, and its fork names nothing of the composer's",async({page})=>{
+  const {socket,meta}=await sidebar(page,{harness:"codex"});
+  await pick(page,"b","pin");await expect(section(page,"pinned")).toBeVisible();await expect(toast(page)).toContainText("Thread pinned");
+  expect(socket.sent("thread/section/move").map(x=>x.params)).toEqual([{threadId:"b",sectionId:"Pinned",beforeThreadId:null}]);await expect.poll(()=>meta).toEqual([{sectionName:"Pinned"}]);
+  await row(page,"b").click();await hook(page,"header.title").click();await hook(page,"header.titleEdit").fill("Offsets");await page.keyboard.press("Enter");
+  await expect.poll(()=>socket.sent("thread/name/set").map(x=>x.params)).toEqual([{threadId:"b",name:"Offsets"}]);
+  await row(page,"b").focus();await page.keyboard.press("Control+Shift+S");await expect.poll(()=>socket.sent("thread/section/move").at(-1).params.sectionId).toBe("Settled");
+  await section(page,"settled").click();await pick(page,"b","fork",true);await expect(page).toHaveURL(/\/next\/thread\/copy$/);
+  expect(socket.sent("thread/fork").map(x=>x.params)).toEqual([{threadId:"b",cwd:"H:/work/parser",threadSource:"trebell-code",excludeTurns:true}]);
 });
 
 test("SIDEBAR-UNDO-01: an older Pin answering late cannot take Undo away from a newer Archive",async({page})=>{

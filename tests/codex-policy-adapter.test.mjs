@@ -1,11 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { codexApprovalResponse, resolveCodexApprovalByPolicy } from "../src/codex-policy-adapter.mjs";
+import { codexApprovalResponse, resolveCodexApprovalByPolicy, withCodexSupervision } from "../src/codex-policy-adapter.mjs";
 
 test("Codex policy adapter keeps supervised approvals interactive",()=>{
   const request={id:1,method:"item/commandExecution/requestApproval",params:{threadId:"t",command:"npm test"}};
   const resolved=resolveCodexApprovalByPolicy(request,{profile:"supervised",workspace:"/repo"});
   assert.equal(resolved.handled,false);assert.equal(resolved.policy.decision,"CONFIRM");
+});
+
+test("Supervised tells Codex to ask before each edit and command, and no other level is changed",()=>{
+  const turn=(approvalPolicy,type="workspaceWrite")=>({id:1,method:"turn/start",params:{threadId:"t",approvalPolicy,sandboxPolicy:{type}}}),supervised=turn("on-request");
+  assert.deepEqual(withCodexSupervision(supervised,"supervised").params,{threadId:"t",approvalPolicy:"untrusted",sandboxPolicy:{type:"workspaceWrite"},_trebellPermissionMode:"supervised"});
+  assert.equal(supervised.params.approvalPolicy,"on-request");
+  for(const [message,level] of [[turn("on-request"),"edits"],[turn("untrusted"),"auto"],[turn("on-request","readOnly"),"read-only"],[turn("never","dangerFullAccess"),"full"],[{id:2,method:"thread/list",params:{}},"supervised"],[{id:3,method:"thread/list"},"supervised"]])
+    assert.equal(withCodexSupervision(message,level),message,level);
 });
 
 test("Codex policy adapter auto-resolves decisive read-only and workspace-write actions with native response shapes",()=>{

@@ -122,6 +122,8 @@ function ApprovalBody({ approval, session }: { readonly approval: Approval; read
       {approval.reason && <p className={styles.reason} data-tb-data="">{approval.reason}</p>}
       {approval.command && <pre className={styles.code} data-tb="request.command" data-tb-data="" tabIndex={0}><code>{approval.command}</code></pre>}
       {approval.files.length > 0 && <pre className={styles.code} data-tb="request.files" data-tb-data="" tabIndex={0}>{approval.files.join("\n")}</pre>}
+      {approval.moreFiles > 0 && <p className={styles.reason} data-tb="request.moreFiles">{t("request.moreFiles", { count: approval.moreFiles })}</p>}
+      {approval.link && <p className={styles.reason}><a href={approval.link} target="_blank" rel="noopener noreferrer" data-tb="request.link" data-tb-data="">{approval.link}</a></p>}
       {approval.options.map(option => option.warning && <p key={option.decision} className={styles.note} data-tb-data="">{option.label} {option.warning}</p>)}
       <div className={styles.actions}>
         <DecisionButtons options={approval.options} session={session} />
@@ -222,9 +224,9 @@ function QuestionBody({ sheet, session, busy }: { readonly sheet: QuestionSheet;
             ))}
             {q.custom && (
               <>
-                <input className={styles.own} data-tb="question.own" aria-label={t("request.question.own")} placeholder={t("request.question.own")}
+                <input className={styles.own} type={q.secret ? "password" : "text"} autoComplete="off" data-tb="question.own" aria-label={t("request.question.own")} placeholder={t("request.question.own")}
                   value={draft.text} onChange={event => sheet.write(q, event.target.value)} />
-                <div className={styles.files}>
+                {!q.secret && <div className={styles.files}>
                   {draft.files.map(file => (
                     <span className={styles.file} data-tb="question.file" key={file.id}>
                       <span data-tb-data="">{file.name}</span>
@@ -235,7 +237,7 @@ function QuestionBody({ sheet, session, busy }: { readonly sheet: QuestionSheet;
                     </span>
                   ))}
                   <Attach sheet={sheet} question={q} />
-                </div>
+                </div>}
               </>
             )}
             {draft.note && <div role="alert" className={styles.note}>

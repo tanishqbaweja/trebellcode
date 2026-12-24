@@ -8,7 +8,7 @@ import { configuredModelOptions } from "./model-options.mjs";
 import { configuredReasoningEffort, normalizeRuntimeReasoningEffort } from "./model-reasoning-effort.mjs";
 import { codexServiceTierForTurn, codexServiceTierPickerValue, configuredModelServiceTier } from "./model-service-tier.mjs";
 import { nativeSpecializedNamespaceNames, nativeTurnContextOptions } from "./native-configuration.mjs";
-import { permissionPreset, relayHarness } from "./thread-start-params.mjs";
+import { namedLevel, permissionPreset, relayHarness } from "./thread-start-params.mjs";
 
 // The composer choices each harness on the relay takes in its turns: effort (Claude Code's effort, OpenCode's model variant, Grok's,
 // Cursor's and Muse Code's effort), speed (Claude Code's and Cursor's Fast mode) and the model's other settings (Cursor's context size
@@ -126,7 +126,7 @@ export function turnStartParams({threadId,model,provider,agentRuntime,cwd,permis
   const context={...(contextPacket?contextProvenance.repositoryContextEntries(contextPacket,agentRuntime==="native"?nativeTurnContextOptions(text):{seedOnly:false,currentTask:text}):{}),...goalContext,...additionalContext};
   return {
     threadId,model,...(agentRuntime==="native"?{modelProvider:provider,...(reasoningEffort?{reasoningEffort}:{}),...(serviceTier?{serviceTier}:{})}:{}),cwd,
-    ...(agentRuntime!=="codex"?{agent:providerAgent||null,modelLabel:meta.name||null}:{}),
+    ...(agentRuntime!=="codex"?{agent:providerAgent||null,modelLabel:meta.name||null}:namedLevel(permissionMode)),
     ...(codexChoices?.effort?{effort:codexChoices.effort}:{}),...(codexChoices?.serviceTier?{serviceTier:codexChoices.serviceTier}:{}),
     ...harnessTurnOptions(agentRuntime,{permissionMode,reasoningEffort,serviceTier,modelOptions:configuredModelOptions(settings,agentRuntime,provider,model,meta)}),
     ...(collaboration?{collaborationMode:collaboration}:{}),approvalPolicy:permissionPreset(permissionMode).approvalPolicy,sandboxPolicy:turnSandboxPolicy(permissionMode,cwd),input,

@@ -42,7 +42,8 @@ test("WIRE-HELLO-01: the relay advertises only its own supported transcript read
   const threadId=seed("claude"),next=await open(EVERY_FEATURE);
   assert.deepEqual(next.hello.relayThreads.toSorted(),owners.toSorted());
   assert.deepEqual(helloResult.parse(next.hello).relayThreads,next.hello.relayThreads);
-  assert.equal(helloResult.safeParse({...next.hello,relayThreads:["codex"]}).success,false);
+  // Codex is in the list only where the server follows its threads (tests/codex-threads.test.mjs): this relay has no host for them.
+  assert.equal(helloResult.safeParse({...next.hello,relayThreads:["native"]}).success,false);
   assert.deepEqual(await next.request("trebell/hello",{protocol:1,accepts:[]}),next.hello);
   for(const missing of ["timeline","segments","streamIdentity","itemRead"]){
     const partial=await open({...EVERY_FEATURE,accepts:EVERY_FEATURE.accepts.filter(f=>f!==missing)});

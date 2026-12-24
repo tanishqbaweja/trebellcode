@@ -89,6 +89,31 @@ for(const [owner,name] of Object.entries(names))test(`SIDEBAR-OPEN-01: ${name} s
   check();
 });
 
+test("CONV-HISTORY-01: a long thread of another harness opens on its newest page of turns and loads the older ones as the person scrolls up, starting no session",async({page})=>{
+  const turns=Array.from({length:45},(_,index)=>({id:`turn-${index+1}`,status:"completed",itemsView:"full",items:[message(`ask-${index+1}`,`Question ${index+1}`),{type:"agentMessage",id:`answer-${index+1}`,text:`Answer ${index+1}`}]}));
+  const feed=standInFeed([feedRecord("long",{harness:"opencode",title:"A long thread"})]);
+  const socket=await agentStandIn(page,{relayThreads:()=>["opencode"],answer:(method,params)=>{
+    if(method==="trebell/threads/list")return feed.list(params);
+    if(method==="trebell/thread/view")return {thread:storedThread("long",{runtime:"opencode"})};
+    if(method==="thread/turns/list"){
+      const end=params.cursor?Number(params.cursor):turns.length,start=Math.max(0,end-params.limit);
+      return {data:turns.slice(start,end).reverse(),nextCursor:start?String(start):null};
+    }
+    if(method==="trebell/thread/seen")return {ok:true};
+  }});
+  await routeNativeModels(page);
+  await page.goto("/next/thread/long");
+  await expect(item(page,"answer-45")).toBeInViewport();
+  const pages=()=>socket.sent("thread/turns/list").map(request=>request.params);
+  expect(pages()).toEqual([{threadId:"long",limit:20,sortDirection:"desc",itemsView:"full"}]);
+  await expect(hook(page,"history.loadEarlier")).toHaveText("Load earlier messages");
+  await hook(page,"conv.scroller").hover();
+  await expect(async()=>{await page.mouse.wheel(0,-4000);await expect(item(page,"ask-1")).toBeInViewport({timeout:300})}).toPass({timeout:20_000});
+  await expect(hook(page,"history.more")).toHaveCount(0);
+  expect(pages().map(params=>params.cursor??null)).toEqual([null,"25","5"]);
+  for(const method of ["thread/resume","thread/start","turn/start"])expect(socket.sent(method),method).toEqual([]);
+});
+
 for(const force of [false,true])test(`CONV-MSG-01: ${force?"Force stop":"Stop"} replaces only the steer marker with the relay's words, folded and after reload`,async({page})=>{
   const drafts=force?{"thread:claude":{text:"My own draft",files:[],chips:[]}}:{};
   await page.addInitScript(drafts=>{
@@ -366,11 +391,11 @@ test("WIRE-RESUME-01: an unlisted owner comes from a safe record, then a held st
 
 for(const [label,owner,advertised,features] of [
   ["a malformed list","claude","claude",WITH_FEED],
-  ["a mixed list","claude",["claude","codex"],WITH_FEED],
+  ["a mixed list","claude",["claude","other"],WITH_FEED],
   ["a different relay owner","claude",["muse"],WITH_FEED],
   ["an older timeline-only hello","claude",undefined,["timeline"]],
   ["a server without stream identity","claude",["claude"],WITH_FEED.filter(f=>f!=="streamIdentity")],
-  ["a Codex record","codex",["codex"],WITH_FEED],
+  ["a Codex record of a server that runs no Codex","codex",["claude"],WITH_FEED],
   ["an unknown harness","newer",["other"],WITH_FEED],
 ])test(`WIRE-HELLO-01: ${label} never opens a relay session`,async({page})=>{
   const {socket,check}=await watch(page,{owner,features,advertised:()=>advertised});

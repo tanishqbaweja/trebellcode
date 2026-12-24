@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { openWindow } from "../../tests/fixtures/next-window.mjs";
-import { writeFileCall } from "../../ui/e2e/relay-history-harness.js";
+import { runCall, writeFileCall } from "../../ui/e2e/relay-history-harness.js";
 import { agentStandIn, feedRecord, standInFeed, storedThread } from "./agent-stand-in.js";
 import { hook, pageScrolls } from "./helpers.js";
 import { bridgeToRelay, routeNativeModels, startScriptedRelay } from "./relay-bridge.js";
@@ -8,6 +8,7 @@ import { bridgeToRelay, routeNativeModels, startScriptedRelay } from "./relay-br
 const approval="item/tool/requestApproval",question="item/tool/requestUserInput",form="mcpServer/elicitation/request";
 const card=(page,id)=>page.locator(`[data-tb="turn.request"][data-tb-request-id="${id}"]`);
 const row=(page,thread)=>page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${thread}"]`);
+const selected=page=>page.evaluate(()=>String(getSelection()));
 const option=(page,id,value)=>card(page,id).locator(`[data-tb="request.option"][data-tb-decision="${value}"]`);
 const ask=(id,method,extra={},threadId="east")=>({id,method,params:{threadId,...extra}});
 const runner={id:"runner",header:"Test runner",question:"Which runner?",options:[{label:"node --test",description:"Built in"},{label:"vitest",value:"runner-2"}],allowCustomAnswer:false};
@@ -141,6 +142,7 @@ test("REQUEST-APPROVAL-01: show an unabridged command while the thread loads, re
   await option(page,"command","accept").dblclick();
   await expect(card(page,"command")).toHaveText("Allowed once");
   await expect(card(page,"pair")).toHaveAttribute("data-tb-state","waiting");
+  expect(await selected(page),"the second click selects nothing").toBe("");
   await option(page,"pair","decline").press("Enter");
   resolve("command");
   await expect.poll(()=>replies).toEqual([{connection:0,id:"command",result:{decision:"accept"}},{connection:0,id:"pair",result:{decision:"decline"}}]);
@@ -203,6 +205,7 @@ test("REQUEST-QUESTION-01: only the first question waits in view, every required
   await expect(options.nth(3)).toHaveAttribute("aria-pressed","true");
   await submit.dblclick();
   await expect(hook(page,"request.more")).toHaveText("1 more question waiting");
+  expect(await selected(page),"the second click selects nothing").toBe("");
   await expect(card(page,"two")).toHaveAttribute("data-tb-state","waiting");
   await expect.poll(()=>replies).toEqual([{id:"one",connection:0,result:{answers:{runner:{answers:["node --test"]},flags:{answers:["fast","quiet"]},notes:{answers:[]}}}}]);
   await hook(page,"question.own").focus();
@@ -222,6 +225,71 @@ async function attach(page,files){
   await hook(page,"question.attach").first().click();
   await (await chooser).setFiles(files.map(name=>({name,mimeType:"application/octet-stream",buffer:Buffer.from("fixture")})));
 }
+
+test("REQUEST-QUESTION-01, COMPONENT-PRESS-01: a question's files go with its answer alone, one over its limit is named while the others stay, and a double click on a file's remove button takes that one away",async({page})=>{
+  await page.route("**/api/attachments/blob",route=>{const {name}=route.request().postDataJSON();return route.fulfill({json:{path:`H:/docs/${name}`,name,size:7}})});
+  await page.route("**/api/attachments/validate",route=>route.fulfill({json:{files:route.request().postDataJSON().paths.map(path=>({path}))}}));
+  const {send,replies}=await openScript(page);
+  await page.locator('[data-tb="composer"] input[type=file]').setInputFiles({name:"mine.txt",mimeType:"text/plain",buffer:Buffer.from("mine")});
+  const own=hook(page,"composer.chip"),files=hook(page,"question.file");
+  await expect(own).toHaveAttribute("data-tb-state","attached");
+  send(ask("logs",question,{questions:[{id:"logs",question:"Attach the failing logs?"}]}));
+  const chooser=page.waitForEvent("filechooser");
+  await hook(page,"question.attach").click();
+  await (await chooser).setFiles([...["one.log","two.log","three.log"].map(name=>({name,mimeType:"text/plain",buffer:Buffer.from(name)})),{name:"screen.png",mimeType:"image/png",buffer:Buffer.alloc(11*1024*1024,1)}]);
+  await expect(files).toHaveCount(3);
+  await expect(card(page,"logs")).toContainText("screen.png is over 10 MB, the most an image can be.");
+  await expect(card(page,"logs")).toContainText("3 files of 100");
+  await files.first().getByRole("button").dblclick();
+  await expect(files).toHaveCount(2);
+  await expect(files.first()).toContainText("two.log");
+  expect(await selected(page)).toBe("");
+  await hook(page,"question.submit").press("Enter");
+  await expect.poll(()=>replies).toEqual([{id:"logs",connection:0,result:{answers:{logs:{answers:["Attached files:\n- H:/docs/two.log\n- H:/docs/three.log"]}}}}]);
+  // The composer keeps its own file and takes none of the question's.
+  await expect(own).toHaveCount(1);
+  await expect(own).toContainText("mine.txt");
+});
+
+test("REQUEST-ANSWER-01, KEYS-LAYER-01: Escape that answers the last question runs no shortcut bound to Escape, so the turn that asked goes on; an Escape of its own, outside a text field, is the shortcut's",async({page})=>{
+  await page.route("**/api/settings",route=>route.fulfill({json:{keybindingRules:[{command:"threadStop",key:"Escape"}]}}));
+  const turn={id:"asking",status:"inProgress",items:[{type:"userMessage",id:"user-asking",content:[{type:"text",text:"Release it"}]}]};
+  const {socket,send,replies,feed}=await openScript(page,{resume:()=>({thread:storedThread("east"),liveTurn:turn,turnsBackwardsCursor:null,itemsBackwardsCursor:null})});
+  socket.frame("trebell/threads/changed",feed.change("east",{run:"working"}));
+  await expect(hook(page,"turn.stop")).toHaveAttribute("data-tb-state","stop");
+  send(ask("go",question,{turnId:"asking",questions:[{id:"go",question:"Go ahead with the release?",options:[{label:"yes"},{label:"no"}]}]}));
+  await hook(page,"question.option").first().focus();
+  await page.keyboard.press("Escape");
+  await expect(card(page,"go")).toHaveText("Cancelled");
+  await expect.poll(()=>replies).toEqual([{id:"go",connection:0,result:{answers:{}}}]);
+  await page.waitForTimeout(600);
+  expect(socket.sent("turn/interrupt"),"the turn runs on").toEqual([]);
+  await expect(hook(page,"turn.stop")).toHaveAttribute("data-tb-state","stop");
+  await expect(hook(page,"composer.input")).toBeFocused();
+  await page.evaluate(()=>document.activeElement.blur());
+  await page.keyboard.press("Escape");
+  await expect.poll(()=>socket.sent("turn/interrupt").length).toBe(1);
+});
+
+test("REQUEST-PLACE-01: an approval the server asks as a fresh page connects shows at once, before its thread is read and while parts of the page still load, and is answered once, by a key",async({page})=>{
+  const parts=Promise.withResolvers(),reading=Promise.withResolvers();
+  let read=null;
+  const {again,replies,socket}=await openScript(page,{resume:()=>read});
+  read=reading.promise.then(()=>({thread:storedThread("east"),turnsBackwardsCursor:null,itemsBackwardsCursor:null}));
+  again.push(ask("early",approval,{reason:"Run the parser tests",command:"npm test"}));
+  await page.route(/\/assets\/Markdown-[^/]+\.js$/,async route=>{await parts.promise;await route.continue()});
+  try{
+    await page.reload();
+    await expect(card(page,"early")).toHaveAttribute("data-tb-state","waiting");
+    await expect(hook(page,"request.command")).toHaveText("npm test");
+    expect(await hook(page,"conv").evaluate(view=>view.textContent.length)).toBeGreaterThan(0);
+    await option(page,"early","accept").press("Enter");
+    await expect.poll(()=>replies).toEqual([{connection:1,id:"early",result:{decision:"accept"}}]);
+    await expect(card(page,"early")).toHaveText("Allowed once");
+  }finally{parts.resolve();reading.resolve()}
+  await expect.poll(()=>socket.sent("thread/resume").length).toBeGreaterThan(1);
+  await expect(card(page,"early")).toHaveText("Allowed once");
+});
 
 test("REQUEST-QUESTION-01: answers work before the file helper loads, and a cancelled picker cannot attach to the next question",async({page})=>{
   const start=Promise.withResolvers(),release=Promise.withResolvers(),finished=Promise.withResolvers();
@@ -339,6 +407,79 @@ test("CONV-REQ-01: a supervised write waits in place, and its answered line and 
     expect(bridge.sent(undefined).filter(message=>message.id===id)).toEqual([{id,result:{decision:"accept"}}]);
     expect(bridge.sent(undefined).filter(message=>message.id==="form-1")).toEqual([{id:"form-1",error:formError}]);
   });
+});
+
+test("CONV-STEP-02, CONV-STEP-03: a write the person declined and one the thread's Read only level refused read declined and not allowed, count as no failure and say why when opened, live and after a reload",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  try{
+    const thread=harness.seedThread("Parser notes");
+    harness.threadStore.update(thread.id,{providerMeta:{...thread.providerMeta,permissionProfile:"supervised"}});
+    script.push(
+      ()=>({toolCalls:[writeFileCall("call-declined","notes.txt","hello\n")]}),()=>({text:"I left the notes alone."}),
+      ()=>({toolCalls:[writeFileCall("call-refused","more.txt","hello\n")]}),()=>({text:"This thread only reads."}),
+    );
+    const bridge=await bridgeToRelay(page,harness);
+    await routeNativeModels(page);
+    await page.goto(`/next/thread/${encodeURIComponent(thread.id)}`);
+    const send=async text=>{
+      await hook(page,"composer.input").fill(text);
+      await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");
+      await hook(page,"composer.input").press("Enter");
+    };
+    await send("Write the parser notes");
+    await expect(hook(page,"request.approval")).toBeVisible();
+    await option(page,bridge.requests().find(request=>request.method===approval).id,"decline").click();
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","ended");
+    await hook(page,"composer.access").click();
+    await page.locator('[data-tb-layer="picker"] [data-tb-access="read-only"]').click();
+    await send("Write more notes");
+    await expect(hook(page,"turn.working")).toHaveCount(2);
+    await expect(hook(page,"turn.working").last()).toHaveAttribute("data-tb-state","ended");
+    for(const reloaded of [false,true]){
+      if(reloaded)await page.reload();
+      for(const [index,id,state,status,words,why] of [[0,"call-declined","declined","Declined","Write notes.txt","Not run: it was not approved."],[1,"call-refused","notAllowed","Not allowed","Write more.txt","Not run: Read only does not allow changes or commands."]]){
+        const line=hook(page,"turn.working").nth(index),step=page.locator(`[data-tb-item-id="${id}"]`);
+        await expect(line).toHaveAttribute("data-tb-outcome","finished");
+        await expect(line).toHaveAttribute("data-tb-failed","0");
+        await expect(step,"it folds with its turn").toHaveCount(0);
+        await line.click();
+        await expect(step).toHaveAttribute("data-tb-state",state);
+        await expect(hook(step,"step.status")).toHaveText(status);
+        await expect(hook(step,"step.label")).toHaveText(words);
+        await hook(step,"step.toggle").click();
+        await expect(hook(step,"step.why")).toHaveText(why);
+        await expect(hook(step,"step.output"),"no data of the call beside the reason").toHaveCount(0);
+      }
+    }
+  }finally{await harness.close()}
+});
+
+test("REQUEST-APPROVAL-01: Trebell Native's cards say what they ask in plain words, a write and then a command with the line it would run, naming no tool and no policy",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  try{
+    const thread=harness.seedThread("Count the lines");
+    harness.threadStore.update(thread.id,{providerMeta:{...thread.providerMeta,permissionProfile:"supervised"}});
+    script.push(()=>({toolCalls:[writeFileCall("call-write","data.txt","alpha\nbeta\n")]}),()=>({toolCalls:[runCall("call-run","console.log(2)")]}),()=>({text:"Two lines."}));
+    await bridgeToRelay(page,harness);
+    await routeNativeModels(page);
+    await page.goto(`/next/thread/${encodeURIComponent(thread.id)}`);
+    await hook(page,"composer.input").fill("Write data.txt and count its lines");
+    await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");
+    await hook(page,"composer.input").press("Enter");
+    const why="Supervised asks before each step other than reading this project's files.";
+    const waiting=hook(page,"request.approval");
+    await expect(waiting).toHaveCount(1);
+    await expect(waiting).toContainText("File write needs approval");
+    await expect(waiting).toContainText(`Write data.txt. ${why}`);
+    await expect(waiting).not.toContainText(/trebell_|profile|requires confirmation|write_file/);
+    await waiting.locator('[data-tb="request.option"][data-tb-decision="accept"]').click();
+    await expect(waiting).toContainText("Command needs approval");
+    await expect(waiting).toContainText(why);
+    await expect(hook(waiting,"request.command")).toContainText("console.log(2)");
+    await expect(waiting).not.toContainText(/trebell_|profile|requires confirmation/);
+    await waiting.locator('[data-tb="request.option"][data-tb-decision="accept"]').click();
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","finished");
+  }finally{await harness.close()}
 });
 
 test("WIRE-RESYNC-02: after the socket drops, classic alone owns the write, and its answer retires the moved card",async({page})=>{

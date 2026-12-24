@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
+import { useShownHarness } from "../app/shown-harness";
 import { pressOnce } from "../press/press-once";
 import { openSettings } from "../sidebar/actions";
 import { harnessWords } from "../sidebar/rows";
@@ -21,6 +22,8 @@ export function Notices() {
   const { status, hello } = useTrebell(state => state.connection);
   const reading = useTrebell(state => state.threadList.reading);
   const { harness, status: detail, ready, needsKey, refresh } = useStore(setup);
+  // Words about the app's harness only trouble a person who writes to another one.
+  const concerned = useShownHarness(state => state.harness === null || state.harness === harness);
   const [waited, setWaited] = useState(false);
   const [connected, setConnected] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
@@ -51,8 +54,8 @@ export function Notices() {
   }
   if (online && refresh === "failed") lines.push({ kind: "setup-unconfirmed", words: t("notice.setupUnconfirmed"),
     actions: <button type="button" data-tb="notice.setupRetry" onClick={pressOnce(() => void readBootstrap())}>{t("action.retry")}</button> });
-  if (needsKey && harness === "native") lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(openSettings)}>{t("notice.nativeKey.action")}</button> });
-  if (harness && !ready) lines.push({ kind: "harness-not-ready", words: t("notice.harnessNotReady", { harness: harnessWords(harness) }), detail,
+  if (concerned && needsKey && harness === "native") lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(openSettings)}>{t("notice.nativeKey.action")}</button> });
+  if (concerned && harness && !ready) lines.push({ kind: "harness-not-ready", words: t("notice.harnessNotReady", { harness: harnessWords(harness) }), detail,
     actions: <button type="button" onClick={pressOnce(openSettings)}>{t("sidebar.settings")}</button> });
   return (
     <div className={styles.lane} data-tb="notices" role="status">

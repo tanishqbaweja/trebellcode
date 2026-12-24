@@ -180,6 +180,7 @@ export interface SpeedPickerProps extends PickerState {
 }
 
 export function SpeedPicker({ choice, open, onOpen, onPick }: SpeedPickerProps) {
+  const speedName = (tier: string): ReactNode => (choice.names[tier] === undefined ? named(SPEED_NAMES, tier) : <span data-tb-data="">{choice.names[tier]}</span>);
   const options: PickerOption[] = [
     { value: "", checked: choice.tier === "", hook: "composer.speed.option", data: { "data-tb-speed": "standard" }, children: <span>{t("composer.speed.standard")}</span> },
     ...choice.tiers.map(tier => ({
@@ -189,7 +190,7 @@ export function SpeedPicker({ choice, open, onOpen, onPick }: SpeedPickerProps) 
       data: { "data-tb-speed": tier },
       children: (
         <>
-          <span>{named(SPEED_NAMES, tier)}</span>
+          <span>{speedName(tier)}</span>
           {tier === "fast" && <span className={styles.note}>{t("composer.speed.fastNote")}</span>}
         </>
       ),
@@ -208,7 +209,7 @@ export function SpeedPicker({ choice, open, onOpen, onPick }: SpeedPickerProps) 
         return false;
       }}
     >
-      <span className={styles.name}>{t("composer.speed")}</span> <span className={styles.value}>{choice.tier === "" ? t("composer.speed.standard") : named(SPEED_NAMES, choice.tier)}</span>
+      <span className={styles.name}>{t("composer.speed")}</span> <span className={styles.value}>{choice.tier === "" ? t("composer.speed.standard") : speedName(choice.tier)}</span>
       <Caret />
     </Picker>
   );

@@ -432,6 +432,12 @@ export function readsThread(state: TrebellState, threadId: string): boolean {
   return owner === "native" || (owner !== null && state.connection.relayThreads.includes(owner));
 }
 
+/** Whether the window can rename, move, fork, archive or delete a thread. The server does each in the thread's own harness. */
+export function changesThread(state: TrebellState, threadId: string): boolean {
+  const owner = threadOwner(state, threadId);
+  return owner === "native" || (owner !== null && state.connection.harnessSends.includes(owner));
+}
+
 export const selectConnection = (state: TrebellState): ConnectionState => state.connection;
 export const selectConnectionStatus = (state: TrebellState): ConnectionStatus => state.connection.status;
 export const selectServerVersion = (state: TrebellState): string | null => state.connection.serverVersion;

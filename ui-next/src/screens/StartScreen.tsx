@@ -6,6 +6,7 @@ import { dockDraft } from "../app/draft-arrival";
 import { draftProject, locationOf } from "../app/draft-project";
 import { followDraftSend, restorePrevious, usePreviousDraft } from "../app/draft-send";
 import { startOf, useHarnessChoices } from "../app/harness-choices";
+import { useSendsTo } from "../app/shown-harness";
 import { useHarnessModels } from "../app/harness-models";
 import { useNativeModels } from "../app/native-models";
 import { recordFolder, selectDraftTarget, type DraftRequest } from "../app/new-draft";
@@ -67,6 +68,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   const active = useStore(setup, state => state.harness);
   const runsIn = startOf(choices, picked, session.picks.lastStart, active);
   const native = runsIn.harness === "native";
+  useSendsTo(runsIn.harness);
   const nativeModels = useNativeModels(NEW_DRAFT_KEY, native);
   const harnessModels = useHarnessModels(runsIn.harness, runsIn.profile);
   const setupBlock = useStore(setup, nativeSendBlock);

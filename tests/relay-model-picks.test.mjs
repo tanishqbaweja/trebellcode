@@ -58,7 +58,7 @@ test("WIRE-COEXIST-02: scoped picks fail as a unit for an unsupported level, opt
     for(const [body,changed] of [
       [{[effort]:{[cursor]:"ultra"}},[native,cursor]],
       [{[effort]:{"muse::demo":"none"}},["muse::demo"]],
-      [{[tier]:{}},["grok::demo"]],[{[effort]:{}},["antigravity::demo"]],[{[tier]:{}},["codex::demo"]],
+      [{[tier]:{}},["grok::demo"]],[{[effort]:{}},["antigravity::demo"]],[{[tier]:{"codex::demo":"not a tier"}},["codex::demo"]],
       [{[effort]:{}},["claude::"]],[{[effort]:{}},["unknown:openai:demo"]],
       [{[options]:{}},[cursor]],[{[options]:{}},[change(native,"thinking")]],
       [{[options]:{}},[change(cursor,"__proto__")]],[{[options]:{}},[change(cursor,"bad id")]],
@@ -72,6 +72,16 @@ test("WIRE-COEXIST-02: scoped picks fail as a unit for an unsupported level, opt
       assert.throws(()=>state.updateModelPicks(body,changed),/Invalid model/);
       assert.deepEqual(state.settings(),before);
     }
+  }finally{state.close()}
+});
+
+test("WIRE-COEXIST-02, LEDGER-COMP-67: a Codex model keeps its level and its speed, Standard too, which is a pick of its own there",async t=>{
+  const state=new TrebellStateStore(await home(t)),key="codex:openai:gpt-6-astra";
+  try{
+    state.updateModelPicks({[effort]:{[key]:"xhigh"}},[key]);state.updateModelPicks({[tier]:{[key]:"priority"}},[key]);
+    assert.deepEqual([state.settings()[effort][key],state.settings()[tier][key]],["xhigh","priority"]);
+    state.updateModelPicks({[tier]:{[key]:"default"}},[key]);state.updateModelPicks({[effort]:{}},[key]);
+    assert.deepEqual([state.settings()[effort]?.[key],state.settings()[tier][key]],[undefined,"default"]);
   }finally{state.close()}
 });
 

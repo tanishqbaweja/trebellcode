@@ -27,15 +27,17 @@ async function refuses(world,window,params,code){
 
 test("WIRE-HELLO-01: a window gets only the harnesses it asked for, that this server takes sends for and that it can also read",()=>{
   assert.deepEqual(HELLO_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
-  const features=nextHello().accepts,options={features,version:"test",now:()=>1,segmentedHarnesses:new Set(HARNESSES),harnessSends:HARNESS_SENDERS};
+  const features=nextHello().accepts,options={features,version:"test",now:()=>1,segmentedHarnesses:new Set(["codex",...HARNESSES]),harnessSends:HARNESS_SENDERS};
   const hello=(asked,patch={},more={})=>answerHello({},{...nextHello(),...(asked===undefined?{}:{harnessSends:asked}),...more},{...options,...patch}).result;
   assert.deepEqual(hello([...HARNESS_SENDERS]).harnessSends,[...HARNESS_SENDERS]);
   assert.deepEqual(hello(["muse","cursor"]).harnessSends,["cursor","muse"]);
   assert.deepEqual(helloResult.parse(hello(["claude","native"])).harnessSends,["native","claude"]);
-  for(const asked of [undefined,null,[],"cursor",["cursor","cursor"],["cursor","codex"],["other"],[null]]){
+  for(const asked of [undefined,null,[],"cursor",["cursor","cursor"],["cursor","other"],["other"],[null]]){
     const answer=hello(asked);
-    assert.equal(Object.hasOwn(answer,"harnessSends"),false,JSON.stringify(asked));assert.deepEqual(answer.features,features);assert.equal(answer.relayThreads.length,6);
+    assert.equal(Object.hasOwn(answer,"harnessSends"),false,JSON.stringify(asked));assert.deepEqual(answer.features,features);assert.equal(answer.relayThreads.length,7);
   }
+  // A server that runs no Codex gives none of it.
+  const without=hello([...HARNESS_SENDERS],{segmentedHarnesses:new Set(HARNESSES)});assert.deepEqual([without.relayThreads.includes("codex"),without.harnessSends.includes("codex"),without.harnessSends.length],[false,false,7]);
   assert.equal(hello(["cursor"],{harnessSends:["grok"]}).harnessSends,undefined,"the server takes no sends for it");
   assert.equal(hello(["cursor"],{segmentedHarnesses:new Set(["grok"])}).harnessSends,undefined,"the window could not read what it starts");
   for(const missing of ["submit","timeline","segments","streamIdentity","itemRead"]){
@@ -46,7 +48,7 @@ test("WIRE-HELLO-01: a window gets only the harnesses it asked for, that this se
   const first=answerHello(window,nextHello(),options);
   assert.equal(answerHello(window,asking(),options),first,"a second hello cannot widen the first");
   const whole=hello([...HARNESS_SENDERS]);
-  for(const bad of [{harnessSends:["codex"]},{harnessSends:[]},{harnessSends:["cursor"],relayThreads:["grok"]},{features:features.filter(name=>name!=="submit")}])assert.equal(helloResult.safeParse({...whole,...bad}).success,false,JSON.stringify(bad));
+  for(const bad of [{harnessSends:["other"]},{harnessSends:["codex"],relayThreads:["claude"]},{harnessSends:[]},{harnessSends:["cursor"],relayThreads:["grok"]},{features:features.filter(name=>name!=="submit")}])assert.equal(helloResult.safeParse({...whole,...bad}).success,false,JSON.stringify(bad));
   assert.deepEqual(harnessSendList(["cursor","native"]),["cursor","native"]);
 });
 

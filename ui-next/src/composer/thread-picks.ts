@@ -1,5 +1,5 @@
 import type { TrebellState } from "../store/store";
-import { isAccessLevel, type AccessLevel } from "./choices";
+import { isAccessLevel, type AccessLevel, type OwnLevels } from "./choices";
 import type { TurnMode } from "./picks";
 
 // A thread's own model and access level, which its composer shows while the person has picked none (COMPOSER-PICKS-01): those its newest
@@ -54,6 +54,13 @@ export function threadMode(state: Pick<TrebellState, "threads">, threadId: strin
   const settings = state.threads.byId[threadId]?.settings as { collaborationMode?: { mode?: unknown } | null } | null | undefined;
   const mode = settings?.collaborationMode?.mode;
   return mode === "plan" || mode === "default" ? mode : null;
+}
+
+/** What Codex goes on with in the thread, as its record says it; null without a record. */
+export function threadLevels(record: { readonly model?: unknown; readonly settings?: unknown } | null): OwnLevels | null {
+  if (record === null) return null;
+  const settings = isRecord(record.settings) ? record.settings : {};
+  return { model: text(record.model), effort: text(settings["effort"]), serviceTier: text(settings["serviceTier"]) };
 }
 
 /** The harness's agent the thread runs; null for the harness's default one, or while the thread is not read. */

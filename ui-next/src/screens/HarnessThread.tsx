@@ -3,6 +3,7 @@ import { appComposerCommands, appComposerSession, startAppComposer } from "../ap
 import { appSavedPicks, readAppSettings } from "../app/app-settings";
 import { useHarnessModels } from "../app/harness-models";
 import { recordFolder } from "../app/new-draft";
+import { useSendsTo } from "../app/shown-harness";
 import { withSessionLists } from "../composer/catalog";
 import { threadDraftKey } from "../composer/drafts";
 import type { ComposerRuntime } from "../composer/saved-picks";
@@ -58,6 +59,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
     void readAppSettings();
   }, []);
   useComposerFocus(threadId);
+  useSendsTo(harness);
   const profile = useTrebell(state => profileOf(state, threadId));
   const listed = useHarnessModels(harness, profile);
   const said = useTrebell(state => state.threads.byId[threadId]?.providerMeta);
@@ -89,6 +91,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
         commands={appComposerCommands}
         harness={name}
         relay={relayOf(harness)}
+        {...(harness === "codex" ? { onLevels: levels => { appTimeline()?.keepLevels(threadId, levels); } } : {})}
         pickers={<ThreadProfile threadId={threadId} harness={harness} profile={profile ?? null} session={session} draftKey={draftKey} />}
         models={models}
         saved={appSavedPicks}

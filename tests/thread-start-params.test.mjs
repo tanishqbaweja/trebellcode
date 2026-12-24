@@ -60,10 +60,10 @@ test("a thread on the relay names its access level, Supervised when none is give
   assert.equal(relayHarness("codex"),false);assert.deepEqual(harnessThreadOptions("codex",{permissionMode:"edits"}),{});
 });
 
-test("a Codex thread carries the project Codex keeps for its folder and none of the relay's agent, model provider or access level",()=>{
+test("a Codex thread carries the project Codex keeps for its folder and its access level as Trebell's own param, and none of the relay's agent, model provider or access level",()=>{
   const params=threadStartParams({model:"gpt-5.6",provider:"openai",agentRuntime:"codex",cwd:"<repo>",projectless:false,permissionMode:"edits",providerAgent:"reviewer",taskText:"Summarize what this folder holds.",availability:{sourceControl:true,delegation:true},runtimeCapabilities:sharedRuntimeCapabilities("codex"),toolCatalog,projectId:"codex-project-1"});
-  assert.deepEqual(Object.keys(params),["model","cwd","projectless","projectId","approvalPolicy","sandbox","ephemeral","threadSource","dynamicTools","developerInstructions"]);
-  assert.equal(params.projectId,"codex-project-1");
+  assert.deepEqual(Object.keys(params),["model","cwd","projectless","_trebellPermissionMode","projectId","approvalPolicy","sandbox","ephemeral","threadSource","dynamicTools","developerInstructions"]);
+  assert.equal(params.projectId,"codex-project-1");assert.equal(params._trebellPermissionMode,"edits");
   // With no project of its own the key is left out, as for every relay harness.
   for(const projectId of [null,undefined,""])assert.equal("projectId" in threadStartParams({model:"gpt-5.6",agentRuntime:"codex",cwd:"<repo>",projectless:false,toolCatalog,projectId}),false,String(projectId));
 });

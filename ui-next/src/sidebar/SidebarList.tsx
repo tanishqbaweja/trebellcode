@@ -111,6 +111,27 @@ export function SidebarList({ source, shown, query = "" }: { readonly source: Si
     keptTop.current = 0;
     setView(held => held.top ? { ...held, top: 0 } : held);
   }, [query]);
+  // The thread whose row is still to be brought into view: the one that became the current one, from wherever it was opened, and once a
+  // search that hid the rest of the list is cleared. The list moves as little as that takes, and only once, so a person who scrolls away
+  // stays there. A row its own folded section hides is left folded.
+  const toShow = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    toShow.current = searching ? null : current;
+  }, [current, searching]);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (toShow.current === null || !element?.clientHeight) return;
+    if (currentIndex < 0) {
+      if (records[toShow.current]) toShow.current = null;
+      return;
+    }
+    toShow.current = null;
+    const top = scrollToShow(offsets, currentIndex, element.scrollTop, element.clientHeight);
+    if (top === null) return;
+    element.scrollTop = top;
+    keptTop.current = top;
+    setView({ top, height: element.clientHeight });
+  });
   // The open menu as the last draw left it, for the presses that read it between draws.
   const menuNow = useRef<OpenMenu | null>(null);
   // The entry the keyboard goes to once it is drawn.

@@ -16,6 +16,10 @@ export interface Approval {
   readonly reason: string;
   readonly command: string;
   readonly files: readonly string[];
+  /** Files beyond those named, where a change touches more than the request lists. */
+  readonly moreFiles: number;
+  /** A page the person is asked to open first, by its address. */
+  readonly link: string | null;
   readonly options: readonly Decision[];
 }
 
@@ -26,6 +30,8 @@ export interface Question {
   readonly required: boolean;
   readonly multiple: boolean;
   readonly custom: boolean;
+  /** An answer nobody else should read: a password or a key. */
+  readonly secret: boolean;
   readonly options: readonly { readonly value: string; readonly label: string; readonly description: string }[];
 }
 
@@ -73,6 +79,9 @@ function approvalCommand(params: Readonly<Record<string, unknown>>): string {
   return line(params.command) || line(input.command ?? input.cmd, input.args) || (kind === "execute" ? line(rawInput) : "");
 }
 
+// Only a page of the web opens from a card. Any other address shows as words, which nobody can press by mistake.
+const webAddress = (value: string): string | null => /^https?:\/\//i.test(value) && URL.canParse(value) ? new URL(value).href : null;
+
 export function approvalOf(params: Readonly<Record<string, unknown>>): Approval | null {
   const options = approvalOptions(params);
   if (!options.length) return null;
@@ -81,8 +90,11 @@ export function approvalOf(params: Readonly<Record<string, unknown>>): Approval 
   const kind = fields(params.toolCall).kind;
   const title = text(params.trebellTitle) || t(target.host ? "request.approval.network" : files.length || kind === "write" || kind === "edit" ? "request.approval.files" : "request.approval.command");
   const command = approvalCommand(params);
-  const reason = text(params.reason) || text(target.host) || text(params.path);
-  return { kind: "approval", title, command, reason, files, options };
+  const given = text(params.trebellLink), link = webAddress(given);
+  // The host is what the person decides on, so words about it never stand in its place.
+  const reason = [text(target.host), text(params.reason), link ? "" : given].filter(Boolean).join("\n") || text(params.path);
+  const moreFiles = files.length > 0 && typeof params.trebellFileChangesMore === "number" ? params.trebellFileChangesMore : 0;
+  return { kind: "approval", title, command, reason, files, moreFiles, link, options };
 }
 
 export function questionsOf(params: Readonly<Record<string, unknown>>): Prompt | null {
@@ -98,7 +110,7 @@ export function questionsOf(params: Readonly<Record<string, unknown>>): Prompt |
       const label = text(option.label);
       return label ? [{ label, value: text(option.value) || label, description: text(option.description) }] : [];
     });
-    questions.push({ id, header: text(q.header), question: text(q.question), required: q.required !== false, multiple: q.allowMultiple === true, custom: q.allowCustomAnswer !== false, options });
+    questions.push({ id, header: text(q.header), question: text(q.question), required: q.required !== false, multiple: q.allowMultiple === true, custom: q.allowCustomAnswer !== false, secret: q.secret === true, options });
   }
   return questions.length ? { kind: "question", questions } : null;
 }

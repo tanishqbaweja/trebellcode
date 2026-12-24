@@ -348,6 +348,8 @@ export class AgentThreadStore{
   searchCandidates(runtime,searchTerm,{archived=false}={}){return clone(this.storage.searchCandidates({runtime,term:searchTerm,archived}))}
   get(id){const thread=this.peek(id);return thread?clone(thread):null}
   submitReceipt(clientHash,openingClientId){return this.storage.submitReceipt(clientHash,openingClientId)}
+  /** Where a message went that another program stores (a Codex thread's), so that it is never sent twice. */
+  keepSubmitReceipt(receipt,threadId,turnId){return this.storage.keepSubmitReceipt(receipt,threadId,turnId)}
   hasSubmittedTurn(threadId,turnId){return this.storage.hasSubmittedTurn(threadId,turnId)}
   findProviderSession(runtime,providerSessionId){
     const id=String(providerSessionId||"");if(!id)return null;

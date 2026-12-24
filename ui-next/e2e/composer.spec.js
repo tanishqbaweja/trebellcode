@@ -269,6 +269,61 @@ test("COMPOSER-DRAFT-01 b: with a send on its way in thread A, thread B's compos
   await expect(sendButton(page)).toHaveAttribute("data-tb-mode","queue");
 });
 
+test("COMPOSER-DRAFT-01 b: a file attached in two threads is each one's own: a send of the one takes its own along and leaves the other's chip where it is",async({page})=>{
+  await openPage(page);
+  await driver(page,"holdSends",true);
+  const file={name:"log.txt",size:2048,type:"text/plain"};
+  const attached=page.locator('[data-tb="composer.chip"][data-tb-state="attached"]');
+  await pickFiles(page,[file]);
+  await expect(attached).toHaveCount(1);
+  await input(page).click();
+  await page.keyboard.type("Fix A");
+  await page.keyboard.press("Enter");
+  await expect(chips(page)).toHaveCount(0);
+  await openPlace(page,"th-twenty");
+  await expect(chips(page)).toHaveCount(0);
+  await pickFiles(page,[file]);
+  await expect(attached).toHaveCount(1);
+  // The first thread's turn starts meanwhile.
+  await driver(page,"releaseSends");
+  await openPlace(page,"th-forty");
+  await expect(sendButton(page)).toHaveCount(0);
+  await expect(stopButton(page)).toHaveAttribute("data-tb-state","stop");
+  await expect(chips(page)).toHaveCount(0);
+  await openPlace(page,"th-twenty");
+  await expect(attached).toHaveCount(1);
+  await expect(chips(page)).toContainText("log.txt");
+  await input(page).click();
+  await page.keyboard.type("Fix B");
+  await page.keyboard.press("Enter");
+  await expect.poll(()=>sends(page)).toHaveLength(2);
+  expect((await sends(page)).map(sent=>[sent.place,sent.text,sent.attachments.map(file=>file.name)])).toEqual([["th-forty","Fix A",["log.txt"]],["th-twenty","Fix B",["log.txt"]]]);
+});
+
+test("COMPOSER-SENT-01 a: what is typed, pasted and attached while a send is on its way stays in the composer once its turn starts, as the next message, and goes with the next press",async({page})=>{
+  await openPage(page);
+  await driver(page,"holdSends",true);
+  await input(page).click();
+  await page.keyboard.type("Fix the offsets");
+  await page.keyboard.press("Enter");
+  await expect(stopButton(page)).toHaveAttribute("data-tb-state","stop");
+  await page.keyboard.type("and the docs");
+  await paste(page,{files:[{name:"screenshot.png",size:2048,type:"image/png"}]});
+  await pickFiles(page,[{name:"notes.txt",size:300,type:"text/plain"}]);
+  const attached=page.locator('[data-tb="composer.chip"][data-tb-state="attached"]');
+  await expect(attached).toHaveCount(2);
+  expect(await sends(page)).toHaveLength(1);
+  await driver(page,"releaseSends");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-mode","queue");
+  await expect(input(page)).toHaveValue("and the docs");
+  await expect(attached).toHaveText([/screenshot\.png/,/notes\.txt/]);
+  await input(page).press("Enter");
+  await expect.poll(()=>sends(page)).toHaveLength(2);
+  const [first,next]=await sends(page);
+  expect([first.text,first.attachments]).toEqual(["Fix the offsets",[]]);
+  expect([next.text,next.followUp,next.attachments.map(file=>file.name)]).toEqual(["and the docs","queue",["screenshot.png","notes.txt"]]);
+});
+
 test("COMPOSER-DRAFT-01 c: a file attached in the new draft shows only in the new draft's composer",async({page})=>{
   await openPage(page,"new");
   await pickFiles(page,[{name:"log.txt",size:2048,type:"text/plain"}]);
@@ -730,6 +785,46 @@ test("LAYOUT-COMPOSER-01 a: with the thread at its end, a draft that grows from 
   expect(last.bottom,"the last row ends above the view's bottom").toBeLessThanOrEqual(1);
   expect(last.top,"and starts inside the view").toBeGreaterThanOrEqual(0);
   expect(last.lastBottom,"above the composer").toBeLessThanOrEqual(after.y+0.5);
+});
+
+test("LAYOUT-COMPOSER-01 a, COMPOSER-ATTACH-01: ten pictures and a draft of several lines leave the last reply's end and its Copy clear above the composer, and in a thread scrolled up the row being read keeps its place",async({page})=>{
+  await openPage(page);
+  await frames(page,10);
+  const grow=async()=>{
+    await pickFiles(page,Array.from({length:10},(_,index)=>({name:`screenshot-${index+1}.png`,size:2048,type:"image/png"})));
+    await expect(page.locator('[data-tb="composer.chip"][data-tb-state="attached"]')).toHaveCount(10);
+    await input(page).fill("One\nTwo\nThree\nFour");
+    await frames(page,10);
+  };
+  const clear=async()=>{
+    for(let left=10;left>0;left-=1){await hook(page,"composer.chipRemove").first().click();await expect(chips(page)).toHaveCount(left-1)}
+    await input(page).fill("");
+    await frames(page,10);
+  };
+  await grow();
+  const copy=hook(page,"reply.copy").last();
+  await expect(copy).toBeInViewport({ratio:.99});
+  const [button,composer]=await Promise.all([copy.boundingBox(),hook(page,"layout.composer").boundingBox()]);
+  expect(button.y+button.height,"Copy ends above the composer").toBeLessThanOrEqual(composer.y+0.5);
+  // What is under the pointer there is Copy itself, not the composer.
+  expect(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest("[data-tb]")?.getAttribute("data-tb"),[button.x+button.width/2,button.y+button.height/2])).toBe("reply.copy");
+  await clear();
+  const scroller=hook(page,"conv.scroller");
+  await scroller.hover();
+  await page.mouse.wheel(0,-1500);
+  await expect(scroller).toHaveAttribute("data-tb-follow","false");
+  await frames(page,10);
+  const reading=()=>scroller.evaluate(element=>{
+    const top=element.getBoundingClientRect().top;
+    const row=[...element.querySelectorAll("[data-tb-row-id]")].map(row=>({key:row.dataset.tbRowId,top:row.getBoundingClientRect().top})).filter(row=>row.top>=top).sort((a,b)=>a.top-b.top)[0];
+    return row;
+  });
+  const before=await reading();
+  await grow();
+  const after=await reading();
+  expect(after.key).toBe(before.key);
+  expect(Math.abs(after.top-before.top),"the row being read has not moved").toBeLessThanOrEqual(1);
+  await expect(scroller).toHaveAttribute("data-tb-follow","false");
 });
 
 test("LAYOUT-COMPOSER-01 b: a 60-line draft makes the composer 40% of the main column's height, 12 px above its foot, and its text scrolls inside it",async({page})=>{

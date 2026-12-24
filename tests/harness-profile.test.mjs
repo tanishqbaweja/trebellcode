@@ -23,11 +23,12 @@ test("COMPOSER-HARNESS-02: a harness runs in the profile asked for, else the app
 test("COMPOSER-HARNESS-02: a new thread can run in Trebell Native and in each harness with a profile that is on, its own first, and in no other",()=>{
   assert.deepEqual(harnessChoices({harnesses:HARNESS_SENDERS,instances,settings:{agentRuntime:"claude",agentRuntimeInstanceId:"work"}}),[
     {harness:"native",profiles:[]},
+    {harness:"codex",profiles:[{id:"codex-default",name:"codex"}]},
     {harness:"claude",profiles:[{id:"work",name:"Work account"},{id:"claude-default",name:"claude"}]},
     {harness:"cursor",profiles:[{id:"second",name:"cursor"}]},
   ]);
   assert.deepEqual(harnessChoices({harnesses:HARNESS_SENDERS}),[{harness:"native",profiles:[]}]);
-  // Two Claude Code profiles on one config folder can go on with each other's threads. No other harness's can.
-  const both=harnessChoices({harnesses:HARNESS_SENDERS,instances:[...instances,profile("cursor","third")],compatible:item=>item.kind==="claude"?["claude-default","work"]:["second","third"]});
-  assert.deepEqual(both.flatMap(item=>item.profiles).map(item=>[item.id,item.continues]),[["claude-default",["work"]],["work",["claude-default"]],["second",undefined],["third",undefined]]);
+  // Two Claude Code profiles on one config folder can go on with each other's threads, and two Codex ones on one home. No other harness's can.
+  const both=harnessChoices({harnesses:HARNESS_SENDERS,instances:[...instances,profile("cursor","third"),profile("codex","team")],compatible:item=>({claude:["claude-default","work"],codex:["codex-default","team"]})[item.kind]??["second","third"]});
+  assert.deepEqual(both.flatMap(item=>item.profiles).map(item=>[item.id,item.continues]),[["codex-default",["team"]],["team",["codex-default"]],["claude-default",["work"]],["work",["claude-default"]],["second",undefined],["third",undefined]]);
 });

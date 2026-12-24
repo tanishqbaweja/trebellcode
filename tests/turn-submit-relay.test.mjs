@@ -558,6 +558,37 @@ test("a follow-up queued behind a turn that fails stays in the queue and starts 
 });
 
 // WIRE-SUBMIT-01 g.
+test("COMPOSER-QUEUE-01 i: a queued follow-up whose image is gone when its turn comes stays first with why it did not start, for every window of the new UI and none of the classic's, and an edit takes that off and lets it go",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),next=await relay.open(),classic=await relay.open(null);
+  const reached=gate(),held=gate();
+  relay.script.push(heldCall(reached,held));
+  const first=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-95",target:relay.project}))).submissionId);await reached.opened;
+  const threadId=first.params.threadId,path=join(relay.harness.repo,"shot.png");
+  await writeFile(path,Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","base64"));
+  for(const [clientMessageId,text,attachments] of [["c-96","What does this show?",[{path,name:"shot.png",size:70,mime:"image/png"}]],["c-97","Then the docs",[]]]){
+    await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId,target:{threadId},text,attachments,followUp:"queue"}))).submissionId);
+  }
+  const queued=async(window=next)=>(await window.request("thread/queue/list",{threadId})).data;
+  const texts=rows=>rows.map(row=>row.input[0].text);
+  assert.deepEqual((await queued()).map(row=>row.notStarted),[undefined,undefined]);
+  await rm(path);held.open();await turnEnd(next,first.params.turnId);
+  await until(()=>relay.harness.threadStore&&relay.asked.filter(request=>request.method==="turn/start").length===2,"the queue's start");
+  let rows=await queued();
+  for(let look=0;look<200&&!rows[0].notStarted;look++){await sleep(10);rows=await queued()}
+  assert.deepEqual(texts(rows),["What does this show?","Then the docs"],"both keep their places");
+  assert.match(rows[0].notStarted,/The attached image "shot\.png" is no longer on this computer/);assert.equal(rows[1].notStarted,undefined);
+  assert.equal(rows[0].starting,undefined);
+  assert.equal(relay.harness.threadStore.get(threadId).turns.length,1,"no turn stands for it, and the one behind it does not go first");
+  const later=await relay.open();assert.deepEqual(await queued(later),rows,"a window opened later reads the same");
+  assert.deepEqual((await queued(classic)).map(row=>"notStarted" in row),[false,false],"a classic window reads its rows as before");
+  // Edited without the picture, it may start again: nothing says it did not.
+  await next.request("thread/queue/update",{threadId,queuedSubmissionId:rows[0].id,input:[{type:"text",text:"Never mind the picture",textElements:[]}]});
+  assert.deepEqual((await queued()).map(row=>row.notStarted),[undefined,undefined]);
+  await next.request("thread/queue/start",{threadId,queuedSubmissionId:rows[0].id});
+  await until(()=>relay.harness.threadStore.get(threadId).turns.filter(turn=>turn.status==="completed").length===3,"both messages' turns");
+  assert.deepEqual(relay.harness.threadStore.get(threadId).turns.slice(1).map(turn=>userMessage(turn).content[0].text),["Never mind the picture","Then the docs"]);
+  assert.deepEqual(await queued(),[]);
+});
 test("a follow-up queued behind a turn the person stops stays in the queue and starts nothing, and starts once when the window sends it with thread/queue/start",{timeout:60_000},async t=>{
   const relay=await relayOn(t),next=await relay.open();
   const reached=gate(),held=gate();relay.script.push(heldCall(reached,held));

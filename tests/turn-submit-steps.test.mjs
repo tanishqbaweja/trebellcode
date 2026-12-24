@@ -167,6 +167,14 @@ test("at the threshold the server compacts once after the file check, and the co
   assert.deepEqual(links,[{id:"capture",patch:{turnId:"next"}}]);assert.equal(attempt.read().state,"done");
 });
 
+test("WIRE-SUBMIT-01, LEDGER-COMP-148: the repository context is asked for with the message's files and the files it mentions, by their own paths, each once",async t=>{
+  const packets=[],source={path:"/work/parser/src/parser.js",name:"parser.js",mime:"text/javascript",size:80};
+  await send(t,{params:{attachments:[attachment("copied-package.json"),source],contextChips:[{type:"mention",path:"package.json"},{type:"mention",path:source.path},{type:"mention",path:"package.json"}]},services:{
+    validateAttachments:async()=>{},contextPacket:async body=>{packets.push(body.focusPaths);return null},
+  }});
+  assert.deepEqual(packets,[["/uploads/copied-package.json",source.path,"package.json"]]);
+});
+
 test("automatic compaction uses the classic bounds, disabled switch and last input reading",async t=>{
   for(const [threshold,used,enabled,expected] of [[50,699,true,false],[50,700,true,true],[99,950,true,true],[85,849,true,false],[85,970,false,false],[85,NaN,true,false]]){
     const attempt=await send(t,{tokenUsage:usage(used),settings:{autoCompactThresholdPercent:threshold,autoCompactContext:enabled}});

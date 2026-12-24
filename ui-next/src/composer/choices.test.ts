@@ -16,7 +16,8 @@ const OPENAI = nativeModelsOf(
   },
   true,
 );
-const META = nativeModelsOf({ provider: "meta", agentRuntime: "native", models: ["muse-spark-1.3", "muse-wonder-1.0"], defaultModel: null, metadata: { provider: "meta", models: [] } }, true);
+const META = nativeModelsOf({ provider: "meta", agentRuntime: "native", models: ["muse-spark-1.3", "muse-spark-1.3-contributor", "muse-wonder-1.0"], defaultModel: null, metadata: { provider: "meta", models: [] } }, true);
+const ANTHROPIC = nativeModelsOf({ provider: "anthropic", agentRuntime: "native", models: ["claude-opus-5-5", "claude-sonnet-5-5"], defaultModel: null, metadata: { provider: "anthropic", models: [] } }, true);
 const ONE = nativeModelsOf({ provider: "vyceai", agentRuntime: "native", models: ["claude-sonnet-4-6"], defaultModel: null }, true);
 const LOADING: NativeModels = { state: { state: "loading", reason: null }, provider: null, models: [], defaultModel: null };
 const NOTHING: SavedLevels = { efforts: {}, tiers: {} };
@@ -96,8 +97,19 @@ test("COMPOSER-EFFORT-01 c and LEDGER-COMP-32: a model that takes no level shows
   assert.equal(speedChoice(NOTHING, "openai", null), null);
   // Saved while the picker still offered Extra high for gpt-5, which the Responses API refuses for it: it reads, and runs, as Default.
   assert.deepEqual(thinkingChoice({ efforts: { "native:openai:gpt-5": "xhigh" }, tiers: {} }, "openai", model(OPENAI, "gpt-5")), { levels: ["low", "medium", "high"], offersDefault: true, measured: null, level: "" });
-  // Meta's Muse Spark 1.3 takes Minimal to Max.
-  assert.deepEqual(thinkingChoice(NOTHING, "meta", model(META, "muse-spark-1.3"))?.levels, ["minimal", "low", "medium", "high", "xhigh", "max"]);
+  // Meta's Muse Spark 1.3 takes Minimal to Max, and so does its Contributor.
+  for (const id of ["muse-spark-1.3", "muse-spark-1.3-contributor"]) {
+    assert.deepEqual(thinkingChoice(NOTHING, "meta", model(META, id))?.levels, ["minimal", "low", "medium", "high", "xhigh", "max"], id);
+    assert.equal(thinkingChoice({ efforts: { [`native:meta:${id}`]: "max" }, tiers: {} }, "meta", model(META, id))?.level, "max", id);
+  }
+});
+
+test("COMPOSER-EFFORT-01 a, LEDGER-COMP-33: Speed offers Fast on each provider's own fast models, OpenAI's and Anthropic's, saved under that provider's key, and no Speed on their others", () => {
+  for (const [provider, catalog, fast, other] of [["openai", OPENAI, "gpt-6-luna", "gpt-5"], ["anthropic", ANTHROPIC, "claude-opus-5-5", "claude-sonnet-5-5"]] as const) {
+    assert.deepEqual(speedChoice(NOTHING, provider, model(catalog, fast)), { tiers: ["fast"], tier: "" }, `${fast} starts at Standard`);
+    assert.deepEqual(speedChoice({ efforts: {}, tiers: { [`native:${provider}:${fast}`]: "fast" } }, provider, model(catalog, fast)), { tiers: ["fast"], tier: "fast" });
+    assert.equal(speedChoice({ efforts: {}, tiers: { [`native:${provider}:${other}`]: "fast" } }, provider, model(catalog, other)), null, `${other} has no faster speed`);
+  }
 });
 
 test("COMPOSER-ACCESS-01: the access level is the person's pick, else the thread's own, else for a new draft the default access level, else Supervised", () => {

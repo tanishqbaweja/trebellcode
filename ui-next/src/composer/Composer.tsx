@@ -15,7 +15,7 @@ import { useTrebellStore, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { desktopPicker, droppedSources, fileSource, holdsFiles } from "./browser-files";
 import type { NativeModel, NativeModels } from "./catalog";
-import { accessChoice, modelChoice, speedChoice, thinkingChoice, type AccessLevel } from "./choices";
+import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, type AccessLevel } from "./choices";
 import { contextReading, contextShown, contextTip } from "./context-meter";
 import type { Draft, DraftFile, NoteLine } from "./drafts";
 import type { FileKind } from "./files";
@@ -32,7 +32,7 @@ import { submitDraftOf } from "./sent-drafts";
 import type { ComposerSession } from "./session";
 import { commandToken, type ComposerCommands } from "./slash";
 import { useComposerInput } from "./use-composer-input";
-import { threadAccess, threadAgent, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
+import { threadAccess, threadAgent, threadLevels, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
 import { bindStop } from "./turn-commands";
 import { composerCompacting, composerCompaction, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId } from "./turn-state";
 import styles from "./Composer.module.css";
@@ -89,8 +89,8 @@ export interface ComposerSend {
 export interface ComposerStop {
   readonly draftKey: string;
   readonly threadId: string | null;
-  /** Release this press alone if the socket cannot deliver it. */
-  readonly release: () => void;
+  /** Release this press alone if the socket cannot deliver it or the server refuses it, with why it refused. */
+  readonly release: (refused?: string) => void;
 }
 
 export interface ComposerProps {
@@ -112,6 +112,8 @@ export interface ComposerProps {
   readonly pickers?: ReactNode;
   /** Another harness than Trebell Native: which one, whether it has a Plan mode, can take a message into its running turn, and can end a compaction between turns. */
   readonly relay?: { readonly runtime: ComposerRuntime; readonly plans: boolean; readonly steers: boolean; readonly stopsCompaction?: boolean };
+  /** Keeps a level or speed picked in a Codex thread as the thread's own, which Codex goes on with. */
+  readonly onLevels?: (levels: { readonly effort?: string | null; readonly serviceTier?: string | null }) => void;
   /** The current harness's catalog. */
   readonly models: NativeModels;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
@@ -200,6 +202,7 @@ export function Composer(props: ComposerProps) {
   const ownProvider = useTrebellStore(store, state => (threadId === null ? null : threadProvider(state, threadId)));
   const ownMode = useTrebellStore(store, state => (threadId === null ? null : threadMode(state, threadId)));
   const ownAgent = useTrebellStore(store, state => (threadId === null ? null : threadAgent(state, threadId)));
+  const ownRecord = useTrebellStore(store, state => (threadId === null || runtime !== "codex" ? null : (state.threads.byId[threadId] ?? null)));
   const readState = useTrebellStore(store, (state): ThreadReadState => (threadId === null ? "read" : threadReadState(state, threadId)));
   const connected = useTrebellStore(store, state => state.connection.status === "ready");
   const turn = useTrebellStore(store, state => composerTurn(state, threadId));
@@ -223,6 +226,8 @@ export function Composer(props: ComposerProps) {
     () => false,
   );
   const [stopNote, setStopNote] = useState(false);
+  // The turn or send whose Stop the server refused, and why.
+  const [stopRefused, setStopRefused] = useState<{ readonly key: string; readonly reason: string } | null>(null);
   const [over, setOver] = useState(false);
   const [openPicker, setOpenPicker] = useState<OpenPicker>(null);
   // A send waits for a model to be picked from the list it opened (COMPOSER-MODEL-01).
@@ -249,8 +254,9 @@ export function Composer(props: ComposerProps) {
   const agents = models.agents ?? [];
   const wanted = picks.agent ?? ownAgent ?? "";
   const agent = agents.some(item => item.name === wanted) ? wanted : "";
-  const thinking = thinkingChoice(saved, provider, shownModel, runtime);
-  const speed = speedChoice(saved, provider, shownModel, runtime);
+  const ownLevels = threadLevels(ownRecord);
+  const thinking = thinkingChoice(withOwnLevels(saved, provider, shownModel, ownLevels), provider, shownModel, runtime);
+  const speed = speedChoice(withOwnLevels(saved, provider, shownModel, ownLevels), provider, shownModel, runtime);
   const access = accessChoice({ picked: picks.access, thread: threadId === null ? null : { access: ownAccess }, defaultAccess: saved.defaultAccess });
   const modelsReady = models.state.state === "ready";
   // A send waits for the settings, as for the models.
@@ -299,9 +305,9 @@ export function Composer(props: ComposerProps) {
 
   /** What a send goes with: the model given, its Thinking level and Speed as saved, and the access level shown. */
   const sendPicks = (chosen: NativeModel | null): ComposerSend["picks"] => {
-    const level = thinkingChoice(saved, provider, chosen, runtime)?.level ?? "";
-    const tier = speedChoice(saved, provider, chosen, runtime)?.tier ?? "";
-    return { model: chosen?.id ?? null, modelLabel: chosen?.label ?? null, provider, thinking: level || null, speed: tier || null, permissionMode: access,
+    const levels = withOwnLevels(saved, provider, chosen, ownLevels);
+    const level = thinkingChoice(levels, provider, chosen, runtime)?.level ?? "";
+    return { model: chosen?.id ?? null, modelLabel: chosen?.label ?? null, provider, thinking: level || null, speed: speedChoice(levels, provider, chosen, runtime)?.sends ?? null, permissionMode: access,
       ...(props.relay ? { modelOptions: chosen ? harnessOptionsOf(saved, runtime, provider, chosen) : {}, mode, agent } : {}) };
   };
   /**
@@ -372,7 +378,11 @@ export function Composer(props: ComposerProps) {
     }
     if (composerTurnId(state, threadId) !== turnId || (!turnId && composerSendId(state, threadId) !== sendId) || (!turnId && !sendId && composerCompaction(state, threadId) !== compaction)) return;
     owner.pressStop(key);
-    onStop({ draftKey, threadId, release: () => owner.releaseStop(key) });
+    setStopRefused(null);
+    onStop({ draftKey, threadId, release: refused => {
+      owner.releaseStop(key);
+      if (refused) setStopRefused({ key, reason: refused });
+    } });
   };
   useLayoutEffect(() => {
     if (threadId && !checkingTurn && !props.waitingForHarness && stopKeys.length) return bindStop(threadId, stop);
@@ -462,7 +472,8 @@ export function Composer(props: ComposerProps) {
     session.attacher.remove(draftKey, fileId);
   };
 
-  const notes = overBy > 0 || openFailed || modelsNote || modelGone || draft.note !== null || (stopNote && !connected);
+  const refused = stopRefused && stopKeys.includes(stopRefused.key) ? stopRefused.reason : null;
+  const notes = overBy > 0 || openFailed || modelsNote || modelGone || draft.note !== null || (stopNote && !connected) || refused !== null;
   return (
     <div className={styles.dock} data-tb="layout.composer" data-tb-state={place}>
       <div
@@ -527,9 +538,13 @@ export function Composer(props: ComposerProps) {
                 <NoteText lines={draft.note.lines} />
               </p>
             )}
-            {stopNote && !connected && (
+            {stopNote && !connected ? (
               <p className={styles.stopNote} data-tb="turn.stopNote">
                 {t("conv.stop.notConnected")}
+              </p>
+            ) : refused !== null && (
+              <p className={styles.stopNote} role="alert" data-tb="turn.stopNote">
+                {t("conv.stop.refused")} <span data-tb-data="" dir="auto">{refused}</span>
               </p>
             )}
           </div>
@@ -550,10 +565,16 @@ export function Composer(props: ComposerProps) {
           ) : <>
             <ModelPicker models={models} choice={model} harness={harness} asking={asking} open={openPicker === "model"} onOpen={openPickerOf("model")} onPick={pickModel} />
             {thinking !== null && shownModel !== null && (
-              <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => savedSource.saveThinking(provider, shownModel.id, level || null, runtime)} />
+              <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => {
+                savedSource.saveThinking(provider, shownModel.id, level || null, runtime);
+                if (shownModel.id === ownLevels?.model) props.onLevels?.({ effort: level || null });
+              }} />
             )}
             {speed !== null && shownModel !== null && (
-              <SpeedPicker choice={speed} open={openPicker === "speed"} onOpen={openPickerOf("speed")} onPick={tier => savedSource.saveSpeed(provider, shownModel.id, tier || null, runtime)} />
+              <SpeedPicker choice={speed} open={openPicker === "speed"} onOpen={openPickerOf("speed")} onPick={tier => {
+                savedSource.saveSpeed(provider, shownModel.id, tier || speed.standard, runtime);
+                if (shownModel.id === ownLevels?.model) props.onLevels?.({ serviceTier: tier || speed.standard });
+              }} />
             )}
             {props.relay && <HarnessOptions runtime={runtime} mode={mode} onMode={value => owner.picks.pickMode(draftKey, value)} agents={agents} agent={agent} onAgent={value => owner.picks.pickAgent(draftKey, value)}
               model={shownModel} provider={provider} source={savedSource} saved={saved} open={openPicker} show={setOpenPicker} />}

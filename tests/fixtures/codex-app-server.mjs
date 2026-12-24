@@ -1,0 +1,185 @@
+// A stand-in for the Codex program, run as a process of its own the way Trebell runs Codex: `app-server --listen ws://127.0.0.1:<port>`. It
+// keeps its threads in files, which every process of one test shares, as Codex's do. A connection hears a thread once it started or
+// resumed it there; the requests a turn makes go to every one that hears it, under one id, and the first answer counts.
+//
+// Its first argument names the test's folder (a harness's process gets none of the test's environment): scenario.json (see codexWorld in codex-world.mjs), threads/, requests.log (what each process was
+// asked) and answers.log (what its requests were answered). A step {wait: name} goes on once the file release-<name> is there.
+import { createServer } from "node:http";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { WebSocketServer } from "ws";
+
+const [root,...args]=process.argv.slice(2);
+if(args[0]==="--version"){console.log("codex-cli 0.179.0");process.exit(0)}
+const listen=args[0]==="app-server"?String(args[args.indexOf("--listen")+1]||""):"";
+if(!root||!listen.startsWith("ws://"))process.exit(1);
+const scenario=JSON.parse(readFileSync(join(root,"scenario.json"),"utf8")),folder=join(root,"threads");mkdirSync(folder,{recursive:true});
+const secondsNow=()=>Math.floor(Date.now()/1000),delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const note=(file,entry)=>appendFileSync(join(root,file),JSON.stringify({pid:process.pid,...entry})+"\n");
+let made=0;const newId=kind=>`${kind}-${process.pid}-${++made}`;
+
+// ---- Threads on disk
+const pathOf=id=>join(folder,String(id).replace(/[^\w-]/g,"_")+".json");
+const stored=id=>existsSync(pathOf(id))?JSON.parse(readFileSync(pathOf(id),"utf8")):null;
+function save(thread){const file=pathOf(thread.id);writeFileSync(file+"."+process.pid,JSON.stringify(thread));renameSync(file+"."+process.pid,file);return thread}
+const refuse=(message,code=-32600)=>Object.assign(new Error(message),{code});
+const need=id=>stored(id)||(()=>{throw refuse(`no rollout found for thread id ${id}`)})();
+const loaded=new Map();
+const shelf=name=>({read:()=>existsSync(join(root,name))?JSON.parse(readFileSync(join(root,name),"utf8")):[],add(entry){writeFileSync(join(root,name),JSON.stringify([...this.read(),entry]));return entry}});
+const sections=shelf("sections.json"),codexProjects=shelf("projects.json");
+const threadView=(thread,turns=[])=>({id:thread.id,name:thread.name??null,preview:thread.preview||"",cwd:thread.cwd,model:thread.model,modelProvider:"openai",createdAt:thread.createdAt,updatedAt:thread.updatedAt,ephemeral:false,source:"appServer",cliVersion:"0.179.0",sessionId:thread.id,projectId:null,section:thread.section??null,
+  parentThreadId:thread.parentThreadId??null,section:thread.section??null,projectId:thread.projectId??null,historyMode:"paginated",status:loaded.has(thread.id)?loaded.get(thread.id).turn?{type:"active",activeFlags:[]}:{type:"idle"}:{type:"notLoaded"},turns});
+const settingsView=thread=>({model:thread.model,modelProvider:"openai",reasoningEffort:thread.effort??null,serviceTier:thread.serviceTier??null,collaborationMode:{mode:thread.mode||"default",settings:{model:thread.model,reasoning_effort:thread.effort??null,developer_instructions:null}},approvalPolicy:"on-request",approvalsReviewer:"user",cwd:thread.cwd,sandbox:{type:"workspaceWrite"}});
+
+// ---- Connections
+const connections=new Set();
+// What happens to a thread as a whole, every connection of the process hears.
+const announce=(method,params)=>{for(const connection of connections)connection.send({method,params})};
+const tell=(threadId,method,params={})=>{for(const connection of connections)if(connection.follows.has(threadId))connection.send({method,params:{threadId,...params}})};
+const asks=new Map();
+function ask(threadId,method,params){
+  const id=newId("ask"),{promise,resolve}=Promise.withResolvers();asks.set(id,{threadId,method,params:{threadId,...params},resolve});
+  for(const connection of connections)if(connection.follows.has(threadId))connection.send({id,method,params:{threadId,...params}});
+  return promise;
+}
+function settled(id,result){const asked=asks.get(id);if(!asked)return;asks.delete(id);note("answers.log",{id,method:asked.method,params:asked.params,result});tell(asked.threadId,"serverRequest/resolved",{requestId:id});asked.resolve(result)}
+
+// ---- A turn
+class Stopped extends Error{}
+const textOf=input=>(input||[]).filter(part=>part.type==="text").map(part=>part.text).join("\n");
+const scriptFor=text=>{const key=Object.keys(scenario.scripts||{}).find(words=>text.includes(words));return key?scenario.scripts[key]:scenario.steps||[{say:"Checked."}]};
+function item(thread,turn,entry){
+  const index=turn.items.findIndex(held=>held.id===entry.id);if(index<0)turn.items.push(entry);else turn.items[index]=entry;save(thread);
+}
+async function streamed(turn,text,send){for(const piece of text.match(/[\s\S]{1,12}/g)||[]){if(turn.stop)throw new Stopped();send(piece);await delay(scenario.pace??1)}}
+async function step(thread,turn,given){
+  const send=(method,params)=>tell(thread.id,method,{turnId:turn.id,...params}),started=entry=>send("item/started",{item:entry,startedAtMs:Date.now()}),completed=entry=>{item(thread,turn,entry);send("item/completed",{item:entry,completedAtMs:Date.now()})};
+  if(turn.stop)throw new Stopped();
+  if(given.wait){while(!existsSync(join(root,"release-"+given.wait))){if(turn.stop)throw new Stopped();await delay(5)}}
+  else if("say" in given){
+    const id=newId("msg"),phase=given.phase===undefined?"final_answer":given.phase,entry={type:"agentMessage",id,text:"",phase,memoryCitation:null};started(entry);
+    await streamed(turn,given.say,delta=>send("item/agentMessage/delta",{itemId:id,delta}));
+    if(given.hold)await step(thread,turn,{wait:given.hold});completed({...entry,text:given.say});
+  }else if(given.think){
+    const id=newId("think");started({type:"reasoning",id,summary:[],content:[]});
+    for(const [summaryIndex,part] of given.think.entries()){send("item/reasoning/summaryPartAdded",{itemId:id,summaryIndex});await streamed(turn,part,delta=>send("item/reasoning/summaryTextDelta",{itemId:id,summaryIndex,delta}))}
+    completed({type:"reasoning",id,summary:given.think,content:[]});
+  }else if(given.run){
+    const id=newId("cmd"),entry={type:"commandExecution",id,command:given.run,cwd:thread.cwd,processId:null,source:"agent",commandActions:[],status:"inProgress",aggregatedOutput:null,exitCode:null,durationMs:null};started(entry);
+    if(given.ask??(thread.policy==="untrusted"&&!given.trusted)){const answer=await ask(thread.id,"item/commandExecution/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),command:given.run,cwd:given.cwd||thread.cwd,reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
+    await streamed(turn,given.output||"",delta=>send("item/commandExecution/outputDelta",{itemId:id,delta}));
+    if(given.hold)await step(thread,turn,{wait:given.hold});
+    completed({...entry,status:given.exit?"failed":"completed",aggregatedOutput:given.output||"",exitCode:given.exit||0,durationMs:12});
+  }else if(given.edit){
+    const id=newId("edit"),entry={type:"fileChange",id,status:"inProgress",changes:[{path:given.edit,kind:{type:"update",move_path:null},diff:"@@ -1 +1 @@\n-export const offset=1;\n+export const offset=0;"}]};started(entry);
+    if(given.ask??thread.policy==="untrusted"){const answer=await ask(thread.id,"item/fileChange/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
+    completed({...entry,status:"completed"});
+  }else if(given.plan)send("turn/plan/updated",{explanation:null,plan:given.plan.map(([words,status])=>({step:words,status}))});
+  else if(given.request){const answer=await ask(thread.id,given.request,{turnId:turn.id,itemId:newId("call"),...given.params});if(turn.stop)throw new Stopped();if(given.then)await step(thread,turn,{say:given.then+JSON.stringify(answer),phase:given.phase})}
+  else if(given.retry)send("error",{willRetry:true,error:{message:given.retry,codexErrorInfo:given.info??null,additionalDetails:null}});
+  else if(given.tell)send(given.tell,given.params||{});
+  else if(given.usage)send("thread/tokenUsage/updated",{tokenUsage:{total:counts(thread.tokens=(thread.tokens||0)+given.usage),last:counts(given.usage),modelContextWindow:given.window||200_000}});
+  else if(given.fail){turn.error={message:given.fail,codexErrorInfo:given.info??null,additionalDetails:null};send("error",{willRetry:false,error:turn.error});throw new Error("failed")}
+  else if(given.die){console.error("thread 'main' panicked at the stand-in's request");process.exit(101)}
+}
+const counts=n=>({totalTokens:n,inputTokens:n,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0,reasoningOutputTokens:0});
+const turnView=(turn,items=[])=>({id:turn.id,status:turn.status,items,itemsView:"full",error:turn.error||null,startedAt:turn.startedAt,completedAt:turn.completedAt||null,durationMs:turn.durationMs??null});
+async function play(thread,turn,input,clientId,steps){
+  const live=loaded.get(thread.id),person=(parts,id)=>{const entry={type:"userMessage",id:newId("user"),clientId:id??null,content:parts};item(thread,turn,entry);for(const [method,at] of [["item/started","startedAtMs"],["item/completed","completedAtMs"]])tell(thread.id,method,{turnId:turn.id,item:entry,[at]:Date.now()})};
+  if(scenario.queued)await delay(scenario.queued);
+  turn.startedAt=secondsNow();save(thread);tell(thread.id,"thread/status/changed",{status:{type:"active",activeFlags:[]}});tell(thread.id,"turn/started",{turn:turnView(turn)});
+  if(input.length)person(input,clientId);live.steer=person;
+  const from=Date.now();
+  try{for(const given of steps)await step(thread,turn,given);turn.status="completed"}
+  catch(error){turn.status=turn.stop?"interrupted":"failed";if(!turn.stop&&!turn.error)turn.error={message:error.message,codexErrorInfo:null}}
+  for(const [id,asked] of [...asks])if(asked.threadId===thread.id){asks.delete(id);tell(thread.id,"serverRequest/resolved",{requestId:id})}
+  turn.completedAt=secondsNow();turn.durationMs=Date.now()-from;thread.updatedAt=secondsNow();live.turn=null;save(thread);
+  tell(thread.id,"turn/completed",{turn:turnView(turn)});tell(thread.id,"thread/status/changed",{status:{type:"idle"}});
+}
+function begin(thread,input,clientId,steps){
+  const turn={id:newId("turn"),status:"inProgress",items:[],startedAt:null};loaded.get(thread.id).turn=turn;thread.turns.push(turn);save(thread);
+  void play(thread,turn,input,clientId,steps);return turn;
+}
+
+// ---- Requests
+const page=(all,{cursor=null,limit=25,sortDirection="desc"},key)=>{
+  const list=sortDirection==="desc"?[...all].reverse():[...all],from=cursor?list.findIndex(entry=>key(entry)===cursor)+1:0,data=list.slice(from,from+(limit||25));
+  return {data,nextCursor:from+data.length<list.length?key(data.at(-1)):null};
+};
+const hear=(connection,thread)=>{if(!loaded.has(thread.id))loaded.set(thread.id,{turn:null,thread});connection.follows.add(thread.id);return loaded.get(thread.id).thread};
+const running=id=>{const live=loaded.get(id);if(!live)throw refuse(`thread not found: ${id}`);return live};
+const METHODS={
+  initialize:()=>({userAgent:"fake-codex/0.179.0",codexHome:process.env.CODEX_HOME||""}),
+  "account/read":()=>({account:{type:"chatgpt",email:"person@example.com",planType:"pro"},requiresOpenaiAuth:true}),
+  "config/read":()=>({config:{service_tier:scenario.serviceTier??null}}),
+  "model/list":()=>({data:(scenario.models||[["gpt-6-astra",["low","medium","high"],"medium"],["gpt-5.6-sol",["low","medium"],"low"]]).map(([id,efforts,level],index)=>({id,model:id,displayName:id.toUpperCase(),description:"A test model",hidden:false,isDefault:index===0,supportedReasoningEfforts:efforts.map(reasoningEffort=>({reasoningEffort,description:""})),defaultReasoningEffort:level,serviceTiers:[{id:"priority",name:"Fast",description:"Quicker"}],inputModalities:["text","image"]})),nextCursor:null}),
+  "collaborationMode/list":()=>({data:[{mode:"default",name:"Default",model:null,reasoning_effort:null},{mode:"plan",name:"Plan",model:null,reasoning_effort:"medium"}]}),
+  "skills/list":()=>({data:[]}),"threadSection/list":()=>({data:sections.read(),nextCursor:null}),
+  "threadSection/create":params=>({section:sections.add({id:newId("section"),name:params.name})}),
+  "thread/section/move":params=>{const thread=need(params.threadId);thread.section=sections.read().find(section=>section.id===params.sectionId)||null;save(thread);announce("thread/section/changed",{threadId:thread.id,sectionId:params.sectionId});return {}},
+  "project/list":()=>{if(scenario.projectsFail)throw refuse(scenario.projectsFail,-32603);return {data:codexProjects.read(),nextCursor:null}},
+  "project/create":params=>({project:codexProjects.add({id:newId("project"),name:params.name,roots:params.roots,metadata:params.metadata,createdAt:secondsNow(),updatedAt:secondsNow()})}),
+  "thread/metadata/update":params=>{const thread=need(params.threadId);thread.projectId=params.projectId;save(thread);return {thread:threadView(thread)}},
+  "thread/archive":params=>{const thread=need(params.threadId);thread.archived=true;save(thread);loaded.delete(thread.id);announce("thread/archived",{threadId:thread.id});return {}},
+  "thread/unarchive":params=>{const thread=need(params.threadId);thread.archived=false;save(thread);announce("thread/unarchived",{threadId:thread.id});return {thread:threadView(thread)}},
+  "thread/delete":params=>{const thread=need(params.threadId);unlinkSync(pathOf(thread.id));loaded.delete(thread.id);announce("thread/deleted",{threadId:thread.id});return {}},
+  "thread/fork":(params,connection)=>{const source=need(params.threadId),thread=save({...source,id:newId("thread"),name:null,section:null,createdAt:secondsNow(),updatedAt:secondsNow()});hear(connection,thread);return {thread:threadView(thread),...settingsView(thread)}},
+  "thread/goal/get":()=>({goal:null}),
+  "userVerification/verify":()=>({proof:{credentialId:"device-key",signature:"signed"}}),
+  "thread/list":params=>page(readdirSync(folder).filter(name=>name.endsWith(".json")).map(name=>stored(name.slice(0,-5))).filter(thread=>thread&&!thread.archived===!params.archived).sort((a,b)=>a.updatedAt-b.updatedAt).map(thread=>threadView(thread)),params,thread=>thread.id),
+  "thread/start":(params,connection)=>{
+    const thread=save({id:newId("thread"),name:null,preview:"",cwd:params.cwd,model:params.model||"gpt-6-astra",createdAt:secondsNow(),updatedAt:secondsNow(),turns:[],projectId:params.projectId??null,effort:null,serviceTier:params.serviceTier??null});hear(connection,thread);
+    for(const other of connections)if(other.follows.has(thread.id))other.send({method:"thread/started",params:{thread:threadView(thread)}});
+    if(scenario.mcpFailure)tell(thread.id,"mcpServer/startupStatus/updated",{name:scenario.mcpFailure,status:"failed",error:"spawn ENOENT",failureReason:null});
+    return {thread:threadView(thread),...settingsView(thread)};
+  },
+  "thread/resume":(params,connection)=>{
+    if(scenario.resumeFails)throw refuse(scenario.resumeFails);
+    const live=loaded.get(params.threadId),thread=hear(connection,live?.thread||need(params.threadId));
+    return {thread:threadView(thread,params.excludeTurns?[]:thread.turns.map(turn=>turnView(turn,turn.items))),...settingsView(thread)};
+  },
+  "thread/read":params=>{const thread=need(params.threadId);return {thread:threadView(thread,params.includeTurns?thread.turns.map(turn=>turnView(turn,turn.items)):[])}},
+  "thread/turns/list":params=>{if(scenario.noPages)throw refuse("Invalid request: unknown variant `thread/turns/list`, expected one of `initialize`");return page(need(params.threadId).turns.map(turn=>turnView(turn,turn.items)),params,turn=>turn.id)},
+  "thread/items/read":params=>({data:(need(params.threadId).turns.find(turn=>turn.id===params.turnId)?.items||[]).filter(entry=>params.itemIds.includes(entry.id)).map(entry=>({turnId:params.turnId,item:entry}))}),
+  "thread/name/set":params=>{const thread=need(params.threadId);thread.name=params.name;save(thread);tell(thread.id,"thread/name/updated",{threadName:params.name});return {}},
+  "thread/unsubscribe":(params,connection)=>{connection.follows.delete(params.threadId);return {status:"unsubscribed"}},
+  "turn/start":params=>{
+    const live=running(params.threadId),{thread}=live,text=textOf(params.input);
+    // A message to a turn that runs goes into it.
+    if(live.turn){live.steer?.(params.input,params.clientUserMessageId);return {turn:turnView(live.turn)}}
+    if(!thread.preview)thread.preview=text.slice(0,200);
+    // As Codex does, "untrusted" asks before an edit and before a command it does not know only to read (trusted), and any other does not.
+    if(params.approvalPolicy)thread.policy=params.approvalPolicy;
+    const mode=params.collaborationMode;Object.assign(thread,{model:params.model||thread.model,effort:mode?.settings?.reasoning_effort??params.effort??thread.effort,mode:mode?.mode??thread.mode});if(params.serviceTier!==undefined&&params.serviceTier!==null)thread.serviceTier=params.serviceTier;
+    const turn=begin(thread,params.input,params.clientUserMessageId,scriptFor(text));tell(thread.id,"thread/settings/updated",{threadSettings:{...settingsView(thread),effort:thread.effort??null}});
+    return {turn:{...turnView(turn),startedAt:scenario.queued?null:secondsNow()}};
+  },
+  "turn/steer":params=>{const live=running(params.threadId);if(live.turn?.id!==params.expectedTurnId)throw refuse("no active turn to steer");live.steer(params.input,params.clientUserMessageId);return {turnId:live.turn.id}},
+  "turn/interrupt":async params=>{
+    const live=running(params.threadId);if(live.turn?.id!==params.turnId||live.turn.startedAt===null)throw refuse("no active turn to interrupt");
+    if(scenario.ignoresStop)return new Promise(()=>{});
+    live.turn.stop=true;for(const [id,asked] of [...asks])if(asked.threadId===params.threadId){asks.delete(id);tell(params.threadId,"serverRequest/resolved",{requestId:id});asked.resolve(null)}
+    while(live.turn)await delay(3);return {};
+  },
+  "thread/compact/start":params=>{
+    const live=running(params.threadId),{thread}=live,id=newId("compact");
+    begin(thread,[],null,[{tell:"item/started",params:{item:{type:"contextCompaction",id},startedAtMs:Date.now()}},{wait:scenario.compactHold||null},{tell:"item/completed",params:{item:{type:"contextCompaction",id},completedAtMs:Date.now()}},{usage:1000}]);return {};
+  },
+};
+
+// ---- The server
+const http=createServer((req,res)=>res.writeHead(req.url==="/readyz"?200:404).end()),wss=new WebSocketServer({noServer:true});
+http.on("upgrade",(req,socket,head)=>wss.handleUpgrade(req,socket,head,ws=>{
+  const connection={follows:new Set(),send:value=>{if(ws.readyState===1)ws.send(JSON.stringify(value))}};connections.add(connection);ws.on("close",()=>connections.delete(connection));
+  ws.on("message",async raw=>{
+    const message=JSON.parse(String(raw));
+    if(message.id!=null&&!message.method)return settled(message.id,message.result??{error:message.error});
+    if(message.method!=="initialized")note("requests.log",{method:message.method,params:message.params??null});
+    if(message.id==null)return;
+    try{
+      const run=METHODS[message.method];if(!run)throw refuse(`Invalid request: unknown variant \`${message.method}\``);
+      connection.send({id:message.id,result:await run(message.params||{},connection)});
+    }catch(error){connection.send({id:message.id,error:{code:error.code||-32603,message:error.message}})}
+  });
+}));
+http.listen(Number(new URL(listen).port),"127.0.0.1");

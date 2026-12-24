@@ -71,6 +71,8 @@ export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,sta
 export const mcpToolCallItem=z.object({
   type:z.literal("mcpToolCall"),id:itemId,server:z.string(),tool:z.string(),
   arguments:z.unknown().optional(),result:z.unknown().optional(),status:toolStatus,
+  // What the server's tool said last of how far it is, while the call runs.
+  progress:z.string().optional(),
 });
 const contentItem=z.object({type:z.string().min(1)});
 export const dynamicToolCallItem=z.object({

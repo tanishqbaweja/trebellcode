@@ -1,0 +1,132 @@
+import { isCodexToolCallApproval } from "./codex-policy-adapter.mjs";
+import { approvalThreadId } from "./codex-session-approvals.mjs";
+
+// Codex's requests of the person, as the new UI's own cards ask them (docs/ui-spec/15-wire.md WIRE-CODEX-02), and the person's answers in
+// the shapes Codex takes. The server has answered what it can by itself before one comes here (src/gui-server.mjs
+// resolveCodexServerRequest).
+
+const text=value=>String(value??"").trim();
+const list=value=>Array.isArray(value)?value:[];
+const object=value=>value&&typeof value==="object"&&!Array.isArray(value)?value:{};
+
+// ---- Approvals
+const ALLOWED=new Set(["accept","acceptForSession"]);
+const decided=answer=>ALLOWED.has(answer?.decision)?answer.decision:"decline";
+// What a card shows of the call it is about: the step it belongs to, and what would run.
+const callOf=(params,kind,title)=>({toolCallId:text(params.itemId||params.callId)||"codex",kind,...(title?{title}:{})});
+const place=params=>({threadId:approvalThreadId(params),...(params.turnId?{turnId:text(params.turnId)}:{})});
+const approval=(params,fields,answer)=>({method:"item/tool/requestApproval",params:{...place(params),...fields},answer:result=>answer(decided(result),result)});
+
+function command(params){
+  const line=Array.isArray(params.command)?params.command.map(String).join(" "):text(params.command);
+  // Codex asks for a network host by itself, apart from the command that wants it.
+  const network=params.networkApprovalContext?{networkApprovalContext:params.networkApprovalContext}:{},wider=accessLines(params.additionalPermissions);
+  const reason=[text(params.reason),...(wider.length?["It also asks for more access than this level gives: "+wider.join(", ")+"."]:[])].filter(Boolean).join("\n");
+  return {...(reason?{reason}:{}),...(line?{command:line}:{}),...(params.cwd?{cwd:text(params.cwd)}:{}),...network,...(params.trebellSessionScope?{trebellSessionScope:params.trebellSessionScope}:{}),toolCall:callOf(params,"execute",line)};
+}
+function changes(params){
+  return {...(params.reason?{reason:text(params.reason)}:{}),...(params.grantRoot?{path:text(params.grantRoot)}:{}),trebellFileChanges:list(params.trebellFileChanges),
+    ...(params.trebellFileChangesMore?{trebellFileChangesMore:params.trebellFileChangesMore}:{}),...(params.trebellSessionScope?{trebellSessionScope:params.trebellSessionScope}:{}),toolCall:callOf(params,"edit")};
+}
+/** What more access a permission request names, a line for each: the network, a folder to read, one to write. */
+export function accessLines(permissions){
+  const given=object(permissions),files=object(given.fileSystem),lines=[];
+  if(object(given.network).enabled!==false&&given.network)lines.push("network access");
+  for(const path of list(files.read))lines.push(`read ${text(path)}`);
+  for(const path of list(files.write))lines.push(`write ${text(path)}`);
+  for(const entry of list(files.entries)){
+    const where=text(entry?.path?.path??entry?.path?.pattern??entry?.path?.value?.kind??entry?.path);
+    if(where&&entry.access!=="deny"&&!lines.includes(`${entry.access} ${where}`))lines.push(`${text(entry.access)||"use"} ${where}`);
+  }
+  return lines;
+}
+
+// ---- An app's or MCP server's tool that wants the person's yes. The server says how long that yes may last.
+function toolApproval(params){
+  const meta=object(params._meta),persist=typeof meta.persist==="string"?[meta.persist]:list(meta.persist);
+  const app=text(meta.connector_name)||text(meta.connector_id)||text(params.serverName)||"App",tool=text(meta.tool_title)||text(meta.tool_name)||"a tool";
+  const shown=list(meta.tool_params_display).map(item=>[text(item?.display_name)||text(item?.name),item?.value]).filter(([name])=>name);
+  const values=(shown.length?shown:Object.entries(object(meta.tool_params)).sort(([a],[b])=>a.localeCompare(b))).slice(0,40);
+  const words=value=>typeof value==="string"?value:JSON.stringify(value)??"";
+  return {
+    method:"item/tool/requestApproval",
+    params:{
+      ...place(params),trebellTitle:`Let Codex use ${tool} in ${app}?`,...(text(params.message)||text(meta.tool_description)?{reason:text(params.message)||text(meta.tool_description)}:{}),
+      ...(values.length?{command:values.map(([name,value])=>`${name}: ${words(value).slice(0,2000)}`).join("\n")}:{}),
+      toolCall:callOf(params,"other",`${app}: ${tool}`),
+      approvalOptions:[{decision:"decline",label:"Deny"},...(persist.includes("always")?[{decision:"always",label:"Always allow"}]:[]),...(persist.includes("session")?[{decision:"session",label:"Allow for this session"}]:[]),{decision:"accept",label:"Allow once"}],
+    },
+    answer:result=>result?.decision==="accept"?{action:"accept",content:null,_meta:null}:["session","always"].includes(result?.decision)?{action:"accept",content:null,_meta:{persist:result.decision}}
+      :{action:result?.decision==="decline"?"decline":"cancel",content:null,_meta:null},
+  };
+}
+
+// ---- The other prompts of an MCP server
+const closed=(action="cancel")=>({action,content:null,_meta:null});
+function prompt(params){
+  const server=text(params.serverName)||"An MCP server";
+  if(params.mode==="url")return {
+    method:"item/tool/requestApproval",
+    params:{...place(params),trebellTitle:`${server} asks you to open a page`,reason:text(params.message),trebellLink:text(params.url),toolCall:callOf(params,"fetch",text(params.url)),
+      approvalOptions:[{decision:"decline",label:"Decline"},{decision:"accept",label:"I have done it"}]},
+    answer:result=>result?.decision==="accept"?{action:"accept",content:null,_meta:null}:closed(result?.decision==="decline"?"decline":"cancel"),
+  };
+  // Codex checks with this device that it is the person who says yes. verify: asks Codex for the signed proof, once the person pressed it.
+  if(params.mode==="openai/userVerification")return {
+    method:"item/tool/requestApproval",
+    params:{...place(params),trebellTitle:text(params.title)||`${server} asks you to confirm it is you`,reason:text(params.description),toolCall:callOf(params,"other",text(params.title)),
+      approvalOptions:[{decision:"decline",label:"Cancel"},{decision:"accept",label:"Confirm on this device"}]},
+    verify:{challenge:params.challenge,title:params.title,description:params.description},
+    answer:(result,proof)=>{
+      const credentialId=text(proof?.credentialId),signature=text(proof?.signature);
+      return result?.decision==="accept"&&credentialId&&signature?{action:"accept",content:{credentialId,signature},_meta:null}:closed();
+    },
+  };
+  return {
+    method:"mcpServer/elicitation/request",
+    params:{...place(params),serverName:server,mode:"form",message:String(params.message??""),requestedSchema:object(params.requestedSchema),_meta:null},
+    answer:result=>result?.action==="accept"?{action:"accept",content:result.content??null,_meta:null}:closed(result?.action==="decline"?"decline":"cancel"),
+  };
+}
+
+function questions(params){
+  return {
+    method:"item/tool/requestUserInput",
+    params:{...place(params),questions:list(params.questions).map((question,index)=>({
+      id:text(question?.id)||`q${index+1}`,header:text(question?.header),question:text(question?.question)||text(question?.header)||"Your answer",required:true,
+      ...(list(question?.options).length&&question.isOther===false?{allowCustomAnswer:false}:{}),...(question?.isSecret?{secret:true}:{}),
+      options:list(question?.options).map(option=>({label:text(option?.label),description:text(option?.description)})).filter(option=>option.label),
+    }))},
+    answer:result=>({answers:Object.fromEntries(Object.entries(object(result?.answers)).map(([id,value])=>[id,{answers:list(value?.answers).map(String)}]))}),
+  };
+}
+
+// The older requests name their thread by conversationId and take answers of their own.
+const LEGACY_ANSWER={accept:"approved",acceptForSession:"approved_for_session"};
+const legacyAnswer=decision=>({decision:LEGACY_ANSWER[decision]??{denied:{rejection:"rejected by user"}}});
+
+/**
+ * One request of Codex's as the new UI is asked it: {method, params, answer(result)}, where answer gives what Codex gets. null for one the
+ * server has no card for. verify: see prompt.
+ */
+export function codexWindowRequest({method,params={}}){
+  switch(method){
+    case "item/commandExecution/requestApproval":return approval(params,command(params),decision=>({decision}));
+    case "item/fileChange/requestApproval":return approval(params,changes(params),decision=>({decision}));
+    case "execCommandApproval":return approval(params,command(params),legacyAnswer);
+    case "applyPatchApproval":return approval(params,changes(params),legacyAnswer);
+    case "item/permissions/requestApproval":{
+      const lines=accessLines(params.permissions);
+      return approval(params,{trebellTitle:"Additional access requested",...(params.reason?{reason:text(params.reason)}:{}),command:lines.join("\n")||"more access",toolCall:callOf(params,"other",lines.join(", "))},
+        decision=>({permissions:decision==="decline"?{}:object(params.permissions),scope:decision==="acceptForSession"?"session":"turn"}));
+    }
+    case "item/tool/requestUserInput":return questions(params);
+    case "mcpServer/elicitation/request":return isCodexToolCallApproval({method,params})?toolApproval(params):prompt(params);
+    default:return null;
+  }
+}
+/** What Codex gets for a request nobody will answer: the turn was stopped, or its card could not be shown. */
+export function codexUnanswered({method,params={}}){
+  const request=codexWindowRequest({method,params});
+  return request?request.answer(method==="mcpServer/elicitation/request"?{action:"cancel"}:{decision:"decline",answers:{}}):null;
+}

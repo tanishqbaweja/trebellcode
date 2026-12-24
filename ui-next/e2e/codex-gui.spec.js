@@ -1,0 +1,111 @@
+import { test, expect } from "@playwright/test";
+import { codexWorld } from "../../tests/fixtures/codex-world.mjs";
+import { hook } from "./helpers.js";
+
+// Codex threads in the page the GUI server gives, the whole way (WIRE-CODEX-01 to WIRE-CODEX-03): the page's own socket, the server that
+// follows the thread, the Codex relay with its rules, and a stand-in Codex in processes of its own. Trebell Native is the app's harness
+// throughout, and only a press in the page starts a turn.
+async function app(page,scenario,run,options){
+  const closes=[];
+  try{
+    const w=await codexWorld(close=>closes.push(close),scenario,options),sent=[];
+    page.on("websocket",ws=>{if(ws.url().endsWith("/api/agent/ws"))ws.on("framesent",frame=>sent.push(JSON.parse(String(frame.payload))))});
+    await run({...w,sent:method=>sent.filter(message=>message.method===method).map(message=>message.params)});
+    // The page opened no socket of Codex's, and the app's own harness stayed as it was.
+    expect((await w.api("/api/settings")).agentRuntime).toBe("native");
+  }finally{for(const close of closes.reverse())await close()}
+}
+const input=page=>hook(page,"composer.input"),send=page=>hook(page,"composer.send");
+const item=(page,kind,phase)=>page.locator(`[data-tb="turn.item"][data-tb-kind="${kind}"]${phase?`[data-tb-phase="${phase}"]`:""}`);
+const final=page=>page.locator('[data-tb="turn.item"][data-tb-phase="final"]'),ended=page=>hook(page,"turn.working").last();
+async function draftInCodex(page,w,text){
+  await page.goto(w.url()+"/next/");await expect(hook(page,"notices")).toContainText("Trebell Native has no API key");await hook(page,"start.harnessPicker").click();await page.locator('[data-tb="start.harness"][data-tb-harness="codex"]').click();
+  await expect(hook(page,"composer.model")).toHaveText("Codex, GPT-6-ASTRA");await expect(hook(page,"notice")).toHaveCount(0);await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-state","ready");
+}
+const choice=(page,name)=>page.getByRole("menuitemradio",{name,exact:true}),opened=async page=>{for(const line of [ended(page),hook(page,"turn.group")])if(await line.count()&&await line.getAttribute("aria-expanded")==="false")await line.click()};
+const option=(page,decision)=>page.locator(`[data-tb="request.option"][data-tb-decision="${decision}"]`);
+
+test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread shows its thoughts, text, plan, command, edit and answer live and in order, half way through a reload too, and the same afterwards",async({page})=>{
+  const words="I'll run the parser's tests first.",answer="The offset starts at **zero** now.";
+  await app(page,{steps:[
+    {think:["**Reading the parser**\n\nIt counts columns from one."]},{say:words,phase:"commentary"},
+    {plan:[["Run the tests","inProgress"],["Fix the offset","pending"]]},{run:"node --test",output:"offset: expected 0, got 1\n",hold:"tests"},
+    {plan:[["Run the tests","completed"],["Fix the offset","inProgress"]]},{edit:"parser.js"},{plan:[["Run the tests","completed"],["Fix the offset","completed"]]},{usage:12_000},{say:answer},
+  ]},async w=>{
+    await draftInCodex(page,w,"Fix the offset in parser.js");await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="edits"]').click();await input(page).press("Enter");await expect(page).toHaveURL(/\/next\/thread\/.+/);
+    const live=async()=>{
+      await expect(item(page,"userMessage")).toHaveText("Fix the offset in parser.js");await expect(hook(page,"turn.meta")).toContainText("Codex, GPT-6-ASTRA, Auto-accept edits");
+      await expect(hook(page,"reasoning.line")).toContainText("Reading the parser");await expect(item(page,"textSegment","commentary")).toHaveText(words);
+      await expect(hook(item(page,"commandExecution"),"step.tail")).toHaveText("offset: expected 0, got 1");await expect(hook(page,"plan.strip")).toContainText("Run the tests");
+    };
+    await live();await page.reload();await live();await w.release("tests");
+    await expect(ended(page)).toHaveAttribute("data-tb-state","ended");await expect(final(page)).toHaveText("The offset starts at zero now.");await opened(page);
+    const kinds=()=>page.locator('[data-tb="turn.item"]').evaluateAll(rows=>rows.map(row=>row.dataset.tbKind));
+    const order=await kinds();expect(order.filter(kind=>kind!=="reasoning")).toEqual(["userMessage","textSegment","commandExecution","fileChange","textSegment"]);
+    await expect(hook(page,"turn.plan")).toContainText("2 of 2 done");await page.reload();await expect(final(page)).toHaveText("The offset starts at zero now.");await opened(page);expect(await kinds()).toEqual(order);
+    await expect(page.locator('[data-tb="sidebar.row"]')).toContainText("Fix the offset in parser.js");
+    expect(w.sent("trebell/turn/submit")).toHaveLength(1);for(const method of ["thread/start","turn/start","thread/resume"])expect(w.sent(method),method).toEqual([]);expect((await w.requests("turn/start")).length).toBe(1);
+  });
+});
+
+test("REQUEST-APPROVAL-01: in Supervised Codex asks before its first command and its first edit, each with what it would do, and a yes for the session covers the next of its kind",async({page})=>{
+  await app(page,{steps:[{run:"npm test",output:"1 failed\n"},{run:"npm run lint",output:"ok\n"},{edit:"parser.js"},{say:"Fixed."}]},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","supervised");await input(page).press("Enter");
+    const card=hook(page,"request.approval");await expect(card).toContainText("Command needs approval");await expect(hook(page,"request.command")).toHaveText("npm test");await option(page,"acceptForSession").click();
+    await expect(card).toContainText("File changes need approval");await expect(hook(page,"request.files")).toHaveText("parser.js");await option(page,"accept").click();
+    await expect(final(page)).toHaveText("Fixed.");expect((await w.answers()).map(entry=>[entry.method,entry.result.decision])).toEqual([["item/commandExecution/requestApproval","acceptForSession"],["item/commandExecution/requestApproval","acceptForSession"],["item/fileChange/requestApproval","accept"]]);
+  });
+});
+
+test("WIRE-CODEX-02, REQUEST-APPROVAL-01, REQUEST-QUESTION-01: Codex's command, its questions with a secret one and a page to open are asked as cards, and each answer goes back as Codex takes it",async({page})=>{
+  const link="https://docs.example.com/in?x=1";
+  await app(page,{steps:[
+    {run:"npm ci",ask:true,reason:"Installs the packages."},
+    {request:"item/tool/requestUserInput",params:{questions:[{id:"runner",header:"Runner",question:"Which runner?",isOther:false,options:[{label:"node --test",description:"Built in"},{label:"vitest",description:"Faster"}]},{id:"key",header:"Key",question:"The registry's key?",isOther:true,isSecret:true,options:null}]},then:"Answers: ",phase:"commentary"},
+    {request:"mcpServer/elicitation/request",params:{serverName:"docs",mode:"url",message:"Sign in to read the docs.",url:link,elicitationId:"e1"},then:"Page: ",phase:"commentary"},
+    {say:"All set."},
+  ]},async w=>{
+    await draftInCodex(page,w,"Set the project up");await input(page).press("Enter");
+    const approval=hook(page,"request.approval"),question=hook(page,"request.question");
+    await expect(approval).toContainText("Command needs approval");await expect(approval).toContainText("Installs the packages.");await expect(hook(page,"request.command")).toHaveText("npm ci");
+    await expect(option(page,"acceptForSession")).toHaveText("Allow commands this session");await option(page,"accept").click();
+    await expect(question).toContainText("Codex asks");await expect(question).toContainText("Which runner?");await expect(hook(page,"question.own")).toHaveCount(1);await expect(hook(page,"question.own")).toHaveAttribute("type","password");await expect(hook(page,"question.attach")).toHaveCount(0);
+    await question.getByRole("button",{name:/node --test/}).click();await hook(page,"question.own").fill("npm_secret");await hook(page,"question.submit").click();
+    await expect(approval).toContainText("docs asks you to open a page");await expect(approval).toContainText("Sign in to read the docs.");await expect(hook(page,"request.link")).toHaveAttribute("href",link);await expect(hook(page,"request.link")).toHaveAttribute("rel","noopener noreferrer");
+    await approval.getByRole("button",{name:"I have done it"}).click();await expect(final(page)).toHaveText("All set.");
+    expect((await w.answers()).map(entry=>entry.result)).toEqual([{decision:"accept"},{answers:{runner:{answers:["node --test"]},key:{answers:["npm_secret"]}}},{action:"accept",content:null,_meta:null}]);
+    await expect(hook(page,"turn.request")).toHaveCount(3);expect(await hook(page,"turn.request").allInnerTexts()).toEqual(["Allowed once","Answered","Answered: I have done it"]);
+  });
+});
+
+test("COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01, CONV-STOP-01: behind a Codex turn a message waits its turn, Send now takes one into it, and Stop ends a turn with what it wrote",async({page})=>{
+  await app(page,{scripts:{"Then the docs":[{say:"The docs match."}],"Never ends":[{say:"Half of an answer",phase:"commentary"},{wait:"never"}]},steps:[{say:"Working on it.",phase:"commentary"},{wait:"first"},{say:"The parser is fixed."}]},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");
+    for(const text of ["Keep the tests small","Then the docs"]){await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-mode","queue");await input(page).press("Enter");await expect(input(page)).toHaveValue("");await expect(hook(page,"queue.item").last()).toContainText(text)}
+    await hook(page,"queue.item").first().locator('[data-tb="queue.sendNow"]').click();await expect(hook(page,"queue.item")).toHaveCount(1);await expect(item(page,"userMessage")).toContainText(["Fix the parser","Keep the tests small"]);
+    expect((await w.requests("turn/steer")).length).toBe(1);await w.release("first");
+    await expect(final(page)).toHaveText(["The parser is fixed.","The docs match."]);await expect(hook(page,"queue.item")).toHaveCount(0);
+    await input(page).fill("Never ends");await input(page).press("Enter");await expect(item(page,"textSegment","commentary").last()).toHaveText("Half of an answer");
+    await hook(page,"turn.stop").click();await expect(ended(page)).toHaveAttribute("data-tb-state","ended");await expect(ended(page)).toContainText("Stopped");await expect(item(page,"textSegment","commentary").last()).toHaveText("Half of an answer");
+    expect((await w.requests("turn/interrupt")).length).toBe(1);await page.reload();await expect(ended(page)).toContainText("Stopped");
+  });
+});
+
+test("COMPOSER-HARNESS-01, WIRE-CODEX-03, LEDGER-COMP-129: thinking and Plan picked for a Codex thread are the thread's own, shown after a reload and by another window at once",async({page,context})=>{
+  await app(page,{},async w=>{
+    await draftInCodex(page,w,"Plan the parser");await hook(page,"composer.mode").click();await choice(page,"Plan").click();
+    await hook(page,"composer.thinking").click();await page.locator('[data-tb="composer.thinking.option"][data-tb-level="high"]').click();await input(page).press("Enter");await expect(final(page)).toHaveText("Checked.");
+    const [{params}]=await w.requests("turn/start");expect([params.collaborationMode.mode,params.collaborationMode.settings.model,params.model]).toEqual(["plan","gpt-6-astra","gpt-6-astra"]);
+    const other=await context.newPage();await other.goto(page.url());await expect(hook(other,"composer.thinking")).toHaveAttribute("data-tb-level",await hook(page,"composer.thinking").getAttribute("data-tb-level"));
+    await hook(page,"composer.thinking").click();await page.locator('[data-tb="composer.thinking.option"][data-tb-level="low"]').click();
+    await expect(hook(other,"composer.thinking")).toHaveAttribute("data-tb-level","low");await page.reload();await expect(hook(page,"composer.thinking")).toHaveAttribute("data-tb-level","low");await expect(hook(page,"composer.mode")).toContainText("Plan");
+  });
+});
+
+test("LEDGER-REC-5: a Codex that dies during a turn says so in the turn, keeps what it wrote, and the next message goes on in a new Codex",async({page})=>{
+  await app(page,{scripts:{"Try again":[{say:"Back at work."}]},steps:[{say:"Half of it.",phase:"commentary"},{wait:"death"},{die:true}]},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Half of it.");await w.release("death");
+    await expect(hook(page,"turn.error")).toContainText("Codex");await opened(page);await expect(item(page,"textSegment","commentary")).toHaveText("Half of it.");
+    await input(page).fill("Try again");await input(page).press("Enter");await expect(final(page)).toHaveText("Back at work.");expect(await w.processes()).toBeGreaterThan(1);
+  });
+});

@@ -28,6 +28,10 @@ export function permissionPreset(mode){
   return {approvalPolicy:"on-request",sandbox:"workspace-write"};
 }
 
+// The access level a Codex message names beside Codex's own policy, which cannot tell Auto-accept edits from Supervised. The server reads
+// it (withCodexSupervision, src/codex-policy-adapter.mjs) and takes it off before Codex.
+export const namedLevel=mode=>({_trebellPermissionMode:mode||"supervised"});
+
 // A new thread's thread/start parameters. model and agentRuntime: the composer's model and the harness; provider: Trebell Native's
 // model provider; cwd: the folder the thread works in; projectless: a General chat; permissionMode: the access level (Supervised when
 // none); providerAgent: the harness's agent picked in the composer, if any; taskText: the first message, whose words select the
@@ -39,7 +43,7 @@ export function permissionPreset(mode){
 export function threadStartParams({model,provider,agentRuntime,cwd,projectless,permissionMode,providerAgent,taskText,availability,runtimeCapabilities={},toolCatalog,projectId}){
   const specializedTools=nativeSpecializedSelection(taskText,availability);
   return {
-    model,...(agentRuntime==="native"?{modelProvider:provider}:{}),cwd,projectless,...(agentRuntime!=="codex"?{agent:providerAgent||null}:{}),
+    model,...(agentRuntime==="native"?{modelProvider:provider}:{}),cwd,projectless,...(agentRuntime!=="codex"?{agent:providerAgent||null}:namedLevel(permissionMode)),
     ...harnessThreadOptions(agentRuntime,{permissionMode}),...(projectId?{projectId}:{}),...permissionPreset(permissionMode),
     ephemeral:false,threadSource:"trebell-code",dynamicTools:toolCatalog.sharedDynamicToolNamespaces(specializedTools),
     // Native's developer text is the benchmark runner's too (src/native-configuration.mjs); only other harnesses' threads keep the

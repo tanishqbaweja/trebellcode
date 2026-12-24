@@ -4,7 +4,9 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): LAYOUT-NOTICES-01: words about the app's harness show only while the shown composer sends to it.
 - 2026-12-24 (S2-sends): LAYOUT-START-01 gains the harness picker and shows the message on its way when a harness takes time to start. LAYOUT-EMPTY-01 loses the note for a harness that is not Native, since Home always offers a new thread.
+- 2026-12-24 (M1-LEDGER): LAYOUT-HEADER-01: a rename that did not go says so beside the title, with why (check e).
 - 2026-12-21 (M1 integration): LAYOUT-ERROR-02 distinguishes a slow harness from an unreachable server. LAYOUT-NOTICES-01 covers a later setup read failing without losing the draft.
 
 - 2026-12-14 (R1-4): LAYOUT-START-01's project picker says it is loading the projects until they come, and that it could not load them, with the reason and Retry, when the read fails; it shows the no-projects state only for a list it has read. Reason: LEDGER-PROJ-9, which 02-sidebar's coverage table gives to this item.
@@ -136,12 +138,14 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - The window controls are named Minimize, Maximize and Close, and Maximize reads Restore while the window is maximized (LEDGER-DESK-3).
   - Buttons in the header are not part of the drag region.
   - A rename to an empty title keeps the old title.
+  - A rename the server refuses, or one made while the connection is down, says so in one line beside the title, with the server's reason, and the title stays as it was (SIDEBAR-FAIL-01). The line goes with the next edit or a new title.
 - **Checks:**
   - a. Given a thread titled "Fix the parser" in the project "parser", then the header reads "parser" and then "Fix the parser".
   - b. Given the title pressed, when the person types "Fix offsets" and presses Enter, then `thread/name/set` is sent once with "Fix offsets", and the header reads it once the feed says so.
   - c. Given a rename under way, when the person presses Escape, then the title reads as before and nothing is sent.
   - d. Given the desktop window maximized, then the middle control reads Restore; in a browser tab there are no window controls.
-- **Test hooks:** `data-tb="header.project"`, `data-tb="header.title"`, `data-tb="header.titleEdit"`, `data-tb="header.panelToggle"`, `data-tb="header.terminalToggle"`, `data-tb="header.window"` with `data-tb-control="minimize|maximize|close"`.
+  - e. Given a server that refuses `thread/name/set` with "Thread name store is read-only", when the person renames the thread, then the header says it could not rename the thread with that reason and still reads the old title; with the socket down it says the connection is down.
+- **Test hooks:** `data-tb="header.project"`, `data-tb="header.title"`, `data-tb="header.titleEdit"`, `data-tb="header.renameFailed"`, `data-tb="header.panelToggle"`, `data-tb="header.terminalToggle"`, `data-tb="header.window"` with `data-tb-control="minimize|maximize|close"`.
 - **Sources:** `ui/src/App.jsx:5533-5577` (the classic's header); `desktop/preload.cjs:10-19`; LEDGER-DESK-3, LEDGER-DESK-10.
 
 ### LAYOUT-NOTICES-01 The notices lane
@@ -154,6 +158,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - A notice goes away by itself once its cause ends (the connection is back, a key is added).
   - Only a notice with no end of its own can be dismissed, and it stays dismissed while the page is open.
   - Notices are ordered: the connection first, then the server's version, then setup.
+  - Native's key and a harness that is not ready are for a person who writes to that harness: they show only while the shown composer sends to it, or no composer shows.
   - A failed refresh of the active harness or provider shows its own notice with Retry. It blocks a new message but leaves the loaded thread and draft in place.
   - The conversation keeps the row being read in its place when the lane changes.
 - **Checks:**
@@ -161,6 +166,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - b. Given three notices, then two show and a third line reads "1 more".
   - c. Given the person reading a row mid-thread, when a notice arrives, then that row stays where it was on screen.
   - d. Given a reconnected socket and no valid setup answer, then the notice offers Retry. Once a fresh setup succeeds the notice goes and the unsent draft is still there.
+  - e. Given Trebell Native without a key, when the person picks Codex for a new thread, then the notice about the key goes, and it is back once they pick Native again.
 - **Test hooks:** `data-tb="notices"`; `data-tb="notice"` with `data-tb-kind="connection|server-version|setup-unconfirmed|native-key|harness-not-ready|mcp-sign-in|update"`; `data-tb="notice.setupRetry"`; `data-tb="notices.more"`.
 - **Sources:** `src/gui-server.mjs:1486-1517`; LEDGER-REC-1, LEDGER-REC-5.
 

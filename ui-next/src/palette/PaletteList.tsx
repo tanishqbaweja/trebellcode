@@ -69,7 +69,7 @@ function useEntries(query: string, list: ProjectList) {
   key("newChat", "palette.cmd.newThread");
   offer("newGeneral", "palette.cmd.newGeneral", () => source.newThread(null));
   if (current || pickerReady) offer("openFolder", "palette.cmd.openFolder", () => source.newThread("openFolder"));
-  if (row?.harness === "native") {
+  if (row && source.offers("pin", row)) {
     if (running && row.run !== "stopping") key("threadStop", "palette.cmd.stop");
     key("threadPin", row.section.kind === "pinned" ? "palette.cmd.unpin" : "palette.cmd.pin");
     key("threadSettle", row.section.kind === "settled" ? "palette.cmd.unsettle" : "palette.cmd.settle");

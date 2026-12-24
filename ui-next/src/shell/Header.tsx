@@ -6,8 +6,9 @@ import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { recordFolder } from "../app/new-draft";
 import { useProjectName } from "../app/projects";
 import { folderName } from "../sidebar/rows";
+import { RpcAnswerError } from "../socket/agent-socket";
 import { appTimeline } from "../socket/connection";
-import { useTrebellStore, type PanelState } from "../store/store";
+import { changesThread, useTrebellStore, type PanelState } from "../store/store";
 import { desktopWindow } from "./desktop";
 import { SidebarSimpleIcon } from "@phosphor-icons/react/dist/csr/SidebarSimple";
 import { useCommandKey } from "../keys/commands";
@@ -66,7 +67,9 @@ function SidebarToggle() {
  */
 function Title({ threadId, title, editable }: { readonly threadId: string; readonly title: string; readonly editable: boolean }) {
   const [edit, setEdit] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  // Why the last rename did not go: the server's reason, or none when the connection was down. The next edit or a new title ends it.
+  const [failure, setFailure] = useState<{ readonly reason: string | null } | null>(null);
+  useEffect(() => setFailure(null), [title]);
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const returning = useRef(false);
@@ -90,7 +93,8 @@ function Title({ threadId, title, editable }: { readonly threadId: string; reado
         if (event.repeat) return;
         const name = edit.trim();
         if (event.key === "Enter" && name && name !== title) {
-          void appTimeline()?.rename(threadId, name).catch((error: unknown) => setFailure(error instanceof Error ? error.message : String(error)));
+          const sent = appTimeline()?.rename(threadId, name) ?? Promise.reject(new Error());
+          sent.catch((error: unknown) => setFailure({ reason: error instanceof RpcAnswerError ? error.message : null }));
         }
         returning.current = true;
         setEdit(null);
@@ -99,7 +103,10 @@ function Title({ threadId, title, editable }: { readonly threadId: string; reado
   return <>
     <button ref={button} type="button" data-tb="header.title" data-tb-data="" disabled={!editable} className={styles.title} {...handlers}
       onClick={pressOnce(() => { handlers.onBlur(); setFailure(null); setEdit(title); })}>{title}</button>
-    {failure && <span role="alert" className={styles.failure} data-tb-data="">{failure}</span>}
+    {failure && <span role="alert" className={styles.failure} data-tb="header.renameFailed"
+      title={failure.reason === null ? t("header.renameOffline") : `${t("header.renameFailed")} ${failure.reason}`}>
+      {failure.reason === null ? t("header.renameOffline") : <>{t("header.renameFailed")} <span data-tb-data="" dir="auto">{failure.reason}</span></>}
+    </span>}
     {tip}
   </>;
 }
@@ -110,6 +117,7 @@ function Heading() {
   const id = source.useCurrentThread();
   const record = useTrebellStore(source.store, state => id ? state.feed.records[id] : null);
   const stored = useTrebellStore(source.store, state => id && !record ? state.threads.byId[id] : undefined);
+  const editable = useTrebellStore(source.store, state => id !== null && changesThread(state, id));
   const folder = record ? record.project : recordFolder(stored) ?? null;
   const projectName = useProjectName(folder);
   if (!id) return <span className={styles.title} data-tb="header.title">{t("header.newThread")}</span>;
@@ -117,7 +125,7 @@ function Heading() {
   const title = (record ? record.title : stored?.name || stored?.preview) || t("sidebar.row.untitled");
   return <>
     <span className={styles.project} data-tb="header.project" data-tb-data="" title={folder?.path}>{folder ? projectName ?? folderName(folder.path) : t("header.general")}</span>
-    <Title key={id} threadId={id} title={title} editable={(record?.harness ?? stored?.runtime) === "native"} />
+    <Title key={id} threadId={id} title={title} editable={editable} />
   </>;
 }
 

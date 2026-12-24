@@ -42,11 +42,10 @@ export function useSidebarSource(fallback: () => SidebarSource): SidebarSource {
 
 /**
  * A row menu's items for a thread (SIDEBAR-MENU-01), in their order: Pin (Unpin on a pinned thread), Snooze (Wake thread on a snoozed
- * one), Settle (Un-settle on a settled one), Fork thread on a harness that can fork, Copy ID, Archive and Delete; a thread of another
- * harness offers Copy ID alone in M1. Copy branch and Copy path come in M4 (DECISIONS, R1-4 question 3).
+ * one), Settle (Un-settle on a settled one), Fork thread on a harness that can fork, Copy ID, Archive and Delete, whichever harness it
+ * runs in. The source says which of them the window can do (offers). Copy branch and Copy path come in M4 (DECISIONS, R1-4 question 3).
  */
-export function menuActions(record: Pick<ThreadFeedRecord, "harness" | "section">, canFork: boolean): readonly MenuAction[] {
-  if (record.harness !== "native") return ["copyId"];
+export function menuActions(record: Pick<ThreadFeedRecord, "section">, canFork: boolean): readonly MenuAction[] {
   const { kind } = record.section;
   return [kind === "pinned" ? "unpin" : "pin", kind === "snoozed" ? "wake" : "snooze", kind === "settled" ? "unsettle" : "settle", ...(canFork ? (["fork"] as const) : []), "copyId", "archive", "delete"];
 }

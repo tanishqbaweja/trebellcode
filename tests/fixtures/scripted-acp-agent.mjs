@@ -36,7 +36,8 @@ async function runPrompt(message){
     if(step.notify)send({jsonrpc:"2.0",method:step.notify.method,params:step.notify.params});
     if(step.request)record({reply:step.request.method,message:await request(step.request.method,step.request.params)});
     if(step.wait)await new Promise(resolve=>setTimeout(resolve,step.wait));
-    // The test releases this prompt with a marker in its own scenario folder, after it has inspected the open turn.
+    // The test releases this prompt with a marker in its own scenario folder, after it has inspected the open turn. A prompt that waits
+    // more than once names each wait, and the marker with it.
     if(step.waitForRelease){
       const marker=process.env.TREBELL_ACP_SCENARIO+".released"+(step.waitForRelease===true?"":"-"+step.waitForRelease);
       while(!existsSync(marker)){

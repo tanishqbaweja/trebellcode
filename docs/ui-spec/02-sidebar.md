@@ -8,6 +8,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): SIDEBAR-MENU-01, SIDEBAR-FORK-01: a thread of any harness this window can send to takes the same actions as a Native one, from its menu, the header's title, the palette and the keys. The classic's "Open in" its harness has nothing to do here, since no thread waits for a switch.
+- 2026-12-24 (M1-LEDGER): SIDEBAR-LIST-01: the current thread's row comes into view as it is opened from elsewhere and as a search is cleared (check h). Reason: LEDGER-PERF-24.
 - 2026-12-24 (S2-sends): SIDEBAR-OPEN-01: a thread of any harness this window can send to opens with its composer, as a Native one does. SIDEBAR-FOOTER-01 names the app's default harness.
 - 2026-12-22 (U2-3): SIDEBAR-OPEN-01 keeps a Cursor thread passive until the person chooses Reply in Cursor.
 
@@ -87,6 +89,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The list reads every page of the feed once at start and again after each reconnect (WIRE-RESYNC-02), keeps each thread once by its id, keeps for each the record with the highest `seq`, and stops at a cursor it has already read.
   - A record that comes in a changed frame takes its place in the frame it comes in: a new section, a new title, a new status. A thread in `removed` leaves the list.
   - Only the rows within a view's height of the visible part are drawn. Rows are 32 px (PRIN-DENSITY-01) and headings have a height of their own, so the list knows its height before it draws, its scrollbar is true, and End reaches the last row.
+  - The current thread's row comes into view as its thread becomes the current one, wherever it was opened from (the palette, a key, an address), and as a search is cleared. The list moves no further than that takes and only then: a person who scrolls away stays there, and a folded section stays folded.
   - Which sections are folded is kept per window in `trebell-next:sidebar`; a section the person has not touched starts as the rule above says.
 - **Checks:**
   - a. Given a feed with pinned threads, General chats, project threads, threads in a section named "Release", snoozed threads and settled threads, then the sections read Pinned, General, Active, Release, Snoozed, Settled, each with its count, and each thread shows once.
@@ -96,6 +99,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - e. Given 450 threads read in pages of 200, then the list holds 450 threads, each once, and the heading reads "Threads" with 450.
   - f. Given Settled folded, when the person presses its heading, then its threads show; after a reload it is still open.
   - g. Given threads of Trebell Native, Claude Code and Codex, when Codex is the active harness, then all three show, each in its section.
+  - h. Given 1,000 threads, when the person opens the 500th from its address, the 800th from a search and then clears the search, and the 200th from the palette, then each time that row is in view; when they then scroll to the end and another thread's record changes, then the list stays there.
 - **Test hooks:** `data-tb="sidebar.list"`; `data-tb="sidebar.count"`; `data-tb="sidebar.section"` with `data-tb-section="pinned|general|active|named|snoozed|settled"`, `data-tb-section-name` for a named section and `aria-expanded`; `data-tb="sidebar.row"` (SIDEBAR-ROW-01).
 - **Sources:** `ui/src/thread-sidebar-groups.js:1-47`; `ui/src/sidebar-virtualization.js:10-39`; `ui/src/components/ThreadSidebar.jsx:286`, `:308-315`; `src/agent-thread-store.mjs:286-288`, `:351`; WIRE-FEED-01 to WIRE-FEED-03; PRIN-DENSITY-01; LEDGER-THREAD-4, LEDGER-THREAD-14, LEDGER-THREAD-15, LEDGER-THREAD-33, LEDGER-THREAD-76, LEDGER-THREAD-81, LEDGER-THREAD-91, LEDGER-THREAD-102, LEDGER-PERF-24, LEDGER-PERF-60.
 
@@ -216,8 +220,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### SIDEBAR-MENU-01 The row's menu
 
-- **Milestone:** M1 (Pin, Snooze, Settle, Fork, Copy ID, Archive and Delete on Trebell Native's threads), M2 ("Open in" its harness for another harness's thread), M4 (Move up and Move down, Copy branch and Copy path).
-- **What the person sees:** the row's menu button, a right click on the row, or the menu key with the keyboard on it opens the thread's menu: Pin (Unpin on a pinned thread), Snooze (Wake thread on a snoozed one), Settle (Un-settle on a settled one), Fork thread (on a harness that can fork), Copy ID, Archive and Delete. A thread of another harness offers Copy ID only in M1. Picking an item runs it once and closes the menu; Escape or a press outside closes it with nothing done. One row's menu is open at a time.
+- **Milestone:** M1 (Pin, Snooze, Settle, Fork, Copy ID, Archive and Delete on Trebell Native's threads), M2 (the same on every harness's threads), M4 (Move up and Move down, Copy branch and Copy path).
+- **What the person sees:** the row's menu button, a right click on the row, or the menu key with the keyboard on it opens the thread's menu: Pin (Unpin on a pinned thread), Snooze (Wake thread on a snoozed one), Settle (Un-settle on a settled one), Fork thread (on a harness that can fork), Copy ID, Archive and Delete. The thread's harness makes no difference: the server does each action in the harness the thread runs in. A thread of a harness this window cannot send to offers Copy ID alone. Picking an item runs it once and closes the menu; Escape or a press outside closes it with nothing done. One row's menu is open at a time.
 - **States:** closed / open.
 - **Data:** the record's `section` and `harness` (WIRE-FEED-03); whether the harness can fork (`fork`, `src/runtime-capabilities.mjs:36`); the classic's menu (`ui/src/components/ThreadSidebar.jsx:124-142`), its items by section (`:129-140`).
 - **Rules:**
@@ -231,7 +235,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - b. Given a snoozed thread, then its menu offers Wake thread in place of Snooze; given a settled one, Un-settle in place of Settle.
   - c. Given another thread's menu open, when the person double clicks Pin, then that thread is pinned once, and the second click opens nothing under the menu.
   - d. Given the keyboard on Settle, when the person holds Enter, then the thread is settled once and nothing that takes the keyboard after it runs.
-  - e. Given M1 and a Claude Code thread, then its menu offers Copy ID alone.
+  - e. Given a Codex or Claude Code thread and a server that takes sends for its harness, then its menu, the header's title, the palette and the keys offer what a Native thread's do; given a server that does not, Copy ID alone.
+  - g. Given a Cursor thread whose session does not say it can fork, then its menu has no Fork thread.
   - f. Given the menu open, when the person presses Escape, then it closes and the keyboard is on its row.
 - **Test hooks:** `data-tb="sidebar.menu"` with `data-tb-thread-id`; `data-tb="sidebar.menu.item"` with `data-tb-action="pin|unpin|snooze|wake|settle|unsettle|fork|copyId|archive|delete"`.
 - **Sources:** `ui/src/components/ThreadSidebar.jsx:28-46`, `:74-90`, `:124-142`; `src/runtime-capabilities.mjs:36`; LEDGER-THREAD-10, LEDGER-THREAD-97, LEDGER-THREAD-99, LEDGER-THREAD-108.
@@ -312,7 +317,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **States:** forking / forked (the copy shown) / refused (SIDEBAR-FAIL-01).
 - **Data:** `thread/fork` (`src/agent-relay.mjs:2691`), sent by the classic with the composer's model, provider, folder and access level (`ui/src/thread-actions.js:115`); the thread's own settings, read with the thread (WIRE-SHAPE-01: its `model`, `cwd` and its last turn's `permissionProfile`); the new thread's record (WIRE-FEED-02).
 - **Rules:**
-  - The copy takes the thread's own settings, never the composer's (PRIN-THIN-01): the model, Native's provider, the folder and the access level of the thread it comes from.
+  - The copy takes the thread's own settings, never the composer's (PRIN-THIN-01): the model, Native's provider, the folder and the access level of the thread it comes from. Another harness copies the thread itself, in the profile it runs in.
+  - Cursor, Grok Build and Antigravity say by the session whether they can fork, so Fork thread shows once the thread has been read and its session has said so.
   - A fork sends one request, however the item was pressed.
 - **Checks:**
   - a. Given a Native thread on GPT-5.6 at Supervised while the composer shows Full access, when the person forks it, then `thread/fork` names the thread's model and Supervised, and the copy shows, current, at the top of its section.
@@ -395,7 +401,6 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ## Later
 
-- **M2:** "Open in" its harness for a thread of another harness, in place of the actions that change it (LEDGER-THREAD-98), and every harness's threads opened and forked in the new UI.
 - **M4:** Move up and Move down, and a section in the order a person gave it, which needs the place in the feed's record (a 15-wire change then); Copy branch and Copy path, which need the thread's own folder and branch in the record; bulk actions; dragging a thread to another section; a snooze with no end; the All threads page with archived threads (08-palette-and-find); the classic footer's other destinations as their surfaces come.
 
 ## The ledger's sidebar and project rows of M1
@@ -483,6 +488,10 @@ Every row of `ledger.md` in the sidebar and threads area (THREAD) and in the pro
 | LEDGER-THREAD-123 | The server, unchanged by the new UI (WIRE-COEXIST-05) |
 | LEDGER-THREAD-125 | The server, unchanged by the new UI (WIRE-COEXIST-05) |
 | LEDGER-THREAD-127 | 15-wire (WIRE-COEXIST-05, WIRE-SHAPE-01: a timeline window's reads) |
+| LEDGER-THREAD-129 | 15-wire (WIRE-COEXIST-05, WIRE-SEGMENT-01: a window that takes the segments) |
+| LEDGER-THREAD-131 | 15-wire (WIRE-SUBMIT-01: the server keeps the thread's record) |
+| LEDGER-THREAD-132 | 15-wire (WIRE-SUBMIT-01) |
+| LEDGER-THREAD-133 | 15-wire (WIRE-SUBMIT-01) |
 | LEDGER-PROJ-1 | SIDEBAR-NEW-01 (a new draft never takes the place of a thread opened meanwhile) |
 | LEDGER-PROJ-2 | Waits for the Projects page, M4 (LAYOUT-SHELL-01) |
 | LEDGER-PROJ-3 | Waits for the Projects page, M4 |
