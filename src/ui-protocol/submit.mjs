@@ -38,6 +38,7 @@ export const submitParams=z.object({
   goal:z.unknown().nullable(),
   desktopTools:z.object({browser:z.boolean(),computer:z.boolean()}),
   followUp:followUp.nullable(),
+  startupProgress:z.boolean().optional(),
 });
 export const submitResult=z.object({submissionId:id});
 
@@ -46,6 +47,11 @@ const submissionStep=z.enum(["clone","files","compaction","thread","worktree","c
 const stepState=z.enum(["running","done","skipped","failed"]);
 export const SUBMISSION_STEPS=Object.freeze(submissionStep.options);
 export const STEP_STATES=Object.freeze(stepState.options);
+const startup=z.enum(["check","launch","initialize","authenticate","load","resume","create","model"]);
+const stepDetail=z.object({
+  files:z.int().nonnegative().optional(),notice:z.string().min(1).optional(),queuedSubmissionId:id.optional(),startup:startup.optional(),
+});
+const validStage=({step,state,detail})=>!detail?.startup||(step==="turn"&&state==="running");
 export const submissionPhase=z.object({
   submissionId:id,
   step:submissionStep,
@@ -54,12 +60,8 @@ export const submissionPhase=z.object({
   // Every event after the thread exists names it; the turn step's done names the turn.
   threadId:id.nullable().optional(),
   turnId:id.optional(),
-  detail:z.object({
-    files:z.int().nonnegative().optional(),
-    notice:z.string().min(1).optional(),
-    queuedSubmissionId:id.optional(),
-  }).optional(),
-});
+  detail:stepDetail.optional(),
+}).refine(phase=>!phase.detail?.startup||(validStage(phase)&&phase.threadId!=null&&phase.turnId===undefined),{path:["detail","startup"]});
 
 export const cancelParams=z.object({submissionId:id});
 // cancelled false: the turn already exists, and the window stops it with turn/interrupt; interrupted: the turn was stopped as it began.
@@ -81,14 +83,14 @@ export const submissionFailed=z.object({
   draft:submitDraft,
 }).refine(failed=>failed.reason!=="refused"||REFUSAL_CODES.includes(failed.error.code),{message:"A refusal names one of the refusal codes",path:["error","code"]});
 
-export const submissionReadParams=z.object({submissionId:id});
+export const submissionReadParams=z.object({submissionId:id,clientMessageId:id.optional()});
 export const submissionReadResult=z.object({
   submissionId:id,
   state:z.enum(["running","done","failed"]),
   step:submissionStep.optional(),
   threadId:id.nullable().optional(),
   turnId:id.optional(),
-  steps:z.array(z.object({step:submissionStep,state:stepState,detail:z.record(z.string(),z.unknown()).optional()})).optional(),
+  steps:z.array(z.object({step:submissionStep,state:stepState,detail:stepDetail.optional()}).refine(validStage,{path:["detail","startup"]})).optional(),
   reason:failureReason.optional(),
   error:submissionError.optional(),
   draft:submitDraft.optional(),

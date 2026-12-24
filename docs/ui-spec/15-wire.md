@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-22 (S2-1): WIRE-PHASE-01, WIRE-SUBMIT-02 and WIRE-SUBMIT-05 report a real session start before a turn exists and let the returning sender rejoin it without another prompt.
 - 2026-12-22 (S2-3b catalog): WIRE-COEXIST-02 checks the original local selection before and after reading the models for a reply. A second window's choice cannot supply this window's list.
 - 2026-12-22 (M2 integration): WIRE-REQUEST-01 checks both negative answer shapes. Neither a decline nor a cancellation carries values from the form.
 - 2026-12-22 (U2-2): WIRE-REQUEST-01 distinguishes an ACP form's decline or cancel from the other agent-socket forms. The server's methods and routing are unchanged.
@@ -523,6 +524,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** Native's loop reports each call (`native.model.requested`, `src/native-agent-loop.mjs:2209`) and each retry, with its delay and whether it was a rate limit, the network or the provider's server (`native.model.retrying`, `:2258`); today those reach only the trace journal (`src/agent-relay.mjs:1545`), and a Native call unanswered for 30 s shows as a wait row (`:1726-1737`, `nativeProviderWaitNoticeMs` at `:907`); S1-7b.
 - **Rules:**
   - The phases of the turn's work come only from what the loop reports, never from a timer. The one phase a timer makes is `stop-unanswered`, 15 s after a Stop the turn has not answered (WIRE-PHASE-02).
+  - Startup before `turn/started` has no turn id. Report it as a phase of the matching submission (WIRE-SUBMIT-02), never as a phase of the preceding turn.
   - For timeline windows the phases stand in for the classic's wait row and for the `error` frames with `willRetry` that Native's waits send today (`src/agent-relay.mjs:1577-1581`, the wait row at `:1735`): a window with `phases` on gets Native's waits only as `retry-wait` phases. Classic windows keep today's frames and wait row and never get a phase.
 - **Example:**
 
@@ -693,6 +695,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `checkpoint` and `context` may run at the same time: the context is asked for while the checkpoint is made (LEDGER-PERF-45).
   - A `checkpoint` or `context` step that fails does not end the submission: the turn goes on without file restore, or without repository context, and the event's `detail.notice` says so.
   - Every event after the thread exists carries `threadId`.
+  - A granted Cursor reply with `startupProgress:true` can report `detail.startup` on its running `turn` step before the turn id exists. Its values are `check`, `launch`, `initialize`, `authenticate`, `create`, `load`, `resume` or `model`. Send only real operations as they begin and only to the sender; replace the one step's detail in a read. A warm session needs no launch. A failed load can be followed by a real fresh start. A previous client gets its original events, and a stopped or superseded request gets no later startup reports.
   - A submission ends with exactly one of: the `turn`, `queue` or `steer` step done, or `trebell/submission/failed`.
   - A queued follow-up that later starts is a turn like any other: its frames come as the turn's, and the queue says it left (`thread/queue/changed`).
   - Events go only to the window that submitted.
@@ -802,6 +805,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - The server keeps a submission's outcome until 10 minutes after it ends, or until the server stops.
   - Ids are long and random; a window may read any submission whose id it has. An id the server does not have answers the error -32602 with `data.reason` `no-submission`.
   - The window takes a read outcome as if its events had come.
+  - For a running Cursor submit the returning window may also send the original `clientMessageId` with the submission id. If the sending socket closed and the replacement has the same send support, the remaining events follow that window. A plain read, a mismatch or a read while the sender is still present never changes the recipient.
 - **Example:**
 
   ```

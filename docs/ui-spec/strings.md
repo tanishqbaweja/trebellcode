@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-22 (S2-1): CONV-LIVE-01 names the startup operation reported by the harness, without repeating process output or a sign-in address.
 - 2026-12-22 (U2-3): Record the deliberate relay reply, mode picker and reason a second turn cannot start.
 - 2026-12-22 (M2 integration): `conv.turn.metaNoModel` keeps a known access level visible when the harness does not name a model.
 - 2026-12-22 (U2-2): Added the form card's title, actions and field checks. An answer line never repeats the values sent.
@@ -378,6 +379,14 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.working.step.context` | Reading the repository | The same, `context` |
 | `conv.working.step.goal` | Setting the goal | The same, `goal` (M4) |
 | `conv.working.step.turn` | Starting the turn | The same, `turn` |
+| `conv.startup.check` | Checking {harness} | Checking the actual profile at startup |
+| `conv.startup.launch` | Starting {harness} | Launching its process |
+| `conv.startup.initialize` | Connecting to {harness} | Opening the protocol connection |
+| `conv.startup.authenticate` | Signing in to {harness} | Only while the harness actually signs in |
+| `conv.startup.load` | Loading the conversation | Loading an existing session |
+| `conv.startup.resume` | Resuming the conversation | Resuming an existing session |
+| `conv.startup.create` | Starting a new session | Requesting a new session |
+| `conv.startup.model` | Setting the model | Applying the thread's model |
 | `conv.working` | Working | The working line once the turn exists, beside its clock |
 | `conv.working.waiting` | Waiting for you | The working line while a request waits on the person |
 | `conv.working.stopping` | Stopping | The working line after a Stop, beside the Stop's clock |

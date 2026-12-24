@@ -587,7 +587,7 @@ export class AcpAgentSession{
   // Whether a new process could take this conversation up again (#resume): the harness offers session/load or session/resume.
   get resumable(){const caps=this.initializeResult?.agentCapabilities||{};return caps.loadSession===true||caps.sessionCapabilities?.resume!=null}
 
-  async start({providerSessionId=null,model=null,reasoningEffort=undefined}={}){
+  async start({providerSessionId=null,model=null,reasoningEffort=undefined,onStartup=null}={}){
     const client=new AcpClient({command:this.command,args:this.args,cwd:this.processCwd||this.cwd,env:this.env,spawnProcess:this.spawnProcess,runTempRoot:this.runTempRoot,onRequest:(method,params)=>this.#answerClient(method,params)});
     this.client=client;this.dead=false;this.deadError=null;this.starting=true;
     if(reasoningEffort!==undefined)this.setReasoningEffort(reasoningEffort);
@@ -601,13 +601,16 @@ export class AcpAgentSession{
       this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",message:(this.starting||this.settingModel?this.#startFailure(error):error).message}});
     });
     try{
+      onStartup?.("launch");
       await client.start();
+      onStartup?.("initialize");
       this.initializeResult=await client.initialize({version:this.version,timeoutMs:this.runtime==="antigravity"?90_000:30_000,capabilities:this.#clientCapabilities(),meta:this.runtime==="grok"?GROK_INITIALIZE_META:null});
       // A harness set to its API key that has a key method of its own signs in with it before its session starts (Grok's xai.api_key,
       // its launch carrying XAI_API_KEY), so a login it cached itself (`grok login`) never stands in for the key the person chose.
       this.keySignedIn=false;
       const keyMethod=this.#apiKeyMethod();
       if(keyMethod){
+        onStartup?.("authenticate");
         try{await client.authenticate(keyMethod)}
         catch(failure){throw Object.assign(new Error(`${this.label} could not sign in with '${keyMethod}': ${failure?.message||failure}`),{code:failure?.code,cause:failure})}
         this.keySignedIn=true;
@@ -615,7 +618,7 @@ export class AcpAgentSession{
       let setup;
       // The folder is granted before the first upload lands in it, so it must exist for the harness to accept it.
       if(this.attachmentsDir)await mkdir(this.attachmentsDir,{recursive:true}).catch(()=>{});
-      setup=await this.#setUp(client,providerSessionId?String(providerSessionId):null);
+      setup=await this.#setUp(client,providerSessionId?String(providerSessionId):null,onStartup);
       this.sessionSetup={...(setup&&typeof setup==="object"?setup:{}),sessionId:this.sessionId};
       this.grokEffort=this.runtime==="grok"?text(this.#grokModelMeta(acpConfigSelect(this.sessionSetup,"model").current).reasoningEffort).toLowerCase()||null:null;
       this.grokEffortSet=false;
@@ -625,6 +628,7 @@ export class AcpAgentSession{
     this.runtimeContextSent=false;
     // Setting the thread's model is the start's last step (Cursor sets one on every start): a process that ends there ended as it
     // started too. The session's updates pass meanwhile, as after any start.
+    onStartup?.("model");
     this.settingModel=true;
     try{await this.#applyModel(model)}catch(error){throw this.#startFailure(error)}
     finally{this.settingModel=false}
@@ -639,8 +643,8 @@ export class AcpAgentSession{
   // ACP's auth_required (-32000) from session/new, load or resume: the harness signs in once with its own advertised method, and the
   // same setup runs once more. Without such a method, or still signed out after it, the start fails as
   // it is, and the relay adds its check's advice.
-  async #setUp(client,providerSessionId){
-    const setUp=()=>providerSessionId?this.#resume(client,providerSessionId):this.#create(client);
+  async #setUp(client,providerSessionId,onStartup){
+    const setUp=()=>providerSessionId?this.#resume(client,providerSessionId,onStartup):this.#create(client,onStartup);
     try{return await setUp()}
     catch(error){
       // A harness still signed out after its key method signed it in is not asked again.
@@ -648,13 +652,15 @@ export class AcpAgentSession{
       // An Antigravity on Sign in that is not signed in signs in from Settings, never in the middle of a chat's start.
       if(!methodId&&this.runtime==="antigravity"&&error?.code===ACP_AUTH_REQUIRED)throw Object.assign(new Error(ANTIGRAVITY_SIGN_IN_NEEDED),{code:error.code,cause:error});
       if(!methodId)throw error;
+      onStartup?.("authenticate");
       try{await client.authenticate(methodId)}
       catch(failure){throw Object.assign(new Error(`${this.label} could not sign in with '${methodId}': ${failure?.message||failure}`),{code:failure?.code,cause:failure})}
       return setUp();
     }
   }
 
-  async #create(client){
+  async #create(client,onStartup){
+    onStartup?.("create");
     const setup=await client.createSession({cwd:this.cwd,mcpServers:this.mcpServers,additionalDirectories:this.#additionalDirectories()});
     this.sessionId=text(setup?.sessionId)||null;
     if(!this.sessionId)throw new Error(`${this.label} did not create a session`);
@@ -681,10 +687,11 @@ export class AcpAgentSession{
   // A conversation the harness refuses to load or resume is a lost session (HarnessSessionLostError): the relay continues the
   // thread in one fresh session with its earlier messages handed over, and the turn says so. A harness that asks to sign in
   // (ACP auth_required), which #setUp signs in once, or whose process ended cannot run at all, and fails as it is.
-  async #resume(client,sessionId){
+  async #resume(client,sessionId,onStartup){
     const caps=this.initializeResult?.agentCapabilities||{},canLoad=caps.loadSession===true,canResume=caps.sessionCapabilities?.resume!=null;
     const method=canResume&&(RESUME_FIRST.has(this.runtime)||!canLoad)?"resume":canLoad?"load":null;
     if(!method)throw new HarnessSessionLostError(`${this.label} could not resume this conversation: it offers neither session/load nor session/resume.`,{harness:this.runtime,sessionId});
+    onStartup?.(method);
     this.sessionId=sessionId;this.loading=true;
     try{
       const additionalDirectories=this.#additionalDirectories();

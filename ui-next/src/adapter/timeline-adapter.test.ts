@@ -849,6 +849,29 @@ const submitted = (clientMessageId: string): SubmitParams => ({
   followUp: null,
 });
 
+test("WIRE-SUBMIT-05: a reconnect can follow its own accepted Cursor startup by read, without another submit", async () => {
+  const { adapter, store, of } = handSocket();
+  const thread = { id: THREAD, runtime: "cursor", status: { type: "idle" as const } };
+  store.setState({ threads: { byId: { [THREAD]: thread }, order: [] }, sync: { byThread: { [THREAD]: "current" } } });
+  store.getState().patchConnection({ status: "ready", protocol: 1, features: SUBMIT_FEATURES, relayThreads: ["cursor"] });
+  const identity = { threadId: THREAD, submissionId: "setup" };
+  const send = { clientMessageId: "send-setup", ...identity, draft: submitted("send-setup").draft, harness: "cursor", model: "parser-fast", modelLabel: null, permissionMode: "supervised", followUp: null, refused: false, reason: null, unanswered: false };
+  store.setState({ sends: { byClientId: { [send.clientMessageId]: send } } });
+  adapter.connected(SUBMIT_FEATURES);
+  const read = of("trebell/submission/read")[0];
+  assert.deepEqual(read?.params, { submissionId: "setup", clientMessageId: "send-setup" });
+  read?.answer({ ...identity, state: "running", step: "turn", steps: [{ step: "turn", state: "running", detail: { startup: "initialize" } }] });
+  await settle();
+  assert.equal(store.getState().submissions.byId.setup?.steps[0]?.detail?.startup, "initialize");
+  const frame = (startup: string) => adapter.receive({ method: "trebell/submission/phase", params: { ...identity, step: "turn", state: "running", atMs: 10, detail: { startup } } });
+  frame("load");await settle();
+  assert.deepEqual(store.getState().submissions.byId.setup?.steps, [{ step: "turn", state: "running", detail: { startup: "load" } }]);
+  adapter.receive({ method: "trebell/submission/phase", params: { ...identity, step: "turn", state: "done", atMs: 20, turnId: "started" } });
+  frame("model");await settle();
+  assert.deepEqual(store.getState().submissions.byId.setup?.steps, [{ step: "turn", state: "done" }], "a late stage cannot replace the turn id or reopen its line");
+  assert.equal(of("trebell/turn/submit").length, 0);
+});
+
 test("WIRE-SUBMIT-01: the person's send is kept under its client id from the press, before the server answers; the answer names its submission, an answer with an error starts nothing, and the same send pressed again sends nothing", async () => {
   const seen: string[] = [];
   const sendOf = (store: TrebellStore, clientId: string): string => {

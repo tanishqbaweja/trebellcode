@@ -1521,7 +1521,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // freshIfLost: a turn is about to run, so a conversation the harness lost continues in a fresh session (see below); opening,
   // forking, compacting and rewinding a thread keep the lost-session error.
-  async function startSession(thread,context,{permissionMode=null,model=null,freshIfLost=false,compactSignal=null,checkSelection=null}={}){
+  async function startSession(thread,context,{permissionMode=null,model=null,freshIfLost=false,compactSignal=null,checkSelection=null,onStartup=null}={}){
     if(closing)throw new Error("The relay closed before the harness started.");
     checkSelection?.();
     const generation=sessionGeneration;
@@ -1566,6 +1566,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // of its check's reason, when it has one, not those for Settings (its Refresh). An install of it on its way ends first, so the
     // check reads the binary the session will start.
     await runtimeManager.untilInstalled?.(instance.kind);compactSignal?.throwIfAborted();checkSelection?.();
+    if(onStartup&&generation===sessionGeneration&&!closing)onStartup("check");
     const status=await runtimeManager.probe(instance,{environmentId,starting:true});compactSignal?.throwIfAborted();checkSelection?.();
     if(!status.available)throw new Error(status.reason||status.message||`${status.name} is unavailable`);
     // A profile on an API key starts only with its key, whatever status was kept from before the key went (keyRefusal): without it the
@@ -1804,7 +1805,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const startFailure=async error=>failedWhereItRuns(harness,error,generation)?withMessage(error,await harnessFailureMessage(harness,error)):error;
     // A start that a close or reset of the relay, or of this harness's sessions, ended is refused, never kept or failed as the harness's.
     const ended=()=>generation!==sessionGeneration||endedStarts.has(runtime);
-    try{started=await startTracked(runtime,{providerSessionId:savedSessionId,model:requestedModel},generation,harness)}
+    // This callback is scoped to this attempt. It is never installed on the reusable session or sent in ACP params.
+    const start=providerSessionId=>{
+      const starting=runtime;
+      const report=onStartup?step=>{if(!closing&&runtime===starting&&!ended())onStartup(step)}:null;
+      return startTracked(starting,{providerSessionId,model:requestedModel,...(report?{onStartup:report}:{})},generation,harness);
+    };
+    try{started=await start(savedSessionId)}
     catch(error){
       reportModels();await runtime.close().catch(()=>{});
       if(ended())throw restartedWhileStarting();
@@ -1815,7 +1822,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!freshIfLost||!savedSessionId||!isHarnessSessionLost(error))throw await startFailure(error);
       lost={previousSessionId:String(savedSessionId),reason:error.message};
       runtime=create();prepare();
-      try{started=await startTracked(runtime,{providerSessionId:null,model:requestedModel},generation,harness)}
+      try{started=await start(null)}
       catch(freshError){reportModels();await runtime.close().catch(()=>{});if(ended())throw restartedWhileStarting();recordResumeFallback(thread,{...lost,sessionId:null,error:freshError});throw await startFailure(freshError)}
     }
     if(ended()){await runtime.close().catch(()=>{});throw restartedWhileStarting()}
@@ -3033,7 +3040,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // follow-up may not start beside.
   // Each step of a submission that names its thread may start or end the thread's send on its way (the feed's starting).
   const submissions=createTurnSubmissions({
-    request,notify:(context,method,params)=>{notifyWindow(context,method,params);if(params?.threadId)threadFeed?.touch(params.threadId)},
+    request,isOpen,notify:(context,method,params)=>{notifyWindow(context,method,params);if(params?.threadId&&!params.detail?.startup)threadFeed?.touch(params.threadId)},
     activeRuntime:()=>runtimeManager.activeRuntime(),threadOf:threadMetadata,storedThread:peekThread,lastTurnOf:id=>lastTurnOf(String(id||"")),starting:id=>waitingSends.has(String(id||"")),
     storedSubmit:(hash,opening)=>threadStore.submitReceipt?.(hash,opening),
     settings:readSettings,threadMeta:id=>state?.threadMeta?.(id)||{},updateThreadMeta:(id,patch)=>state?.updateThreadMeta?.(id,patch),
@@ -3573,7 +3580,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!checkSelection&&(Object.keys(permissionPatch).length||Object.keys(providerPatch).length))thread=threadStore.update(thread.id,{providerMeta:{...(thread.providerMeta||{}),...permissionPatch,...providerPatch}});
       if(thread.runtime==="native"&&Array.isArray(params.dynamicToolNamespaces)&&params.dynamicToolNamespaces.length)thread=(await ensureNativeToolNamespaces(thread,params.dynamicToolNamespaces)).thread;
       // Pass the requested launch permission without saving it until a submitted Cursor start has passed its checks.
-      const setup=checkSelection?{checkSelection,permissionMode:permissionPatch.permissionProfile}:{};
+      const setup=checkSelection?{checkSelection,permissionMode:permissionPatch.permissionProfile,onStartup:internal.onStartup}:{};
       const session=await sessionUnlessStopped(send,ensureSession(thread,context,{model:params.model||thread.model,freshIfLost:true,...setup}));
       checkSelection?.();
       // A message in a mode Muse Code's host cannot take while Muse's own work holds it (a compaction, its report) is refused before its

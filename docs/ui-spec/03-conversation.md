@@ -8,8 +8,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-22 (S2-1): CONV-LIVE-01 follows the actual start of a submitted Cursor session on the same working line before a turn exists.
 - 2026-12-22 (M2 integration): CONV-LIVE-01 keeps the access level without a model name. CONV-LIVE-02 shows a relay's current tools even if the harness reports no model phase.
-
 - 2026-12-22 (U2-2): CONV-REQ-01 and CONV-FOLD-02 keep a form with the step that asked. Its line says what the person did, never what they entered.
 
 - 2026-12-21 (M1 integration): CONV-HISTORY-01, CONV-REPLACED-01 and CONV-REPLY-01 cover long disconnects, keeping a reading position through a fold, and leaving an answer open overnight.
@@ -369,6 +369,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - The line shows in the first frame after the press, and keeps one key from the press until it is the fold line (PRIN-CALM-01).
   - Every step it names is one the server sent; a step not sent (a General chat has no checkpoint) is never named.
+  - A submitted Cursor turn with startup progress enabled names the current operation while it waits: checking and launching the harness, connecting, signing in only if asked, loading, resuming or starting a conversation and setting the model. Reuse the send's one line and keep it untimed. A reused session has no invented launch. Unrecognised details leave the ordinary step label alone.
   - The clock counts from the turn's `startedAtMs` and never from the press: before the turn exists there is no clock. It reads in the running form (PRIN-VOICE-02).
   - The working mark pulses while the turn works, stepped and paused off screen (PRIN-MOTION-01); it rests while the person is waited on.
   - The model reads as the turn's `modelLabel`, else the last part of its `model`; the access level by its name ("Supervised", "Auto-accept edits", "Auto", "Full access", "Read only"); a fact the turn does not carry is left out, never guessed. A turn with a known access level but no model name still shows the harness and access level.

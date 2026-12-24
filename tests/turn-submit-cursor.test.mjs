@@ -6,6 +6,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpAgentSession } from "../src/acp-agent-session.mjs";
+import { AcpClient } from "../src/acp-client.mjs";
 import { materializeAgentFork } from "../src/agent-relay.mjs";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
@@ -495,6 +496,108 @@ test("replacing a managed host under the same environment id and folder cannot r
   await refused(later,draft(threadId,"new-window"),"harness-not-supported");
   assert.equal(f.calls.some(([name])=>name==="models"),false);assert.equal(sent(await f.fx.log(),"session/prompt").length,1);
   assert.equal(f.store.get(threadId).turns.length,1);
+});
+
+// Hold the actual local response, rather than betting on the length of a process start. The next operation
+// cannot happen until the test has checked the working line, and the harness still receives its normal RPC.
+function holdSetupReply(t,operation){
+  const ready=Promise.withResolvers(),gate=Promise.withResolvers(),request=AcpClient.prototype.request;
+  t.mock.method(AcpClient.prototype,"request",async function(name,...args){
+    const result=await request.call(this,name,...args);
+    if(name===operation){ready.resolve();await gate.promise}
+    return result;
+  });
+  return {release:gate.resolve,ready:ready.promise,wait:end=>Promise.race([ready.promise,end.then(result=>assert.fail("No held setup: "+JSON.stringify(result)))])};
+}
+const operations=(window,accepted)=>submissionFrames(window,accepted.submissionId).flatMap(frame=>{
+  if(!frame.params.detail?.startup)return [];
+  assert.deepEqual(frameIssues(frame,{from:"server"}),[]);
+  assert.deepEqual([frame.params.step,frame.params.state,frame.params.turnId,Object.keys(frame.params.detail)],["turn","running",undefined,["startup"]]);
+  return [frame.params.detail.startup];
+});
+const watching=(threadId,clientMessageId)=>draft(threadId,clientMessageId,{startupProgress:true});
+
+test("WIRE-SUBMIT-02: the startup field is a bounded operation on a running turn step only",()=>{
+  const frame=(startup,patch={})=>({method:"trebell/submission/phase",params:{threadId:"t",submissionId:"s",step:"turn",state:"running",atMs:1,detail:{startup},...patch}});
+  for(const value of ["check","launch","initialize","authenticate","create","load","resume","model"])assert.deepEqual(frameIssues(frame(value),{from:"server"}),[]);
+  for(const message of [frame("arbitrary service output"),frame({url:"fixture"}),frame(null),frame("check",{state:"done"}),frame("load",{step:"checkpoint"}),frame("launch",{turnId:"later"}),frame("model",{threadId:null})]){
+    assert.ok(frameIssues(message,{from:"server"}).length,JSON.stringify(message));
+  }
+  const invalid={id:1,method,params:draft("t","bad",{startupProgress:"launch"})};
+  assert.ok(frameIssues(invalid,{from:"window"}).length);
+});
+
+test("WIRE-SUBMIT-02: a cold launch and its real setup reach only the sender, a warm reuse has none",{timeout:30_000},async t=>{
+  const gate=holdSetupReply(t,"session/load"),f=await relayOn(t),owner=await f.open(),viewer=await f.open(),classic=await f.open(null);
+  const {threadId}=f,params=watching(threadId,"startup"),accepted=await owner.request(method,params);
+  let read,early;
+  try{
+    await gate.ready;
+    read=await owner.request("trebell/submission/read",accepted);
+    early=operations(owner,accepted);
+    assert.equal(owner.frames.some(frame=>frame.method==="turn/started"),false);
+    assert.deepEqual(sent(await f.fx.log(),"session/prompt"),[]);
+    // Knowing a submission id lets a viewer read it, never steal live events from a window still connected.
+    await viewer.request("trebell/submission/read",{...accepted,clientMessageId:params.clientMessageId});
+  }finally{gate.release()}
+  const end=await finish(owner,accepted);assert.equal((await completed(owner,end.turnId)).status,"completed");
+  assert.equal(read.step,"turn");
+  assert.deepEqual(read.steps.filter(step=>step.step==="turn"),[{step:"turn",state:"running",detail:{startup:"load"}}]);
+  assert.deepEqual(early,["check","launch","initialize","load"]);
+  assert.deepEqual(operations(owner,accepted),["check","launch","initialize","load","model"]);
+  assert.deepEqual(submissionFrames(viewer,accepted.submissionId),[]);assert.deepEqual(submissionFrames(classic,accepted.submissionId),[]);
+  const again=await owner.request(method,watching(threadId,"warm")),next=await finish(owner,again);
+  assert.equal((await completed(owner,next.turnId)).status,"completed");assert.deepEqual(operations(owner,again),[]);
+  const log=await f.fx.log();assert.equal(sent(log,"initialize").length,1);assert.equal(sent(log,"session/prompt").length,2);
+  assert.doesNotMatch(JSON.stringify([log,sent(f.asked,"turn/start")]),/startupProgress|onStartup/);
+});
+
+for(const [name,scenario,expected,calls] of [
+  ["load after an authentication request",{initialize:{protocolVersion:1,agentCapabilities:{loadSession:true},authMethods:[{id:"fixture_login",name:"Fixture"}]},signIn:{methodId:"fixture_login"}},["check","launch","initialize","load","authenticate","load","model"],["initialize","session/load","authenticate","session/load"]],
+  ["resume instead of load",{initialize:{protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}}},["check","launch","initialize","resume","model"],["initialize","session/resume"]],
+  ["a fresh session after the old one was lost",{errors:{"session/load":{code:-32603,message:"Conversation no longer available"}}},["check","launch","initialize","load","launch","initialize","create","model"],["initialize","session/load","initialize","session/new"]],
+])test(`WIRE-SUBMIT-02: Cursor startup reports ${name} only when the scripted operation runs`,{timeout:30_000},async t=>{
+  const f=await relayOn(t,{scenario}),owner=await f.open(),accepted=await owner.request(method,watching(f.threadId,"operations"));
+  const end=await finish(owner,accepted);assert.equal(end.state,"done",JSON.stringify(end));
+  assert.equal((await completed(owner,end.turnId)).status,"completed");
+  const log=await f.fx.log();
+  assert.deepEqual(log.map(item=>item.method).filter(method=>["initialize","session/new","session/load","session/resume","authenticate"].includes(method)),calls);
+  assert.equal(sent(log,"session/prompt").length,1);assert.deepEqual(operations(owner,accepted),expected);
+});
+
+test("WIRE-SUBMIT-05: an accepted Cursor send follows its returning window through an ordinary read, never a passive reader",{timeout:30_000},async t=>{
+  const gate=holdSetupReply(t,"initialize"),f=await relayOn(t),first=await f.open(),viewer=await f.open(),later=await f.open();
+  const params=watching(f.threadId,"returning"),accepted=await first.request(method,params);
+  try{
+    await gate.ready;
+    await first.close();
+    const snapshot=await viewer.request("trebell/submission/read",accepted);
+    assert.deepEqual(snapshot.steps.at(-1),{step:"turn",state:"running",detail:{startup:"initialize"}});
+    await viewer.request("trebell/submission/read",{...accepted,clientMessageId:"unrelated"});
+    const downgraded=await f.open({protocol:1,accepts:["submit"]});
+    await downgraded.request("trebell/submission/read",{...accepted,clientMessageId:params.clientMessageId});
+    const read=await later.request("trebell/submission/read",{...accepted,clientMessageId:params.clientMessageId});
+    assert.deepEqual(read,snapshot);
+    assert.deepEqual(submissionFrames(downgraded,accepted.submissionId),[]);
+  }finally{gate.release()}
+  const end=await finish(later,accepted);assert.equal((await completed(later,end.turnId)).status,"completed");
+  assert.deepEqual(operations(later,accepted),["load","model"]);assert.deepEqual(submissionFrames(viewer,accepted.submissionId),[]);
+  assert.equal(sent(f.asked,method).length,1);assert.equal(sent(await f.fx.log(),"session/prompt").length,1);
+});
+
+for(const action of ["cancel","switch"])test(`WIRE-SUBMIT-02: ${action} during initialize cannot leak late operations to a stale Cursor send`,{timeout:30_000},async t=>{
+  const gate=holdSetupReply(t,"initialize"),f=await relayOn(t),owner=await f.open(),accepted=await owner.request(method,watching(f.threadId,"stale")),pending=finish(owner,accepted);
+  try{
+    await gate.wait(pending);
+    if(action==="cancel")assert.deepEqual(await owner.request("trebell/submission/cancel",accepted),{cancelled:true});
+    else f.state.updateSettings({agentRuntimeInstanceId:other});
+  }finally{gate.release()}
+  const end=await pending;assert.equal(end.reason,action==="cancel"?"cancelled":"refused");
+  f.state.updateSettings(settings);
+  const again=await send(owner,draft(f.threadId,"replacement"));assert.equal(again.step,"turn",JSON.stringify(again));
+  assert.equal((await completed(owner,again.turnId)).status,"completed");
+  assert.deepEqual(operations(owner,accepted),["check","launch","initialize"]);
+  assert.deepEqual(operations(owner,again),[]);assert.equal(sent(await f.fx.log(),"session/prompt").length,1);
 });
 
 test("a Native submit still works with submit alone and never touches the Cursor fixture",{timeout:30_000},async t=>{

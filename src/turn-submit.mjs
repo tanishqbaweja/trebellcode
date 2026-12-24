@@ -125,7 +125,7 @@ export function cursorSubmitCheck(thread,cursorSelected){
  *   checkpoint(body) (POST /api/checkpoints) and linkCheckpoint(id, patch) (/api/checkpoints/link). A service left out is a step that
  *   does not run, as in the classic window's mock mode.
  */
-export function createTurnSubmissions({request,notify,activeRuntime,threadOf,lastTurnOf,storedThread=threadOf,storedSubmit=()=>null,starting=()=>false,settings=()=>({}),threadMeta=()=>({}),updateThreadMeta=()=>{},cursorSelected=null,services={},log=()=>{},now=()=>Date.now(),newId=randomUUID,keepMs=SUBMISSION_KEEP_MS,schedule=setImmediate}){
+export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRuntime,threadOf,lastTurnOf,storedThread=threadOf,storedSubmit=()=>null,starting=()=>false,settings=()=>({}),threadMeta=()=>({}),updateThreadMeta=()=>{},cursorSelected=null,services={},log=()=>{},now=()=>Date.now(),newId=randomUUID,keepMs=SUBMISSION_KEEP_MS,schedule=setImmediate}){
   const submissions=new Map(),byClientId=new Map(),expiries=new Set();let closed=false;
 
   // ---- The submission's record, its events and its end
@@ -359,6 +359,11 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
     record.phase="starting";
     // A reconnect can replace the sending window while Cursor starts. Only the relay sees this guard and the sender.
     const guarded=record.cursor?{checkSelection:record.checkSelection,sender:()=>record.window}:{};
+    if(record.cursor&&asked.startupProgress)guarded.onStartup=startup=>{
+      if(stopped(record)||record.phase!=="starting"||record.send?.stopped)return;
+      record.checkSelection();
+      stepEvent(record,"turn","running",{detail:{startup}});
+    };
     let turn;
     try{turn=(await request(record.window,"turn/start",params,{clientId:record.clientMessageId,submitReceipt:record.receipt,submitted:true,onSend:send=>{record.send=send},...guarded}))?.turn}
     catch(error){
@@ -598,8 +603,12 @@ export function createTurnSubmissions({request,notify,activeRuntime,threadOf,las
     return record.interrupted?{cancelled:true,interrupted:true,turnId:record.turnId}:{cancelled:false,...(record.turnId?{turnId:record.turnId}:{})};
   }
   /** trebell/submission/read (WIRE-SUBMIT-05): how a submission went, as its events said it. */
-  function read(_context,params){
+  function read(context,params){
     const record=recordOf(params);
+    // The original window may have received its receipt before disconnecting. A normal read is passive;
+    // the matching client id and a fresh grant let only a disconnected sender resume its remaining events.
+    if(record.cursor&&record.state==="running"&&record.clientMessageId===params.clientMessageId&&
+      context?.hello?.relaySubmit?.includes("cursor")&&!isOpen(record.window))record.window=context;
     const steps=record.steps.map(entry=>({...entry,...(entry.detail?{detail:{...entry.detail}}:{})}));
     // During the concurrent reads the checkpoint can still be holding up a context that already answered.
     const step=steps.find(entry=>entry.state==="running")?.step||record.step;

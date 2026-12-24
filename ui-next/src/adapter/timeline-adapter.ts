@@ -1861,11 +1861,14 @@ export class TimelineAdapter {
   // has is unknown, also one the window knew only from its submit's answer.
   #submissionRead(submissionId: string): Read {
     // A retry read holds no frames. A later phase or failure takes precedence over the snapshot it returns.
-    const previous = this.#store.getState().submissions.byId[submissionId];
+    const snapshot = this.#store.getState();
+    const previous = snapshot.submissions.byId[submissionId];
+    // The receipt id reads the outcome. Only the returning sender can also follow a live relay startup.
+    const owner = Object.values(snapshot.sends.byClientId).find(send => send.submissionId === submissionId && send.harness === "cursor" && !send.followUp);
     const unchanged = (): boolean => this.#store.getState().submissions.byId[submissionId] === previous;
     const failed = (): void => { if (unchanged()) this.#write(state => withSubmissionUnknown(state, submissionId)); };
     return {
-      send: () => this.#request("trebell/submission/read", { submissionId }),
+      send: () => this.#request("trebell/submission/read", owner ? { submissionId, clientMessageId: owner.clientMessageId } : { submissionId }),
       apply: result => {
         if (!unchanged()) return;
         const read = result as SubmissionReadResult | null;

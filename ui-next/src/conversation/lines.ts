@@ -139,6 +139,12 @@ export function workingLine(state: TrebellState, threadId: string, turn: TurnRec
   return { state: "working", step: null, outcome: null, words: t("conv.working"), clockFrom, pulsing: true, meta };
 }
 
+// A startup phase describes a real operation, never the harness's raw status or a sign-in link.
+const STARTUP_WORDS = {
+  check: "conv.startup.check", launch: "conv.startup.launch", initialize: "conv.startup.initialize", authenticate: "conv.startup.authenticate",
+  load: "conv.startup.load", resume: "conv.startup.resume", create: "conv.startup.create", model: "conv.startup.model",
+} as const;
+
 // The steps of a send the working line names while they run, before the turn exists (WIRE-SUBMIT-02); a follow-up's queue and steer
 // steps are not among them, as a follow-up has no working line of its own.
 const SEND_STEPS: Readonly<Record<string, StringId>> = {
@@ -167,7 +173,10 @@ export function sendLine(state: Pick<TrebellState, "threads" | "feed" | "submiss
   const harness = harnessLabel(send.harness);
   const meta = turnMeta(state, threadId, { model: send.model, modelLabel: send.modelLabel, permissionProfile: send.permissionMode }, harness);
   if (!named || !words) return { state: "sending", step: null, outcome: null, words: t("conv.working.sending"), clockFrom: null, pulsing: true, meta };
-  return { state: "preparing", step: named.step, outcome: null, words: t(words), clockFrom: null, pulsing: true, meta };
+  const startup = named.detail?.startup;
+  const operation = named.step === "turn" && named.state === "running" && send.harness === "cursor" && submission?.threadId === threadId &&
+    typeof startup === "string" && Object.hasOwn(STARTUP_WORDS, startup) ? STARTUP_WORDS[startup as keyof typeof STARTUP_WORDS] : null;
+  return { state: "preparing", step: named.step, outcome: null, words: operation ? t(operation, { harness }) : t(words), clockFrom: null, pulsing: true, meta };
 }
 
 // The model a call names: as the turn names it when the call is to the turn's model, else as the phase names it.

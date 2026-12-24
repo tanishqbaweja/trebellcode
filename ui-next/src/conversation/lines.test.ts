@@ -81,6 +81,28 @@ test("CONV-LIVE-01 b: before its turn exists, a send's working line reads Sendin
   });
 });
 
+test("CONV-LIVE-01: a submitted Cursor startup names only actual operations, without a turn clock or raw process text", () => {
+  const state = createTrebellStore().getState();
+  const send = { clientMessageId: "message", threadId: THREAD, draft: { text: "Check", attachments: [], contextChips: [] }, harness: "cursor", model: "parser-fast", modelLabel: "Parser Fast", permissionMode: "supervised", followUp: null, submissionId: "s", refused: false, reason: null, unanswered: false };
+  const line = (startup: unknown, harness = "cursor", step = "turn", status = "running", threadId = THREAD) => {
+    const sub = { id: "s", threadId, turnId: null, state: "running" as const, steps: [{ step, state: status, detail: { startup } }], draft: null, failure: null };
+    return sendLine({ ...state, submissions: { byId: { s: sub } } }, THREAD, { ...send, harness });
+  };
+  for (const [step, words] of Object.entries({
+    check: "Checking Cursor", launch: "Starting Cursor", initialize: "Connecting to Cursor", authenticate: "Signing in to Cursor",
+    load: "Loading the conversation", resume: "Resuming the conversation", create: "Starting a new session", model: "Setting the model",
+  })) {
+    assert.deepEqual(line(step), { state: "preparing", step: "turn", outcome: null, words, clockFrom: null, pulsing: true, meta: "Cursor, Parser Fast, Supervised" });
+  }
+  for (const unknown of ["arbitrary process text", "constructor", "__proto__", null, { operation: "load" }, ["load"]]) {
+    assert.equal(line(unknown).words, "Starting the turn");
+  }
+  assert.equal(line("load", "native").words, "Starting the turn");
+  assert.equal(line("load", "cursor", "context").words, "Reading the repository");
+  assert.equal(line("load", "cursor", "turn", "done").words, "Starting the turn");
+  assert.equal(line("load", "cursor", "turn", "running", "another-thread").words, "Starting the turn");
+});
+
 test("CONV-LIVE-01 a and d: a running turn's working line reads Working with the turn's clock, its mark pulsing, and names the turn's harness, model and access level", async () => {
   const at = await linesThrough("toolTurn", "tu-1");
   assert.deepEqual(at(110).working, { state: "working", step: null, outcome: null, words: "Working", clockFrom: ms(100), pulsing: true, meta: "Trebell Native, GPT-5.6, Supervised" });

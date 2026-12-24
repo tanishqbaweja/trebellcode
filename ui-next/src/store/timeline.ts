@@ -420,6 +420,8 @@ const emptySubmission = (id: string): SubmissionRecord => ({ id, state: "running
 /** A step of a submission (WIRE-SUBMIT-02): its turn, queue or steer step done ends it. */
 export function withSubmissionPhase(state: Slices, phase: SubmissionPhaseParams): Change {
   const held = state.submissions.byId[phase.submissionId] ?? emptySubmission(phase.submissionId);
+  // A startup update captured before reconnect cannot replace the outcome from a later read.
+  if (phase.detail?.startup && (held.state !== "running" || held.turnId || (held.threadId && held.threadId !== phase.threadId))) return {};
   const step = { step: phase.step, state: phase.state, ...(phase.detail ? { detail: phase.detail } : {}) };
   const at = held.steps.findIndex(item => item.step === phase.step);
   const steps = at >= 0 ? held.steps.map((item, index) => (index === at ? step : item)) : [...held.steps, step];
