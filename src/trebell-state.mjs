@@ -14,7 +14,7 @@ import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
 import { harnessTurnOptions } from "./turn-start-params.mjs";
 import { DEFAULT_MODEL_PROVIDER, normalizeProviderId } from "./provider-manager.mjs";
-import { harnessList, keptSettings, SettingNotSaved } from "./new-settings.mjs";
+import { harnessList, keptSettings, keptThemes, SettingNotSaved } from "./new-settings.mjs";
 import { isRetiredProviderSelection, migrateLegacyProjectSettings, migrateLegacyProviderSettings, migrateLegacyQueueItems } from "./legacy-provider-migration.mjs";
 
 const DEFAULT_STATE = Object.freeze({
@@ -423,6 +423,7 @@ export class TrebellStateStore {
       patch={...patch,modelServiceTiers:normalized};
     }
     if("modelOptionValues" in patch)patch={...patch,modelOptionValues:normalizeModelOptionSettings(patch.modelOptionValues)};
+    if("customThemes" in patch)patch={...patch,customThemes:keptThemes(patch.customThemes,this.state.settings.customThemes)};
     if("panelAnimationMs" in patch){const value=Math.round(Number(patch.panelAnimationMs)||0);patch={...patch,panelAnimationMs:Math.max(0,Math.min(400,value))}}
     // What cannot be written is not kept either, or the server would work with values that are gone at its next start.
     const held=this.state.settings;this.state.settings={...held,...patch};

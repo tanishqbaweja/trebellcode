@@ -1,5 +1,6 @@
 import { lstat, open, readdir } from "node:fs/promises";
 import { join, posix } from "node:path";
+import { codeColours, parseThemeJson, solidColour } from "./theme-reading.mjs";
 
 // The themes an environment publishes: theme files in a folder on that machine, which Settings offers beside the app's own themes
 // and keeps following as the files change there. A folder is read on this machine through the file system, and on a WSL or SSH
@@ -17,8 +18,8 @@ const APP_THEME_NAMES=new Set(["system","light","dark","midnight","black"]);
 // ASCII only: a character is checked as it is, never through a case change (which turns some other letters into ASCII ones).
 const LETTERS_AND_DIGITS="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 const ID_PUNCTUATION="._-";
-const HEX_DIGITS="0123456789abcdefABCDEF";
 
+const isThemeFile=fileName=>String(fileName??"").slice(-5).toLowerCase()===".json";
 // The id of the theme a file holds, from its name "<id>.json" (".json" in any letter case), or null when the name cannot be one. The
 // id is what Settings stores for a theme the person follows: a letter or digit, then letters, digits, dots, underscores or hyphens,
 // 80 characters at most.
@@ -31,20 +32,11 @@ function themeIdFromFileName(fileName){
   return APP_THEME_NAMES.has(id.toLowerCase())?null:id;
 }
 
-// "#rgb", "#rgba", "#rrggbb" or "#rrggbbaa".
-function isHexColor(value){
-  if(typeof value!=="string"||!value.startsWith("#"))return false;
-  const digits=value.slice(1);
-  if(![3,4,6,8].includes(digits.length))return false;
-  for(const digit of digits)if(!HEX_DIGITS.includes(digit))return false;
-  return true;
-}
-
 const isRecord=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
 
 function parsedRecord(text){
   let value=null;
-  try{value=JSON.parse(text)}catch{}
+  try{value=parseThemeJson(text)}catch{}
   return isRecord(value)?value:null;
 }
 
@@ -55,36 +47,54 @@ function shownName(theme,id){
 }
 
 // A file's theme as the app gets it, or null when the text is not one: a JSON object naming its canvas color in "canvas", or in
-// "colors" as "editor.background" (a VS Code theme) or "canvas". The file's own fields are kept for the app to read.
+// "colors" as "editor.background" (a VS Code theme) or "canvas". The file's own fields are kept for the app to read, but for the rules on
+// code (tokenColors), which are long and come as the nine colours the app has for code. A colour that lets some of the background through is
+// given as it reads over it.
 export function publishedThemeFromText(id,text){
-  const theme=parsedRecord(text),palette=isRecord(theme?.colors)?theme.colors:{};
-  const named=theme&&[theme.canvas,palette["editor.background"],palette.canvas].some(isHexColor);
-  return named?Object.assign({},theme,{id,name:shownName(theme,id),published:true}):null;
+  const theme=parsedRecord(text);
+  return theme&&backgroundOf(theme)?publishedTheme(id,theme):null;
+}
+const SEE_THROUGH=/^#(?:[0-9a-f]{4}|[0-9a-f]{8})$/i;
+const paletteOf=theme=>isRecord(theme.colors)?theme.colors:{};
+const backgroundOf=theme=>{const palette=paletteOf(theme);return [theme.canvas,palette["editor.background"],palette.canvas].map(colour=>solidColour(colour)).find(Boolean)??null};
+function publishedTheme(id,theme){
+  const {tokenColors:_rules,semanticTokenColors:_semantic,...fields}=theme,background=backgroundOf(theme),code=codeColours(theme,background);
+  const solid=palette=>Object.fromEntries(Object.entries(palette).map(([key,colour])=>[key,SEE_THROUGH.test(colour)?solidColour(colour,background):colour]));
+  return {...fields,...(isRecord(theme.colors)?{colors:solid(theme.colors)}:{}),...(Object.keys(code).length?{code}:{}),id,name:shownName(theme,id),published:true};
 }
 
-// Reads a theme folder (one of the two readers below): the files with theme names in name order, the first THEME_FOLDER_LIMITS.files
-// of them, skipping any that is not a plain file or is larger than bytesPerFile, and stopping at the first that would take the total
-// past bytesInAll. A file that cannot be read or holds no theme is skipped.
-export async function readThemeFolder(reader,limits=THEME_FOLDER_LIMITS){
-  const files=[];
+/**
+ * Reads a theme folder (one of the two readers below): the files with theme names in name order, the first THEME_FOLDER_LIMITS.files of them,
+ * leaving out any that is not a plain file or is larger than bytesPerFile, and stopping at the first that would take the total past bytesInAll.
+ * unusable: each file ending in .json that gave no theme, with why, so that a person who put it there is told: name (it cannot be one, or is
+ * that of one of the app's own), not-a-file, too-large, too-many, no-room, not-json, no-background or unreadable.
+ */
+export async function readThemeFiles(reader,limits=THEME_FOLDER_LIMITS){
+  const files=[],themes=[],unusable=[],refuse=(file,why,bytes=null)=>unusable.push({file:file.name,why,...(bytes==null?{}:{bytes})});
   for(const entry of await reader.list()){
+    if(!isThemeFile(entry.name))continue;
     const id=themeIdFromFileName(entry.name);
-    if(id)files.push({...entry,id});
+    if(id)files.push({...entry,id});else refuse(entry,"name");
   }
-  files.sort((left,right)=>left.name===right.name?0:left.name<right.name?-1:1);
-  const themes=[];
-  let room=limits.bytesInAll;
-  for(const file of files.slice(0,limits.files)){
+  const byName=(left,right)=>left.name===right.name?0:left.name<right.name?-1:1;files.sort(byName);
+  let room=limits.bytesInAll,full=false;
+  for(const [at,file] of files.entries()){
+    if(at>=limits.files||full){refuse(file,at>=limits.files?"too-many":"no-room");continue}
     const bytes=await reader.size(file);
-    if(bytes==null||bytes>limits.bytesPerFile)continue;
-    if(bytes>room)break;
+    if(bytes==null){refuse(file,"not-a-file");continue}
+    if(bytes>limits.bytesPerFile){refuse(file,"too-large",bytes);continue}
+    if(bytes>room){full=true;refuse(file,"no-room",bytes);continue}
     room-=bytes;
-    const text=await reader.read(file,limits.bytesPerFile);
-    const theme=text==null?null:publishedThemeFromText(file.id,text);
-    if(theme)themes.push(theme);
+    const text=await reader.read(file,limits.bytesPerFile),theme=text==null?null:parsedRecord(text);
+    if(text==null)refuse(file,"unreadable",bytes);
+    else if(!theme)refuse(file,"not-json",bytes);
+    else if(!backgroundOf(theme))refuse(file,"no-background",bytes);
+    else themes.push(publishedTheme(file.id,theme));
   }
-  return themes;
+  return {themes,unusable:unusable.sort((left,right)=>byName({name:left.file},{name:right.file}))};
 }
+/** The themes of a folder alone. */
+export const readThemeFolder=async(reader,limits)=>(await readThemeFiles(reader,limits)).themes;
 
 // A folder on this machine. A missing or unreadable folder has no files. Sizes come from lstat, so a symbolic link, a folder or a
 // device is not a plain file; a read takes at most one byte more than it may use, so a file that grew since lstat is seen as too big.

@@ -25,6 +25,7 @@ import { stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.m
 import { CheckpointService } from "./checkpoint-service.mjs";
 import { TerminalManager } from "./terminal-manager.mjs";
 import { EnvironmentManager, remoteTransportEnvironment } from "./environment-manager.mjs";
+import { fetchThemes, searchThemes } from "./theme-library.mjs";
 import { interactiveTerminalCommand } from "./terminal-command.mjs";
 import { startRemoteAppServer } from "./environment-app-server.mjs";
 import { DEFAULT_MODEL_PROVIDER, MODEL_PROVIDERS, ProviderManager, normalizeProviderId } from "./provider-manager.mjs";
@@ -2969,6 +2970,20 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const id=requested==null?(state.settings().activeEnvironmentId||null):(requested||null);
         return json(res,200,await environments.themeCatalog(id));
       }catch(error){return json(res,400,{error:error.message});}
+    }
+    // {"make":true}: this computer's folder for themes is made when it is not there, before the desktop opens it.
+    if(url.pathname==="/api/environment/themes"&&req.method==="POST"){
+      try{
+        if((await readJsonBody(req,4*1024)).make!==true)return json(res,400,{error:"Only the folder can be asked for."});
+        return json(res,200,{directory:await environments.makeThemeDirectory()});
+      }catch(error){return json(res,500,{error:error.message});}
+    }
+    // Themes others made (src/theme-library.mjs): a page of the search, or the themes of one package. Nothing is saved here.
+    if(url.pathname==="/api/themes/library"){
+      try{
+        if(req.method==="GET")return json(res,200,await searchThemes({query:url.searchParams.get("q")||"",from:url.searchParams.get("from"),fetchImpl}));
+        if(req.method==="POST")return json(res,200,await fetchThemes({id:String((await readJsonBody(req,4*1024)).id||""),fetchImpl}));
+      }catch(error){return json(res,error?.code==="gone"?404:502,{error:error.message,code:error?.code||"away"});}
     }
     if(url.pathname==="/api/environment/execute"&&req.method==="POST"){
       try{
