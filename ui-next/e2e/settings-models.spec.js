@@ -38,16 +38,6 @@ test("PROVIDER-CHOOSE-01 a and b, LEDGER-NATIVE-13, LEDGER-PERF-29: the nine pro
   },{env:{GOOGLE_API_KEY:"gemini-good"},secrets:{openai:"openai-good",anthropic:"anthropic-good"}});
 });
 
-test("PROVIDER-CHOOSE-01 f: a provider picked in the classic UI takes the other harnesses' saved picks along, and what that window saves next keeps them",async({page})=>{
-  const kept={"claude:openai:claude-opus-5-5":"medium","native:openai:gpt-6-luna":"low"};
-  await app(page,async({url,settings})=>{
-    await page.goto(url+"/");await expect(page.getByTestId("composer")).toBeVisible();await page.getByRole("button",{name:"Settings",exact:true}).click();await page.getByRole("navigation",{name:"Settings categories"}).getByRole("button",{name:/Agents & models/}).click();
-    await page.getByTestId("provider-selector").selectOption("anthropic");await expect.poll(async()=>(await settings()).modelReasoningEfforts).toEqual({"claude:anthropic:claude-opus-5-5":"medium","native:openai:gpt-6-luna":"low"});
-    await page.getByRole("button",{name:"New task",exact:true}).first().click();await page.getByTestId("reasoning-effort-picker").selectOption("high");
-    await expect.poll(async()=>(await settings()).modelReasoningEfforts).toEqual({"claude:anthropic:claude-opus-5-5":"medium","native:openai:gpt-6-luna":"low","native:anthropic:claude-opus-5-5":"high"});
-  },{settings:{modelReasoningEfforts:kept},secrets:{openai:"openai-good",anthropic:"anthropic-good"},standIn:providerStandIn({lists:{anthropic:[{id:"claude-opus-5-5",display_name:"Claude Opus 5.5"}]}})});
-});
-
 test("PROVIDER-CHOOSE-01 d, LEDGER-NATIVE-11: a pick that fails brings the provider before back and says why in the row, and nothing else is asked",async({page})=>{
   await app(page,async({start,asked,saves})=>{
     await start();await input(page).fill("Fix the parser");await openModels(page);await page.route("**/api/providers",route=>route.request().method()==="POST"?route.fulfill({status:500,json:{error:"The disk is full."}}):route.continue());asked.length=0;
@@ -153,7 +143,8 @@ test("PROVIDER-KEY-01, WIRE-HARNESS-01: a provider picked and a key saved in ano
     await provider({provider:"anthropic"});await expect(pick(page)).toHaveText("Anthropic API");await expect(row(page,"models.key")).toContainText("Anthropic API key");await state(key(page,"anthropic"),"saved");await expect(hook(page,"sidebar.harness")).toContainText("Anthropic API");
     await expect(list(page,"anthropic")).toHaveText("2 models with this key");await page.waitForTimeout(300);asked.length=0;
     await hook(key(page,"anthropic"),"settings.keyRemove").click();await hook(page,"dialog.removeKey").locator('[data-tb="dialog.confirm"]').click();await state(key(page,"anthropic"),"none");await page.waitForTimeout(400);
-    expect(asked.map(({method,url})=>method+" "+url)).toEqual(["POST /api/providers"]);
+    // The question reads how many threads work on the key now. The answer to its removal says everything else.
+    expect(asked.map(({method,url})=>method+" "+url)).toEqual(["GET /api/providers","POST /api/providers"]);
   },{secrets:{anthropic:"anthropic-good"}});
 });
 

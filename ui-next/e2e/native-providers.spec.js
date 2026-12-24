@@ -22,8 +22,8 @@ async function app(page,run,{settings={modelProvider:"anthropic"},secrets=SECRET
 const pickModel=async(page,name)=>{await picker(page).click();await models(page).filter({hasText:name}).click()};
 /** Sends and waits until the reply is there and the composer takes the next message. */
 const say=async(page,words)=>{
-  const replies=page.locator('[data-tb="turn.item"][data-tb-phase="final"]'),before=await replies.count();await input(page).fill(words);await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
-  await expect(replies).toHaveCount(before+1);await expect(send(page)).toHaveAttribute("data-tb-reason","empty");
+  await input(page).fill(words);await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
+  await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]').last()).toHaveText(words);await expect(page.locator('[data-tb="turn.item"][data-tb-phase="final"]').last()).toHaveText("Done.");await expect(hook(page,"turn.stop")).toHaveCount(0);await expect(send(page)).toHaveAttribute("data-tb-reason","empty");
 };
 
 test("PROVIDER-MODELS-01 d and e, COMPOSER-MODEL-01, WIRE-SUBMIT-01: the picker has the models of the provider in use and a closed line for each other one with a key, which is asked only as its line opens, and a model picked there takes the thread to that provider",async({page})=>{

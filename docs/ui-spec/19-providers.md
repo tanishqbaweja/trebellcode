@@ -160,7 +160,8 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   - JustWorker.icu and HCNSec.cn are asked for a list only to test the key. One that has none (404 or 405) cannot test it: the key is kept, and the row says that the first use tells.
   - A key from a variable reads "From the variable META_API_KEY" and has no Remove (LEDGER-NATIVE-6). Variables are read as Trebell Code starts.
   - A provider's own words are one sentence: never JSON, a web page or any part of a key (`providerErrorMessage`, `src/provider-manager.mjs:218-233`).
-  - The notice that Trebell Native has no key, and Configure, lead to the key of the provider the shown draft or thread runs on. When that is not the one picked, "Keys of other providers" opens with that provider's field.
+  - The notice that Trebell Native has no key, and Configure, lead to the key of the provider the shown draft or thread runs on. When that is not the one picked, "Keys of other providers" opens with that provider's field. It is open by itself while a key stands typed there and was not sent.
+  - How many threads work on a key is read again as its removal is asked about.
   - A server started for tests (mock mode) saves a key without asking anyone and lists its stand-in models (LEDGER-NATIVE-14).
 - **Checks:**
   - a. Given Trebell Native without a key and a draft typed, when a key that works is saved, then Send is on and the line reads "42 models with this key", with no reload; when Remove is pressed and confirmed, then Send is off, the notice shows and the row reads "No key saved" (LEDGER-NATIVE-2).

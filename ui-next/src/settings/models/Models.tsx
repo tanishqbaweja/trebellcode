@@ -78,7 +78,7 @@ const wayTo = (provider: string) => (): Way => ({ setting: "models.key", focus: 
 
 /** The harness profiles on a key, by their names: one of several of a harness with its own. */
 function useProfileNames(profiles: readonly string[]): string {
-  const known = useKnownProfiles();
+  const known = useKnownProfiles(profiles.length > 0);
   return profiles.map(id => {
     const profile = known.find(each => each.id === id);
     if (!profile) return id;
