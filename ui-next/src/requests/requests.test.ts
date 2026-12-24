@@ -648,3 +648,137 @@ test("REQUEST-FORM-01: accept an escaped URI but never let the address parser si
   await ticket.answer("submit");
   assert.deepEqual(replies.map(reply => reply.result), [{ action: "accept", content: { address: valid, target: "ship" }, _meta: null }]);
 });
+
+const sessionOffer = { trebell_source: "claude", persist: ["session"] };
+const emptySchema = { type: "object", properties: {} };
+const consentRequest = (id: string, extra: Record<string, unknown> = {}) => formRequest(id, {
+  mode: "form", message: "Continue with the board review?", requestedSchema: emptySchema, _meta: sessionOffer, ...extra,
+});
+const consentOwners = (adapter: TimelineAdapter, harness = "claude", seq = 1) => adapter.receive({
+  method: "trebell/threads/changed", params: { seq, threads: [{ id: "east", harness, seq }, { id: "west", harness: "native", seq }] },
+});
+
+test("LEDGER-REQ-18: only an explicit Allow session persists, and the window must ask again for each new request", async () => {
+  const { inbox, adapter, session, replies, refused, cards, store } = inboxFor();
+  consentOwners(adapter);
+  for (const [id, press, action, meta] of [
+    ["session", { decision: "acceptForSession" }, "accept", { persist: "session" }],
+    ["once", { decision: "accept" }, "accept", null],
+    ["decline", "decline", "decline", null],
+    ["cancel", "cancel", "cancel", null],
+  ] as const) {
+    const request = consentRequest(id);
+    inbox.receive(request);
+    const ticket = session(id), before = replies.length;
+    await ticket.answer("submit");
+    await ticket.answer({ decision: "not-offered" });
+    assert.equal(replies.length, before);
+    await Promise.all([ticket.answer(press), ticket.answer({ decision: "acceptForSession" })]);
+    assert.equal(replies.length, before + 1);
+    assert.equal(replies.at(-1)?.request, request);
+    assert.deepEqual(replies.at(-1)?.result, { action, content: null, _meta: meta });
+  }
+  assert.deepEqual(cards().map(card => card.state === "answered" && card.line), ["Allowed for this session", "Allowed once", "Declined", "Cancelled"]);
+  assert.doesNotMatch(JSON.stringify(cards()), /persist|Tracker|board review/);
+  inbox.receive(formRequest("board", { mode: "form", _meta: { trebell_source: "claude" } }));
+  const typed = session("board");
+  await typed.answer({ decision: "acceptForSession" });
+  assert.equal(replies.length, 4);
+  await typed.answer("submit");
+  assert.deepEqual(replies[4]?.result, { action: "accept", content: { board: "review" }, _meta: null });
+  assert.deepEqual(refused, []);
+  assert.deepEqual(store.getState().requests.byId, {});
+});
+
+test("REQUEST-FORM-01: never infer consent from an empty or malformed schema, a mixed request or the wrong owner", () => {
+  const { inbox, adapter, refused, replies, store } = inboxFor();
+  consentOwners(adapter);
+  const bad: Record<string, unknown>[] = [
+    { threadId: "west" }, { threadId: undefined, sessionId: "east" }, { threadId: " east" }, { threadId: "__proto__" },
+    { serverName: " " }, { message: "\n " }, { message: false }, { mode: undefined }, { mode: "url" }, { mode: "openai/userVerification" },
+    { url: "blocked" }, { challenge: "sample" }, { approvalOptions: [{ decision: "accept", label: "Allow" }] },
+    ...[
+      undefined, { trebell_source: "claude" }, { persist: ["session"] },
+      ...["native", "acp", "codex"].map(trebell_source => ({ ...sessionOffer, trebell_source })),
+      ...["session", [], ["always"], ["session", "always"], ["session", "session"]].map(persist => ({ ...sessionOffer, persist })),
+      { ...sessionOffer, verification: true }, { ...sessionOffer, codex_approval_kind: "mcp_tool_call" }, { ...sessionOffer, other: true },
+    ].map(_meta => ({ _meta })),
+    ...[
+      undefined, {}, { type: "object" }, { type: "array", properties: {} }, boardSchema,
+      ...[null, [], "", { nested: boardSchema }, { ["__proto__"]: board }].map(properties => ({ type: "object", properties })),
+      { ...emptySchema, required: ["missing"] }, { ...emptySchema, additionalProperties: board }, { ...emptySchema, oneOf: [boardSchema] },
+    ].map(requestedSchema => ({ requestedSchema })),
+  ];
+  for (const [index, extra] of bad.entries()) {
+    const request = consentRequest(`unsafe-${index}`, extra);
+    inbox.receive(request);
+    assert.equal(refused.at(-1)?.request, request, JSON.stringify(extra));
+    assert.equal(refused.at(-1)?.code, -32601);
+  }
+  assert.equal(refused.length, bad.length);
+  assert.ok(Object.values(store.getState().requestCards).flat().every(card => card.state === "refused"));
+  assert.deepEqual(store.getState().requests.byId, {});
+  assert.deepEqual(replies, []);
+});
+
+test("REQUEST-ANSWER-01: a handover before the first list keeps the Claude Code question but refuses a conflicting owner", async () => {
+  const { inbox, adapter, session, refused, replies, cards } = inboxFor();
+  const held = consentRequest("early"), wrong = consentRequest("wrong", { threadId: "west" });
+  inbox.receive(held);
+  inbox.receive(wrong);
+  consentOwners(adapter);
+  inbox.firstAnswer();
+  assert.deepEqual(refused.map(({ request, code }) => [request, code]), [[wrong, -32601]]);
+  assert.equal(cards("west")[0]?.state, "refused");
+  assert.equal(replies.length, 0);
+  await session("early").answer({ decision: "accept" });
+  assert.deepEqual(replies, [{ request: held, result: { action: "accept", content: null, _meta: null } }]);
+});
+
+test("REQUEST-PLACE-01: a consent question keeps its step between a form and an approval until its own thread withdraws it", async () => {
+  const { inbox, adapter, session, replies, store } = inboxFor();
+  consentOwners(adapter);
+  adapter.receive({ method: "turn/started", params: { threadId: "east", turn: { id: "live", status: "inProgress", items: [write] } } });
+  inbox.receive(formRequest("board", { mode: "form", _meta: { trebell_source: "claude" } }));
+  inbox.receive(consentRequest("continue"));
+  inbox.receive(writeRequest);
+  const ticket = session("continue");
+  const rows = threadRowsSelector("east");
+  const order = () => rows(store.getState()).flatMap(row => row.kind === "request" ? [[row.card.id, row.card.state, row.turnId, row.card.after]] : []);
+  const withdraw = (threadId: string) => adapter.receive({ method: "serverRequest/resolved", params: { requestId: "continue", threadId } });
+  withdraw("west");
+  assert.deepEqual(order(), [["board", "waiting", "live", "write"], ["continue", "waiting", "live", "write"], [approval.id, "waiting", "live", "write"]]);
+  withdraw("east");
+  await ticket.answer({ decision: "acceptForSession" });
+  assert.deepEqual(order(), [["board", "waiting", "live", "write"], ["continue", "settled", "live", "write"], [approval.id, "waiting", "live", "write"]]);
+  assert.deepEqual(replies, []);
+});
+
+test("REQUEST-ANSWER-01: a lost session grant cannot follow a reused id to another question or a different harness", async () => {
+  for (const changedOwner of [false, true]) {
+    const { inbox, adapter, session, writable, drop, replies, refused, cards } = inboxFor();
+    consentOwners(adapter);
+    inbox.receive(consentRequest("retry"));
+    const old = session("retry"), grant = { decision: "acceptForSession" };
+    writable(false);
+    await old.answer(grant);
+    assert.deepEqual(old.sending.getState().retry?.press, grant);
+    drop();
+    writable(true);
+    if (changedOwner) consentOwners(adapter, "opencode", 2);
+    const next = consentRequest("retry", changedOwner ? {} : { message: "Continue with another board?" });
+    inbox.receive(next);
+    inbox.firstAnswer();
+    await old.answer(grant);
+    assert.deepEqual(replies, []);
+    if (changedOwner) {
+      assert.equal(cards()[0]?.state, "refused");
+      assert.equal(refused[0]?.request, next);
+      assert.equal(refused[0]?.code, -32601);
+    } else {
+      assert.notEqual(session("retry"), old);
+      assert.equal(session("retry").sending.getState().retry, null);
+      assert.deepEqual(refused, []);
+    }
+  }
+});

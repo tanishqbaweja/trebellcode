@@ -43,9 +43,14 @@ function approvalOptions(params: Readonly<Record<string, unknown>>): Decision[] 
       ? [{ decision, label, warning: text(warning), answered: t("request.answered.option", { option: label }) }]
       : [];
   });
-  const scope = params.trebellSessionScope;
   return [
     { decision: "decline", label: t("request.deny"), answered: t("request.answered.deny") },
+    ...allowOptions(params.trebellSessionScope),
+  ];
+}
+
+export function allowOptions(scope?: unknown): Decision[] {
+  return [
     { decision: "acceptForSession", label: t(scope === "command" ? "request.allowCommands" : scope === "fileChange" ? "request.allowEdits" : "request.allowSession"), answered: t("request.answered.allowSession") },
     { decision: "accept", label: t("request.allowOnce"), answered: t("request.answered.allowOnce") },
   ];

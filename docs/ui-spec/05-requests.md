@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-22 (U2-consent): REQUEST-FORM-01 distinguishes an explicit Claude Code permission question from an empty or mixed form. Only Allow session requests a grant beyond this answer.
 - 2026-12-22 (M2 integration): REQUEST-APPROVAL-01 preserves the original choices and warnings through a handoff in Cursor, Grok Build and Antigravity.
 - 2026-12-22 (U2-2 review): REQUEST-FORM-01 keeps line breaks visible, refuses password fields and impossible choices, and rejects spaces in an address rather than sending a value the browser silently changed.
 - 2026-12-22 (U2-2): REQUEST-FORM-01 replaces the blanket refusal with typed agent-socket forms. REQUEST-METHODS-01, REQUEST-PLACE-01 and REQUEST-ANSWER-01 keep routing, focus, order and retries with the original request.
@@ -148,14 +149,16 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Test hooks:** `data-tb="request.notSent"` with `data-tb="request.sendAgain"`; `data-tb="request.moved"`; `data-tb="turn.request"` with `data-tb-state` (`moved` while the request waits in another window).
 - **Sources:** `src/agent-relay.mjs:947-959`, `:978`, `:990`, `:3106-3107`, `:3111`, `:3130-3138`; WIRE-REQUEST-01; WIRE-FEED-03; `ui/src/App.jsx:715-719`; `ui/src/components/ThreadSidebar.jsx:38-46`; LEDGER-REQ-2, LEDGER-REQ-5, LEDGER-REQ-6, LEDGER-REQ-8, LEDGER-REQ-13, LEDGER-REQ-55, LEDGER-REQ-57.
 
-### REQUEST-FORM-01 Typed forms on the agent socket
+### REQUEST-FORM-01 Typed forms and permission questions on the agent socket
 
 - **Milestone:** M1 (refusal), M2 (form card for Native, Claude Code and ACP).
-- **What the person sees:** a card in the turn, headed "{server} asks", with the instructions, labelled fields in the supplied order and Cancel, Decline and Submit. Each field shows its hint, any default and, where needed, Required. A long card scrolls inside itself with the actions in reach. A failed check shows the first problem inside the card, keeping all the entries. After a successful send only "Answered", "Declined" or "Cancelled" remains, even after the turn folds.
+- **What the person sees:** a card in the turn, headed "{server} asks", with the instructions, labelled fields in the supplied order and Cancel, Decline and Submit. Each field shows its hint, any default and, where needed, Required. A long card scrolls inside itself with the actions in reach. A failed check shows the first problem inside the card, keeping all the entries. After a successful send only "Answered", "Declined" or "Cancelled" remains, even after the turn folds. A Claude Code request for permission alone has Allow session and Allow once instead of the fields and Submit, with a line naming how long the person allowed it.
 - **States:** waiting / invalid / answer not sent / answered / moved / settled / refused.
 - **Data:** `mcpServer/elicitation/request`, its `threadId`, `serverName`, `message`, `requestedSchema` and `_meta.trebell_source` (WIRE-REQUEST-01). The relay supplies the owning thread even when a harness uses another id. Native can omit `mode`; otherwise it is `form`.
 - **Rules:**
-  - Take only a flat object with at least one usable property. Every required key must name a field. If even one property, choice, default or rule cannot be represented safely, refuse the whole request. Never turn a permission, a link, a device challenge or a request with no fields into an answerable form. The card offers no session grant.
+  - A typed form takes only a flat object with at least one usable property. Every required key must name a field. If even one property, choice, default or rule cannot be represented safely, refuse the whole request. Never offer a grant on a typed form. Refuse a link, a device challenge or a mixture of a permission and fields.
+  - A permission question is the one exception to refusing a request without fields. It needs the relay's own thread id, a server name and a nonblank message, `mode:"form"`, an object schema with an explicit empty properties object and no requirements, and exactly `_meta:{trebell_source:"claude",persist:["session"]}`. A handover can arrive before the list: never offer an Allow until the owner is known to be Claude Code. Refuse a different owner, extra metadata or a missing or malformed schema.
+  - Show the server name and the entire message as plain text, then Cancel, Decline, Allow session and Allow once. These follow REQUEST-ANSWER-01, including local Escape for Cancel. Show the same Allow result lines as an approval. Never answer from a thread's access level or an earlier choice. Only Allow session asks the adapter to remember this answer for this server and message; no permission is saved in the window (WIRE-REQUEST-01).
   - Show strings as text fields, numbers and integers as number fields, booleans as checkboxes, a single choice as a list and several choices as a labelled group of checkboxes. Titles and instructions are plain text, never markup. If there is no field title, use its key. Show option titles but send their values.
   - Use a multiline field for a string default with line feeds. Refuse a default with a carriage return that the field would change. A password field is never collected here, even if optional. Reject a required choice if none of its values can pass the string checks, and a required group if its limit is zero.
   - Check required entries, string lengths and formats, finite numbers, whole numbers, lower and upper bounds, offered choices and selection counts. An address is only text: reject unescaped whitespace, never open or repair it. An empty required selection is missing. Omit empty optional fields. Keep false and zero. Editing clears the problem and the next Submit checks the whole form again.
@@ -169,12 +172,14 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given a draft in another thread, when the person declines or cancels, then the answer contains none of the draft, and the next request has only its own defaults.
   - e. Given a lost reply, then only a fresh press after redelivery resends it. A changed request under the same id cannot inherit the old selection or retry.
   - f. Given two lines of default text, then the field shows the same two lines that Submit sends. A form with a password field or impossible required choices is refused instead. A space in an address blocks Submit until corrected.
-- **Test hooks:** `turn.request` with `data-tb-kind="form"` and the state of REQUEST-PLACE-01; `request.form`, `form.field` with `data-tb-field-id`, `form.error`, `form.submit`, `form.decline`, `form.cancel`; `turn.notice` with `data-tb-kind="form"` and `data-tb-tone="warning"` for a refusal.
-- **Sources:** `src/agent-relay.mjs:1603-1605`, `:1763-1765`, `:3951-3960` as of `629755d5`; WIRE-REQUEST-01; CONV-REQ-01; CONV-NOTICE-01; LEDGER-REQ-18 (typed forms only), LEDGER-REQ-61, LEDGER-REQ-62.
+  - g. Given the same permission question under two ids, when the person double clicks Allow session, then only that request gets `persist:"session"`. Allow once on the second sends no grant. Decline, Cancel and Escape never send an acceptance.
+  - h. Given a session choice that did not reach the server, only Send again on the redelivered question can retry it. A changed owner or message, a handoff or a withdrawal ends that choice.
+- **Test hooks:** `turn.request` with `data-tb-kind="form"` and the state of REQUEST-PLACE-01; `request.form`, `form.field` with `data-tb-field-id`, `form.error`, `form.submit`, `form.decline`, `form.cancel`; `request.option` with `data-tb-decision` for each Allow; `turn.notice` with `data-tb-kind="form"` and `data-tb-tone="warning"` for a refusal.
+- **Sources:** `src/agent-relay.mjs:1603-1605`, `:1763-1765`, `:3951-3960` and `src/claude-agent-session.mjs:1757-1781` as of `2e4c6853`; WIRE-REQUEST-01; CONV-REQ-01; CONV-NOTICE-01; LEDGER-REQ-18, LEDGER-REQ-61, LEDGER-REQ-62.
 
 ## Later
 
-- **M2:** permission-only MCP requests and session grants (the rest of LEDGER-REQ-18); Codex's approvals, questions, forms and auto review denials (a request row with Allow anyway and Dismiss) on the Codex socket; the digit keys that pick a question's option; user verification.
+- **M2:** Codex's approvals, questions, forms and auto review denials (a request row with Allow anyway and Dismiss) on the Codex socket; the digit keys that pick a question's option; user verification.
 - **M4:** an app request's own approval and its close button (LEDGER-REQ-37 to LEDGER-REQ-41).
 
 ## The ledger's request rows of M1

@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-22 (U2-consent): CONV-REQ-01 keeps a permission-only question with the forms and names the scope of an Allow.
 - 2026-12-22 (S2-1): CONV-LIVE-01 follows the actual start of a submitted Cursor session on the same working line before a turn exists.
 - 2026-12-22 (M2 integration): CONV-LIVE-01 keeps the access level without a model name. CONV-LIVE-02 shows a relay's current tools even if the harness reports no model phase.
 - 2026-12-22 (U2-2): CONV-REQ-01 and CONV-FOLD-02 keep a form with the step that asked. Its line says what the person did, never what they entered.
@@ -764,7 +765,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-REQ-01 Approvals, questions and forms in the conversation
 
 - **Milestone:** M1 (approvals and questions, with 05-requests' cards), M2 (forms).
-- **What the person sees:** a request shows in its turn, after the step that waits on it, as a card that never folds and that no visibility setting hides. An approval's step reads "waiting for approval". For any request the working line reads "Waiting for you" with its mark at rest (CONV-LIVE-01). Once answered, the card becomes one line in its place, even after the turn folds (CONV-FOLD-02). A form's line says "Answered", "Declined" or "Cancelled", never what the person entered. A form the window cannot show gets a warning instead. The cards, answers, warnings and keys are 05-requests'.
+- **What the person sees:** a request shows in its turn, after the step that waits on it, as a card that never folds and that no visibility setting hides. An approval's step reads "waiting for approval". For any request the working line reads "Waiting for you" with its mark at rest (CONV-LIVE-01). Once answered, the card becomes one line in its place, even after the turn folds (CONV-FOLD-02). A typed form's line says "Answered", "Declined" or "Cancelled", never what the person entered. A permission question in its place says "Allowed once" or "Allowed for this session" after an Allow. A form the window cannot show gets a warning instead. The cards, answers, warnings and keys are 05-requests'.
 - **States:** waiting / answered / settled / moved / refused.
 - **Data:** the server's requests and their end (WIRE-REQUEST-01; `serverRequest/resolved`, WW-NOTE-4); the thread record's `pending` (WIRE-FEED-03); the form card and refusal (REQUEST-FORM-01).
 - **Rules:**

@@ -8,7 +8,7 @@ import { pressOnce } from "../press/press-once";
 import { harnessName } from "../sidebar/rows";
 import { threadOwner, useTrebell } from "../store/store";
 import { t } from "../strings/strings";
-import type { Approval, Question } from "./answers";
+import type { Approval, Decision, Question } from "./answers";
 import type { FormSheet } from "./form-sheet";
 import type { RequestSession } from "./inbox";
 import { questionKey, requestPress } from "./press";
@@ -80,6 +80,7 @@ function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
     // Show a failed send inside a long question without moving the conversation itself.
     if (retry && card.current) card.current.scrollTop = card.current.scrollHeight;
   }, [retry]);
+  if (form?.consent && runtime !== "claude") return null;
   const title = prompt.kind === "approval" ? prompt.title : form ? t("request.form.title", { server: form.server })
     : t("request.question.title", { harness: "data" in harness ? harness.data : t(harness.id) });
   const cancel = () => void session.answer("cancel");
@@ -104,9 +105,18 @@ function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
   );
 }
 
-function ApprovalBody({ approval, session }: { readonly approval: Approval; readonly session: RequestSession }) {
+function DecisionButtons({ options, session }: { readonly options: readonly Decision[]; readonly session: RequestSession }) {
   const { busy, retry } = useStore(session.sending);
   const choice = typeof retry?.press === "object" ? retry.press.decision : null;
+  return options.map(({ decision, label }) => (
+    <button type="button" key={decision} className={decision === "accept" ? styles.main : undefined} data-tb="request.option" data-tb-decision={decision}
+      data-tb-data="" aria-pressed={choice === null ? undefined : choice === decision} disabled={busy} onClick={requestPress(() => void session.answer({ decision }))}>
+      {label}
+    </button>
+  ));
+}
+
+function ApprovalBody({ approval, session }: { readonly approval: Approval; readonly session: RequestSession }) {
   return (
     <>
       {approval.reason && <p className={styles.reason} data-tb-data="">{approval.reason}</p>}
@@ -114,12 +124,7 @@ function ApprovalBody({ approval, session }: { readonly approval: Approval; read
       {approval.files.length > 0 && <pre className={styles.code} data-tb="request.files" data-tb-data="" tabIndex={0}>{approval.files.join("\n")}</pre>}
       {approval.options.map(option => option.warning && <p key={option.decision} className={styles.note} data-tb-data="">{option.label} {option.warning}</p>)}
       <div className={styles.actions}>
-        {approval.options.map(({ decision, label }) => (
-          <button type="button" key={decision} className={decision === "accept" ? styles.main : undefined} data-tb="request.option" data-tb-decision={decision}
-            data-tb-data="" aria-pressed={choice === null ? undefined : choice === decision} disabled={busy} onClick={requestPress(() => void session.answer({ decision }))}>
-            {label}
-          </button>
-        ))}
+        <DecisionButtons options={approval.options} session={session} />
       </div>
     </>
   );
@@ -127,6 +132,7 @@ function ApprovalBody({ approval, session }: { readonly approval: Approval; read
 
 function FormBody({ form, session, busy }: { readonly form: FormSheet; readonly session: RequestSession; readonly busy: boolean }) {
   const { values, problem } = useStore(form.draft);
+  const choice = useStore(session.sending, state => state.retry?.press);
   const prefix = useId();
   const error = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -186,9 +192,13 @@ function FormBody({ form, session, busy }: { readonly form: FormSheet; readonly 
         );
       })}
       <div className={styles.actions}>
-        <button type="button" data-tb="form.cancel" disabled={busy} onClick={requestPress(() => void session.answer("cancel"))}>{t("action.cancel")}</button>
-        <button type="button" data-tb="form.decline" disabled={busy} onClick={requestPress(() => void session.answer("decline"))}>{t("request.form.decline")}</button>
-        <button type="button" data-tb="form.submit" className={styles.main} disabled={busy} onClick={requestPress(() => void session.answer("submit"))}>{t("request.question.submit")}</button>
+        <button type="button" data-tb="form.cancel" disabled={busy} aria-pressed={form.consent && choice ? choice === "cancel" : undefined}
+          onClick={requestPress(() => void session.answer("cancel"))}>{t("action.cancel")}</button>
+        <button type="button" data-tb="form.decline" disabled={busy} aria-pressed={form.consent && choice ? choice === "decline" : undefined}
+          onClick={requestPress(() => void session.answer("decline"))}>{t("request.form.decline")}</button>
+        {form.consent ? <DecisionButtons options={form.consent} session={session} /> : (
+          <button type="button" data-tb="form.submit" className={styles.main} disabled={busy} onClick={requestPress(() => void session.answer("submit"))}>{t("request.question.submit")}</button>
+        )}
       </div>
     </>
   );

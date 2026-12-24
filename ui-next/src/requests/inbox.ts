@@ -1,7 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import type { TimelineAdapter } from "../adapter/timeline-adapter";
 import { METHOD_NOT_FOUND, type AgentSocket, type RpcServerRequest } from "../socket/agent-socket";
-import { itemKey, turnItems, type TrebellState, type TrebellStore } from "../store/store";
+import { itemKey, threadOwner, turnItems, type TrebellState, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { approvalOf, fields, questionsOf, text, type Prompt } from "./answers";
 import { formOf, type FormSheet } from "./form-sheet";
@@ -64,21 +64,23 @@ export class RequestSession {
     const failed = (reason: string): void => this.sending.setState({ busy: false, retry: { press, reason } });
     let result: unknown;
     let line: string;
-    if (typeof press === "object" && this.prompt.kind === "approval") {
-      const offered = this.prompt.options.find(option => option.decision === press.decision);
+    if (typeof press === "object") {
+      const options = this.prompt.kind === "approval" ? this.prompt.options : this.form?.consent;
+      const offered = options?.find(option => option.decision === press.decision);
       if (!offered) return;
-      result = { decision: offered.decision };
+      result = this.prompt.kind === "approval" ? { decision: offered.decision }
+        : { action: "accept", content: null, _meta: offered.decision === "acceptForSession" ? { persist: "session" } : null };
       line = offered.answered;
-    } else if (this.form && typeof press === "string") {
+    } else if (this.form) {
       if (press === "submit") {
         const content = this.form.content();
         if (!content) return;
         result = { action: "accept", content, _meta: null };
         line = t("request.answered.question");
-      } else {
+      } else if (press === "decline" || press === "cancel") {
         result = this.form.acp ? { action: press, _meta: null } : { action: press, content: null, _meta: null };
         line = t(press === "decline" ? "request.answered.declined" : "request.answered.cancelled");
-      }
+      } else return;
     } else if (press === "cancel" && this.sheet) {
       result = { answers: {} };
       line = t("request.answered.cancelled");
@@ -157,6 +159,9 @@ export class RequestInbox {
           if (held.session.request && !Object.hasOwn(state.requests.byId, id)) this.#end(held.place, "settled", t("request.settled"));
         }
       }
+      if (state.feed !== previous.feed || state.threads !== previous.threads || state.threadList !== previous.threadList) {
+        for (const held of this.#held.values()) this.#refuseMismatch(held);
+      }
       if (state.feed !== previous.feed || state.threadList.reading !== previous.threadList.reading) {
         for (const place of this.#moved.values()) {
           if (state.feed.records[place.threadId]?.pending === place.kind) {
@@ -188,6 +193,7 @@ export class RequestInbox {
     const signature = JSON.stringify([method, params]);
     if (old && old.signature === signature) {
       old.session.request = request;
+      this.#refuseMismatch(old);
       return true;
     }
     // A changed prompt never inherits an earlier choice, even if a restarted relay uses the same id.
@@ -206,8 +212,7 @@ export class RequestInbox {
     }
     if (!prompt) {
       // Older relays sometimes give only an ACP session id. Refuse the form, but never guess a thread for its warning.
-      if (this.#wire.refuse(request, METHOD_NOT_FOUND, FORM_REFUSAL) && threadId) this.#end(place, "refused", t("request.form.refused", { server: text(params.serverName) }));
-      this.#adapter.finishRequest(request.id, threadId || null);
+      this.#refuse(request, place);
       return true;
     }
     const environment = () => {
@@ -215,14 +220,33 @@ export class RequestInbox {
       return state.feed.records[threadId]?.project?.environmentId ?? (text(fields(state.threads.byId[threadId]?.providerMeta).environmentId) || null);
     };
     const session = new RequestSession(request, prompt, environment, this.#validate, (asked, result, line) => {
+      if (this.#refuseMismatch(held, true)) return true;
       if (!this.#wire.answer(asked, result)) return false;
       this.#end(place, "answered", line);
       this.#adapter.finishRequest(asked.id, threadId);
       return true;
     });
-    this.#held.set(id, { place, session, signature });
-    this.#put({ ...place, state: "waiting", session });
+    const held: Held = { place, session, signature };
+    this.#held.set(id, held);
+    if (!this.#refuseMismatch(held)) this.#put({ ...place, state: "waiting", session });
     return true;
+  }
+
+  // On initialized the relay asks before the first list identifies the owner. A later record or a redelivery can disprove it.
+  #refuseMismatch({ place, session }: Held, answering = false): boolean {
+    if (!session.request || !session.form?.consent) return false;
+    const state = this.#store.getState(), owner = threadOwner(state, place.threadId);
+    const { listed, reading, failed } = state.threadList;
+    if (owner === "claude" || (owner === null && !answering && (reading || (!listed && !failed)))) return false;
+    this.#refuse(session.request, place);
+    return true;
+  }
+
+  #refuse(request: RpcServerRequest, place: Place): void {
+    if (this.#wire.refuse(request, METHOD_NOT_FOUND, FORM_REFUSAL) && place.threadId) {
+      this.#end(place, "refused", t("request.form.refused", { server: text(fields(request.params).serverName) }));
+    }
+    this.#adapter.finishRequest(request.id, place.threadId || null);
   }
 
   dropped(): void {

@@ -16,10 +16,11 @@ const formError={code:-32601,message:"The new UI of Trebell Code cannot show for
 const warning="tracker asked for a form, which this version of the new UI cannot show. It was refused, and the turn was told why.";
 
 // A script at the browser end of the wire. A reconnect gets just the requests still owned by this window, before the first read.
-async function openScript(page,{resume}={}){
+async function openScript(page,{resume,westTurn}={}){
   const feed=standInFeed([feedRecord("east"),feedRecord("west",{harness:"claude",title:"Port parser"})]);
   const replies=[],again=[];
   const socket=await agentStandIn(page,{
+    relayThreads:westTurn?()=>["claude"]:undefined,
     outgoing:(message,ws)=>{
       if(message.method==="initialized")for(const request of again)ws.send(JSON.stringify(request));
       if(!message.method)replies.push({connection:socket.sockets.indexOf(ws),...message});
@@ -27,6 +28,10 @@ async function openScript(page,{resume}={}){
     answer:(method,params)=>{
       if(method==="trebell/threads/list")return feed.list(params);
       if(method==="thread/resume")return resume?.()??{thread:storedThread(params.threadId),turnsBackwardsCursor:null,itemsBackwardsCursor:null};
+      if(westTurn&&params.threadId==="west"){
+        if(method==="trebell/thread/view")return {thread:storedThread("west",{runtime:"claude"}),liveTurn:westTurn};
+        if(method==="thread/turns/list")return {data:[westTurn],nextCursor:null};
+      }
       if(method==="thread/turns/list")return {data:[],nextCursor:null};
       if(method==="trebell/thread/seen")return {};
     },
@@ -547,4 +552,123 @@ test("REQUEST-FORM-01: every line of a string default is visible before the exac
   await hook(view,"form.submit").press("Enter");
   await expect.poll(()=>replies).toEqual([{id:"lines",connection:0,result:{action:"accept",content:{note:value},_meta:null}}]);
   await expect(view).toHaveText("Answered");
+});
+
+const consent=(id,extra={})=>ask(id,form,{
+  serverName:"Review board",message:"Continue with the review?",mode:"form",requestedSchema:{type:"object",properties:{}},
+  _meta:{trebell_source:"claude",persist:["session"]},...extra,
+},"west");
+const choice=(view,name)=>view.getByRole("button",{name,exact:true});
+
+test("LEDGER-REQ-18: the owning viewer asks in full and only a deliberate press grants once or for this session",async({page})=>{
+  const westTurn={id:"review",status:"inProgress",permissionProfile:"read-only",items:[{type:"reasoning",id:"check",content:["Checking the board."],summary:[]}]};
+  const {send,feed,replies,socket}=await openScript(page,{westTurn,resume:()=>({thread:storedThread("east",{providerMeta:{permissionProfile:"full"}})})});
+  const input=hook(page,"composer.input");
+  await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","full");
+  await input.fill("Keep my draft");
+  const message="Review <b>note-584</b>?\n"+"Board details. ".repeat(25)+"Only this revision.";
+  const request=id=>consent(id,{message});
+  send(request("session"));
+  send({method:"trebell/threads/changed",params:feed.change("west",{pending:"form",run:"working"})});
+  await expect(row(page,"west")).toHaveAttribute("data-tb-state","form");
+  await expect(input).toBeFocused();
+  await input.press("Escape");
+  await expect(hook(page,"turn.request")).toHaveCount(0);
+  await row(page,"west").click();
+  const first=card(page,"session"),second=card(page,"once");
+  await expect(hook(page,"harness.relayThread")).toContainText("Claude Code");
+  await expect(first).toHaveAttribute("data-tb-turn-id",westTurn.id);
+  await expect(first).toHaveAttribute("data-tb-kind","form");
+  await expect(first.getByRole("heading")).toHaveText("Review board asks");
+  expect(await first.textContent()).toContain(message);
+  await expect(first.locator("b,input,select,textarea")).toHaveCount(0);
+  await expect(first.getByRole("button")).toHaveCount(4);
+  for(const label of ["Cancel","Decline","Allow session","Allow once"])await expect(choice(first,label)).toBeEnabled();
+  send(request("once"));
+  await expect(second).toHaveAttribute("data-tb-state","waiting");
+  expect(replies).toEqual([]);
+  await choice(first,"Allow session").dblclick();
+  await expect(first).toHaveText("Allowed for this session");
+  await expect(second).toHaveAttribute("data-tb-state","waiting");
+  await choice(second,"Allow once").press("Enter");
+  await expect(second).toHaveText("Allowed once");
+  // Only the adapter may remember permission. The same words under a new id still need a fresh answer here.
+  for(const [id,label,line] of [["no","Decline","Declined"],["stop","Cancel","Cancelled"]]){
+    send(request(id));
+    await choice(card(page,id),label).press("Enter");
+    await expect(card(page,id)).toHaveText(line);
+  }
+  send(request("escape"));
+  const allow=choice(card(page,"escape"),"Allow session");
+  await allow.focus();
+  await allow.dispatchEvent("keydown",{key:"Escape",repeat:true,bubbles:true,cancelable:true});
+  await expect(card(page,"escape")).toHaveAttribute("data-tb-state","waiting");
+  await allow.press("Escape");
+  await expect(card(page,"escape")).toHaveText("Cancelled");
+  await expect.poll(()=>replies).toEqual([
+    {id:"session",connection:0,result:{action:"accept",content:null,_meta:{persist:"session"}}},
+    {id:"once",connection:0,result:{action:"accept",content:null,_meta:null}},
+    {id:"no",connection:0,result:{action:"decline",content:null,_meta:null}},
+    {id:"stop",connection:0,result:{action:"cancel",content:null,_meta:null}},
+    {id:"escape",connection:0,result:{action:"cancel",content:null,_meta:null}},
+  ]);
+  expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toContain("note-584");
+  expect(socket.sent("thread/resume").some(call=>call.params.threadId==="west")).toBe(false);
+  for(const method of ["thread/start","turn/start","turn/interrupt","trebell/turn/submit"])expect(socket.sent(method)).toEqual([]);
+});
+
+test("REQUEST-ANSWER-01: session consent retries only after redelivery and a fresh press, and cannot survive a handoff or withdrawal",async({page})=>{
+  const now=Date.now();
+  await page.clock.install({time:now});
+  const {send,feed,socket,replies,again}=await openScript(page);
+  const request=consent("retry"),view=card(page,"retry"),allow=choice(view,"Allow session");
+  send(request);
+  await row(page,"west").click();
+  await expect(hook(view,"request.waitingIn")).toHaveText("Waiting in Port parser");
+  await expect(allow).toBeEnabled();
+  again.push(request);
+  await page.clock.pauseAt(new Date(now+60000));
+  await socket.sockets[0].close();
+  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","dropped");
+  await allow.press("Enter");
+  await expect(hook(view,"request.notSent")).toContainText("Your answer was not sent.");
+  await page.clock.resume();
+  await expect.poll(()=>socket.sent("trebell/threads/list").length).toBe(2);
+  await expect(view).toHaveCount(1);
+  await expect(allow).toHaveAttribute("aria-pressed","true");
+  expect(replies).toEqual([]);
+  await hook(view,"request.sendAgain").dblclick();
+  await expect.poll(()=>replies).toEqual([{id:"retry",connection:1,result:{action:"accept",content:null,_meta:{persist:"session"}}}]);
+  again.length=0;
+  const moved=consent("move"),other=card(page,"move");
+  send(moved);
+  await expect(choice(other,"Allow once")).toBeEnabled();
+  feed.change("west",{pending:"form"});
+  await socket.sockets[1].close();
+  await expect(hook(other,"request.moved")).toBeVisible();
+  await expect(other.getByRole("button")).toHaveCount(0);
+  send(moved);
+  await expect(choice(other,"Allow session")).toBeEnabled();
+  await expect(hook(other,"request.sendAgain")).toHaveCount(0);
+  send({method:"serverRequest/resolved",params:{threadId:"west",requestId:"move"}});
+  await expect(other).toHaveText("No longer waiting for an answer");
+  await expect(other.getByRole("button")).toHaveCount(0);
+  expect(replies).toHaveLength(1);
+});
+
+test("REQUEST-FORM-01: a session marker cannot upgrade a typed form or authorize a Native thread",async({page})=>{
+  const {send,replies}=await openScript(page);
+  const typed=typedForm("typed",{threadId:"west",mode:"form",_meta:{trebell_source:"claude"}});
+  send(consent("wrong",{threadId:"east"}));
+  send(consent("mixed",{requestedSchema:typed.params.requestedSchema}));
+  send(typed);
+  await expect.poll(()=>replies).toEqual([{connection:0,id:"wrong",error:formError},{connection:0,id:"mixed",error:formError}]);
+  await expect(card(page,"wrong")).toHaveAttribute("data-tb-state","refused");
+  await row(page,"west").click();
+  await expect(card(page,"mixed")).toHaveAttribute("data-tb-state","refused");
+  await expect(page.getByRole("button",{name:/^Allow (once|session)$/})).toHaveCount(0);
+  const view=card(page,"typed");
+  await field(view,"board").getByRole("textbox").fill("Review");
+  await hook(view,"form.submit").press("Enter");
+  await expect.poll(()=>replies.slice(2)).toEqual([{connection:0,id:"typed",result:{action:"accept",content:{board:"Review"},_meta:null}}]);
 });

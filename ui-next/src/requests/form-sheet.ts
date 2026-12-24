@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import { t } from "../strings/strings";
-import { fields, text } from "./answers";
+import { allowOptions, fields, text, type Decision } from "./answers";
 
 type ObjectFields = Readonly<Record<string, unknown>>;
 type Value = string | number | boolean | string[];
@@ -117,13 +117,15 @@ export class FormSheet {
   readonly server: string;
   readonly message: string;
   readonly acp: boolean;
+  readonly consent: readonly Decision[] | null;
   readonly fields: readonly Field[];
   readonly draft = createStore<Draft>(() => ({ values: {}, problem: null }));
 
-  constructor(server: string, message: string, acp: boolean, fields: Field[], values: Draft["values"]) {
+  constructor(server: string, message: string, format: "typed" | "acp" | "consent", fields: Field[], values: Draft["values"]) {
     this.server = server;
     this.message = message;
-    this.acp = acp;
+    this.acp = format === "acp";
+    this.consent = format === "consent" ? allowOptions() : null;
     this.fields = fields;
     this.draft.setState({ values });
   }
@@ -134,6 +136,7 @@ export class FormSheet {
   }
 
   content(): Record<string, Value> | null {
+    if (this.consent) return null;
     const { values } = this.draft.getState();
     const result: Record<string, Value> = {};
     for (const field of this.fields) {
@@ -160,10 +163,11 @@ export class FormSheet {
 
 export function formOf(params: ObjectFields): FormSheet | null {
   // Native can omit mode. An approval or an out-of-band challenge with a schema is not a form.
-  if (!only(params, ["threadId", "turnId", "itemId", "sessionId", "serverName", "message", "mode", "requestedSchema", "_meta"]) ||
+  const envelope = ["threadId", "serverName", "message", "mode", "requestedSchema", "_meta"];
+  if (!only(params, [...envelope, "turnId", "itemId", "sessionId"]) ||
       (params.mode !== undefined && params.mode !== "form") || !text(params.serverName).trim() || typeof params.message !== "string") return null;
   const meta = fields(params._meta);
-  if ((params._meta != null && params._meta !== meta) || Object.keys(meta).some(key => /^(codex_|approval|challenge|url|persist|verification)/i.test(key))) return null;
+  if (params._meta != null && params._meta !== meta) return null;
   const source = meta.trebell_source;
   if (source !== undefined && source !== "native" && source !== "claude" && source !== "acp") return null;
   const schema = fields(params.requestedSchema), properties = fields(schema.properties);
@@ -171,6 +175,15 @@ export function formOf(params: ObjectFields): FormSheet | null {
       (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== "boolean")) return null;
   const required = schema.required === undefined ? [] : schema.required;
   if (!Array.isArray(required) || required.some(id => typeof id !== "string" || !Object.hasOwn(properties, id)) || new Set(required).size !== required.length) return null;
+  // Only the relay's explicit offer can ask for consent. The empty fallback of fields() is not an empty properties object.
+  if (meta.persist !== undefined) {
+    if (source !== "claude" || params.mode !== "form" || !params.message.trim() || !only(params, envelope) ||
+        !only(meta, ["trebell_source", "persist"]) || !Array.isArray(meta.persist) || meta.persist.length !== 1 || meta.persist[0] !== "session" ||
+        !only(schema, ["type", "properties", "required", "additionalProperties"]) || schema.additionalProperties === true ||
+        schema.properties !== properties || Object.keys(properties).length) return null;
+    return new FormSheet(text(params.serverName), params.message, "consent", [], {});
+  }
+  if (Object.keys(meta).some(key => /^(codex_|approval|challenge|url|persist|verification)/i.test(key))) return null;
   const list: Field[] = [], values: Draft["values"] = {};
   for (const [id, raw] of Object.entries(properties)) {
     const item = fields(raw), field = fieldOf(id, item, required.includes(id));
@@ -180,5 +193,5 @@ export function formOf(params: ObjectFields): FormSheet | null {
     values[id] = initial !== undefined ? initial as Value : field.type === "multiselect" ? [] : field.type === "boolean" && field.required ? false : "";
     list.push(field);
   }
-  return list.length ? new FormSheet(text(params.serverName), params.message, source === "acp", list, values) : null;
+  return list.length ? new FormSheet(text(params.serverName), params.message, source === "acp" ? "acp" : "typed", list, values) : null;
 }

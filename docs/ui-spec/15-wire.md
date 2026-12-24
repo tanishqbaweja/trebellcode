@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-22 (U2-consent): WIRE-REQUEST-01 gives the existing Claude Code permission question and the only answer that requests a session grant.
 - 2026-12-22 (S2-1): WIRE-PHASE-01, WIRE-SUBMIT-02 and WIRE-SUBMIT-05 report a real session start before a turn exists and let the returning sender rejoin it without another prompt.
 - 2026-12-22 (S2-3b catalog): WIRE-COEXIST-02 checks the original local selection before and after reading the models for a reply. A second window's choice cannot supply this window's list.
 - 2026-12-22 (M2 integration): WIRE-REQUEST-01 checks both negative answer shapes. Neither a decline nor a cancellation carries values from the form.
@@ -844,6 +845,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - The server records one browser receipt from a hello window's answer, even without `toolAccess`. The classic window sends its own receipt before answering (WW-TOOL-6).
   - `trebell_source_control/link_pull_request` and `trebell_delegate` are answered by the server for the calling thread and never reach a window (S1-13).
   - On the agent socket a typed form answers `{action:"accept",content:{...},_meta:null}` with only the requested values. Decline and Cancel give `action:"decline"` and `action:"cancel"`, respectively, with `_meta:null`. For `_meta.trebell_source:"acp"` those two answers omit `content`; the others give `content:null`. A form carries the relay's `threadId`, not a thread guessed from a harness session (REQUEST-FORM-01). The checker accepts both negative shapes, but rejects any negative answer carrying form values (`tests/form-wire.test.mjs`).
+  - On the same method a Claude Code permission question has `mode:"form"`, `requestedSchema:{type:"object",properties:{}}` and `_meta:{trebell_source:"claude",persist:["session"]}`. It still counts as `pending:"form"`. All four answers have `content:null`. Allow once gives `{action:"accept",content:null,_meta:null}`. Only Allow session gives `{action:"accept",content:null,_meta:{persist:"session"}}`. Decline and Cancel give `action:"decline"` and `action:"cancel"` with `_meta:null`. The session, not the window, remembers which server and message were allowed (REQUEST-FORM-01).
   - A window refuses a request it does not answer with -32601 (WW-REQ-10). An app tool call no window answers fails after 5 minutes (`src/agent-relay.mjs:2976-2981`).
 - **Example:**
 
