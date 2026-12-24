@@ -8,11 +8,16 @@ test("Codex policy adapter keeps supervised approvals interactive",()=>{
   assert.equal(resolved.handled,false);assert.equal(resolved.policy.decision,"CONFIRM");
 });
 
-test("Supervised tells Codex to ask before each edit and command, and no other level is changed",()=>{
+test("REQUEST-LEVEL-01, WIRE-CODEX-02: Supervised and Auto-accept edits tell Codex to ask before each edit and command, and no other level is changed",()=>{
   const turn=(approvalPolicy,type="workspaceWrite")=>({id:1,method:"turn/start",params:{threadId:"t",approvalPolicy,sandboxPolicy:{type}}}),supervised=turn("on-request");
   assert.deepEqual(withCodexSupervision(supervised,"supervised").params,{threadId:"t",approvalPolicy:"untrusted",sandboxPolicy:{type:"workspaceWrite"},_trebellPermissionMode:"supervised"});
   assert.equal(supervised.params.approvalPolicy,"on-request");
-  for(const [message,level] of [[turn("on-request"),"edits"],[turn("untrusted"),"auto"],[turn("on-request","readOnly"),"read-only"],[turn("never","dangerFullAccess"),"full"],[{id:2,method:"thread/list",params:{}},"supervised"],[{id:3,method:"thread/list"},"supervised"]])
+  assert.deepEqual(withCodexSupervision(supervised,"edits").params,{threadId:"t",approvalPolicy:"untrusted",sandboxPolicy:{type:"workspaceWrite"},_trebellPermissionMode:"edits"});
+  // Trebell then allows the edits of the project's files, and nothing else.
+  const at={profile:"edits",workspace:"/repo"},command={id:4,method:"item/commandExecution/requestApproval",params:{threadId:"t",command:"npm test",cwd:"/repo"}},change=files=>resolveCodexApprovalByPolicy({id:5,method:"item/fileChange/requestApproval",params:{threadId:"t",itemId:"i"}},{...at,files}).policy.decision;
+  assert.equal(resolveCodexApprovalByPolicy(command,at).handled,false);
+  assert.deepEqual([change([{path:"/repo/a.js"},{path:"/repo/b.js",movePath:"/repo/c.js"}]),change([]),change([{path:"/repo/.git/config"}]),change([{path:"/repo/a.js",movePath:"/other/a.js"}])],["ALLOW","CONFIRM","CONFIRM","REJECT"]);
+  for(const [message,level] of [[turn("untrusted"),"auto"],[turn("on-request","readOnly"),"read-only"],[turn("never","dangerFullAccess"),"full"],[{id:2,method:"thread/list",params:{}},"supervised"],[{id:3,method:"thread/list"},"supervised"]])
     assert.equal(withCodexSupervision(message,level),message,level);
 });
 

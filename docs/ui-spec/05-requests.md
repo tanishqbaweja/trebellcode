@@ -111,7 +111,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   | Harness | Read only | Supervised | Auto-accept edits | Auto | Full access |
   |---|---|---|---|---|---|
   | Trebell Native | Trebell looks at every call before it runs (`authorizePlatformToolCall`, `src/shared-tool-gateway.mjs`) | the same | the same | the same | the same |
-  | Codex | `on-request`, sandbox `read-only` | `untrusted`, sandbox `workspace-write` (`withCodexSupervision`) | `on-request`, `workspace-write` | `untrusted`, `workspace-write`; Trebell answers the routine requests | asks for nothing but the prompts of apps and servers, `danger-full-access` |
+  | Codex | `on-request`, sandbox `read-only` | `untrusted`, sandbox `workspace-write` (`withCodexSupervision`) | the same; Trebell allows the edits | `untrusted`, `workspace-write`; Trebell answers the routine requests | asks for nothing but the prompts of apps and servers, `danger-full-access` |
   | Claude Code | `dontAsk`, with only Read, Glob and Grep | `default` | `acceptEdits` | `auto`, its own reviewer | `bypassPermissions` |
   | Cursor | its `ask` mode | `acp` | `acp`; Trebell allows the edits | `--auto-review`, its own reviewer | `--force` |
   | Grok Build | `--permission-mode default`; Trebell refuses what it asks for | `--permission-mode default` | `--permission-mode default`; Trebell allows the edits | `--permission-mode auto`, its own reviewer | `--always-approve` |

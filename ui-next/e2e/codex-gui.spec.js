@@ -29,7 +29,7 @@ test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread sho
   const words="I'll run the parser's tests first.",answer="The offset starts at **zero** now.";
   await app(page,{steps:[
     {think:["**Reading the parser**\n\nIt counts columns from one."]},{say:words,phase:"commentary"},
-    {plan:[["Run the tests","inProgress"],["Fix the offset","pending"]]},{run:"node --test",output:"offset: expected 0, got 1\n",hold:"tests"},
+    {plan:[["Run the tests","inProgress"],["Fix the offset","pending"]]},{run:"node --test",trusted:true,output:"offset: expected 0, got 1\n",hold:"tests"},
     {plan:[["Run the tests","completed"],["Fix the offset","inProgress"]]},{edit:"parser.js"},{plan:[["Run the tests","completed"],["Fix the offset","completed"]]},{usage:12_000},{say:answer},
   ]},async w=>{
     await draftInCodex(page,w,"Fix the offset in parser.js");await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="edits"]').click();await input(page).press("Enter");await expect(page).toHaveURL(/\/next\/thread\/.+/);

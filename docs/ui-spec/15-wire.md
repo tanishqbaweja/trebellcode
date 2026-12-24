@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): WIRE-CODEX-02: Auto-accept edits asks before each command of Codex's, as in every other harness, and Trebell allows the edits.
 - 2026-12-24 (S2-codex): Codex's threads come to the new UI on the agent socket, in the timeline every harness's come in: WIRE-CODEX-01 (reading and following them), WIRE-CODEX-02 (Codex's requests) and WIRE-CODEX-03 (sharing a thread with a classic window). WIRE-SOCKET-01 and WIRE-HELLO-02: the new UI never opens the Codex socket. WIRE-HELLO-01, WIRE-RESUME-01, WIRE-SUBMIT-01 and WIRE-COEXIST-03 take Codex in. WIRE-SHAPE-02: a running MCP call's `progress`. Reason: a second socket would have needed a second protocol, a second way to send and a second state machine in the window, while the server needs the thread's state to send anyway.
 - 2026-12-24 (S2-rows): WIRE-RETRY-01: a turn keeps the requests its harness sends again by itself, sent as `trebell/turn/retry` and read as the turn's `retries`. WIRE-SHAPE-02: the `notice` item, what a harness itself tells the person, which other windows get as the finished call it was; a to-do list an earlier build stored as a file change is no item; and `runsPastTurn`, work that goes on past its turn. WIRE-SHAPE-01: a usage limit's mark on a turn's error. WIRE-SUBMIT-01: a harness's thread takes a message after a failed turn. WIRE-SUBMIT-06: a window that opens a thread while a message is on its way to it reads that message and hears of the rest. WIRE-USAGE-01: the answer that opens a thread carries its newest reading. WIRE-SUBMIT-01: `thread/queue/list` says why a message's last start failed.
 - 2026-12-24 (S2-plans): WIRE-PLAN-01: a turn keeps the plan or to-do list its harness gives, sent as `trebell/turn/plan` and read as the turn's `plan`. It replaces the `turnPlan` item planned for version 2: beside the items rather than among them, it changes nothing a classic window, the search or a model reads, so it needs no new version.
@@ -718,11 +719,11 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A call of a window's tool goes to one window only: the one that sent the turn, else the first it reaches.
   - A device check without its proof is answered as cancelled, never as a yes.
   - The access level of a message is its own. Codex cannot tell Auto-accept edits from Supervised, so the server keeps the level it was sent with and answers by that. The message names it as `_trebellPermissionMode`, which stays with Trebell.
-  - Supervised asks before every command and every edit, whichever window sends: Codex is told `untrusted`, which lets only commands pass that it knows to read alone. Auto-accept edits is Codex's `on-request`: it edits and runs commands in the project's folder, and asks for what goes beyond. A message that names no level, on a thread that has none, is Supervised.
+  - Supervised asks before every command and every edit, whichever window sends: Codex is told `untrusted`, which lets only commands pass that it knows to read alone. Auto-accept edits is told the same, and Trebell allows the edits of the project's files, since Codex's `on-request` would run commands in the project's folder too without asking (REQUEST-LEVEL-01). A message that names no level, on a thread that has none, is Supervised.
 - **Example:** none beyond WIRE-REQUEST-01's.
 - **Checks:**
   - a. Given an approval that waits as its window closes, when the next one opens, then it is asked the same under the same id, and its answer lets the command run.
-  - b. Given "Allow session" on one command, then the next command of the turn asks nothing; given Auto-accept edits, then an edit asks nothing.
+  - b. Given "Allow session" on one command, then the next command of the turn asks nothing; given Auto-accept edits, then an edit asks nothing and a command asks.
   - c. Given Stop while a card waits, then the card goes and the turn ends stopped.
 - **Test hooks:** `tests/codex-requests.test.mjs`, `tests/codex-threads.test.mjs`.
 - **Sources:** `ui/src/approval-utils.js`, `ui/src/mcp-elicitation.js`, `ui/src/turn-support.js:42-107`; LEDGER-REQ-19, LEDGER-REQ-20, LEDGER-REQ-21, LEDGER-REQ-36, LEDGER-REQ-59, LEDGER-REQ-60, LEDGER-REQ-63, LEDGER-REQ-65.
