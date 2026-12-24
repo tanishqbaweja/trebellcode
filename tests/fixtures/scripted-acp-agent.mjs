@@ -6,7 +6,8 @@
 // {method: JSON-RPC error} answers that method with the error every time. delays: {method: ms} answers that method that much later.
 // signIn: {methodId, env, keepRefusing} plays a signed-out harness: session/new, load and resume answer ACP's auth_required (-32000)
 // until an authenticate with methodId arrives, with the variable env set in the agent's own environment when one is named;
-// keepRefusing accepts that authenticate and stays signed out.
+// keepRefusing accepts that authenticate and stays signed out. cancels: a prompt that waits for its release ends cancelled on
+// session/cancel, as the harnesses do; without it the prompt goes on waiting, as one that does not hear the Stop.
 import readline from "node:readline";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
@@ -14,7 +15,7 @@ const config=JSON.parse(readFileSync(process.env.TREBELL_ACP_SCENARIO,"utf8"));
 const record=entry=>{if(process.env.TREBELL_ACP_LOG)appendFileSync(process.env.TREBELL_ACP_LOG,JSON.stringify(entry)+"\n")};
 const send=message=>process.stdout.write(JSON.stringify(message)+"\n");
 let next=1,promptIndex=0,options=Array.isArray(config.sessionNew?.configOptions)?config.sessionNew.configOptions:null;
-const pending=new Map(),SETUPS=new Set(["session/new","session/load","session/resume"]);let signedIn=!config.signIn;
+const cancelled=new Set(),pending=new Map(),SETUPS=new Set(["session/new","session/load","session/resume"]);let signedIn=!config.signIn;
 function signIn(message){
   const {methodId,env,keepRefusing}=config.signIn,asked=message.params?.methodId;
   if(asked!==methodId)return {error:{code:-32602,message:"Invalid params",data:{message:`Unknown authentication method: ${asked}`}}};
@@ -35,6 +36,7 @@ async function runPrompt(message){
     if(step.waitForRelease){
       while(!existsSync(process.env.TREBELL_ACP_SCENARIO+".released")){
         if(process.stdin.readableEnded||process.stdin.destroyed)return;
+        if(config.cancels&&cancelled.has(sessionId)){cancelled.delete(sessionId);return send({jsonrpc:"2.0",id:message.id,result:{stopReason:"cancelled"}})}
         await new Promise(resolve=>setTimeout(resolve,10));
       }
     }
@@ -47,6 +49,7 @@ readline.createInterface({input:process.stdin,crlfDelay:Infinity}).on("line",lin
   let message;try{message=JSON.parse(line)}catch{return}
   record({method:message.method??null,id:message.id??null,params:message.params??null});
   if(message.id!=null&&!message.method){const resolve=pending.get(message.id);pending.delete(message.id);resolve?.(message.error?{error:message.error}:message.result);return}
+  if(message.method==="session/cancel")cancelled.add(message.params?.sessionId);
   if(message.id==null)return;
   // delays: {method: ms} answers each request of that method that much later, as a harness that takes its time over it.
   const delay=Number(config.delays?.[message.method])||0;

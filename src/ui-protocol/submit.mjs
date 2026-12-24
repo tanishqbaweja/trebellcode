@@ -39,6 +39,8 @@ export const submitParams=z.object({
   desktopTools:z.object({browser:z.boolean(),computer:z.boolean()}),
   followUp:followUp.nullable(),
   startupProgress:z.boolean().optional(),
+  // The harness profile a new thread starts in; an existing thread keeps its own.
+  profile:id.nullable().optional(),
 });
 export const submitResult=z.object({submissionId:id});
 
@@ -51,7 +53,8 @@ const startup=z.enum(["check","launch","initialize","authenticate","load","resum
 const stepDetail=z.object({
   files:z.int().nonnegative().optional(),notice:z.string().min(1).optional(),queuedSubmissionId:id.optional(),startup:startup.optional(),
 });
-const validStage=({step,state,detail})=>!detail?.startup||(step==="turn"&&state==="running");
+// A new thread's harness starts with the thread, an existing one's with its turn.
+const validStage=({step,state,detail})=>!detail?.startup||((step==="turn"||step==="thread")&&state==="running");
 export const submissionPhase=z.object({
   submissionId:id,
   step:submissionStep,
@@ -61,7 +64,7 @@ export const submissionPhase=z.object({
   threadId:id.nullable().optional(),
   turnId:id.optional(),
   detail:stepDetail.optional(),
-}).refine(phase=>!phase.detail?.startup||(validStage(phase)&&phase.threadId!=null&&phase.turnId===undefined),{path:["detail","startup"]});
+}).refine(phase=>!phase.detail?.startup||(validStage(phase)&&(phase.step==="thread"||phase.threadId!=null)&&phase.turnId===undefined),{path:["detail","startup"]});
 
 export const cancelParams=z.object({submissionId:id});
 // cancelled false: the turn already exists, and the window stops it with turn/interrupt; interrupted: the turn was stopped as it began.
@@ -72,7 +75,7 @@ export const FAILURE_REASONS=Object.freeze(failureReason.options);
 // The codes that name a refusal; a step that fails or a cancel may name another.
 export const REFUSAL_CODES=Object.freeze([
   "harness-switching","harness-not-supported","model-not-offered","turn-running","cannot-steer","steer-refused","not-connected",
-  "clone-failed","files-missing","files-unreadable","not-yet",
+  "clone-failed","files-missing","files-unreadable","not-yet","profile-unavailable","agent-not-offered",
 ]);
 const submissionError=z.object({code:z.string().min(1),message:z.string().min(1),files:z.array(z.string().min(1)).optional()});
 export const submissionFailed=z.object({

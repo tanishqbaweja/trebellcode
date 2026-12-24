@@ -38,7 +38,8 @@ import { migrateHarnessSecrets } from "./legacy-harness-key-migration.mjs";
 import { AgentThreadStore } from "./agent-thread-store.mjs";
 import { importClaudeHistory, publicHistoryCandidate, scanLocalAgentHistory } from "./agent-history-import.mjs";
 import { agentPermissionModeFromStart, attachAgentRelay, GUI_RELAY_TEXT_SEGMENTS, retryStallMessage, stopUnansweredMessage } from "./agent-relay.mjs";
-import { ACP_REPLY_OWNERS } from "./relay-thread-view.mjs";
+import { HARNESS_SENDERS } from "./relay-thread-view.mjs";
+import { harnessChoices, harnessProfile } from "./harness-profile.mjs";
 import { keptModelCatalog } from "./turn-submit.mjs";
 import { nativeProviderTurn as sharedNativeProviderTurn } from "./native-provider-turn.mjs";
 import { nativeDefaultModel } from "./native-configuration.mjs";
@@ -2281,8 +2282,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
 
   // A catalog answers for the runtime and provider selected when it was asked for: a harness switch can land while the list loads,
   // and the app keeps only a catalog named for the runtime it shows, so the payload must never name the newly selected one.
-  async function selectedModels({nativeProviderCatalog=null,replyProfile=null}={}){
-    const runtime=selectedAgentRuntime,provider=selectedProvider;
+  // of (harnessDestination): one harness's profile, or one of Native's providers, whichever harness is active.
+  async function selectedModels({nativeProviderCatalog=null,of=null}={}){
+    const runtime=of?.harness||selectedAgentRuntime,provider=of?.provider||selectedProvider;
     const mergeCustom=catalog=>withCustomModels(catalog,{customModels:state.settings().customModels,runtime,provider});
     const finish=catalog=>{
       const merged=mergeCustom(catalog);
@@ -2295,7 +2297,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       return finish(await codexNativeModelCatalog());
     }
     if(runtime!=="native"){
-      const result=replyProfile?await agentRuntimes.models(replyProfile,{environmentId:null}):await agentRuntimes.models(agentRuntimes.activeInstance());
+      const result=of?await agentRuntimes.models(of.instance,{environmentId:null}):await agentRuntimes.models(agentRuntimes.activeInstance());
       return finish({models:result.models||[],defaultModel:result.preferred||null,metadata:{provider:runtime,agentRuntime:runtime,source:result.source,models:result.metadata||[]},error:result.error||null,...(result.inventory?{inventory:result.inventory}:{})});
     }
     if(mock) return finish({models:fakeModels(provider),defaultModel:fakeDefaultModel(provider),metadata:{provider:provider,models:fakeModels(provider).map(id=>({id,provider:provider}))}});
@@ -2308,9 +2310,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // provider picked: the classic window checks against the list it loaded, while a provider's model list is a request to the provider
   // each time, so a send is given the kept one at once and an old one is read again behind it. The list a window loads (/api/models)
   // is kept for the next send too. The submit asks for a fresh read when the model is not in the kept list.
-  // A reply's model list belongs to one profile and environment, even when the next profile offers the same model.
+  // Another harness's list belongs to one profile and environment, even when the next profile offers a model of the same name.
   const submitScope=(runtime,provider)=>{
-    if(runtime!=="cursor"&&!ACP_REPLY_OWNERS.includes(runtime))return runtime+"\0"+provider;
+    if(runtime==="native"||!HARNESS_SENDERS.includes(runtime))return runtime+"\0"+provider;
     const selected=state.settings();
     return JSON.stringify([runtime,provider,selected.agentRuntimeInstanceId,selected.activeEnvironmentId??null]);
   };
@@ -2318,22 +2320,39 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     read:selectedModelsPayload,scope:()=>submitScope(selectedAgentRuntime,selectedProvider),
     log:message=>{relayLog.push({at:Date.now(),stream:"Trebell Code",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},
   });
-  // A scoped read can only narrow the current selection. In particular, activeInstance's fallback to another
-  // profile of the same kind must not result in a probe or a catalog for that other profile.
-  function replyCatalogProfile(scope){
-    const selection=state.settings();
-    if(!scope||typeof scope!=="object"||Object.keys(scope).length!==4||scope.agentRuntime!=="cursor"||selectedAgentRuntime!==scope.agentRuntime
-      ||scope.environmentId!==null||selection.activeEnvironmentId!=null||scope.provider!==selectedProvider
-      ||!scope.agentRuntimeInstanceId||scope.agentRuntimeInstanceId!==selection.agentRuntimeInstanceId)return null;
-    const active=agentRuntimes.activeInstance();
-    return active?.kind===scope.agentRuntime&&active.id===scope.agentRuntimeInstanceId&&active.enabled!==false?active:null;
+  // A thread's composer and its send ask for the thread's own harness and profile, whichever harness is active. A profile that was named
+  // is never replaced by another of its harness. Null for a harness this server takes no sends for, or without such a profile.
+  function harnessDestination({harness,profile=null,provider=null}={}){
+    if(harness==="native")return {harness,provider:String(provider||state.settings().modelProvider||selectedProvider),instance:null};
+    const instance=HARNESS_SENDERS.includes(harness)?harnessProfile({instances:agentRuntimes.instances(),settings:state.settings(),harness,requested:profile}):null;
+    return instance?{harness,provider:null,instance}:null;
   }
-  async function selectedModelsPayload(replyProfile=null){
-    const catalog=await selectedModels({replyProfile}),runtime=catalog.scope.agentRuntime;
+  // The lists of those destinations, kept as the active harness's is (submitCatalog), the ones used last of them.
+  const harnessCatalogs=new Map(),destinationKey=({harness,provider,instance})=>JSON.stringify([harness,provider,instance?.id??null]);
+  function harnessCatalog(destination){
+    const key=destinationKey(destination),asked={harness:destination.harness,provider:destination.provider,profile:destination.instance?.id??null};
+    const kept=harnessCatalogs.get(key)||keptModelCatalog({
+      read:()=>{const now=harnessDestination(asked);if(!now)throw new Error("This profile is turned off or gone.");return selectedModelsPayload(now)},scope:()=>key,
+      log:message=>{relayLog.push({at:Date.now(),stream:"Trebell Code",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},
+    });
+    harnessCatalogs.delete(key);harnessCatalogs.set(key,kept);
+    if(harnessCatalogs.size>24)harnessCatalogs.delete(harnessCatalogs.keys().next().value);
+    return kept;
+  }
+  // The submit's own read of a list (src/turn-submit.mjs turnModel). What the active harness shares with it is not read twice.
+  function modelsForSend({harness=null,profile=null,provider=null,fresh=false}={}){
+    if(!harness||(harness==="native"&&selectedAgentRuntime==="native"&&(!provider||provider===selectedProvider)))return submitCatalog.models({fresh});
+    const destination=harnessDestination({harness,profile,provider});
+    if(!destination)throw new Error("This profile is turned off or gone.");
+    return harnessCatalog(destination).models({fresh});
+  }
+  async function selectedModelsPayload(of=null){
+    const catalog=await selectedModels({of}),runtime=catalog.scope.agentRuntime;
     return {
       ...(runtime==="native"?{provider:catalog.scope.provider}:{}),
       agentRuntime:runtime,
-      ready:runtime==="native"?providerReady():true,
+      ...(of?.instance?{agentRuntimeInstanceId:of.instance.id}:{}),
+      ready:runtime==="native"?providerReady(catalog.scope.provider):true,
       models:catalog.models||[],
       defaultModel:catalog.defaultModel||null,
       metadata:catalog.metadata||null,
@@ -3844,22 +3863,25 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return json(res,200,await validateAttachmentsFor(await readJsonBody(req,512*1024)));
       }catch(error){return json(res,400,{error:error.message,...(error.missingPaths?{missing:error.missingPaths,...(error.missingIn?{missingIn:error.missingIn}:{})}:{})});}
     }
+    if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings()})});
     if(url.pathname==="/api/models"){
-      const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
-      const requested=url.searchParams.getAll("replyTo");
-      let replyTo=null,profile=null;
-      const changed=()=>json(res,200,{agentRuntime:runtime,ready:false,models:[],defaultModel:null,error:"The active profile changed. Reopen the thread to check its models."});
-      if(requested.length){
-        if(requested.length!==1)return changed();
-        try{replyTo=JSON.parse(requested[0])}catch{return changed()}
-        profile=replyCatalogProfile(replyTo);
-        if(!profile)return changed();
+      // harness, with its profile or Native's provider, asks for that one's own list. Without it the list is the active harness's.
+      const harness=url.searchParams.get("harness");
+      if(harness!==null){
+        if(!HARNESS_SENDERS.includes(harness))return json(res,400,{error:"This server lists no models for that harness."});
+        const destination=harnessDestination({harness,profile:url.searchParams.get("profile"),provider:url.searchParams.get("provider")});
+        const none=error=>({agentRuntime:harness,ready:false,models:[],defaultModel:null,error});
+        if(!destination)return json(res,200,none("This profile is turned off or gone. Choose another one in Settings."));
+        try{
+          const payload=await selectedModelsPayload(destination);
+          harnessCatalog(destination).keep(destinationKey(destination),payload);
+          return json(res,200,payload);
+        }catch(error){return json(res,503,none(error instanceof Error?error.message:String(error)))}
       }
+      const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
       try{
         // The list belongs to the selection at the start of the read, not to a profile picked while it loaded.
-        const payload=await selectedModelsPayload(profile);
-        if(profile&&!replyCatalogProfile(replyTo))return changed();
-        submitCatalog.keep(scope,payload);
+        const payload=await selectedModelsPayload();submitCatalog.keep(scope,payload);
         return json(res,200,payload);
       }catch(error){
         return json(res,503,{...(runtime==="native"?{provider}:{}),agentRuntime:runtime,ready:false,models:[],defaultModel:null,error:error instanceof Error?error.message:String(error)});
@@ -4240,8 +4262,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const agentRelay=mock&&!mockAgentRelay?null:attachAgentRelay(upgrades,{
     runtimeManager:agentRuntimes,
     harnessTextSegments:GUI_RELAY_TEXT_SEGMENTS,
-    relaySubmit:["cursor"],
-    acpReplies:ACP_REPLY_OWNERS,
+    harnessSends:HARNESS_SENDERS,
     threadStore:agentThreads,
     terminals,
     state,
@@ -4274,7 +4295,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       environmentAvailable:id=>Boolean(environments.get(id)),
       cloneJob:({path,environmentId,id})=>id?cloneJobs.get(id):hookProjectFor(path,environmentId)?.cloneJob,
       validateAttachments:body=>validateAttachmentsFor(body,{checkReadable:true}),
-      models:options=>submitCatalog.models(options),
+      models:modelsForSend,
       generalWorkspace:environmentId=>ensureGeneralWorkspace(environmentId),
       gitInfo:({path,environmentId})=>gitInfoAt(path,requestedEnvironmentId(environmentId,{fallback:false})),
       contextPacket:({signal,...body})=>contextPacketFor(body,{signal}),

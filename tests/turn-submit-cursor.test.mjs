@@ -13,7 +13,8 @@ import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { CheckpointService } from "../src/checkpoint-service.mjs";
 import { createGuiServer } from "../src/gui-server.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
-import { frameIssues, HELLO_FEATURES, helloResult } from "../src/ui-protocol/index.mjs";
+import { frameIssues, helloResult } from "../src/ui-protocol/index.mjs";
+import { HARNESS_SENDERS } from "../src/relay-thread-view.mjs";
 import { nextHello, openWindow, submissionEnd, submissionFrames, submitOf } from "./fixtures/next-window.mjs";
 import { acpRelay, onCleanup, replyTo, scriptedAcp, select } from "./fixtures/scripted-acp.mjs";
 
@@ -25,6 +26,9 @@ const model="parser-fast",row={id:model,name:"Parser Fast",provider:"cursor",age
 const catalog={agentRuntime:"cursor",ready:true,models:[model],metadata:{agentRuntime:"cursor",provider:"cursor",models:[row]}};
 const settings={agentRuntime:"cursor",agentRuntimeInstanceId:profile,activeEnvironmentId:null,continueThreadsAfterRestart:false,
   agentRuntimeInstances:[{kind:"cursor",id:other,enabled:true,displayName:"Other"}]};
+// A window that can drive Cursor asks for it. The rules every harness shares are checked for all of them in harness-sends.test.mjs.
+const asks=(answers=[])=>({...nextHello(answers),harnessSends:["cursor"]});
+const profileOff={agentRuntimeInstances:[...settings.agentRuntimeInstances,{kind:"cursor",id:profile,enabled:false}]};
 const say=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}});
 const sent=(log,method)=>log.filter(entry=>entry.method===method).map(entry=>entry.params);
 const draft=(threadId,clientMessageId,patch={})=>submitOf({clientMessageId,target:{threadId},text:"Check parser.js",harness:"cursor",model,provider:null,permissionMode:"supervised",...patch});
@@ -77,9 +81,9 @@ async function relayOn(t,{scenario,services={},options={}}={}){
   const operations={models:()=>catalog,cloneJob:()=>null,environmentAvailable:id=>Boolean(environments.get(id)),validateAttachments:()=>({}),
     checkpoint:()=>({id:"capture"}),linkCheckpoint:()=>({}),contextPacket:()=>({skipped:true}),...services};
   const submitServices=Object.fromEntries(Object.entries(operations).map(([name,run])=>[name,(...args)=>{calls.push([name,...args]);return run(...args)}]));
-  const relay=await acpRelay(t,"cursor",fx,{runtimeManager,state,environments,journal,submitServices,harnessTextSegments:["cursor","grok"],relaySubmit:["cursor"],...options});
+  const relay=await acpRelay(t,"cursor",fx,{runtimeManager,state,environments,journal,submitServices,harnessTextSegments:["cursor","grok"],harnessSends:HARNESS_SENDERS,...options});
   store=relay.threadStore;
-  const open=async(hello=nextHello(),options)=>{const window=await openWindow(relay.url,hello,options);onCleanup(t,()=>window.close());return window};
+  const open=async(hello=asks(),options)=>{const window=await openWindow(relay.url,hello,options);onCleanup(t,()=>window.close());return window};
   const threadId=seed(store,cwd);
   const untouched=async()=>{
     assert.deepEqual(asked.filter(entry=>["thread/start","turn/start","turn/steer","thread/queue/add"].includes(entry.method)),[]);
@@ -97,41 +101,31 @@ async function refused(window,params,code){
   return end;
 }
 
-test("the optional Cursor send grant needs a matching version 1 reader and submit, not a new requested feature",()=>{
-  assert.deepEqual(HELLO_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
-  const old={protocol:1,features:minimum,server:{version:"test"},serverNowMs:1,relayThreads:["cursor","grok"]};
-  const enabled={...old,relaySubmit:["cursor"]};
-  assert.deepEqual(helloResult.parse(old),old);assert.deepEqual(helloResult.parse(enabled),enabled);
-  for(const patch of [
-    {protocol:2},{relayThreads:undefined},{relayThreads:["grok"]},...minimum.map(missing=>({features:minimum.filter(name=>name!==missing)})),
-    ...[null,[],"cursor",["cursor","cursor"],["cursor","grok"],["native"],["codex"],["other"]].map(relaySubmit=>({relaySubmit})),
-  ])assert.equal(helloResult.safeParse({...enabled,...patch}).success,false,JSON.stringify(patch));
-});
 
 for(const [name,options] of [
-  ["a bare relay",{harnessTextSegments:[],relaySubmit:undefined,submitServices:{}}],
-  ["a reader with submit services but no opt-in",{relaySubmit:undefined}],
+  ["a bare relay",{harnessTextSegments:[],harnessSends:undefined,submitServices:{}}],
+  ["a reader with submit services but no opt-in",{harnessSends:undefined}],
   ["a reader with no model service",{submitServices:{}}],
   ["a relay without a Cursor reader",{harnessTextSegments:["grok"]}],
-  ["an invalid opt-in",{relaySubmit:"cursor"}],
-  ["an unimplemented owner",{relaySubmit:["grok"]}],
+  ["an invalid opt-in",{harnessSends:"cursor"}],
+  ["another owner",{harnessSends:["grok"]}],
 ])test(`${name} cannot grant or take a Cursor send`,async t=>{
   const f=await relayOn(t,{options}),window=await f.open();
-  assert.equal(Object.hasOwn(window.hello,"relaySubmit"),false);
+  assert.equal(Object.hasOwn(window.hello,"harnessSends"),false);
   if(window.hello.relayThreads?.includes("cursor"))assert.equal((await window.request("trebell/thread/view",{threadId:f.threadId})).thread.runtime,"cursor");
-  await refused(window,{...draft(f.threadId,"no-grant"),relaySubmit:["cursor"]},"harness-not-supported");
+  await refused(window,{...draft(f.threadId,"no-grant"),harnessSends:["cursor"]},"harness-not-supported");
   assert.deepEqual(f.calls,[]);await f.untouched();
 });
 
 test("a Cursor grant stays on its own socket and a second hello cannot widen a partial handshake",async t=>{
-  const f=await relayOn(t),full=await f.open({protocol:1,accepts:minimum}),classic=await f.open(null);
-  assert.deepEqual(full.hello.relayThreads,["cursor","grok"]);assert.deepEqual(full.hello.relaySubmit,["cursor"]);
+  const f=await relayOn(t),full=await f.open({protocol:1,accepts:minimum,harnessSends:["cursor"]}),classic=await f.open(null);
+  assert.deepEqual(full.hello.relayThreads,["cursor","grok"]);assert.deepEqual(full.hello.harnessSends,["cursor"]);
   assert.deepEqual(helloResult.parse(full.hello),full.hello);
   await assert.rejects(classic.request(method,draft(f.threadId,"classic")),{code:-32601});
   for(const missing of minimum){
-    const partial=await f.open({protocol:1,accepts:minimum.filter(name=>name!==missing)});
-    assert.equal(Object.hasOwn(partial.hello,"relaySubmit"),false,missing);
-    assert.deepEqual(await partial.request("trebell/hello",nextHello()),partial.hello);
+    const partial=await f.open({protocol:1,accepts:minimum.filter(name=>name!==missing),harnessSends:["cursor"]});
+    assert.equal(Object.hasOwn(partial.hello,"harnessSends"),false,missing);
+    assert.deepEqual(await partial.request("trebell/hello",asks()),partial.hello);
     if(missing==="submit"){
       assert.deepEqual(partial.hello.relayThreads,full.hello.relayThreads);
       await assert.rejects(partial.request(method,draft(f.threadId,missing)),{code:-32601});
@@ -149,7 +143,7 @@ test("an existing Cursor thread gets the classic turn choices, full evidence and
   const packet={id:"parser",items:[{path:"parser.js"}],tokenEstimate:42,instructionInjection:"Keep the public API.",untrustedInjection:"Full evidence: export const offset=1;"};
   const f=await relayOn(t,{scenario:{prompts:[{steps},{steps:[say("Read it.")]}]},services:{contextPacket:()=>packet}});
   const {threadId,cwd,fx}=f,classic=await f.open(null,{answer:()=>({decision:"decline"})});
-  const next=await f.open(nextHello([approval]),{answer:message=>message.method===approval?{decision:"accept"}:undefined});
+  const next=await f.open(asks([approval]),{answer:message=>message.method===approval?{decision:"accept"}:undefined});
   const files=[await f.file("last.txt"),await f.file("image.PNG","image/png"),await f.file("first.txt")],paths=files.map(file=>file.path);
   f.state.updateSettings({autoCompactContext:true,modelReasoningEfforts:{["cursor::"+model]:"low"},modelServiceTiers:{["cursor::"+model]:"fast"},modelOptionValues:{["cursor::"+model]:{context:"300k",thinking:"true"}}});
   f.store.update(threadId,{model,tokenUsage:{last:{inputTokens:900},modelContextWindow:1000}});
@@ -200,7 +194,7 @@ test("an existing Cursor thread gets the classic turn choices, full evidence and
     assert.match(parts.at(-1).text,/Cursor harness using model Parser Fast/);
     assert.doesNotMatch(JSON.stringify(parts),/Trebell Native|Trebell repository seed|trebell_terminal/);
     await refused(next,draft(threadId,"competing",{permissionMode:"full"}),"turn-running");
-    for(const followUp of ["queue","steer"])await refused(next,draft(threadId,"live-"+followUp,{followUp}));
+    await refused(next,draft(threadId,"live-steer",{followUp:"steer"}),"cannot-steer");
     assert.deepEqual((await next.request("thread/queue/list",{threadId})).data,[]);
     assert.equal(f.store.get(threadId).providerMeta.permissionProfile,"supervised");
   }finally{await writeFile(fx.env.TREBELL_ACP_SCENARIO+".released","")}
@@ -220,34 +214,35 @@ test("an existing Cursor thread gets the classic turn choices, full evidence and
   assert.deepEqual([instance.id,permission,path],[profile,"supervised",cwd]);
 });
 
-test("Cursor only takes ordinary sends to its own existing thread, never an idle queue or a different action",async t=>{
-  const f=await relayOn(t),window=await f.open();assert.deepEqual(window.hello.relaySubmit,["cursor"]);
+test("a Cursor send that this window or Cursor cannot do is refused before anything starts, and one for another harness never reaches Cursor",async t=>{
+  const f=await relayOn(t),window=await f.open();assert.deepEqual(window.hello.harnessSends,["cursor"]);
   const targets=["native","grok"].map(runtime=>seed(f.store,f.cwd,{runtime,instance:runtime+"-default"}));
   const unsupported=[
-    {target:{general:true}},{target:{project:{path:f.cwd,environmentId:null}}},{workspaceMode:"worktree"},{goal:{objective:"Check the parser"}},
-    {followUp:"queue"},{followUp:"steer"},{providerAgent:"other-agent"},{collaborationMode:"unknown"},
-    ...targets.map(threadId=>({target:{threadId}})),...["native","codex","claude","grok","opencode","muse","antigravity"].map(harness=>({harness})),
+    [{workspaceMode:"worktree"},"not-yet"],[{goal:{objective:"Check the parser"}},"not-yet"],[{collaborationMode:"unknown"},"not-yet"],
+    [{followUp:"steer"},"steer-refused"],[{providerAgent:"other-agent"},"agent-not-offered"],
+    ...targets.map(threadId=>[{target:{threadId}},"harness-not-supported"]),
+    ...["native","codex","claude","grok","opencode","muse","antigravity"].map(harness=>[{harness},"harness-not-supported"]),
   ];
-  for(const [index,patch] of unsupported.entries())await refused(window,draft(f.threadId,`unsupported-${index}`,patch));
+  for(const [index,[patch,code]] of unsupported.entries())await refused(window,draft(f.threadId,`unsupported-${index}`,patch),code);
   f.state.updateSettings({agentRuntime:"grok",agentRuntimeInstanceId:"grok-default"});
   await refused(window,draft(targets[1],"reader-only",{harness:"grok"}),"harness-not-supported");
-  assert.deepEqual(f.calls,[]);await f.untouched();
+  // Only the agent's own check reads Cursor's list.
+  assert.deepEqual(f.calls.filter(([name])=>name!=="models"),[]);await f.untouched();
   assert.equal(f.store.list().length,3);assert.deepEqual((await window.request("thread/queue/list",{threadId:f.threadId})).data,[]);
 });
 
-test("a fallback profile, conflicting stored ids and a different active environment cannot take the draft",async t=>{
-  const f=await relayOn(t),window=await f.open(),file=await f.file("local.txt");assert.deepEqual(window.hello.relaySubmit,["cursor"]);
+test("a fallback profile, conflicting stored ids and another environment cannot take the draft, whichever profile is active",async t=>{
+  const f=await relayOn(t),window=await f.open(),file=await f.file("local.txt");assert.deepEqual(window.hello.harnessSends,["cursor"]);
   for(const [label,identity,selection] of [
-    ["unowned",{instance:null},{}],["other-profile",{instance:other},{}],["other-meta",{stored:other},{}],
+    ["unowned",{instance:null},{}],["other-meta",{stored:other},{}],["other-meta-active",{stored:other},{agentRuntimeInstanceId:other}],
     ["other-top-level",{instance:other,stored:profile},{}],["missing",{instance:"gone"},{agentRuntimeInstanceId:"gone"}],
     ["disabled",{instance:other},{agentRuntimeInstanceId:other,agentRuntimeInstances:[{kind:"cursor",id:other,enabled:false}]}],
-    ["inactive",{},{agentRuntime:"native",agentRuntimeInstanceId:"native-default"}],
-    ["local-is-not-away",{environmentId:null},{activeEnvironmentId:"away"}],
-    ["unavailable",{environmentId:"missing"},{activeEnvironmentId:"missing"}],
+    ["off",{},profileOff],["off-but-active",{},{...profileOff,agentRuntimeInstanceId:profile}],
+    ["away",{environmentId:"away"},{activeEnvironmentId:"away"}],["unavailable",{environmentId:"missing"},{activeEnvironmentId:"missing"}],
   ]){
     f.state.updateSettings({...settings,...selection});
     const threadId=seed(f.store,f.cwd,identity),before=f.store.get(threadId);
-    await refused(window,draft(threadId,label,{attachments:[file],permissionMode:"full"}));
+    await refused(window,draft(threadId,label,{attachments:[file],permissionMode:"full"}),"profile-unavailable");
     assert.deepEqual(f.store.get(threadId),before,label);
   }
   assert.deepEqual(f.calls.filter(([name])=>name!=="environmentAvailable"),[]);await f.untouched();
@@ -264,20 +259,21 @@ test("a wrong or failed catalog cannot authorize Cursor even when it contains th
   assert.ok(f.calls.length>=4&&f.calls.every(([name])=>name==="models"));await f.untouched();
 });
 
-// The two waits straddle turn/start. Checking only the harness name before calling the relay misses both a
-// same-harness profile change and a switch while the saved conversation is loading in the child process.
-for(const [name,change] of [["profile",{agentRuntimeInstanceId:other}],["harness",{agentRuntime:"native",agentRuntimeInstanceId:"native-default"}]]){
-  test(`switching the ${name} while capturing the project refuses Cursor before session setup`,async t=>{
+// The app's active harness can change at any time in any window. It decides nothing about a message on its way: the thread's own does.
+for(const [name,change] of [["profile",{agentRuntimeInstanceId:other}],["harness",{agentRuntime:"native",agentRuntimeInstanceId:"native-default"}],["environment",{activeEnvironmentId:"away"}]]){
+  test(`switching the app's active ${name} while the project is captured leaves a Cursor message on its own profile`,async t=>{
     const held=Promise.withResolvers();
     const f=await relayOn(t,{services:{checkpoint:()=>held.promise}}),window=await f.open();
-    const params=draft(f.threadId,"switch-"+name),accepted=await window.request(method,params);
+    const accepted=await window.request(method,draft(f.threadId,"switch-"+name));
     try{
       const first=await window.waitFor(frame=>frame.params?.submissionId===accepted.submissionId);
       assert.deepEqual([first.params.step,first.params.state],["checkpoint","running"]);
       f.state.updateSettings(change);
     }finally{held.resolve({id:"held"})}
-    const end=await finish(window,accepted);
-    assert.deepEqual([end.reason,end.error.code,end.draft],["refused","harness-switching",params.draft]);await f.untouched();
+    const end=await finish(window,accepted);assert.equal(end.state,"done",JSON.stringify(end));
+    assert.equal((await completed(window,end.turnId)).status,"completed");
+    assert.deepEqual(f.args.mock.calls.map(call=>call.arguments[0].id),[profile]);
+    assert.equal(sent(await f.fx.log(),"session/prompt").length,1);
   });
 }
 
@@ -288,19 +284,19 @@ function pauseSetup(t){
   });
   return {release:held.resolve,wait:end=>Promise.race([reached.promise,end.then(result=>assert.fail("Ended before setup: "+JSON.stringify(result)))])};
 }
-for(const action of ["cancel","switch profiles"])test(`a Cursor send cannot escape a late ${action} during setup`,{timeout:30_000},async t=>{
+for(const action of ["cancel","profile switched off"])test(`a Cursor send cannot escape a late ${action} during setup`,{timeout:30_000},async t=>{
   const gate=pauseSetup(t),f=await relayOn(t),window=await f.open(),params=draft(f.threadId,"setup");
   const accepted=await window.request(method,params),pending=finish(window,accepted);
   try{
     await gate.wait(pending);
     assert.equal((await window.request("trebell/submission/read",accepted)).step,"turn");
     if(action==="cancel")assert.deepEqual(await window.request("trebell/submission/cancel",accepted),{cancelled:true});
-    else f.state.updateSettings({agentRuntimeInstanceId:other});
+    else f.state.updateSettings(profileOff);
   }finally{gate.release()}
   const end=await pending;
   assert.deepEqual([end.threadId,end.draft],[f.threadId,params.draft]);
   if(action==="cancel")assert.equal(end.reason,"cancelled");
-  else assert.deepEqual([end.reason,end.error.code],["refused","harness-switching"]);
+  else assert.deepEqual([end.reason,end.error.code],["refused","profile-unavailable"]);
   assert.deepEqual(f.store.get(f.threadId).turns,[]);assert.deepEqual(sent(await f.fx.log(),"session/prompt"),[]);
   assert.equal(window.frames.some(frame=>frame.method==="turn/started"),false);
   // A later send has to be able to use the thread after that start has drained, without also delivering the old one.
@@ -341,7 +337,7 @@ test("a scripted model setup error returns the draft without a message, checkpoi
 
 // ACP can still be setting options after the relay saved the user message. The receipt then belongs to a real
 // turn, but the draft must not leave this process if the selection changes before the final prompt write.
-test("a switch during Cursor's option writes fails the saved turn and cannot deliver it on retry",{timeout:30_000},async t=>{
+test("a profile turned off during Cursor's option writes fails the saved turn and cannot deliver it on retry",{timeout:30_000},async t=>{
   const f=await relayOn(t),window=await f.open(),reached=Promise.withResolvers(),hold=Promise.withResolvers();
   const setOption=AcpAgentSession.prototype.setConfigOption;
   t.mock.method(AcpAgentSession.prototype,"setConfigOption",async function(id,value){
@@ -354,7 +350,7 @@ test("a switch during Cursor's option writes fails the saved turn and cannot del
   try{
     await reached.promise;
     assert.equal(f.store.get(f.threadId).turns[0].items[0].clientId,params.clientMessageId);
-    f.state.updateSettings({agentRuntimeInstanceId:other});
+    f.state.updateSettings(profileOff);
   }finally{hold.resolve()}
   const turn=await completed(window,end.turnId);assert.equal(turn.status,"failed");assert.match(turn.error.message,/profile/i);
   f.state.updateSettings(settings);
@@ -381,7 +377,7 @@ async function guiFixture(t,selection){
   let gui;const windows=[];
   async function stop(){for(const window of windows.splice(0))await window.close();await gui?.close();gui=null}
   onCleanup(t,stop);
-  async function start(hello=nextHello()){
+  async function start(hello=asks()){
     gui=await createGuiServer({port:0,env,mock:true,mockAgentRelay:true,fetchFn:blocked,harnessRun:blocked});
     const base=`http://127.0.0.1:${gui.server.address().port}`,url=base.replace(/^http:/,"ws:")+"/api/agent/ws";
     const api=async(path,body)=>{
@@ -395,12 +391,11 @@ async function guiFixture(t,selection){
   return {...folder,start,stop,threadId,capture,launches:()=>args.mock.calls.map(call=>call.arguments[0].id),checks:()=>[probe.mock.callCount(),models.mock.callCount(),capture.mock.callCount()]};
 }
 
-test("the GUI opts in only Cursor, checks the selected profile's models and recovers a lost answer after restart",{timeout:60_000},async t=>{
+test("the GUI checks the models of the thread's own profile, not the active one's, and recovers a lost answer after restart",{timeout:60_000},async t=>{
   const f=await guiFixture(t,{agentRuntimeInstanceId:other}),{threadId}=f,before=await f.start();
-  assert.deepEqual(before.window.hello.relaySubmit,["cursor"]);
+  assert.deepEqual(before.window.hello.harnessSends,["cursor"]);
   assert.deepEqual(before.window.hello.relayThreads.toSorted(),["antigravity","claude","cursor","grok","muse","opencode"]);
-  assert.deepEqual((await before.api("/api/models")).models,["default"]);
-  await before.api("/api/settings",{agentRuntimeInstanceId:profile});
+  assert.deepEqual((await before.api("/api/models")).models,["default"],"the active profile offers another model");
   await refused(before.window,draft(threadId,"stale",{model:"default"}),"model-not-offered");
   assert.equal(f.capture.mock.callCount(),0);assert.deepEqual(await f.fx.log(),[]);
   const file=await f.file("saved.txt"),params=draft(threadId,"lost-gui",{attachments:[file]});
@@ -411,7 +406,7 @@ test("the GUI opts in only Cursor, checks the selected profile's models and reco
   assert.deepEqual((await before.api("/api/checkpoints?threadId="+threadId)).checkpoints.map(item=>[item.id,item.turnId]),[["capture",turn.id]]);
   assert.equal((await before.api("/api/thread-meta?threadId="+threadId)).trebellContext.runtime,"cursor");
   await f.stop();await rm(file.path);
-  const {window,classic}=await f.start(),checks=f.checks();assert.deepEqual(window.hello.relaySubmit,["cursor"]);
+  const {window,classic}=await f.start(),checks=f.checks();assert.deepEqual(window.hello.harnessSends,["cursor"]);
   await assert.rejects(window.request("trebell/submission/read",original),error=>error.data?.reason==="no-submission");
   await assert.rejects(window.request(method,{...params,draft:{...params.draft,attachments:[]}}),{code:-32602});
   const [accepted,duplicate]=await Promise.all([window.request(method,params),window.request(method,params)]);
@@ -433,7 +428,7 @@ test("a classic fork waiting for Cursor startup cannot relax a read-only send to
   ]}};
   const f=await relayOn(t,{scenario:{prompts:[{steps:[{request},say("Checked.")]}]}}),{threadId}=f;
   f.store.update(threadId,{providerMeta:{...f.store.get(threadId).providerMeta,permissionProfile:"edits"}});
-  const next=await f.open(nextHello([approval]),{answer:()=>({decision:"decline"})}),classic=await f.open(null);
+  const next=await f.open(asks([approval]),{answer:()=>({decision:"decline"})}),classic=await f.open(null);
   const pending=send(next,draft(threadId,"no-edits",{permissionMode:"read-only"}));
   let fork;
   try{
@@ -491,9 +486,9 @@ test("replacing a managed host under the same environment id and folder cannot r
   const {turn}=await classic.request("turn/start",{threadId,model,input:[{type:"text",text:"Classic warm-up"}]});
   assert.equal((await completed(classic,turn.id)).status,"completed");
   host="second";
-  await refused(window,draft(threadId,"same-name"));
-  const later=await f.open();assert.equal(Object.hasOwn(later.hello,"relaySubmit"),false);
-  await refused(later,draft(threadId,"new-window"),"harness-not-supported");
+  await refused(window,draft(threadId,"same-name"),"profile-unavailable");
+  const later=await f.open();
+  await refused(later,draft(threadId,"new-window"),"profile-unavailable");
   assert.equal(f.calls.some(([name])=>name==="models"),false);assert.equal(sent(await f.fx.log(),"session/prompt").length,1);
   assert.equal(f.store.get(threadId).turns.length,1);
 });
@@ -585,12 +580,12 @@ test("WIRE-SUBMIT-05: an accepted Cursor send follows its returning window throu
   assert.equal(sent(f.asked,method).length,1);assert.equal(sent(await f.fx.log(),"session/prompt").length,1);
 });
 
-for(const action of ["cancel","switch"])test(`WIRE-SUBMIT-02: ${action} during initialize cannot leak late operations to a stale Cursor send`,{timeout:30_000},async t=>{
+for(const action of ["cancel","a profile turned off"])test(`WIRE-SUBMIT-02: ${action} during initialize cannot leak late operations to a stale Cursor send`,{timeout:30_000},async t=>{
   const gate=holdSetupReply(t,"initialize"),f=await relayOn(t),owner=await f.open(),accepted=await owner.request(method,watching(f.threadId,"stale")),pending=finish(owner,accepted);
   try{
     await gate.wait(pending);
     if(action==="cancel")assert.deepEqual(await owner.request("trebell/submission/cancel",accepted),{cancelled:true});
-    else f.state.updateSettings({agentRuntimeInstanceId:other});
+    else f.state.updateSettings(profileOff);
   }finally{gate.release()}
   const end=await pending;assert.equal(end.reason,action==="cancel"?"cancelled":"refused");
   f.state.updateSettings(settings);
@@ -602,7 +597,7 @@ for(const action of ["cancel","switch"])test(`WIRE-SUBMIT-02: ${action} during i
 
 test("a Native submit still works with submit alone and never touches the Cursor fixture",{timeout:30_000},async t=>{
   const f=await guiFixture(t,{agentRuntime:"native",agentRuntimeInstanceId:"native-default"}),{window,classic}=await f.start({protocol:1,accepts:["submit"]});
-  assert.equal(Object.hasOwn(window.hello,"relaySubmit"),false);
+  assert.equal(Object.hasOwn(window.hello,"harnessSends"),false);
   const params=submitOf({clientMessageId:"native-control",target:{general:true},text:"Check the inputs",provider:"openai",model:"test/coding-fast"});
   const end=await send(window,params);assert.equal(end.step,"turn",JSON.stringify(end));
   const turn=await completed(classic,end.turnId);assert.equal(turn.status,"completed");
@@ -610,31 +605,32 @@ test("a Native submit still works with submit alone and never touches the Cursor
   assert.deepEqual(await f.fx.log(),[]);
 });
 
-// A second window can change profiles while this window still has its old bootstrap. A reply's catalog must not
-// start work on a different selection or return a late list as if it had been requested on the new one.
-test("WIRE-COEXIST-02: the reply catalog is for the confirmed local Cursor profile, even during a switch",{timeout:30_000},async t=>{
+// A thread's composer lists its own profile's models. Another profile can be active, before the read or by the time it answers.
+test("WIRE-COEXIST-02: a harness's model list is its named profile's own, whichever is active, and never another's when that one is off",{timeout:30_000},async t=>{
   const f=await guiFixture(t,{agentRuntimeInstanceId:other}),{api}=await f.start();
-  const scope={agentRuntime:"cursor",agentRuntimeInstanceId:profile,environmentId:null,provider:"openai"};
-  const url=target=>"/api/models?replyTo="+encodeURIComponent(JSON.stringify(target));
-  const before=f.checks()[1];
-  for(const requested of [scope,{...scope,agentRuntimeInstanceId:other,provider:"different"},{...scope,agentRuntimeInstanceId:other,environmentId:"away"}]){
-    const result=await api(url(requested));
-    assert.deepEqual(result.models,[]);assert.equal(result.ready,false);assert.ok(result.error);
-  }
-  assert.equal(f.checks()[1],before,"no model discovery on another profile");
-  for(const bad of ["/api/models?replyTo=oops",url(null),url({...scope,agentRuntimeInstanceId:other,extra:true}),url({...scope,agentRuntimeInstanceId:other})+"&replyTo=other"]){
-    const result=await api(bad);assert.equal(result.ready,false);assert.deepEqual(result.models,[]);
-  }
-  assert.equal(f.checks()[1],before,"a malformed scope must not start discovery");
-  const unscoped=await api("/api/models");assert.deepEqual(unscoped.models,["default"]);
-  await api("/api/settings",{agentRuntimeInstanceId:profile});
-  assert.deepEqual((await api(url(scope))).models,[model]);
+  const url=(harness,named)=>"/api/models?"+new URLSearchParams({harness,...(named?{profile:named}:{})});
+  const own=await api(url("cursor",profile));
+  assert.deepEqual([own.models,own.ready,own.agentRuntime,own.agentRuntimeInstanceId],[[model],true,"cursor",profile]);
+  assert.deepEqual((await api("/api/models")).models,["default"],"the list without a harness is still the active one's");
+  assert.equal((await api(url("cursor"))).agentRuntimeInstanceId,other,"without a name it is the app's pick for that harness");
+  await api("/api/settings",{agentRuntime:"native",agentRuntimeInstanceId:"native-default"});
+  assert.equal((await api(url("cursor"))).agentRuntimeInstanceId,profile,"and with another harness active, the harness's own profile");
+  assert.equal((await api(url("native"))).agentRuntime,"native");
+  // What a new thread can run in comes from the settings, with no harness asked or started for it.
+  const asked=f.checks()[1],{harnesses}=await api("/api/harnesses");assert.equal(f.checks()[1],asked);
+  assert.deepEqual(harnesses.map(item=>item.harness),["native","claude","cursor","grok","opencode","antigravity","muse"]);
+  assert.deepEqual(harnesses.find(item=>item.harness==="cursor").profiles.map(item=>item.id),[profile,other]);
   const gate=Promise.withResolvers(),called=Promise.withResolvers(),manager=AgentRuntimeManager.prototype,models=manager.models;
-  t.mock.method(manager,"models",async function(...args){const value=await models.apply(this,args);called.resolve();await gate.promise;return value});
-  const waiting=api(url(scope));
-  try{await called.promise;await api("/api/settings",{agentRuntimeInstanceId:other})}finally{gate.resolve()}
-  const stale=await waiting;
-  assert.equal(stale.ready,false);assert.deepEqual(stale.models,[]);assert.ok(stale.error);
-  assert.deepEqual((await api("/api/models")).models,["default"]);
+  const held=t.mock.method(manager,"models",async function(...args){const value=await models.apply(this,args);called.resolve();await gate.promise;return value});
+  const waiting=api(url("cursor",profile));
+  try{await called.promise;await api("/api/settings",{agentRuntime:"cursor",agentRuntimeInstanceId:other})}finally{gate.resolve()}
+  assert.deepEqual((await waiting).models,[model],"a switch meanwhile does not change whose list it is");held.mock.restore();
+  const before=f.checks()[1];
+  await api("/api/settings",profileOff);
+  for(const named of [profile,"gone"]){
+    const none=await api(url("cursor",named));
+    assert.deepEqual([none.models,none.ready,none.agentRuntimeInstanceId],[[],false,undefined],named);assert.match(none.error,/turned off or gone/);
+  }
+  assert.equal(f.checks()[1],before,"no other profile was asked");
   assert.deepEqual(await f.fx.log(),[]);
 });

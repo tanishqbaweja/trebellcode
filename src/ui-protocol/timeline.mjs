@@ -55,6 +55,9 @@ export const timelineThread=z.object({
   cwd:nullableString.optional(),
   model:nullableString.optional(),
   agent:z.unknown().optional(),
+  // How the thread's last message was worked on (settings.collaborationMode) and the harness profile it runs in.
+  settings:z.unknown().optional(),
+  runtimeInstanceId:nullableString.optional(),
   name:nullableString.optional(),
   preview:nullableString.optional(),
   providerMeta:z.unknown().optional(),

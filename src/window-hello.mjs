@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION, helloParams } from "./ui-protocol/hello.mjs";
-import { RELAY_THREAD_OWNERS, acpReplyOwners, canViewRelayThreads } from "./relay-thread-view.mjs";
+import { RELAY_THREAD_OWNERS, canViewRelayThreads, harnessSendList } from "./relay-thread-view.mjs";
 
 // What a window gets from the server by what it says in its hello (docs/ui-spec/15-wire.md WIRE-HELLO-01, WIRE-HELLO-02): the hello's
 // answer, the flag the server keeps with the window's socket, and what that flag decides: the frames the window gets, the shape of its
@@ -39,7 +39,7 @@ const UNREADABLE="A hello names the highest protocol version the window speaks (
  * classic one.
  * features: the socket's own; version: the server's; now: its clock, in milliseconds.
  */
-export function answerHello(window,params,{features,version,now=Date.now,segmentedHarnesses=null,cursorSubmit=false,acpReplies=[]}){
+export function answerHello(window,params,{features,version,now=Date.now,segmentedHarnesses=null,harnessSends=[]}){
   if(window.helloAnswer)return window.helloAnswer;
   const asked=helloParams.safeParse(params);
   const protocol=asked.success?Math.max(0,...SERVER_PROTOCOLS.filter(spoken=>spoken<=asked.data.protocol)):0;
@@ -53,10 +53,9 @@ export function answerHello(window,params,{features,version,now=Date.now,segment
   // Advertise only streams the relay actually segments. A second hello cannot widen the saved answer.
   const owners=segmentedHarnesses&&canViewRelayThreads(protocol,on)?RELAY_THREAD_OWNERS.filter(owner=>segmentedHarnesses.has(owner)):[];
   const view=owners.length?{relayThreads:Object.freeze(owners)}:{};
-  // Reading even a fully segmented thread gives no right to send to it.
-  if(cursorSubmit===true&&on.includes("submit")&&owners.includes("cursor"))view.relaySubmit=Object.freeze(["cursor"]);
-  const replies=acpReplyOwners(acpReplies).filter(owner=>owners.includes(owner)&&asked.data.acpReplies?.includes(owner));
-  if(on.includes("submit")&&replies.length)view.acpReplies=Object.freeze(replies);
+  // Reading even a fully segmented thread gives no right to send to it: the window asks for each harness it can drive.
+  const sends=harnessSendList(harnessSends).filter(owner=>asked.data.harnessSends?.includes(owner)&&(owner==="native"||owners.includes(owner)));
+  if(protocol===1&&on.includes("submit")&&sends.length)view.harnessSends=Object.freeze(sends);
   window.hello=Object.freeze({protocol,features:new Set(on),answers,...view});
   window.helloAnswer={result:{protocol,features:on,server:{version:String(version)},serverNowMs:now(),...view}};
   return window.helloAnswer;
