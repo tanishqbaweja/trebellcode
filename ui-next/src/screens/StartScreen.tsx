@@ -22,7 +22,7 @@ import { withDraftBack } from "../composer/sent-drafts";
 import { composerSendId } from "../composer/turn-state";
 import { pressOnce } from "../press/press-once";
 import { currentRoute } from "../router/router";
-import { openSettings } from "../sidebar/actions";
+import { openSettings } from "../settings/open";
 import { harnessWords } from "../sidebar/rows";
 import { canSendNative, defaultStart, nativeSendBlock, setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
@@ -190,7 +190,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
           followUpMode="queue"
           onSend={send}
           onStop={stop}
-          onConfigure={openSettings}
+          onConfigure={() => openSettings(runsIn.harness === "native" ? "models.provider" : `harnesses.${runsIn.harness}`)}
         />
       </div>
     </section>

@@ -14,6 +14,7 @@ import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
 import { harnessTurnOptions } from "./turn-start-params.mjs";
 import { DEFAULT_MODEL_PROVIDER, normalizeProviderId } from "./provider-manager.mjs";
+import { keptSettings, SettingNotSaved } from "./new-settings.mjs";
 import { isRetiredProviderSelection, migrateLegacyProjectSettings, migrateLegacyProviderSettings, migrateLegacyQueueItems } from "./legacy-provider-migration.mjs";
 
 const DEFAULT_STATE = Object.freeze({
@@ -282,6 +283,8 @@ export class TrebellStateStore {
     out.checkpoints=this.collections.checkpoints();out.usageRecords=this.collections.usage({since:0,limit:5000});out.verificationRecords=this.collections.verificationRecords({limit:1000});out.repositoryKnowledge=this.collections.knowledge({limit:5000});return out;
   }
   settings(){ return clone(this.state.settings); }
+  /** Each setting with the value it starts with. */
+  settingsAsTheyCame(){ return clone(DEFAULT_STATE.settings); }
   environmentDefaults(environmentId=null){
     const base={
       defaultModel:normalizeScopedSetting("defaultModel",this.state.settings.defaultModel),
@@ -321,20 +324,23 @@ export class TrebellStateStore {
     const all={...(this.state.settings.environmentDefaults||{})};const current={...(all[id]||{})};
     Object.assign(current,clean);for(const key of resetKeys||[])delete current[key];
     if(Object.keys(current).length)all[id]=current;else delete all[id];
-    this.state.settings.environmentDefaults=all;this.#save();return this.environmentDefaults(id);
+    const held=this.state.settings;this.state.settings={...held,environmentDefaults:all};
+    try{this.#save()}catch(error){this.state.settings=held;throw new SettingNotSaved(error)}
+    return this.environmentDefaults(id);
   }
   updateProjectSettings(path,environmentId,patch={},resetKeys=[]){
     const project=this.state.projects.find(item=>item.path===path&&normalizeEnvironmentId(item.environmentId)===normalizeEnvironmentId(environmentId));
     if(!project)throw new Error("Project was not found");
-    const next={...(project.settingsOverrides||{}),...normalizeScopedObject(patch)};for(const key of resetKeys||[])delete next[key];
-    project.settingsOverrides=next;
+    const held=clone(project),next={...(project.settingsOverrides||{}),...normalizeScopedObject(patch)};for(const key of resetKeys||[])delete next[key];
     const mirror={environmentId:normalizeEnvironmentId(environmentId),settingsOverrides:next};
     if(Object.prototype.hasOwnProperty.call(next,"defaultModel")||resetKeys.includes("defaultModel"))mirror.defaultModel=next.defaultModel??null;
     if(Object.prototype.hasOwnProperty.call(next,"defaultPermissionMode")||resetKeys.includes("defaultPermissionMode"))mirror.permissionMode=next.defaultPermissionMode??null;
     if(Object.prototype.hasOwnProperty.call(next,"defaultWorkspaceMode")||resetKeys.includes("defaultWorkspaceMode"))mirror.workspaceMode=next.defaultWorkspaceMode??null;
     if(Object.prototype.hasOwnProperty.call(next,"worktreeSubmodules")||resetKeys.includes("worktreeSubmodules"))mirror.worktreeSubmodules=next.worktreeSubmodules??null;
     if(Object.prototype.hasOwnProperty.call(next,"worktreeCleanup")||resetKeys.includes("worktreeCleanup"))mirror.worktreeCleanup=next.worktreeCleanup??null;
-    return {project:this.touchProject(path,mirror),...this.projectSettings(path,environmentId)};
+    // A project whose settings change has not been opened by that: Home opens the one used last. A change that cannot be written is not kept.
+    try{this.touchProject(path,mirror,{opened:false})}catch(error){for(const key of Object.keys(project))delete project[key];Object.assign(project,held);throw new SettingNotSaved(error)}
+    return {project:this.project(path,environmentId),...this.projectSettings(path,environmentId)};
   }
   // Only an explicit list of changed models narrows a save. Apply it to the current map without a read between requests.
   // A named model absent from the posted map means Default or Standard. All other entries belong to their own edits.
@@ -382,6 +388,7 @@ export class TrebellStateStore {
     return this.updateSettings({[name]:next});
   }
   updateSettings(patch={}){
+    patch=keptSettings(patch,this.state.settings);
     if("remoteAccessToken" in patch){patch={...patch};delete patch.remoteAccessToken}
     if("remoteAccessEnabled" in patch){patch={...patch};delete patch.remoteAccessEnabled}
     if("remoteAccessPort" in patch){patch={...patch};delete patch.remoteAccessPort}
@@ -410,8 +417,9 @@ export class TrebellStateStore {
     }
     if("modelOptionValues" in patch)patch={...patch,modelOptionValues:normalizeModelOptionSettings(patch.modelOptionValues)};
     if("panelAnimationMs" in patch){const value=Math.round(Number(patch.panelAnimationMs)||0);patch={...patch,panelAnimationMs:Math.max(0,Math.min(400,value))}}
-    this.state.settings={...this.state.settings,...patch};
-    this.#save();
+    // What cannot be written is not kept either, or the server would work with values that are gone at its next start.
+    const held=this.state.settings;this.state.settings={...held,...patch};
+    try{this.#save()}catch(error){this.state.settings=held;throw new SettingNotSaved(error)}
     return this.settings();
   }
   environments(){ return clone(this.state.environments); }
@@ -447,7 +455,7 @@ export class TrebellStateStore {
     if(!project)throw new Error("Project was not found");
     project.cloneJob=normalizeCloneJob(cloneJob);this.#save();return clone(project);
   }
-  touchProject(path,patch={}){
+  touchProject(path,patch={},{opened=true}={}){
     // An image icon the app cannot show is refused before anything changes, instead of quietly taking away the icon the project had.
     if(patch.icon?.kind==="image"&&!acceptedIconImage(patch.icon.value))throw new Error("Project icon images must be png, jpeg, webp or gif images under 1.4 MB.");
     const now=Date.now();
@@ -462,7 +470,7 @@ export class TrebellStateStore {
     else if(!project.settingsOverrides||typeof project.settingsOverrides!=="object")project.settingsOverrides={};
     if("cloneJob" in patch)project.cloneJob=normalizeCloneJob(patch.cloneJob);
     project.environmentId=environmentId;
-    project.lastOpenedAt=now;
+    if(opened)project.lastOpenedAt=now;
     if("name" in patch&&patch.name!=null) project.name=String(patch.name);
     if("defaultModel" in patch){project.defaultModel=patch.defaultModel?String(patch.defaultModel):null;if(project.defaultModel)project.settingsOverrides.defaultModel=normalizeScopedSetting("defaultModel",project.defaultModel);else delete project.settingsOverrides.defaultModel}
     if("permissionMode" in patch){project.permissionMode=patch.permissionMode?String(patch.permissionMode):null;if(project.permissionMode)project.settingsOverrides.defaultPermissionMode=normalizeScopedSetting("defaultPermissionMode",project.permissionMode);else delete project.settingsOverrides.defaultPermissionMode}

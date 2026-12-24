@@ -127,9 +127,10 @@ export function stepCommand(item){
   if(item.type!=="commandExecution"&&!run)return null;
   let line,given="",purpose="";
   if(run){
-    // Native's own command is an argument list: a script given to a shell is one argument of it, whatever it holds.
+    // Native's own command is an argument list: a script given to a shell is one argument of it, whatever it holds, and so is a program whose
+    // path holds a space. A command alone can be a whole line, but not one that ends as a program's file.
     const input=inputOf(item.arguments)??{},argv=Array.isArray(input.command)?input.command.map(String):[text(input.command),...(Array.isArray(input.args)?input.args.map(String):[])].filter(Boolean);
-    line=argv.map((word,index)=>index?asWord(word):word).join(" ");
+    line=argv.length>1||/^[A-Za-z]:[\\/].*\.(?:exe|cmd|bat|com)$/i.test(argv[0]??"")?argv.map(asWord).join(" "):argv[0]??"";
   }else{
     const input=inputOf(item.rawInput),title=joined(item.command);
     line=text(typeof item.rawInput==="string"&&!input?item.rawInput:"")||joined(input?.command)||joined(input?.cmd)||joined(input?.CommandLine)||title;

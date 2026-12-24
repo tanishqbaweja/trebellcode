@@ -21,21 +21,25 @@ import { WrenchIcon } from "@phosphor-icons/react/dist/csr/Wrench";
 import { attachmentName } from "../../../src/attachment-line.mjs";
 import { clockText, durationText } from "../format/durations";
 import { LEVEL_NAMES, nameOf } from "../format/names";
+import { useTimes } from "../format/times";
 import { formatTokens } from "../format/tokens";
 import { recordFolder } from "../app/new-draft";
+import { FileLinks, type FileReference } from "../markdown/file-links";
 import { useMarkdown } from "../markdown/load";
 import { ChangedFiles } from "./ChangedFiles";
 import { ChartCard } from "./ChartCard";
-import { chartName, replyParts } from "./charts";
+import { chartName } from "./charts";
+import { readReply } from "./marks";
+import { ReplyOffers } from "./ReplyOffers";
 import { CopyButton } from "./CopyButton";
+import { StepPictures } from "./StepPictures";
 import { pressOnce } from "../press/press-once";
 import { isContextItem, isNoticeItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
-import type { SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
+import type { StepPicture, SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
 import { RequestView } from "../requests/RequestView";
 import type { RequestRow } from "../requests/rows";
-import { fullDateTime } from "../sidebar/rows";
 import type { ItemRecord, SendRecord } from "../store/records";
-import { itemAt, itemKey, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
+import { itemAt, itemKey, itemTimesAt, selectChoices, threadOwner, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
 import { limitWords } from "./limit-words";
@@ -47,7 +51,7 @@ import type { ChangesRow, ChoiceRow, CompactionRow, ConversationRow, EndRow, Gro
 import { isAnswer, rowKey } from "./rows";
 import { commandFacts, isCommand, runningTail } from "./step-details";
 import { LineCounts, StepBody } from "./StepBody";
-import { STEP_ACTIONS, stepAction, stepLines, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
+import { STEP_ACTIONS, stepAction, stepLines, stepPictures, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
 import styles from "./Conversation.module.css";
 
 // The conversation's rows as they draw (03-conversation): the person's message (CONV-MSG-01), the turn's line, working and then folded
@@ -76,6 +80,8 @@ export interface ConversationScope {
 }
 
 export const ConversationScopeContext = createContext<ConversationScope | null>(null);
+// A file a reply names is read and shown by code of its own, which the first one opened loads (PERF-BUDGET-02).
+const ReplyFile = lazy(() => import("./ReplyFile").then(part => ({ default: part.ReplyFile })));
 
 function useScope(): ConversationScope {
   const scope = use(ConversationScopeContext);
@@ -610,7 +616,8 @@ function ReplyTime({ turnKey: key }: { readonly turnKey: string }) {
   const end = useTrebellStore(store, state => state.turns.byKey[key]?.completedAt ?? null);
   const offset = useTrebellStore(store, state => state.connection.clockOffsetMs ?? 0);
   const at = end === null ? null : new Date(end * 1000);
-  const full = at && fullDateTime(at.getTime());
+  const times = useTimes();
+  const full = at && times.full(at.getTime());
   const [now, setNow] = useState(Date.now);
   const today = at?.toDateString() === new Date(now + offset).toDateString();
   // Only a visible answer from today needs a wakeup. Use local midnight, not 24 hours after the reply or a polling clock.
@@ -623,7 +630,7 @@ function ReplyTime({ turnKey: key }: { readonly turnKey: string }) {
   }, [today, now, offset]);
   return at && full ? (
     <time className={styles.oneLine} data-tb="reply.time" data-tb-data="" dateTime={at.toISOString()} title={full}>
-      {today ? new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(at) : full}
+      {today ? times.clock(at.getTime()) : full}
     </time>
   ) : null;
 }
@@ -686,13 +693,16 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store, threadId } = useScope();
+  const { store, threadId, onCompose = null } = useScope();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => textDone(state, row.turnKey, row.itemKey));
   const said = item && isTextItem(item) ? item.text : "";
-  const { text, charts } = useMemo(() => replyParts(said, done), [said, done]);
-  const folder = useTrebellStore(store, state => (charts.length ? state.threads.byId[threadId]?.cwd ?? null : null));
-  const environmentId = useTrebellStore(store, state => (charts.length ? recordFolder(state.threads.byId[threadId])?.environmentId ?? null : null));
+  const marked = useTrebellStore(store, state => threadOwner(state, threadId) === "codex");
+  const { text, charts, offers } = useMemo(() => readReply(said, done, marked), [said, done, marked]);
+  const folder = useTrebellStore(store, state => state.threads.byId[threadId]?.cwd ?? null);
+  const environmentId = useTrebellStore(store, state => recordFolder(state.threads.byId[threadId])?.environmentId ?? null);
+  const [file, setFile] = useState<FileReference | null>(null);
+  const openFile = useCallback((next: FileReference) => setFile(held => (held?.path === next.path && held.line === next.line ? null : next)), []);
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
   const answer = item !== null && isAnswer(item);
   const actions = answer && !running && row.proposal === null;
@@ -712,7 +722,15 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   }, [replaced]);
   const body = (
     <div ref={trackText} className={styles.text} dir="auto" data-tb-data="">
-      <Prose text={text} done={done} />
+      <FileLinks value={folder === null ? null : openFile}>
+        <Prose text={text} done={done} />
+      </FileLinks>
+      {file && (
+        <Suspense fallback={null}>
+          <ReplyFile file={file} folder={folder} environmentId={environmentId} onClose={() => setFile(null)} />
+        </Suspense>
+      )}
+      {offers.length > 0 && done && onCompose && <ReplyOffers offers={offers} onPick={onCompose} />}
       {charts.map((chart, index) => <ChartCard key={`${chartName(chart)}\n${String(index)}`} chart={chart} threadId={threadId} folder={folder} environmentId={environmentId} />)}
     </div>
   );
@@ -856,6 +874,7 @@ function StepRowView({ row }: { readonly row: StepRow }) {
   const lines = status === "done" ? stepLines(tool) : null;
   const said = wordsText(words);
   const tail = status === "running" ? runningTail(tool, TAIL_LINES) : "";
+  const pictures = stepPictures(tool);
   return (
     <div className={styles.row} {...itemHooks(row, item, item?.type ?? "dynamicToolCall")} data-tb-state={status}>
       <div className={workLane(running, styles.stepRow)}>
@@ -882,9 +901,24 @@ function StepRowView({ row }: { readonly row: StepRow }) {
             {tail}
           </pre>
         )}
+        {pictures.length > 0 && <PicturesOfStep row={row} pictures={pictures} folder={folder} />}
         {open && <StepBody item={tool} status={status} folder={folder} />}
       </div>
     </div>
+  );
+}
+
+/** A step's pictures, with which of them the person made large. */
+function PicturesOfStep({ row, pictures, folder }: { readonly row: StepRow; readonly pictures: readonly StepPicture[]; readonly folder: string | null }) {
+  const { store, threadId } = useScope();
+  const environmentId = useTrebellStore(store, state => recordFolder(state.threads.byId[threadId])?.environmentId ?? null);
+  const choices = useTrebellStore(store, selectChoices(threadId));
+  const key = (index: number): string => rowKey("picture", row.key, String(index));
+  return (
+    <StepPictures
+      pictures={pictures} threadId={threadId} folder={folder} environmentId={environmentId}
+      large={index => choices[key(index)] === true} toggle={(index, large) => store.getState().choose(threadId, key(index), large)}
+    />
   );
 }
 
@@ -1119,7 +1153,8 @@ function EndRowView({ row }: { readonly row: EndRow }) {
   // harness told (CONV-LIMIT-01). Neither is a stop by one of the person's hooks.
   const limit = row.state === "limit", warns = limit || row.state === "stopped";
   const Mark = warns ? WarningIcon : WarningCircleIcon;
-  const known = limit ? limitWords(allowance, harness, Date.now()) : "";
+  const times = useTimes();
+  const known = limit ? limitWords(allowance, harness, Date.now(), times) : "";
   return (
     <div className={styles.row} data-tb-row-id={row.key} data-tb={limit ? "turn.limit" : warns ? "turn.end" : "turn.error"} data-tb-state={limit ? (allowance?.resetsAtMs == null ? "reset-unknown" : "reset-known") : warns ? "stopped" : undefined} data-tb-turn-id={row.turnId}>
       <div className={`${styles.lane} ${styles.error}`}>

@@ -258,7 +258,10 @@ test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
 // lazy app JS to 586.7 / 199.5 KB, 65.9 / 23.8 KB of it the colours of code, which the first opened step loads, and the first load's CSS
 // from 36.5 / 9.1 to 38.9 / 9.5 KB, the approval card's. Both limits rise by that growth. The first load's JS came to 514.2 / 163.6 KB
 // and went back to 482.6 / 155.5 KB with every string put where it is used, so its limit stays.
-const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:39.99,gzipKB:9.745},lazyJs:{rawKB:609.63,gzipKB:207.14}};
+// 2026-12-24: the Settings window with its search, its rows and General takes the lazy app JS to 612.9 / 211 KB and, as its frame is there
+// before its code is, the first load's CSS to 41.8 / 10 KB. Both limits rise by that growth, 26.5 / 11.5 and 2.9 / 0.5 KB. The first load's
+// JS came to 492.9 / 159.1 KB and went back to 490.2 / 158.2 KB with the snooze form loaded as it opens, so its limit stays.
+const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:42.89,gzipKB:10.245},lazyJs:{rawKB:636.13,gzipKB:218.64}};
 const nextBuildDir=join(repoRoot,".trebell-budgets-next"),nextOutDir=join(nextBuildDir,"ui-next-dist");
 
 test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},async()=>{

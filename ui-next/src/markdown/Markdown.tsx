@@ -14,6 +14,7 @@ const LOOK: MarkdownLook = {
   copy: styles.copy,
   refused: styles.refused,
   pre: styles.pre,
+  file: styles.file,
   picture: styles.picture,
   pictureAddress: styles.pictureAddress,
 };

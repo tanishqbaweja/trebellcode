@@ -2,6 +2,7 @@ import { isProposal, isQuestionItem, isTextItem, isUserMessageItem, type Context
 import { insertRequests, questionRow, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, openingClientId, openingMessage, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
+import type { Visibility } from "../settings/next-ui";
 import { planIsLong } from "./proposed-plan";
 import { reasoningItemText } from "./reasoning-text";
 import { stepAction, stepLines, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } from "./steps";
@@ -334,6 +335,8 @@ interface TurnPlace {
   readonly foldedOnce: boolean;
   /** A running turn whose live tool line has shown: it stays until the turn ends, whatever a later read says of its phase. */
   readonly liveShown: boolean;
+  /** How much of the work shows (CONV-VIS-01). */
+  readonly visibility: Visibility;
 }
 
 /**
@@ -347,7 +350,7 @@ function openByRule(turn: TurnRecord, place: TurnPlace): boolean {
 }
 
 /** What the rows of a turn's steps need: what each step does and whether it reads failed, by the step's row key. */
-type StepFacts = Map<string, { readonly action: StepAction; readonly failed: boolean; readonly lines: ReturnType<typeof stepLines> }>;
+type StepFacts = Map<string, { readonly action: StepAction; readonly failed: boolean; readonly over: boolean; readonly lines: ReturnType<typeof stepLines> }>;
 
 // Runs of two or more steps with nothing else between them, each as its group line (CONV-GROUP-01), the steps under it when the person
 // opened the group, else only its failed ones; a single step keeps its own line. A group is keyed by its first step, so it keeps its key
@@ -487,7 +490,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
       const isFailed = status === "failed";
       work.push({ kind: "step", key: own, itemKey: key, itemId: item.id, turnKey: tKey, turnId: turn.id });
       // Only a change that went through added or removed anything.
-      facts.set(own, { action: stepAction(tool), failed: isFailed, lines: status === "done" ? stepLines(tool) : null });
+      const over = status !== "running" && status !== "pending" && status !== "awaitingApproval";
+      facts.set(own, { action: stepAction(tool), failed: isFailed, over, lines: status === "done" ? stepLines(tool) : null });
       steps += 1;
       if (isFailed) {
         failed += 1;
@@ -507,20 +511,31 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   const choice = place.choices[lineKey];
   const byRule = openByRule(turn, place);
   const open = choice ?? byRule;
+  // The setting only leaves rows out: the counts of the turn's line are those of all its work.
+  const kept = place.visibility === "all" ? work : work.filter(row => place.visibility === "hideFinished" ? !facts.get(row.key)?.over || facts.get(row.key)!.failed : tells(row, items));
   // Steps group only in a finished turn's opened fold; a stopped turn that stays open as the thread's newest keeps them on their own lines.
   const grouped = ended && open && !(turn.status === "cancelled" && byRule);
-  const shown = !open ? work.filter(row => stays.has(row.key)) : grouped ? groupedRows(threadId, turn.id, work, facts, place.choices) : work;
+  const shown = !open ? kept.filter(row => stays.has(row.key)) : grouped ? groupedRows(threadId, turn.id, kept, facts, place.choices) : kept;
   const rows: ConversationRow[] = [];
+  const only = place.visibility === "repliesOnly";
   if (message) rows.push(message);
-  rows.push({ kind: "turnLine", key: lineKey, turnKey: tKey, turnId: turn.id, sendId: null, open, steps, failed });
+  if (!only || !ended) rows.push({ kind: "turnLine", key: lineKey, turnKey: tKey, turnId: turn.id, sendId: null, open, steps, failed });
   // The send's notices show first among the turn's own items, under its line, and stay in view when it folds.
   rows.push(...place.notices, ...shown);
   const end = turnEnd(turn, items);
   if (end) rows.push({ kind: "end", key: rowKey("end", threadId, turn.id), turnKey: tKey, turnId: turn.id, state: end });
-  if (ended && turn.changes?.files.length) rows.push({ kind: "changes", key: rowKey("changes", threadId, turn.id), turnKey: tKey, turnId: turn.id });
+  if (ended && !only && turn.changes?.files.length) rows.push({ kind: "changes", key: rowKey("changes", threadId, turn.id), turnKey: tKey, turnId: turn.id });
   // A relay may send a real step without a model-call phase. It needs the live line even with the work folded.
   if (!ended && (turn.phase !== null || place.liveShown || (place.relay && (steps > 0 || runningRetry(turn) !== undefined)))) rows.push({ kind: "live", key: rowKey("live", threadId, turn.id), turnKey: tKey, turnId: turn.id });
   return rows;
+}
+
+/** Whether a row of a turn's work shows with Replies only: what the person said, the answer, what waits on them or was answered, and warnings. */
+function tells(row: ConversationRow, items: readonly ItemRecord[]): boolean {
+  if (row.kind === "message" || row.kind === "request") return true;
+  if (row.kind !== "text" && row.kind !== "notice") return false;
+  const item = items.find(each => itemKey(each.threadId, each.turnId, each.id) === row.itemKey);
+  return item !== undefined && (row.kind === "text" ? isAnswer(item) : item.type === "notice" && item.tone === "warning");
 }
 
 /** A send's steps that failed with a notice and let its turn go on (WIRE-SUBMIT-02), in the order they came; turnId: the turn it started. */
@@ -705,7 +720,8 @@ const samePlace = (held: TurnInputs, place: TurnPlace): boolean =>
   held.choices === place.choices &&
   held.newest === place.newest &&
   held.foldedOnce === place.foldedOnce &&
-  held.liveShown === place.liveShown;
+  held.liveShown === place.liveShown &&
+  held.visibility === place.visibility;
 
 /**
  * Makes the function that gives a thread's rows from the store, for a selector: it gives the same list, row for row the same objects,
@@ -715,7 +731,7 @@ const samePlace = (held: TurnInputs, place: TurnPlace): boolean =>
  * their objects and do not draw again (CONV-SYNC-02). The sends of this window whose turn has not started follow the thread's turns. It
  * keeps what the rules need to remember: the stopped turns that have folded, and the running turns whose live tool line has shown.
  */
-export function threadRowsSelector(threadId: string): (state: TrebellState) => readonly ConversationRow[] {
+export function threadRowsSelector(threadId: string, visibility: Visibility = "all"): (state: TrebellState) => readonly ConversationRow[] {
   const turns = new Map<string, TurnInputs>();
   const foldedOnce = new Set<string>();
   const liveShown = new Set<string>();
@@ -755,6 +771,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
         newest,
         foldedOnce: foldedOnce.has(tKey),
         liveShown: liveShown.has(tKey),
+        visibility,
       };
       if (held && held.turn === turn && samePlace(held, place) && sameItems(held, keys, byKey)) {
         byTurn.set(turn.id, held.rows);
@@ -824,6 +841,8 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     moves = nextMoves;
     unplaced = kept(unplaced, requests.get(null) ?? []);
     rows.push(...unplaced);
+    // Between the turns Replies only leaves out the dividers and the lines that say what the thread went on with.
+    if (visibility === "repliesOnly") for (let at = rows.length - 1; at >= 0; at--) if (rows[at]!.kind === "compaction" || rows[at]!.kind === "choice") rows.splice(at, 1);
     if (!sameList(rows, last)) last = rows;
     return last;
   };

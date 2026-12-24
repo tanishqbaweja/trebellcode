@@ -1,3 +1,4 @@
+import { times as now, type Times } from "../format/times";
 import type { TurnError } from "../protocol/wire";
 import { t } from "../strings/strings";
 
@@ -18,20 +19,18 @@ function usedWords(minutes: number): string {
 }
 
 /** When the allowance is back, as the person's own clock and calendar have it: the time alone for today, else with the day. */
-function resetWords(atMs: number, nowMs: number, locale?: string): string {
-  const at = new Date(atMs);
-  const time = new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(at);
-  if (at.toDateString() === new Date(nowMs).toDateString()) return t("conv.limit.resetsToday", { time });
-  const day = new Intl.DateTimeFormat(locale, atMs - nowMs < 6 * DAY * 60_000 ? { weekday: "long" } : { day: "numeric", month: "long" }).format(at);
-  return t("conv.limit.resetsOn", { day, time });
+function resetWords(atMs: number, nowMs: number, times: Times): string {
+  const time = times.clock(atMs);
+  if (new Date(atMs).toDateString() === new Date(nowMs).toDateString()) return t("conv.limit.resetsToday", { time });
+  return t("conv.limit.resetsOn", { day: times.comingDay(atMs, nowMs), time });
 }
 
 /** The sentences under a limit's line, or none where the harness said nothing beyond its words. */
-export function limitWords(limit: UsageLimit | undefined, harness: string, nowMs: number, locale?: string): string {
+export function limitWords(limit: UsageLimit | undefined, harness: string, nowMs: number, times: Times = now()): string {
   if (!limit) return "";
   return [
     limit.windowMins === null ? "" : usedWords(limit.windowMins),
-    limit.resetsAtMs === null ? "" : resetWords(limit.resetsAtMs, nowMs, locale),
+    limit.resetsAtMs === null ? "" : resetWords(limit.resetsAtMs, nowMs, times),
     limit.more === "self" ? t("conv.limit.more.self", { harness }) : limit.more === "owner" ? t("conv.limit.more.owner") : "",
   ].filter(Boolean).join(" ");
 }

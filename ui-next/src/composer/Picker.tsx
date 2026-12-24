@@ -49,6 +49,10 @@ export interface PickerProps {
   readonly onPick: (value: string) => boolean;
   /** Why the picker cannot open now, which describes it for a screen reader as its tooltip says it; null while it can. */
   readonly off?: string | null;
+  /** A look of its own for the button, and what names and describes it, where it stands outside the composer's footer. */
+  readonly look?: string | undefined;
+  readonly labelledBy?: string;
+  readonly describedBy?: string | undefined;
   /** The handlers of the button's tooltip, which shows its whole words and its command's key. */
   readonly tip?: { readonly handlers: TooltipHandlers; readonly tip: ReactNode } | null;
   /** The window's command that opens the picker (data-tb-shortcut), when it has one. */
@@ -79,7 +83,7 @@ function place(list: HTMLElement, button: HTMLElement): void {
 const optionsIn = (list: HTMLElement | null): HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
 
 export function Picker(props: PickerProps) {
-  const { hook, data, children, listName, group = null, options, actions = false, open, start = "checked", onOpen, onPick, off = null, tip = null, shortcut } = props;
+  const { hook, data, children, listName, group = null, options, actions = false, open, start = "checked", onOpen, onPick, off = null, tip = null, shortcut, look, labelledBy, describedBy } = props;
   const button = useRef<HTMLButtonElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
   const listId = `picker-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -185,7 +189,9 @@ export function Picker(props: PickerProps) {
       <button
         ref={button}
         type="button"
-        className={styles.button}
+        className={look ? `${styles.button} ${look}` : styles.button}
+        aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
         data-tb={hook}
         {...data}
         data-tb-shortcut={shortcut}
@@ -193,7 +199,7 @@ export function Picker(props: PickerProps) {
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-disabled={off === null ? undefined : true}
-        aria-description={off ?? undefined}
+        aria-description={off || undefined}
         onClick={pressOnce(() => {
           if (off === null) onOpen(!open);
         })}
@@ -221,7 +227,8 @@ export function Picker(props: PickerProps) {
               </div>
             )}
           </div>,
-          document.body,
+          // Under a window that is modal the rest of the page takes no press.
+          button.current?.closest("dialog") ?? document.body,
         )}
     </>
   );

@@ -7,11 +7,12 @@ import { ThreadRequests } from "../requests/RequestView";
 import { useRoute } from "../router/router";
 import type { Route } from "../router/routes";
 import { Home } from "../screens/Home";
+import { SettingsWindow } from "../settings/SettingsWindow";
 import { Shell } from "../shell/Shell";
 import { appSidebarSource, startSeenMarks } from "../sidebar/app-source";
 import { appTimeline } from "../socket/connection";
 import { selectConnectionStatus, selectPanel, useTrebell } from "../store/store";
-import { readAppSettings } from "./app-settings";
+import { readAppSettings, watchSettings } from "./app-settings";
 import { DraftArrival } from "./draft-arrival";
 import { lazyPart } from "./lazy-part";
 import { readProjects } from "./projects";
@@ -52,7 +53,9 @@ function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "
     const source = appSidebarSource();
     const stopCommands = startWindowKeys(source);
     const stopSeen = startSeenMarks(source.store);
+    const stopSettings = watchSettings();
     return () => {
+      stopSettings();
       stopCommands();
       stopSeen();
     };
@@ -70,6 +73,7 @@ function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "
       </Suspense>
       <Feedback />
       <Palette />
+      <SettingsWindow />
     </Shell>
   );
 }

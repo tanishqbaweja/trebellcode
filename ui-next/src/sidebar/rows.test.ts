@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { timesIn } from "../format/times";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import { ageOf, folderName, harnessName, markPulses, otherHarness, pullRequestChip, rowEnd, rowState, stateWord } from "./rows";
 import { AgeClock } from "./age-clock";
@@ -33,15 +34,15 @@ test("PRIN-VOICE-02: ages read now, 5m, 3h, 2d up to 7 days, then the date in th
   assert.deepEqual(ageOf(NOW - 3 * 3_600_000 - 59_000, NOW), { id: "format.age.hours", values: { hours: 3 } });
   assert.deepEqual(ageOf(NOW - 2 * 86_400_000, NOW), { id: "format.age.days", values: { days: 2 } });
   assert.deepEqual(ageOf(NOW - 7 * 86_400_000 - 1000, NOW), { id: "format.age.days", values: { days: 7 } });
-  assert.deepEqual(ageOf(new Date(2026, 11, 1, 12).getTime(), NOW, "en-US"), { data: "Dec 1" });
-  assert.deepEqual(ageOf(new Date(2025, 5, 3, 12).getTime(), NOW, "en-US"), { data: "Jun 3, 2025" });
+  assert.deepEqual(ageOf(new Date(2026, 11, 1, 12).getTime(), NOW, timesIn("en-US")), { data: "Dec 1" });
+  assert.deepEqual(ageOf(new Date(2025, 5, 3, 12).getTime(), NOW, timesIn("en-US")), { data: "Jun 3, 2025" });
 });
 
 test("SIDEBAR-ROW-01 d: a snoozed thread's row reads when it wakes, and once that time has passed while it is still snoozed, Due to wake", () => {
   const snoozed = { section: { kind: "snoozed" as const, name: null }, activityAtMs: NOW - 60_000 };
   // Monday 9:00 in the person's own time zone, which the row reads it in.
   const monday = new Date(2026, 11, 21, 9, 0).getTime();
-  const shown = rowEnd({ ...snoozed, snoozedUntil: monday }, NOW, "en-US");
+  const shown = rowEnd({ ...snoozed, snoozedUntil: monday }, NOW, timesIn("en-US"));
   assert.ok("id" in shown && shown.id === "sidebar.row.wakes", "Wakes, with its time");
   assert.match(String("id" in shown ? shown.values?.["time"] : ""), /^Mon \d{1,2}:00/);
   assert.deepEqual(rowEnd({ ...snoozed, snoozedUntil: NOW - 1 }, NOW), { id: "sidebar.row.wakeDue" });

@@ -8,7 +8,8 @@ import { TrebellMark } from "../brand/TrebellMark";
 import { useCommandKey, type CommandId } from "../keys/commands";
 import { useRegionDraw } from "../perf";
 import { pressOnce } from "../press/press-once";
-import { clearFailure, openSettings } from "../sidebar/actions";
+import { openClassic, openSettings } from "../settings/open";
+import { clearFailure } from "../sidebar/actions";
 import { FailureLine } from "../sidebar/Feedback";
 import { appSidebarSource } from "../sidebar/app-source";
 import { toggleSidebar, useSidebarShown } from "../sidebar/layout";
@@ -53,7 +54,7 @@ const CONNECTION_WORDS = {
 export function HarnessButton() {
   const source = useSidebarSource(appSidebarSource);
   const socket = useTrebellStore(source.store, selectConnectionStatus);
-  const { harness, ready, status, starting, provider, providerName } = useStore(setup);
+  const { harness, ready, status, starting, provider, providerName, needsKey } = useStore(setup);
   const state = !harness ? "starting" : socket === "dropped" || socket === "stopped" ? "disconnected"
     : socket !== "ready" || starting ? "connecting" : ready ? "connected" : "disconnected";
   const word = t(CONNECTION_WORDS[state]);
@@ -69,7 +70,7 @@ export function HarnessButton() {
   </>);
   return <>
     <button className={styles.harness} type="button" data-tb="sidebar.harness" data-tb-state={state} disabled={!harness} aria-haspopup="dialog"
-      onClick={pressOnce(openSettings)} {...handlers}>
+      onClick={pressOnce(() => openSettings(!native ? `harnesses.${harness}` : needsKey ? "models.key" : "models.provider"))} {...handlers}>
       {label ? <>
         <span className={styles.identity}>
           <span data-tb-data={name && "data" in name ? "" : undefined}>{label}</span>
@@ -151,8 +152,8 @@ export function Sidebar() {
       <ThreadsHeading source={source} />
       <SidebarList source={source} shown={shown.state !== "hidden"} query={query} />
       <footer className={styles.footer}>
-        <button type="button" data-tb="sidebar.settings" data-tb-shortcut="settings" onClick={pressOnce(openSettings)}>{t("sidebar.settings")}{settingsKey && <TipKey>{settingsKey}</TipKey>}</button>
-        <button type="button" data-tb="sidebar.usage" onClick={pressOnce(openSettings)}>{t("sidebar.usage")}</button>
+        <button type="button" data-tb="sidebar.settings" data-tb-shortcut="settings" onClick={pressOnce(() => openSettings())}>{t("sidebar.settings")}{settingsKey && <TipKey>{settingsKey}</TipKey>}</button>
+        <button type="button" data-tb="sidebar.usage" onClick={pressOnce(openClassic)}>{t("sidebar.usage")}</button>
         <HarnessButton />
       </footer>
       {shown.handle && shown.state === "docked" ? (

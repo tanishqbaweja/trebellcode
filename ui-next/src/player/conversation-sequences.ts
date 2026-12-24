@@ -818,13 +818,13 @@ const BROKEN_STEP: ConversationSequence = { live: opened(BROKEN_STEP_TURNS), reo
 // as the turn's answer and the turn ends. Each is also the thread opened again, its turn stored.
 
 /** A turn whose reply streams in pieces everyMs apart once its segment starts, completes 1.5 s after its last piece, and then ends. */
-function markdownTurn(said: string, pieces: readonly string[], everyMs: number): ConversationSequence {
+function markdownTurn(said: string, pieces: readonly string[], everyMs: number, threadFields: Readonly<Record<string, unknown>> = {}): ConversationSequence {
   const items = (text: string) => [message("tu-8", "c-20", said), reply("tu-8", "segment-tu-8-1", text)];
   const text = pieces.join("");
   const last = 1010 + (pieces.length - 1) * everyMs;
   return {
     live: [
-      ...opened([]),
+      ...opened([], threadFields),
       turnStarted(100, "tu-8", items("").slice(0, 1)),
       modelCall(110, "tu-8", 1),
       started(1000, "tu-8", segment("segment-tu-8-1")),
@@ -832,7 +832,7 @@ function markdownTurn(said: string, pieces: readonly string[], everyMs: number):
       completed(last + 1500, "tu-8", reply("tu-8", "segment-tu-8-1", text)),
       ended(last + 1600, "tu-8", 100, items(text), "completed"),
     ],
-    reopen: opened([storedTurn("tu-8", 100, items(text))]),
+    reopen: opened([storedTurn("tu-8", 100, items(text))], threadFields),
   };
 }
 
@@ -887,7 +887,8 @@ const MARKDOWN_RESYNC: ConversationSequence = {
 };
 
 // The kinds of Markdown a reply shows as such (CONV-TEXT-01 a): a heading, bold text, a list, a numbered list with code in its line, a
-// table, a link to a web page, a link to a file's path, which reads as text, and a code block, a block a piece.
+// table, a link to a web page, a link to a file's path, which reads as text in this thread, as it has no folder, and a code block, a block
+// a piece.
 export const KINDS_PIECES: readonly string[] = [
   "## Where the offsets come from\n\n",
   "The parser counts **each column** from the start of its line.\n\n",
@@ -897,7 +898,7 @@ export const KINDS_PIECES: readonly string[] = [
   "See [the guide](https://example.com) and [the parser](src/parser.mjs).\n\n",
   "```js\nconst column = offset + 1;\n```\n",
 ];
-const MARKDOWN_KINDS = markdownTurn("Show where the offsets come from", KINDS_PIECES, 200);
+const MARKDOWN_KINDS = markdownTurn("Show where the offsets come from", KINDS_PIECES, 200, { cwd: null });
 
 /** The conversation's sequences, by name, which the gallery's conversation page offers. */
 export const CONVERSATION_SEQUENCES = {

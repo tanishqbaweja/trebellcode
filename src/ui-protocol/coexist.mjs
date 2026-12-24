@@ -4,8 +4,8 @@ import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT } fro
 // What the new UI shares with the classic UI beside the sockets (WIRE-COEXIST-01, WIRE-COEXIST-02, WIRE-COEXIST-04): the values it
 // keeps in the browser's storage under its own keys, the settings patch it posts, and the part of /api/bootstrap it reads.
 
-// The keys of the settings object the new UI may write: its own nextUi, always whole since a patch replaces a key's value, and the
-// shared keys, only in the shapes the classic reads (src/trebell-state.mjs). Every other key is left alone, so it is refused here.
+// The keys of the settings object the new UI may write: its own nextUi, by the keys that change (null takes one away, src/new-settings.mjs),
+// and the shared keys, only in the shapes the classic reads (src/trebell-state.mjs). Every other key is left alone, so it is refused here.
 const sharedSettings=z.object({
   nextUi:z.record(z.string(),z.unknown()).optional(),
   appearance:z.string().min(1).optional(),
@@ -13,6 +13,9 @@ const sharedSettings=z.object({
   panelAnimationMs:z.int().nonnegative().optional(),
   keybindingRules:z.array(z.unknown()).optional(),
   followUpMode:z.enum(["queue","steer"]).optional(),
+  autoCompactContext:z.boolean().optional(),
+  autoCompactThresholdPercent:z.int().min(70).max(95).optional(),
+  continueThreadsAfterRestart:z.boolean().optional(),
   notifications:z.boolean().optional(),
   notificationSound:z.boolean().optional(),
   defaultPermissionMode:z.enum(["supervised","edits","auto","full","read-only"]).optional(),
@@ -43,4 +46,5 @@ export const nextStorageValues=Object.freeze({
   appearance:z.object({mode:z.enum(["system","light","dark"]),theme:z.string().min(1)}),
   layout:z.object({sidebarWidth:z.number().positive(),rightPanelWidth:z.number().positive(),terminalHeight:z.number().positive()}),
   panel:z.object({state:z.enum(["closed","docked"])}),
+  settings:z.object({section:z.string().min(1)}),
 });

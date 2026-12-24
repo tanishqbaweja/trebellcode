@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { parseAst } from "vite";
-import { stringTable, stringsInPlace, stringsWhereUsed } from "../scripts/strings-in-place.mjs";
+import { stringTable, stringTableAt, stringsInPlace, stringsWhereUsed } from "../scripts/strings-in-place.mjs";
 import { format, strings } from "../ui-next/src/strings/strings.ts";
 
 // The build puts every string of the new UI where it is used (PERF-BUDGET-01). The browser tests read the page such a build makes; these
@@ -14,7 +14,10 @@ const placed=code=>stringsInPlace(code,parseAst(code),TABLE,FROM);
 const IMPORT='import { t } from "../strings/strings";';
 
 test("PERF-BUDGET-01 c: the build reads every string from the module as the app does",async()=>{
-  assert.deepEqual(Object.fromEntries(stringTable(await readFile(MODULE,"utf8"))),{...strings});
+  assert.deepEqual(Object.fromEntries(stringTableAt(MODULE)),{...strings});
+  const beside={"./more":'export const MORE={"b.one":"Two"} as const;'};
+  assert.deepEqual([...stringTable('import { MORE } from "./more";const STRINGS={"a.one":"One",...MORE} as const;',name=>beside[name])],[["a.one","One"],["b.one","Two"]],"a chapter's own file");
+  assert.throws(()=>stringTable('import { MORE } from "./more";const STRINGS={...MORE};'),/takes strings from \.\/more, which was not given/);
   assert.throws(()=>stringTable("export const OTHER={}"),/no table named STRINGS/);
 });
 
