@@ -100,6 +100,8 @@ test("WIRE-CODEX-02: Supervised asks before every command and edit of Codex's, f
     const {result:{thread}}=await classic.rpc("thread/start",{cwd:w.cwd,model:"gpt-6-astra"});await classic.rpc("turn/start",{threadId:thread.id,cwd:w.cwd,input:[{type:"text",text:"Test it"}],approvalPolicy:"on-request",sandboxPolicy:{type:"workspaceWrite"},...level});
     await until(()=>classic.asked.filter(request=>request.method==="item/commandExecution/requestApproval").length===at+1,"the classic to be asked");assert.equal((await w.requests("turn/start")).at(-1).params.approvalPolicy,"untrusted");
   }
+  // Codex gives its questions to a reviewer model of its own for some accounts, so both windows' requests name the person.
+  for(const [method,count] of [["thread/start",3],["turn/start",4]])assert.deepEqual((await w.requests(method)).map(({params})=>params.approvalsReviewer),Array(count).fill("user"),method);
   assert.equal(JSON.stringify(await w.requests()).includes("_trebell"),false);
 });
 

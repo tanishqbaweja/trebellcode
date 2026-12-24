@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 - 2026-12-24 (S2-flow): COMPOSER-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): COMPOSER-FOLLOW-01: a message that just missed its turn goes next (check c), and a command of the agent's is queued during a turn (check f).
+- 2026-12-24 (S2-codex): COMPOSER-HARNESS-02: Codex as the app's default counts once the first run is done, since every fresh install names it (check d).
 - 2026-12-24 (S2-codex): COMPOSER-HARNESS-01 takes Codex in: its thread's own level and speed, which Codex keeps, and its speeds by Codex's names.
 - 2026-12-24 (S2-rows): COMPOSER-MODEL-01: what a harness says of a model shows under its name. COMPOSER-SLASH-01: a command's description takes one line, whole in its tooltip. COMPOSER-CONTEXT-01: a thread opened again shows its newest reading at once. COMPOSER-QUEUE-01: a queued message whose start failed says why until it goes, and a note about a message goes with it.
 - 2026-12-24 (S2-sends): One composer for every harness. New: COMPOSER-HARNESS-01 (a harness's own models, options, working mode, agent and commands), COMPOSER-HARNESS-02 (where a new thread runs) and COMPOSER-HARNESS-03 (the account a thread goes on with). COMPOSER-SEND-01 loses the reasons of a harness switch. COMPOSER-SLASH-01, COMPOSER-FOLLOW-01 and COMPOSER-QUEUE-01 cover every harness. Replaces U2-3's reply step for Cursor alone.
@@ -332,13 +333,14 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **States:** Trebell Native / another harness / one of its profiles / off while the message is on its way.
 - **Data:** `GET /api/harnesses` (WIRE-COEXIST-02); the last pick, `lastStart` in `trebell-next:composer` (WIRE-COEXIST-01); the app's default harness (`agentRuntime` in `/api/bootstrap`); the submit's `harness` and `profile` (WIRE-SUBMIT-01).
 - **Rules:**
-  - Without a pick, a draft starts where the last one was picked in this browser, else in the app's default harness, else in Trebell Native, each only while the server offers it.
+  - Without a pick, a draft starts where the last one was picked in this browser, else in the app's default harness, else in Trebell Native, each only while the server offers it. Codex counts as the default once the first run is done: every fresh install names it, chosen or not (PRIN-NATIVE-01).
   - Picking one changes neither the app's default nor any other thread, and starts nothing. A harness that cannot run says why in the note line, with the draft kept.
   - A model, mode or agent picked for one harness is not carried to another.
 - **Checks:**
   - a. Given Claude Code with the profiles Personal and Work, when the person picks Work and sends, then one submit names `claude` and that profile, and a reload starts the next draft in Claude Code, Work.
   - b. Given OpenCode as the app's default and no earlier pick, then the first draft starts in OpenCode.
   - c. Given Muse Code not installed, when the person picks it, then the note line gives the server's reason, Send is off and the text stays.
+  - d. Given Codex as the app's default and no earlier pick, then the first draft starts in Trebell Native until the first run is done, and in Codex from then on.
 - **Test hooks:** `data-tb="start.harnessPicker"` with `data-tb-harness`; `data-tb="start.harness"` with `data-tb-harness` and `data-tb-profile`.
 - **Sources:** `src/harness-profile.mjs`; LAYOUT-START-01; LEDGER-COMP-62, LEDGER-COMP-63.
 
