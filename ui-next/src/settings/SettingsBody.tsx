@@ -3,12 +3,15 @@ import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
+import { inDesktop } from "../shell/desktop";
 import { NARROW_NARROW } from "../shell/sizes";
 import { t } from "../strings/strings";
 import { Library } from "./appearance/Library";
 import { library } from "./appearance/making";
 import { FolderRead } from "./appearance/ThemePick";
 import { Changed } from "./changed/Changed";
+import { DesktopRead } from "./desktop/Desktop";
+import { desktopRead } from "./desktop/held";
 import { focusControl } from "./focus";
 import { MarkedContext, markOf } from "./marked";
 import { ModelsHead } from "./models/Models";
@@ -79,6 +82,9 @@ function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (row: s
   };
 }
 
+// The search and What you changed know the desktop app's own settings too, whichever section opens first.
+if (inDesktop()) void desktopRead.read();
+
 export function SectionBody({ section, go, onReady }: { readonly section: string; readonly go: OpenSettings["go"]; readonly onReady: () => void }) {
   const settings = useMemo(() => SETTINGS.filter(setting => sectionOf(setting.id) === section), [section]);
   // The search among other people's themes stands in its section's place.
@@ -98,7 +104,7 @@ interface OwnOfSection {
   readonly List?: ComponentType<ListProps>;
   readonly Last?: ComponentType;
 }
-const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, shortcuts: { List: Shortcuts }, storage: { Above: Held, Last: Untouched } };
+const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, shortcuts: { List: Shortcuts }, desktop: { Above: DesktopRead }, storage: { Above: Held, Last: Untouched } };
 
 /** A section's settings in their order, the fold last. */
 export function SettingsList({ section, settings: all, go, Above, List, Last }: OwnOfSection & {

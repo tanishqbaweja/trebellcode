@@ -1,7 +1,9 @@
-import { notificationSettings, readAppSettings } from "../app/app-settings";
+import { alertSettings, readAppSettings } from "../app/app-settings";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import type { TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
+import { desktopPart } from "./desktop";
+import { soundFor } from "./sounds";
 
 interface Notice {
   readonly id: string;
@@ -27,20 +29,25 @@ function noticeKind(record: ThreadFeedRecord) {
 }
 
 async function notify(store: TrebellStore, record: ThreadFeedRecord): Promise<void> {
-  const bridge = (globalThis as { trebellDesktop?: { notify?: (notice: Notice) => void } }).trebellDesktop;
-  if (!bridge?.notify || attending()) return;
+  const show = desktopPart<(notice: Notice) => void>("notify");
+  if (!show || attending()) return;
   const kind = noticeKind(record);
   if (!kind || !words[kind]) return;
-  // Share the shell's read. An event can arrive before the person's choice to turn notifications off.
+  // Share the shell's read. An event can arrive before the person's choice to turn alerts off.
   await readAppSettings();
-  if (!notificationSettings.enabled || attending()) return;
+  const calls = (): boolean => (alertSettings.alerts || alertSettings.sounds) && (kind !== "finished" || alertSettings.finished);
+  if (!calls() || attending()) return;
   // The thread may have moved, been renamed or stopped waiting while the settings were on their way.
   const current = store.getState().feed.records[record.id];
   if (!current?.attention || current.attention.id !== record.attention?.id || noticeKind(current) !== kind) return;
   const [title, body] = words[kind];
   const thread = current.title?.trim() || t("sidebar.row.untitled");
+  const ended = kind === "finished" || kind === "failed" ? "done" : "waits";
+  if (alertSettings.sounds) soundFor(ended, alertSettings.picked[ended]);
+  if (!alertSettings.alerts) return;
   try {
-    bridge.notify({ id: current.attention.id, title: t(title), body: t(body, { thread }), silent: !notificationSettings.sound });
+    // The computer's own sound never adds to the window's.
+    show({ id: current.attention.id, title: t(title), body: t(body, { thread }), silent: true });
   } catch {
     // A desktop that has already closed cannot show this event. Do not play it on a reconnect.
   }

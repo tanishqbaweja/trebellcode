@@ -72,7 +72,7 @@ test("every example in 15-wire.md matches the wire contract, and every method in
   const socket=examples.filter(example=>example.kind==="socket");
   assert.ok(socket.length>=90,`the socket messages of the examples are read: ${socket.length}`);
   assert.equal(examples.filter(example=>example.kind==="http").length,4);
-  assert.equal(examples.filter(example=>example.kind==="storage").length,2);
+  assert.equal(examples.filter(example=>example.kind==="storage").length,3);
   const items=new Set(examples.map(example=>/\((WIRE-[A-Z]+-\d+)\)$/.exec(example.at)?.[1]));
   for(const item of ["WIRE-SOCKET-01","WIRE-HELLO-01","WIRE-SHAPE-01","WIRE-SEGMENT-02","WIRE-STREAM-01","WIRE-RESYNC-01","WIRE-READ-01","WIRE-RESUME-01","WIRE-RESYNC-02","WIRE-PHASE-02","WIRE-SUBMIT-02","WIRE-REQUEST-01","WIRE-FEED-02","WIRE-COEXIST-04"])assert.ok(items.has(item),`${item}'s examples are read`);
 });

@@ -1,5 +1,5 @@
 import { KEYBINDING_COMMANDS } from "../../../../ui/src/keybindings.js";
-import type { StringId } from "../../strings/strings";
+import type { StringId, StringValues } from "../../strings/strings";
 
 // The commands of Trebell Code by their names and groups (SETTINGS-KEYS-01), in the order the list shows them. Their keys as they came, and
 // where each works, are the table the classic UI keeps too.
@@ -47,6 +47,11 @@ export const GROUPS: readonly Group[] = [
   { name: "settings.shortcuts.group.look", commands: [{ id: "cycleAppearance", name: "settings.shortcuts.cmd.cycleAppearance" }, { id: "cycleTheme", name: "settings.shortcuts.cmd.cycleTheme" }] },
 ];
 export const COMMANDS: readonly Command[] = GROUPS.flatMap(({ commands }) => commands);
+/** What a command is called, and what its name holds, or null for one there is no such command. */
+export function commandName(command: string): { readonly name: StringId; readonly named?: StringValues } | null {
+  const its = COMMANDS.find(({ id }) => id === command);
+  return its ? { name: its.name, ...(its.number === undefined ? {} : { named: { number: its.number } }) } : null;
+}
 /** A project's action as a command, and where it works unless its rule says otherwise. */
 export const actionCommand = (action: string): string => `script.${action}.run`;
 const ACTION_WHEN = "projectOpen && !modalOpen";

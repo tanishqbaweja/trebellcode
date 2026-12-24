@@ -16,6 +16,7 @@ import { DraftArrival } from "./draft-arrival";
 import { lazyPart } from "./lazy-part";
 import { readProjects } from "./projects";
 import { Startup } from "./Startup";
+import { watchUpdate } from "./update";
 import { loadCards, loadThreadScreen } from "./thread-screen";
 
 // The gallery is for development and tests, which build the app in a mode of their own. The app people get holds none of it, and its
@@ -55,7 +56,9 @@ function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "
     const stopCommands = startWindowKeys(source);
     const stopSeen = startSeenMarks(source.store);
     const stopSettings = watchSettings();
+    const stopUpdate = watchUpdate();
     return () => {
+      stopUpdate();
       stopSettings();
       stopCommands();
       stopSeen();

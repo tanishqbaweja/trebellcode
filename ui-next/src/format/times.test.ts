@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { localeOf, setClock, times, timesIn } from "./times";
+import { localeOf, setClock, setRegion, times, timesIn } from "./times";
 
 // A quarter to six in the evening, in the time zone the test runs in.
 const AT = new Date(2026, 11, 24, 17, 45).getTime();
@@ -35,4 +35,20 @@ test("SETTINGS-TIME-01: a date carries its year only when that is not this year'
   const day = 24 * 60 * 60_000;
   assert.deepEqual([british.comingDay(AT + day, AT), british.comingDay(AT + 20 * day, AT)], ["Friday", "13 January"]);
   assert.match(plain(british.coming(AT + 20 * day, AT)), /^13 Jan, 17:45$/);
+});
+
+test("SETTINGS-TIME-01 a and b: the desktop app's word on the region counts before the window's language, with its clock where the person changed that alone, and a component hears of each change once", t => {
+  t.after(() => { setRegion({ locale: "en-US", hour12: true }); setClock("computer"); });
+  const seen: string[] = [], look = (): void => { seen.push(plain(times().clock(AT))); };
+  for (const region of [{ locale: "de-DE", hour12: false }, { locale: "en-IN", hour12: false }, { locale: "en-IN", hour12: true }]) { setRegion(region); look(); }
+  assert.deepEqual([seen[0], seen[1], seen[2]?.toLowerCase()], ["17:45", "17:45", "5:45 pm"]);
+  setRegion({ locale: "de-DE", hour12: false });
+  assert.equal(plain(times().full(AT)), "24 Dec 2026, 17:45");
+  setClock("12h");
+  assert.match(plain(times().clock(AT)), /^5:45 pm$/i, "Settings overrule the region");
+  setClock("computer");
+  assert.equal(plain(times().clock(AT)), "17:45");
+  const held = times();
+  setRegion({ locale: "de-DE", hour12: false });
+  assert.equal(times(), held, "the same region again changes nothing");
 });

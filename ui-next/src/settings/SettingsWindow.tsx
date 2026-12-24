@@ -155,8 +155,8 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
           ) : (
             <ul className={styles.sections} onKeyDown={railKeys}>
               {SECTIONS.map(({ id, heading, name }, at) => (
-                <li key={id}>
-                  {SECTIONS[at - 1]?.heading !== heading && <h3 className={styles.heading}>{t(heading)}</h3>}
+                <li key={id} className={heading === null && SECTIONS[at - 1]?.heading !== null ? styles.apart : undefined}>
+                  {heading !== null && SECTIONS[at - 1]?.heading !== heading && <h3 className={styles.heading}>{t(heading)}</h3>}
                   <button type="button" data-tb="settings.section" data-tb-section={id} aria-current={showing === id ? "true" : undefined} tabIndex={(section?.id ?? SECTIONS[0]!.id) === id ? 0 : -1}
                     onClick={pressOnce(() => { if (narrow) back.current = id; showSection(id); })}>{t(name)}</button>
                 </li>

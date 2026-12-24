@@ -54,7 +54,7 @@ const without = <Value,>(record: Readonly<Record<string, Value>>, key: string): 
 export const nextUiOf = (settings: Settings | null): Settings => (isRecord(settings?.["nextUi"]) ? settings["nextUi"] : {});
 
 /** The settings the server keeps several values of under one key. A change names its own value alone, and leaves the others as they are. */
-const SEVERAL: readonly string[] = ["storageCleanup", "backgroundChecks"];
+const SEVERAL: readonly string[] = ["storageCleanup", "backgroundChecks", "desktop"];
 /** What a change makes of those keys, over what they hold. */
 const joined = (settings: Settings, patch: Patch): Patch =>
   Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, SEVERAL.includes(key) && isRecord(settings[key]) && isRecord(value) ? { ...settings[key], ...value } : value]));
@@ -106,6 +106,8 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   const store = createStore<SettingsValues>(() => ({ shown: null, saving: {}, failed: {}, inView: {} }));
   store.subscribe((state, before) => { if (state.failed !== before.failed || state.inView !== before.inView) tellUnsaid(place, state); });
   let saved: Settings | null = null;
+  // What is kept elsewhere than with the settings, such as the desktop app's own, by the key it shows under here.
+  let elsewhere: Settings = {};
   let changes: readonly Change[] = [];
   // The settings with a request on its way, each with what goes after its answer.
   const flights = new Map<string, Change | null>();
@@ -117,7 +119,7 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   const moving = new Map<string, { readonly change: Change; readonly timer: ReturnType<typeof setTimeout> }>();
 
   const draw = (more: Partial<SettingsValues> = {}): void =>
-    store.setState({ ...more, shown: saved && [...changes, ...[...moving.values()].map(({ change }) => change)].reduce((settings, change) => withPatch(settings, patchOn(change.patch, settings)), saved) });
+    store.setState({ ...more, shown: saved && [...changes, ...[...moving.values()].map(({ change }) => change)].reduce((settings, change) => withPatch(settings, patchOn(change.patch, settings)), { ...saved, ...elsewhere }) });
   const take = (settings: Settings): void => {
     answers += 1;
     readAt = now();
@@ -215,6 +217,11 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   return {
     store,
     reading,
+    /** Takes what is kept elsewhere under a key, as it was read there. A change of it goes there too (savers). */
+    keep(key: string, value: unknown): void {
+      elsewhere = { ...elsewhere, [key]: value };
+      draw();
+    },
     /** Shows a change that may go on, as a slider's under the hand, and saves it once it has rested, also when Settings closed meanwhile. */
     move(id: string, patch: Making, name: StringId, named?: StringValues): void {
       clearTimeout(moving.get(id)?.timer);

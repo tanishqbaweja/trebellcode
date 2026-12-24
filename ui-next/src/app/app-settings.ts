@@ -1,8 +1,10 @@
 import { workspaceFetch } from "./startup-reads";
 import { followLook } from "../appearance/appearance";
-import { isClock, refreshTimes, setClock } from "../format/times";
+import { isClock, refreshTimes, setClock, setRegion, type Region } from "../format/times";
 import { setCommandRules } from "../keys/commands";
-import { nextUiOf, settingsValues } from "../settings/values";
+import { nextUiOf, settingsValues, type Settings } from "../settings/values";
+import { desktopPart } from "../shell/desktop";
+import { soundsOf } from "../shell/sounds";
 import { LOADING_PICKS, savedKey, savedMap, savedPicksOf, withSaved, type ComposerRuntime, type SavedPicks, type SavedPicksSource } from "../composer/saved-picks";
 
 // Thinking and Speed saves still post one map in the classic shape (WIRE-COEXIST-02). Only the model keys in the header
@@ -171,8 +173,14 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
   };
 }
 
-/** Do not notify until the settings read tells us the person has not turned notifications off. */
-export let notificationSettings = { enabled: false, sound: false };
+/** What calls the person while they are elsewhere (SETTINGS-ALERTS-01). Nothing does until the settings say that they have not switched it off. */
+export let alertSettings = { alerts: false, sounds: false, finished: true, picked: soundsOf({}) };
+let alertsBy: Settings = {};
+/** Takes what these settings say of it. What an answer leaves out stays: a save elsewhere cannot undo a choice to mute. */
+function followAlerts(settings: Settings): void {
+  alertsBy = { ...alertsBy, ...Object.fromEntries(Object.entries(settings).filter(([key]) => ["notifications", "notificationSound", "nextUi"].includes(key))) };
+  alertSettings = { alerts: alertsBy["notifications"] !== false, sounds: alertsBy["notificationSound"] === true, finished: nextUiOf(alertsBy)["alertFinished"] !== false, picked: soundsOf(alertsBy) };
+}
 
 // The read the app starts with goes out before anything can be changed here.
 const firstRead = settingsValues.reading();
@@ -180,11 +188,8 @@ const firstRead = settingsValues.reading();
 /** The app's saved picks, read and written through the server's settings. */
 export const appSavedPicks: SettingsSource = createSettingsSource(workspaceFetch, (settings, initial) => {
   if (initial) firstRead(settings);
-  // A pick save answers with the shared settings too. A missing field on a save cannot undo a choice to mute notices.
-  notificationSettings = {
-    enabled: initial || "notifications" in settings ? settings["notifications"] !== false : notificationSettings.enabled,
-    sound: initial || "notificationSound" in settings ? settings["notificationSound"] === true : notificationSettings.sound,
-  };
+  // A pick save answers with the shared settings too.
+  followAlerts(settings);
   if (!initial) return;
   // A mode switched while the settings were read counts over what they say.
   followLook(settingsValues.store.getState().shown ?? settings);
@@ -211,6 +216,7 @@ export function watchSettings(): () => void {
     appSavedPicks.follow(settings);
     followLook(settings);
     followPanels(settings);
+    followAlerts(settings);
     setCommandRules(settings);
     const { clock } = nextUiOf(settings);
     setClock(isClock(clock) ? clock : "computer");
@@ -221,7 +227,12 @@ export function watchSettings(): () => void {
     void settingsValues.refresh();
   };
   window.addEventListener("focus", focused);
+  // The desktop app reads the region of the computer itself, and tells of a change while the window stays in front.
+  const region = desktopPart<{ get(): Promise<Region>; onChanged(changed: (region: Region) => void): () => void }>("region");
+  void region?.get().then(setRegion, () => {});
+  const stopRegion = region?.onChanged(setRegion);
   return () => {
+    stopRegion?.();
     stop();
     window.removeEventListener("focus", focused);
   };

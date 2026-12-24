@@ -861,6 +861,11 @@ const STRINGS = {
   "action.copied": "Copied",
   "action.add": "Add",
   "action.add.doing": "Adding",
+  "action.play": "Play",
+  "notice.update": "An update of Trebell Code is ready.",
+  "notice.update.action": "Restart to update",
+  "notice.update.out": "Trebell Code {version} is out.",
+  "notice.update.out.action": "What is new",
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

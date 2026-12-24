@@ -107,6 +107,11 @@
   font-weight: normal;
 }
 
+/* A section that stands under no heading keeps apart from the last group. */
+.apart {
+  margin-block-start: var(--space-3);
+}
+
 .sections button {
   width: 100%;
   min-height: var(--row-h);

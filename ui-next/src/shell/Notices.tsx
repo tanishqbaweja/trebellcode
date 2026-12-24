@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
 import { useShownHarness } from "../app/shown-harness";
+import { appUpdate, dismissUpdate } from "../app/update";
+import { UpdateQuestion } from "../app/UpdateQuestion";
 import { HarnessAbout } from "../harness/about";
 import { notReady, useStatus } from "../harness/status";
 import { pressOnce } from "../press/press-once";
@@ -15,7 +17,7 @@ import { t } from "../strings/strings";
 import styles from "./Notices.module.css";
 
 interface Notice {
-  kind: "connection" | "server-version" | "native-key" | "harness-not-ready" | "setup-unconfirmed" | "save-failed" | "job-failed";
+  kind: "connection" | "server-version" | "native-key" | "harness-not-ready" | "setup-unconfirmed" | "save-failed" | "job-failed" | "update";
   /** Which one, where there can be several of a kind, and what tells it from the others. */
   setting?: string;
   key?: string;
@@ -42,6 +44,8 @@ export function Notices() {
   // A setting whose row is on screen says there how its save went.
   const failed = useStore(unsaid);
   const unfinished = useStore(failedJobs);
+  const { state: update, dismissed: putAway } = useStore(appUpdate);
+  const [asking, setAsking] = useState(false);
   const [waited, setWaited] = useState(false);
   const [connected, setConnected] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
@@ -84,6 +88,15 @@ export function Notices() {
     lines.push({ kind: "job-failed", setting, key, words: t("notice.jobFailed", { job: t(name.id, name.values) }), detail: reason,
       actions: <button type="button" onClick={pressOnce(() => openSettings(setting))}>{t("action.open")}</button> });
   }
+  // A new version stays told of while a later check runs or fails, and while it loads Settings shows how far it is.
+  const version = update?.availableVersion ?? null, out = version !== null && version !== update!.currentVersion && ["available", "checking", "error"].includes(update!.status);
+  if (update?.status === "downloaded") lines.push({ kind: "update", words: t("notice.update"), actions: <button type="button" onClick={pressOnce(() => setAsking(true))}>{t("notice.update.action")}</button> });
+  else if (out && putAway !== version) {
+    lines.push({ kind: "update", words: t("notice.update.out", { version }), actions: <>
+      <button type="button" onClick={pressOnce(() => openSettings("about.update"))}>{t("notice.update.out.action")}</button>
+      <button type="button" onClick={pressOnce(() => dismissUpdate(version))}>{t("action.dismiss")}</button>
+    </> });
+  }
   return (
     <div className={styles.lane} data-tb="notices" role="status">
       {(expanded ? lines : lines.slice(0, 2)).map(line => (
@@ -93,6 +106,7 @@ export function Notices() {
         </div>
       ))}
       {!expanded && lines.length > 2 && <button type="button" data-tb="notices.more" onClick={pressOnce(() => setExpanded(true))}>{t("notice.more", { count: lines.length - 2 })}</button>}
+      {asking && <UpdateQuestion version={version ?? ""} onEnd={() => setAsking(false)} />}
     </div>
   );
 }

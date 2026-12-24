@@ -31,6 +31,9 @@ export function Recorder({ onKey, onEnd }: {
     ignorePressRest(true);
     const plain = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
     if (plain && event.key === "Escape") return end(true);
+    take(event);
+  };
+  const take = (event: KeyboardEvent): void => {
     const pressed = shortcutOf(event.nativeEvent);
     setHeld(heldKeys(event.nativeEvent));
     if (pressed === null) return;
@@ -38,9 +41,15 @@ export function Recorder({ onKey, onEnd }: {
     setRefused(against);
     if (against === null) end(true);
   };
+  // Windows tells of Print Screen only as it is let go.
+  const up = (event: KeyboardEvent): void => {
+    event.preventDefault();
+    if (event.key === "PrintScreen" && !over.current) take(event);
+    else setHeld(heldKeys(event.nativeEvent));
+  };
   return (
     <span className={styles.recorder}>
-      <button ref={field} type="button" className={styles.recording} data-tb="shortcuts.recording" onKeyDown={down} onKeyUp={event => { event.preventDefault(); setHeld(heldKeys(event.nativeEvent)); }} onBlur={() => end(false)}>
+      <button ref={field} type="button" className={styles.recording} data-tb="shortcuts.recording" onKeyDown={down} onKeyUp={up} onBlur={() => end(false)}>
         {held === "" ? t("settings.shortcuts.recording") : <span className={styles.held} data-tb-data="">{held}</span>}
       </button>
       <small>{t("settings.shortcuts.recording.about")}</small>

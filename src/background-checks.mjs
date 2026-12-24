@@ -21,6 +21,9 @@ export function patchedBackgroundChecks(posted,held){
   return right?next:null;
 }
 
+/** How often one of them is due, by the settings. */
+export const backgroundPace=(settings,name)=>PACES[name][(patchedBackgroundChecks(settings?.backgroundChecks??{},null)??BACKGROUND_CAME).pace];
+
 /**
  * The checks and their clock. settings: the app's settings as they are now, read before each check. gapMs: how far apart two checks start that
  * are due at once. log: takes what a check failed with.

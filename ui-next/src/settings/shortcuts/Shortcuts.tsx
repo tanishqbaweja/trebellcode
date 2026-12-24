@@ -15,6 +15,8 @@ import { SaveFailed } from "../SettingRow";
 import { plainWords } from "../search";
 import type { ListProps } from "../SettingsBody";
 import { askSettings, settingsValues, useSettings } from "../values";
+import { heldOf } from "../desktop/held";
+import { keyOf } from "../desktop/keys";
 import { clashesOf } from "./clashes";
 import { actionCommand, cameAs, COMMANDS, GROUPS } from "./commands";
 import { keyProblem, whenProblem, type Problem } from "./problems";
@@ -72,6 +74,8 @@ function Row({ shown: { command, name, named }, rules, all, clashes, marked, nam
   const [recording, setRecording] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
   const failure = useStore(settingsValues.store, state => state.failed[`shortcuts.${command}`] ?? null);
+  // The key a picture of a window is taken with is the picture's, in this window too.
+  const pictureKey = useSettings(settings => { const held = heldOf(settings); return held?.enabled ? (shortcutSignature(keyOf(held.shortcut)) as string) : null; });
   const came = cameAs(command), keys = rules.filter(({ key }) => key !== ""), own = ownRules(command, rules);
   const save = (next: readonly OwnRule[] | null): void => saveShortcuts(command, next, name, named);
   const faults = rules.flatMap(({ key, when, at }) => [keyProblem(key), whenProblem(when)].flatMap((problem, part) => (problem ? [{ problem, id: `${String(at)}${String(part)}` }] : [])));
@@ -129,6 +133,7 @@ function Row({ shown: { command, name, named }, rules, all, clashes, marked, nam
         ))}
         {keys.flatMap(({ key, at }) => (clashes.takes.get(at) ?? []).map(loser => <p key={`${String(at)}-${String(loser)}`} data-tb="shortcuts.takes">{t("settings.shortcuts.takes", { keys: label(key), command: called(all[loser]!.command) })}</p>))}
         {keys.some(({ key }) => { const parsed = parseKey(key); return parsed !== null && !parsed.ctrl && !parsed.meta && !parsed.mod && !parsed.alt; }) && <p data-tb="shortcuts.plain">{t("settings.shortcuts.outsideFields")}</p>}
+        {pictureKey !== null && keys.some(({ key }) => shortcutSignature(key) === pictureKey) && <p data-tb="shortcuts.picture">{t("settings.desktop.pictureKey.same", { command: t(name, named) })}</p>}
         {!hasCommand(command) && <p data-tb="shortcuts.classicOnly">{t("settings.shortcuts.classicOnly")}</p>}
         {!desktopWindow() && keys.some(({ key }) => BROWSERS.has(shortcutSignature(key) as string)) && <p data-tb="shortcuts.browserKeeps">{t("settings.shortcuts.browserKeeps")}</p>}
       </div>

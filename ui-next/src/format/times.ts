@@ -21,16 +21,25 @@ export function localeOf(language: string | undefined): string {
   return first?.type === "month" ? "en-US" : "en-GB";
 }
 
+/** The region picked on this computer, and whether its clock has 12 hours: a person can change that alone. */
+export interface Region {
+  readonly locale: string;
+  readonly hour12: boolean;
+}
+
 const DAY = 24 * 60 * 60_000;
 let clock: Clock = "computer";
-let locale = localeOf(typeof navigator === "undefined" ? undefined : navigator.language);
+/** What the desktop app read of it. A browser tab knows its own first language alone. */
+let region: Region | null = null;
+const language = (): string | undefined => region?.locale ?? (typeof navigator === "undefined" ? undefined : navigator.language);
+let locale = localeOf(language());
 let zone = "";
 const formats = new Map<string, Intl.DateTimeFormat>();
 const listeners = new Set<() => void>();
 
 /** Looks again at how this computer writes times: its region and its time zone can change while the app is open. */
 export function refreshTimes(): void {
-  const nextLocale = localeOf(typeof navigator === "undefined" ? undefined : navigator.language);
+  const nextLocale = localeOf(language());
   const nextZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const same = nextLocale === locale && (nextZone === zone || zone === "");
   zone = nextZone;
@@ -42,6 +51,20 @@ function changed(): void {
   formats.clear();
   current = timesIn();
   for (const listener of [...listeners]) listener();
+}
+
+/** Takes the region the desktop app read. */
+export function setRegion(next: Region): void {
+  const same = region?.hour12 === next.hour12;
+  region = next;
+  refreshTimes();
+  if (!same) changed();
+}
+/** The clock to write with: the person's, or the computer's own where it is not the one its region has. */
+function clockNow(): Clock {
+  if (clock !== "computer" || !region) return clock;
+  const own = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12 === true;
+  return own === region.hour12 ? "computer" : region.hour12 ? "12h" : "24h";
 }
 
 /** The clock the person picked in Settings. */
@@ -59,9 +82,10 @@ function written(at: Date, options: Intl.DateTimeFormatOptions, given?: string):
   if (!format) {
     const { timeStyle, dateStyle, ...parts } = options;
     const timed = timeStyle !== undefined || parts.hour !== undefined;
-    const asked: Intl.DateTimeFormatOptions = !timed || clock === "computer" ? options : {
+    const shown = given === undefined ? clockNow() : clock;
+    const asked: Intl.DateTimeFormatOptions = !timed || shown === "computer" ? options : {
       ...(dateStyle ? { day: "numeric", month: "short", year: "numeric" } : {}), ...parts, minute: "2-digit",
-      ...(clock === "12h" ? { hour: "numeric", hourCycle: "h12" } : { hour: "2-digit", hourCycle: "h23" }),
+      ...(shown === "12h" ? { hour: "numeric", hourCycle: "h12" } : { hour: "2-digit", hourCycle: "h23" }),
     };
     formats.set(key, (format = new Intl.DateTimeFormat(given ?? locale, asked)));
   }

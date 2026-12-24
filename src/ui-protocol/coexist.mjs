@@ -19,6 +19,11 @@ const sharedSettings=z.object({
   continueThreadsAfterRestart:z.boolean().optional(),
   notifications:z.boolean().optional(),
   notificationSound:z.boolean().optional(),
+  agentBrowser:z.boolean().optional(),
+  agentComputer:z.boolean().optional(),
+  // A patch names only the fields it changes.
+  backgroundChecks:z.object({pace:z.enum(["sparing","normal","full"]),rest:z.object({battery:z.boolean(),locked:z.boolean()}).partial().strict(),harnessVersions:z.boolean()}).partial().strict().optional(),
+  backgroundMode:z.boolean().optional(),
   defaultPermissionMode:z.enum(["supervised","edits","auto","full","read-only"]).optional(),
 }).strict();
 
@@ -57,4 +62,5 @@ export const nextStorageValues=Object.freeze({
   layout:z.object({sidebarWidth:z.number().positive(),rightPanelWidth:z.number().positive(),terminalHeight:z.number().positive()}),
   panel:z.object({state:z.enum(["closed","docked"])}),
   settings:z.object({section:z.string().min(1)}),
+  update:z.object({dismissed:z.string().min(1)}),
 });
