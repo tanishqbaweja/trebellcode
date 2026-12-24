@@ -2,7 +2,7 @@ import { t } from "../strings/strings";
 import { MAX_DRAFT_CHARS } from "./limits";
 
 // The composer's button (COMPOSER-SEND-01, COMPOSER-FOLLOW-01, CONV-STOP-01). With a draft it is Send, or, while the thread's turn runs,
-// Queue or Steer by the setting for messages sent during a turn. It is off, with its reason in its tooltip and its name, while:
+// Queue or Steer by the setting for messages sent during a turn (a command of the agent's is always queued). It is off, with its reason in its tooltip and its name, while:
 //   - the connection to Trebell's server is not ready (it reads Connecting), which comes before every other reason;
 //   - a send from this composer is on its way and its turn has not started;
 //   - the draft is empty and holds no file, or is over the limit;
@@ -44,6 +44,8 @@ export interface DraftMeasure {
   readonly blank: boolean;
   readonly files: number;
   readonly uploading: number;
+  /** Whether it starts with a command of the agent's own, which runs as a turn of its own. */
+  readonly command?: boolean;
 }
 
 export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "opening" | "open-failed" | "models-loading" | "no-models" | NonNullable<ComposerStatus["setupBlock"]>;
@@ -60,7 +62,7 @@ export function composerButton(status: ComposerStatus, draft: DraftMeasure, stop
   if (empty && (status.turn !== "none" || status.sending || status.compacting)) return { kind: "stop", stopping: stopPressed || status.turn === "stopping" };
   // The word says what a press does: Send, or while the turn runs Queue or Steer by the setting. While a press is on its way it keeps
   // that press's word, whatever the turn or the setting does meanwhile (COMPOSER-FOLLOW-01); without it, the turn's state gives it.
-  const turnMode: SendMode = status.turn === "none" ? "send" : status.followUpMode;
+  const turnMode: SendMode = status.turn === "none" ? "send" : draft.command ? "queue" : status.followUpMode;
   const mode: SendMode = status.sending ? (status.sendingMode ?? turnMode) : turnMode;
   const off = (reason: SendReason) => ({ kind: "send" as const, mode, state: "off" as const, reason });
   if (!status.connected) return off("connecting");

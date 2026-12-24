@@ -30,7 +30,7 @@ import type { ComposerRuntime, SavedPicks, SavedPicksSource } from "./saved-pick
 import { composerButton, sendReasonText, type ComposerButton, type ComposerStatus, type ModelsState } from "./send-state";
 import { submitDraftOf } from "./sent-drafts";
 import type { ComposerSession } from "./session";
-import { commandToken, type ComposerCommands } from "./slash";
+import { agentCommandIn, commandToken, type ComposerCommands } from "./slash";
 import { useComposerInput } from "./use-composer-input";
 import { threadAccess, threadAgent, threadLevels, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
 import { bindStop } from "./turn-commands";
@@ -300,7 +300,8 @@ export function Composer(props: ComposerProps) {
   const button = composerButton(
     { connected, sending, sendingMode: sendMode, turn, compacting: compaction !== null, followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
     // The command that runs stays in the text box until it ends, and is no message.
-    { length: draft.text.length, blank: !/\S/.test(draft.text) || (compaction !== null && draft.text.trim() === commandToken("compact")), files: draft.files.length, uploading },
+    { length: draft.text.length, blank: !/\S/.test(draft.text) || (compaction !== null && draft.text.trim() === commandToken("compact")), files: draft.files.length, uploading,
+      command: props.relay !== undefined && agentCommandIn(draft.text, { plans: props.relay.plans, listed: models.commands ?? [] }) !== null },
     stopPressed,
   );
   const overBy = Math.max(0, draft.text.length - MAX_DRAFT_CHARS);

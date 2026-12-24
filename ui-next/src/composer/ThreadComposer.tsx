@@ -9,6 +9,7 @@ import { Composer, type ComposerProps } from "./Composer";
 import { queueFor, type NativeQueue } from "./native-queue";
 import { Picker } from "./Picker";
 import { queuedDraft, type QueuedMessage } from "./queue-input";
+import { agentCommandIn } from "./slash";
 import { bindSendNow } from "./turn-commands";
 import { composerTurn } from "./turn-state";
 import styles from "./Queue.module.css";
@@ -35,13 +36,21 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
     const adapter = appTimeline();
     return current && adapter ? queue.watch(adapter, environment) : undefined;
   }, [current, queue, environment]);
-  const joins = useTrebell(state => !props.relay || props.relay.steers || composerTurn(state, threadId) === "none");
+  const running = useTrebell(state => composerTurn(state, threadId) !== "none");
+  // Why a queued message cannot go into the running turn: its harness takes none in, or it is a command, which runs as a turn of its own.
+  const alone = (item: QueuedMessage): string | null => {
+    if (!running || !props.relay) return null;
+    if (!props.relay.steers) return t("queue.sendNow.off", { harness: props.harness });
+    const command = agentCommandIn(queuedDraft(item).text, { plans: props.relay.plans, listed: props.models.commands ?? [] });
+    return command === null ? null : t("queue.sendNow.command", { command: `/${command}` });
+  };
   const off = !current || !ready || !!busy || !!claimed || starting || !!props.setupBlock;
   const first = items[0];
+  const firstJoins = first !== undefined && alone(first) === null;
   useLayoutEffect(() => {
     if (!first) return undefined;
-    return bindSendNow(threadId, () => { if (!off && !stopping && joins) queue.sendNow(first); });
-  }, [threadId, first, queue, off, stopping, joins]);
+    return bindSendNow(threadId, () => { if (!off && !stopping && firstJoins) queue.sendNow(first); });
+  }, [threadId, first, queue, off, stopping, firstJoins]);
   // Send now and Remove take their own message out of the list. The keyboard goes on to the same button of the next one, or of the one
   // before, and to the text box once none is left, unless the person has put it elsewhere meanwhile (KEYS-RETURN-01).
   const pressed = useRef<{ readonly id: string; readonly at: number; readonly hook: string } | null>(null);
@@ -77,15 +86,15 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
               {items.map((item, at) => {
                 const editing = item.id === edit?.original.id;
                 const onWay = (sending && busy === item.id) || (claimed ? claimed === item : starting && !waiting && at === 0);
-                const draft = queuedDraft(item);
+                const draft = queuedDraft(item), why = alone(item);
                 return (
                   <li key={item.id} data-tb="queue.item" data-tb-queue-id={item.id} data-tb-state={onWay ? "sending" : editing ? "editing" : "waiting"}>
                     <span className={styles.text} data-tb-data="" title={draft.text} dir="auto">{draft.text}</span>
                     {draft.attachments.length > 0 && <span>{t("queue.files", { count: draft.attachments.length })}</span>}
                     <button type="button" disabled={off || editing || stopping || (!draft.text.trim() && !draft.attachments.length)}
-                      aria-disabled={joins ? undefined : true} title={joins ? undefined : t("queue.sendNow.off", { harness: props.harness })}
+                      aria-disabled={why === null ? undefined : true} title={why ?? undefined}
                       data-tb="queue.sendNow" onClick={pressOnce(() => {
-                        if (!joins) return;
+                        if (why !== null) return;
                         pressed.current = { id: item.id, at, hook: "queue.sendNow" };
                         queue.sendNow(item);
                       })}>

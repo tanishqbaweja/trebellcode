@@ -472,6 +472,17 @@ export function withFeed(state: Slices, records: readonly ThreadFeedRecord[], re
 
 const emptySubmission = (id: string): SubmissionRecord => ({ id, state: "running", threadId: null, turnId: null, steps: [], failure: null, draft: null });
 
+/**
+ * A message meant for the running turn whose turn was over goes next (COMPOSER-FOLLOW-01): from then on its send is an ordinary one, on its
+ * way until its own turn starts, or a queued one when another turn runs by now.
+ */
+function withFollowUp(state: Slices, submissionId: string, steps: SubmissionRecord["steps"]): Change {
+  const send = Object.values(state.sends.byClientId).find(item => item.submissionId === submissionId);
+  if (!send || !steps.some(step => step.step === "steer" && step.state === "skipped")) return {};
+  const followUp = steps.some(step => step.step === "queue") ? "queue" : null;
+  return followUp === send.followUp ? {} : { sends: { byClientId: { ...state.sends.byClientId, [send.clientMessageId]: { ...send, followUp } } } };
+}
+
 /** A step of a submission (WIRE-SUBMIT-02): its turn, queue or steer step done ends it. */
 export function withSubmissionPhase(state: Slices, phase: SubmissionPhaseParams): Change {
   const held = state.submissions.byId[phase.submissionId] ?? emptySubmission(phase.submissionId);
@@ -488,7 +499,7 @@ export function withSubmissionPhase(state: Slices, phase: SubmissionPhaseParams)
     turnId: phase.turnId ?? held.turnId,
     state: held.state === "running" && ends ? "done" : held.state,
   };
-  return { submissions: { byId: { ...state.submissions.byId, [phase.submissionId]: next } } };
+  return { submissions: { byId: { ...state.submissions.byId, [phase.submissionId]: next } }, ...withFollowUp(state, phase.submissionId, steps) };
 }
 
 /** A submission that did not start its turn (WIRE-SUBMIT-04), with its draft to give back to the composer. */
@@ -511,7 +522,7 @@ export function withSubmissionRead(state: Slices, read: SubmissionReadResult): C
     failure: read.state === "failed" && read.error ? { reason: read.reason ?? "error", code: read.error.code, message: read.error.message, ...(read.error.files ? { files: read.error.files } : {}) } : held.failure,
     draft: read.draft ?? held.draft,
   };
-  return { submissions: { byId: { ...state.submissions.byId, [read.submissionId]: next } } };
+  return { submissions: { byId: { ...state.submissions.byId, [read.submissionId]: next } }, ...withFollowUp(state, read.submissionId, next.steps) };
 }
 
 /**

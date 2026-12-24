@@ -177,7 +177,10 @@ const METHODS={
   },
   "feedback/upload":params=>{if(scenario.feedbackFails)throw refuse(scenario.feedbackFails,-32603);return {threadId:params.threadId}},
   "thread/approveGuardianDeniedAction":()=>({}),
-  "turn/steer":params=>{const live=running(params.threadId);if(live.turn?.id!==params.expectedTurnId)throw refuse("no active turn to steer");live.steer(params.input,params.clientUserMessageId);return {turnId:live.turn.id}},
+  "turn/steer":async params=>{const live=running(params.threadId);
+    // The turn ends as the message comes: Codex has none to take it into.
+    if(scenario.endsAtSteer){writeFileSync(join(root,"release-steer"),"");while(live.turn)await delay(2)}
+    if(live.turn?.id!==params.expectedTurnId)throw refuse("no active turn to steer");live.steer(params.input,params.clientUserMessageId);return {turnId:live.turn.id}},
   "turn/interrupt":async params=>{
     const live=running(params.threadId);if(live.turn?.id!==params.turnId||live.turn.startedAt===null)throw refuse("no active turn to interrupt");
     if(scenario.ignoresStop)return new Promise(()=>{});

@@ -459,7 +459,17 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(!queued?.id){stepEvent(record,"queue","failed");fail(record,{code:"not-queued",message:"The thread's queue did not take the message."});return}
     stepEvent(record,"queue","done",{detail:{queuedSubmissionId:String(queued.id)}});done(record);
   }
-  // A follow-up sent into the running turn (COMPOSER-FOLLOW-01), shown there as the person's message under its client id.
+  // A harness can say that a turn is over a moment before the server has that turn's end.
+  const NO_TURN=/\bno (?:active|running|such) turn\b|\bturn changed\b/i;
+  async function turnOver(record,threadId,turnId,error){
+    for(let left=NO_TURN.test(plain(error))?60:0;;left--){
+      const last=lastTurnOf(threadId);if(last?.status!=="inProgress"||String(last.id)!==turnId)return true;
+      if(left<=0)return false;
+      await untilCancelled(record,new Promise(resolve=>{setTimeout(resolve,25).unref?.()}));
+    }
+  }
+  // A follow-up sent into the running turn (COMPOSER-FOLLOW-01), shown there as the person's message under its client id. Answers "missed"
+  // when that turn was over before the harness took it.
   async function steerStep(record,thread,turnId,capabilities){
     const {asked}=record;
     if(!capabilities.steering)return refuse(record,"cannot-steer",`${harnessName(asked.harness)} cannot take a message into its running turn. Queue it instead.`);
@@ -467,13 +477,18 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     let steered;
     try{steered=await request(record.window,"turn/steer",{threadId:thread.id,expectedTurnId:turnId,input:messageInput(record),...harnessThreadOptions(asked.harness,{permissionMode:asked.permissionMode})},{clientId:record.clientMessageId,submitReceipt:record.receipt,...own(record)})}
     catch(error){
-      stepEvent(record,"steer","failed");
-      const last=lastTurnOf(thread.id);
-      if(last?.status!=="inProgress"||String(last.id)!==turnId)return refuse(record,"steer-refused","The turn ended before the message went in, so it was not sent. Send it again as a new message.");
-      return fail(record,{code:"not-steered",message:plain(error)});
+      if(await turnOver(record,thread.id,turnId,error))return "missed";
+      stepEvent(record,"steer","failed");return fail(record,{code:"not-steered",message:plain(error)});
     }
     record.turnId=String(steered?.turnId||turnId);
     stepEvent(record,"steer","done",{turnId:record.turnId});done(record);
+  }
+  // A message whose turn was over by the time it came goes next (COMPOSER-FOLLOW-01). Behind a turn the person stopped, or one that failed,
+  // nothing starts by itself, as with the queue: the message comes back to them.
+  function goesNext(record){
+    const status=lastTurnOf(record.threadId)?.status;
+    if(status==="completed"||status==="inProgress"){stepEvent(record,"steer","skipped");return true}
+    refuse(record,"steer-refused",`The turn ${status==="cancelled"?"was stopped":status==="failed"?"failed":"ended"} before the message went in, so it was not sent. Send it again as a new message.`);return false;
   }
 
   // ---- The send, from the submit to its end
@@ -566,7 +581,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     checkRuntime(record,environmentId);
     if(thread){
       // A running turn's follow-up takes the thread's settings, not the submit's model. It does check its files. If the turn
-      // ends during that check a queue send goes as an ordinary turn and a steer cannot go into a different turn.
+      // ends during that check it goes as an ordinary turn, and a steer never goes into a different turn: it waits behind that one.
       let running=busy(record.threadId,record);
       // A turn that a restart cut off is continued first. A thread whose last turn failed takes the next message as any other does, and one
       // whose state is not known takes nothing.
@@ -574,17 +589,23 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       if(record.relay&&!running&&!["idle","systemError"].includes(thread.status?.type))return refuse(record,"not-connected",`Reopen the ${harnessName(asked.harness)} thread and check its status before sending.`);
       if(running&&!asked.followUp)return refuse(record,"turn-running","A turn is running in this thread. Queue the message or steer it into the turn, or send it once the turn ends.");
       if(asked.followUp==="steer"&&running&&!running.turnId)return refuse(record,"steer-refused","The turn had not started yet, so the message did not go into it. Send it again once the turn runs, or queue it.");
+      let steer=asked.followUp==="steer";
       if(running){
-        record.followUp=true;
+        record.followUp=true;const meant=running.turnId;
         if(checksFiles){
           await filesStep(record,environmentId);checked=true;checkRuntime(record,environmentId);
-          const current=busy(record.threadId,record);
-          running=asked.followUp==="steer"&&current?.turnId!==running.turnId?null:current;
+          running=busy(record.threadId,record);
         }
-        if(running)return asked.followUp==="queue"?queueStep(record,thread,{projectless,capabilities}):steerStep(record,thread,running.turnId,capabilities);
+        if(steer&&running?.turnId===meant){
+          if(await steerStep(record,thread,meant,capabilities)!=="missed")return;
+          checkRuntime(record,environmentId);running=busy(record.threadId,record);
+        }
+        if(steer&&!goesNext(record))return;
+        steer=false;
+        if(running)return queueStep(record,thread,{projectless,capabilities});
         record.followUp=false;
       }
-      if(asked.followUp==="steer")return refuse(record,"steer-refused","The turn ended before the message went in, so it was not sent. Send it again as a new message.");
+      if(steer&&!goesNext(record))return;
     }
     // Only a send that starts a turn checks its model, before it makes anything (a thread, a General chat's folder).
     const metadata=await untilCancelled(record,turnModel(record));

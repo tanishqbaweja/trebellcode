@@ -346,6 +346,19 @@ test("COMPOSER-SLASH-01, LEDGER-COMP-66, LEDGER-COMP-71: Claude Code's / menu of
   expect(socket.sent(submit)).toHaveLength(2);
 });
 
+test("COMPOSER-FOLLOW-01 f: a command of the agent's typed during a turn is queued, to run as a turn of its own, though other messages go into the turn, and its Send now says so",async({page})=>{
+  const rows=[],row=text=>({id:"row-"+text.length,clientMessageId:"queued-"+text.length,input:[{type:"text",text,textElements:[]}]});
+  const {socket}=await watch(page,{harness:"claude",queue:()=>rows,models:({harness})=>listOf(harness,{inventory:{commands:["review"]}})});
+  await composing(page,"claude");await input(page).fill("First");await input(page).press("Enter");const {clientMessageId}=await sentOnce(socket);running(socket,clientMessageId,"First");
+  await input(page).fill("Look at the docs");await expect(send(page)).toHaveAttribute("data-tb-mode","steer");
+  await input(page).fill("/review the parser");await expect(send(page)).toHaveAttribute("data-tb-mode","queue");await expect(send(page)).toHaveText("Queue");
+  await input(page).press("Escape");await send(page).click();expect(await sentOnce(socket,2)).toMatchObject({followUp:"queue",draft:{text:"/review the parser"}});
+  rows.push(row("/review the parser"),row("And the docs"));socket.frame("thread/queue/changed",{threadId});
+  const queued=hook(page,"queue.item");await expect(queued).toHaveCount(2);const [command,words]=[hook(queued.first(),"queue.sendNow"),hook(queued.last(),"queue.sendNow")];
+  await expect(command).toHaveAttribute("title","/review runs as a turn of its own, once this one ends.");await expect(command).toBeDisabled();await expect(words).toBeEnabled();await expect(words).not.toHaveAttribute("title");
+  await input(page).press("Control+Shift+Enter");expect(socket.sent("thread/queue/delete")).toEqual([]);
+});
+
 test("COMPOSER-SLASH-01, LEDGER-COMP-79: a session's own commands take the place of the harness's list as they come, and a harness Trebell cannot compact offers no /compact",async({page})=>{
   const {socket}=await watch(page,{models:({harness})=>listOf(harness,{inventory:{commands:["old"]}})});
   const items=()=>hook(page,"composer.menu.item").evaluateAll(all=>all.map(one=>one.dataset.tbCommand));

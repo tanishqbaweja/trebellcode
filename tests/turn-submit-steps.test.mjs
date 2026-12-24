@@ -12,7 +12,7 @@ const usage=used=>({last:{inputTokens:used},modelContextWindow:1000});
 function gate(){let open;const waiting=new Promise(resolve=>{open=resolve});return {waiting,open}}
 
 // The next tick is after all the steps whose services have answered. A gate holds one of them until the test lets it answer.
-async function send(t,{params={},services={},settings={},tokenUsage=null,running=false,compact=async()=>({ok:true}),startThread=thread=>({thread}),runtime=()=>"native"}={}){
+async function send(t,{params={},services={},settings={},tokenUsage=null,running=false,steer=()=>({turnId:"previous"}),compact=async()=>({ok:true}),startThread=thread=>({thread}),runtime=()=>"native"}={}){
   const thread={id:threadId,runtime:"native",cwd:project.path,providerMeta:{environmentId:project.environmentId},tokenUsage};
   const window={},events=[],requests=[],writes=[];
   const submissions=createTurnSubmissions({
@@ -24,7 +24,7 @@ async function send(t,{params={},services={},settings={},tokenUsage=null,running
       if(method==="thread/start")return startThread(thread);
       if(method==="thread/compact/start")return compact(body);
       if(method==="thread/queue/add")return {queuedSubmission:{id:"queued"}};
-      if(method==="turn/steer")return {turnId:"previous"};
+      if(method==="turn/steer")return steer();
       if(method==="turn/start")return {turn:{id:"next",status:"inProgress"}};
       throw new Error("Unexpected request: "+method);
     },
@@ -89,15 +89,33 @@ for(const followUp of [null,"queue","steer"])test(`only missing files are named,
   assert.deepEqual(failed.draft,attempt.asked.draft);assert.deepEqual(attempt.requests,[]);
 });
 
-test("the turn can end while a follow-up checks its files: a queue send starts once and a steer never goes to a different turn",async t=>{
-  for(const followUp of ["queue","steer"]){
+test("COMPOSER-FOLLOW-01 c: the turn can end while a follow-up checks its files: it starts the next turn once, waits in the queue of another turn that runs by then, and comes back when the person or a failure ended the turn",async t=>{
+  for(const followUp of ["queue","steer"])for(const [then,methods,last] of [
+    [{id:"previous",status:"completed"},["turn/start"],"turn done"],[{id:"another",status:"inProgress"},["thread/queue/add"],"queue done"],
+    ...followUp==="steer"?[[{id:"previous",status:"cancelled"},[],"failed refused"],[{id:"previous",status:"failed"},[],"failed refused"]]:[],
+  ]){
     const hold=gate();let current={id:"previous",status:"inProgress"},checks=0;
     const attempt=await send(t,{params:{followUp,attachments:[attachment("notes.txt")]},running:()=>current,services:{validateAttachments:()=>{checks++;return hold.waiting}}});
     assert.deepEqual(attempt.steps(),["files running"]);assert.deepEqual(attempt.requests,[]);
-    current=followUp==="queue"?null:{id:"another",status:"inProgress"};hold.open();await nextTick();
-    assert.equal(checks,1);
-    if(followUp==="queue"){assert.deepEqual(attempt.requests.map(call=>call.method),["turn/start"]);assert.equal(attempt.read().turnId,"next")}
-    else{assert.deepEqual(attempt.requests,[]);assert.equal(attempt.read().error.code,"steer-refused")}
+    current=then;hold.open();await nextTick();
+    assert.equal(checks,1);assert.deepEqual(attempt.requests.map(call=>call.method),methods);assert.equal(attempt.steps().at(-1),last);
+    // The window takes one that missed its turn for an ordinary send from then on.
+    assert.equal(attempt.steps().includes("steer skipped"),followUp==="steer"&&methods.length>0);
+    if(!methods.length){assert.equal(attempt.read().error.code,"steer-refused");assert.deepEqual(attempt.read().draft,attempt.asked.draft)}
+  }
+});
+
+test("COMPOSER-FOLLOW-01 c: a harness that says its turn is over as the message goes in has it start the next turn, also when that turn's end comes a moment later, and any other refusal comes back with its reason",async t=>{
+  for(const [words,ends,methods] of [["Codex has no such turn running.",true,["turn/steer","turn/start"]],["The active Codex turn changed before steering could be applied.",true,["turn/steer","turn/start"]],["The picture is too large.",false,["turn/steer"]],["Trebell Native has no active turn to steer.",false,["turn/steer"]]]){
+    t.mock.timers.enable({apis:["setTimeout"]});let current={id:"previous",status:"inProgress"};
+    const attempt=await send(t,{params:{followUp:"steer"},running:()=>current,steer(){throw new Error(words)}});
+    assert.deepEqual(attempt.requests.map(call=>call.method),["turn/steer"]);
+    if(ends)current={id:"previous",status:"completed"};
+    for(let turn=0;turn<80;turn++){t.mock.timers.tick(25);await nextTick()}
+    assert.deepEqual(attempt.requests.map(call=>call.method),methods,words);
+    if(ends)assert.deepEqual(attempt.steps().filter(step=>/^(?:steer|turn) /.test(step)),["steer running","steer skipped","turn running","turn done"]);
+    else{assert.equal(attempt.read().error.code,"not-steered");assert.equal(attempt.read().error.message,words)}
+    t.mock.timers.reset();
   }
 });
 

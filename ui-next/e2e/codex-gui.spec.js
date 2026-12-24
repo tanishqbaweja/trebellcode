@@ -99,6 +99,15 @@ test("COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01, CONV-STOP-01, LEDGER-COMP-69: behin
   });
 });
 
+test("COMPOSER-FOLLOW-01 c: a message sent into a Codex turn that ends at that very moment starts the next turn by itself, once",async({page})=>{
+  await app(page,{endsAtSteer:true,steps:[{say:"Working on it.",phase:"commentary"},{wait:"steer"},{say:"Done."}],scripts:{"And the docs":[{say:"The docs match."}]}},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");
+    await input(page).fill("And the docs");await expect(send(page)).toHaveAttribute("data-tb-mode","steer");await input(page).press("Enter");await expect(input(page)).toHaveValue("");
+    await expect(final(page)).toHaveText(["Done.","The docs match."]);await expect(item(page,"userMessage")).toHaveText(["Fix the parser","And the docs"]);await tidy(page);
+    expect([(await w.requests("turn/steer")).length,(await w.requests("turn/start")).length]).toEqual([1,2]);await expect(input(page)).toHaveValue("");await expect(hook(page,"composer.note")).toHaveCount(0);
+  },{settings:{followUpMode:"steer"}});
+});
+
 test("COMPOSER-QUEUE-01, LEDGER-COMP-131, LEDGER-COMP-130: a message queued behind a Codex turn is edited as the draft it was with its file, goes to Codex by the line it opens a file from, and shows without that line",async({page})=>{
   await app(page,{steps:[{say:"Working on it.",phase:"commentary"},{wait:"first"},{say:"Done."}],scripts:{"Read these":[{say:"Read."}]}},async w=>{
     await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");

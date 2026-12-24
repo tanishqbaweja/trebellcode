@@ -396,6 +396,7 @@ const STRINGS = {
   "queue.files": { one: "{count} file", other: "{count} files" },
   "queue.sendNow": "Send now",
   "queue.sendNow.off": "{harness} cannot take a message into its running turn. Send now works once the turn ends.",
+  "queue.sendNow.command": "{command} runs as a turn of its own, once this one ends.",
   "queue.sending": "Sending",
   "queue.edit": "Edit",
   "queue.remove": "Remove",

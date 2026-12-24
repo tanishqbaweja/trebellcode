@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): COMPOSER-FOLLOW-01: a message that just missed its turn goes next (check c), and a command of the agent's is queued during a turn (check f).
 - 2026-12-24 (S2-codex): COMPOSER-HARNESS-01 takes Codex in: its thread's own level and speed, which Codex keeps, and its speeds by Codex's names.
 - 2026-12-24 (S2-rows): COMPOSER-MODEL-01: what a harness says of a model shows under its name. COMPOSER-SLASH-01: a command's description takes one line, whole in its tooltip. COMPOSER-CONTEXT-01: a thread opened again shows its newest reading at once. COMPOSER-QUEUE-01: a queued message whose start failed says why until it goes, and a note about a message goes with it.
 - 2026-12-24 (S2-sends): One composer for every harness. New: COMPOSER-HARNESS-01 (a harness's own models, options, working mode, agent and commands), COMPOSER-HARNESS-02 (where a new thread runs) and COMPOSER-HARNESS-03 (the account a thread goes on with). COMPOSER-SEND-01 loses the reasons of a harness switch. COMPOSER-SLASH-01, COMPOSER-FOLLOW-01 and COMPOSER-QUEUE-01 cover every harness. Replaces U2-3's reply step for Cursor alone.
@@ -422,13 +423,15 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The button's word says what Enter will do; it changes with the setting, the draft and the turn's state, never while a press is on its way.
   - A follow-up is one submit with `followUp`; nothing else is sent for it.
   - A harness that cannot take a message into its running turn (Cursor, Grok Build, Antigravity) queues it, whatever the setting says, and the button reads "Queue".
-  - A `steer` the server refuses because the turn ended in between is not lost: it comes back to the composer with the reason, and the next press sends it as a new message.
+  - A message sent into a turn that has just completed goes next by itself: it starts the thread's next turn, or waits in the queue when another turn runs by then. When the person stopped that turn, or it failed, nothing starts by itself, as with the queue: the message comes back to the composer with the reason, and the next press sends it as a new message.
+  - A message that starts with a command of the agent's own runs as a turn of its own, so during a turn it is queued, whatever the setting says, and the button reads "Queue". Its Send now is off while the turn runs and says why.
 - **Checks:**
   - a. Given a running Native turn and `followUpMode` `queue`, when the person types "Then run the tests", then the button reads "Queue"; Enter sends a submit with `followUp` `queue`, and the follow-up shows in the queue.
   - b. Given `followUpMode` `steer`, then the button reads "Steer", and Enter sends `followUp` `steer`; the message shows inside the running turn.
-  - c. Given a steer refused with `steer-refused`, then the draft is back, in front of what was typed since, with the reason in the note line.
+  - c. Given a message sent into a turn that completes at that moment, then it starts the next turn, once, and nothing comes back; given a turn the person stopped or that failed at that moment, then the draft is back, in front of what was typed since, with the reason in the note line.
   - d. Given a follow-up with a file, when it is steered in, then the file is named under its message.
   - e. Given `followUpMode` `steer` and a running turn, then a Claude Code, OpenCode or Muse Code draft reads "Steer", and a Cursor, Grok Build or Antigravity one "Queue".
+  - f. Given `followUpMode` `steer`, a running Claude Code turn and Claude's command "/review", then "/review the parser" reads "Queue" and is queued, "Look at /review" reads "Steer", and the queued command's Send now is off with "/review runs as a turn of its own, once this one ends."
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-mode="send|queue|steer"`.
 - **Sources:** `ui/src/App.jsx:1119`, `:4577`; `src/trebell-state.mjs:23`; WIRE-SUBMIT-01; WIRE-SUBMIT-04; CONV-STOP-01; LEDGER-COMP-2, LEDGER-COMP-41, LEDGER-COMP-49, LEDGER-COMP-50.
 

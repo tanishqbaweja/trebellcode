@@ -36,6 +36,16 @@ export interface HarnessCommands {
   readonly listed: readonly HarnessEntry[];
 }
 
+/**
+ * The command of the agent's own that a message starts with, or null: one its harness lists, unless Trebell has one of the same name. It
+ * runs as a turn of its own, never as words inside another turn (COMPOSER-FOLLOW-01).
+ */
+export function agentCommandIn(text: string, harness: HarnessCommands | undefined): string | null {
+  const command = commandAt(text);
+  if (!command?.name || knownCommand(command.name)) return null;
+  return harness?.listed.find(entry => entry.name.toLowerCase() === command.name)?.name ?? null;
+}
+
 /** Trebell's own commands that can run here. */
 export function commandOptions(prefix: string, compact: boolean, page: ComposerCommands): SlashCommand[] {
   return COMMANDS.filter(name => name.startsWith(prefix) && (name !== "compact" || compact) && (name !== "palette" || page.commandPalette) && (name !== "new" || page.newChat) && (name !== "feedback" || page.feedback));

@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): `queue.sendNow.command`, for a queued command of the agent's.
 - 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
@@ -653,6 +654,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `queue.waiting` | These messages are waiting. Send one now or finish another turn to continue. | The queue after a turn was stopped or failed |
 | `queue.sendNow` | Send now | A queued follow-up's button |
 | `queue.sendNow.off` | {harness} cannot take a message into its running turn. Send now works once the turn ends. | Its tooltip while a turn runs that takes no message in |
+| `queue.sendNow.command` | {command} runs as a turn of its own, once this one ends. | Its tooltip while a turn runs and the message starts with a command of the agent's |
 | `queue.edit` | Edit | The same |
 | `queue.remove` | Remove | The same |
 | `queue.move` | Move message | The menu for moving one message |

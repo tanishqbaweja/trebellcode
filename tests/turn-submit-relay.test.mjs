@@ -620,7 +620,7 @@ test("a follow-up queued behind a turn the person stops stays in the queue and s
 });
 
 // WIRE-SUBMIT-01 f, WIRE-SUBMIT-02's steer step, COMPOSER-FOLLOW-01 b and c.
-test("a follow-up with followUp steer goes into the running turn as the person's message under its client id, and one whose turn has ended comes back with steer-refused and its draft",{timeout:60_000},async t=>{
+test("a follow-up with followUp steer goes into the running turn as the person's message under its client id, and one whose turn has just completed starts the next turn",{timeout:60_000},async t=>{
   const relay=await relayOn(t),next=await relay.open();
   const reached=gate(),held=gate();relay.script.push(heldCall(reached,held));
   const first=await submissionEnd(next,(await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-55",target:relay.project}))).submissionId);await reached.opened;
@@ -634,10 +634,10 @@ test("a follow-up with followUp steer goes into the running turn as the person's
   const kept=(await next.request("thread/read",{threadId})).thread.turns.find(turn=>turn.id===turnId).items.filter(item=>item.type==="userMessage");
   assert.deepEqual(kept.map(item=>item.clientId),["c-55","c-56"],"the steered message is kept in the turn under its client id");
   const late=submitOf({clientMessageId:"c-57",target:{threadId},text:"And the column",followUp:"steer"});
-  const refused=await failure(next,(await next.request("trebell/turn/submit",late)).submissionId);
-  assert.deepEqual({reason:refused.params.reason,code:refused.params.error.code,threadId:refused.params.threadId},{reason:"refused",code:"steer-refused",threadId});
-  assert.deepEqual(refused.params.draft,late.draft);
-  assert.equal(relay.turnStarts().length,1);
+  const went=await submissionEnd(next,(await next.request("trebell/turn/submit",late)).submissionId);
+  assert.equal(went.params.step,"turn");assert.notEqual(went.params.turnId,turnId);await turnEnd(next,went.params.turnId);
+  assert.deepEqual((await next.request("thread/read",{threadId})).thread.turns.at(-1).items.filter(item=>item.type==="userMessage").map(item=>item.clientId),["c-57"]);
+  assert.equal(relay.turnStarts().length,2);
   contractFrames(next);
 });
 

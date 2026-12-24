@@ -5,6 +5,7 @@ import { contextReading, contextShown, contextTip } from "./context-meter";
 import { enterAction, type EnterKey } from "./keys";
 import { LONG_PASTE_CHARS, MAX_DRAFT_CHARS } from "./limits";
 import { pasteRoute } from "./paste";
+import { agentCommandIn, type HarnessCommands } from "./slash";
 import { composerButton, sendReasonText, type ComposerStatus, type DraftMeasure } from "./send-state";
 
 // The composer's rules that need no page: what Enter does (COMPOSER-KEYS-01), where a paste goes (COMPOSER-PASTE-01), what the button
@@ -113,6 +114,15 @@ test("COMPOSER-FOLLOW-01's button: with a draft while the turn runs the button i
   assert.deepEqual(composerButton({ ...READY, turn: "running", followUpMode: "steer" }, text), { kind: "send", mode: "steer", state: "ready", reason: null });
   assert.equal(composerButton({ ...READY, turn: "running", models: { state: "loading", reason: null } }, text).reason, null);
   assert.deepEqual(composerButton({ ...READY, turn: "running", sending: true }, text), { kind: "send", mode: "queue", state: "sending", reason: "sending" }, "a draft waits while this composer's send is on its way");
+});
+
+test("COMPOSER-FOLLOW-01 f: a message that starts with a command of the agent's is queued during a turn, whatever the setting says, as it runs as a turn of its own", () => {
+  const listed = [{ name: "review", description: "" }, { name: "git/commit", description: "" }, { name: "Model", description: "" }] as unknown as HarnessCommands["listed"], harness = { plans: false, listed };
+  for (const [text, command] of [["/review the parser", "review"], ["/Review", "review"], ["/git/commit now", "git/commit"], ["/usr/bin/env node", null], ["/model fast", null], ["Run /review", null], ["review", null], ["", null]] as const) assert.equal(agentCommandIn(text, harness), command, text);
+  assert.equal(agentCommandIn("/review", undefined), null, "Trebell Native lists none");
+  const text = { ...draft("/review the parser"), command: true };
+  assert.deepEqual(composerButton({ ...READY, turn: "running", followUpMode: "steer" }, text), { kind: "send", mode: "queue", state: "ready", reason: null });
+  assert.deepEqual(composerButton({ ...READY, followUpMode: "steer" }, text), { kind: "send", mode: "send", state: "ready", reason: null });
 });
 
 test("COMPOSER-FOLLOW-01: while a press is on its way the button keeps its word, Queue or Steer for a follow-up and Send for a message, off with its reason, whatever the turn or the setting does meanwhile", () => {

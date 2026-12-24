@@ -236,6 +236,28 @@ test("CONV-STOP-01, COMPOSER-SEND-01: a send is on its way no more once its turn
   assert.equal(composerTurnSendId(asState(state), "th-a"), "c-1");
 });
 
+test("COMPOSER-FOLLOW-01 c: a steer that missed its turn is an ordinary send from the moment the server says so: on its way as Send until the turn it starts is there", () => {
+  let state = emptyTimeline();
+  state = apply(state, withSendStarted(state, send("c-7", "th-a", "steer")));
+  state = apply(state, withSendAnswered(state, "c-7", "sub-7"));
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-7", step: "steer", state: "running", atMs: 1, threadId: "th-a" }));
+  assert.equal(composerSendMode(asState(state), "th-a"), "steer");
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-7", step: "steer", state: "skipped", atMs: 2, threadId: "th-a" }));
+  assert.deepEqual([composerSendMode(asState(state), "th-a"), state.sends.byClientId["c-7"]?.followUp], ["send", null]);
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-7", step: "turn", state: "running", atMs: 3, threadId: "th-a" }));
+  assert.equal(composerSendId(asState(state), "th-a"), "c-7");
+  state = apply(state, withTurnRecord(state, "th-a", turn("tu-9")));
+  state = apply(state, withItems(state, "th-a", "tu-9", [message("tu-9", "c-7")], "insert"));
+  assert.equal(composerSendId(asState(state), "th-a"), null);
+  // Another turn runs by then: it waits in the queue behind that one.
+  state = apply(state, withSendStarted(state, send("c-8", "th-a", "steer")));
+  state = apply(state, withSendAnswered(state, "c-8", "sub-8"));
+  for (const [step, stepped] of [["steer", "skipped"], ["queue", "running"]] as const) state = apply(state, withSubmissionPhase(state, { submissionId: "sub-8", step, state: stepped, atMs: 4, threadId: "th-a" }));
+  assert.equal(composerSendMode(asState(state), "th-a"), "queue");
+  state = apply(state, withSubmissionPhase(state, { submissionId: "sub-8", step: "queue", state: "done", atMs: 5, threadId: "th-a" }));
+  assert.equal(composerSendId(asState(state), "th-a"), null);
+});
+
 test("COMPOSER-FOLLOW-01: the send on its way went as sent, queued or steered, which the button's word keeps", () => {
   let state = emptyTimeline();
   assert.equal(composerSendMode(asState(state), "th-a"), null);
